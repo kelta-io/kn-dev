@@ -1,0 +1,129 @@
+# kn-notify's public API: the email send and the email log (kn-dev spec p2/07 → Public API).
+# JSON:API 1.1 exactly (kn-dev spec p2/40, rules 1–10, through `kn-jsonapi`). The `/api/` segment `notify` is kn-notify's once `public-api/api-prefixes.yaml` lists
+# it (spec p2/07 Q1, Craig's decision); until then the edge refuses the routes. Errors use the
+# JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next email messages
+  version: 1.0.0
+  description: |
+    A send renders a stored template (core's `message-templates`) with the caller's variables and
+    queues one mail to one recipient; the answer is the queued `email-messages` resource, which
+    moves to `SENT` or `FAILED` as kn-notify's worker delivers it over SMTP. The same resources
+    are the email log.
+
+    Send, in this order: (1) spec p2/40's negotiation and write rules (`406`, `415`, `400`
+    `INVALID_QUERY`, `409` `TYPE_CONFLICT`, `403` `CLIENT_ID_UNSUPPORTED`); (2) attributes: `to`
+    one addr-spec of at most 254 characters, no display name, no CR or LF; `templateKey` the key
+    grammar; `locale` the tag grammar; `variables` an object of at most
+    `notify.variables.max-bytes` bytes; no other attribute; `relationships` only `record`
+    (`400` `VALIDATION_FAILED` per field); (3) `SEND_EMAIL` and an `ACTIVE` user (`403`
+    `FORBIDDEN`; the edge's route check refuses first); (4) an `ACTIVE` tenant (`404`
+    `TENANT_NOT_FOUND`); (5) the tenant's API sends in the last hour below
+    `notify.api.max-sends-per-hour` (`429` `SEND_LIMIT_EXCEEDED` with `Retry-After`); (6) a
+    variant: the send's `locale`, else the tenant's `users.locale.default`, then that tag's
+    language, then `notify.templates.default-locale` (`400` `UNKNOWN_TEMPLATE` at
+    `/data/attributes/templateKey`); (7) `variables` against the variant's schema, `tenant` and
+    `recipient` reserved (`400` `VALIDATION_FAILED` at `/data/attributes/variables/<name>`); (8)
+    the render (`400` `TEMPLATE_RENDER_FAILED`, `meta.part`); (9) `201`.
+
+    The log (`VIEW_EMAIL_LOG`) is newest first. A message of another tenant is `404`
+    `NOT_FOUND`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/notify/email-messages:
+    get:
+      operationId: listEmailMessages
+      summary: The email log, newest first.
+      x-kn-caller: admin
+      parameters:
+        - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list: `QUEUED`, `SENDING`, `SENT`, `FAILED`.' }
+        - { name: 'filter[templateKey]', in: query, required: false, schema: { type: string }, description: One key or a comma-separated list. }
+        - { name: 'filter[to]', in: query, required: false, schema: { type: string }, description: 'One address, case-insensitive, or a comma-separated list.' }
+        - { name: 'filter[source]', in: query, required: false, schema: { type: string }, description: '`api`, `flow`, `module` or a system module''s id (`kn-identity`); one or a comma-separated list.' }
+        - { name: 'filter[module]', in: query, required: false, schema: { type: string }, description: 'The id of the module whose port calls queued the mail (`source` `module`, kn-dev spec p4/07 C22); one or a comma-separated list.' }
+        - { name: 'filter[record]', in: query, required: false, schema: { type: string }, description: The id of the record the mail is about. }
+        - { name: 'filter[recordType]', in: query, required: false, schema: { type: string }, description: 'The record''s collection name, with `filter[record]`.' }
+        - { name: 'filter[flowRun]', in: query, required: false, schema: { type: string }, description: 'The id of the flow run whose email steps queued the mail (kn-dev spec p3/10 C12); one or a comma-separated list.' }
+        - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: 'Exactly the named log attributes/relationships; unknown names are INVALID_QUERY. An empty value selects none.' }
+        - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default `-createdAt`; ties by `id`.' }
+        - { name: 'page[number]', in: query, required: false, schema: { type: integer, minimum: 1 } }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1 }, description: 'Default `query.page-size.default`, clamped to `query.page-size.max-http`.' }
+      responses:
+        '200':
+          description: A page of the log.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: sendEmailMessage
+      summary: Queues one templated mail (steps 1–9 above).
+      x-kn-caller: admin
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The queued message; `Location` is its `links.self`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/createdDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '429':
+          description: '`SEND_LIMIT_EXCEEDED`; `Retry-After` is the seconds until the oldest counted send leaves the hour.'
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  /api/notify/email-messages/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: The message's id (a UUID; anything else is `404`).
+    get:
+      operationId: getEmailMessage
+      summary: One message of the log.
+      x-kn-caller: admin
+      parameters:
+        - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: Exactly the named log attributes and relationships. }
+      responses:
+        '200':
+          description: The message.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/notify/email-message.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; kn-notify reads the caller from the edge's `Kn-Assertion`.

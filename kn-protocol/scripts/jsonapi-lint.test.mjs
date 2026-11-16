@@ -1,0 +1,184 @@
+// Tests of scripts/jsonapi-lint.mjs (kn-dev spec p2/40 → Test map, "the lint"): a plain-JSON
+// operation, a PUT, a lowercase implementation parameter and a 201 without Location each fail; a
+// conforming operation passes. Run by `npm run check` (`node --test`).
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { classifyParameter, lintDocument, lintRepo } from './jsonapi-lint.mjs'
+
+const FILE = 'openapi/core/lint-test.yaml'
+const DOC = '../../schemas/jsonapi/document.schema.json#/$defs'
+const json = (schema) => ({ content: { 'application/vnd.api+json': { schema } } })
+const error = { description: 'Error', ...json({ $ref: `${DOC}/errorDocument` }) }
+
+/** A conforming create; `change` edits a deep copy. */
+function document(change = () => {}) {
+  const doc = {
+    openapi: '3.1.0',
+    info: { title: 'test', version: '1.0.0' },
+    servers: [{ url: '/{tenantSlug}' }],
+    paths: {
+      '/api/widgets': {
+        get: {
+          operationId: 'listWidgets',
+          'x-kn-caller': 'member',
+          parameters: [
+            { name: 'page[number]', in: 'query', schema: { type: 'string' } },
+            { name: 'page[size]', in: 'query', schema: { type: 'string' } },
+            { name: 'fields[{type}]', in: 'query', schema: { type: 'string' } },
+            { name: 'filter[{field}][{op}]', in: 'query', schema: { type: 'string' } },
+            { name: 'sort', in: 'query', schema: { type: 'string' } },
+            { name: 'include', in: 'query', schema: { type: 'string' } },
+            { name: 'fromVersion', in: 'query', required: true, schema: { type: 'string' } },
+          ],
+          responses: {
+            200: { description: 'The list.', ...json({ $ref: `${DOC}/collectionDocument` }) },
+            400: error,
+            406: error,
+          },
+        },
+        post: {
+          operationId: 'createWidget',
+          'x-kn-caller': 'admin',
+          requestBody: json({ type: 'object' }),
+          responses: {
+            201: {
+              description: 'Created.',
+              headers: { Location: { schema: { type: 'string' } } },
+              ...json({ allOf: [{ $ref: `${DOC}/resourceDocument` }, { properties: { data: { type: 'object' } } }] }),
+            },
+            409: error,
+            415: error,
+          },
+        },
+      },
+      '/api/widgets/{id}': {
+        delete: {
+          operationId: 'deleteWidget',
+          'x-kn-caller': 'platform',
+          responses: { 204: { description: 'Deleted.' }, 404: error },
+        },
+      },
+    },
+  }
+  change(doc)
+  return lintDocument({ file: FILE, doc })
+}
+
+const rules = (result) => result.failures.map((f) => /\[([a-z-]+)\]/.exec(f)?.[1])
+
+test('a conforming operation passes and is listed', () => {
+  const { failures, operations } = document()
+  assert.deepEqual(failures, [])
+  assert.deepEqual(
+    operations.map((o) => [o.method, o.path, o.caller, o.success, o.body]),
+    [
+      ['GET', '/api/widgets', 'member', 200, false],
+      ['POST', '/api/widgets', 'admin', 201, true],
+      ['DELETE', '/api/widgets/{id}', 'platform', 204, false],
+    ],
+  )
+  assert.deepEqual(operations[0].families, ['fields', 'filter', 'include', 'page', 'sort'])
+  assert.deepEqual(operations[0].parameters, [{ name: 'fromVersion', required: true }])
+  assert.equal(operations[0].server, '/{tenantSlug}')
+})
+
+test('a plain-JSON operation fails', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets'].get.responses[200] = { description: 'Plain.', content: { 'application/json': { schema: { type: 'object' } } } }
+  })
+  assert.deepEqual(rules(result), ['media-type'])
+  assert.match(result.failures[0], /^openapi\/core\/lint-test\.yaml GET \/api\/widgets: \[media-type\]/)
+})
+
+test('a plain-JSON request body fails', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets'].post.requestBody = { content: { 'application/json': { schema: { type: 'object' } } } }
+  })
+  assert.deepEqual(rules(result), ['media-type'])
+})
+
+test('a response that is not a document fails, and an error response must be the error document', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets'].get.responses[200] = { description: 'x', ...json({ type: 'object' }) }
+    doc.paths['/api/widgets'].get.responses[400] = { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) }
+  })
+  assert.deepEqual(rules(result), ['document', 'document'])
+})
+
+test('a PUT fails', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets/{id}'].put = {
+      operationId: 'putWidget',
+      'x-kn-caller': 'member',
+      requestBody: json({ type: 'object' }),
+      responses: { 200: { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) } },
+    }
+  })
+  assert.deepEqual(rules(result), ['method'])
+  assert.match(result.failures[0], / PUT \/api\/widgets\/\{id\}: \[method\]/)
+})
+
+test('a lowercase implementation parameter fails', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets'].get.parameters.push({ name: 'from', in: 'query', schema: { type: 'string' } })
+  })
+  assert.deepEqual(rules(result), ['query-parameter'])
+  assert.match(result.failures[0], /'from' is all lowercase/)
+})
+
+test('plain fields and an unknown page member fail', () => {
+  const result = document((doc) => {
+    doc.paths['/api/widgets'].get.parameters.push({ name: 'fields', in: 'query' }, { name: 'page[offset]', in: 'query' })
+  })
+  assert.deepEqual(rules(result), ['query-parameter', 'query-parameter'])
+})
+
+test('a 201 without Location fails unless x-kn-no-location says why', () => {
+  const missing = document((doc) => {
+    delete doc.paths['/api/widgets'].post.responses[201].headers
+  })
+  assert.deepEqual(rules(missing), ['location'])
+  const excused = document((doc) => {
+    delete doc.paths['/api/widgets'].post.responses[201].headers
+    doc.paths['/api/widgets'].post['x-kn-no-location'] = 'Shown once; no read URL.'
+  })
+  assert.deepEqual(excused.failures, [])
+  assert.equal(excused.operations[1].noLocation, 'Shown once; no read URL.')
+})
+
+test('a 204 with content and a missing x-kn-caller fail', () => {
+  const result = document((doc) => {
+    const del = doc.paths['/api/widgets/{id}'].delete
+    del.responses[204] = { description: 'x', ...json({ $ref: `${DOC}/resourceDocument` }) }
+    delete del['x-kn-caller']
+  })
+  assert.deepEqual(rules(result).sort(), ['caller', 'no-content'])
+})
+
+test('a route outside /api is linted only with x-kn-jsonapi', () => {
+  const plain = document((doc) => {
+    doc.paths['/{slug}/token'] = { post: { responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
+  })
+  assert.deepEqual(plain.failures, [])
+  const tagged = document((doc) => {
+    doc.paths['/{slug}/token'] = { post: { 'x-kn-jsonapi': true, operationId: 't', 'x-kn-caller': 'member', responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }
+  })
+  assert.deepEqual(rules(tagged), ['media-type'])
+})
+
+test('parameter names are classified by the JSON:API rules', () => {
+  assert.deepEqual(classifyParameter('include'), { family: 'include' })
+  assert.deepEqual(classifyParameter('fields[accounts]'), { family: 'fields' })
+  assert.deepEqual(classifyParameter('filter[key][in]'), { family: 'filter' })
+  assert.deepEqual(classifyParameter('page[size]'), { family: 'page' })
+  assert.deepEqual(classifyParameter('maxDepth'), { implementation: true })
+  assert.ok(classifyParameter('force').error)
+  assert.ok(classifyParameter('sort[x]').error)
+})
+
+test('every operation of the repo passes', () => {
+  const { failures, operations } = lintRepo()
+  assert.deepEqual(failures, [])
+  assert.ok(operations.length > 0)
+})

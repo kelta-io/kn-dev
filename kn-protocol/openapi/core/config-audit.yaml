@@ -1,0 +1,121 @@
+# The setup audit trail (kn-dev spec p2/19 R7, C1; annex §4): a read projection of the metadata
+# history core already writes in the same transaction as every config write (`record_version`).
+# There is no second audit writer and no audit table. Documents are
+# `schemas/jsonapi/document.schema.json`; the resources are
+# `schemas/config/config-audit.v1.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next setup audit API
+  version: 1.0.0
+  description: |
+    **Who.** A signed-in, non-portal caller holding `VIEW_SETUP` (403 `FORBIDDEN` otherwise).
+    Each config type's entries are served only when the caller holds that type's collection
+    READ with an all-row scope now (spec p2/19 annex §5, option A). A type declaring a
+    `personalField` is never served: its rows' history has no trusted owner policy (annex §4).
+    `changedFields` lists only the fields the caller reads now (spec p2/24); a server-only field
+    is never named. The actor is the opaque user id, never a joined name or email.
+
+    **Order and pages.** Newest first: `changedAt` descending, then the entry's history id
+    descending. Pagination is a live keyset, not a snapshot: `filter[before]` (an opaque
+    position) serves the `page[size]` entries just older than it, `filter[after]` the
+    `page[size]` entries just newer than it, still newest first. An entry already returned never
+    repeats within one traversal in one direction, but a write that commits late with an earlier
+    transaction time can be missing above the cursor until the client starts again without a
+    cursor (Refresh). There is no total count (`meta.page` is the base schema's
+    `keysetPageMeta`). The links are the JSON:API set (spec p2/40 rule 10): `first` the newest
+    page, `last` the oldest page of the resolved range (`filter[after]` at its start), `prev`
+    the newer page (`filter[after]` the first entry served) and `next` the older page
+    (`filter[before]` the last entry served), each `null` when no entry lies that way. A
+    position is opaque and bound to its filters; it grants nothing, and every page is authorized
+    again. `filter[before]` with `filter[after]` is 400.
+
+    **One entry.** `GET /api/admin/config/audit/{id}` serves one entry under the same
+    authorization and visibility as the list, and every entry's `links.self` is that route
+    (spec p2/40 rule 4). An entry the caller could not see in the list (another tenant's, a
+    type it cannot audit now, a malformed or unknown id) is 404 `NOT_FOUND`; the range
+    settings do not apply to it.
+
+    **Filters** (spec p2/40 rule 2: exactly these, anything else 400 `INVALID_QUERY` with
+    `source.parameter`): `filter[configType][eq]` (a config type the caller may read; any
+    other value is 400), `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]` and
+    `filter[until]` (RFC 3339 instants; `since` inclusive, `until` exclusive), `filter[before]`,
+    `filter[after]`. Without
+    `filter[until]` the bound is the request's time; without `filter[since]` it is `until`
+    minus the setting `history.audit.default-range-seconds`. A range longer than
+    `history.audit.max-range-seconds`, or `since` not before `until`, is 400.
+    `page[size]` follows `query.page-size.default` and `query.page-size.max-http` like every
+    list. A `filter[before]` or `filter[after]` from other filters, malformed or of another
+    version is 400.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/admin/config/audit:
+    get:
+      operationId: listConfigAuditEntries
+      x-kn-caller: admin
+      summary: One live page of the setup audit trail, newest first.
+      parameters:
+        - { name: 'filter[configType][eq]', in: query, required: false, schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/typeName' } }
+        - { name: 'filter[recordUUID][eq]', in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: 'filter[actorUUID][eq]', in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: 'filter[since]', in: query, required: false, schema: { type: string, format: date-time } }
+        - { name: 'filter[until]', in: query, required: false, schema: { type: string, format: date-time } }
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+        - { name: 'filter[before]', in: query, required: false, description: 'Only entries strictly older than this opaque position: the `next` link''s value.', schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,512}$' } }
+        - { name: 'filter[after]', in: query, required: false, description: 'Only entries strictly newer than this opaque position, the nearest `page[size]` of them: the `prev` and `last` links'' value.', schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,512}$' } }
+      responses:
+        '200':
+          description: One page; `links.next` is null once no older entry is left, `links.prev` once no newer one is.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: 'private, no-store' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+                  - { $ref: '../../schemas/config/config-audit.v1.schema.json#/$defs/collectionDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/audit/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+        description: 'The entry id, `<configType>/<recordUUID>/<historyUUID>`, percent-encoded as one segment (`%2F`). Anything the caller cannot see is `404`.'
+    get:
+      operationId: getConfigAuditEntry
+      x-kn-caller: admin
+      summary: One setup audit entry, under the list's authorization.
+      responses:
+        '200':
+          description: The entry.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: 'private, no-store' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-audit.v1.schema.json#/$defs/document' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer, bearerFormat: JWT }

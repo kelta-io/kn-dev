@@ -1,0 +1,383 @@
+# Settings read and write API (spec p1/04 → Read and write API contract; spec p2/40 → Settings,
+# A20). Reads are `effective-settings` resources; writes are the `setting-values` resource API
+# under `/api/admin/setting-values`, which replaces the `PUT`/`DELETE /api/admin/settings/{key}/…`
+# write paths. Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`;
+# every error has `meta.requestId`, a settings error also `meta.setting`.
+openapi: 3.1.0
+info:
+  title: Kelta Next settings API
+  version: 2.0.0
+  description: |
+    Precedence: user → profile → tenant → tier → platform → default, narrowed by each
+    definition's `allowedScopes`; the lowest scope with a value wins and replaces the whole value
+    below it. A tenant request reads platform data (definitions, platform and tier values, the
+    tier list) only through core's in-memory registry.
+
+    Write checks, after negotiation and the resource checks (spec p2/40 rules 2 and 6), in this
+    order (the first failing one answers; a schema failure lists every failing keyword): signed
+    in (401) → the key exists (404) → the scope is allowed (400 `SCOPE_NOT_ALLOWED`) → the
+    caller's permission (403; the value is not read before this) → the tier exists (400 `enum`)
+    → the size (400 `maxBytes`) → the schema (400, one error per failing keyword, `code` the
+    constraint, `source.pointer` `/data/attributes/value` plus the instance location).
+
+    Permissions: reads of `/api/admin/settings` and `/api/admin/setting-values` need
+    `VIEW_SETUP`, and a `platform`-exposure key is `404` for anyone but a platform admin. A
+    tenant or profile value needs the definition's `writePermission` (default
+    `CUSTOMIZE_APPLICATION`), plus the platform-admin grant when the definition is `protected`.
+    Tier and platform values need the platform-admin grant. Portal users never reach
+    `/api/admin/**`.
+
+    User values (spec p2/23) are owner only: `/api/me/setting-values` is the one way to them, and
+    no admin route reads or writes one. `/api/me/settings` is the only read that resolves one.
+    A key that is not `client`, `userEditable` and allowing `user` answers `404` there.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/me/settings:
+    get:
+      operationId: listMySettings
+      x-kn-caller: member
+      summary: The effective value of every `client` setting for the caller, user and profile values included.
+      parameters:
+        - $ref: '#/components/parameters/filterKeyIn'
+      responses:
+        '200':
+          description: Items carry `key`, `value` and `source` only, and no relationships.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: getMySetting
+      x-kn-caller: member
+      summary: One `client` setting. Any other key answers 404, so admin keys cannot be probed.
+      responses:
+        '200':
+          description: The setting.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/setting-values:
+    get:
+      operationId: listOwnSettingValues
+      x-kn-caller: member
+      summary: The caller's own values.
+      parameters:
+        - name: filter[key]
+          in: query
+          required: false
+          description: One key.
+          schema: { type: string }
+      responses:
+        '200':
+          description: The values, ordered by key.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnSettingValue
+      x-kn-caller: member
+      summary: Stores the caller's own value of one setting.
+      description: |
+        A value already stored for that key answers `409` `CONFLICT` with `meta.id`, the stored
+        value's id: `PATCH` it instead.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The stored value.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/setting-values/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getOwnSettingValue
+      x-kn-caller: member
+      summary: One of the caller's values. Another user's id answers 404.
+      responses:
+        '200':
+          description: The value.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnSettingValue
+      x-kn-caller: member
+      summary: Changes the caller's value. The last write wins.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/update' }
+      responses:
+        '200':
+          description: The value as stored.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/own-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnSettingValue
+      x-kn-caller: member
+      summary: Removes the caller's value (the setting inherits again).
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/settings:
+    get:
+      operationId: listAdminSettings
+      x-kn-caller: admin
+      summary: Every `client` and `admin` setting (and `platform` ones for platform admins), effective at tenant level, with source and definition.
+      description: '`include=values` adds the stored `setting-values` of each setting''s chain.'
+      parameters:
+        - $ref: '#/components/parameters/filterKeyIn'
+        - name: filter[category][eq]
+          in: query
+          required: false
+          schema: { type: string }
+        - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+      responses:
+        '200':
+          description: Items carry `key`, `value`, `source` and `definition`, and the relationship `values`.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: getAdminSetting
+      x-kn-caller: admin
+      summary: One setting with its definition, its chain and the relationship `values`.
+      description: '`profileId` previews the setting for that profile: an id that is no profile of the tenant answers `400`.'
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+        - name: profileId
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The setting with `chain` and `definition`.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/setting-values:
+    get:
+      operationId: listSettingValues
+      x-kn-caller: admin
+      summary: The stored values the caller may see (tenant and profile values; tier and platform values for a platform admin).
+      parameters:
+        - name: filter[key]
+          in: query
+          required: false
+          description: One key.
+          schema: { type: string }
+        - name: filter[scope]
+          in: query
+          required: false
+          schema: { enum: [tenant, profile, tier, platform] }
+      responses:
+        '200':
+          description: The values, ordered by key, then scope (`profile`, `tenant`, `tier`, `platform`), then profile and tier.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createSettingValue
+      x-kn-caller: admin
+      summary: Stores a value at one scope (tenant or profile; tier and platform in a `PlatformTx`, platform admin only).
+      description: |
+        A value already stored for that key and scope (and tier or profile) answers `409` `CONFLICT` with
+        `meta.id`, the stored value's id: `PATCH` it instead.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/create' }
+      responses:
+        '201':
+          description: The stored value.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/admin/setting-values/{id}:
+    parameters:
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: getSettingValue
+      x-kn-caller: admin
+      summary: One stored value (its `links.self`).
+      responses:
+        '200':
+          description: The value.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateSettingValue
+      x-kn-caller: admin
+      summary: Changes a stored value's `value`; `key`, `scope`, `tier` and the profile are immutable.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/update' }
+      responses:
+        '200':
+          description: The value as stored.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteSettingValue
+      x-kn-caller: admin
+      summary: Removes a stored value (the scope inherits again).
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  parameters:
+    key:
+      name: key
+      in: path
+      required: true
+      schema: { type: string, maxLength: 128 }
+    id:
+      name: id
+      in: path
+      required: true
+      description: A stored value's id (a UUID; anything else is `404`).
+      schema: { type: string }
+    filterKeyIn:
+      name: filter[key][in]
+      in: query
+      required: false
+      description: Comma-separated keys.
+      schema: { type: string }
+  schemas:
+    EffectiveSettingDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+            included:
+              type: array
+              items: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/resource' }
+    EffectiveSettingList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+            included:
+              type: array
+              items: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json#/$defs/resource' }

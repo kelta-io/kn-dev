@@ -1,0 +1,36 @@
+// The edge's route check (spec p1/10 → Route check). The edge builds one User entity from the
+// principal core serves (`schemas/internal/principal.v1.schema.json`) and one Route entity from
+// the matched route (`schemas/internal/edge-route.v1.schema.json`), then asks for "route".
+// Policies are validated strictly against this schema before they are stored (kn migrate) and
+// again when the edge loads them; an evaluation diagnostic denies.
+entity Tenant;
+entity Profile = { tenant: Tenant, permissions: Set<String> };
+
+entity User = {
+  tenant?: Tenant,
+  profile?: Profile,
+  permissions: Set<String>,
+  userType: String,
+  platformAdmin: Bool,
+};
+
+entity Route = {
+  id: String,
+  permission?: String,
+  tags: Set<String>,
+};
+
+// (spec p2/01) The context carries how the caller's credential was verified: the assertion's
+// `amr`, `oidc` (an OIDC access token) or `pat` (a personal access token).
+// (spec p2/25) A guest admission is a User with the fixed entity id `guest`, `userType` `GUEST`
+// and `platformAdmin` false, and `amr` is `none`.
+action "route" appliesTo {
+  principal: [User],
+  resource: [Route],
+  context: { amr: String },
+};
+
+// P2/14: optional bindings preserve the platform schema's Phase 1 compatibility. Tenant
+// policy sets require both attributes, principal.profile.tenant == principal.tenant and
+// the expected tenant identity. permissions is constructed from that current Profile,
+// never from the principal RPC's cached systemPermissions. Group/share grant nothing.

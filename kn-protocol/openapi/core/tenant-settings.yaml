@@ -1,0 +1,267 @@
+# Another tenant's settings (kn-dev spec p2/06 → Another tenant's settings; spec p1/04 Q23, spec
+# p1/06 X10). Platform admins only (`x-kn-caller: platform`). JSON:API
+# 1.1 (kn-dev spec p2/40); errors use the JSON:API error envelope of slice p1/08 (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next platform admin tenant settings API
+  version: 1.0.0
+  description: |
+    A platform admin reads and writes the settings of a tenant they are not signed in to (a
+    tenant's quotas and other `protected` values). Platform admins only: the grant check of
+    `openapi/core/platform-admin.yaml`, `403` `FORBIDDEN` before the body is read, for every
+    other caller, the target tenant's own admins included. `{tenantId}` is a tenant id; none
+    answers `404` `NOT_FOUND`, `source.parameter` `tenantId`.
+
+    Every read and write runs in the target tenant's `TenantTx`, never the caller's. Reads resolve
+    for the target tenant (its tier and tenant values; no profile or user), every exposure, with
+    `meta.usage` on quotas (`schemas/settings/quota-usage.v1.schema.json`).
+
+    Writes store tenant-scope values only (`scope` other than `tenant`: `400` `enum`, pointer
+    `/data/attributes/scope`), with spec p1/04's write checks in this order after the grant: the
+    key exists, the scope is allowed (`400` `SCOPE_NOT_ALLOWED`), then the size and the schema.
+    The grant replaces the permission and `protected` checks. A `DECOMMISSIONED` target is
+    read-only: writes answer `404`. Each write goes through the write pipeline as
+    `Actor::PlatformAdmin` (`NULL` audit stamps, history `change_source` `SYSTEM`), is broadcast
+    by the target tenant's `ConfigChanged`, and writes one `security` log line naming the platform
+    admin, the tenant and the key, never the value.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/admin/tenants/{tenantId}/settings:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+    get:
+      operationId: listTenantSettings
+      x-kn-caller: platform
+      summary: As `GET /api/admin/settings`, resolved for the target tenant.
+      parameters:
+        - name: filter[key][in]
+          in: query
+          required: false
+          schema: { type: string }
+        - name: filter[category][eq]
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Items carry `key`, `value`, `source`, `definition`, and `meta.usage` on quotas.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/tenants/{tenantId}/settings/{key}:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - name: key
+        in: path
+        required: true
+        schema: { type: string, maxLength: 128 }
+    get:
+      operationId: getTenantSetting
+      x-kn-caller: platform
+      summary: One setting of the target tenant, with `definition`, `chain` and, on a quota, `meta.usage`.
+      responses:
+        '200':
+          description: The setting.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/EffectiveSettingDocument' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/tenants/{tenantId}/setting-values:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+    get:
+      operationId: listTenantSettingValues
+      x-kn-caller: platform
+      summary: The target tenant's tenant-scope values. Paged as kn-dev spec p2/40's lists.
+      parameters:
+        - name: filter[key]
+          in: query
+          required: false
+          schema: { type: string, maxLength: 128 }
+      responses:
+        '200':
+          description: The values.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/SettingValueList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createTenantSettingValue
+      x-kn-caller: platform
+      summary: Stores a tenant value for the target tenant.
+      description: A value already stored for the key answers `409` `CONFLICT` with `meta.id`, the stored value's id.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/SettingValueCreate' }
+      responses:
+        '201':
+          description: The stored value, with `Location`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/SettingValueDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/admin/tenants/{tenantId}/setting-values/{id}:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+      - name: id
+        in: path
+        required: true
+        description: A value id of the target tenant; anything else is `404`.
+        schema: { type: string }
+    get:
+      operationId: getTenantSettingValue
+      x-kn-caller: platform
+      responses:
+        '200':
+          description: The value.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/SettingValueDocument' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateTenantSettingValue
+      x-kn-caller: platform
+      summary: Changes the value; `key` and `scope` are immutable.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/SettingValueUpdate' }
+      responses:
+        '200':
+          description: The value.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/SettingValueDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteTenantSettingValue
+      x-kn-caller: platform
+      summary: Removes the value; the tenant inherits again.
+      responses:
+        '204': { description: Removed. }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      description: A tenant id (a UUID; anything else is `404`).
+      schema: { type: string }
+  schemas:
+    EffectiveSettingDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+    EffectiveSettingList:
+      description: Every setting the target tenant resolves; not paged (`links.self` only).
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '../../schemas/settings/effective-setting.v1.schema.json' }
+    SettingValueResource:
+      type: object
+      required: [type, id, attributes, relationships, links]
+      properties:
+        type: { const: setting-values }
+        id: { type: string, format: uuid }
+        attributes: { $ref: '../../schemas/settings/admin-setting-value.v1.schema.json' }
+        relationships:
+          type: object
+          description: '`tenant`: `{"data": {"type": "tenants", "id": "<tenantId>"}}`.'
+          required: [tenant]
+        links:
+          type: object
+          description: '`self`: `/{slug}/api/admin/tenants/{tenantId}/setting-values/{id}`.'
+          required: [self]
+    SettingValueDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '#/components/schemas/SettingValueResource' }
+    SettingValueList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/SettingValueResource' }
+    SettingValueCreate:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: setting-values }
+            attributes:
+              type: object
+              required: [key, scope, value]
+              properties:
+                key: { type: string, maxLength: 128 }
+                scope: { type: string, description: 'Must be `tenant`.' }
+                value: {}
+    SettingValueUpdate:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id, attributes]
+          properties:
+            type: { const: setting-values }
+            id: { type: string }
+            attributes:
+              type: object
+              required: [value]
+              properties:
+                value: {}

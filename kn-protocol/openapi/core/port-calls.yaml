@@ -1,0 +1,77 @@
+# Port calls' public route (kn-dev spec p4/07 C8, C10–C12): a module calls another module's port
+# through core's broker, as its install's principal. Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The call core then makes to the
+# provider (`POST {base}/ports/{port}/{op}`) is `module/openapi.yaml`; a system module's call is
+# `POST /internal/port-calls` (`openapi/internal/modules.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next port calls
+  version: 1.0.0
+  description: |-
+    A module reaches another module only through a port, and a port only through core (kn-dev spec p4/07 C6). The requirer calls `POST /api/port-calls` with the token every call already gave it (`Kn-Access-Token`, as `Authorization: Bearer`); it never learns the provider's address. Core checks the consent, finds the tenant's one provider per call (nothing is cached, so a disable or an upgrade on one replica holds for the next call on every replica), signs the call to it and answers the outcome as a created, unstored `port-calls` resource. A provider is never searched in another tenant.
+
+    A port call's `input`, `output` and the provider's `error.cause` are sensitive: core never logs them, puts them in a span or a metric, or echoes them in an error detail. A refusal is counted and logged with the port, op, caller kind, reason and status only. A port call writes no audit row: its effect is the provider's to record.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/port-calls:
+    post:
+      operationId: createPortCall
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer; a port call is not stored and has no GET, list or retained representation.
+      summary: A module calls an operation of a port it requires, through core.
+      description: |-
+        Route `core.port-calls` (kn-dev spec p4/07 C8, Annex B), a dedicated route beside the module routes, as the install's principal. Checks, in order, before any call: (1) the caller is the `SERVICE` principal of an install (`amr` `service`), else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) the body: a missing or ill-typed member is `400` at its pointer, an `input` over `modules.ports.max-payload-bytes` is `400 maxBytes`; (4) `port` is in the `requires` of the install's last apply (the consent, never the manifest alone), else `403 PORT_NOT_DECLARED` with `meta.port`; (5) the caller's rate, `modules.ports.max-calls-per-minute` per install, else `429 RATE_LIMIT_EXCEEDED` with `Retry-After`; (6) the provider (C10): the module named by the port's first segment, only its non-withdrawn distribution version when its id starts `kn-`, else only the tenant's install of it whose installed version provides the port; none, or one below the caller's required version, is `503 PORT_PROVIDER_UNAVAILABLE` (`no-provider`), an install that is not `active` `not-active`, an open breaker `degraded` (with `Retry-After`), a native provider without an address `not-deployed`; an `op` the provider does not offer for the port is `422 PORT_OPERATION_UNKNOWN` with `meta.op`.
+
+        Then core calls the provider (C7, C11, C12): `POST {base}/ports/{port}/{op}` with its own assertion, the provider install's own principal token (never the caller's), `Idempotency-Key` the call's id, and a deadline of the least of the operation's `timeoutMs` and the caller's. The call id is the UUIDv5 of the tenant, the caller, the port, the op and `idempotencyKey` when it is given (`schemas/modules/port-call.v1.schema.json`'s `x-kn-call-id-namespace`), else a new UUIDv7; core never repeats a call by itself, so the caller retries with the same key. The provider's `200` `{output}` or `{error}` is the call's `outcome`. Its deadline passing is `504 PORT_TIMEOUT`; a connection or TLS failure, a blocked destination, the provider's `502`, `503` or `504`, or no principal token is `503 PORT_PROVIDER_UNAVAILABLE` (`unreachable`); any other status, a body of neither shape or over the cap is `502 PORT_ANSWER_INVALID` with `meta.status` or `meta.reason`. A user's token, a personal access token and a system module cannot call this route.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/port-calls.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The call's outcome; not stored.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/port-calls.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '502':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        '504':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error

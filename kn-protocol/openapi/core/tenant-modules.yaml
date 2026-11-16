@@ -1,0 +1,378 @@
+# Module installs, consent, upgrade and uninstall (kn-dev spec p4/03 §7). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The lifecycle notices the
+# platform sends to a module are `module/openapi.yaml` (`POST {baseUrl}/lifecycle`).
+openapi: 3.1.0
+info:
+  title: Kelta Next module installs
+  version: 1.0.0
+  description: |-
+    A tenant admin installs a module version (spec p4/01: the tenant's own store or the platform registry), consents to what it may do, upgrades it, disables and enables it, and uninstalls it (kn-dev spec p4/03).
+
+    `tenant-modules` (`schemas/modules/tenant-module.v1.schema.json`) is one row per installed module: a system collection (`readOnly`, `readPermission: [VIEW_SETUP]`) read through the generic record routes (`openapi/core/records.yaml`: sorted by `moduleId`, filters with spec p2/40's operators, paging, sparse fieldsets). A generic create, update or delete is `403 READ_ONLY_COLLECTION`. Its one write route is the dedicated `PATCH /api/tenant-modules/{id}`, matched before the generic `/{collection}/{id}`, which takes `enabled` and `settings` (spec p4/04 C20). The read also shows `resolvedSettings` and the breaker's `health` (spec p4/04 C31); a health check on demand, a module's tasks and its credential reads are `openapi/core/module-tasks.yaml`.
+
+    An install, an upgrade and an uninstall are a plan and an apply, as spec p2/31's configuration plan and apply. `POST /api/tenant-module-plans` (`schemas/modules/tenant-module-plan.v1.schema.json`) computes everything the apply would do and writes nothing: no row, history, outbox or cache change, and no write lock. It is not stored, its `id` is its digest, and `VIEW_SETUP` may plan, a personal access token included. `POST /api/tenant-module-applies` repeats the request with `planDigest`: in one transaction it takes spec p2/31's locks, recomputes the plan, refuses another digest, writes the package, the principal, the install, the bindings and the consent record, and enqueues the module's lifecycle notice. `tenant-module-applies` (`schemas/modules/tenant-module-apply.v1.schema.json`) is the log of committed applies: a system collection (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`) on the generic record routes, newest first, whose one writer is that `POST`.
+
+    Who may do what (C4): planning needs an active, non-portal user with `VIEW_SETUP`. An apply, an enable and a disable need `MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`. An apply and an enable need a signed-in session (`amr` `oidc`): the apply route is tagged `session-only` (the edge's `pat-no-session-only` refuses a personal access token, a service principal's token, a guest and a missing `amr`), and core refuses any other `amr` again with `403 MODULE_CONSENT_NEEDS_SESSION`, as it does for `PATCH {enabled: true}`. `PATCH {enabled: false}` admits a personal access token: disable is a kill switch. No service principal holds `MANAGE_MODULES` (`serviceGrantable: false`).
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/tenant-modules:
+    get:
+      operationId: listTenantModules
+      x-kn-caller: admin
+      summary: The tenant's installs (`VIEW_SETUP`), through the generic record list, sorted by `moduleId`.
+      parameters:
+      - name: filter[moduleId]
+        in: query
+        required: false
+        description: 'With spec p2/40''s operators: `filter[moduleId][eq]=acc-example`.'
+        schema:
+          type: string
+      - name: filter[status]
+        in: query
+        required: false
+        description: 'The generated status (C21): `active`, `pending`, `failed` or `disabled`; with spec p2/40''s operators.'
+        schema:
+          type: string
+      - name: filter[enabled]
+        in: query
+        required: false
+        description: '`true` or `false`; with spec p2/40''s operators.'
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of installs.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/modules/tenant-module.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-modules/{id}:
+    get:
+      operationId: getTenantModule
+      x-kn-caller: admin
+      summary: One install (`VIEW_SETUP`); another tenant's, or an uninstalled one, is `404`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The install.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateTenantModule
+      x-kn-caller: admin
+      summary: Disables or enables an install (`MANAGE_MODULES` and `CUSTOMIZE_APPLICATION`), or sets its settings (`MANAGE_MODULES`).
+      description: |-
+        Route `core.tenant-modules`. `enabled` and `settings` are the writable attributes: any other is `400 immutable` with `source.pointer` at it (`/data/attributes/version`). Enable and disable take only the tenant guard and the install row, under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`), so they serialize with every apply (C23).
+
+        `{enabled: false}` always succeeds unless a lock times out, and admits a personal access token: it sets `enabled`, suspends the principal (its tokens end), deletes the wasm bindings, enqueues the `disabled` notice and audits `tenant-module.disabled`.
+
+        `{enabled: true}` needs a signed-in session (`403 MODULE_CONSENT_NEEDS_SESSION`). It first reruns the checks that depend on the tenant or the catalog (spec p4/11's declarations and capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE`, and the consent bound for the enabling caller, for every grant); any failure is `409 MODULE_ENABLE_BLOCKED` with `meta.blockers`, and nothing changes. Then it resumes the principal, rewrites the bindings, clears `lastError`, enqueues `enabled` (or the held `installed` or `upgraded` notice) and audits `tenant-module.enabled`. Enabling a `failed` install that is already enabled is the retry: it sends its `installed` or `upgraded` notice again. Enabling an `active` or `pending` install changes nothing and answers `200`.
+
+        `settings` (kn-dev spec p4/04 C20) replaces the install's whole settings object. It needs `MANAGE_MODULES` and admits a personal access token: a setting is not consent. Each key is a definition of the installed version's `module-settings.json` (`400 unknownKey` at `/data/attributes/settings/<key>`), and each value is valid against its definition's schema (`400` with the constraint's code at that pointer). It audits `tenant-module.settings-changed` with the changed keys, never the values. The change holds for the next call to the module on every replica. With `enabled` in the same request, both are checked before either is written.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/tenant-module.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The install after the change.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-plans:
+    post:
+      operationId: planTenantModule
+      x-kn-caller: admin
+      x-kn-no-location: a plan is not stored
+      summary: Plans an install, an upgrade or an uninstall, without writing (`VIEW_SETUP`).
+      description: |-
+        Route `core.tenant-module-plans`. The plan reads under spec p2/31 R10's snapshot program and writes nothing. Refusals before a plan: a version or an install the caller cannot see is `404`; an install of a module the tenant already has is `409 MODULE_ALREADY_INSTALLED` with `meta.tenantModule`; an install of, or an upgrade to, a withdrawn registry version is `409 MODULE_VERSION_WITHDRAWN`; an upgrade to another module's version is `422 MODULE_ID_MISMATCH`; a `system`- or `platform`-tier version is platform-scoped, not a tenant install: `422 TIER_NOT_ALLOWED`. Everything else the apply would refuse is in the plan's `blockers`. An install by URL is two requests: the fetch (`POST /api/module-versions`), then the plan of the stored version.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/tenant-module-plan.v1.schema.json#/$defs/request
+      responses:
+        '200':
+          description: The plan; not persisted. Its id is its digest.
+          headers:
+            Cache-Control:
+              schema:
+                const: private, no-store
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/modules/tenant-module-plan.v1.schema.json#/$defs/document
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '413':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-applies:
+    get:
+      operationId: listTenantModuleApplies
+      x-kn-caller: admin
+      summary: The tenant's module applies (`VIEW_SETUP`), newest first, through the generic record list.
+      parameters:
+      - name: filter[moduleId]
+        in: query
+        required: false
+        description: 'With spec p2/40''s operators: `filter[moduleId][eq]=acc-example`.'
+        schema:
+          type: string
+      - name: filter[operation]
+        in: query
+        required: false
+        description: '`install`, `upgrade` or `uninstall`; with spec p2/40''s operators.'
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of the log.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/modules/tenant-module-apply.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: applyTenantModulePlan
+      x-kn-caller: admin
+      summary: Applies one reviewed module plan, all or nothing (`MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, a signed-in session).
+      description: |-
+        Route `core.tenant-module-applies`, tagged `session-only`: a personal access token, a service principal's token and a missing `amr` are refused at the edge, and core answers `403 MODULE_CONSENT_NEEDS_SESSION` to any `amr` but `oidc`. The body repeats the plan request and adds `planDigest`. One transaction (C14): spec p2/31's locks in their order under `config.apply.lock-timeout-ms` (`503 SCHEMA_BUSY` with `Retry-After`) and the install row; the plan is recomputed, and its own refusals win over a digest difference (`409 MODULE_ALREADY_INSTALLED`, `409 MODULE_VERSION_WITHDRAWN`); otherwise another digest is `409 PLAN_STALE` with `meta.currentPlanDigest`. Blockers, the caller's consent bound included, are `409 PLAN_BLOCKED` with `meta.blockers`; a destructive step without `allowDestructive` is `409 DESTRUCTIVE_NOT_ALLOWED` with `meta.steps`; past `quota.module-installs`, `409 QUOTA_EXCEEDED`. Any refusal, timeout or crash leaves the tenant as it was, DDL included, and leaves no row; a refused apply is audited `tenant-module.apply-refused`, best effort. The deadline is `config.apply.deadline-seconds`. A committed apply answers `201` with `Location` and its `tenant-module-applies` row, the consent record; the module's lifecycle notice is sent after the commit. An empty plan (an upgrade to the installed version) writes nothing and answers `200` with `meta.outcome: "no-changes"`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/tenant-module-apply.v1.schema.json#/$defs/create
+      responses:
+        '200':
+          description: The plan was empty; nothing was written.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/modules/tenant-module-apply.v1.schema.json#/$defs/noChanges
+        '201':
+          description: Applied; the consent record.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module-apply.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '413':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-applies/{id}:
+    get:
+      operationId: getTenantModuleApply
+      x-kn-caller: admin
+      summary: One module apply (`VIEW_SETUP`); another tenant's is `404`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The apply.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module-apply.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import test from 'node:test'
+import Ajv from 'ajv/dist/2020.js'
+import addFormats from 'ajv-formats'
+import { compileStandalone } from './standalone-schema.mjs'
+const read = path => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
+const ajv = new Ajv({ strict: false })
+addFormats(ajv)
+const templateSchema = read('schemas/notify/message-template.v1.schema.json')
+const template = ajv.compile(templateSchema)
+const collectionSchema = read('schemas/metadata/package.v1.schema.json')
+ajv.addSchema(read('schemas/metadata/picklist-options.v1.schema.json'))
+ajv.addSchema(read('schemas/metadata/formula.v1.schema.json'))
+ajv.addSchema(collectionSchema, 'package')
+const collection = ajv.compile({ $ref: 'package#/$defs/CollectionSpec' })
+const root = 'modules/kn-notify/package'
+
+test('notify templates use the shared collection definition and separate permissions', () => {
+  const definition = read('packages/core/collections/message-templates.json')
+  assert.equal(collection(definition), true, JSON.stringify(collection.errors))
+  assert.deepEqual(definition.naturalKey, ['key', 'locale'])
+  assert.equal(definition.moduleWrite, 'user', 'a module ships templates as the consenting admin (kn-dev spec p4/07 C29)')
+  assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
+  assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
+  const permissions = read(`${root}/records/permissions.json`)
+  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG'])
+  assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
+  assert.deepEqual(read(`${root}/records/profile-system-permissions.json`).records, permissions.records.map(record => ({ profileId: 'System Administrator', permissionName: record.name })))
+  for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
+})
+
+test('four English defaults validate with optional firstName and secret action links', () => {
+  const seeds = read(`${root}/records/message-templates.json`)
+  assert.equal(seeds.collection, 'message-templates')
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked'])
+  for (const row of seeds.records) {
+    assert.equal(template(row), true, JSON.stringify(template.errors))
+    assert.equal(row.locale, 'en')
+    assert.ok(!row.variables.required.includes('firstName'))
+    assert.match(row.html, /firstName\|default\('there'\)/)
+    assert.match(row.text, /firstName\|default\('there'\)/)
+    const validateVariables = ajv.compile(row.variables)
+    const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : '2030-01-01T00:00:00Z']))
+    assert.equal(validateVariables(variables), true, JSON.stringify(validateVariables.errors))
+    assert.equal(validateVariables({}), false)
+    if ('actionUrl' in row.variables.properties) {
+      assert.equal(row.variables.properties.actionUrl['x-kn-secret'], true)
+      assert.ok(!row.subject.includes('actionUrl'))
+    }
+  }
+})
+
+
+test('notification work carries only the message ID and rejects mail content', () => {
+  const queued = ajv.compile(read('schemas/events/notify-email-queued.v1.schema.json'))
+  const message = { messageId: '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c3003' }
+  assert.equal(queued(message), true)
+  for (const field of ['to', 'subject', 'html', 'text', 'variables', 'tenantId']) {
+    assert.equal(queued({ ...message, [field]: 'private' }), false)
+  }
+  assert.equal(queued({}), false)
+  assert.equal(queued({ messageId: 'not-a-uuid' }), false)
+  const definition = read('packages/core/collections/message-templates.json')
+  assert.equal(definition.fields.find(field => field.name === 'variables').schema,
+    'https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json')
+})
+
+
+test('internal template responses are limited to three bounded variants', () => {
+  const responseSchema = read('schemas/internal/message-template-variants.v1.schema.json')
+  const internalAjv = new Ajv({ strict: false }); addFormats(internalAjv)
+  internalAjv.addSchema(read('schemas/notify/message-template.v1.schema.json'))
+  const response = internalAjv.compile(responseSchema)
+  const example = structuredClone(responseSchema.examples[0])
+  assert.equal(response(example), true)
+  example.variants = Array.from({ length: 4 }, () => example.variants[0])
+  assert.equal(response(example), false)
+  assert.equal(responseSchema.properties.variants.maxItems, 3)
+  assert.match(templateSchema.properties.variables.description, /256 KiB/)
+})
+
+test('GET projections allow exact sparse fields while POST guarantees the complete resource', () => {
+  const schema = read('schemas/notify/email-message.v1.schema.json')
+  ajv.addSchema(read('schemas/jsonapi/error-document.schema.json'))
+  ajv.addSchema(read('schemas/jsonapi/document.schema.json'))
+  ajv.addSchema(schema)
+  const sparse = ajv.getSchema(schema.$id)
+  const created = ajv.compile({ $ref: `${schema.$id}#/$defs/createdDocument` })
+  const id = '019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0a00'
+  const resource = { type: 'email-messages', id, links: { self: `/acme/api/notify/email-messages/${id}` }, attributes: { status: 'QUEUED' } }
+  assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
+  assert.equal(created({ jsonapi: { version: '1.1' }, data: resource }), false)
+  const full = structuredClone(resource)
+  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', module: null, createdAt: '2026-11-03T08:00:00Z', sentAt: null }
+  full.relationships = { record: { data: null }, sentBy: { data: null }, flowRun: { data: null } }
+  assert.equal(created({ jsonapi: { version: '1.1' }, data: full }), true, JSON.stringify(created.errors))
+  delete resource.attributes
+  assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
+  resource.attributes = { body_html: 'SECRET' }
+  assert.equal(sparse(resource), false)
+  const record = ajv.compile({ $ref: `${schema.$id}#/$defs/recordIdentifier` })
+  assert.equal(record({ type: `a${'b'.repeat(99)}`, id }), true)
+  assert.equal(record({ type: 'invalid_collection', id }), false)
+})
+
+
+test('published template schema resolves its embedded recursive resource and rejects nested invalid schemas', () => {
+  const schema = read('schemas/config/types/message-templates.v1.schema.json')
+  const validator = new Ajv({ strict: false, allErrors: true })
+  addFormats(validator)
+  const check = compileStandalone(validator, schema)
+  const row = { key: 'sample', locale: 'en', name: 'Sample', subject: 'Hello', html: '<p>Hello</p>', variables: {
+    type: 'object', properties: { owner: { type: 'object', properties: { name: { type: 'string' } } } },
+  } }
+  assert.equal(check(row), true, JSON.stringify(check.errors))
+  const invalidType = structuredClone(row)
+  invalidType.variables.properties.owner.properties.name.type = 'arbitrary'
+  assert.equal(check(invalidType), false)
+  const forbiddenReference = structuredClone(row)
+  forbiddenReference.variables.properties.owner.properties.name.$ref = 'https://example.invalid/schema'
+  assert.equal(check(forbiddenReference), false)
+  const incomplete = structuredClone(schema)
+  delete incomplete.$defs
+  assert.throws(() => compileStandalone(new Ajv({ strict: false }), incomplete), /resolve reference/)
+})

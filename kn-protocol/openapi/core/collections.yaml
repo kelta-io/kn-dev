@@ -1,0 +1,138 @@
+# Collection definitions (spec p2/40 → Non-resource endpoints, `collection-definitions`; spec p1/07
+# → Wizard API contract and Schema endpoint contract). One resource type for the wizard's write and
+# the schema read, `id` the collection's `name`; it replaces `POST /api/collections/_define` and
+# `GET /api/collections/{name}/schema`. The generic `collections` and `fields` CRUD
+# (`/api/collections`, `/api/fields`) is slice p1/08's record API; the rules spec p1/07 adds to it
+# answer with the codes in errors.yaml.
+openapi: 3.1.0
+info:
+  title: Kelta Next collection definitions
+  version: 2.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix, behind core-authz's permission stage
+    (`CUSTOMIZE_APPLICATION`). Every write runs spec p1/03's write pipeline in one `TenantTx`
+    with the collection's table DDL (C1): a definition and its table commit or roll back together.
+    A DDL lock not granted within `metadata.ddl.lock-timeout-ms` answers `503` `SCHEMA_BUSY` with
+    `Retry-After: 1`. `collection-definitions` is a reserved collection name.
+
+    **Per-caller view (kn-dev spec p2/24 D2).** A caller outside the governance tier (one holding
+    no `writePermission` of `profile-field-permissions`) reads a definition through the `fields`
+    read scope: hidden fields leave `schema`, its `required` list and `fieldRecords`; a dependent
+    picklist's `dependency.mapping` is left out when its controller is hidden; `READ_ONLY` shows
+    as `readOnly: true`. `schemaHash` is computed over that view, so it can differ per caller. The
+    governance tier reads the complete definition, and no hidden value in any tier. A write's
+    `included` records follow the same scopes.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/collection-definitions:
+    get:
+      operationId: listCollectionDefinitions
+      x-kn-caller: member
+      summary: Every active collection's definition, with its JSON Schema (spec p2/10 K5).
+      description: |
+        The active collections the caller may see (the same set as `GET /api/collections`),
+        sorted by `name` unless `sort` asks otherwise, paged (spec p2/40 rule 10). Each resource
+        carries `schema` and `schemaHash` (spec p2/10 K1): `@kn/sdk`'s generator reads this list
+        once, with `fields[collection-definitions]=name,schema,schemaHash`. `filter[name]`
+        (`filter[name][eq]`, `filter[name][in]`) selects by name; `include` admits `collection`
+        and `fieldRecords`. Any other parameter answers `400` `INVALID_QUERY`.
+      parameters:
+        - { $ref: '#/components/parameters/filterName' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/sort' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageSize' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/fieldsByType' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/include' }
+      responses:
+        '200':
+          description: One page of `collection-definitions` resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createCollectionDefinition
+      x-kn-caller: admin
+      summary: Create a collection, its fields and its table in one call, all or nothing (spec p1/07 C20).
+      description: |
+        `data.type` must be `collection-definitions` (`409` `TYPE_CONFLICT`); a `data.id` is `403`
+        `CLIENT_ID_UNSUPPORTED`. Then the whole document is checked, and every problem is
+        answered at once on its pointer (`/data/attributes/<key>`,
+        `/data/attributes/fields/<i>/<key>`, `/data/attributes/fields/<i>/reference/collection`).
+        Then the collection (with its four audit fields), each field in order and
+        `displayFieldId` are written through the write pipeline, each with its history version and
+        `ConfigChanged`. A later failure rolls back everything and answers on the pointer of the
+        element that failed. The answer includes the `collections` record and the `fields`
+        records by default.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/metadata/collection-definition.v1.schema.json' }
+      responses:
+        '201':
+          description: The `collection-definitions` resource, its `collection` and `fieldRecords` (field order, audit fields first) in `included`.
+          headers:
+            Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/collection-definitions/{name}:
+    get:
+      operationId: getCollectionDefinition
+      x-kn-caller: admin
+      summary: A collection's definition and its active fields in field order (spec p1/07 R23).
+      description: |
+        No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is
+        `400` `INVALID_QUERY`. An unknown or inactive name answers `404` `COLLECTION_NOT_FOUND`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+      responses:
+        '200':
+          description: The `collection-definitions` resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/collection-schema.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  parameters:
+    filterName:
+      name: filter[name]
+      in: query
+      required: false
+      description: The collection with this name (exact). `filter[name][eq]` is the same; `filter[name][in]` takes a comma-separated list.
+      schema: { type: string }
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

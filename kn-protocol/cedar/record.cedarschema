@@ -1,0 +1,56 @@
+// P2/14 generation template. Collection identities are UUID entity ids, not source text.
+// Every metadata name maps injectively to c_ + lowercase hex(UTF-8 name), including all
+// bytes; no normalization, punctuation removal or untrusted source interpolation.
+// The compiler adds one resource entity type per served collection using that encoding.
+// This minimal example serves the metadata collection name "items" as c_6974656d73.
+entity Tenant;
+entity Group;
+entity Share = { target: Group };
+// Grants are sets of collection UUID identities, never record field values. The four
+// constant action policies consult these generated trusted entity sets. admin* sets contain
+// only the extra system-collection decisions requiring the separate platform-admin fact.
+entity Profile = {
+  tenant: Tenant,
+  readCollections: Set<String>, createCollections: Set<String>,
+  editCollections: Set<String>, deleteCollections: Set<String>,
+  adminReadCollections: Set<String>, adminCreateCollections: Set<String>,
+  adminEditCollections: Set<String>, adminDeleteCollections: Set<String>,
+  // P2/24: field UUID identities, never field values. hiddenFields denies read and write;
+  // readOnlyFields denies write. readOnlyFields includes what the stored-value closure derives.
+  hiddenFields: Set<String>, readOnlyFields: Set<String>,
+  // P2/25: whether a catalog permission held by this profile exempts it from an ALL owner scope
+  // for that action, computed from the catalog's dataActions. absent* sets hold the collection
+  // identities only an absent permission list grants, which a PORTAL caller never gets.
+  ownerExemptCreate: Bool, ownerExemptRead: Bool, ownerExemptEdit: Bool, ownerExemptDelete: Bool,
+  absentRead: Set<String>, absentCreate: Set<String>, absentEdit: Set<String>, absentDelete: Set<String>,
+};
+// P2/25: callerType is INTERNAL, PORTAL or SERVICE, set per request from the principal's row.
+entity User in [Group] = { tenant: Tenant, profile: Profile, platformAdmin: Bool, callerType: String };
+// P2/25: the anonymous caller, one per tenant, named by the bundle. It owns nothing, so it has no
+// owner branch. Its profile's grant sets are the Guest decision's, filled by the compiler.
+entity Guest = { tenant: Tenant, profile: Profile };
+// P2/25: owner is left unknown at decision time: an owner forbid survives as a residual that the
+// compiler lowers by policy id, never by reading it. config is true on a `kind: config` collection.
+entity c_6974656d73 = { tenant: Tenant, id: String, owner?: User, config: Bool };
+// P2/24: a served field by its UUID. The compiler alone constructs it. A companion column has no
+// entity: it inherits its parent's decision.
+entity Field = { tenant: Tenant, id: String };
+action "read", "create", "edit", "delete" appliesTo {
+  principal: [User, Guest],
+  resource: [c_6974656d73],
+  context: {},
+};
+// P2/24: three constant field policies decide every (profile, field): a default permit of both
+// actions, `forbid field.read` when hidden, `forbid field.write` when hidden or read-only.
+action "field.read", "field.write" appliesTo {
+  principal: [User, Guest],
+  resource: [Field],
+  context: {},
+};
+// Group membership and shares are empty; no policies grant through either relation.
+// Policy literals and entities use Cedar's typed AST/JSON constructors. No record field
+// attributes are exposed. Strict validation and zero diagnostic errors are mandatory.
+
+// Resource id is its collection UUID, identical to its entity UID id. The compiler alone
+// constructs this entity; callers never supply it. Read-only collection IDs enter no write
+// set. No action implies another. Unknown profile/collection/entity and any diagnostic deny.

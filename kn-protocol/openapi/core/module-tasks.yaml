@@ -1,0 +1,270 @@
+# Module invocation's API (kn-dev spec p4/04 §7): what an install's service principal calls while it
+# works (its tasks, heartbeats, credential reads) and an admin's health check. Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The calls the platform makes
+# to a module (`/actions/{key}`, `/jobs/{key}`, `/health`) are `module/openapi.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next module tasks, credential reads and health checks
+  version: 1.0.0
+  description: |-
+    A module's action runs as a flow task and its job as a job run (kn-dev spec p4/04). Three routes here are called by the module itself, with its install's principal token (`Kn-Access-Token` of the call, used as `Authorization: Bearer`): a caller that is not the `SERVICE` principal of an install is `403 FORBIDDEN` on each. The fourth is an admin's.
+
+    `module-tasks` (`schemas/modules/module-task.v1.schema.json`) is one async action call waiting for its outcome: a system collection (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`) on the generic record routes for admins (`filter[tenantModule]`, `filter[status]`, newest first). The dedicated `GET` and `PATCH /api/module-tasks/{id}` are matched before the generic `/{collection}/{id}` and serve the install's own principal. There is no task token: the task's id and the principal's token identify the caller.
+
+    The heartbeat's and the credential read's answers carry a secret: `Cache-Control: no-store`, no `Location`, a fresh id that is not stored, and a body no log keeps.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-tasks/{id}:
+    get:
+      operationId: getModuleTask
+      x-kn-caller: member
+      summary: One task. An install's principal reads its own; an admin (`VIEW_SETUP`) reads any of the tenant's.
+      description: Route `core.module-tasks`. For a service principal, another install's task, another tenant's and an unknown id are the same `404 NOT_FOUND`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The task.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-task.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: completeModuleTask
+      x-kn-caller: member
+      summary: The module completes its task, once, as its install's principal.
+      description: |-
+        Route `core.module-tasks` (kn-dev spec p4/04 C12). Attributes `{status: "SUCCEEDED", output}` or `{status: "FAILED", error: {name, cause?}}`. Checks, in order: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the task exists and is that install's, else `404 NOT_FOUND`; (3) the body: any other attribute or status is `400` at its pointer, an output that is not an object or is larger than `modules.actions.max-response-bytes` is `400 maxBytes`, an output outside the action's `outputSchema` or an error name its `flow-tools` row does not list is `422 MODULE_TASK_OUTCOME_INVALID` with the constraint in `meta`; (4) the task is `PENDING` and not past `expiresAt`, else `409 MODULE_TASK_FINAL` with `meta.status`. A refused completion changes nothing.
+
+        The task takes the outcome and its waiting step resumes: the output goes through the task state's result path, the error to its `retry` and `catch`. A completion that arrives before the platform has read the call's `202` is kept and taken when the step parks. Repeating a completion with the same outcome answers `200` again; a different one is `409 MODULE_TASK_FINAL`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-task.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The task after the completion.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-task.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/module-task-heartbeats:
+    post:
+      operationId: createModuleTaskHeartbeat
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation.
+      summary: A waiting module gets a fresh principal token for its task.
+      description: |-
+        Route `core.module-task-heartbeats` (kn-dev spec p4/04 C14), as the install's principal, with relationship `task`. The checks are the completion's (1), (2) and (4): `403 FORBIDDEN`, `404 NOT_FOUND`, `409 MODULE_TASK_FINAL`. It sets the task's `lastHeartbeatAt` and answers the install's current access token, minted when less than half its lifetime is left. It never extends the task: once the task is final or expired no token is handed out. No token available is `503 MODULE_TOKEN_UNAVAILABLE` with `Retry-After`. The answer is `Cache-Control: no-store`, and its body is kept out of every log.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-task-heartbeat.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The token and the task's deadline.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-task-heartbeat.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/module-credential-reads:
+    post:
+      operationId: createModuleCredentialRead
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation.
+      summary: A module reads a credential its install's consent lists (`modules.credential`).
+      description: |-
+        Route `core.module-credential-reads` (kn-dev spec p4/04 C24, C25), as the install's principal. Attributes `key` and optional `purpose`. Checks, in order, before anything is opened: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) `key` is in the `credentials` of the install's last apply (the consent record, never the manifest alone), else `403 CREDENTIAL_NOT_DECLARED`; (4) the tenant's credential of that name exists, is active, has a secret and is of the consented type, else `422 CREDENTIAL_UNAVAILABLE`; (5) for each binding property of the credential's type whose value is a host or a URL, its host (with a URL's explicit port, that `host:port`) is one of the consent's egress entries, else `422 CREDENTIAL_BINDING_MISMATCH`; (6) the install's read rate `modules.credential-reads.max-per-minute`, else `429` with `Retry-After`.
+
+        The read sets the credential's `lastUsedAt` and is audited `credential.read` with the principal as the actor, the install, the module id and `purpose`. A refusal is counted and logged with its reason and returns no secret. Only tenant credentials are readable. The answer is `Cache-Control: no-store`, and its body is kept out of every log.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-credential-read.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The credential's properties and secret.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-credential-read.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-health-checks:
+    post:
+      operationId: createTenantModuleHealthCheck
+      x-kn-caller: admin
+      x-kn-no-location: Nonpersisted check; its fresh resource id has no GET, list or retained representation.
+      summary: Checks one install's health now (`VIEW_SETUP`).
+      description: |-
+        Route `core.tenant-module-health-checks` (kn-dev spec p4/04 C32), with relationship `tenantModule`; a personal access token may. It sends one signed `GET {baseUrl}/health` now, whatever the breaker's state, within `modules.health.timeout-ms`, and answers what it saw and the install's `health` after it. Its outcome counts as any probe's: a healthy answer closes an open breaker, a failed one counts against it. An unknown install is `404`. An install that is not `active` or has no base URL is `409 MODULE_NOT_ACTIVE`. Past `modules.health.checks-per-minute` per install, `429` with `Retry-After`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/tenant-module-health-check.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The check's result.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module-health-check.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token, a personal access token, or (the three module routes) an install's principal token, verified by the edge.

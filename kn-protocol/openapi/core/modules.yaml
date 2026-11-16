@@ -1,0 +1,62 @@
+# The module JWKS (kn-dev spec p4/02 C6): the public keys modules verify core's call assertions
+# with. Tenantless, unauthenticated and not JSON:API (RFC 7517).
+openapi: 3.1.0
+info:
+  title: Kelta Next module keys
+  version: 1.0.0
+  description: |
+    The module issuer is `{platform.public-base-url}/api/modules` (C8), and its key set is
+    `{iss}/.well-known/jwks.json`, so a module configures one value. One set for every tenant:
+    tenancy is a claim of each assertion. Route `core.modules.jwks` (`base: root`,
+    `tenant: false`, `auth: public`, target `kn-core`): the edge resolves no tenant and signs no
+    `Kn-Assertion` for it, and its public-route admission applies (spec p2/18). Core serves it
+    from its in-memory ring, with no database read. The `principal-grant` ring is never in it.
+servers:
+- url: /
+paths:
+  /api/modules/.well-known/jwks.json:
+    get:
+      operationId: getModuleJwks
+      x-kn-jsonapi: false
+      x-kn-standard: RFC 7517 JWK Set (media type application/jwk-set+json, §8.5)
+      x-kn-caller: public
+      summary: The `module-call` ring's public keys.
+      security: []
+      parameters:
+      - name: If-None-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: |
+            The `module-call` ring's `next`, `current` and `previous` keys when present, in that
+            order, each with exactly `kty`, `crv`, `x`, `y`, `kid`, `use` and `alg`. A credential on
+            the request changes nothing.
+          headers:
+            Cache-Control:
+              description: '`public, max-age=<modules.jwks.max-age-seconds>` (60–3600, default 300).'
+              schema: { type: string, pattern: '^public, max-age=[0-9]+$' }
+            ETag:
+              description: A strong entity tag of the set.
+              schema: { type: string, pattern: '^"[^"]+"$' }
+          content:
+            application/jwk-set+json:
+              schema: { $ref: '../../schemas/modules/module-jwks.v1.schema.json' }
+        '304':
+          description: '`If-None-Match` matches the current `ETag`; the same `ETag` and `Cache-Control`, no body.'
+        '503':
+          description: The ring is not loaded yet (the startup task `module signing keys` has not finished).
+    head:
+      operationId: headModuleJwks
+      x-kn-jsonapi: false
+      x-kn-standard: RFC 9110 HEAD of the RFC 7517 JWK Set above
+      x-kn-caller: public
+      summary: The same headers as `GET`, no body.
+      security: []
+      responses:
+        '200':
+          description: The `GET` answer's headers.
+        '304':
+          description: As `GET`.

@@ -1,0 +1,491 @@
+# The caller's UI manifest (spec p2/09a → `GET /api/ui/manifest`; spec p2/40 → Non-resource
+# endpoints, S8): the `ui-manifests` singleton. Documents are `schemas/jsonapi/document.schema.json`;
+# codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next UI manifest
+  version: 1.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix, read in one `TenantTx` and never paged.
+    The shell's boot step 6 reads it beside `/api/me?include=permissions` and the `client`
+    settings, in place of the generic reads of `ui-routes` and `ui-setup-categories` (which
+    stay). A route row is in the answer when it is enabled and its `permissions` is empty or the
+    caller's effective system permissions grant at least one name of it (spec p1/06 R27); a
+    setup category only when a returned route names it. So a user who may open no setup route
+    gets no setup route, chrome or category, and the shell never loads the setup bundle for them.
+
+    Copy (kn-dev spec p2/41 → Copy): `/api/ui/messages` is the caller's `ui-message-catalogs`
+    singleton, in the caller's locale; admin copy reaches only callers with setup access.
+
+    Safe mode (kn-dev spec p2/41 → Recovery): `/api/ui/safe/**` serves the embedded package's
+    seeded admin rows instead of the tenant's, to a caller with current `CUSTOMIZE_APPLICATION`
+    or an effective platform-admin grant in this tenant (uniform `404` otherwise). It grants
+    nothing; `POST /api/ui/safe/entries` audits the entry.
+
+    Menus (spec p2/22 → Manifest): `menus` holds the caller's visible shared `ui-menus` rows, and
+    `favorites` the caller's personal row or null. Each tree is filtered for the caller, sources
+    are expanded and every link's label is filled in. A menu is presentation, never authorization.
+
+    Personal rows (spec p2/22 P1–P8): `/api/me/ui-menus` reads and writes the caller's own rows of
+    `ui-menus` (at most one). The server sets the owner, which is in neither a request nor a
+    response. A row of another user answers `404` `NOT_FOUND`. Shared rows stay on the generic
+    `/api/ui-menus`, which never serves or accepts a personal row. Any signed-in caller may use
+    these routes: they need no other permission.
+
+    List views (kn-dev spec p2/28): `/api/me/list-views` reads and writes the caller's own saved
+    views, the same personal-row rules; its list takes `filter[collectionId][eq]` and no other
+    parameter. Shared views stay on the generic `/api/list-views`, which serves only views of
+    collections the caller may read (`readThrough`). A user's views per collection stop at
+    `ui.list-views.max-personal-per-collection` (`400`, pointer `/data/attributes/_record`); a
+    second default for one collection and owner is `409` `DEFAULT_VIEW_EXISTS` with
+    `meta.existing`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/ui/manifest:
+    get:
+      operationId: getUiManifest
+      x-kn-caller: member
+      summary: The routes the caller may open and the setup categories they name.
+      description: |
+        The `ui-manifests` singleton (`id` = the caller's user id) with `routes` and
+        `setupCategories` always included. Admits no query parameter: any one answers `400`.
+        `Cache-Control: no-store`. A missing or bad session is `401`; a caller without
+        `API_ACCESS` is `403` (as `/api/me/permissions`).
+      responses:
+        '200':
+          description: The manifest document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/ui-manifest.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/ui/messages:
+    get:
+      operationId: getUiMessages
+      x-kn-caller: member
+      summary: The caller's message catalog, in the caller's locale.
+      description: |
+        The `ui-message-catalogs` singleton (kn-dev spec p2/41 → Copy), `id` the chosen locale:
+        the caller's `users.locale`, then its language, then `en`. `messages` holds the
+        `ui-messages` rows of area `app`, plus rows of area `setup` only for a caller with setup
+        access, so a member never receives admin copy. Read per request in one `TenantTx`, never
+        cached. Admits no query parameter: any one answers `400`. `Cache-Control: no-store`. A
+        missing or bad session is `401`; a caller without `API_ACCESS` is `403`.
+      responses:
+        '200':
+          description: The catalog document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/ui-message-catalog.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/ui/safe/manifest:
+    get:
+      operationId: getSafeUiManifest
+      x-kn-caller: admin
+      summary: Safe mode's manifest, built from the embedded package's rows.
+      description: |
+        Safe mode (kn-dev spec p2/41 → Recovery). Eligible: a caller with current
+        `CUSTOMIZE_APPLICATION`, or an effective platform-admin grant in this tenant; anyone else
+        gets the uniform `404 NOT_FOUND`. The `ui-manifests` document of `GET /api/ui/manifest`,
+        filtered per caller by the same rules, but its rows come from `core_model`'s embedded
+        packages, modules included, and setup access is computed over the embedded routes. It
+        reads no `ui-*` row of the tenant, so a broken row cannot break it. It grants nothing:
+        every API call is authorized as usual. No audit (the `POST …/entries` is). Admits no
+        query parameter. `Cache-Control: no-store`.
+      responses:
+        '200':
+          description: The safe manifest document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/ui-manifest.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/ui/safe/views/{name}:
+    get:
+      operationId: renderSafeUiView
+      x-kn-caller: admin
+      summary: One packaged view definition, for safe mode.
+      description: |
+        Safe mode's render (kn-dev spec p2/41 → Recovery): the `view-renders` document of
+        `GET /api/ui-views/{name}/render`, from the embedded package's `ui-views` row of that
+        name, after the same admission (setup access computed over the embedded routes). A
+        caller not eligible for safe mode, or a name no package holds or the caller may not
+        render, answers the uniform `404`. Safe mode has no watch: the shell re-admits by this
+        route at each tick. Admits no query parameter. `Cache-Control: no-store`.
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: { $ref: '../../schemas/ui/view.v1.schema.json#/$defs/key' }
+      responses:
+        '200':
+          description: The render document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/view-render.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/ui/safe/messages:
+    get:
+      operationId: getSafeUiMessages
+      x-kn-caller: admin
+      summary: Safe mode's message catalog, from the embedded package's rows.
+      description: |
+        The `ui-message-catalogs` singleton of `GET /api/ui/messages`, built from the embedded
+        package's `ui-messages` rows instead of the tenant's (kn-dev spec p2/41 → Recovery). A
+        caller not eligible for safe mode gets the uniform `404`. Admits no query parameter.
+        `Cache-Control: no-store`.
+      responses:
+        '200':
+          description: The catalog document.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/ui-message-catalog.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/ui/safe/entries:
+    post:
+      operationId: createSafeUiEntry
+      x-kn-caller: admin
+      x-kn-no-location: Nonpersisted entry; its fresh resource id has no GET, list or retained representation.
+      summary: Records the caller entering safe mode.
+      description: |
+        The shell's boot posts this before it enters safe mode (kn-dev spec p2/41 → Recovery);
+        if it fails, the shell does not enter. Eligibility as the other safe routes (uniform
+        `404` otherwise). In one transaction core enqueues the tenant audit event
+        `ui.safe-mode.entered` through the outbox, with the caller as actor and `details` `{}`.
+        Grants nothing. `attributes` is `{}`. Admits no query parameter.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/ui/ui-safe-entry.v1.schema.json#/$defs/request' }
+      responses:
+        '201':
+          description: The entry.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/ui/ui-safe-entry.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/me/ui-menus:
+    get:
+      operationId: listOwnMenus
+      x-kn-caller: member
+      summary: The caller's personal menus (at most one).
+      responses:
+        '200':
+          description: The list.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnMenu
+      x-kn-caller: member
+      summary: Creates the caller's personal menu. A second one answers `409`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalMenuWrite' }
+      responses:
+        '201':
+          description: The new row, with `Location` its `links.self`.
+          headers:
+            Location:
+              schema: { type: string }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/ui-menus/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getOwnMenu
+      x-kn-caller: member
+      summary: One of the caller's personal menus.
+      responses:
+        '200':
+          description: The row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnMenu
+      x-kn-caller: member
+      summary: Updates the caller's personal menu. A stale `If-Match` answers `409` `STALE_WRITE`.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalMenuWrite' }
+      responses:
+        '200':
+          description: The updated row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnMenu
+      x-kn-caller: member
+      summary: Deletes the caller's personal menu.
+      responses:
+        '204':
+          description: Deleted.
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/me/list-views:
+    get:
+      operationId: listOwnListViews
+      x-kn-caller: member
+      summary: The caller's saved list views, of one collection with `filter[collectionId][eq]`.
+      parameters:
+        - name: filter[collectionId][eq]
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The list.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    post:
+      operationId: createOwnListView
+      x-kn-caller: member
+      summary: Saves a list view for the caller. Past the limit per collection answers `400`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalListViewWrite' }
+      responses:
+        '201':
+          description: The new row, with `Location` its `links.self`.
+          headers:
+            Location:
+              schema: { type: string }
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+  /api/me/list-views/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: getOwnListView
+      x-kn-caller: member
+      summary: One of the caller's saved list views.
+      responses:
+        '200':
+          description: The row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+    patch:
+      operationId: updateOwnListView
+      x-kn-caller: member
+      summary: Updates one of the caller's list views. A stale `If-Match` answers `409` `STALE_WRITE`.
+      parameters:
+        - name: If-Match
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/PersonalListViewWrite' }
+      responses:
+        '200':
+          description: The updated row.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+    delete:
+      operationId: deleteOwnListView
+      x-kn-caller: member
+      summary: Deletes one of the caller's list views.
+      responses:
+        '204':
+          description: Deleted.
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+components:
+  schemas:
+    PersonalMenuWrite:
+      description: A write of a personal row. `owner` is refused, and `region` stays null.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: ui-menus }
+            id: { type: string, format: uuid }
+            attributes: { $ref: '../../schemas/ui/generated/ui-menus-attributes.v1.schema.json' }
+    PersonalListViewWrite:
+      description: A write of a saved list view. `ownerId` is refused; `collectionId` is a to-one relationship to `collections`, immutable after create.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          properties:
+            type: { const: list-views }
+            id: { type: string, format: uuid }
+            attributes: { $ref: '../../schemas/ui/generated/list-views-attributes.v1.schema.json' }
+            relationships:
+              type: object
+              properties:
+                collectionId:
+                  type: object
+                  required: [data]
+                  properties:
+                    data:
+                      type: object
+                      required: [type, id]
+                      properties:
+                        type: { const: collections }
+                        id: { type: string, format: uuid }
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

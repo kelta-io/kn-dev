@@ -1,0 +1,123 @@
+# Components every JSON:API operation shares (kn-dev spec p2/40 → The rule, as checks). No paths:
+# the API files reference these. Documents are `schemas/jsonapi/document.schema.json`; codes,
+# titles and details are in `errors.yaml`.
+#
+# Every API operation (`/api/**`, and kn-identity's operations tagged `x-kn-jsonapi: true`):
+# - answers `Content-Type: application/vnd.api+json` with no parameter on every response with a
+#   body; `204` has no body;
+# - runs the negotiation layer first, before authentication, routing to a handler or reading the
+#   body: `Accept` (`406` `NOT_ACCEPTABLE`), then `Content-Type` on a body (`415`
+#   `UNSUPPORTED_MEDIA_TYPE`), then the query parameters (`400` `INVALID_QUERY`, `source.parameter`
+#   the name as sent: a name that is neither a JSON:API family the operation declares nor an
+#   implementation parameter it declares);
+# - declares `x-kn-caller` (`member`, `admin` or `platform`: whom the conformance suite calls it
+#   as) and, on a `201`, `Location` unless `x-kn-no-location` says why not.
+#
+# Query parameter convention: an operation lists every query parameter it admits. A family member
+# whose name the client picks is written as a template with `x-kn-name-pattern`:
+# `fields[{type}]`, `filter[{field}]`, `filter[{field}][{op}]`. `scripts/jsonapi-lint.mjs` reads
+# the families from the names (`include`, `fields[…]`, `sort`, `page[number]`, `page[size]`,
+# `filter[…]`); any other name is an implementation parameter and must contain a character outside
+# `a-z` (`fromVersion`, `confirmDestructive`).
+openapi: 3.1.0
+info:
+  title: Kelta Next JSON:API components
+  version: 1.0.0
+  description: Shared parameters, headers and responses of the JSON:API operations. No operation of its own.
+components:
+  parameters:
+    include:
+      name: include
+      in: query
+      required: false
+      description: |
+        Comma-separated relationship paths to include (compound document: full linkage, each
+        resource once). An operation that admits it lists its paths; any other path answers
+        `400` `INVALID_QUERY`, `source.parameter` `include`.
+      schema: { type: string }
+    fieldsByType:
+      name: fields[{type}]
+      in: query
+      required: false
+      x-kn-name-pattern: '^fields\[([^\]]+)\]$'
+      description: |
+        A sparse fieldset: comma-separated attribute and relationship names of `{type}`. Every
+        resource of that type in `data` and `included` has exactly those fields (`type`, `id`,
+        `links` and `meta` stay). An unknown name answers `400` `INVALID_QUERY`,
+        `source.parameter` `fields[{type}]`. Plain `fields` (no type) is `400`.
+      schema: { type: string }
+    sort:
+      name: sort
+      in: query
+      required: false
+      description: Comma-separated field names; `-` before a name sorts it descending.
+      schema: { type: string }
+    pageNumber:
+      name: page[number]
+      in: query
+      required: false
+      description: From 1. Below 1 or unparsable is the default, 1.
+      schema: { type: string, default: '1' }
+    pageSize:
+      name: page[size]
+      in: query
+      required: false
+      description: |
+        Default: the setting `query.page-size.default` (20), itself clamped to `max-http`.
+        Clamped to 1 – `query.page-size.max-http` (200). Unparsable is the default. Only a size
+        above the maximum adds `meta.page.requestedSize` and `meta.page.clamped: true`.
+      schema: { type: string, default: '20' }
+  headers:
+    X-Request-Id:
+      description: The request id, on every response; equals `meta.requestId` of an error.
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
+    Location:
+      description: The created resource's URL, equal to its `data.links.self` (`/{slug}/api/…`).
+      required: true
+      schema: { type: string, pattern: '^/' }
+  responses:
+    Deleted:
+      description: Done; no body and no `Content-Type`.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    NotAcceptable:
+      description: |
+        `NOT_ACCEPTABLE`, `source.header` `Accept`: every `application/vnd.api+json` instance in
+        `Accept` has a parameter other than `ext` or `profile`, or an unsupported `ext`.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    UnsupportedMediaType:
+      description: |
+        `UNSUPPORTED_MEDIA_TYPE`, `source.header` `Content-Type`: the body's `Content-Type` is
+        missing, not `application/vnd.api+json` (`application/json` included), or has a parameter
+        other than `ext` or `profile`, or an unsupported `ext`.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    Unavailable:
+      description: |
+        Retryable. `QUERY_TIMEOUT`: the request passed `api.request-timeout-seconds` or a statement
+        timed out, and nothing was written; narrow the query. `DATABASE_BUSY` (with `Retry-After`):
+        a pool timeout, a deadlock, a serialization failure, or a definition that changed twice
+        during the request. `SCHEMA_BUSY` (with `Retry-After: 1`): a DDL lock not granted in time.
+      headers:
+        X-Request-Id: { $ref: '#/components/headers/X-Request-Id' }
+        Retry-After:
+          description: Seconds, from the setting `api.retry-after-seconds` (default 1).
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }

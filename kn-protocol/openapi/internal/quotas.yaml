@@ -1,0 +1,74 @@
+# Internal quota usage reports (kn-dev spec p2/06 → Usage). Never routed by the edge (it answers
+# 404 for `/internal/**`). Caller: kn-edge's API-call counter (slice p2/18), reporting
+# `quota.api-calls-per-day` in batches.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal quota usage
+  version: 1.0.0
+  description: |
+    Authenticated as every internal call (`KN_INTERNAL_TOKEN` as `Authorization: Bearer
+    <token>`, compared in constant time; a missing or wrong token answers 401 with no body).
+
+    Each entry adds `amount` to a `period` quota's usage for one tenant and period, without
+    refusing (core's `QuotaMeter::record`): the usage was already admitted elsewhere. Entries are
+    grouped by tenant and recorded in one `TenantTx` per tenant. An entry for an unknown or
+    `DECOMMISSIONED` tenant is skipped. A report is a delta: a retried call counts twice, so a
+    caller sends each batch once. The displayed usage is advisory; the edge's budget enforces it.
+paths:
+  /internal/quota-usage:
+    post:
+      operationId: reportQuotaUsage
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [entries]
+              additionalProperties: false
+              properties:
+                entries:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items:
+                    type: object
+                    required: [tenantId, key, periodStart, amount]
+                    additionalProperties: false
+                    properties:
+                      tenantId: { type: string, format: uuid }
+                      key:
+                        type: string
+                        maxLength: 128
+                        description: A setting whose definition has a `period` quota.
+                      periodStart:
+                        type: string
+                        format: date-time
+                        description: A UTC period boundary of the key (midnight; the first of the month for `month`), not after the current period.
+                      amount: { type: integer, minimum: 1, maximum: 1000000000 }
+      responses:
+        '200':
+          description: Recorded.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded, skipped]
+                additionalProperties: false
+                properties:
+                  recorded: { type: integer, minimum: 0 }
+                  skipped: { type: integer, minimum: 0, description: Entries for an unknown or decommissioned tenant. }
+        '400':
+          description: Any invalid entry (an unknown key, a key without a `period` quota, a periodStart that is not a boundary or is in the future, an amount out of range, more than 1000 entries); nothing is recorded.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The registry has not loaded yet, or the database is busy; nothing is recorded.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

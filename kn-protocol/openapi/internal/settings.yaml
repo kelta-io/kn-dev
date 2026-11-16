@@ -1,0 +1,53 @@
+# Internal settings layers (spec p1/04 → Internal layers endpoint, C21; Q6). Never routed by the
+# edge (it answers 404 for `/internal/**`). kn-edge and kn-identity load their settings cache
+# from it with the `kn-settings` client and resolve with the same code core uses. Callers:
+# kn-edge (slice p1/10), kn-identity (slice p1/09a), kn-notify (slice p2/07).
+openapi: 3.1.0
+info:
+  title: Kelta Next internal settings
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Per-caller credentials replace it in Phase 4 (spec 04 Q6, spec 06).
+    Core answers the platform part from its in-memory registry (no database read) and a tenant's
+    part from that tenant's snapshot, loaded in the tenant's own `TenantTx`. Profile values and
+    `/internal/settings/users/{userId}` join when profile and user values land (Q29).
+paths:
+  /internal/settings/layers:
+    get:
+      operationId: getSettingsLayers
+      parameters:
+        - name: prefix
+          in: query
+          required: false
+          description: A key prefix (`edge.`, `identity.`, `notify.`, or one exact key); repeat it. Without one, every key.
+          explode: true
+          schema:
+            type: array
+            items: { type: string, maxLength: 128 }
+        - name: tenantId
+          in: query
+          required: false
+          description: Adds that tenant's layer (`tenant` in the answer).
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The layers.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/settings/settings-layers.v1.schema.json' }
+        '400':
+          description: A malformed `tenantId`.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The registry has not loaded yet (the process is not ready), or a tenant snapshot could not load.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

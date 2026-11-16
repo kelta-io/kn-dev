@@ -1,0 +1,104 @@
+# kn-identity's internal listener (spec p1/09a → Internal calls; spec p1/10 X8; kn-dev spec p4/02
+# C19). Never routed by the edge (it answers 404 for `/internal/**`). Callers: kn-edge, to verify
+# kn-identity's bearer tokens; kn-core, to get a service principal's access token.
+openapi: 3.1.0
+info:
+  title: Kelta Next identity internal
+  version: 1.0.0
+  description: |
+    Served on `KN_IDENTITY_INTERNAL_PORT` (a listener that serves nothing else; in the all-in-one
+    binary, on the process's one listener next to core's `/internal/**`). Authenticated with
+    `KN_INTERNAL_TOKEN` as `Authorization: Bearer <token>`, compared in constant time; a missing or
+    wrong token answers 401 with no body.
+paths:
+  /internal/jwks:
+    get:
+      operationId: getInternalJwks
+      security: [{ internalToken: [] }]
+      responses:
+        '200':
+          description: 'The same public key set as `{I}/oauth2/jwks` (public members only), `Cache-Control: no-store`.'
+          content:
+            application/json:
+              schema: { $ref: './oidc.yaml#/components/schemas/Jwks' }
+        '401': { description: "A missing or wrong internal token." }
+  /internal/oauth2/token:
+    post:
+      operationId: postInternalServiceToken
+      summary: A service principal's access token (RFC 7523 §2.1, kn-dev spec p4/02 C19–C21).
+      description: |
+        Caller: kn-core, before a tenant-scoped module call. `KN_INTERNAL_TOKEN` says the caller is
+        a platform service; the grant request, a JWT signed with a key of core's `principal-grant`
+        ring (`schemas/modules/principal-grant.v1.schema.json`), says it is core and names the
+        principal. kn-identity reads core's keys from `GET /internal/modules/principal-grant-jwks`
+        (`openapi/internal/modules.yaml`) and checks, in order: (1) the internal token (`401`, no
+        body); (2) the form: exactly `grant_type` and `assertion`, each once (`invalid_request`;
+        `scope` included); (3) the header: `typ` `kn-principal-grant+jwt`, then `alg` `ES256`
+        before any key lookup, `crit` refused (`invalid_grant`); (4) `kid` is one of core's keys
+        (an unknown `kid` starts one refresh, at most once per
+        `identity.core-keys.min-refresh-interval-seconds`; while the last refresh failed, `503`
+        `temporarily_unavailable`); (5) the signature; (6) `iss` `kn-core` and `aud` the issuer
+        `{issuer base}/{slug}` of a tenant; (7) `exp` after now, `iat` at most 5 s ahead,
+        `exp − iat` at most 60; (8) that tenant is routable and `ACTIVE`, and `tenant_id` names
+        it; (9) `sub` is a `SERVICE` user that is `ACTIVE` and not retired; (10) the mint, under a
+        transaction-scoped advisory lock on the user id, reads the principal again and inserts
+        the token's `grant_token` row, whose unique `assertion_jti` refuses a replayed `jti`.
+        Checks (3) to (10) fail as `invalid_grant`, except that a core lookup failure is `503`
+        `temporarily_unavailable`. A refusal carries no detail beyond the code.
+
+        The token is kn-identity's ordinary access token (`at+jwt`, RS256, `schemas/identity/access-token-claims.v1.schema.json`)
+        with `client_id` `kn-module-host`, `scope` `[]`, `user_type` `SERVICE` and `auth_method`
+        `service`; no ID token, no refresh token. Its lifetime is
+        `identity.service-tokens.ttl-seconds`. The public token endpoint answers a `jwt-bearer`
+        grant `400` `unsupported_grant_type`, and discovery does not advertise it.
+      security: [{ internalToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [grant_type, assertion]
+              properties:
+                grant_type: { const: 'urn:ietf:params:oauth:grant-type:jwt-bearer' }
+                assertion: { type: string, maxLength: 8192, description: "The grant request, a compact JWS." }
+      responses:
+        '200':
+          description: 'RFC 6749 §5.1, `Cache-Control: no-store`.'
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [access_token, token_type, expires_in]
+                properties:
+                  access_token: { type: string, description: "A secret: never logged or traced." }
+                  token_type: { const: Bearer }
+                  expires_in: { type: integer, minimum: 300, maximum: 3600 }
+        '400':
+          description: 'RFC 6749 §5.2: `invalid_request` or `invalid_grant`, with no `error_description`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenError' }
+        '401': { description: "A missing or wrong internal token." }
+        '503':
+          description: '`temporarily_unavailable`: core''s grant keys or its principal lookup could not be read.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TokenError' }
+components:
+  schemas:
+    TokenError:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { enum: [invalid_request, invalid_grant, temporarily_unavailable] }
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

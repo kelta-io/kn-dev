@@ -1,0 +1,965 @@
+# The record API (spec p1/08 → Request contract, Routing contract, Resource and document contract,
+# Error envelope contract; spec p2/40 → JSON:API 1.1 conformance): JSON:API CRUD and the list
+# grammar on every collection a tenant has, system or user, and spec p1/03's history routes
+# (`_history`, `_diff`, `_revert`). Documents are `schemas/jsonapi/document.schema.json`; codes,
+# titles and details are in `errors.yaml`. Slice p1/03's generated
+# `openapi/core/system-collections.yaml` reuses this file's components for each system collection.
+openapi: 3.1.0
+info:
+  title: Kelta Next record API
+  version: 2.0.0
+  description: |
+    Served by kn-core under the edge's `/<slug>` prefix. kn-core verifies the edge's
+    `Kn-Assertion`, resolves the slug and strips it for routing; `links` keep it
+    (`/{slug}/api/…`, spec p2/40 D8), `meta.path` does not. One generic router serves every
+    collection: there is no route per collection, and the collection is resolved per request. A
+    static route (`/api/me`, `/api/admin/…`, `/api/collection-definitions`, `/api/ui/…`) wins over
+    `{collection}`; no collection may take a static first segment or a prefix of
+    `public-api/api-prefixes.yaml` as its name.
+
+    Every request runs these checks in this order, and the first that fails answers:
+    1. request id: kept from the edge's `X-Request-Id` when it matches `[A-Za-z0-9._-]{1,64}`,
+       else a new UUIDv7; sent back on every response;
+    2. negotiation (spec p2/40 rule 2): `Accept` (`406` `NOT_ACCEPTABLE`), the body's
+       `Content-Type` (`415` `UNSUPPORTED_MEDIA_TYPE`), then each query parameter against the
+       operation's declared parameters (`400` `INVALID_QUERY`);
+    3. identity and tenant: a missing, bad or expired assertion, or one whose `tid` is another
+       tenant, answers `401` `UNAUTHORIZED`; an unknown or not routable slug `404`
+       `TENANT_NOT_FOUND`;
+    4. route: an unserved path answers `404` `NOT_FOUND` `No handler for <METHOD> <path>` (a path
+       of three or more segments under `/api/` other than the history routes and `_aggregate`
+       included: there are no sub-resource routes, spec p2/03 C13; a parent's children are the
+       list `GET /api/<child>?filter[<field>][eq]=<parent id>` its to-many relationship links); a
+       served path with another method (`PUT` included) `405` `METHOD_NOT_ALLOWED` with `Allow`;
+    5. transaction and caller: a principal missing or not `ACTIVE` answers `401`; the whole
+       request runs under the setting `api.request-timeout-seconds`, past which it rolls back and
+       answers `503` `QUERY_TIMEOUT`;
+    6. collection: unknown or inactive answers `404` `NOT_FOUND` `Collection '<name>' not found`;
+    7. read-only: a write to a read-only collection answers `403` `READ_ONLY_COLLECTION`;
+    8. access: an anonymous caller answers `401` unless a collection's access hook admits it; the
+       collection's `readPermission` (list, get, `_history`, `_diff`) or `writePermission`
+       (create, update, delete, `_revert`) needs one of its system permissions, else `403`
+       `FORBIDDEN` `Insufficient permissions for <action> on <collection>`. On a config type
+       (`kind: config`, kn-dev spec p2/19 annex §5, option A) the history routes (`_history`,
+       `_history/{version}`, `_diff`, `_revert`) also need a non-portal caller holding
+       `VIEW_SETUP`, else `403` `FORBIDDEN` `Reading the config needs the VIEW_SETUP permission`;
+    9. parse: a body that is not `{"data": <object>}` answers `400` `INVALID_PAYLOAD`; then the
+       resource checks of spec p2/40 rule 6 (`409` `TYPE_CONFLICT`, `409` `ID_CONFLICT`, `403`
+       `CLIENT_ID_UNSUPPORTED`, `400` for a missing `data.id` on `PATCH`); a query outside the
+       grammar `400` `INVALID_QUERY` (`include` paths included: spec p2/03 → Include contract);
+    10. engine: an update or delete locks the row (`404` when missing), then checks `If-Match`
+        (`409` `STALE_WRITE`), then validates (`400`, one error per problem) and writes.
+
+    **Field security (kn-dev spec p2/24).** The caller's profile decides each field: `VISIBLE`,
+    `READ_ONLY` or `HIDDEN`, from the same immutable authorization bundle as the object decision.
+    A hidden field is absent from every response, never `null`; read-only reads and refuses
+    writes. A server-only field stays absent whatever the grant. Field decisions depend only on
+    the bundle, the names sent and the preconditions sent, never on a stored value.
+
+    - Reads: after parameter shape, one scan of `filter`, `sort`, `groupBy`, measures and `include`
+      answers `403` `FORBIDDEN` per offending parameter (`source.parameter`, no value), before
+      grammar, so a value of the wrong type on a hidden field is `403`, not `400`. A hidden name in
+      `fields[...]` is dropped silently. A hidden field's relationship has no linkage, no link and
+      no `include` traversal, an inverse to-many takes its identity from the child's reference
+      field, and each included resource follows its own collection's policy.
+    - Writes: after document shape, one pass over the raw `attributes` and `relationships` keys
+      answers `403` `FORBIDDEN` per restricted path sent (`source.pointer`), whatever the value:
+      an equal value and `null` are refused alike. Nothing commits and nothing is silently
+      stripped. `403` comes before `404`, so a refused write cannot probe a record.
+    - A caller without collection READ gets that same `403` for any name outside its writable set,
+      unknown names included.
+    - A write's answer is never the submitted document or the stored row: with READ it is projected
+      as a read; without READ it has the normal status and `Location`, and only `type`, `id`,
+      `links.self` and operation receipts such as `meta.identityWork`. Field admission adds no READ
+      prerequisite to a write.
+    - `ETag` and `meta.etag` are present only for a caller who can read `updatedAt`. Any other
+      caller's `If-Match` answers `403` `FORBIDDEN` with `source.header` `If-Match`, and its
+      `If-None-Match` is ignored.
+    - A platform admin's record session is bound by explicit restrictions like any caller's.
+
+    Every answer with a body is `application/vnd.api+json`. Database failures map by kind: a
+    statement timeout is `503` `QUERY_TIMEOUT`; a pool timeout, deadlock or serialization failure
+    `503` `DATABASE_BUSY` with `Retry-After`; anything unexpected `500` `INTERNAL_ERROR`, with no
+    database detail.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/{collection}:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: listRecords
+      x-kn-caller: member
+      summary: One page of a collection's records (spec p1/08 R8–R18).
+      description: |
+        The count and the page come from one read snapshot. When the offset is at or past
+        `meta.page.total`, `data` is `[]`. Without `sort`, records come in `createdAt` order, then
+        `id`; an explicit `sort` gets `id` ascending as its last key. Text sorts and compares in
+        the database's pinned collation `C` (byte order).
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/filterOperator'
+        - $ref: '#/components/parameters/filterEquals'
+        - $ref: '#/components/parameters/fieldsByType'
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200': { $ref: '#/components/responses/List' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    post:
+      operationId: createRecord
+      x-kn-caller: member
+      summary: Creates a record through the write pipeline (spec p1/08 R19, R23, R24; spec p2/40 rule 6).
+      description: |
+        `data.type` must be the collection's name (`409` `TYPE_CONFLICT`); a `data.id` answers
+        `403` `CLIENT_ID_UNSUPPORTED`; both are checked before validation. The platform sets the
+        id (UUIDv7) and stamps `createdAt` = `updatedAt` and `createdBy` = `updatedBy` = the
+        caller; audit fields in the body are ignored. A reference field is written as a
+        relationship; as an attribute it answers `400` at `/data/attributes/<f>` (`<f> is a
+        relationship`). The answer is the stored record, never the request echoed back. A
+        committed create publishes `record.created`.
+        P2/17 runtime `users` creation additionally requires `data.meta.identityWork`,
+        validating against `schemas/identity/work-reference.v1.schema.json`. It identifies
+        committed work even when automatic delivery is suppressed; it contains no credential.
+        Ordinary GETs and offline bootstrap do not require this creation-only receipt.
+      requestBody: { $ref: '#/components/requestBodies/Create' }
+      responses:
+        '201': { $ref: '#/components/responses/Created' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/{id}:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: getRecord
+      x-kn-caller: member
+      summary: One record, with its `ETag` (spec p1/08 R5, R6, R29).
+      description: |
+        An id with no record, a malformed id or another tenant's record answers `404` `NOT_FOUND`
+        `Record '<id>' not found in collection '<name>'`. When `{id}` is not a UUID, the record is
+        looked up by the collection's display field, if that field is unique and required (GET
+        only) and the caller can read it (kn-dev spec p2/24: a hidden display field answers as a
+        missing record, so a guess confirms nothing). Sparse fieldsets apply as on the list and do
+        not change the `ETag`. `ETag` is absent for a caller who cannot read `updatedAt`.
+      parameters:
+        - $ref: '#/components/parameters/idOrDisplayValue'
+        - $ref: '#/components/parameters/fieldsByType'
+        - $ref: '#/components/parameters/include'
+      responses:
+        '200': { $ref: '#/components/responses/Single' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    patch:
+      operationId: patchRecord
+      x-kn-caller: member
+      summary: Changes only the fields sent; answers the whole stored record (spec p1/08 R21, R30).
+      description: |
+        `data.type` must be the collection's name and `data.id` the URL's id (`409`
+        `TYPE_CONFLICT` / `ID_CONFLICT`); a missing `data.id` is `400` `INVALID_PAYLOAD`. These
+        checks run before validation and before any write. Audit fields in the body are ignored;
+        the platform stamps `updatedAt` (always later than the stored value, so two updates never
+        share an `ETag`) and `updatedBy`. Then the order of refusals is `404`, `409`
+        `STALE_WRITE`, then validation. A destructive change of a `collections` or `fields`
+        record needs `confirmDestructive=true` (spec p1/07). A committed update publishes
+        `record.updated`.
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/ifMatch'
+        - $ref: '#/components/parameters/confirmDestructive'
+      requestBody: { $ref: '#/components/requestBodies/Update' }
+      responses:
+        '200': { $ref: '#/components/responses/Updated' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteRecord
+      x-kn-caller: member
+      summary: Deletes a record and its master-detail children (spec p1/08 R22, R27, C22).
+      description: |
+        Children reached through `MASTER_DETAIL` fields are deleted with the record, each with its
+        `record.deleted`; every `LOOKUP` that points at a deleted record is cleared, with
+        `updatedAt`, `updatedBy` and `record.updated`. More records than the setting
+        `query.cascade.max-records` answers `409` `CASCADE_TOO_LARGE` with `meta.counts`, and
+        nothing is deleted. A restricting reference answers `409` `REFERENCED_RECORD`. Deleting a
+        `collections` record with records or a `fields` record with values needs
+        `confirmDestructive=true` (`409` `CONFIRMATION_REQUIRED`, spec p1/07).
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/ifMatch'
+        - $ref: '#/components/parameters/confirmDestructive'
+      responses:
+        '204': { $ref: '../common/jsonapi.yaml#/components/responses/Deleted' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_aggregate:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: aggregateRecords
+      x-kn-caller: member
+      summary: Counts and measures per group over the records a list would return (spec p2/03 → Aggregate contract).
+      description: |
+        Runs the list's steps 1–7 (the read scope of the collection: a caller who may not list it
+        gets the list's `401`/`403`), then one `SELECT … GROUP BY` over every matching row in one
+        read snapshot, with the filters and the read scope's row predicate. Groups are ordered by
+        `count` descending, then the key values ascending (collation `C`, nulls last). Without
+        `groupBy` there is exactly one group, with key `{}`. More than the setting
+        `query.aggregate.max-groups` groups answers `400` `AGGREGATE_TOO_LARGE`,
+        `source.parameter` `groupBy`. A named field that is not served or not in the read scope
+        answers `400` `INVALID_QUERY` `Field '<f>' does not exist in collection '<c>'`; a hidden
+        field in `filter`, `groupBy` or a measure answers `403` `FORBIDDEN` with `source.parameter`
+        and no value, before any grammar check (kn-dev spec p2/24); a field of
+        another type `<parameter> does not apply to field '<f>' of type <T>`; an empty value
+        `<parameter> needs at least one field name`; each with `source.parameter` as sent.
+        `include`, `sort`, `page[…]`, `fields` and `fields[…]` are not admitted (`400`).
+        No `ETag`.
+      parameters:
+        - $ref: '#/components/parameters/filterOperator'
+        - $ref: '#/components/parameters/filterEquals'
+        - name: groupBy
+          in: query
+          required: false
+          description: |
+            Comma-separated field names, distinct, at most the setting
+            `query.aggregate.max-group-by` (3); each a field whose storage type admits `eq` (every
+            type but a formula field, p2 README design call 4). A reference key is the id string;
+            `null` is a group of its own.
+          schema: { type: string }
+        - name: sumOf
+          in: query
+          required: false
+          description: Comma-separated numeric fields (`integer`, `float`, `decimal` storage). Nulls are ignored; all null is `null`.
+          schema: { type: string }
+        - name: avgOf
+          in: query
+          required: false
+          description: |
+            Comma-separated numeric fields. The exact average, a JSON number rounded half-even to
+            the setting `query.aggregate.avg-scale` (6) fractional digits. Nulls are ignored.
+          schema: { type: string }
+        - name: minOf
+          in: query
+          required: false
+          description: Comma-separated fields whose storage type admits `gt` (numbers, dates, date-times, text). Rendered as the field's values are.
+          schema: { type: string }
+        - name: maxOf
+          in: query
+          required: false
+          description: As `minOf`.
+          schema: { type: string }
+      responses:
+        '200':
+          description: One `record-aggregates` resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/core/record-aggregate.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/_history:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+    get:
+      operationId: listCollectionVersions
+      x-kn-caller: member
+      summary: A user collection's versions across records, newest first (spec p2/30 C15).
+      description: |
+        Needs an all-row read of the collection: any narrowed scope is `403`. This is how a deleted
+        record is found. Only `filter[recordId][eq]` and `filter[changeType][eq]` are admitted, and
+        no `sort`: any other is `400`. A system or config collection is `404`. When the caller may
+        not read `updatedAt`, the order is by record, then version, and no time is shown.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+        - name: filter[recordId][eq]
+          in: query
+          required: false
+          description: One record's id.
+          schema: { type: string, format: uuid }
+        - name: filter[changeType][eq]
+          in: query
+          required: false
+          description: One change type.
+          schema: { enum: [CREATED, UPDATED, DELETED] }
+      responses:
+        '200':
+          description: The `record-versions` resources, paged.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/record-version.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/{id}/_history:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: listRecordVersions
+      x-kn-caller: member
+      summary: The record's versions, newest first (spec p1/03 → History contract, spec p2/30 → Read).
+      description: |
+        Authorized as a read of the record. A `config` collection's versions stay readable after
+        the record is deleted, and so do a user collection's for a caller with an all-row scope; for
+        any narrowed caller a deleted record is `404`, like a missing one. A live record of a
+        collection with no tracking answers an empty list. On a user collection fields the
+        caller may not read leave `snapshot` and `changedFields`, and author and time obey spec
+        p2/30 C10.
+      parameters:
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/pageSize'
+      responses:
+        '200':
+          description: The `record-versions` resources.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/record-version.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/{id}/_history/{version}:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+      - $ref: '#/components/parameters/id'
+      - name: version
+        in: path
+        required: true
+        description: The `versionNumber`.
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getRecordVersion
+      x-kn-caller: member
+      summary: One version of the record, under the same rules as the list.
+      responses:
+        '200':
+          description: The `record-versions` resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/record-version.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/{id}/_diff:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+      - $ref: '#/components/parameters/id'
+    get:
+      operationId: diffRecordVersions
+      x-kn-caller: member
+      summary: The tracked attributes that differ between two versions, in field order.
+      description: |
+        Both sides are projected to what the caller may read before they are compared. A key one
+        side does not hold is no change (spec p2/30 → Read). `toVersion=current` of a deleted record
+        is `404`.
+      parameters:
+        - name: fromVersion
+          in: query
+          required: true
+          description: A `versionNumber` (spec p1/03's `from`, renamed by spec p2/40 A13).
+          schema: { type: integer, minimum: 1 }
+        - name: toVersion
+          in: query
+          required: true
+          description: A `versionNumber`, or `current` for the record as stored (spec p1/03's `to`).
+          schema:
+            oneOf:
+              - { type: integer, minimum: 1 }
+              - { const: current }
+      responses:
+        '200':
+          description: One `metadata-diffs` resource.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/metadata-diff.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/{collection}/{id}/_revert:
+    parameters:
+      - $ref: '#/components/parameters/collection'
+      - $ref: '#/components/parameters/id'
+    post:
+      operationId: revertRecord
+      x-kn-caller: admin
+      x-kn-no-location: The `metadata-reverts` resource records one write and has no read URL; the record it changed is in `included`.
+      summary: Writes a version's snapshot as an ordinary update (spec p1/03 → History contract; spec p2/40 A14).
+      description: |
+        Authorized as an update of the record. `data.type` must be `metadata-reverts` (`409`
+        `TYPE_CONFLICT`); a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`. The snapshot's attributes
+        go through the whole write pipeline as the caller, leaving out audit, server-only,
+        system-maintained and immutable fields and fields the collection no longer has. Reverting
+        to the current state writes nothing (`newVersion` `null`). A deleted record answers `404`.
+        The answer is `201` with the `metadata-reverts` resource and the record included, its
+        `meta.etag` the record's new `ETag`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/metadata/metadata-revert.v1.schema.json' }
+      responses:
+        '201':
+          description: The `metadata-reverts` resource, the record in `included`.
+          headers:
+            X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/metadata/metadata-revert.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: |
+        An OIDC access token or a personal access token, verified by the edge; kn-core reads the
+        caller from the edge's `Kn-Assertion`. A caller-sent `X-User-Id` is never trusted.
+        Anonymous callers get `401` unless a collection's access hook admits them (the
+        `name`/`slug` view of `tenants`).
+  parameters:
+    collection:
+      name: collection
+      in: path
+      required: true
+      description: A collection the tenant has (system, installed package or active user collection), by name.
+      schema: { type: string }
+    id:
+      name: id
+      in: path
+      required: true
+      description: The record's id. Any other value names no record (`404`).
+      schema: { type: string }
+    idOrDisplayValue:
+      name: id
+      in: path
+      required: true
+      description: The record's id, or, when it is not a UUID, a value of the collection's display field if that field is unique and required (R6).
+      schema: { type: string }
+    sort:
+      name: sort
+      in: query
+      required: false
+      description: |
+        Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).
+        `id`, the audit fields and reference fields sort like other fields. A name the collection
+        does not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field
+        does not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.
+      schema: { type: string }
+    filterOperator:
+      name: filter[{field}][{op}]
+      in: query
+      required: false
+      x-kn-name-pattern: '^filter\[([^\]]+)\]\[([^\]]*)\]$'
+      description: |
+        One filter: `{field}` a served field (`id` and the audit fields included), `{op}` an
+        operator. Several filters are ANDed. The name is a template: `filter[status][neq]=closed`.
+
+        Operators (`#/components/schemas/filter-operator`): `eq`, `neq` (never matches a null
+        value), `gt`, `gte`, `lt`, `lte`, `isnull`, `contains`, `starts`, `ends` (case-sensitive
+        substring, prefix, suffix; `%`, `_` and `\` match themselves), `icontains`, `istarts`,
+        `iends`, `ieq` (their case-insensitive forms; both sides are lowered in the database), `in`.
+        Long-form aliases, in any case (`#/components/schemas/filter-operator-alias`): `equals`,
+        `not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`,
+        `starts_with`, `ends_with`, `any` (= `in`). On a `JSON` field the operators compare the
+        JSON text.
+
+        Operators by storage type (R14a); any other pair answers `400` `INVALID_QUERY`
+        `operator '<op>' does not apply to field '<f>' of type <T>`:
+
+        | Storage type | Operators |
+        |---|---|
+        | every type | `eq`, `neq`, `in`, `isnull` |
+        | `string`, `text` (scalar picklists included), `json` | and `contains`, `starts`, `ends`, `icontains`, `istarts`, `iends`, `ieq` |
+        | `integer`, `float`, `decimal`, `date`, `datetime`, `string`, `text` | and `gt`, `gte`, `lt`, `lte` |
+
+        `MULTI_PICKLIST` is native many-string storage and overrides this matrix: only
+        `isnull`, `contains` (one exact string element), `containsAny`, `containsAll`, `eq`
+        and `neq` apply. `containsAny`, `containsAll`, `eq` and `neq` take a JSON string-array
+        operand. Equality preserves array order. Duplicates in operands have no extra meaning.
+        `containsAll=[]` matches every non-null array; `containsAny=[]` matches none. Null
+        matches none (including `neq`). Invalid JSON, nonstring elements, text/order operators
+        and sorting a multi-picklist answer `400 INVALID_QUERY` with `source.parameter`.
+        Collection field metadata publishes supported operators and operand shapes.
+
+        So `boolean`, `uuid` (`id`) and `reference` fields take only the four operators of every
+        type, and `json` takes no ordering operator.
+
+        Values are read as the field's type, after trimming: a `DATETIME` takes an RFC 3339
+        instant, a local date-time with or without seconds (UTC) or a date (its start, UTC); a
+        `DATE` takes `YYYY-MM-DD` or an instant (its UTC date); a number takes an integral decimal
+        (`10.0`). Any other form answers `400` `INVALID_QUERY`, with no database detail. A value
+        that is not a UUID in `eq` or `in` on `id` or a reference matches no row; `neq` with one
+        matches every row with a value.
+
+        - `isnull` takes `true`, `false`, `1` or `0`, in any case, trimmed; anything else answers
+          `400`.
+        - `in` (and `any`) takes comma-separated values and repeated parameters, trimmed, blanks
+          dropped, duplicates removed: at least one non-blank value and at most the setting
+          `query.filter.in-max-values` (200), else `400` (`'in' filter requires at least one
+          value`, `'in' filter requires at least one non-blank value`, `'in' filter accepts at
+          most <max> values, got <n>`).
+        - `eq` takes commas literally. For any operator but `in`, a repeated parameter keeps its
+          last value.
+
+        A field the collection does not serve answers `400` `INVALID_QUERY` `Filter field does not
+        exist in collection '<c>'`; a missing operator `filter operator is required; accepted: …`;
+        an unknown one `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte,
+        isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; a malformed key
+        `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`. Each
+        has `source.parameter` (the parameter as sent, never a `source.pointer`: spec p2/40 C15)
+        and, when it names a field, `meta.field`.
+      schema: { type: string }
+    filterEquals:
+      name: filter[{field}]
+      in: query
+      required: false
+      x-kn-name-pattern: '^filter\[([^\]]+)\]$'
+      description: Shorthand for `filter[{field}][eq]` (`filter[status]=open`). Same rules.
+      schema: { type: string }
+    fieldsByType:
+      name: fields[{type}]
+      in: query
+      required: false
+      x-kn-name-pattern: '^fields\[([^\]]+)\]$'
+      description: |
+        A sparse fieldset: comma-separated attribute and relationship names. Every resource of
+        `{type}` has exactly those fields, the audit fields only when named (spec p2/40 A5); `type`,
+        `id` and `links` stay. A name `{type}` does not serve (a server-only field included)
+        answers `400` `INVALID_QUERY` `Requested field does not exist in collection '<c>'`,
+        `source.parameter` `fields[{type}]`. Plain `fields` (no type) answers `400` (A6). For the
+        type of an include path, the fieldset of every resource of that type in `included` (spec
+        p2/03 C11); a type that is neither answers `400` `INVALID_QUERY` `fields[<type>] names a
+        type that is not in the document`.
+      schema: { type: string }
+    include:
+      name: include
+      in: query
+      required: false
+      description: |
+        Comma-separated include paths (spec p2/03 → Include contract; JSON:API 1.1 → Inclusion of
+        Related Resources). A path is a dot-separated list of relationship names: a reference
+        field, `createdBy` or `updatedBy` (to-one), or the `inverseName` a child's reference field
+        declares (to-many). A collection name is not a relationship name. Each path adds its
+        prefixes (`contacts.notes` includes the contacts). The answer is a compound document:
+        `included` is present (`[]` when nothing is related), every included resource is linked
+        from `data` or another included resource, each `(type, id)` appears once across both, and
+        a to-many relationship reached by a path gets `data`. An included resource is served only
+        when the caller's read scope of its collection admits it: a collection the caller may not
+        read is left out with every path under it (no `403`), and its to-many relationship then
+        has `links` and no `data`.
+
+        Errors, each `400` with `source.parameter` `include`, found before any query: an empty
+        path or segment (`INVALID_QUERY` `Empty relationship name in include path '<path>'`);
+        more distinct paths, prefixes included, than the setting `query.include.max-paths` (10)
+        (`include names more than <n> paths`); a path longer than `query.include.max-depth` (3)
+        (`Include path '<path>' is deeper than <n>`); a name that is not a relationship of the
+        collection reached, or is outside the caller's read scope (`Unknown relationship
+        '<name>' on '<type>' in include path '<path>'`); and, after the queries, more included
+        resources than `query.include.max-resources` (5000) (`INCLUDE_TOO_LARGE`): the answer is
+        never truncated. An empty value names no path. Admitted on the list and the get only.
+      schema: { type: string }
+    confirmDestructive:
+      name: confirmDestructive
+      in: query
+      required: false
+      description: |
+        `true` confirms a change that destroys data: deleting a `collections` record that has
+        records or a `fields` record that has values, or a field change that drops values (spec
+        p1/07 C11, C12; spec p1/07's `force`, renamed by spec p2/40 A25). Without it such a change
+        answers `409` `CONFIRMATION_REQUIRED` with `meta.records`. Ignored on other collections.
+      schema: { type: string, enum: ['true', 'false'] }
+    ifMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: |
+        Optimistic locking (R30, C5). Absent, blank or `*`: no check. Any other value must equal the
+        record's current `ETag`, checked against the row locked in the write's transaction, else
+        `409` `STALE_WRITE` and nothing is written. A missing record answers `404` first. From a
+        caller who cannot read `updatedAt` any value answers `403` `FORBIDDEN`, `source.header`
+        `If-Match`, before the record is read (kn-dev spec p2/24 R12).
+      schema: { type: string }
+  headers:
+    ETag:
+      description: |
+        `"` + base64url without padding of the record's `updatedAt` as served + `"` (R29). Send it
+        back as `If-Match`. Absent for a caller who cannot read `updatedAt`, or who has no
+        collection READ (kn-dev spec p2/24 R12).
+      required: false
+      schema: { type: string, pattern: '^"[A-Za-z0-9_-]+"$' }
+  requestBodies:
+    Create:
+      required: true
+      description: |
+        `Content-Type: application/vnd.api+json` (spec p2/40 D2). A body that is not JSON answers
+        `400` `INVALID_PAYLOAD` `Request body is missing or could not be parsed as JSON`; one
+        without a `data` object `Request body must be a JSON object`.
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/create-document' }
+    Update:
+      required: true
+      description: As `Create`, with `data.id` required.
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/update-document' }
+  responses:
+    List:
+      description: A paged collection document.
+      headers:
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/list-document' }
+    Single:
+      description: The record.
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/single-document' }
+    Created:
+      description: |
+        The stored record projected as a read, with its new `ETag` (C7). Without collection READ:
+        `type`, `id`, `links.self` and receipts only, no `ETag` (kn-dev spec p2/24 R11).
+      headers:
+        Location: { $ref: '../common/jsonapi.yaml#/components/headers/Location' }
+        ETag: { $ref: '#/components/headers/ETag' }
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/write-document' }
+    Updated:
+      description: |
+        The stored record projected as a read, with its new `ETag` (C7). Without collection READ:
+        `type`, `id`, `links.self` and receipts only, no `ETag` (kn-dev spec p2/24 R11).
+      headers:
+        ETag: { $ref: '#/components/headers/ETag' }
+        X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/write-document' }
+  schemas:
+    resource:
+      description: |
+        One record (spec p1/08 R7; spec p2/40 → Resources). `type` is the collection's name.
+        `attributes` holds every served non-reference field in field order, `null` when unset,
+        `createdAt` and `updatedAt` included. `relationships` holds every reference field and
+        `createdBy`, `updatedBy` (to `users`, D6): a reference is never also an attribute; and
+        (spec p2/03) each to-many relationship of the collection, named by the `inverseName` of a
+        child's reference field. Nothing
+        else: no server-only or inactive field, no `tenantId`, `recordTypeId` or geo attribute.
+        Values: `STRING`, `TEXT` a string; `INTEGER`, `LONG`, `DOUBLE` a number; `BOOLEAN` a
+        boolean; `DATE` `YYYY-MM-DD`; `DATETIME` and the audit times RFC 3339 in UTC with `Z` (the
+        number of fraction digits is not part of the contract); `JSON` the stored JSON, which never
+        holds a `links` or `relationships` member (D7). `links.self` is
+        `/{slug}/api/<collection>/<id>`.
+      type: object
+      required: [type, id, attributes, links]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        id: { type: string, format: uuid }
+        meta:
+          type: object
+          properties:
+            formulaErrors:
+              $ref: '../../schemas/metadata/formula-diagnostic.v1.schema.json#/$defs/errors'
+            unavailableFields:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: { type: string }
+              description: Present only when an encrypted value the caller is served could not be opened (spec p2/21 C11). Each named attribute is null, a formula reading it is suppressed, and the response stays 200.
+            approval:
+              $ref: '../../schemas/approvals/approval-state.v1.schema.json'
+              description: The caller's approval state (kn-dev spec p3/12 C1). Only on `GET /api/{collection}/{id}` for a signed-in user, when the collection has an active approval process or the record has a `PENDING` request; never on a list, an `include`, a write's answer or a guest's read.
+          additionalProperties: true
+          description: Formula runtime errors stay on their resource; failed values are null, never a top-level errors/data mixture. Both value and diagnostic are suppressed when any transitive source is unreadable.
+        attributes:
+          type: object
+          description: |
+            `createdAt` and `updatedAt` are always present, except where an access hook narrows
+            the field set (the anonymous `tenants` view, `name` and `slug` only) or a sparse
+            fieldset leaves them out.
+          properties:
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+        relationships:
+          type: object
+          description: Every reference field, plus `createdBy` and `updatedBy` and the to-many relationships, unless a sparse fieldset or an access hook leaves them out.
+          additionalProperties: { $ref: '#/components/schemas/relationship' }
+        links:
+          type: object
+          required: [self]
+          properties:
+            self: { type: string, pattern: '^/' }
+    relationship:
+      oneOf:
+        - { $ref: '#/components/schemas/to-one-relationship' }
+        - { $ref: '#/components/schemas/to-many-relationship' }
+    to-one-relationship:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        data:
+          description: The target, or `null` when the reference is unset. The field's own value, whether or not the target is included.
+          oneOf:
+            - { $ref: '#/components/schemas/resource-identifier' }
+            - { type: 'null' }
+    to-many-relationship:
+      description: |
+        A child collection's records whose reference field holds this record's id (spec p2/03 →
+        Resource contract). `data` only when an include path reaches the relationship and the
+        caller may read the child collection: the children it may read, in the child list's
+        default order (`createdAt`, then `id`).
+      type: object
+      required: [links]
+      additionalProperties: false
+      properties:
+        links:
+          type: object
+          required: [related]
+          additionalProperties: false
+          properties:
+            related:
+              type: string
+              description: '`/{slug}/api/<child>?filter[<child field>][eq]=<record id>`, path-absolute, brackets percent-encoded (spec p2/40 D8).'
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/resource-identifier' }
+    resource-identifier:
+      type: object
+      required: [type, id]
+      additionalProperties: false
+      properties:
+        type: { type: string, description: The target collection's name. }
+        id: { type: string, format: uuid }
+    single-document:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data: { $ref: '#/components/schemas/resource' }
+            included: { $ref: '#/components/schemas/included' }
+    write-document:
+      description: |
+        A write's answer: the record projected as a read, or, for a caller without collection READ,
+        a receipt (kn-dev spec p2/24 R11).
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data:
+              anyOf:
+                - { $ref: '#/components/schemas/resource' }
+                - { $ref: '#/components/schemas/write-receipt' }
+            meta:
+              type: object
+              properties:
+                validationWarnings:
+                  description: |
+                    Each true or failed `WARNING` validation rule of a stored write (kn-dev spec
+                    p2/26 C1). Absent when none ran into one. `field` is left out when it is hidden
+                    from the caller or the rule is record-level.
+                  type: array
+                  items:
+                    type: object
+                    required: [rule, message]
+                    additionalProperties: false
+                    properties:
+                      rule: { type: string }
+                      message: { type: string }
+                      field: { type: string }
+    write-receipt:
+      description: |
+        `type`, `id`, `links.self` and operation receipts such as `meta.identityWork`, with no
+        attributes, relationships, value-bearing meta or `ETag` (kn-dev spec p2/24 R11).
+      type: object
+      required: [type, id, links]
+      additionalProperties: false
+      properties:
+        type: { type: string }
+        id: { type: string }
+        links:
+          type: object
+          required: [self]
+          additionalProperties: false
+          properties:
+            self: { type: string }
+        meta:
+          type: object
+          additionalProperties: false
+          properties:
+            identityWork: { $ref: '../../schemas/identity/work-reference.v1.schema.json' }
+    included:
+      description: Present exactly when the request sent `include` (spec p2/03). Records of any collection, each `(type, id)` once across `data` and `included`; the order is not contract.
+      type: array
+      items: { $ref: '#/components/schemas/resource' }
+    list-document:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - required: [meta]
+          properties:
+            data:
+              type: array
+              items: { $ref: '#/components/schemas/resource' }
+            included: { $ref: '#/components/schemas/included' }
+            meta: { $ref: '#/components/schemas/list-meta' }
+            links: { $ref: '#/components/schemas/list-links' }
+    list-meta:
+      description: Spec p2/40 D5 (spec p1/08 R8, R10 moved under `page`).
+      type: object
+      required: [page]
+      properties:
+        page: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/pageMeta' }
+    list-links:
+      description: |
+        Path-absolute with the tenant slug (`/{slug}/api/…`, spec p2/40 D8), percent-encoded
+        (brackets included). Each repeats every other query parameter of the request (every value
+        of a repeated parameter kept) with `page[number]=N&page[size]=S`.
+      type: object
+      required: [self, first, last, prev, next]
+      properties:
+        self: { type: string }
+        first: { type: string }
+        last: { type: string, description: 'Page 1 when the collection is empty.' }
+        prev: { type: [string, 'null'], description: '`null` on page 1.' }
+        next: { type: [string, 'null'], description: '`null` on the last page.' }
+    write-relationships:
+      type: object
+      description: |
+        Sets reference fields by name. Each `data` is a resource identifier of the field's target
+        type, or `null` to clear it; an identifier without `type`, or of another type, answers
+        `400` at `/data/relationships/<f>/data` (spec p2/40 A10). A name that is no reference
+        field answers `400` at `/data/relationships/<f>`.
+      additionalProperties:
+        type: object
+        required: [data]
+        properties:
+          data:
+            oneOf:
+              - { $ref: '#/components/schemas/resource-identifier' }
+              - { type: 'null' }
+    create-document:
+      description: |
+        A create body: `{"data": <resource object>}` (spec p2/40 rule 6). An attribute the
+        collection does not define is ignored.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, description: The collection's name, else `409` `TYPE_CONFLICT`. }
+            id: { description: 'Not supported: `403` `CLIENT_ID_UNSUPPORTED`.' }
+            attributes: { type: object }
+            relationships: { $ref: '#/components/schemas/write-relationships' }
+    update-document:
+      description: An update body. Only the fields sent change.
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id]
+          properties:
+            type: { type: string, description: The collection's name, else `409` `TYPE_CONFLICT`. }
+            id: { type: string, description: The URL's id, else `409` `ID_CONFLICT`; missing `400`. }
+            attributes: { type: object }
+            relationships: { $ref: '#/components/schemas/write-relationships' }
+    filter-operator:
+      description: The operators of `filter[{field}][{op}]` (R13, R14).
+      enum: [eq, neq, gt, gte, lt, lte, isnull, contains, containsAny, containsAll, starts, ends, icontains, istarts, iends, ieq, in]
+    filter-operator-alias:
+      description: Long-form aliases, matched in any case, each for the operator it names.
+      type: string
+      x-kn-alias-of:
+        equals: eq
+        not_equals: neq
+        greater_than: gt
+        greater_than_or_equal: gte
+        less_than: lt
+        less_than_or_equal: lte
+        starts_with: starts
+        ends_with: ends
+        any: in
+      enum: [equals, not_equals, greater_than, greater_than_or_equal, less_than, less_than_or_equal, starts_with, ends_with, any]

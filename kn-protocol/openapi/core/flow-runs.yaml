@@ -1,0 +1,910 @@
+# Flow runs, their step logs and signals (kn-dev spec p3/03 §7, p3/08 §7). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next flow runs
+  version: 1.0.0
+  description: 'Flow runs and their step logs (kn-dev spec p3/03). `flow-runs` and `flow-run-steps` are system collections
+    served by the generic record routes (`openapi/core/records.yaml`): list grammar, sparse fieldsets and `include` as for
+    any collection. Both are read with `MANAGE_WORKFLOWS` only (C15): a run''s input, output and snapshots may hold values
+    the reader''s field security hides. A record''s readers read its runs'' status only, through the record scope below
+    (kn-dev spec p3/12 C6). Launch and retry are creates, cancel is an update; a step is never written by a client.
+
+
+    A run executes one state per queue job, its run state saved between steps (C4). Its `trigger` is `schemas/flows/flow-run-trigger.v1.schema.json`,
+    its `error` and each step''s `error` `schemas/flows/flow-run-error.v1.schema.json`. The run state `$` is `{"input", "trigger",
+    "run": {"id", "flow", "version", "startedAt"}}` (C2); a map item''s is `{"item", "index", "context"}`, a parallel branch''s
+    the parallel''s input (C10). A run acts as `actor` (`actorSource`: `CALLER` for a launch, `RUN_AS` for a schedule, a webhook or an event,
+    `ORIGINAL` for a retry, `PARENT` for a child run, `WRITER` for a record run that acts as the record''s writer) (C14).
+
+
+    A run a signed delivery started (kn-dev spec p3/14, `openapi/core/webhooks.yaml`) has `trigger` `{"type": "webhook",
+    "webhookId", "sentAt", "receivedAt"}` and the read-only `triggerDelivery`: the delivery''s verified `webhook-id`, unique
+    per flow, so a redelivery with the same id starts no second run (C10). Every other run has `triggerDelivery` null, a
+    retry of a webhook run included.
+
+
+    An event run (kn-dev spec p3/09) is created by the consumer `kn-core-flow-events`, never by a client: `trigger`
+    `{"type": "event", "event", "eventId", "occurredAt"}`, `input` the event''s payload, `actorSource` `RUN_AS`.
+    `triggerEvent` is its event''s id, unique per flow, so a redelivered event starts no second run (C6). `chainDepth`
+    counts the runs that led to a run through the events they caused: `0` for a launch, a schedule or an event no run
+    caused, the original''s for a retry, the parent''s for a child run (C10). A run past `flows.trigger.max-chain-depth`,
+    or whose run-as user is inactive at the event, is created `FAILED` with no `input` and `error` `Flow.ChainDepthExceeded`
+    or `Flow.RunAsInactive` (C8, C10). A launch of an event flow checks `input` against its `event-types` entry''s
+    `inputSchema` (C9).
+
+
+    A record run (kn-dev spec p3/07) is created by the consumer `kn-core-flow-records` on `KELTA_RECORDS`, never by a client:
+    `trigger` `{"type": "record", "change", "changedFields", "eventId", "occurredAt", "payloadOmitted"}` (`payloadOmitted`
+    only when `true`), `input` `{}`, and the run state''s `$.record` the record as a resource object as the actor reads it
+    (`type`, `id`, `attributes`, `references`, as record tools answer: no hidden, encrypted, formula or rollup field), its
+    `$.trigger` also `previous`, the values before an update (C6). It acts as the record''s writer (`actorSource` `WRITER`)
+    when the event names an active user of the tenant, else as the flow''s `runAs` (`RUN_AS`: an approval''s change, an
+    unattributed one); a run that needs a `runAs` the flow lacks is created `FAILED` with `Flow.RunAsRequired` (C5).
+    `triggerEvent` and `chainDepth` are as for an event run (C3, C7). A record run, its retries and a launch against a
+    record name the record in the polymorphic relationship `record` (`{"type": "<collection>", "id"}`, kept when the
+    record is deleted), and the run''s `collection` attribute is that collection''s name (C8).
+
+
+    Waits (kn-dev spec p3/08): a run at a `wait` state that has not ended is `WAITING` and holds no worker; its `waiting`
+    attribute is `{"state", "step", "until", "signal": {"name", "key"}}` (`until` the due time of a time wait or the timeout
+    of a signal wait, else null; `signal` null for a time wait), null when the run is not waiting (C5). A queue job resumes
+    it at its due time, on its signal or at its timeout (C4). A wait in a parallel branch or a map item makes that child run
+    `WAITING`; the parent stays `RUNNING` (C12). Signals (`flow-signals`) are sent to a root run with `POST /api/flow-signals`:
+    the oldest wait in the run tree waiting for that name and key takes it at once, else it is `PENDING` until a wait starts
+    (C9). When a run becomes final, its `PENDING` signals become `DISCARDED` (C13).
+
+
+    Module tasks (kn-dev spec p4/04 C11): a task state whose tool is a module''s `async` action and whose call answered
+    `202` waits the same way, with `waiting.moduleTask: {"id"}` and `until` the task''s deadline. The module''s completion
+    (`PATCH /api/module-tasks/{id}`, `openapi/core/module-tasks.yaml`) resumes it; past the deadline the step raises
+    `States.Timeout`. Cancelling the run cancels the task.
+
+
+    A run serves `flowDisplayName`, its pinned version''s `displayName`, or its `flowName` when the version has none
+    (kn-dev spec p3/12 C7).
+
+
+    A record''s readers read its runs, projected (kn-dev spec p3/12 C6): for a signed-in user without `MANAGE_WORKFLOWS`,
+    `GET /api/flow-runs` and `GET /api/flow-runs/_aggregate` are the record scope when, and only when, the query has
+    exactly one `filter[collection]` (or `filter[collection][eq]`) and exactly one `filter[record]` (or `filter[record][eq]`),
+    each a single value. The scope runs the record''s read gate as the caller first: an unknown collection or a record the
+    caller cannot read answers an empty page. The page holds that record''s runs that are not `test` and have no `parentRun`,
+    less a run whose pinned version has a `record` trigger with `fields` or a `condition` naming a field the caller cannot
+    read (the condition''s field references, its formula fields'' included). Each run serves only `status`, `flowName`,
+    `flowDisplayName`, `trigger` reduced to `{"type"}`, `queuedAt`, `startedAt` and `finishedAt`, the relationships
+    `actor` and `record` with `data` only, and `links.self`; no `meta`. Every other attribute and relationship is a hidden
+    field of the read (kn-dev spec p2/24): dropped from `fields[flow-runs]`, `403 FORBIDDEN` with `source.parameter` in
+    `filter`, `sort`, `groupBy`, a measure or `include`; so is `trigger`, whose stored value holds more than its `type`.
+    `include=actor` and `include=record` follow each target''s own read scope. `GET /api/flow-runs/{id}`, its steps and
+    signals, and a realtime subscription to `flow-runs` stay `MANAGE_WORKFLOWS`-only.'
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/flow-runs:
+    get:
+      operationId: listFlowRuns
+      x-kn-caller: member
+      summary: Flow runs (`MANAGE_WORKFLOWS`), or one record's runs, projected, for the record's readers (kn-dev spec p3/12
+        C6).
+      description: 'With `MANAGE_WORKFLOWS`: test runs (`test: true`) are listed only with `filter[test]`, with or without
+        an operator: without one the list has `filter[test]=false` (C18). Child runs have `parentRun`; a scheduled run has
+        `jobRun`. `filter[status]=WAITING` lists the runs at a wait (spec p3/08 C5). `filter[collection]` and `filter[record]`
+        come together and list the runs of one record (kn-dev spec p3/07 C8): either alone is `400 required` at the other.
+
+
+        Without `MANAGE_WORKFLOWS`, a signed-in user reads the record scope (kn-dev spec p3/12 C6, `info`): exactly one
+        `filter[collection]` or `filter[collection][eq]` and exactly one `filter[record]` or `filter[record][eq]`, each a
+        single value. Another operator on either (`neq`, `in`, `isnull`, `contains`, `ieq`, …), a repeat or a value list is
+        `400 INVALID_QUERY` with `source.parameter` before any read; a query without both is `403 FORBIDDEN`. The scope
+        leaves out test runs itself and adds no `filter[test]`: `filter[test]` names a hidden field (`403`). A guest is refused
+        on every `flow-runs` path.'
+      parameters:
+      - name: filter[flow]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[test]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[parentRun]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[retryOf]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[jobRun]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[collection]
+        in: query
+        required: false
+        description: A collection's name; only with `filter[record]` (spec p3/07 C8). The record scope takes it with `eq`
+          only, one value (kn-dev spec p3/12 C6).
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        description: A record's id; only with `filter[collection]` (spec p3/07 C8). The record scope takes it with `eq` only,
+          one value (kn-dev spec p3/12 C6).
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of runs.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createFlowRun
+      x-kn-caller: admin
+      summary: Launches a flow, or retries a final run (`MANAGE_WORKFLOWS`).
+      description: 'A launch names `flow` and carries `input` (default `{}`), checked against the flow''s `inputSchema` when
+        it has one: `400` with the constraint''s code at `/data/attributes/input/…` (C2). An inactive flow is `409 FLOW_INACTIVE`
+        unless `test: true` (R2, C18). The run pins the flow''s current version (`flowVersion`, C3) and answers `201` with
+        `status: QUEUED` at once; the run proceeds in the background.
+
+
+        A retry names `retryOf` and `mode`: `full` (default) runs the same version with the same input from `startAt`; `from-failure`
+        resumes at the state that failed, with the run state as it was before that state (C13). Only a `FAILED` or `CANCELLED`
+        root run is retried: else `409 FLOW_RUN_NOT_RETRYABLE`. A retry acts as the original run''s actor: when that is another
+        user, the caller''s profile must give every grant the actor''s profile gives, else `403 RUN_AS_NOT_PERMITTED`.
+
+
+        A launch of a flow whose trigger config names a `collection` (a record flow, kn-dev spec p3/07 C9, or a manual flow
+        that declares one, kn-dev spec p3/12 C8) may also name `record`, a record of that collection read as the caller, once
+        the launch''s own checks pass: `404` when it is unknown or the caller cannot read it, one answer for both; `400
+        reference` at `/data/relationships/record` for a record of another collection, an unknown collection''s name
+        included. The run''s `$.record` is that record as the caller reads it at the launch, `$.trigger` stays `{"type":
+        "launch"}`, and a retry keeps both. `record` in a launch of any other flow, or in a retry, is `400 recordNotAllowed`
+        at `/data/relationships/record`. A launch without `record` stays allowed (`$.record` absent).'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/create'
+      responses:
+        '201':
+          description: The run, QUEUED.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-runs/_aggregate:
+    get:
+      operationId: aggregateFlowRuns
+      x-kn-caller: member
+      summary: Counts and measures per group over the runs a list would return (spec p2/03 → Aggregate contract), or over one
+        record's runs for its readers (kn-dev spec p3/12 C6).
+      description: 'The generic aggregate (`openapi/core/records.yaml`) of `flow-runs`. With `MANAGE_WORKFLOWS` it reads every
+        run; it adds no `filter[test]`. Without it, a signed-in user reads the record scope of `GET /api/flow-runs` (same
+        filters, same `400` and `403` answers): a hidden field in `filter`, `groupBy` or a measure is `403 FORBIDDEN` with
+        `source.parameter` (kn-dev spec p2/24), so a reader groups by `status`, `flowName`, `flowDisplayName`, `queuedAt`,
+        `startedAt`, `finishedAt`, `actor` or `record` only.'
+      parameters:
+      - name: filter[collection]
+        in: query
+        required: false
+        description: As on `GET /api/flow-runs`.
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        description: As on `GET /api/flow-runs`.
+        schema:
+          type: string
+      - name: groupBy
+        in: query
+        required: false
+        description: Comma-separated field names (spec p2/03).
+        schema:
+          type: string
+      responses:
+        '200':
+          description: One `record-aggregates` resource.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/core/record-aggregate.v1.schema.json#/$defs/document
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-runs/{id}:
+    get:
+      operationId: getFlowRun
+      x-kn-caller: admin
+      summary: One run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The run.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: cancelFlowRun
+      x-kn-caller: admin
+      summary: Cancels a run that has not ended (`MANAGE_WORKFLOWS`).
+      description: 'The only update: `status: CANCELLED`; any other status is `400 enum` at `/data/attributes/status`, any
+        other attribute `400`. A step in flight finishes but its result is discarded and no next step runs; child runs are
+        cancelled. A final run is `409 FLOW_RUN_FINAL` (C12). A waiting run is `CANCELLED` in the request: its wait step
+        is `CANCELLED`, its `PENDING` signals `DISCARDED` and its resume job does nothing (spec p3/08 C6).'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/cancel'
+      responses:
+        '200':
+          description: The run, CANCELLED.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-runs/{id}/steps:
+    get:
+      operationId: listFlowRunSteps
+      x-kn-caller: admin
+      summary: 'A run''s step log: the `steps` related link (`flow-run-steps` of the run).'
+      description: 'One step per attempt of a state, by the flow''s `stepLogging`: `full` every step, `errors` failed steps,
+        `none` only the step whose error ended the run (R5, D2). Snapshots over `flows.step-log.max-snapshot-bytes` are replaced
+        and marked `truncated` (R6). A run the caller cannot read is `404`. A step''s `status` is `RUNNING`, `WAITING` (a wait
+        that has not ended, spec p3/08 C5), `SUCCEEDED`, `FAILED` or `CANCELLED` (its run was cancelled while it ran or
+        waited); a wait''s `durationMs` is the time it waited.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[stateName]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of steps.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-run-steps/{id}:
+    get:
+      operationId: getFlowRunStep
+      x-kn-caller: admin
+      summary: One step.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The step.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-runs/{id}/signals:
+    get:
+      operationId: listFlowRunSignals
+      x-kn-caller: admin
+      summary: 'The signals sent to a run: the `signals` related link (`flow-signals` of the run, spec p3/08 C13).'
+      description: A run the caller cannot read is `404`. A child run has none; signals go to its root run.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of signals.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-signals:
+    get:
+      operationId: listFlowSignals
+      x-kn-caller: admin
+      summary: Signals (`MANAGE_WORKFLOWS`, spec p3/08 C13).
+      description: 'A signal has `name`, `key`, `payload`, `status` (`PENDING`, `DELIVERED`, `DISCARDED`), `createdAt` and
+        `deliveredAt`; relationships `run` (the root run), `deliveredTo` (the wait''s `flow-run-steps` row) and `sentBy`
+        (`users`). A signal is never updated or deleted by a client; signals go with their run''s retention.'
+      parameters:
+      - name: filter[run]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of signals.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createFlowSignal
+      x-kn-caller: admin
+      summary: Sends a signal to a waiting or running root run (`MANAGE_WORKFLOWS`, spec p3/08 C8).
+      description: 'Names `run` (a root run) and `name`, with an optional `key` (1 to 200 characters) and `payload` (any
+        JSON, default null). It answers `201` with the signal: `DELIVERED` when a wait in the run tree was waiting for that
+        name and key (the one that started waiting first takes it, and the run resumes), else `PENDING` until a wait starts
+        (C9). A key matches only the same key; no key matches only a wait without one. The payload is the wait''s result at its
+        `resultPath` (C10); the resumed run acts as its own actor, and the sender is `sentBy`.
+
+
+        Field checks (`400`): `run` naming no run the caller can see is `reference` at `/data/relationships/run`; a payload
+        over `flows.signal.max-payload-bytes` is `maxBytes` at `/data/attributes/payload`; a payload outside the declaration''s
+        `payloadSchema` has the constraint''s code at `/data/attributes/payload/…`. Then a name the run''s flow version does not
+        declare is `422 FLOW_SIGNAL_UNDECLARED` at `/data/attributes/name`; a run another run started is `422 FLOW_RUN_NOT_ROOT`;
+        a final run is `409 FLOW_RUN_FINAL`; a run holding `flows.signal.max-pending-per-run` pending signals is `409 FLOW_SIGNAL_BUFFER_FULL`.
+        A caller without `MANAGE_WORKFLOWS` is `403 FORBIDDEN` (C14). A refused signal writes nothing.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/signal'
+      responses:
+        '201':
+          description: The signal, DELIVERED or PENDING.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/flow-signals/{id}:
+    get:
+      operationId: getFlowSignal
+      x-kn-caller: admin
+      summary: One signal.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The signal.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  schemas:
+    create:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - relationships
+          properties:
+            type:
+              const: flow-runs
+            attributes:
+              type: object
+              additionalProperties: false
+              properties:
+                input:
+                  description: 'A launch''s input: `$.input` of the run state.'
+                test:
+                  type: boolean
+                  default: false
+                  description: A test run of an inactive flow (C18).
+                mode:
+                  enum:
+                  - full
+                  - from-failure
+                  default: full
+                  description: A retry's mode (C13).
+            relationships:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              maxProperties: 2
+              description: '`flow` (a launch, optionally with `record`) or `retryOf` (a retry) alone.'
+              properties:
+                flow:
+                  type: object
+                  required:
+                  - data
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          const: flows
+                        id:
+                          type: string
+                          format: uuid
+                retryOf:
+                  type: object
+                  required:
+                  - data
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          const: flow-runs
+                        id:
+                          type: string
+                          format: uuid
+                record:
+                  type: object
+                  required:
+                  - data
+                  description: The record a launch runs against (spec p3/07 C9), for a flow whose trigger config names a
+                    `collection` (a `record` trigger, or a `manual` one that declares it, kn-dev spec p3/12 C8).
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          type: string
+                          pattern: ^[a-z][a-z0-9_-]*$
+                          maxLength: 100
+                          description: The record's collection.
+                        id:
+                          type: string
+                          format: uuid
+    cancel:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - id
+          - attributes
+          properties:
+            type:
+              const: flow-runs
+            id:
+              type: string
+              format: uuid
+            attributes:
+              type: object
+              required:
+              - status
+              additionalProperties: false
+              properties:
+                status:
+                  const: CANCELLED
+    signal:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - attributes
+          - relationships
+          properties:
+            type:
+              const: flow-signals
+            attributes:
+              type: object
+              required:
+              - name
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{0,62}$
+                  description: A signal the run's flow version declares in its `signals` (C7).
+                key:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                  description: Ends only a wait with the same key; absent ends only a wait without one.
+                payload:
+                  description: 'Any JSON, default null: the wait''s result at its `resultPath`, checked against the declaration''s
+                    `payloadSchema`.'
+            relationships:
+              type: object
+              required:
+              - run
+              additionalProperties: false
+              properties:
+                run:
+                  type: object
+                  required:
+                  - data
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - type
+                      - id
+                      properties:
+                        type:
+                          const: flow-runs
+                        id:
+                          type: string
+                          format: uuid
+    waiting:
+      description: 'A waiting run''s `waiting` attribute (spec p3/08 C5); null when the run is not waiting.'
+      type:
+      - object
+      - 'null'
+      required:
+      - state
+      - step
+      - until
+      - signal
+      additionalProperties: false
+      properties:
+        state:
+          type: string
+          description: The wait state.
+        step:
+          type: string
+          format: uuid
+          description: The wait's `flow-run-steps` id.
+        until:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: A time wait's due time, or a signal wait's timeout; null for a signal wait without one.
+        signal:
+          type:
+          - object
+          - 'null'
+          required:
+          - name
+          - key
+          additionalProperties: false
+          properties:
+            name:
+              type: string
+            key:
+              type:
+              - string
+              - 'null'
+        moduleTask:
+          type: object
+          description: 'Set when the run waits for an async module action (kn-dev spec p4/04 C11): the `module-tasks` row whose completion, or deadline `until`, resumes the step. `signal` is then null.'
+          required:
+          - id
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              format: uuid

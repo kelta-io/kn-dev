@@ -1,0 +1,1905 @@
+# Kelta Next error catalog (schemas/errors/error-catalog.v1.schema.json). Each slice adds the codes
+# it introduces, in the PR that builds them; slice p1/08 adds the record API's codes and the
+# envelope's own rules (one renderer, `meta.requestId` on every error).
+#
+# Every error is the JSON:API error document of schemas/jsonapi/error-document.schema.json (spec
+# p1/08 → Error envelope contract; spec p2/40 rule 7):
+# `{"jsonapi": {"version": "1.1"}, "errors": [{status, code, title, detail, source?, meta}]}`,
+# `Content-Type: application/vnd.api+json`. `meta.requestId` is the request id: the edge's
+# `X-Request-Id` when it is 1–64 characters of `[A-Za-z0-9._-]`, else a UUIDv7, also sent as the
+# `X-Request-Id` response header and used as the `correlationId` of the request's events (spec p1/08
+# C4). An error without `source` also has `meta.path`. `source` has exactly one of `pointer` (a body
+# member), `parameter` (a query parameter; a query error that names a field has it in `meta.field`,
+# spec p2/40 C15) and `header`. No error carries database internals (`meta.sqlState`, SQL text,
+# constraint names).
+codes:
+  - code: RATE_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: Too many requests
+    since: p2/18
+    description: "(kn-dev spec p2/18, p2/25) Proven exhaustion of a finite budget, or an anonymous caller past `quota.guest-max-concurrent`. A finite wait carries `Retry-After`; a budget of zero has no finite retry, so `Retry-After` and `X-RateLimit-Reset` are omitted and a budget change is needed. `X-RateLimit-Remaining` is 0, except on the guest cap, which has no rate headers."
+  - code: RATE_LIMIT_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: The service is unavailable
+    since: p2/18
+    description: "(kn-dev spec p2/18, p2/25) The edge cannot decide a finite budget: the limit is unknown, no rate authority is installed, the replica has no admission context, the policy revision is stale, the clock is recovering, or Core did not answer in time. It fails closed, with `Retry-After: 1`. An unlimited path never answers this."
+  - code: OWNER_MISMATCH
+    status: 400
+    title: Bad Request
+    detail: "The owner must be the caller"
+    source: pointer
+    since: p2/25
+    description: "A scoped caller's create supplies a `LOOKUP` owner other than itself. Pointer is the owner field; nothing is written."
+  - code: WRITABLE_BY_IMMUTABLE
+    status: 400
+    title: Bad Request
+    detail: "Only a module's package sets who may write this collection"
+    source: pointer
+    since: p4/12
+    description: "A collection write that sets, changes or clears `writableBy` by anyone but the owning module's package apply (kn-dev spec p4/12 C32). `writableBy: module` lets only the owning module's install principals create, edit or delete the collection's records; every other caller's grant is clamped to `read` (a write is `403 FORBIDDEN`). Pointer is `/data/attributes/writableBy`."
+  - code: OWNER_IMMUTABLE
+    status: 400
+    title: Bad Request
+    detail: "The owner cannot be changed"
+    source: pointer
+    since: p2/25
+    description: "A scoped caller's update sends a different `LOOKUP` owner, null included. Sending the same value is allowed. Pointer is the owner field."
+  - code: INVALID_OWNER_FIELD
+    status: 400
+    title: Bad Request
+    detail: "An owner field must be createdBy or an active lookup to users"
+    source: pointer
+    since: p2/25
+    description: "A collection write with a scope other than `NONE` and an `ownerField` that is not `createdBy` or an active, non-audit, single-valued `LOOKUP` to `users` of that collection that is neither server-only, secret nor encrypted; or an owner on a `config`-kind collection. Pointer is `/data/attributes/ownerField`. A field change that would make the owner field invalid answers it too."
+  - code: INVALID_OWNER_SCOPE
+    status: 400
+    title: Bad Request
+    detail: "An owner scope is NONE, PORTAL or ALL"
+    source: pointer
+    since: p2/25
+    description: "A collection write with any other `ownerScope`. The value is exact: it is not upper-cased. Pointer is `/data/attributes/ownerScope`."
+  - code: VIEW_CONTRACT_UNSUPPORTED
+    status: 422
+    title: Unprocessable Content
+    detail: "The view definition's contract version is not supported"
+    since: p2/29
+    description: Write of a definition whose `schemaVersion` this server does not know; `source.pointer` is `/data/attributes/definition/schemaVersion`.
+  - code: VIEW_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The view definition is not valid"
+    since: p2/29
+    description: One error per diagnostic of `POST /api/ui-view-validations`, `source.pointer` rooted `/data/attributes/definition/...`, `meta.diagnostic` the stable diagnostic code. An invalid write changes neither the row, its history nor any event.
+  - code: VIEW_NOT_FOUND
+    status: 404
+    title: View not found
+    detail: "No such view"
+    since: p2/29
+    description: The one answer of an unknown, unpublished, inactive, foreign or denied view (spec p2/29 R2). Nothing in it distinguishes them.
+  - code: VIEW_SETUP_CODE
+    status: 422
+    title: Unprocessable Content
+    detail: "A view of area app may not hold a setup block"
+    since: p2/41
+    description: "`source.pointer` names the node."
+  - code: VIEW_CHROME_OUTLET
+    status: 400
+    title: Bad Request
+    detail: "The setup chrome view must keep exactly one unconditional outlet"
+    source: pointer
+    since: p2/41
+    description: "A write that would leave the published `core.chrome.setup` view without exactly one `kn.outlet`, or with it under a `visible` condition or in a slot a block mounts conditionally (`kn.tabs`, a dialog). Pointer `/data/attributes/definition`; nothing is written. A lockout guard, like p2/22's; the shell's fallback frame covers a SQL edit the validator never saw (kn-dev spec p2/41 → The setup chrome)."
+  - code: VIEW_AUTHOR_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "You may not place what you could not do yourself"
+    source: pointer
+    since: p2/41
+    description: "Author limits (kn-dev spec p2/41 R16): on a create, `PATCH`, revert or apply of `ui-views`, `ui-routes` or `ui-slot-assignments`, an added or changed view node, view `actions` entry, `target` or `target.params` names a component or record action whose `authorPermission` the caller lacks, writes a literal collection or config type whose `writePermission` the caller does not pass (a prop marked `x-kn-writes`, a `params` value included), or writes a collection named by a binding without `MODIFY_ALL_DATA`. Pointer at the node or target; nothing is written. Removing a node and a reset are exempt."
+  - code: VIEW_TOO_LARGE
+    status: 413
+    title: Content Too Large
+    detail: "The view definition exceeds the configured byte limit"
+    since: p2/29
+    description: "`ui.views.max-bytes`, measured on the decoded UTF-8 definition. Nothing is truncated."
+  - code: AUDIT_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "Audited actions exceed this account's limit; retry after the time in Retry-After"
+    since: p2/11
+  - code: EXPORT_LIMIT_EXCEEDED
+    status: 503
+    title: Service Unavailable
+    detail: "Configuration export exceeds a configured limit"
+    since: p2/20
+    description: Whole export refused; meta.limit is only the allowlisted export.* limit name, never a key/value/reference. No data/files or partial successful result.
+  - code: EXPORT_REFERENCE_UNRESOLVED
+    status: 422
+    title: Unprocessable Content
+    detail: "Configuration export contains an unresolved portable reference"
+    since: p2/20
+    description: Only after current complete disclosure admission; no hidden target labels, UUID fallback or secret values.
+  - code: EXPORT_PATH_UNREPRESENTABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "Configuration export path is not representable"
+    since: p2/20
+    description: Whole selection refused before output; no natural-key hashing/truncation or forbidden key/path disclosure.
+  - code: EXPORT_INCOMPLETE_VISIBILITY
+    status: 403
+    title: Forbidden
+    detail: "Complete configuration export is not permitted"
+    since: p2/20
+    description: Current selected content/required metadata cannot be completely disclosed; never return a masked tree as complete. No item names, counts or target values.
+  - code: ROOT_NOT_EXPORTABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The selected configuration root is not exportable"
+    since: p2/20
+    description: Only for an existing currently authorized root outside inTree. Missing/foreign/hidden roots retain current authorization/existence behavior; this code must never become an existence oracle.
+  - code: TREE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The configuration tree is invalid"
+    since: p2/31
+    description: "A file breaks the tree format (kn-dev spec p2/31 R1, R3, R5, R6). Each problem is one error on `/data/attributes/files/<n>`. An unknown type is an error, never skipped."
+  - code: TREE_EMPTY
+    status: 422
+    title: Unprocessable Content
+    detail: "A full tree holds no item"
+    since: p2/31
+    description: "R2: an empty directory cannot plan the deletion of a tenant."
+  - code: OVERLAY_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "A placeholder and the overlay do not match"
+    since: p2/31
+    description: "R4. `meta.type`, `meta.key` and `meta.pointer` name the position."
+  - code: ENV_VALUE_IN_BASE
+    status: 422
+    title: Unprocessable Content
+    detail: "An environment value is in a base file"
+    since: p2/31
+    description: "R4: environment values live only in overlays. `meta.type`, `meta.key` and `meta.pointer` name the position."
+  - code: ITEM_NOT_WRITABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "A tree cannot write this item"
+    since: p2/31
+    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed or local setting value (kn-dev spec p3/15 C2), or a step this caller may not write. `meta.type` and `meta.key` name it."
+  - code: REFERENCE_UNRESOLVED
+    status: 422
+    title: Unprocessable Content
+    detail: "A reference resolves to nothing"
+    since: p2/31
+    description: "R8: no item of the tree or the target has that key. `meta.type`, `meta.key` and `meta.pointer` name the reference. (kn-dev spec p4/03 C6) Also a module plan's blocker: a package row's reference resolves in neither the package nor the tenant, with `meta.type`, `meta.key` and `meta.file`."
+  - code: REFERENCE_CYCLE
+    status: 422
+    title: Unprocessable Content
+    detail: "Required references form a cycle"
+    since: p2/31
+    description: "R16, R17. `meta.cycle` lists the items."
+  - code: PLAN_STALE
+    status: 409
+    title: Conflict
+    detail: "The plan no longer matches the tenant"
+    since: p2/31
+    description: "R31: nothing written. `meta.currentPlanDigest` is the recomputed digest."
+  - code: PLAN_BLOCKED
+    status: 409
+    title: Conflict
+    detail: "The plan holds a blocked step"
+    since: p2/31
+    description: "R23: keep the item in the tree."
+  - code: DESTRUCTIVE_NOT_ALLOWED
+    status: 409
+    title: Conflict
+    detail: "The plan has destructive steps"
+    since: p2/31
+    description: "R32: send `allowDestructive`. `meta.steps` lists them."
+  - code: DESTRUCTIVE_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "This change needs a signed-in session"
+    since: p2/31
+    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval. (kn-dev spec p3/05 C10) A `credentials` write on a personal access token that sets or clears a secret or changes a binding property, unless the tenant allows `config.apply.destructive-by-pat`."
+  - code: REPLACE_PUBLIC_REFERENCE
+    status: 409
+    title: Conflict
+    detail: "A replace cannot reuse a column with a public target"
+    since: p2/31
+    description: "R16: delete in one apply and create in the next."
+  - code: APPLY_LIMIT_EXCEEDED
+    status: 422
+    title: Unprocessable Content
+    detail: "The tree passes a limit"
+    since: p2/31
+    description: "R45: whole refusal. `meta.limit` names the setting."
+  - code: APPLY_NOT_CONVERGED
+    status: 500
+    title: Internal Server Error
+    detail: "The apply did not reach the tree"
+    since: p2/31
+    description: "R37: rolled back. `meta.type` and `meta.key` name the first difference."
+  - code: BUNDLE_REQUIREMENT_UNMET
+    status: 422
+    title: Unprocessable Content
+    detail: "A requirement of the bundle is not met"
+    since: p2/36
+    description: "R10, at plan: the platform range or a required bundle (missing or older). `meta.requirement` names it; nothing installs a dependency."
+  - code: BUNDLE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The bundle's seed records are not consistent"
+    since: p2/36
+    description: "R13: a seed record twice, of a collection that is not a tenant collection, or naming a seed record the bundle lacks. `meta.problems` lists each."
+  - code: CONFIG_MANAGED_BY_GIT
+    status: 403
+    title: Forbidden
+    detail: "Git manages this tenant's configuration"
+    since: p2/37
+    description: "R13, R15: under `config.managed-by-git` `block`, a direct config write by a user and any bundle are refused. Apply and platform administrators are exempt, and so are writes of a `local` setting's value (kn-dev spec p3/15 C2), which no apply can write."
+  - code: SCOPE_NOT_ALLOWED
+    status: 400
+    title: Bad Request
+    detail: "Setting '<key>' cannot hold a value at scope '<scope>'"
+    source: parameter
+    since: p1/04
+    description: A settings write names a scope its definition's `allowedScopes` does not hold. `source.parameter` is `scope`; `meta.setting` is the key.
+  - code: SETTING_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "Setting '<key>' cannot take this value"
+    source: pointer
+    since: p4/14
+    description: "A settings write whose value passes the definition's schema but conflicts with another stored value (kn-dev spec p4/14 C2). `meta.setting` is the key and `meta.reason` the rule: `ISOLATED_ORIGIN_SHARED`, an `edge.isolated-ui.origin` value whose origin equals `platform.public-base-url`'s or the issuer base's, or whose host is the issuer host, or a `platform.public-base-url` value whose origin equals the stored isolated origin. `source.pointer` is `/data/attributes/value`. Nothing is written."
+  - code: TENANT_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "Tenant not found: <slug>"
+    since: p1/06
+    description: The URL names a slug that is unknown or whose tenant is not routable (only `ACTIVE` is). Answered by the edge, and by core on every core route, the record routes included, for a tenant that is unknown or no longer routable, after the `Kn-Assertion` check (spec p1/06 R6, C3, C24; spec p1/08 Request contract step 2).
+  - code: PACKAGE_NOT_CURRENT
+    status: 503
+    title: Service Unavailable
+    detail: "This server's core package is not current; retry the request"
+    since: p1/06
+    description: Retryable. Tenant create reached a pod whose embedded core package differs from `package_state`, which happens during a rollout (spec p1/06 C21).
+  - code: INVALID_STATUS_TRANSITION
+    status: 409
+    title: Conflict
+    detail: "Tenant status cannot change from '<from>' to '<to>'"
+    since: p1/06
+    description: A tenant PATCH asks for a status transition the tenant lifecycle does not allow, or changes a `DECOMMISSIONED` tenant in any way (spec p1/06 C4).
+  - code: LAST_PLATFORM_ADMIN
+    status: 409
+    title: Conflict
+    detail: "This change would leave no platform admin"
+    since: p1/06
+    description: A grant revoke, a tenant status change or a users write would leave no effective platform-admin grant (a grant not revoked whose user is `ACTIVE` in a routable tenant; spec p1/06 C10).
+  - code: USER_ANONYMIZED
+    status: 409
+    title: Conflict
+    detail: "An anonymized user cannot be given another status"
+    since: p1/06
+    description: A users write sets `ANONYMIZED`, moves an anonymized user to another status, or gives one an email. Only anonymization sets the status (spec p1/06 R18).
+  - code: DUPLICATE
+    status: 409
+    title: Conflict
+    detail: "The user already holds the platform-admin grant"
+    since: p1/06
+    description: A platform-admin grant names a user that already holds a grant that is not revoked (spec p1/06 → Platform tenant API). (kn-dev spec p2/06) A tier create names an existing code, detail `Tier '<code>' already exists`, `meta.id` the code (`openapi/core/tiers.yaml`).
+  - code: CONFIRMATION_REQUIRED
+    status: 409
+    title: Conflict
+    detail: "Deleting this collection would permanently destroy <n> records. Retry with ?confirmDestructive=true to confirm."
+    since: p1/07
+    description: A delete would destroy data and the request lacks `?confirmDestructive=true` (spec p1/07's `?force=true`, renamed by spec p2/40 A25). A collection with records (C12) or a field with values (detail `Deleting field '<name>' would permanently destroy its values in <n> records. …`, C11). `meta.records` is the count.
+  - code: IN_USE
+    status: 409
+    title: Conflict
+    detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
+    since: p2/05
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed."
+  - code: COLUMN_NAME_CONFLICT
+    status: 400
+    title: Validation Error
+    detail: "Field '<name>' would use column '<column>', which <field '<other>' | the platform> already uses; choose another name"
+    source: pointer
+    since: p1/07
+    description: A new field's column (the snake case of its name) equals another field's column or a system column (C7). Pointer `/data/attributes/name`, or `/data/attributes/fields/<i>/name` on `POST /api/collection-definitions`. A companion column (`<column>_<suffix>`, spec p2/05 → Companion contract) counts, both ways, and the detail names the field that owns it.
+  - code: RESERVED_COLLECTION_NAME
+    status: 400
+    title: Validation Error
+    detail: "Collection name '<name>' is reserved by the platform API (/api/<name>); choose another name"
+    source: pointer
+    since: p1/07
+    description: A collection name equals a system collection's name or the first segment of a core `/api/` route that is not a collection route (R6, C14). Pointer `/data/attributes/name`.
+  - code: TOO_MANY_COLUMNS
+    status: 400
+    title: Validation Error
+    detail: "Collection '<name>' has reached PostgreSQL's column limit; dropped fields count until the table is rewritten"
+    since: p1/07
+    description: A field add would exceed PostgreSQL's 1600 columns per table, dropped columns included (Q16).
+  - code: SCHEMA_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The collection's table is busy; retry the change"
+    since: p1/07
+    description: "Retryable, `Retry-After: 1`. A definition write did not get the tenant's DDL lock or a table lock within `metadata.ddl.lock-timeout-ms` (DDL engine contract). Nothing was written."
+  - code: COLLECTION_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "Collection not found: <name>"
+    since: p1/07
+    description: "`GET /api/collection-definitions/{name}` names no active collection (spec p1/07 R23; spec p2/40)."
+  - code: INVALID_PATH
+    status: 400
+    title: Bad Request
+    detail: "The request path is not in canonical form"
+    since: p1/10
+    description: "A request target that is not origin-form, or a path with a percent-encoded unreserved character, a dot or empty segment, `;`, `\\`, or a control character (spec p1/10 Matching 6, C21). Answered by the edge. (kn-dev spec p4/06 C13, C17) Core answers it on a module route whose path below the module prefix holds `%2F` or `%5C`, in either case, and for a route call `kn-jose` refuses to sign (`MODULE_CALL_INVALID`)."
+  - code: BAD_REQUEST
+    status: 400
+    title: Bad Request
+    detail: "The request is malformed"
+    since: p1/10
+    description: "A framing rule the edge checks, or a `Connection` header that nominates a header the edge sets (spec p1/10 Limits → Framing, Stripped headers). The connection is closed after the answer."
+  - code: UNAUTHORIZED
+    status: 401
+    title: Unauthorized
+    detail: "Missing Authorization header"
+    since: p1/10
+    description: "No credential on a `required` route, another scheme than `Bearer`, a refused access token (one detail for every check: `Invalid or expired JWT token`), a refused PAT, or a principal that is missing or not `ACTIVE` (spec p1/10 Credentials, Principal). Every 401 carries `WWW-Authenticate: Bearer`. Core answers it too on every core route, the record routes included, with the detail `Authentication required`: a `Kn-Assertion` that is missing, bad or expired, or whose `tid` is not the URL's tenant; a principal missing or not `ACTIVE`; an anonymous caller on a record route that no access hook of the collection admits (spec p1/06 C22, C24; spec p1/08 Request contract steps 2, 4 and 7). (kn-dev spec p2/25) To a request with no subject core answers the edge's own detail `Missing Authorization header` instead, on every core route outside a guest grant, the same for a known, an unknown and a read-only collection. kn-identity answers it on the self-service password change with `WWW-Authenticate: Bearer error=\"invalid_token\"` and the detail `Invalid or expired JWT token` for every failed bearer, grant or user check (spec p1/09b → Password change (self-service))."
+  - code: FORBIDDEN
+    status: 403
+    title: Forbidden
+    detail: "Insufficient permissions: <permission> required"
+    since: p1/10
+    description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`. (spec p2/04) A built-in profile (`isSystem`) refuses a rename, a description change, a delete and any change to its system grants through the API: `Profile '<name>' is built in: its name, description and system permissions cannot be changed`, or `Profile '<name>' is built in and cannot be deleted`. (kn-dev spec p2/24) Field security, on every record route: a query naming a hidden field in `filter`, `sort`, `groupBy`, a measure or `include` answers one error per offending parameter with `source.parameter` and no value; a write sending a restricted field answers one error per sent path with `source.pointer` (`/data/attributes/<f>` or `/data/relationships/<f>`), sorted, detail `Insufficient permissions for <action> on <collection>`, whatever the value sent, and nothing commits. A required field without a default the caller may not write refuses a create with no pointer. A write a hook would answer from a hidden field refuses with no pointer. `If-Match` from a caller who cannot read `updatedAt` answers with `source.header` `If-Match`. A caller without collection READ gets this same refusal for any sent name outside its writable set, unknown names included. (kn-dev spec p2/25) A delete that cannot cascade whole answers `Insufficient permissions for delete on <root collection>`, naming no child, no id and no count."
+  - code: NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "No route for <METHOD> <path>"
+    since: p1/10
+    description: "No route matches the path, or a kn-edge `not-found` route claims it (`/internal/**`, `/actuator/**` other than health and info, a slug-less `/api/**`) (spec p1/10 Matching, C4, C23). Core answers it on the record routes with `Collection '<name>' not found` (unknown or inactive collection), `Record '<id>' not found in collection '<name>'` (no such record, a malformed id or another tenant's record) and `No handler for <METHOD> <path>` (a path core's router does not serve, a sub-resource path included until Phase 2), with `meta.path` (spec p1/08 R2, R3, R5, C1, C2). (spec p2/01) kn-core's token routes: `Personal access token '<id>' not found` (a malformed or unknown id, another user's token or a revoked one) and `User '<userId>' not found` (the admin token routes). (kn-dev spec p2/08) The config read API: `Config type '<type>' not found`."
+  - code: METHOD_NOT_ALLOWED
+    status: 405
+    title: Method Not Allowed
+    detail: "Method <METHOD> is not allowed"
+    since: p1/10
+    description: "A route matches the path but not the method (with `Allow`), or `TRACE` (spec p1/10 Matching 7, C21). Core answers it by path shape with `Method <METHOD> is not supported for this endpoint`, a `GET` on a static write-only path included (spec p1/08 R3, C3)."
+  - code: PAYLOAD_TOO_LARGE
+    status: 413
+    title: Payload Too Large
+    detail: "The request body is larger than <n> bytes"
+    since: p1/10
+    description: "The body passes the route's `maxBodyBytes` or `edge.request.max-body-bytes` (spec p1/10 Limits, C15). (kn-dev spec p4/06 C13) On a module route core applies the smaller of the route's `maxBodyBytes` and `modules.routes.max-body-bytes` again: a declared `Content-Length` over it is refused before a byte is read, and the module is not called."
+  - code: REQUEST_HEADERS_TOO_LARGE
+    status: 431
+    title: Request Header Fields Too Large
+    detail: "The request headers are larger than <n> bytes"
+    since: p1/10
+    description: "The request head passes `edge.request.max-header-bytes` (spec p1/10 Limits)."
+  - code: URI_TOO_LONG
+    status: 414
+    title: URI Too Long
+    detail: "The request target is longer than <n> bytes"
+    since: p1/10
+    description: "The request target (path and query) passes `edge.request.max-target-bytes`, the longest target whose signed Kn-Assertion still fits its 8 KiB cap (spec p1/10 Limits)."
+  - code: UPSTREAM_UNAVAILABLE
+    status: 502
+    title: Bad Gateway
+    detail: "The service is unavailable"
+    since: p1/10
+    description: "The upstream refused or reset the connection before a response, or answered 101 on a route whose kind is not ws (spec p1/10 Forwarding → Upgrades, C16). Never names the upstream."
+  - code: SERVICE_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "The service is unavailable"
+    since: p1/10
+    description: "Retryable, never a reason to sign in again: the edge is not ready, a key refresh, principal or PAT call failed, the revocation view is staler than `edge.revocation.max-stale-seconds`, or a route targets `kn-shell` without `KN_SHELL_URL` (spec p1/10 Edge errors). kn-identity answers it on the self-service password change when core is unreachable or too slow, or its hashing queue is full (then with `Retry-After: 1`) (spec p1/09b). (kn-dev spec p4/01 C12) kn-core answers it, with `Retry-After`, to a module version fetch while every one of the process's `modules.fetch.max-concurrent` fetch slots is busy; nothing is fetched. (kn-dev spec p4/06 C8) The edge answers it to every request under a tenant's module prefix (`/{slug}/modules/…`) while it refuses that tenant's `moduleRoutes` set; the tenant's other routes are served."
+  - code: UPSTREAM_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The service did not answer in time"
+    since: p1/10
+    description: "An upstream connect, read or write timeout before the response started (spec p1/10 Limits, C16)."
+  - code: READ_ONLY_COLLECTION
+    status: 403
+    title: Forbidden
+    detail: "Collection '<name>' is read-only"
+    since: p1/03
+    description: "Any write (create, update, delete, `_revert`) to a read-only collection, before anything about the caller's body is looked at (spec p1/03 R4; spec p1/08 Request contract step 6, R25). Reads work as usual. `meta.path`."
+  - code: VALIDATION_FAILED
+    status: 400
+    title: Validation Error
+    detail: "<the validator hook's message>"
+    source: pointer
+    since: p1/03
+    description: "A validator hook error with no code. Its pointer is `/data/attributes/<field>`, or `/data/attributes/_record` when it names no field (spec p1/03 R11). kn-identity's self-service password change answers it for a new password that equals the current one (`Password was recently used`) and once per failed password rule (the rule's message), pointer `/data/attributes/newPassword` (spec p1/09b). (spec p2/04) A system grant naming no catalog entry: `Unknown permission '<name>'`; naming a `platformOnly` entry: `Permission '<name>' is held only through the platform-admin grant`; pointer `/data/attributes/permissionName`."
+  - code: INVALID_PAYLOAD
+    status: 400
+    title: Bad Request
+    detail: "Request body is missing or could not be parsed as JSON"
+    since: p1/08
+    description: "A write body that is missing or not JSON, or (detail `Request body must be a JSON object`) a body or a `data` member that is not a JSON object, or a body without a top-level `data` (spec p2/40 A7: a flat body is refused). A `PATCH` whose `data` has no `id` answers it with detail `data.id is required`, `source.pointer` `/data/id` (spec p2/40 rule 6). `meta.path` when there is no `source`."
+  - code: INVALID_QUERY
+    status: 400
+    title: Bad Request
+    detail: "Filter field does not exist in collection '<collection>'"
+    source: parameter
+    since: p1/08
+    description: "A query outside the grammar (spec p1/08 R12–R18, R14a, C12, C13, C33), or a parameter the route does not admit (spec p2/40 rule 2.3, D4): an unknown name (`foo`, `fooBar`), a JSON:API family the route does not serve (`include`, `sort`, `page[…]`), plain `fields` (detail `fields requires a type: fields[TYPE]`). `source.parameter` is the parameter as sent (`filter[name][eq]`, `sort`, `page[size]`, `fields[accounts]`, `include`, `foo`), never with a `source.pointer` (spec p2/40 C15); a query error that names a field has it in `meta.field`. Unknown-parameter details: `Unknown query parameter '<name>'`; `Query parameter '<name>' is not supported by this endpoint`. No `meta.sqlState` and no database text: a filter value is checked against its field's type before any SQL runs. Details: `Sort field does not exist in collection '<c>'`; `Filter field does not exist in collection '<c>'`; `Requested field does not exist in collection '<c>'` (a server-only field answers as one that does not exist, C15); `filter operator is required; accepted: …`; `unknown filter operator '<op>'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in`; `malformed filter parameter; expected filter[field][op]=value | filter[field]=value`; `operator '<op>' does not apply to field '<f>' of type <T>`; `'in' filter requires at least one value`; `'in' filter requires at least one non-blank value`; `'in' filter accepts at most <max> values, got <n>`; a value that is not of the field's type or an `isnull` value other than `true`, `false`, `1`, `0`, naming the field and the expected form; `include is not supported yet` (Phase 1). From spec p2/03, `include` (`source.parameter` `include`): `Empty relationship name in include path '<path>'`; `include names more than <n> paths`; `Include path '<path>' is deeper than <n>`; `Unknown relationship '<name>' on '<type>' in include path '<path>'`; and `fields[<type>] names a type that is not in the document`; the aggregate's parameters (`groupBy`, `sumOf`, `avgOf`, `minOf`, `maxOf`): `Field '<f>' does not exist in collection '<c>'`; `<parameter> does not apply to field '<f>' of type <T>`; `<parameter> needs at least one field name`; `groupBy names more than <n> fields`. (kn-dev spec p2/08) The config read API: `filter[inTree] must be true or false`, `maxDepth must be an integer of at least 1`, `page[number]`/`page[size] must be a positive integer`, `Config type '<type>' not found` (`filter[type]`), and `Query parameter '<name>' is not supported by this endpoint`."
+  - code: STALE_WRITE
+    status: 409
+    title: Conflict
+    detail: "This record was modified since you opened it. Reload the latest version and try again."
+    since: p1/08
+    description: "`If-Match` on `PATCH` or `DELETE` is not blank, not `*` and not the current `ETag` of the row locked in the write's transaction; nothing is written. A missing record answers `404` first, and a stale write with an invalid body answers this before validation (spec p1/08 R30, C5). `meta.path`."
+  - code: UNIQUE_VIOLATION
+    status: 409
+    title: Conflict
+    detail: "Unique constraint violation: field '<field>' in collection '<collection>' already has value '<value>'"
+    source: pointer
+    since: p1/08
+    description: "The database found a duplicate the validator's `400 unique` did not see (a race): one error per field of the constraint, pointer `/data/attributes/<field>`. For a composite key the detail adds ` in combination with '<other>'` and `meta.fields` lists the key's fields; a one-field key (a field's `uniqueConstraint`, its entry's `unique`, or a one-field `uniqueConstraints` item) has no `meta.fields` (spec p2/05 R10, D5). The constraint is mapped to its field by computing every field's constraint name from the definition, never by parsing it; an unmapped one answers `500` (spec p1/08 R26, C23). (kn-dev spec p2/08 K1) A config item whose composed natural key another item already has: `<type> '<key>' already exists`, `meta.fields` the natural key's fields."
+  - code: REFERENCED_RECORD
+    status: 409
+    title: Conflict
+    detail: "Record '<id>' in collection '<collection>' is still referenced by other records and cannot be deleted"
+    since: p1/08
+    description: "A delete that a restricting reference still points at (`23503` on delete; spec p1/08 R27, C23). Nothing is deleted. `meta.path`. (spec p2/04 R7) Also a profile that users still hold."
+  - code: CASCADE_TOO_LARGE
+    status: 409
+    title: Conflict
+    detail: "Deleting record '<id>' would delete more than <n> records"
+    since: p1/08
+    description: "A delete whose `MASTER_DETAIL` cascade collects more records than the setting `query.cascade.max-records` (`<n>`). Nothing is deleted. `meta.counts` maps each collection name to the records collected from it (spec p1/08 C22, Q12)."
+  - code: INCLUDE_TOO_LARGE
+    status: 400
+    title: Bad Request
+    detail: "include would return more than <n> resources; request fewer records or follow the relationship's related link"
+    source: parameter
+    since: p2/03
+    description: "A list or get whose include paths reach more distinct resources the caller may read than the setting `query.include.max-resources` (`<n>`). `source.parameter` is `include`. The answer is never a truncated `included` (spec p2/03 → Include contract, C7)."
+  - code: AGGREGATE_TOO_LARGE
+    status: 400
+    title: Bad Request
+    detail: "groupBy would return more than <n> groups; narrow the filter"
+    source: parameter
+    since: p2/03
+    description: "`GET /api/{collection}/_aggregate` whose `groupBy` yields more groups than the setting `query.aggregate.max-groups` (`<n>`). `source.parameter` is `groupBy` (spec p2/03 → Aggregate contract, C15)."
+  - code: UNSUPPORTED_MEDIA_TYPE
+    status: 415
+    title: Unsupported Media Type
+    detail: "Content-Type must be application/vnd.api+json"
+    source: header
+    since: p1/08
+    description: "A `POST` or `PATCH` on an API route whose `Content-Type` is missing or not `application/vnd.api+json` (`application/json` included, spec p2/40 D2), detail `Content-Type must be application/vnd.api+json`; whose media type has a parameter other than `ext` or `profile`, detail `Content-Type must be application/vnd.api+json without parameters other than ext or profile`; or whose `ext` names an extension the route does not support (none in Phase 2), detail `Unsupported extension '<uri>'`. Answered by the negotiation layer before authentication and before the body is read (spec p2/40 rule 2, D3). `source.header` `Content-Type`."
+  - code: INTERNAL_ERROR
+    status: 500
+    title: Internal Server Error
+    detail: "An unexpected error occurred"
+    since: p1/08
+    description: "Anything unexpected, logged as a defect: no stack trace, SQL, constraint or internal name reaches the body (spec p1/08 R34). Includes an RLS refusal (`42501`), an unmapped constraint, and a data error a checked list query must never cause (`22P02`, `22007`, `22008`, `42883`) (C23). `meta.requestId` is what to report."
+  - code: QUERY_TIMEOUT
+    status: 503
+    title: Service Unavailable
+    detail: "The request took longer than the allowed time"
+    since: p1/08
+    description: "A statement timed out (`57014`), or the request passed the setting `api.request-timeout-seconds`; the transaction rolled back and nothing was written. Narrow the query before retrying (spec p1/08 C23, Q4; Request contract step 4)."
+  - code: DATABASE_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The database is busy; retry shortly"
+    since: p1/08
+    description: "Retryable, with `Retry-After` from the setting `api.retry-after-seconds`: no database connection within the pool's acquire timeout, a deadlock (`40P01`), a serialization failure (`40001`), or a collection definition that changed again during the request's one retry. Nothing was written (spec p1/08 C21, C23, Q4)."
+  - code: RESET_NOT_AVAILABLE
+    status: 409
+    title: Conflict
+    detail: "This item has no packaged content to reset to"
+    since: p2/41
+    description: "A reset (`config-item-resets`, `kn ui reset`) of a row whose provenance is `ADOPTED`, `bundle:<name>` or the tenant: this binary holds no packaged content it owns (kn-dev spec p2/41 → Recovery; p2/31 R23). Nothing is written."
+  - code: CONFLICT
+    status: 409
+    title: Conflict
+    detail: "<what changed meanwhile>"
+    since: p1/09a
+    description: "(spec p2/40) kn-core's `POST /api/admin/setting-values`: a value is already stored for that key and scope (and tier), detail `Setting '<key>' already has a <scope> value`, with `meta.id` the stored value's id; `PATCH` it instead. kn-identity's JSON:API routes. The claim-link mint (`openapi/identity/admin.yaml`): a concurrent mint for the same user won twice, or the user has a credential (spec p1/09a → Claim links). (spec p1/09b, finding 14) The self-service password change (`openapi/identity/account.yaml`): the stored hash changed after it was read (a concurrent change, claim or rehash), detail `Your password changed meanwhile. Try again.`; nothing is changed or counted. (spec p2/01) kn-core's token mint (`openapi/core/tokens.yaml`): the token's owner is not `ACTIVE`, detail `The user is not active`."
+  - code: CURRENT_PASSWORD_INVALID
+    status: 400
+    title: Bad Request
+    detail: "Current password is incorrect."
+    source: pointer
+    since: p1/09b
+    description: "The self-service password change (`openapi/identity/account.yaml`): the current password is wrong, the account is locked, or the user has no credential, one answer for all three after the same work and time (spec p1/09b → Password change (self-service)). A wrong password counts toward lockout; a locked account is not counted. Pointer `/data/attributes/currentPassword`."
+  - code: TOO_MANY_TOKENS
+    status: 409
+    title: Conflict
+    detail: "A user can hold at most <n> active personal access tokens"
+    since: p2/01
+    description: "kn-core's token mint (`openapi/core/tokens.yaml`): the owner already holds `pat.max-live-per-user` live tokens (not revoked, not expired). Counted under a lock on the owner's row, so concurrent mints cannot pass the limit (spec p2/01 C4, R5). Revoke a token, or wait for one to expire."
+  - code: CREDENTIAL_TYPE_NOT_TESTABLE
+    status: 422
+    title: Unprocessable Entity
+    detail: "Credentials of this type have no test"
+    since: p3/05
+    description: "`POST /api/credential-tests` (or the platform route) for a credential whose `credential-types` entry has `testable: false` (kn-dev spec p3/05 C15). Nothing is sent or recorded."
+  - code: CREDENTIAL_TEST_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "This credential was tested too recently"
+    since: p3/05
+    description: "A second test of one credential within `vault.test.min-interval-seconds`, or a test past the tenant's `vault.test.max-per-minute` (kn-dev spec p3/05 C15). `Retry-After` gives the seconds to wait. Nothing is sent or recorded."
+  - code: CREDENTIAL_UNAVAILABLE
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential is not available"
+    since: p3/05
+    description: "A read capability (`POST /internal/vault/capabilities/{key}/reads`, kn-dev spec p3/05 C13) found no usable credential: none is named, it is missing, inactive or of another type, it has no secret, or its envelope does not open. The log has the reason, never a value. Also kn-notify's delivery code for this refusal (spec p2/07 C12): a permanent `FAILED`."
+  - code: CREDENTIAL_NEEDS_TLS
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential needs a TLS connection"
+    since: p3/05
+    description: "The `notify.smtp` capability (kn-dev spec p3/05 C14) refuses to open the relay's login while `notify.smtp.tls` is `none`: a password never crosses a plaintext session. Also kn-notify's delivery code: a permanent `FAILED`."
+  - code: CREDENTIAL_BINDING_MISMATCH
+    status: 422
+    title: Unprocessable Entity
+    detail: "The credential is bound to another destination"
+    since: p3/05
+    description: "A read capability's destination check (kn-dev spec p3/05 C13) found the consumer's destination differs from the credential's normalized binding properties (`notify.smtp`: `notify.smtp.host` is not the credential's `host`). Also kn-notify's delivery code: a permanent `FAILED`."
+  - code: QUOTA_EXCEEDED
+    status: 409
+    title: Conflict
+    detail: "Quota '<label>' allows <limit>; <used> in use"
+    since: p2/06
+    description: "A create, update or restore that would add a row to a `count` quota's usage at or above the tenant's effective limit (kn-dev spec p2/06 → Enforcement: the quota stage, write stage 8b). `meta.quota` is the setting key, `meta.limit` and `meta.used` integers, `meta.parentId` the parent with a `per` quota. No `source`. Nothing was written; raise the limit (a platform admin) or remove rows. Also a `QuotaMeter::consume` that would pass a `period` quota. (kn-dev spec p4/01) A tenant fetch past `quota.module-versions` (its own versions), and a registration past `modules.registry.max-versions` (`meta.quota` is that key). (kn-dev spec p4/03 C20) An install apply past `quota.module-installs`; its plan holds the blocker `QUOTA_EXCEEDED` (`findings`). (kn-dev spec p4/13 C6) A create, update or restore past a **member quota** (`member-quotas`, counted per owner, the limit read from the owner's `user-entitlements` row): `meta.kind` is `member`, `meta.quota` the member quota's `name`, `meta.entitlement` its entitlement key, `meta.limit` and `meta.used` integers and `meta.owner` the owner's user id; `detail` is the quota's `message`, else `Quota '<label>' allows <limit>; <used> in use`. Every other `QUOTA_EXCEEDED` carries `meta.kind: tenant`, so the kind is a closed discriminator."
+  - code: MEMBER_QUOTA_COLLECTION_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "Member quotas cannot count this collection"
+    since: p4/13
+    description: "A `member-quotas` write (kn-dev spec p4/13 C5) whose `collection` is not a tenant data collection, or is a system collection or a `writableBy` one: `source.pointer` is `/data/attributes/collection`. Also, with `meta.reason: owner-scope`, a quota whose `appliesTo` holds `PORTAL` on a collection whose owner is a `LOOKUP` field and whose `ownerScope` is neither `PORTAL` nor `ALL`: a portal member would never be stamped as the owner of a row, so the cap could not hold."
+  - code: MEMBER_QUOTA_WHERE_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The quota's filter is not valid for the collection"
+    since: p4/13
+    description: "A `member-quotas` write whose `where` fails the quota definition check of kn-dev spec p2/06 (check 7: a field the collection does not have, an operator or value its type does not take). `source.pointer` is `/data/attributes/where`."
+  - code: MEMBER_QUOTA_LIMIT
+    status: 422
+    title: Unprocessable Content
+    detail: "This collection already has the most member quotas allowed"
+    since: p4/13
+    description: "A `member-quotas` write that would make more active member quotas name one collection than `quotas.member.max-per-collection` allows (kn-dev spec p4/13 C5, C20). `source.pointer` is `/data/attributes/collection`, and `meta.limit` the setting's value. Deactivate or delete a quota of that collection first."
+  - code: AUTH_METHOD_NOT_SERVED
+    status: 400
+    title: Bad Request
+    detail: "No sign-in method serves this value in this release"
+    since: p5/02
+    description: "An `auth-methods` write whose `userTypes` holds a user type no release serves (`source.pointer` `/data/attributes/userTypes/<i>`), or whose `mfa.required` is a rule no release serves (`/data/attributes/mfa/required`), kn-dev spec p5/02 C2. p5/02 serves `INTERNAL` and `never`; later slices widen the set."
+  - code: AUTH_METHOD_PROVIDER_UNEXPECTED
+    status: 400
+    title: Bad Request
+    detail: "This kind of sign-in method names no provider"
+    since: p5/02
+    description: "An `auth-methods` write that sets `provider` on a kind that names none (`password`, `magic-link`), kn-dev spec p5/02 C3. `source.pointer` is `/data/attributes/provider`."
+  - code: AUTH_METHOD_DUPLICATE
+    status: 409
+    title: Conflict
+    detail: "The tenant already has a sign-in method of this kind"
+    since: p5/02
+    description: "An `auth-methods` write that would make a second row of one kind (for a kind without a provider) or of one kind and provider, kn-dev spec p5/02 C3. `meta.existing` is the other row's `name`."
+  - code: AUTH_METHODS_LOCKOUT
+    status: 409
+    title: Conflict
+    detail: "The tenant must keep at least one enabled sign-in method for INTERNAL users"
+    since: p5/02
+    description: "A transaction that writes `auth-methods` (a record write, a config apply, a package load, a reset or provisioning) and would commit with no enabled method whose `userTypes` holds `INTERNAL`, kn-dev spec p5/02 C3. Checked once on the transaction's end state, under the tenant's config fence, so a replace or a swap passes. `meta.userType` is `INTERNAL`. A config plan shows it as `blockedBy` on each `auth-methods` step."
+  - code: TIER_IN_USE
+    status: 409
+    title: Conflict
+    detail: "Tier '<code>' is in use"
+    since: p2/06
+    description: "`DELETE /api/admin/tiers/{code}` (`openapi/core/tiers.yaml`) while a tenant's `edition` names the tier, whatever its status, or the effective platform value of `tenancy.default-tier` names it. `meta.tenants` is the number of tenants, `meta.defaultTier` true when the setting names it (kn-dev spec p2/06 → Tier admin API). Move the tenants to another tier first."
+  - code: TENANT_CONCURRENCY_LIMIT
+    status: 503
+    title: Too many concurrent requests
+    detail: "This tenant has too many requests in progress; retry shortly"
+    since: p2/06
+    description: "Core already serves as many `/api/**` requests of the tenant as its setting `tenancy.request-concurrency` allows, on this process; the request was refused at once, never queued, with `Retry-After: 1` (kn-dev spec p2/06 → Request concurrency). Nothing was read or written."
+  - code: UNKNOWN_TEMPLATE
+    status: 400
+    title: Bad Request
+    detail: "No template '<key>' for locale '<locale>' or its fallbacks"
+    source: pointer
+    since: p2/07
+    description: "kn-notify's send (`openapi/notify/email-messages.yaml`, the port `kn-notify.send`, which answers `Notify.UnknownTemplate` instead): the tenant has no `message-templates` row with the key in the chosen locale, its language or `notify.templates.default-locale` (kn-dev spec p2/07 → Locale choice). Pointer `/data/attributes/templateKey` (the public send). Nothing is queued."
+  - code: TEMPLATE_RENDER_FAILED
+    status: 400
+    title: Bad Request
+    detail: "Template '<key>' (<locale>) could not be rendered: <reason>"
+    source: pointer
+    since: p2/07
+    description: "kn-notify's send: the chosen variant failed to render with the given variables (a filter error, a subject with a line break, the render fuel or `notify.message.max-bytes` exceeded). `meta.part` is `subject`, `html` or `text`; the reason never carries a variable's value. Pointer `/data/attributes/templateKey`. Nothing is queued."
+  - code: SEND_LIMIT_EXCEEDED
+    status: 429
+    title: Too Many Requests
+    detail: "This tenant has sent <n> mails through the API in the last hour"
+    since: p2/07
+    description: "kn-notify's public send: the tenant's API sends in the rolling hour reached `notify.api.max-sends-per-hour` (kn-dev spec p2/07 C14). `Retry-After` is the seconds until the oldest counted send leaves the hour. Mail sent through the port `kn-notify.send` (kn-dev spec p4/07 C22) is never counted or refused here."
+  - code: NOT_ACCEPTABLE
+    status: 406
+    title: Not Acceptable
+    detail: "The Accept header allows no supported JSON:API media type"
+    source: header
+    since: p2/40
+    description: "An API route's `Accept` holds at least one `application/vnd.api+json` instance and every such instance has a parameter other than `ext` or `profile`, or an `ext` the route does not support (none in Phase 2). Any other `Accept` (absent, `*/*`, `application/json`, a JSON:API instance with no parameter or only `profile`) is served, always as `application/vnd.api+json`. Answered by the negotiation layer before authentication (spec p2/40 rule 2.1, D3). `source.header` `Accept`."
+  - code: TYPE_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "Resource type '<sent>' does not match '<expected>'"
+    source: pointer
+    since: p2/40
+    description: "A `POST` or `PATCH` on an API route whose `data.type` is not the type the URL names (a collection's name, `personal-access-tokens`, `tenants`, …). Checked before field validation and before any write (spec p2/40 rule 6). `source.pointer` `/data/type`."
+  - code: ID_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "Resource id '<sent>' does not match '<url id>'"
+    source: pointer
+    since: p2/40
+    description: "A `PATCH` on an API route whose `data.id` is not the id in the URL. Checked before field validation and before any write (spec p2/40 rule 6). `source.pointer` `/data/id`."
+  - code: CLIENT_ID_UNSUPPORTED
+    status: 403
+    title: Forbidden
+    detail: "Client-generated ids are not supported"
+    source: pointer
+    since: p2/40
+    description: "A `POST` that creates a resource with a `data.id`: no route takes client-generated ids in Phase 2 (spec p2/40 rule 6). Checked before field validation and before any write. `source.pointer` `/data/id`."
+  - code: FORMULA_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid formula definition"
+    source: pointer
+    since: p2/16
+    description: A blank, invalid, wrongly typed or cyclic formula fails atomically at `/data/attributes/formula`; meta.diagnostics contains safe formula-diagnostic.v1 objects. Source changes must leave dependent formulas valid.
+  - code: VALIDATION_RULE_FAILED
+    status: 422
+    title: Unprocessable Content
+    detail: "<the rule's errorMessage>"
+    source: pointer
+    since: p2/26
+    description: "An active `ERROR` validation rule was true for the merged record (kn-dev spec p2/26 R2, R3). One object per failing rule, in name order, with `meta.rule`. `source.pointer` is `/data/attributes/<errorField>`, or `/data/attributes/_record` for a record-level rule. Nothing is stored."
+  - code: VALIDATION_RULE_ERROR
+    status: 422
+    title: Unprocessable Content
+    detail: "Rule '<name>' could not be evaluated"
+    source: pointer
+    since: p2/26
+    description: "An `ERROR` rule failed at run time, so the write is refused rather than let through (kn-dev spec p2/26 C3, Q1). `meta.rule` names it and `meta.diagnostics` holds safe formula-diagnostic.v1 objects. A `WARNING` rule that fails at run time reports in `meta.validationWarnings` instead."
+  - code: VALIDATION_RULE_LIMIT
+    status: 409
+    title: Conflict
+    detail: "A collection can hold at most <n> validation rules"
+    since: p2/26
+    description: "A create in `validation-rules` over `metadata.validation-rules.max-per-collection` (kn-dev spec p2/26 C8). `meta.limit` is the limit; inactive rules count."
+  - code: ROLLUP_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid rollup definition"
+    source: pointer
+    since: p2/27
+    description: "A rollup field's definition does not fit its collection or the child (kn-dev spec p2/27), at `/data/attributes/rollup`. `meta.reason` says what is wrong."
+  - code: AUTO_NUMBER_INVALID
+    status: 400
+    title: Validation Error
+    detail: "Invalid auto-number definition"
+    source: pointer
+    since: p2/27
+    description: "An auto-number field's `prefix`, `padding` or `startValue` is out of range, or `startValue` changed after create (kn-dev spec p2/27), at `/data/attributes/autoNumber`."
+  - code: ROLLUP_OVERFLOW
+    status: 422
+    title: Unprocessable Content
+    detail: "The rollup value does not fit its field"
+    since: p2/27
+    description: "A child write would take a parent's `SUM` past `numeric(28,10)` (kn-dev spec p2/27). `meta.field` names the rollup; nothing is stored."
+  - code: FORMULA_RETURN_TYPE_IMMUTABLE
+    status: 400
+    title: Validation Error
+    detail: "Formula return type is immutable"
+    source: pointer
+    since: p2/16
+    description: A field update changes its declared TEXT, NUMBER or BOOLEAN result type.
+  - code: FLOW_DEFINITION_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow definition does not follow the flow language"
+    source: pointer
+    since: p3/02
+    description: "A member of `definition` that `flow-definition.v1.schema.json` refuses and no more specific `FLOW_*` code covers: a missing, unknown or misspelled member (`Next` for `next`), a value of the wrong type or outside its enum (a choice `operator` such as `NumericGreaterThan`), a comparison with both `value` and `valuePath`, a state name that is not safe in a pointer. `source.pointer` names the member, rooted `/data/attributes/definition` (kn-dev spec p3/02 C3). Every `FLOW_*` problem of a write is reported at once; an invalid write changes neither the row, its history nor any event."
+  - code: FLOW_START_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The first state does not exist"
+    source: pointer
+    since: p3/02
+    description: "`startAt` of the definition, a parallel branch or a map iterator names no state of that machine. Pointer at the `startAt` member."
+  - code: FLOW_TARGET_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "A transition names a state that does not exist"
+    source: pointer
+    since: p3/02
+    description: "A `next`, a choice rule's `next`, a choice's `default` or a catcher's `next` names no state of its own machine (a branch or iterator cannot leave to its parent's states). Pointer at the member."
+  - code: FLOW_STATE_EXIT
+    status: 422
+    title: Unprocessable Content
+    detail: "A state must have exactly one of next and end"
+    source: pointer
+    since: p3/02
+    description: "A `task`, `pass`, `wait`, `parallel` or `map` state with neither or both of `next` and `end`. Pointer at the state."
+  - code: FLOW_STATE_UNREACHABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "A state cannot be reached from the first state"
+    source: pointer
+    since: p3/02
+    description: "No path of transitions leads from the machine's `startAt` to the state (not reported while `startAt` itself is unknown). Pointer at the state."
+  - code: FLOW_STATE_TYPE_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The state type is not part of the flow language"
+    source: pointer
+    since: p3/02
+    description: "A `type` other than `task`, `choice`, `pass`, `wait`, `parallel`, `map`, `succeed` and `fail`, today's retired step kinds (`DELAY`, `CREATE_TASK`) and PascalCase names (`Task`) included. Pointer at the `type` member; the state's other members are not checked."
+  - code: FLOW_STATE_TYPE_UNAVAILABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The state type is not available yet"
+    source: pointer
+    since: p3/02
+    description: "A state type that is in the language but whose engine has not landed. Refused on every save, active or not. Pointer at the `type` member. No state type is unavailable since kn-dev slice p3/08 (`wait` was the last); the code stays for the next one."
+  - code: FLOW_TOOL_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "The tool does not exist"
+    source: pointer
+    since: p3/02
+    description: "A task's `tool` names no `flow-tools` entry of the tenant. Pointer at the `tool` member."
+  - code: FLOW_TOOL_NOT_USABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The tool cannot be used from this flow's trigger type"
+    source: pointer
+    since: p3/02
+    description: "A task's tool lists `triggerTypes` and the flow's `trigger.type` is not among them. Pointer at the `tool` member."
+  - code: FLOW_PARAMETERS_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The task's parameters do not satisfy the tool's input schema"
+    source: pointer
+    since: p3/02
+    description: "A literal parameter fails the tool's `inputSchema` (pointer at the parameter, or below it), a required parameter is neither a literal nor a dynamic `.$` member (pointer at `parameters`), or a member the schema does not allow (pointer at it). `meta.constraint` is the schema keyword's constraint code (`type`, `required`, `additionalProperties`, …). A dynamic value is checked when the run reads it (kn-dev spec p3/03). (kn-dev spec p3/10 C7, C8) A literal `templateKey` of `notify.email`: no variant has the key (`templateUnknown`) or the key has a secret variable (`secretVariable`), pointer at `templateKey`; a literal variable name the variant chosen by the tenant's default locale does not declare (`undeclaredVariable`), pointer at `variables/<name>`; a required variable of that variant `variables` gives neither as a literal nor as a `.$` key (`required`), pointer at `variables`; a literal value that variable's schema refuses (its keyword's code), pointer at the value. The detail names the key or the variable, never a value."
+  - code: FLOW_PATH_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The JSONPath query is not valid"
+    source: pointer
+    since: p3/02
+    description: "A path member (`inputPath`, `outputPath`, `resultPath`, `itemsPath`, a choice `variable` or `valuePath`, a wait's `secondsPath` or `timestampPath`) or a dynamic `.$` value that is not an RFC 9535 query the server accepts: malformed, a filter selector (not in the accepted subset), or not a singular query where one is required (`resultPath`, `variable`, `valuePath`, `secondsPath`, `timestampPath`). A literal string is never parsed. Pointer at the member."
+  - code: FLOW_LIMIT_EXCEEDED
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow definition exceeds a limit"
+    source: pointer
+    since: p3/02
+    description: "`meta.limit` is the limit and `meta.setting` the setting that holds it: `flows.definition.max-states` (all states of every machine; pointer `/data/attributes/definition`), `flows.definition.max-bytes` (the canonical JSON of the definition; pointer `/data/attributes/definition`, the only error of that write), `flows.definition.max-depth` (parallel and map nesting; pointer at the machine past the limit, not checked below it), `flows.definition.max-retry` (a retrier's `maxRetries`; pointer at it). A task `timeoutSeconds` above its tool's `maxTimeoutSeconds` has `meta.limit` and no `meta.setting`. `flows.wait.max-seconds` (kn-dev spec p3/08 C1): a wait's literal `seconds` or a signal wait's `timeoutSeconds`; pointer at it."
+  - code: FLOW_NOT_RUNNABLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow cannot be activated"
+    source: pointer
+    since: p3/02
+    description: "`active: true` on a flow that names a tool whose engine has not landed (kn-dev spec p3/02 C7; tenant subflow tools until slice p3/03). Pointer at the task's `tool` member. A missing or inactive `runAs` is a field error (`required`, `runAsInactive`)."
+  - code: FLOW_SIGNAL_UNDECLARED
+    status: 422
+    title: Unprocessable Content
+    detail: "The flow declares no signal of that name"
+    source: pointer
+    since: p3/08
+    description: "A flow save whose signal wait names a signal the flow's `signals` does not declare, in the definition or in any branch or iterator, also when the save removes a declaration a wait still names (pointer at the wait's `signal/name`); or a signal (`POST /api/flow-signals`) whose `name` the run's pinned flow version does not declare (pointer `/data/attributes/name`) (kn-dev spec p3/08 C7, C8). Nothing is written."
+  - code: FLOW_RUN_NOT_ROOT
+    status: 422
+    title: Unprocessable Content
+    detail: "Signals are sent to a root run"
+    source: pointer
+    since: p3/08
+    description: "A signal (`POST /api/flow-signals`) whose `run` is a run another run started: a subflow, a parallel branch or a map item (kn-dev spec p3/08 C8, C12). Send it to the root run; its `key` tells waits apart. Pointer `/data/relationships/run`. Nothing is written."
+  - code: JOB_RUN_IN_PROGRESS
+    status: 409
+    title: Conflict
+    detail: "A run of this job is still in progress"
+    since: p3/01
+    description: "Run now (`POST /api/job-runs`) of a scheduled job with `overlap: skip` while it has a `QUEUED` or `RUNNING` run (kn-dev spec p3/01 C8). `meta.runId` is that run; nothing is written."
+  - code: CONFIG_GIT_NOT_CONFIGURED
+    status: 409
+    title: Conflict
+    detail: "No git connection is configured"
+    since: p3/15
+    description: "`POST /api/config-git-pushes` while `config.git.credential` is null (kn-dev spec p3/15 C4). Nothing is written."
+  - code: CONFIG_GIT_PUSH_IN_PROGRESS
+    status: 409
+    title: Conflict
+    detail: "A save to git is still in progress"
+    since: p3/15
+    description: "`POST /api/config-git-pushes` while the tenant has a `QUEUED` or `RUNNING` push (kn-dev spec p3/15 C4; a partial unique index holds it). `meta.pushId` is that push; nothing is written."
+  - code: FLOW_INACTIVE
+    status: 409
+    title: Conflict
+    detail: "The flow is not active"
+    since: p3/03
+    description: "A launch (`POST /api/flow-runs` with relationship `flow`) of a flow with `active: false` (kn-dev spec p3/03 R2). A test run (`test: true`) runs an inactive flow. Nothing is written."
+  - code: FLOW_RUN_FINAL
+    status: 409
+    title: Conflict
+    detail: "The run has already ended"
+    since: p3/03
+    description: "A cancel (`PATCH /api/flow-runs/{id}` with `status: CANCELLED`) of a run that is `SUCCEEDED`, `FAILED` or `CANCELLED` (kn-dev spec p3/03 C12), or a signal (`POST /api/flow-signals`) to such a run (kn-dev spec p3/08 C8). Nothing is written."
+  - code: FLOW_SIGNAL_BUFFER_FULL
+    status: 409
+    title: Conflict
+    detail: "The run holds as many pending signals as it may"
+    since: p3/08
+    description: "A signal (`POST /api/flow-signals`) to a run that already holds `flows.signal.max-pending-per-run` `PENDING` signals (kn-dev spec p3/08 C8): no wait has taken them. `meta.limit` is the limit and `meta.setting` the setting. Nothing is written."
+  - code: FLOW_RUN_NOT_RETRYABLE
+    status: 409
+    title: Conflict
+    detail: "The run cannot be retried"
+    since: p3/03
+    description: "A retry (`POST /api/flow-runs` with relationship `retryOf`) of a run that is not `FAILED` or `CANCELLED`, or of a parallel branch's or a map item's child run (retry its root run instead) (kn-dev spec p3/03 C13). Nothing is written."
+  - code: FLOW_HAS_ACTIVE_RUNS
+    status: 409
+    title: Conflict
+    detail: "The flow has runs that have not ended"
+    since: p3/03
+    description: "A delete of a flow with runs that are `QUEUED`, `RUNNING` or `WAITING` (kn-dev spec p3/03 C17). `meta.activeRuns` holds their ids (at most 50); cancel them first. A flow's final runs never block its delete: they stay, with `flow` null and `flowName` kept."
+  - code: RUN_AS_NOT_PERMITTED
+    status: 403
+    title: Forbidden
+    detail: "Your profile does not give every permission the run's actor's profile gives"
+    since: p3/03
+    description: "A retry of a run whose actor is another user, by a caller whose profile does not give every system permission, collection action and field visibility the actor's profile gives in the tenant's compiled bundle (kn-dev spec p3/03 C13, spec p3/06 C17 (c)). The same profile always passes. A run's retry acts as its original actor, so retrying it is acting as that user. Nothing is written."
+  - code: RECORD_LOCKED
+    status: 409
+    title: Conflict
+    detail: "The record is pending approval and is locked"
+    since: p3/11
+    description: "An update or delete of a record that has a `PENDING` `approval-requests` row (kn-dev spec p3/11 C11), by any actor but a platform writer: the record routes, the record tools (`Record.Conflict`, spec p3/06 C6) and cascades. It is answered after the gate and owner scope, so a caller who cannot see the record gets `404` or `403` first, and before the stale-write check. When the request's pinned process is `ADMIN_ONLY`, an update passes for a writer whose profile is owner-exempt for edit and a delete for one owner-exempt for delete (spec p2/25 R2). Nothing is written."
+  - code: APPROVAL_PENDING
+    status: 409
+    title: Conflict
+    detail: "The record already has a pending approval request"
+    since: p3/11
+    description: "A submit (`POST /api/approval-requests`, or the `approval.submit` tool) of a record that already has a `PENDING` request (kn-dev spec p3/11 C3, R5). Nothing is written."
+  - code: APPROVAL_NOT_APPLICABLE
+    status: 409
+    title: Conflict
+    detail: "No approval process applies to this record"
+    since: p3/11
+    description: "A submit for which no process applies (kn-dev spec p3/11 C3): the named process, or every active process of the collection, is inactive, its `condition` is false for the record, or its `submitterField` does not name the caller. Nothing is written. Which process applies tells a submitter at most log2(N + 1) bits about the record (D5)."
+  - code: APPROVER_UNAVAILABLE
+    status: 409
+    title: Conflict
+    detail: "Step '<step>' has no available approver"
+    since: p3/11
+    description: "A submit, or the approval that would start the next step, while that step's approvers do not resolve to available users (active, holding `API_ACCESS`, reading the collection), the submitter excluded unless the process allows self-approval (kn-dev spec p3/11 C5). Without `requireAll` the step needs at least one; with `requireAll` every entry must resolve to a distinct available approver. `meta.step` names the step. Nothing is written."
+  - code: APPROVAL_NOT_PENDING
+    status: 409
+    title: Conflict
+    detail: "The approval is no longer pending"
+    since: p3/11
+    description: "A decision (`PATCH /api/approval-assignments/{id}`) on an assignment that is not `PENDING` or whose request is final, or a recall or cancel (`PATCH /api/approval-requests/{id}`) of a request that is not `PENDING` (kn-dev spec p3/11 C6, C8). Nothing is written."
+  - code: APPROVAL_OUTCOME_REFUSED
+    status: 409
+    title: Conflict
+    detail: "The record refused the approval's '<outcome>' field updates"
+    since: p3/11
+    description: "The record write of an outcome's field updates (`submit`, `approve`, `reject` or `recall`) was refused by the write pipeline: a validation rule, a required or unique check, a field's type (kn-dev spec p3/11 C9). `meta.outcome` is the outcome and `meta.code` the pipeline's code; no pointer and no value, since the caller sent no record document. The whole action is refused and nothing is written; an approvals admin's cancel always frees the request."
+  - code: MANAGED_BY_MODULE
+    status: 403
+    title: Forbidden
+    detail: "Service principals are managed by their module"
+    since: p4/02
+    description: "A write through the users or profiles API to a service principal (a `SERVICE` user), its service profile (`servicePrincipal: true`) or that profile's system, object or field grant rows, by any caller, a platform admin included; or an assignment of a service profile to another user (kn-dev spec p4/02 C14, C15). Only the module host writes them. Nothing is written."
+  - code: ROTATION_TOO_SOON
+    status: 409
+    title: Conflict
+    detail: "The signing key was rotated too recently"
+    since: p4/02
+    description: "`POST /api/admin/module-signing-key-rotations` (or `kn modules keys rotate`) for a purpose whose last rotation of any kind was less than `modules.signing.min-rotation-interval-seconds` ago, without `emergency` (kn-dev spec p4/02 C3, C5). Nothing is rotated: a replica that has not reloaded yet may still sign with the key a second rotation would discard."
+  - code: MODULE_SIGNING_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "Module calls cannot be signed"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C8): `platform.public-base-url` is blank, so the module issuer is unknown, or the `module-call` ring has no usable `current` key. The call is not sent. Slices p4/04 and p4/05 record it on the call."
+  - code: MODULE_TOKEN_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "The module's access token is unavailable"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C22): the request for the install's principal token failed, timed out or was refused. Transient: slices p4/04 and p4/05 retry it. The call is never sent without its token."
+  - code: MODULE_CALL_INVALID
+    status: 422
+    title: Unprocessable Entity
+    detail: "The module call's path is not valid"
+    since: p4/02
+    description: "A module call's outcome (kn-dev spec p4/02 C9): the path below the base URL has a `.` or `..` segment or an encoded `/` or `\\` (`%2F`, `%5C`), so it could leave the base path. The call is neither signed nor sent. On a module route (kn-dev spec p4/06 C13, C17) the caller's answer is `400 INVALID_PATH`."
+  - code: CONTENT_ENCODING_UNSUPPORTED
+    status: 415
+    title: Unsupported Media Type
+    detail: "A request body with a content encoding is not accepted"
+    since: p4/06
+    description: "A request to a module route (`/{slug}/modules/{moduleId}/…`) whose `Content-Encoding` is anything but absent or `identity` (kn-dev spec p4/06 C13): the route call signs and sends the body's bytes as received, so core never decodes one. The module is not called."
+  - code: REQUEST_TIMEOUT
+    status: 408
+    title: Request Timeout
+    detail: "The request body did not arrive in time"
+    since: p4/06
+    description: "A request to a module route whose body was not read within the route's `timeoutMs` (kn-dev spec p4/06 C13): a slow upload never holds a replica's buffer budget past the route's deadline. The module is not called."
+  - code: MODULE_BUSY
+    status: 503
+    title: Service Unavailable
+    detail: "The module's routes are busy; try again"
+    since: p4/06
+    description: "A request to a module route past one of core's per-replica caps (kn-dev spec p4/06 C13, C17), with `Retry-After: 1`: `modules.routes.max-in-flight`, `modules.routes.max-in-flight-per-tenant`, `modules.routes.max-in-flight-public-per-tenant` (a tenant's `public` route calls), `modules.routes.max-streams`, `modules.routes.max-streams-per-tenant` (open `sse` and `ws` streams) or `modules.routes.max-buffered-bytes` (request bodies being read and held). The caps are taken before the install is read and the body is, and the module is not called."
+  - code: MODULE_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "The module did not answer in time"
+    since: p4/06
+    description: "A route call that passed the route's `timeoutMs` before the module's status line, or a stream or socket whose status line or handshake did (kn-dev spec p4/06 C17). After the status line an `http` answer that passes the deadline is aborted, never completed."
+  - code: MODULE_UNREACHABLE
+    status: 502
+    title: Bad Gateway
+    detail: "The module could not be reached"
+    since: p4/06
+    description: "A route call that could not be made (kn-dev spec p4/06 C17). `meta.reason`: `CONNECT` (no connection, or no readable HTTP), `TLS` (the certificate is not trusted for the host), `BLOCKED` (`kn-egress` refused the address or the host), `RESET` (the connection ended before the status line). The answer never carries the module's address."
+  - code: MODULE_ERROR
+    status: 502
+    title: Bad Gateway
+    detail: "The module answered with an error"
+    since: p4/06
+    description: "A route call the module answered with a `5xx` (kn-dev spec p4/06 C16). `meta.status` is the module's status; its body and headers are dropped."
+  - code: MODULE_RESPONSE_INVALID
+    status: 502
+    title: Bad Gateway
+    detail: "The module's answer cannot be passed on"
+    since: p4/06
+    description: "A route call's answer that breaks the answer rules (kn-dev spec p4/06 C16, C19). `meta.reason`: `STATUS` (a `1xx` other than a socket's `101`, or a `3xx`: no redirect is followed or passed on), `CONTENT_TYPE` (a non-empty body whose `Content-Type` essence is missing or not in `modules.routes.response-media-types`; an `sse` route's `2xx` that is not `text/event-stream`, or `text/event-stream` on any other answer), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`), `TOO_LARGE` (a `Content-Length` past `modules.routes.max-response-bytes`, before anything is sent), `HANDSHAKE` (a `ws` route's `101` with a wrong `Sec-WebSocket-Accept`, a subprotocol the caller did not offer, or an extension). Nothing of the module's answer reaches the caller."
+  - code: MODULE_ANSWER_REFUSED
+    status: 502
+    title: Bad Gateway
+    detail: "The module's answer was refused"
+    since: p4/12
+    description: "A `2xx` answer of a module route that declares a redirect `answer` (kn-dev spec p4/12 C19) which is not a JSON:API document of at most 16 KiB whose `data.attributes.url` is an absolute `https` URL with no userinfo, the default port and a host in the route's `hosts`. `meta.route` is the route's key. The URL the module answered is never echoed, and nothing of its answer reaches the caller."
+  - code: MODULE_CALL_REFUSED
+    status: 502
+    title: Bad Gateway
+    detail: "The module refused the platform's call"
+    since: p4/06
+    description: "A `required` module route whose module answered `401` (kn-dev spec p4/06 C16): the module refused the platform's signed call, not the user. A `401` to the caller would sign the user out of the shell, so it is never passed on. A `public` route's `401` passes as the module sent it."
+  - code: DESTINATION_BLOCKED
+    status: 422
+    title: Unprocessable Content
+    detail: "The destination is not allowed"
+    since: p4/01
+    description: "A module version's fetch (`POST /api/module-versions`, `POST /api/admin/module-versions`, kn-dev spec p4/01 C11) to a destination `kn-egress` refuses: a port outside `net.egress.allowed-ports`, or a host that resolves to an address in `net.egress.denied-cidrs` (private, loopback, link-local and metadata addresses by default) unless its exact `host:port` is in `net.egress.allowed-hosts`. Nothing was sent and nothing is stored; the tenant's `module-version.fetch-failed` audit event names the host."
+  - code: MODULE_FETCH_FAILED
+    status: 502
+    title: Bad Gateway
+    detail: "The module's host did not answer with the file"
+    since: p4/01
+    description: "A module version's fetch (kn-dev spec p4/01 C10–C13, Annex B) failed at one file, and nothing is stored. `meta.file` is the file's path relative to the manifest's directory (the manifest's own is its file name). `meta.reason`: `CONNECT` (the host is unreachable, or did not answer readable HTTP), `TLS` (the certificate is not trusted for the host), `TIMEOUT` (one request passed `modules.fetch.timeout-ms`, the whole answer included, or its connection `modules.fetch.connect-timeout-ms`), `STATUS` (an answer other than `200`; `meta.status` is it), `REDIRECT` (a `3xx`: no redirect is followed), `CONTENT_TYPE` (the manifest, the package document or a `ui-manifest.json` is not `application/json`), `CONTENT_ENCODING` (any `Content-Encoding` but `identity`: core sends `Accept-Encoding: identity`), `TOO_LARGE` (past the file kind's byte cap, a declared `Content-Length` before the body is read, or past the version's `modules.version.max-bytes`), `DEADLINE` (the version's files passed `modules.fetch.deadline-ms`). Every reason is `502`: the module's host answered badly (Build note B3)."
+  - code: MODULE_DIGEST_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "A fetched file differs from its pinned digest"
+    source: pointer
+    since: p4/01
+    description: "A module version's file whose SHA-256 is not the one its manifest pins (`package.sha256`, `ui.manifest.sha256`, a `wasmComponents[].sha256`) or, for a UI asset, the SRI `sha256-…` its `ui-manifest.json` lists (kn-dev spec p4/01 R8, C6, C9). `meta.file`, `meta.expected` and `meta.actual` (lower-case hex). Also the manifest itself when the caller pinned it with `sha256` (C14): then `source.pointer` is `/data/attributes/sha256`, else there is no `source`. Nothing is stored."
+  - code: INVALID_WASM_COMPONENT
+    status: 422
+    title: Unprocessable Content
+    detail: "The module's wasm code is not allowed"
+    since: p4/11
+    description: "A module version's fetch (kn-dev spec p4/11 → Install checks) whose `wasmComponents[]` code fails the sandbox's check, right after its digest. `meta.file` is the component's path and `meta.problem` the check code: `WASM_COMPONENT_INVALID` (not a valid component, a core module, past a static cap or the pool's per-component maxima; a JavaScript bundle that is not UTF-8, has an `import` declaration or does not compile within the compile limits), `WASM_WORLD_UNSUPPORTED` (its `world` is not a version this platform offers), `WASM_WORLD_MISMATCH` (it does not export the world's `hooks` and `validators` with the world's types; a bundle exports none of the functions its capabilities need) or `WASM_IMPORT_NOT_ALLOWED` (it imports an interface outside the allowed set of `wit/README.md`, such as `wasi:sockets/*` or `wasi:http/*`). The detail names the import, export or limit and never holds code bytes. Nothing is stored. `wit/vectors/` holds a case of each code."
+  - code: MODULE_REJECTED
+    status: 422
+    title: Unprocessable Content
+    detail: "<the module's message>"
+    source: pointer
+    since: p4/11
+    description: "A record write a module's before-save or before-delete hook rejected, or a module validator's problems (kn-dev spec p4/11 → What the client sees, R6, C4). One error per problem, in order. `detail` is the module's own `message` (1–1000 characters; the platform adds nothing). `source.pointer` is `/data/attributes/<field>` when the caller may read that field, and `/data/attributes/_record` otherwise or without a field; a before-delete refusal has no `source`. `meta.module`, `meta.version`, `meta.capability`, and `meta.moduleCode` when the problem has a `code`. A `reject` with no problem is one error, `Rejected by module '<id>'`. Nothing is stored and no event is written. Never ignored by a hook's `failurePolicy`."
+  - code: MODULE_CONFLICT
+    status: 409
+    title: Conflict
+    detail: "<the module's message>"
+    source: pointer
+    since: p4/11
+    description: "A record write a module's hook answered with `conflict` (kn-dev spec p4/11 R7, C5). One error, shaped as `MODULE_REJECTED`'s. Nothing is stored. Never ignored by a hook's `failurePolicy`."
+  - code: MODULE_FAILED
+    status: 422
+    title: Unprocessable Content
+    detail: "Module '<id>' could not check this write"
+    since: p4/11
+    description: "A module's hook or validator could not decide, for a reason that repeats with the same input, so a client must not retry (kn-dev spec p4/11 → What the client sees, R8, C6). `meta.reason`: `fuel` (the call's fuel is spent: an endless loop ends here), `memory` (past the call's memory cap), `stack` (a stack overflow), `trap` (any other trap, a panic or an uncaught JavaScript throw), `invalid-verdict` (a `change` that is no JSON object, a problem at a field the collection lacks, an empty or over-long message, a `code` off its pattern, more than 100 problems), `invalid-change` (a `change` sets a field outside the hook's `writes`, one its principal may not write or one a module can never set, or a value the field's validation refuses; `source.pointer` names the field), `input-too-large`, `output-too-large`, `call-limit` (the write's calls or a call's host calls), `forbidden` (a validator's `fields` its principal can no longer read). `meta.module`, `meta.version` and `meta.capability`. The detail is static: never the guest's trap text, exception text, log or backtrace. A hook with `failurePolicy: ignore` lets the write through instead, without its changes; a validator always fails closed."
+  - code: MODULE_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "Module '<id>' is unavailable"
+    since: p4/11
+    description: "A module's hook or validator could not run now; a retry may pass (kn-dev spec p4/11 → What the client sees, C6). `Retry-After: <api.retry-after-seconds>`. `meta.reason`: `deadline` (the call's wall-clock deadline or the write's budget), `busy` (no instance slot, tenant slot or tenant fuel in time; the process's or the tenant's guest memory is full), `compiling` (its code was not compiled in time, or the tenant is past its compile rate), `unavailable` (its code could not be loaded or fails its digest, its principal is not active, or a read's savepoint could not be restored). `meta.module`, `meta.version` and `meta.capability`. A hook with `failurePolicy: ignore` lets the write through instead."
+  - code: INVALID_MANIFEST
+    status: 422
+    title: Unprocessable Content
+    detail: "The module manifest is invalid"
+    since: p4/01
+    description: "A fetched module manifest that is not JSON, is not an object, fails `schemas/module/manifest.v2.schema.json`, or fails a cross-reference check (kn-dev spec p4/01 R2, C1–C7, Annex D). One error per violation, each with `meta.pointer`, a JSON pointer into the manifest (at the member a rule refuses, or at the object that lacks a required member; empty for the root), and `meta.constraint`, the constraint code (`required`, `pattern`, `enum`, `type`, `maxValue`, `minValue`, `maxLength`, `minLength`, `additionalProperties`, `minItems`, `maxItems`, `uniqueItems`, `unique`, `baseUrlRequired`, `wasmComponentUnknown`, `apiAccessImplied`, `writesOnStar`, and kn-dev spec p4/07's `portNamespace` and `portSelf`). No `source`: it points into the request, not the fetched document. Nothing past the manifest is fetched and nothing is stored."
+  - code: UNSUPPORTED_PROTOCOL_VERSION
+    status: 422
+    title: Unprocessable Content
+    detail: "The manifest's protocol version is not supported"
+    since: p4/01
+    description: "A fetched manifest whose `protocolVersion` is an integer other than 2, the one version the platform runs (kn-dev spec p4/01 R3). `meta.pointer` is `/protocolVersion`. Checked before the schema; nothing is stored."
+  - code: TIER_NOT_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This source cannot add a module of this tier"
+    since: p4/01
+    description: "A manifest whose `tier` its source may not add (kn-dev spec p4/01 C7): a tenant admin's fetch accepts `tenant` only, the platform operator's registration `platform` and `tenant`; `system` comes only from the distribution's seed. `meta.pointer` is `/tier`."
+  - code: RUNTIME_NOT_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This source cannot add a capability of this runtime"
+    since: p4/01
+    description: "A fetched or registered manifest with a `native` capability: native code is linked into the platform binary and comes only from the distribution's seed (kn-dev spec p4/01 C7). `meta.pointer` is the capability's `runtime`."
+  - code: MODULE_ID_RESERVED
+    status: 422
+    title: Unprocessable Content
+    detail: "This module id is reserved"
+    since: p4/01
+    description: "A tenant admin's fetch of a manifest whose `id` is the platform's: a `kn-` id, or an id the platform registry holds (kn-dev spec p4/01 C7). An id is the provenance key `module:<id>`, so a tenant cannot shadow a registered or distribution module. (kn-dev spec p4/08 C24) For every source, the ids `kn`, `core` and `shell` (the component catalog's first-party owner segments) and `tenant` and `label` (the tenant prefixes of `ui-routes`, `ui-slot-assignments` and `ui-messages`). `meta.pointer` is `/id`. (kn-dev spec p4/13 C8) The platform operator's registration of a version whose `id` the distribution seed has ever held, withdrawn or not: `meta.id` is the id, so no install can shadow a seeded module's ports."
+  - code: INVALID_PACKAGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The module's package document is invalid"
+    since: p4/01
+    description: "A module version's package document fails its checks (kn-dev spec p4/01 C8). `meta.file` is its path, `meta.problem`: `DOCUMENT` (not a `package-document.v1`), `STRUCTURE` (the package loader's structural check, check 1; `meta.entry` names the tree file at fault when one is), `ID_MISMATCH` (`package.json`'s `id` is not the manifest's), `PLATFORM_CONTENT_NOT_ALLOWED` (a `tenant`-tier package with `platform/` files; or, in any fetched or registered version whatever its tier, the edge's `routes.json` or `route-policies.cedar`, which only `kn migrate` reads from the distribution's seed: `meta.entry` names the file; kn-dev spec p4/06 C2), `TOO_MANY_FILES` (past `modules.package.max-files`), `ROUTES` (kn-dev spec p4/06 C2: the package's `module-routes.json` fails `schemas/module/module-routes.v1.schema.json` or `kn_routes::module::check`; `meta.entry` is `module-routes.json`, `meta.pointer` a JSON pointer into it and `meta.constraint` the check when one entry is at fault; or the package holds the file while the manifest has no `baseUrl`, with no pointer and the detail `Routes need a base URL`). Nothing is stored."
+  - code: INVALID_UI_BUNDLE
+    status: 422
+    title: Unprocessable Content
+    detail: "The module's UI bundle is invalid"
+    since: p4/01
+    description: "A module version's `ui-manifest.json` fails its checks (kn-dev spec p4/01 C6). `meta.file` is its path, `meta.problem`: `DOCUMENT` (fails `ui-bundle-manifest.v1`), `NAME_MISMATCH` (`name` is not the module id), `VERSION_MISMATCH` (`version` is not the module version), `TOO_MANY_FILES` (past `modules.ui.max-files`), `TOO_LARGE` (the assets and the manifest past `modules.ui.max-bytes`). Nothing is stored."
+  - code: MODULE_VERSION_EXISTS
+    status: 409
+    title: Conflict
+    detail: "Module '<id>' <version> is already stored with other content"
+    since: p4/01
+    description: "A fetch or registration of a module version whose `id` and `version` its store already holds with other digests (kn-dev spec p4/01 R10, C9). The same digests answer `200` with the stored version instead. Publish a new version."
+  - code: MODULE_VERSION_READ_ONLY
+    status: 409
+    title: Conflict
+    detail: "This module version cannot be changed here"
+    since: p4/01
+    description: "A `PATCH` or `DELETE` of a distribution version (`origin: distribution`; `kn migrate` seeds it and marks it withdrawn when the seed drops it), or a tenant's `DELETE /api/module-versions/{id}` of a platform registry version (kn-dev spec p4/01 C16)."
+  - code: MODULE_STORAGE_FULL
+    status: 409
+    title: Conflict
+    detail: "The tenant's module storage is full"
+    since: p4/01
+    description: "A tenant admin's fetch while the tenant's stored module bytes are at or past `modules.tenant.max-stored-bytes`, or would pass it with the fetched version (kn-dev spec p4/01 C12, C19). `meta.limit` and `meta.used` are bytes. Delete a version or ask the platform admin to raise the limit."
+  - code: MODULE_FETCH_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "Too many module fetches; retry later"
+    since: p4/01
+    description: "A tenant admin's fetch past the tenant's `modules.fetch.max-per-minute` (every admitted fetch counts, failed ones too; kn-dev spec p4/01 C12, C19). `Retry-After` gives the seconds to wait. Nothing is fetched."
+  - code: MODULE_ALREADY_INSTALLED
+    status: 409
+    title: Conflict
+    detail: "Module '<id>' is already installed"
+    since: p4/03
+    description: "A plan or apply of an install of a module the tenant already has (kn-dev spec p4/03 C14). `meta.tenantModule` is the install's id: upgrade or uninstall it instead. At apply, it wins over a digest difference. Nothing is written."
+  - code: MODULE_ID_MISMATCH
+    status: 422
+    title: Unprocessable Content
+    detail: "The version is of another module"
+    source: pointer
+    since: p4/03
+    description: "An upgrade plan or apply whose `moduleVersion` is a version of another module id than the install's (kn-dev spec p4/03 Annex D). Pointer `/data/relationships/moduleVersion`. Nothing is written."
+  - code: MODULE_VERSION_WITHDRAWN
+    status: 409
+    title: Conflict
+    detail: "The module version is withdrawn"
+    since: p4/03
+    description: "A plan or apply of an install of, or an upgrade to, a withdrawn registry version (kn-dev spec p4/03 C14, C26). A version withdrawn after an install keeps serving that install. At apply, it wins over a digest difference. Nothing is written."
+  - code: MODULE_VERSION_IN_USE
+    status: 409
+    title: Conflict
+    detail: "An install uses this module version"
+    since: p4/03
+    description: "A `DELETE` of a module version an install uses; the foreign key decides (kn-dev spec p4/03 C26). A tenant's own version carries `meta.tenantModule`; a registry version's answer has no `meta`, so no read crosses tenants. Uninstall or upgrade first."
+  - code: MODULE_CONSENT_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: "Consent needs a signed-in session"
+    since: p4/03
+    description: "A module apply, or a `PATCH` that enables an install, made with a personal access token or a service principal's token (kn-dev spec p4/03 C4): consent is given by a person in a session (`amr` `oidc`). A plan, a read and a disable admit a personal access token. Nothing is written."
+  - code: MODULE_ENABLE_BLOCKED
+    status: 409
+    title: Conflict
+    detail: "The install cannot be enabled"
+    since: p4/03
+    description: "A `PATCH {enabled: true}` whose checks fail (kn-dev spec p4/03 C23): the tenant's declarations, the capability limits, the required ports, the grantable rule, `SYSTEM_COLLECTION_WRITE` and the consent bound for the enabling caller. `meta.blockers` lists them as a plan's `blockers` (`findings`). Nothing changes."
+  - code: MODULE_NOT_ACTIVE
+    status: 409
+    title: Conflict
+    detail: "The module install is not active"
+    since: p4/04
+    description: "A request that needs an `active` install, for one that is `pending`, `failed` or `disabled` (kn-dev spec p4/04): a credential read by the install's principal (`POST /api/module-credential-reads`, C24) and a health check of an install that is not active or has no base URL (`POST /api/tenant-module-health-checks`, C32). Nothing is opened or sent. Also a job run's skip reason for a slot of an install that is not active (C18)."
+  - code: MODULE_TASK_FINAL
+    status: 409
+    title: Conflict
+    detail: "The module task is already final"
+    since: p4/04
+    description: "A completion or a heartbeat of a module task that is not `PENDING` or is past its `expiresAt` (kn-dev spec p4/04 C12, C14), and a completion that repeats with a different outcome. `meta.status` is the task's status (`EXPIRED` for a task past its deadline). Nothing changes and no token is handed out. Repeating the same completion answers `200`."
+  - code: MODULE_TASK_OUTCOME_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The task's outcome does not match the action"
+    since: p4/04
+    description: "A module task completion whose `output` is outside the action's `outputSchema`, or whose `error.name` the action's `flow-tools` row does not list (kn-dev spec p4/04 C12). `meta.constraint` names the failed constraint and `meta.pointer` the member of the output. Nothing changes: the module may complete again."
+  - code: CREDENTIAL_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "The module's consent does not list this credential"
+    since: p4/04
+    description: "A credential read (`POST /api/module-credential-reads`, kn-dev spec p4/04 C24) of a `key` that is not in the `credentials` of the install's last apply, the consent record. The manifest alone never decides. Nothing is opened."
+  - code: EVENT_TYPE_NOT_OWNED
+    status: 403
+    title: Forbidden
+    detail: "This module does not own the event type"
+    since: p4/05
+    description: "A `POST /api/module-events` whose `eventType` names no entry of the tenant's `event-types` catalog owned by the calling install's module (kn-dev spec p4/05 C22). An unknown name gets the same answer, so a module cannot probe another's catalog. Nothing is published."
+  - code: EVENT_PAYLOAD_INVALID
+    status: 422
+    title: Unprocessable Content
+    detail: "The event payload does not match the event type's input schema"
+    source: pointer
+    since: p4/05
+    description: "A `POST /api/module-events` whose `payload` is outside the entry's `inputSchema` (kn-dev spec p4/05 C22). `source.pointer` is `/data/attributes/payload` followed by the failing member's pointer, and `meta.constraint` the constraint's code. Nothing is published."
+  - code: PORT_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "The caller does not require port '<port>'"
+    since: p4/07
+    description: "A port call (kn-dev spec p4/07 C8, C9) of a port the caller did not consent to: on `POST /api/port-calls`, a `port` that is not in the `requires` of the calling install's last apply (the consent record; the manifest alone never decides); on `POST /internal/port-calls`, a system call whose `sub` is not a `system`-tier distribution module whose seeded manifest `requires` the port. `meta.port` is the port. Nothing is called."
+  - code: PORT_PROVIDER_UNAVAILABLE
+    status: 503
+    title: Service Unavailable
+    detail: "No provider can serve port '<port>'"
+    since: p4/07
+    description: "A port call whose provider cannot be called (kn-dev spec p4/07 C10, C12, C17). `meta.port` is the port and `meta.reason` why: `no-provider` (no provider in the tenant, or its version is below the caller's), `not-active` (the provider install is not `active`), `degraded` (its breaker is open; with `Retry-After` from the breaker's `retry_at`), `not-deployed` (a native provider without an address in this process) or `unreachable` (a connection or TLS failure, a blocked destination, the provider's `502`, `503` or `504`, or no principal token for it). The caller decides what an unavailable provider means; core never repeats the call."
+  - code: PORT_OPERATION_UNKNOWN
+    status: 422
+    title: Unprocessable Content
+    detail: "Port '<port>' has no operation '<op>'"
+    since: p4/07
+    description: "A port call whose `op` is not one of the provider's operations for the port, in the provider's installed (or distribution) version (kn-dev spec p4/07 C10). `meta.port` and `meta.op`. Nothing is called."
+  - code: PORT_TIMEOUT
+    status: 504
+    title: Gateway Timeout
+    detail: "Port '<port>' did not answer in time"
+    since: p4/07
+    description: "A port call whose deadline passed before the provider answered (kn-dev spec p4/07 C12): the least of the operation's `timeoutMs` and the caller's `timeoutMs`. `meta.port`. The provider may still have acted: the caller retries with the same `idempotencyKey`."
+  - code: PORT_ANSWER_INVALID
+    status: 502
+    title: Bad Gateway
+    detail: "Port '<port>' answered outside the protocol"
+    since: p4/07
+    description: "A port call whose provider answered a status other than `200`, `502`, `503` and `504`, or a `200` body that is neither `{\"output\": <object>}` nor `{\"error\": {name, cause?}}` (`schemas/modules/port-call.v1.schema.json#/$defs/answer`), or over `modules.ports.max-payload-bytes` (kn-dev spec p4/07 C12). `meta.port`, and `meta.status` (the provider's status) or `meta.reason` (`shape`, `too-large`). The provider's body is never echoed."
+constraints:
+  - code: maxBytes
+    since: p1/04
+    description: "The value is larger than its byte limit as compact JSON: `settings.value-max-bytes` for a setting value, `flows.signal.max-payload-bytes` for a signal's `payload` (kn-dev spec p3/08 C8)."
+  - code: format
+    since: p1/04
+    description: A string fails the schema's `format` (`uri`, `email`, `hostname`, `ipv4`, `ipv6`, `cidr`). (kn-dev spec p4/01 C14, C17) A module version fetch whose `url` is not an absolute `https` URL, carries userinfo, a query or a fragment, or is longer than 2048 characters (pointer `/data/attributes/url`), or whose `sha256` is not 64 lower-case hex digits (pointer `/data/attributes/sha256`).
+  - code: multipleOf
+    since: p1/04
+    description: A number is not a multiple of the schema's `multipleOf`.
+  - code: required
+    since: p1/04
+    description: An object lacks a member the schema's `required` lists.
+  - code: additionalProperties
+    since: p1/04
+    description: An object has a member the schema's `properties` does not name while `additionalProperties` is false (or the member fails that schema).
+  - code: minItems
+    since: p1/04
+    description: An array has fewer items than `minItems`.
+  - code: maxItems
+    since: p1/04
+    description: An array has more items than `maxItems`.
+  - code: uniqueItems
+    since: p1/04
+    description: An array repeats an item while `uniqueItems` is true.
+  - code: reserved
+    since: p1/06
+    description: A tenant slug equals a top-level path segment the edge serves or a value of the setting `tenancy.reserved-slugs` (spec p1/06 C6). Pointer `/data/attributes/slug`.
+  - code: nullable
+    since: p1/03
+    description: "A required field (or a setting value) is null or missing: `Field is required` (spec p1/03 R9; spec p1/04 `type` with a null value)."
+  - code: type
+    since: p1/03
+    description: "A value that is not of the field's type after coercion: `Invalid type, expected <KEY>` (spec p1/03 R9, R12, R13). Also a value that fails its entry's type rules or `schema`, and a companion value (`Invalid type, expected <KEY>.<suffix>`, pointer `/data/attributes/<field>_<suffix>`) (spec p2/05 → Value contract). Also a setting value that fails the schema's `type` (spec p1/04)."
+  - code: minValue
+    since: p1/03
+    description: "A number below the field's minimum: `Value must be >= <n>` (spec p1/03 R9). Also a setting's `minimum` or `exclusiveMinimum` (spec p1/04). Also a date-time that must be in the future: `Value must be in the future` (a token's `expiresAt`, spec p2/01)."
+  - code: maxValue
+    since: p1/03
+    description: "A number above the field's maximum: `Value must be <= <n>` (spec p1/03 R9). Also a setting's `maximum` or `exclusiveMaximum` (spec p1/04). Also a date-time past a limit: `Value must be at most <n> days from now` (a token's `expiresAt` and `pat.max-lifetime-days`, spec p2/01)."
+  - code: minLength
+    since: p1/03
+    description: "A string shorter than the field's minimum: `Length must be >= <n>` (spec p1/03 R9)."
+  - code: maxLength
+    since: p1/03
+    description: "A string longer than the field's maximum: `Length must be <= <n>` (spec p1/03 R9)."
+  - code: pattern
+    since: p1/03
+    description: "A string that does not match the field's pattern: `Value does not match required pattern` (spec p1/03 R9)."
+  - code: enum
+    since: p1/03
+    description: "A value outside the field's allowed values: `Value must be one of: <a, b>` (spec p1/03 R9). Also a setting's `enum` or `const`, and a tier code that names no tier (spec p1/04). Also a scope other than `tenant` on `/api/admin/tenants/{tenantId}/setting-values`, pointer `/data/attributes/scope` (kn-dev spec p2/06)."
+  - code: picklist
+    since: p1/03
+    description: "A value that is not an option of the field's picklist: `Value '<v>' is not a valid picklist option` (spec p1/03 R9)."
+  - code: unique
+    since: p1/03
+    description: "A value another record of the collection holds, found by the validator: `Value must be unique` (spec p1/03 R9, R15). A duplicate only the database finds is `409` `UNIQUE_VIOLATION`. Also a collection write whose `uniqueConstraints` item the existing records already repeat, pointer `/data/attributes/uniqueConstraints/<i>`, detail `Fields '<a>', '<b>' have duplicate values; remove them before making them unique` (spec p2/05 → Unique constraints contract). (spec p2/04) A grant whose composite natural key (profile and permission, collection or field) another grant holds: pointer on the key's last field. (kn-dev spec p4/01 C7) In a module manifest (`INVALID_MANIFEST`, `meta.pointer`): a key repeated within one list (`wasmComponents`, `actions`, `jobs`, `subscriptions`, `hooks`, `validators`, `credentials`), a port repeated in `provides` or `requires`, or an op repeated in one port."
+  - code: unknownKey
+    since: p4/04
+    description: "A `PATCH /api/tenant-modules/{id}` whose `settings` holds a key the installed version's `module-settings.json` does not define, pointer `/data/attributes/settings/<key>` (kn-dev spec p4/04 C20)."
+  - code: immutable
+    since: p1/03
+    description: "An update that changes an immutable field to a different non-blank value: `Field is immutable and cannot be updated` (spec p1/03 R7). Also a tier `PATCH` with a different `code`, pointer `/data/attributes/code` (kn-dev spec p2/06). (kn-dev spec p4/01 C16) A `PATCH /api/admin/module-versions/{id}` of any attribute but `withdrawn`, pointer at it. (kn-dev spec p4/03 C1, p4/04 C20) A `PATCH /api/tenant-modules/{id}` of any attribute but `enabled` and `settings`, pointer at it."
+  - code: systemMaintained
+    since: p1/03
+    description: "Any supplied value of a system-maintained field, null or equal to the stored value included, by any caller, under kn-dev spec p2/24 (Q3): `Field '<f>' on collection '<c>' is system-maintained and cannot be written through the API` (spec p1/03 R6). Only a typed platform writer holding that field writes it. The four audit attributes are dropped from an API write before this check, never refused (spec p1/08 Q20)."
+  - code: fieldGrantsClosed
+    since: p2/24
+    description: "A `profile-field-permissions` grant on a field of a collection whose definition has `fieldGrants: false`: no read scope can enforce it (kn-dev spec p2/24 R13). `Collection '<collection>' takes no field grants`, pointer `/data/relationships/fieldId`."
+  - code: reference
+    since: p1/03
+    description: "A reference value that names no record of the target: `Referenced record '<v>' does not exist in collection '<c>' (field <f>)`, with `meta.field`, `meta.value` and `meta.targetCollection`; or a target collection that does not exist: `Referenced collection does not exist: <c>` (spec p1/03 R16). Also a `23503` on insert or update, at the field (spec p1/08 C23). (kn-dev spec p2/08) A config item's by-key or platform reference that names nothing, at the reference's pointer: `<type> '<key>' does not exist` (G1); a write that closes a cycle of required references: `Reference cycle: <type> '<key>' → … → <type> '<key>'` (G5). (kn-dev spec p3/05 C12) A reference with `credentialTypes` that names a credential of another type: `<type> '<key>' is not of type <a>, <b>`."
+  - code: unknownAttribute
+    since: p2/08
+    description: "An API write of an attribute the collection does not have: `Collection '<collection>' has no attribute '<field>'`, pointer `/data/attributes/<field>` (kn-dev spec p2/08 C16). The four audit attributes are still dropped, never refused."
+  - code: templateSyntax
+    since: p2/07
+    description: "A `message-templates` part (`subject`, `html`, `text`) that `kn-template` cannot parse: `Template syntax error at line <n>: <message>` (kn-dev spec p2/07 → Templates, validator rule 1)."
+  - code: undeclaredVariable
+    since: p2/07
+    description: "A `message-templates` part that names a variable its `variables` schema does not declare and that is not `tenant` or `recipient`: `Variable '<name>' is not declared` (validator rule 3). (kn-dev spec p3/10 C8) A flow's literal `notify.email` variable name that the variant chosen by the tenant's default locale does not declare: `Template '<key>' declares no variable '<name>'`, `FLOW_PARAMETERS_INVALID` at `variables/<name>`."
+  - code: templateUnknown
+    since: p3/10
+    description: "A flow's literal `notify.email` `templateKey` that no `message-templates` variant of the tenant has: `Template '<key>' does not exist`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter (kn-dev spec p3/10 C8). The key is not a reference: deleting a template a flow names is not refused."
+  - code: secretVariable
+    since: p2/07
+    description: "A `message-templates` subject that names a secret variable (`x-kn-secret`): `The subject cannot use the secret variable '<name>'`, pointer `/data/attributes/subject` (validator rule 4). (kn-dev spec p3/10 C7) A flow's literal `notify.email` `templateKey` whose key has a secret variable in any variant: `Template '<key>' has a secret variable and cannot be sent by a flow`, `FLOW_PARAMETERS_INVALID` at the `templateKey` parameter."
+  - code: computed
+    since: p2/16
+    description: A caller supplied a computed formula attribute, even if equal to its computed result. Source pointer names that record attribute; no record/history/event mutation occurs.
+  - code: routePathReserved
+    since: p2/33
+    description: "A `ui-routes` path whose first segment the edge or the shell owns: `api`, `auth`, `hooks` (the webhook receiver, kn-dev spec p3/14 C6), `login`, `ui`, `ws`, `internal` or `actuator`. Pointer `/data/attributes/path`."
+  - code: routePathCollision
+    since: p2/33
+    description: "A `ui-routes` row, enabled, that matches the same URLs as another enabled row of the tenant (`/a/:x` and `/a/:y`; `/a/new` beside `/a/:x` does not collide). Pointer `/data/attributes/path`."
+  - code: routeNameReserved
+    since: p2/33
+    description: "A `ui-routes` name a tenant may not take: a tenant-created row's name starts `tenant.`, so a package upgrade never collides by name. Pointer `/data/attributes/name`."
+  - code: routeTargetUnavailable
+    since: p2/33
+    description: "A `ui-routes` target that cannot open: a component key without a `route` placement, a redirect to a missing or disabled route or to itself, a view that is missing, or inactive or unpublished while the row is enabled. Pointer `/data/attributes/target`."
+  - code: routeTargetInvalid
+    since: p2/33
+    description: "A `ui-routes` component target whose literal `params` fail the component's `propsSchema`, or a `$route` binding of the wrong shape. Pointer `/data/attributes/target`."
+  - code: routeParamUnbound
+    since: p2/33
+    description: "A `ui-routes` row that needs a path parameter its own path lacks: a `$route` binding, or a redirect whose target's parameters are not all parameters of this row. A row whose new path adds a parameter an enabled redirect to it cannot fill answers it too, at `/data/attributes/path`. Otherwise pointer `/data/attributes/target`."
+  - code: routePermissionUnknown
+    since: p2/33
+    description: "A `ui-routes` permission that is not a system permission of the tenant's catalog. Pointer `/data/attributes/permissions`."
+  - code: routeExternalInvalid
+    since: p2/33
+    description: "An `external` target that is unsafe: a scheme other than `http`, `https`, `mailto` or `tel`, a relative or `//host` URL, userinfo, more than 2048 characters, a path with parameters, or an area other than `app` and `portal`. Pointer `/data/attributes/target`."
+  - code: routeAreaUnknown
+    since: p2/33
+    description: "A `ui-routes` area other than `setup`, `app` and `portal`. Pointer `/data/attributes/area`. Checked at stage 6, so it is the only error of that write."
+  - code: routeSetupCode
+    since: p2/33
+    description: "A `ui-routes` row of another area that names setup-bundle code: as `target.ref`, as a `params` string, through a view of area `setup` (pointer `/data/attributes/target`) or as `chrome: setup` (pointer `/data/attributes/chrome`). Setup code reaches only setup routes (kn-dev spec p2/33 R20)."
+  - code: routeSetupPermission
+    since: p2/33
+    description: "A `ui-routes` row of area `setup` with no permission, or (kn-dev spec p2/41 → Views gain an area) with a permission that is not setup-grade (`setupGrade: true` in the embedded permission catalog): such a row must list at least one setup-grade permission and only those, so `API_ACCESS` or `MANAGE_LISTVIEWS` is refused. Pointer `/data/attributes/permissions`."
+  - code: slotViewMismatch
+    since: p2/34
+    description: "A `ui-slot-assignments` page target whose view is not a record page of the row's collection: the root data block must be `kn.record-detail` (`detail.page`) or `kn.record-form` (`form.page`) with that `collection` as a literal and `id` bound with `{\"$route\":\"id\"}`. Pointer `/data/attributes/target`."
+  - code: slotScope
+    since: p2/34
+    description: "A `ui-slot-assignments` row whose `slot` and scope do not fit: a record slot without `collection`, a shell slot with one, a `detail.tab` without `title`, or a target kind the slot does not take."
+  - code: slotSetupCode
+    since: p2/34
+    description: "A row of area `app` that names a component of `bundle: setup` or a view of area `setup` (kn-dev spec p2/34 R16; p2/33 R20). Pointer `/data/attributes/target`."
+  - code: slotDuplicate
+    since: p2/34
+    description: "A second active `detail.page` or `form.page` row with the same area, collection and profile. Pointer `/data/attributes/slot`."
+  - code: slotTargetInactive
+    since: p2/34
+    description: "An active row whose view is unpublished or inactive, or a `ui-views` write that would leave one so. Pointer `/data/attributes/target` on the row, `/data/attributes/published` or `/data/attributes/active` on the view."
+  - code: viewNameReserved
+    since: p2/41
+    description: "A `ui-views` name a tenant may not take: it starts `core.` or the prefix of a module this binary embeds, installed or not. Only a package or a reset creates one (kn-dev spec p2/41 R29). Pointer `/data/attributes/name`."
+  - code: messageKeyReserved
+    since: p2/41
+    description: "A tenant-created `ui-messages` key that does not start `tenant.` or `label.`. A tenant may still edit a packaged row and add a locale variant of a packaged key (kn-dev spec p2/41 → Copy). Pointer `/data/attributes/key`."
+  - code: messageAreaReserved
+    since: p5/02
+    description: "A `ui-messages` row with `area` `identity` whose key is not one of kn-identity's packaged `module.kn-identity.*` keys. A locale variant of a packaged key takes the packaged row's area (kn-dev spec p5/02 C9). Pointer `/data/attributes/area`."
+  - code: credentialTypeNotAllowed
+    since: p3/05
+    description: "A credential's `credentialType` names a `credential-types` entry whose `scopes` lack the row's scope: a platform-only type in a tenant's `credentials`, or a tenant-only type in `platform-credentials` (kn-dev spec p3/05 C8). Pointer `/data/attributes/credentialType`."
+  - code: messagePlaceholders
+    since: p2/41
+    description: "A `ui-messages` write to a key with a packaged row whose `text` does not keep exactly the packaged text's `{placeholders}`, in every plural form (kn-dev spec p2/41 → Copy, Placeholders). Pointer `/data/attributes/text`."
+  - code: runAsInactive
+    since: p3/02
+    description: "A `runAs` user that is not an `ACTIVE` user of the tenant, where the row needs one: an active flow whose trigger type has `requiresRunAs` (kn-dev spec p3/02 C7), a scheduled job of a `runsAs: user` job type (spec p3/01 C16). A missing one is `required`. Pointer `/data/attributes/runAs`."
+  - code: toolKeyReserved
+    since: p3/02
+    description: "A tenant-created `flow-tools` key that does not start `tenant.`: package keys never do, so an upgrade never collides with a tenant tool (kn-dev spec p3/02 C11). Pointer `/data/attributes/key`."
+  - code: toolOwnerInvalid
+    since: p3/10
+    description: "A `flow-tools` `owner` that does not fit its `kind`: a `core` row without `owner` `core`, a `port` row without `owner` `module:<id>`, or a `flow` row with an `owner` (kn-dev spec p3/10 C2). Pointer `/data/attributes/owner`."
+  - code: toolSchemaFromFlow
+    since: p3/02
+    description: "A `flow-tools` row of kind `flow` that sets `inputSchema` or `outputSchema`: a subflow tool's schemas are its flow's (kn-dev spec p3/02 C11). Pointer at the attribute."
+  - code: flowInputSchemaMissing
+    since: p3/02
+    description: "A `flow-tools` row of kind `flow` whose flow has no `inputSchema`, or a `flows` write that removes the `inputSchema` of a flow such a tool names (kn-dev spec p3/02 C11, C13). Pointer `/data/attributes/flow` on the tool, `/data/attributes/inputSchema` on the flow."
+  - code: cronInvalid
+    since: p3/01
+    description: "A `scheduled-jobs` `cron` that is not a 5-field cron expression or `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`, or that has no slot within ten years (kn-dev spec p3/01 C4). Pointer `/data/attributes/cron`."
+  - code: timeZoneUnknown
+    since: p3/01
+    description: "A `scheduled-jobs` `timeZone` that is not an IANA time zone name (kn-dev spec p3/01 C5). Pointer `/data/attributes/timeZone`."
+  - code: jobTypeNotSchedulable
+    since: p3/01
+    description: "A `scheduled-jobs` `jobType` whose `scopes` lack the row's scope (kn-dev spec p3/01 C2). Pointer `/data/attributes/jobType`."
+  - code: timeoutAboveType
+    since: p3/01
+    description: "A `scheduled-jobs` `timeoutSeconds` above its job type's `timeoutSeconds` (kn-dev spec p3/01 C11). Pointer `/data/attributes/timeoutSeconds`."
+  - code: runAsNotAllowed
+    since: p3/01
+    description: "A `scheduled-jobs` `runAs` on a job type that runs as the system (`runsAs: system`, kn-dev spec p3/01 C16). Pointer `/data/attributes/runAs`."
+  - code: runAsNotPermitted
+    since: p3/02
+    description: "A write to a `flows` or `scheduled-jobs` row whose resulting `runAs` names another user while the writer's profile does not give every system permission, object grant and field grant the target's profile gives in the tenant's compiled Cedar bundle (kn-dev spec p3/06 C17; p3/02 C7, p3/01 C16). The same profile always passes; record-level access is not compared; a PAT applying a plan is checked as its user. Pointer `/data/attributes/runAs`. (kn-dev spec p3/14 C4) Holding a webhook secret is acting as its flow's `runAs`, so the same comparison applies in both directions: a `credentials` write that sets the secret of a `webhook-secret` credential, or changes its `properties.flow`, while the writer does not cover the `runAs` of the flow it binds (when that flow exists), pointer `/data/attributes/secret` or `/data/attributes/properties/flow`; a `flows` write of a webhook flow that activates it, changes its `runAs` or names another credential in `trigger.config.secret`, while that credential's `secretUpdatedBy` does not cover the resulting `runAs`, pointer `/data/attributes/trigger/config/secret`."
+  - code: inputSchemaNotAllowed
+    since: p3/13
+    description: "A `flows` row that sets `inputSchema` while its trigger type's `inputSchemaAllowed` is false: the trigger supplies `$.input` itself (a record change, an event entry's payload; kn-dev spec p3/13 C10, D6; p3/07 C2, p3/09 C3). Pointer `/data/attributes/inputSchema`."
+  - code: webhookSecretUnavailable
+    since: p3/14
+    description: "A `flows` write that leaves a webhook flow active (activates it, or changes an active one) while the `webhook-secret` credential its `trigger.config.secret` names is inactive, has no secret set, or binds another flow (its `properties.flow` is not this flow's `name`): the receiver could verify no delivery (kn-dev spec p3/14 C3). A missing credential or one of another type is `reference` at the same pointer. Pointer `/data/attributes/trigger/config/secret`."
+  - code: noFlowAccess
+    since: p3/07
+    description: "A record flow's `trigger.config.collection` naming a collection whose flow access is `none` (kn-dev spec p3/07 C2; p3/06 C12: system and package collections unless their package opens them). Pointer `/data/attributes/trigger/config/collection`."
+  - code: fieldsNeedUpdate
+    since: p3/07
+    description: "A record flow's `trigger.config.fields` while its `changeTypes` lacks `UPDATED`: only an update changes fields (kn-dev spec p3/07 C2). Pointer `/data/attributes/trigger/config/fields`."
+  - code: recordNotAllowed
+    since: p3/07
+    description: "A `flow-runs` create naming the relationship `record` for a flow whose trigger config names no `collection`, or for a retry (kn-dev spec p3/07 C9). Pointer `/data/relationships/record`."
+  - code: eventNotTriggerable
+    since: p3/09
+    description: "A `flows` `trigger.config.event` naming an `event-types` entry that is not `triggerable` or is a platform entry (kn-dev spec p3/09 C3). Pointer `/data/attributes/trigger/config/event`."
+  - code: eventNotPermitted
+    since: p3/09
+    description: "A write that leaves a flow's trigger naming an `event-types` entry whose `readPermission` the writer's profile does not give (kn-dev spec p3/09 C3, D3). Pointer `/data/attributes/trigger/config/event`."
+  - code: fieldUpdateNotPermitted
+    since: p3/11
+    description: "An `approval-processes` field update the writer could not make themselves (kn-dev spec p3/11 C12): their profile does not allow the collection's `update` action, the field is not writable to it in the compiled bundle (`systemMaintained` ignored), or the collection is owner-scoped and the profile is not owner-exempt for edit. Checked on every write path (create, update, revert, plan apply, bundle apply) as the current writer, whoever wrote the entry; a PAT applying a plan is checked as its user. Pointer `/data/attributes/fieldUpdates/<outcome>/<n>/field`."
+  - code: fieldUpdateNotAllowed
+    since: p3/11
+    description: "An `approval-processes` field update that names a field no process may write: the owner field, an audit field, a server-only field, a credential or secret reference, an encrypted field or its companion (kn-dev spec p3/11 C12). Pointer `/data/attributes/fieldUpdates/<outcome>/<n>/field`."
+  - code: userFieldRequired
+    since: p3/11
+    description: "An `approval-processes` `submitterField` or a step's `{field}` approver that does not name a single-valued `LOOKUP` to `users` on the process's collection (kn-dev spec p3/11 C2, C12). Pointer `/data/attributes/submitterField` or `/data/attributes/steps/<n>/approvers/<m>/field`."
+  - code: userCollectionRequired
+    since: p3/11
+    description: "An `approval-processes` `collection` that is not a tenant's user collection (a system or package collection; kn-dev spec p3/11 C12). Pointer `/data/attributes/collection`."
+  - code: baseUrlRequired
+    since: p4/01
+    description: "A module manifest's capability whose runtime is `http` (the default of actions, jobs, subscriptions and port operations) while the manifest has no `baseUrl` (`INVALID_MANIFEST`, kn-dev spec p4/01 C7). `meta.pointer` is the capability's `runtime`, or the capability when it omits it."
+  - code: wasmComponentUnknown
+    since: p4/01
+    description: "A module manifest's hook or validator whose `wasm.component` names no `wasmComponents[].key` (`INVALID_MANIFEST`, kn-dev spec p4/01 C7). `meta.pointer` is `/<list>/<n>/wasm/component`."
+  - code: writesOnStar
+    since: p4/11
+    description: "A module manifest's hook that declares `writes` while its `collections` is `[\"*\"]` (`INVALID_MANIFEST`, kn-dev spec p4/11 → Capabilities): a field a hook sets must be a field of every collection it lists. `meta.pointer` is `/hooks/<n>/writes`."
+  - code: apiAccessImplied
+    since: p4/02
+    description: "A module manifest whose `permissions.system` lists `API_ACCESS` (`INVALID_MANIFEST`, kn-dev spec p4/02 C15a): every service principal holds it, so it is never declared. `meta.pointer` is `/permissions/system/<n>`."
+  - code: portNamespace
+    since: p4/07
+    description: "A module manifest's `provides` port whose first segment is not the module's own `id` (`INVALID_MANIFEST`, kn-dev spec p4/07 C1). No exception, the distribution's seed included (`kn-notify.send`); a tenant module's id never starts `kn-`, so it can never provide a distribution module's port. `meta.pointer` is `/provides/<n>/port`."
+  - code: portSelf
+    since: p4/07
+    description: "A module manifest that requires a port it provides (`INVALID_MANIFEST`, kn-dev spec p4/07 C1). `meta.pointer` is `/requires/<n>/port`."
+meta:
+  - key: diagnostic
+    since: p2/29
+    description: The stable diagnostic code of a `VIEW_INVALID` error (`view-validation.v1` `$defs/code`).
+  - key: records
+    since: p1/07
+    description: The records a confirmed delete would destroy (`CONFIRMATION_REQUIRED`).
+  - key: fields
+    since: p1/07
+    description: The names of a composite unique key's fields (`UNIQUE_VIOLATION`, spec p1/08 R26), or of a config item's natural key (`UNIQUE_VIOLATION`, kn-dev spec p2/08 K1).
+  - key: dependants
+    since: p2/08
+    description: "The first 50 config items that keep a delete or a rename from happening, as `{type, key, path}` (`IN_USE`, kn-dev spec p2/08 G2, G4). (kn-dev spec p4/07 C5) The enabled installs that require a port of a provider an uninstall or an upgrade would remove, as `{tenantModule, moduleId, port, version}` (`MODULE_PORT_IN_USE`)."
+  - key: dependantCount
+    since: p2/08
+    description: The number of those items (`IN_USE`).
+  - key: setting
+    since: p1/04
+    description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error.
+  - key: field
+    since: p1/03
+    description: The field a `reference` error is about (spec p1/03 R16), or the field a query error names (`INVALID_QUERY`, spec p2/40 C15).
+  - key: value
+    since: p1/03
+    description: The reference value that names no record (`reference`, spec p1/03 R16).
+  - key: targetCollection
+    since: p1/03
+    description: The reference's target collection (`reference`, spec p1/03 R16).
+  - key: path
+    since: p1/08
+    description: Every error without `source`. The request path as the service received it, without the tenant prefix or the query string (`/api/…`; spec p1/08 → Error envelope contract).
+  - key: id
+    since: p2/40
+    description: The id of the stored value a duplicate `setting-values` create collides with (`CONFLICT`, spec p2/40 → Settings).
+  - key: counts
+    since: p1/08
+    description: Per collection name, the records a refused cascade collected (`CASCADE_TOO_LARGE`, spec p1/08 C22).
+  - key: part
+    since: p2/07
+    description: The template part that failed to render, `subject`, `html` or `text` (`TEMPLATE_RENDER_FAILED`, kn-dev spec p2/07).
+  - key: diagnostics
+    since: p2/16
+    description: Safe formula-diagnostic.v1 objects on FORMULA_INVALID, ordered by UTF-16 position then code; no record/source values.
+  - key: rule
+    since: p2/26
+    description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
+  - key: limit
+    since: p3/02
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`."
+  - key: constraint
+    since: p3/02
+    description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity)."
+  - key: runId
+    since: p3/01
+    description: The run in progress that refused a run now (`JOB_RUN_IN_PROGRESS`, kn-dev spec p3/01 C8).
+  - key: pushId
+    since: p3/15
+    description: The push in progress that refused a save to git (`CONFIG_GIT_PUSH_IN_PROGRESS`, kn-dev spec p3/15 C4).
+  - key: activeRuns
+    since: p3/03
+    description: The ids of a flow's runs that have not ended, at most 50 (`FLOW_HAS_ACTIVE_RUNS`, kn-dev spec p3/03 C17).
+  - key: step
+    since: p3/11
+    description: "The name of the step whose approvers are unavailable (`APPROVER_UNAVAILABLE`, kn-dev spec p3/11 C5)."
+  - key: outcome
+    since: p3/11
+    description: "The outcome whose field updates the record refused: `submit`, `approve`, `reject` or `recall` (`APPROVAL_OUTCOME_REFUSED`, kn-dev spec p3/11 C9)."
+  - key: code
+    since: p3/11
+    description: "The write pipeline's code that refused an outcome's field updates (`APPROVAL_OUTCOME_REFUSED`, kn-dev spec p3/11 C9), e.g. `VALIDATION_RULE_FAILED` or `required`."
+  - key: module
+    since: p4/11
+    description: "The id of the module whose hook or validator answered (`MODULE_REJECTED`, `MODULE_CONFLICT`, `MODULE_FAILED`, `MODULE_UNAVAILABLE`; kn-dev spec p4/11)."
+  - key: version
+    since: p4/11
+    description: "The version of the module whose hook or validator answered (`MODULE_REJECTED`, `MODULE_CONFLICT`, `MODULE_FAILED`, `MODULE_UNAVAILABLE`; kn-dev spec p4/11)."
+  - key: capability
+    since: p4/11
+    description: "The `key` of the hook or validator that answered (`MODULE_REJECTED`, `MODULE_CONFLICT`, `MODULE_FAILED`, `MODULE_UNAVAILABLE`; kn-dev spec p4/11)."
+  - key: moduleCode
+    since: p4/11
+    description: "A module problem's own `code`, `^[A-Z][A-Z0-9_]{0,62}$` (`MODULE_REJECTED`, `MODULE_CONFLICT`; kn-dev spec p4/11 C4). The error's `code` stays the platform's."
+  - key: file
+    since: p4/01
+    description: "The module version's file an error is about, relative to the manifest's directory (`MODULE_FETCH_FAILED`, `MODULE_DIGEST_MISMATCH`, `INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01; `INVALID_WASM_COMPONENT`, kn-dev spec p4/11: the component's path)."
+  - key: route
+    since: p4/12
+    description: "The key of the module route whose answer was refused (`MODULE_ANSWER_REFUSED`, kn-dev spec p4/12 C19)."
+  - key: kind
+    since: p4/13
+    description: "Which kind of quota refused a write (`QUOTA_EXCEEDED`): `tenant` (a spec p2/06 `count` quota of the tenant's tier) or `member` (a member quota, kn-dev spec p4/13 C6)."
+  - key: quota
+    since: p2/06
+    description: "The quota a `QUOTA_EXCEEDED` error is about: the setting key of a tenant quota, the `name` of a member quota."
+  - key: entitlement
+    since: p4/13
+    description: "The entitlement key a member quota reads its limit from (`QUOTA_EXCEEDED` with `meta.kind: member`)."
+  - key: owner
+    since: p4/13
+    description: "The user id whose rows a member quota counted (`QUOTA_EXCEEDED` with `meta.kind: member`)."
+  - key: writer
+    since: p4/13
+    description: "The module id of the install that already writes the tenant's `user-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
+  - key: reason
+    since: p4/01
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`."
+  - key: status
+    since: p4/01
+    description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."
+  - key: expected
+    since: p4/01
+    description: "The digest a module file was pinned to, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
+  - key: actual
+    since: p4/01
+    description: "The digest of the bytes fetched, lower-case hex (`MODULE_DIGEST_MISMATCH`)."
+  - key: pointer
+    since: p4/01
+    description: "A JSON pointer into a fetched module manifest (`INVALID_MANIFEST`, `UNSUPPORTED_PROTOCOL_VERSION`, `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`; kn-dev spec p4/01), or into the package's `module-routes.json` (`INVALID_PACKAGE` `ROUTES`, with `meta.entry`; kn-dev spec p4/06 C2): the fetched document is not the request, so it is not `source.pointer`, and `meta.path` stays the request path. Also a position in a config tree (spec p2/31 R4)."
+  - key: problem
+    since: p4/01
+    description: "What is wrong with a module version's package document or UI bundle (`INVALID_PACKAGE`, `INVALID_UI_BUNDLE`; kn-dev spec p4/01), or why its UI does not fit the platform (`MODULE_UI_INVALID`; kn-dev spec p4/08 Annex D, and for an isolated version kn-dev spec p4/14 Annex D: `ISOLATED_KIND`, `ISOLATED_PLACEMENT`, `ISOLATED_SLOTS`, `ISOLATED_SHARED`, `ISOLATED_BINDING`). (kn-dev spec p4/11) The check code of `INVALID_WASM_COMPONENT`: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH` or `WASM_IMPORT_NOT_ALLOWED`."
+  - key: entry
+    since: p4/01
+    description: "The package document's tree file a `STRUCTURE`, `ROUTES` (`module-routes.json`) or `PLATFORM_CONTENT_NOT_ALLOWED` (`routes.json`, `route-policies.cedar`) problem is about (`INVALID_PACKAGE`; kn-dev spec p4/06 C2)."
+  - key: used
+    since: p4/01
+    description: "The bytes a tenant's module versions already store (`MODULE_STORAGE_FULL`), or a quota's usage (`QUOTA_EXCEEDED`)."
+  - key: tenantModule
+    since: p4/03
+    description: "The id of the install a module error is about (`MODULE_ALREADY_INSTALLED`, a tenant's `MODULE_VERSION_IN_USE`; kn-dev spec p4/03)."
+  - key: blockers
+    since: p4/03
+    description: "A module plan's blockers, each `{code, detail, pointer?, meta?}` (`findings`; `PLAN_BLOCKED` of a module apply, `MODULE_ENABLE_BLOCKED`; kn-dev spec p4/03 C5, C23)."
+  - key: port
+    since: p4/07
+    description: "The port a port call names (`PORT_NOT_DECLARED`, `PORT_PROVIDER_UNAVAILABLE`, `PORT_OPERATION_UNKNOWN`, `PORT_TIMEOUT`, `PORT_ANSWER_INVALID`; kn-dev spec p4/07)."
+  - key: op
+    since: p4/07
+    description: "The operation a port call names that the provider does not offer (`PORT_OPERATION_UNKNOWN`, kn-dev spec p4/07 C10)."
+notServed:
+  - code: COLLECTION_REFERENCED
+    status: 409
+    since: p1/07
+    description: "Replaced by `IN_USE` (kn-dev spec p2/08 C5): a collection delete while fields of other collections reference it answers G2's `IN_USE`, with `meta.dependants` and `meta.dependantCount`."
+  - code: STORAGE_ERROR
+    status: 500
+    since: p1/08
+    description: "Today's answer to every database error that is not a client SQL state. Kelta Next maps database errors by kind instead: `QUERY_TIMEOUT`, `DATABASE_BUSY`, `UNIQUE_VIOLATION`, `REFERENCED_RECORD`, `reference`, or `INTERNAL_ERROR` (spec p1/08 C23, C29)."
+  - code: JSONAPI_PARSE_ERROR
+    status: 500
+    since: p1/08
+    description: Today's gateway failing to parse a worker's answer. The Kelta Next edge never parses answers (spec p1/08 → Not ported).
+findings:
+  - code: CONSENT_EXCEEDS_CALLER
+    kinds: [blocker]
+    detail: "The module asks for access the consenting admin does not have"
+    since: p4/03
+    description: "A grant the applying (or planning) caller does not hold: a system permission, an object action, a field the caller cannot read that is not `HIDDEN` for the principal, or a field the caller cannot write that is writable for the principal (kn-dev spec p4/03 C9). `meta.grant` names it. Permissions and collections the install owns are exempt. It depends on the caller, so it is not in the plan digest; the apply checks it again for its own caller."
+  - code: ENTITLEMENTS_WRITER_CONFLICT
+    kinds: [blocker]
+    detail: "Another module already writes the tenant's entitlements"
+    since: p4/13
+    description: "A module version whose consent holds `create`, `edit` or `delete` on `user-entitlements` while another install of the tenant, enabled or disabled, holds one (kn-dev spec p4/13 C3). `pointer` is `/permissions/objects/<n>`, and `meta.writer` names the other install's module id. Checked at install, upgrade and enable plans and again in their applies, under the tenant guard, so two concurrent applies cannot both pass."
+  - code: PERMISSION_UNKNOWN
+    kinds: [blocker]
+    detail: "Permission '<name>' does not exist"
+    since: p4/03
+    description: "A declared system permission that resolves in neither the tenant's `permissions` catalog nor the package's own rows (kn-dev spec p4/03 C9). `pointer` is the name's, into the manifest. Also a `required` module route's `permission` (kn-dev spec p4/06 C5): `meta.file` is `module-routes.json` and `pointer` is `/routes/<n>/permission`, into that file."
+  - code: PERMISSION_NOT_GRANTABLE
+    kinds: [blocker]
+    detail: "Permission '<name>' cannot be granted to a module"
+    since: p4/03
+    description: "A declared permission a service principal may not hold (kn-dev spec p4/03 C9): `meta.reason` is `catalog` (its catalog entry sets `serviceGrantable: false`) or `system-write` (it is in a system collection definition's `writePermission`, or its `dataActions` holds `create`, `edit` or `delete`; `meta.collections` names them). The rule reads the compiled catalog and definitions."
+  - code: SYSTEM_COLLECTION_WRITE
+    kinds: [blocker]
+    detail: "A module cannot write system collection '<collection>'"
+    since: p4/03
+    description: "`create`, `edit` or `delete` on a system collection in the manifest's `permissions.objects` (kn-dev spec p4/03 C9; spec p4/02 C15a). `pointer` is the entry's `actions`."
+  - code: COLLECTION_UNKNOWN
+    kinds: [blocker]
+    detail: "Collection '<name>' does not exist"
+    since: p4/03
+    description: "A declared collection that resolves in neither the tenant nor the package (kn-dev spec p4/03 C9). `pointer` is the name's."
+  - code: FIELD_UNKNOWN
+    kinds: [blocker]
+    detail: "Field '<collection>.<field>' does not exist"
+    since: p4/03
+    description: "A declared field that resolves in neither the tenant nor the package (kn-dev spec p4/03 C9). `pointer` is the name's."
+  - code: PACKAGE_TYPE_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "A module package cannot write '<type>'"
+    since: p4/03
+    description: "A package file of a config type whose collection definition sets no `moduleWrite` (kn-dev spec p4/03 C7): among them `flows`, `scheduled-jobs`, `approval-processes`, the grant rows, profiles, `setting-values` and users, a system collection definition, and records of a user collection. `meta.file` is the package path."
+  - code: MODULE_PACKAGE_CONFLICT
+    kinds: [blocker]
+    detail: "Another package owns '<type>' '<key>'"
+    since: p4/03
+    description: "A package row whose tenant row belongs to another package: `core`, `bundle:<name>` or another `module:<id>` (kn-dev spec p4/03 C8). `meta.type`, `meta.key`, `meta.file` and `meta.owner`."
+  - code: PACKAGE_ROW_INVALID
+    kinds: [blocker]
+    detail: "<type> <key>: <what is wrong>"
+    since: p4/03
+    description: "A package row the config engine's tree checks refuse (kn-dev spec p4/03 C6; spec p2/31's `TREE_INVALID`): a malformed item, an unknown attribute, a key that does not match its row. One blocker per problem, with `meta.type`, `meta.key`, `meta.file` (the package path) and `meta.detail`."
+  - code: MODULE_PERMISSION_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "Permission '<name>' breaks the rules for a module's permissions"
+    since: p4/03
+    description: "A permission the package defines whose name does not start with the module id in upper snake case and two underscores, or that has `dataActions`, `copies`, `platformOnly: true` or `serviceGrantable: false` (kn-dev spec p4/03 C7). `meta.type`, `meta.key` and `meta.file`."
+  - code: MODULE_CAPABILITY_UNSUPPORTED
+    kinds: [blocker]
+    detail: "This platform does not run the module's '<list>' yet"
+    since: p4/03
+    description: "A manifest list whose contributor is not built yet, at the list's `pointer` (`/subscriptions`, `/provides`, `/ui`; `/actions` and `/jobs` until kn-dev spec p4/04), or the package's `module-routes.json` (`meta.file`) (kn-dev spec p4/03 C10, amended by kn-dev spec p4/06 C5: the file was `routes.json`, which no fetched version may hold). Each later slice lifts its list's blocker; slice p4/06's routes contributor lifts the routes file's. (kn-dev spec p4/08 C1, C15) The `ui` contributor lifts `/ui` for a registered version only: a tenant version's `ui` kept this blocker until slice p4/14. (kn-dev spec p4/14 C17) The `ui` contributor's tenant branch lifts it for a tenant version too: its `ui` runs isolated, or is `MODULE_UI_ISOLATION_UNAVAILABLE` while isolated UI is off."
+  - code: MODULE_UI_INVALID
+    kinds: [blocker]
+    detail: "The module's UI does not fit this platform"
+    since: p4/08
+    description: "A registered version's UI that would not load in this platform's shell (kn-dev spec p4/08 C14, C15, Annex D), checked at each install, upgrade and enable plan against the running platform's module surface. `pointer` is `/ui`; `meta.problem` is `EXPOSE_KIND` (`meta.key`: an expose of kind `page` or `chrome`), `EXPOSE_KEY` (`meta.key` outside `<moduleId>.` or off the component key grammar), `SHARED_SPECIFIER` (`meta.specifier` not on the surface), `SHARED_NAME` (`meta.specifier`, `meta.names` the surface does not list), `SHARED_RANGE` (`meta.specifier`, `meta.range`, `meta.surfaceVersion`: a range the surface version does not satisfy), `DESCRIPTOR_MISSING` (`meta.key`: an expose with no `components` item), `EXPOSE_MISSING` (`meta.key`, `meta.file`: a `components` item with no expose, or a package with `components` and no `ui`), `PLACEMENT` (`meta.key`: placements empty, holding `route`, mixing `record-action` with another, or not matching the expose's kind), `DESCRIPTOR_CODE` (`meta.key`: `codeExport` or `bundle` not null) or `BUNDLE_BUDGET` (`meta.limit`: past a `modules.ui.*` limit at its current value). (kn-dev spec p4/14 C17, Annex D) A tenant version's UI, which runs isolated, is checked by U1, U2 and U6–U10 (U3–U5 do not apply) and by I1–I5: `ISOLATED_KIND` (`meta.key`: an expose of kind `action`), `ISOLATED_PLACEMENT` (`meta.key`: a descriptor whose `placements` hold `record-action`), `ISOLATED_SLOTS` (`meta.key`: a descriptor with a non-empty `slots`), `ISOLATED_SHARED` (`meta.specifiers`: a non-empty `shared` in the UI manifest) or `ISOLATED_BINDING` (`meta.key` the block, `meta.type` and `meta.name` the row, `meta.pointer` the JSON pointer of the binding or event in the row: a packaged `ui-views` or `ui-slot-assignments` row that places one of the module's own blocks and gives its props a `$source`, `$state`, `$route` or `$formula` binding anywhere in the value, or wires one of its events)."
+  - code: MODULE_UI_ISOLATION_UNAVAILABLE
+    kinds: [blocker]
+    detail: "This platform has no isolated origin for module screens"
+    since: p4/14
+    description: "A tenant version with a `ui` while isolated UI is off (kn-dev spec p4/14 C2, C17): the platform setting `edge.isolated-ui.origin` is empty or refused, or the stored `edge.response-headers` has no `isolated-ui` profile. `pointer` is `/ui`. The platform operator sets the origin (and the profile); the admin then plans again. It is the only blocker of the `ui` contributor's tenant branch while isolated UI is off."
+  - code: MODULE_NAME_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "'<type>' '<key>' is outside the module's namespace"
+    since: p4/08
+    description: "A package row of a module's UI types outside its namespace (kn-dev spec p4/08 C13): a `components` key, or a `ui-views`, `ui-routes` or `ui-slot-assignments` name, that does not start with `<moduleId>.`; a `ui-messages` key that does not start with `module.<moduleId>.`; a `ui-routes` path that is neither `/m/<moduleId>` nor under `/m/<moduleId>/`. `meta.type`, `meta.key` and `meta.file`."
+  - code: MODULE_COMPONENT_BREAKING
+    kinds: [blocker]
+    detail: "Component '<key>' changes its contract without a new version"
+    since: p4/08
+    description: "An upgrade whose package changes a component the installed version also holds (kn-dev spec p4/08 C17), by spec p2/09 K8's rules (`schemas/ui/component-compat-vectors.json`): a contract change (`propsSchema`, `events`, `slots`, `placements`, `testIds`) without a higher `version`, or a breaking change (a removed prop, event, slot, placement or test-id part, a changed root test id, a newly required prop, a narrowed type or enum) at any version. A breaking change ships a new key. `meta.key` and `meta.changes` (the changed members, or each breaking change as a sentence)."
+  - code: MODULE_ROW_IN_USE
+    kinds: [blocker]
+    detail: "'<type>' '<key>' is still used by the tenant's configuration"
+    since: p4/08
+    description: "An uninstall, or an upgrade that drops it, of a `moduleWrite: host` row that a surviving row references with a restricting edge (kn-dev spec p4/08 C18): a component a view or a slot assignment the tenant kept still places. `meta.type`, `meta.key` and `meta.dependants` (each `{type, key}`). The admin removes the placement, then plans again. A removed permission still takes its grants with it."
+  - code: WASM_COMPONENT_INVALID
+    kinds: [blocker]
+    detail: "The module's wasm code is not valid"
+    since: p4/11
+    description: "A `wasmComponents[]` entry's code that is no valid component (a core module is refused), is past a static cap (`wasm.compile.*`) or the pool's per-component maxima, or a JavaScript bundle that is not UTF-8, has an `import` declaration or does not compile on the engine within the compile limits (kn-dev spec p4/11 → Install checks). `pointer` is the entry's (`/wasmComponents/<n>`). Also `meta.problem` of `INVALID_WASM_COMPONENT`."
+  - code: WASM_WORLD_UNSUPPORTED
+    kinds: [blocker]
+    detail: "This platform does not offer world '<world>'"
+    since: p4/11
+    description: "A `wasmComponents[]` entry whose `world` is not a version this platform offers (kn-dev spec p4/11 → The WIT world, Versioning). `pointer` is `/wasmComponents/<n>/world`. Also `meta.problem` of `INVALID_WASM_COMPONENT`."
+  - code: WASM_WORLD_MISMATCH
+    kinds: [blocker]
+    detail: "The module's wasm code does not implement its world"
+    since: p4/11
+    description: "A component that does not export the world's `hooks` and `validators` with the world's types, or a bundle that exports none of the functions its capabilities need (kn-dev spec p4/11 → Install checks). `pointer` is `/wasmComponents/<n>`. Also `meta.problem` of `INVALID_WASM_COMPONENT`."
+  - code: WASM_IMPORT_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "The module's wasm code imports '<interface>', which no module may use"
+    since: p4/11
+    description: "A component that imports an interface outside the allowed set of `wit/README.md`: no ambient network, no file system, no other host surface (kn-dev spec p4/11 → Install checks, C10). The detail names the first such import. `pointer` is `/wasmComponents/<n>`. Also `meta.problem` of `INVALID_WASM_COMPONENT`."
+  - code: WASM_CAPABILITY_LIMIT
+    kinds: [blocker]
+    detail: "Collection '<name>' would run more than <n> module hooks and validators"
+    since: p4/11
+    description: "The install would bind more than `wasm.write.max-capabilities-per-collection` capabilities to one collection, counting every enabled install's and `*` (kn-dev spec p4/11 → Install checks). `pointer` is the capability's. Checked at plan and at enable; a lowered limit keeps the bindings that exist."
+  - code: WASM_DECLARATION_INVALID
+    kinds: [blocker]
+    detail: "The module's '<capability>' declares access it cannot have"
+    since: p4/11
+    description: "A hook or validator that names a system collection; whose `reads` names a collection the install's principal may not read; a validator whose `fields` names a field the principal may not read; or a hook whose `writes` names a field the principal may not write, a protected field (encrypted, secret or server-only), the collection's owner field, a computed field or a system, identity, audit or tenant field (kn-dev spec p4/11 → Capabilities, R12). `pointer` is the declaration's member (`/hooks/<n>/writes/<m>`)."
+  - code: PORT_UNAVAILABLE
+    kinds: [blocker, warning]
+    detail: "No enabled install provides port '<port>' <version>"
+    since: p4/03
+    description: "A `requires` entry with no provider of the port at that version or later among the tenant's enabled installs and the distribution's versions (kn-dev spec p4/03 C12; kn-dev spec p4/07 C3: the provider is the module named by the port's first segment, an enabled install of the tenant whose installed version provides it, or the non-withdrawn distribution version that does), at `/requires/<n>`. A blocker for a required port, a warning for an `optional` one. Enable reruns the check."
+  - code: MODULE_DOWNGRADE_NOT_ALLOWED
+    kinds: [blocker]
+    detail: "An upgrade cannot go to a lower version"
+    since: p4/03
+    description: "An upgrade whose target's semantic version is lower than the install's (kn-dev spec p4/03 C26). The same version is an empty plan. A rollback is a new version with the old content."
+  - code: MODULE_PORT_IN_USE
+    kinds: [blocker]
+    detail: "Enabled installs require a port this module provides"
+    since: p4/03
+    description: "An uninstall of the provider of a port an enabled install requires without `optional` (kn-dev spec p4/03 C29, built by kn-dev spec p4/07 C5); or an upgrade of the provider whose new version drops such a port or provides it at a version below a dependant's. `meta.dependants` lists `{tenantModule, moduleId, port, version}`. Disable is not refused for it: it is the kill switch, and the dependants' calls then fail `PORT_PROVIDER_UNAVAILABLE`."
+  - code: MODULE_TEMPLATE_KEY_NOT_OWN
+    kinds: [blocker]
+    detail: "Template '<key>' is not in the module's namespace"
+    since: p4/07
+    description: "A packaged `message-templates` row whose `key` does not start with the module id, `-` written `_`, and a dot (`acc_example.welcome` for `acc-example`; kn-dev spec p4/07 C29). `meta.file` and `meta.key`."
+  - code: ADOPTED
+    kinds: [warning]
+    detail: "The module adopts the tenant's '<type>' '<key>'"
+    since: p4/03
+    description: "A package row the tenant already has with no package provenance: the row is kept unchanged and becomes the install's `ADOPTED` row, which the module never writes (kn-dev spec p4/03 C8). `meta.type`, `meta.key` and `meta.file`."
+  - code: KEPT_TENANT_EDIT
+    kinds: [warning]
+    detail: "The tenant's edit of '<type>' '<key>' is kept"
+    since: p4/03
+    description: "An upgrade row the tenant edited after the install wrote it (`keep-modified`; kn-dev spec p4/03 C24). `meta.pointers` lists the members that differ."
+  - code: KEPT_TENANT_DELETE
+    kinds: [warning]
+    detail: "'<type>' '<key>' stays deleted"
+    since: p4/03
+    description: "An upgrade row the tenant deleted after the install wrote it (`keep-deleted`; kn-dev spec p4/03 C24)."
+  - code: ORPHANED
+    kinds: [warning]
+    detail: "'<type>' '<key>' becomes the tenant's"
+    since: p4/03
+    description: "A row the new version or the uninstall drops that is not removed: its provenance row is deleted, so it is the tenant's (kn-dev spec p4/03 C24, C27). `meta.reason` is a kept row's reason."
+  - code: CREDENTIAL_MISSING
+    kinds: [warning]
+    detail: "No credential named '<key>' yet"
+    since: p4/03
+    description: "A consented credential read whose key the tenant holds no credential of (kn-dev spec p4/03 C5), at the `credentials` entry's `pointer`."
+  - code: MODULE_TOOL_MISSING
+    kinds: [blocker]
+    detail: "Action '<key>' has no flow-tools row"
+    since: p4/04
+    description: "A manifest action with no `flow-tools` row `<moduleId>.<key>` of kind `module` in the package (kn-dev spec p4/04 C2), at `/actions/<n>`."
+  - code: MODULE_TOOL_UNDECLARED
+    kinds: [blocker]
+    detail: "Tool '<key>' names no action of this module"
+    since: p4/04
+    description: "A package `flow-tools` row of kind `module` whose key names no manifest action, another module's namespace, or whose `owner` is not `module:<moduleId>` (kn-dev spec p4/04 C2). `meta.file` and `meta.key`."
+  - code: MODULE_TOOL_INVALID
+    kinds: [blocker]
+    detail: "Tool '<key>' breaks the rules for a module's tools"
+    since: p4/04
+    description: "A package `flow-tools` row that is not of kind `module`; or whose `maxTimeoutSeconds` is above `ceil(timeoutMs / 1000)` (a sync action) or `async.maxDurationSeconds` (an async one), or whose `timeoutSeconds` is above `maxTimeoutSeconds`; or whose `errors` lists a name starting `States.`, `Flow.`, `Port.` or `Module.`, which are the engine's (kn-dev spec p4/04 C2). `meta.file`, `meta.key` and `meta.member`."
+  - code: MODULE_JOB_TYPE_MISSING
+    kinds: [blocker]
+    detail: "Job '<key>' has no job-types row"
+    since: p4/04
+    description: "A manifest job with no `job-types` row `<moduleId>.<key>` in the package (kn-dev spec p4/04 C15), at `/jobs/<n>`."
+  - code: MODULE_JOB_TYPE_UNDECLARED
+    kinds: [blocker]
+    detail: "Job type '<key>' names no job of this module"
+    since: p4/04
+    description: "A package `job-types` row whose key names no manifest job or another module's namespace, or whose `owner` is not `module:<moduleId>` (kn-dev spec p4/04 C15). `meta.file` and `meta.key`."
+  - code: MODULE_JOB_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Job type '<key>' breaks the rules for a module's job types"
+    since: p4/04
+    description: "A package `job-types` row whose `runsAs` is not `system`, whose `scopes` is not `[\"tenant\"]`, or whose `timeoutSeconds` is above `ceil(timeoutMs / 1000)` (kn-dev spec p4/04 C15). `meta.file`, `meta.key` and `meta.member`."
+  - code: MODULE_SCHEDULE_NOT_OWN
+    kinds: [blocker]
+    detail: "Schedule '<key>' is not of this module's job types"
+    since: p4/04
+    description: "A packaged `scheduled-jobs` row whose `jobType` is not a job type of the same package, or that sets `runAs` (kn-dev spec p4/04 C16). `meta.file` and `meta.key`."
+  - code: MODULE_SETTINGS_INVALID
+    kinds: [blocker]
+    detail: "The module's settings file is not valid"
+    since: p4/04
+    description: "A package `module-settings.json` that fails `module-settings.v1`, repeats a key, has a `schema` outside the settings subset or a `default` outside its schema, or whose serialized defaults pass `modules.settings.max-bytes` (kn-dev spec p4/04 C19). `meta.file`, and `meta.key` when one definition is at fault."
+  - code: MODULE_SETTING_VALUE_INVALID
+    kinds: [blocker]
+    detail: "The value of setting '<key>' does not fit the new version"
+    since: p4/04
+    description: "An upgrade whose target schema refuses the install's value of a setting (kn-dev spec p4/04 C20). `meta.key`. The admin changes the value first."
+  - code: MODULE_CREDENTIAL_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Credential type '<key>' breaks the rules for a module's types"
+    since: p4/04
+    description: "A package `credential-types` row whose `owner` is not `module:<moduleId>`, whose `scopes` is not `[\"tenant\"]`, whose key does not start `<moduleId>-`, or that is `testable` (kn-dev spec p4/04 C22). `meta.file`, `meta.key` and `meta.member`."
+  - code: CREDENTIAL_TYPE_UNKNOWN
+    kinds: [blocker]
+    detail: "Credential type '<type>' does not exist"
+    since: p4/04
+    description: "A manifest `credentials` entry whose `type` resolves in neither the tenant's `credential-types` catalog nor the package (kn-dev spec p4/04 C23), at `/credentials/<n>/type`."
+  - code: CREDENTIAL_UNBOUND
+    kinds: [warning]
+    detail: "Credential '<key>' is not bound to a destination"
+    since: p4/04
+    description: "A consented credential read whose type has no host-valued binding property (kn-dev spec p4/04 C25): the destination check cannot limit where the module uses the secret. At the `credentials` entry's `pointer`."
+  - code: EVENT_TYPE_UNKNOWN
+    kinds: [blocker]
+    detail: "Event type '<name>' does not exist"
+    since: p4/05
+    description: "A manifest `subscriptions[].eventTypes` name that is an entry of neither the tenant's `event-types` catalog nor the package (kn-dev spec p4/05 C2), at `/subscriptions/<n>/eventTypes/<m>`. Also an installed subscription whose event type an uninstalled module took with it, on that install's next plan (C24)."
+  - code: EVENT_TYPE_NOT_SUBSCRIBABLE
+    kinds: [blocker]
+    detail: "Event type '<name>' cannot be subscribed to"
+    since: p4/05
+    description: "A subscription's event type that is neither a record entry (`record.created`, `.updated`, `.deleted`) nor a tenant-scope entry that reaches `KELTA_EVENTS` (a `triggerable` entry or a module entry) (kn-dev spec p4/05 C2): a platform-scope entry, or one that never leaves the audit log. At `/subscriptions/<n>/eventTypes/<m>`."
+  - code: SUBSCRIPTION_NOT_READABLE
+    kinds: [blocker]
+    detail: "The module may not read collection '<collection>'"
+    since: p4/05
+    description: "A record subscription's collection on which the consent's object grants hold no `read` (kn-dev spec p4/05 C3), at `/subscriptions/<n>/collections/<m>`. A collection in neither the tenant's catalog nor the package is `COLLECTION_UNKNOWN` at the same pointer."
+  - code: SUBSCRIPTION_NOT_PERMITTED
+    kinds: [blocker]
+    detail: "The module may not read event type '<name>'"
+    since: p4/05
+    description: "A subscription's event type whose `readPermission` the consent's system grants do not hold (kn-dev spec p4/05 C3), at `/subscriptions/<n>/eventTypes/<m>`."
+  - code: MODULE_SUBSCRIPTION_INVALID
+    kinds: [blocker]
+    detail: "Subscription '<key>' is not valid"
+    since: p4/05
+    description: "A subscription with `collections` and no record entry in `eventTypes`, or a record entry and no `collections` (kn-dev spec p4/05 C1, C3). `pointer` is the subscription's, `meta.member` `collections`."
+  - code: MODULE_EVENT_TYPE_INVALID
+    kinds: [blocker]
+    detail: "Event type '<name>' breaks the rules for a module's event types"
+    since: p4/05
+    description: "A packaged `event-types` row (kn-dev spec p4/05 C20) whose name does not start `<moduleId>.`, whose `owner` is not `module:<moduleId>`, whose `producers` is not `[\"module:<moduleId>\"]`, whose `category` is not the module id, whose `scope` is not `tenant`, whose `stream` is not `KELTA_EVENTS`, that is `audit: true` or sets `severity`, `lane`, `detailsSchema` or `payloadSchema`, whose `inputSchema` is missing, not an object schema of the settings subset or over 16384 bytes; or a package with more than 50 rows. `meta.file`, `meta.key` and `meta.member`. A `readPermission` that resolves in neither the tenant's catalog nor the package is `PERMISSION_UNKNOWN` with the same `meta`."
+  - code: EVENT_TYPE_IN_USE
+    kinds: [blocker]
+    detail: "Event type '<name>' starts flows of this tenant"
+    since: p4/05
+    description: "An uninstall, or an upgrade whose package drops a module `event-types` entry, while a flow of the tenant names the entry in its trigger (kn-dev spec p4/05 C24). `meta.key` is the entry's name, `meta.flows` the number of flows. The admin changes or deletes those flows first. Another install's subscription to the entry does not block."
+  - code: MODULE_NOTICE_REFUSED
+    kinds: [notice]
+    detail: "The module refused the '<event>' notice"
+    since: p4/03
+    description: "An install's `lastError`: the module answered a status other than `2xx`, `408`, `425`, `429` and `5xx` to its `installed` or `upgraded` notice (kn-dev spec p4/03 C22, Annex C). `meta.status` is the status; the answer's body is not read. The install is `failed`."
+  - code: MODULE_NOTICE_UNDELIVERED
+    kinds: [notice]
+    detail: "The '<event>' notice was not delivered"
+    since: p4/03
+    description: "An install's `lastError`: the last attempt of its `installed` or `upgraded` notice timed out, found no connection or got a retried status (kn-dev spec p4/03 C22). `detail` is the last attempt's reason. The install is `failed`."
+protocolCodes:
+  - code: BRIDGE_INVALID
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A port message off `schemas/ui/ui-bridge.v1.schema.json` or past its limits (kn-dev spec p4/14 C13, Annex B). A message with an `id` gets this `reply`; one without is dropped. An unknown `type` is this code (C16)."
+  - code: BRIDGE_NOT_ALLOWED
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A request outside the module's reach (kn-dev spec p4/14 C14, C15): a `call.path` off the host's path grammar (checked before any request), a header the bridge does not pass, an `emit` of an event its contract does not declare, a `navigate` to a route name outside `<moduleId>.`, or a `navigate` without the person's activation (the frame element not focused, or one `navigate` already honored in this focus)."
+  - code: BRIDGE_BUSY
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `call` while the frame already has the most calls in flight the protocol allows (4, Annex B → Limits). Nothing is sent."
+  - code: BRIDGE_TOO_LARGE
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `call` whose answer body passes the limit (4194304 bytes, Annex B → Limits): the answer is aborted."
+  - code: BRIDGE_UNSUPPORTED
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `call` whose answer's `Content-Type` is `text/event-stream`: the answer is aborted (kn-dev spec p4/14 C15). The bridge carries no streams."
+  - code: ROUTE_UNKNOWN
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `navigate` to a route name under `<moduleId>.` that is not in the tenant's route table (kn-dev spec p4/14 C14). Checked after the prefix and before activation."
+  - code: SESSION_ENDED
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `call` with no session to send it with: the shell is signed out, or the refresh of an access token past its `exp` failed. Nothing is sent. Never for a module's `401`, which reaches the frame as the reply's `status` (kn-dev spec p4/14 C15)."
+  - code: NETWORK
+    protocol: ui-bridge.v1
+    since: p4/14
+    description: "A `call` whose fetch failed: no answer reached the shell (kn-dev spec p4/14 C15)."

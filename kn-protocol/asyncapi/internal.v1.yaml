@@ -1,0 +1,497 @@
+# Kelta Next internal NATS contract (spec p1/05 §7, Q32). Only Kelta processes publish or
+# subscribe to these subjects; none is part of the external contract (ROADMAP → Guiding rule 1).
+# The realtime record-change events clients receive on `/{slug}/ws/realtime` are contract (`edge.realtime`,
+# asyncapi/realtime.v1.yaml; kn-core serves the socket behind kn-edge, spec p2/02);
+# the subject they are read from is not. The one public NATS subject, `kelta.availability.event.>`,
+# goes into asyncapi/public.v1.yaml with kn-alerting (Phase 6).
+#
+# Later slices add their channels here. `kelta.event.>` carries triggerable events (kn-dev spec
+# p3/09); `kelta.trigger.>` is not a channel of Kelta Next (README design call 9).
+# The `kv` family (KV bucket writes through an outbox) starts with `KN_REVOCATIONS` (slices 10, 09b).
+asyncapi: 3.0.0
+info:
+  title: Kelta Next internal events
+  version: 1.0.0
+  description: |
+    Every message below is written to the transactional outbox in the transaction of the write
+    that caused it and relayed to JetStream after commit (spec p1/05 → Outbox contract).
+
+    Delivery guarantees:
+
+    - **Exactly once in the stream.** An event exists if and only if its write committed. The
+      relay sets `Nats-Msg-Id` to the `eventId`; every stream that takes outbox messages has a
+      duplicate window of 2 minutes (or its max age, if shorter), so a re-publish after a relay
+      crash between ack and delete is dropped by the server.
+    - **Per-key order.** Messages with one partition key reach their stream in commit order. The
+      key is (tenant, collection, recordId) for record and tenant config events, (resource,
+      recordId) for platform config events, (cache, key) for invalidations. Nothing is promised
+      across keys.
+    - **At least once to a consumer.** Consumers de-duplicate by `eventId`; a state-applying
+      consumer drops an event whose `Kelta-Outbox-Seq` is lower than one it already applied for
+      the same record (`kn_nats::StaleFilter`).
+
+    Headers on every outbox message:
+
+    | Header | Value | On |
+    |---|---|---|
+    | `Nats-Msg-Id` | the `eventId` | every message |
+    | `X-Tenant-Id` | the outbox row's tenant | every tenant event; absent on a platform event |
+    | `Kelta-Outbox-Seq` | the outbox row's `seq`, decimal | every message. Compare two values for the same record only: it increases with commit order per record |
+    | `traceparent`, `tracestate` | W3C trace context of the writing request | when a trace is active |
+
+    Tenant check: a consumer accepts an envelope message only when `X-Tenant-Id` equals the
+    envelope `tenantId`, or when both are absent on a channel that takes platform events.
+    Anything else is acknowledged, discarded and counted.
+defaultContentType: application/json
+channels:
+  recordChanged:
+    address: kelta.record.changed.{tenantId}.{collectionName}
+    description: "Record create, update and delete, one per committed write through the write pipeline. Stream `KELTA_RECORDS` (24 h, duplicate window 2 min). Tenant events only. Name kept from today's Kelta; internal. Read by kn-core's durable work consumers `kn-core-search-indexer` (kn-dev spec p2/32) and `kn-core-flow-records` (kn-dev spec p3/07 C3: the record flows that match an event start, once per flow and `eventId`; the envelope's `userId` is the run's actor, `correlationId` a run's id sets the chain depth, and a payload with `approvalRequest` makes the flow's `runAs` act)."
+    parameters:
+      tenantId:
+        description: The writing transaction's tenant.
+      collectionName:
+        description: The collection's `name`.
+    messages:
+      recordChanged:
+        $ref: '#/components/messages/recordChanged'
+  configChangedTenant:
+    address: kn.config.{collection}.changed.{tenantId}
+    description: One per committed write to a tenant's `config` collection row. P2/14 also emits internal `authz-generations` on `kn.config.authz-generations.changed.{tenantId}`, with recordId equal to tenantId and required version equal to the committed tenant authz_revision. Relevant API/package/apply/cascade writes bump once per transaction and enqueue in the same transactional outbox. Revisions are JSON-safe nonnegative integers; rollback emits nothing. Duplicate and out-of-order deliveries take the maximum revision; follower loss/gap invalidates admission until authoritative resync. Stream `KN_CONFIG` (24 h, 2 min). Subscribe to `kn.config.<collection>.>` to receive tenant and platform events of one name.
+    parameters:
+      collection:
+        description: The collection name, for example `setting-values` (spec p1/04; a tenant value changed), `tenants` (a tenant row changed, its status, name or edition; spec p1/06) or `profile-system-permissions` (a profile's system permissions changed; spec p1/06).
+      tenantId:
+        description: The tenant whose row changed.
+    messages:
+      configChanged:
+        $ref: '#/components/messages/configChanged'
+  configChangedPlatform:
+    address: kn.config.{resource}.changed
+    description: One per committed change to a platform resource (a platform table spec p1/03 declares). Stream `KN_CONFIG`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`.
+    parameters:
+      resource:
+        description: The platform resource name. Spec p1/04 declares `setting-definitions` (`migrate` applied a definition), `setting-platform-values` (a platform or tier value changed), `tiers` (`migrate` changed a `tier` row) from spec p1/06, `platform-admins` (a platform-admin grant was made or revoked), and from spec p1/10 `edge-routes` (`migrate` replaced an owner's routes in `edge_route`; the edge reloads `GET /internal/edge-routes`) and `edge-route-policies` (`migrate` changed the platform Cedar set in `edge_route_policy`; the edge reloads `GET /internal/edge-route-policies`); later slices add theirs.
+    messages:
+      configChanged:
+        $ref: '#/components/messages/configChanged'
+  configReload:
+    address: kn.config.reload
+    description: |
+      An operator's wholesale reload of one cached config type (kn-dev spec p2/41 → Direct
+      database updates, R13): `kn config refresh <tenant-slug> --type <type>` (a tenant event,
+      enqueued in one `TenantTx`; `X-Tenant-Id`, the envelope `tenantId` and the payload
+      `tenantId` agree) or `kn config refresh --platform --type <type>` (a platform event in one
+      labelled `PlatformTx`: envelope and payload `tenantId` null, no `X-Tenant-Id`). Exactly this
+      one subject, on stream `KN_CONFIG`, whose subjects grow by it (`kn streams sync` before the
+      first publish). It is not a `kn.config.changed`: subscribers add a filter for
+      `kn.config.reload` beside `kn.config.<collection>.>` and branch by subject before parsing.
+      kn-sdk-rust's `ConfigDispatcher` maps it to the `reloaded` delivery of that collection's
+      handlers, so registries mutate only in their handler (rule 3); core's realtime hub also
+      takes it and, for a `ui-*` type, closes that tenant's view watches and sends
+      `manifest.changed`. A pod without the dispatcher never subscribes and reloads at its
+      backstop or restart.
+    messages:
+      configReload:
+        $ref: '#/components/messages/configReload'
+  cacheInvalidated:
+    address: kn.inval.{cache}.{key}
+    description: Drop one cache entry on every process that holds it. Stream `KN_INVAL` (5 min, 2 min). Tenant or platform events.
+    parameters:
+      cache:
+        description: The cache name, for example `principal` (spec p1/06; a user's status, profile or type changed).
+      key:
+        description: The entry key; for `principal`, the user id.
+    messages:
+      cacheInvalidated:
+        $ref: '#/components/messages/cacheInvalidated'
+  revocationMarker:
+    address: $KV.KN_REVOCATIONS.{key}
+    description: |
+      A revocation marker in the KV bucket `KN_REVOCATIONS` (spec p1/10 → Revocation view; spec
+      p1/09b). Declared by slice p1/10 in kn-sdk-rust `kn_nats::streams::KN_REVOCATIONS` and
+      provisioned by `kn migrate`: per-key TTL (`allow_msg_ttl`, NATS >= 2.11), delete markers on
+      expiry, history 1, file storage, `max_age` 86520 s (the longest access-token lifetime,
+      86400 s, plus a 120 s margin; fixed in code, not a setting), `max_bytes` and `max_msgs` -1,
+      discard `new`, duplicate window 2 min. Each marker's `Nats-TTL` is its token's `exp` +
+      120 s − now, in whole seconds and at least 1 (spec p1/09b finding 3). Written only by
+      outbox relays (kn-identity's own relay for `j.`, core's for `pat.`, spec p2/01); kn-edge
+      only watches it (`watch_with_history`). The `kv` family (spec p1/05 → Event families
+      contract): the value is the marker itself, no envelope; partition key
+      (`KN_REVOCATIONS`, key).
+    parameters:
+      key:
+        description: 'The key grammar of `schemas/internal/revocation-marker.v1.schema.json#/$defs/key`: `j.<jti>` (an access token, slice p1/09b; `<jti>` a UUID, lower-case hyphenated) or `pat.<sha256>` (a PAT, 64 lower-case hex digits, slice p2/01). Any other family is ignored by the edge.'
+    messages:
+      revocationMarker:
+        $ref: '#/components/messages/revocationMarker'
+  auditEventTenant:
+    address: kn.audit.{tenantId}.{eventType}
+    description: |
+      One audit event of a tenant (spec p2/11 → Durable transfer): an `audit: true` entry of
+      `schemas/events/event-types.v1.yaml` with scope `tenant`. Stream `KN_AUDIT` (subjects
+      `kn.audit.>`): WorkQueue retention, FileStorage, no max age and no message-count limit,
+      DiscardNew at `audit.queue.max-bytes`, duplicate window
+      `events.stream.kn-audit.duplicate-window-ms` (2 min). Nothing expires: a full stream refuses
+      publication, and the source keeps the event in its pending SQL. Read only by core's durable
+      pull consumer `kn-core-audit-writer`, which stores each event once by `eventId`. Tenant
+      events only.
+    parameters:
+      tenantId:
+        description: The writing transaction's tenant.
+      eventType:
+        description: The catalog entry's name, for example `sign-in.failed`.
+    messages:
+      auditEvent:
+        $ref: '#/components/messages/auditEvent'
+  auditEventPlatform:
+    address: kn.audit.platform.{eventType}
+    description: >-
+      One platform audit event (an `audit: true` entry with scope `platform`, for example `tenant.created`). Stream `KN_AUDIT`. Platform events only — envelope `tenantId` null, no `X-Tenant-Id`. The token `platform` is never a tenant id (tenant ids are UUIDs).
+    parameters:
+      eventType:
+        description: The catalog entry's name.
+    messages:
+      auditEvent:
+        $ref: '#/components/messages/auditEvent'
+  triggerEvent:
+    address: kelta.event.{tenantId}.{eventType}
+    description: |
+      One event of a `triggerable` entry of `schemas/events/event-types.v1.yaml` (kn-dev spec p3/09
+      C4, C5): the flows of the tenant that name the entry start on it. Stream `KELTA_EVENTS`
+      (subjects `kelta.event.>`, max age `events.stream.kelta-events.max-age-ms` (24 h), duplicate
+      window `events.stream.kelta-events.duplicate-window-ms` (2 min)). The envelope carries the
+      entry's payload, and `Nats-Msg-Id` is its `eventId`. An audit entry's copy is enqueued by
+      kn-core's audit writer in the `TenantTx` that stores the audit row, with the audit event's
+      `eventId`, so an event the audit log does not store is never copied. Read only by kn-core's
+      durable work consumer `kn-core-flow-events`. Tenant events only.
+    parameters:
+      tenantId:
+        description: The event's tenant.
+      eventType:
+        description: The catalog entry's name, for example `vault-credential.created`.
+    messages:
+      triggerEvent:
+        $ref: '#/components/messages/triggerEvent'
+  moduleDelivery:
+    address: kn.module.delivery.{tenantId}.{installId}.{subscriptionKey}
+    description: |
+      One event for one subscription of one install (kn-dev spec p4/05 C6, C9, D1). Stream
+      `KN_MODULE_DELIVERIES` (subjects `kn.module.delivery.>`, work-queue retention: an
+      acknowledged delivery is removed; max age `events.stream.kn-module-deliveries.max-age-ms`
+      (7 days), duplicate window `events.stream.kn-module-deliveries.duplicate-window-ms`
+      (2 min)). Only kn-core publishes to it and consumes it: its fan-out consumers
+      `kn-core-module-records` (on `KELTA_RECORDS`) and `kn-core-module-events` (on
+      `KELTA_EVENTS`) publish one message per subscribed active install, and a replay of a dead
+      letter publishes one again. The body is the source message's body unchanged, with its
+      headers. Read by the per-install durable `kn-module-<installId>` (filter
+      `kn.module.delivery.<tenantId>.<installId>.>`, `max_ack_pending`
+      `modules.events.max-in-flight`), which sends each delivery to the module's
+      `POST {baseUrl}/events/{key}` (`module/openapi.yaml`).
+    parameters:
+      tenantId:
+        description: The event's tenant.
+      installId:
+        description: The `tenant-modules` id.
+      subscriptionKey:
+        description: The manifest's `subscriptions[].key`.
+    messages:
+      moduleDelivery:
+        $ref: '#/components/messages/moduleDelivery'
+  notifyEmailQueued:
+    address: kn.notify.email.queued.{tenantId}
+    description: Private work queue KN_NOTIFY (file storage, work-queue retention). The delivery worker claims the DB row under a lease; active leases defer redelivery, terminal/missing rows may ACK. The stream is provisioned by kn-notify migrate, never serve. Its max bytes are notify.stream.max-bytes.
+    parameters:
+      tenantId:
+        description: The queued message's tenant.
+    messages:
+      notifyEmailQueued:
+        $ref: '#/components/messages/notifyEmailQueued'
+  identityInvitationRequested:
+    address: kn.identity.invitation-requested.{tenantId}
+    description: Private KN_IDENTITY_WORK file-backed work queue; tenant header, envelope and payload must agree. Transactional outbox only.
+    parameters:
+      tenantId:
+        description: Target tenant UUID.
+    messages:
+      identityInvitationRequested:
+        $ref: "#/components/messages/identityInvitationRequested"
+  identityDeliveryRequested:
+    address: kn.identity.delivery-requested.{tenantId}
+    description: Private KN_IDENTITY_WORK file-backed work queue; tenant header, envelope and payload must agree. Transactional outbox only.
+    parameters:
+      tenantId:
+        description: Target tenant UUID.
+    messages:
+      identityDeliveryRequested:
+        $ref: "#/components/messages/identityDeliveryRequested"
+operations:
+  publishIdentityInvitationRequested:
+    action: send
+    channel:
+      $ref: "#/channels/identityInvitationRequested"
+    description: kn-core transactional outbox relay; no credentials or message content.
+  publishIdentityDeliveryRequested:
+    action: send
+    channel:
+      $ref: "#/channels/identityDeliveryRequested"
+    description: kn-identity transactional outbox relay; no credentials or message content.
+  publishNotifyEmailQueued:
+    action: send
+    channel:
+      $ref: '#/channels/notifyEmailQueued'
+    description: kn-notify's transactional outbox relay only; partitioned by tenant/message ID. Durable consumer kn-notify-delivery uses explicit ACK, lease+30s ack_wait, and the live delivery concurrency bound. SMTP is at-least-once across a crash after acceptance but before the terminal DB commit.
+  publishRecordChanged:
+    action: send
+    channel:
+      $ref: '#/channels/recordChanged'
+    description: kn-core's outbox relay. Emitted only by the write pipeline (spec p1/05 C5).
+  publishConfigChangedTenant:
+    action: send
+    channel:
+      $ref: '#/channels/configChangedTenant'
+    description: kn-core's outbox relay.
+  publishConfigChangedPlatform:
+    action: send
+    channel:
+      $ref: '#/channels/configChangedPlatform'
+    description: kn-core's outbox relay.
+  publishConfigReload:
+    action: send
+    channel:
+      $ref: '#/channels/configReload'
+    description: kn-core's outbox relay; enqueued only by `kn config refresh` (reads `DATABASE_*` only).
+  publishCacheInvalidated:
+    action: send
+    channel:
+      $ref: '#/channels/cacheInvalidated'
+    description: kn-core's outbox relay.
+  publishRevocationMarker:
+    action: send
+    channel:
+      $ref: '#/channels/revocationMarker'
+    description: |
+      kn-identity's own outbox relay (spec p1/09b → kn-identity's outbox): kn-outbox's `Relay`
+      over the outbox tables in schema `identity`, publishing on kn-identity's NATS connection.
+      The revoke procedure enqueues one row per live access token of each revoked grant, in the
+      revoking `TenantTx` (a tenant event: `X-Tenant-Id` is the grant's tenant), so a rolled-back
+      revocation publishes nothing. kn-identity's NATS permissions allow it to publish only
+      `$KV.KN_REVOCATIONS.j.>` besides its own KV buckets: a missing bucket or permission stalls
+      only this relay, never core's. (spec p2/01) Core's relay publishes the `pat.` markers: a token
+      revoke, or a users write that moves the owner out of `ACTIVE`, enqueues one row per revoked
+      token in its `TenantTx`, with `Nats-TTL` from the token's `expiresAt` + 120 s (at least 1 s,
+      at most the bucket's `max_age`). Core's NATS user may publish `$KV.KN_REVOCATIONS.pat.>`.
+  publishModuleDelivery:
+    action: send
+    channel:
+      $ref: '#/channels/moduleDelivery'
+    description: kn-core's module event fan-out (direct publish after its source event, acked only once every delivery is acknowledged; kn-dev spec p4/05 C6, D2) and a dead letter's replay (C18). Not an outbox relay.
+  publishTriggerEvent:
+    action: send
+    channel:
+      $ref: '#/channels/triggerEvent'
+    description: kn-core's outbox relay. Phase 3's producer is the audit writer (C5); a module's triggerable entry names `KELTA_EVENTS` as its stream and its producer enqueues the event through its own outbox.
+  publishAuditEventTenant:
+    action: send
+    channel:
+      $ref: '#/channels/auditEventTenant'
+    description: |
+      The audit relay of the producer named in the entry's `producers`, never its ordinary relay:
+      kn-identity's over the schema `identity_audit_queue` (sign-in, session, password, claim-link
+      events) and kn-core's over the schema `audit_queue` (its own events and the `access.denied`
+      events kn-edge reports through `POST /internal/audit-events`). Producers enqueue through
+      kn-sdk-rust `kn-audit` in the transaction of the action, with the event's pending record.
+  publishAuditEventPlatform:
+    action: send
+    channel:
+      $ref: '#/channels/auditEventPlatform'
+    description: kn-core's audit relay (`enqueue_platform`, on the schema `audit_queue`).
+components:
+  messageTraits:
+    outbox:
+      headers:
+        type: object
+        required: [Nats-Msg-Id, Kelta-Outbox-Seq]
+        properties:
+          Nats-Msg-Id:
+            type: string
+            description: The envelope `eventId`.
+          X-Tenant-Id:
+            type: string
+            format: uuid
+            description: The envelope `tenantId`; absent on a platform event.
+          Kelta-Outbox-Seq:
+            type: string
+            pattern: '^[0-9]+$'
+            description: Internal. Increases with commit order for one record; compare two values for the same record only.
+          traceparent:
+            type: string
+          tracestate:
+            type: string
+  messages:
+    identityInvitationRequested:
+      name: identityInvitationRequested
+      title: identity.invitation-requested
+      traits:
+        - $ref: "#/components/messageTraits/outbox"
+      payload:
+        allOf:
+          - $ref: "../schemas/events/platform-event.v1.schema.json"
+          - properties:
+              payload:
+                $ref: "../schemas/events/identity-invitation-requested.v1.schema.json"
+    identityDeliveryRequested:
+      name: identityDeliveryRequested
+      title: identity.delivery-requested
+      traits:
+        - $ref: "#/components/messageTraits/outbox"
+      payload:
+        allOf:
+          - $ref: "../schemas/events/platform-event.v1.schema.json"
+          - properties:
+              payload:
+                $ref: "../schemas/events/identity-delivery-requested.v1.schema.json"
+    notifyEmailQueued:
+      name: notifyEmailQueued
+      title: kn.notify.email.queued
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/notify-email-queued.v1.schema.json'
+    moduleDelivery:
+      name: moduleDelivery
+      title: a module event delivery
+      headers:
+        type: object
+        required: [Kn-Delivery-Id, Nats-Msg-Id]
+        properties:
+          Kn-Delivery-Id:
+            type: string
+            format: uuid
+            description: The delivery id, a UUIDv5 of the event id, the install id and the subscription key; the module's `Idempotency-Key`.
+          Nats-Msg-Id:
+            type: string
+            description: The delivery id on the fan-out's publish; a new value on a replay, so the duplicate window does not drop it.
+          Kn-Replayed-At:
+            type: string
+            format: date-time
+            description: Set by a replay of a dead letter.
+      payload:
+        $ref: '../schemas/events/platform-event.v1.schema.json'
+        description: The source event's envelope, unchanged (a record event or a catalog event); the module's view is built when the delivery is sent.
+    triggerEvent:
+      name: triggerEvent
+      title: a triggerable event
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        $ref: '../schemas/events/platform-event.v1.schema.json'
+        description: The envelope with the entry's payload (`audit-event.v1` for every Phase 3 entry); the entry's `inputSchema` is the payload's schema as flows read it.
+    recordChanged:
+      name: recordChanged
+      title: record.created, record.updated, record.deleted
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/record-changed.v1.schema.json'
+    configChanged:
+      name: configChanged
+      title: kn.config.changed
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/config-changed.v1.schema.json'
+    configReload:
+      name: configReload
+      title: kn.config.reload
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/config-reload.v1.schema.json'
+    cacheInvalidated:
+      name: cacheInvalidated
+      title: kn.cache.invalidated
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/cache-invalidated.v1.schema.json'
+    revocationMarker:
+      name: revocationMarker
+      title: KN_REVOCATIONS marker
+      headers:
+        description: The outbox headers (spec p1/05 → Headers contract, `kv` family) and `Nats-TTL`.
+        allOf:
+          - $ref: '#/components/messageTraits/outbox/headers'
+          - type: object
+            required: [X-Tenant-Id, Nats-TTL]
+            properties:
+              Nats-Msg-Id:
+                type: string
+                format: uuid
+                description: For the `kv` family, a UUIDv7 made at enqueue (the value has no envelope).
+              X-Tenant-Id:
+                type: string
+                format: uuid
+                description: The revoking transaction's tenant (the outbox row's tenant).
+              Nats-TTL:
+                type: string
+                pattern: '^[1-9][0-9]*s$'
+                description: The marker's own TTL, `<n>s` with n = max(1, ceil(exp + 120 s − now)) whole seconds, where `exp` is the access token's expiry and `now` the revoking transaction's database `now()`. Never `0s` or negative, which the server refuses.
+      payload:
+        $ref: '../schemas/internal/revocation-marker.v1.schema.json'
+    auditEvent:
+      name: auditEvent
+      title: kn.audit
+      description: |
+        The body is one line of JSON from typed fields: `PlatformEvent<AuditEvent>` keys in contract
+        order, `timestamp` RFC 3339 UTC with six fractional digits and `Z`, integers exact, no
+        insignificant whitespace. It is published unchanged; a re-publication sends the stored bytes
+        and headers again.
+
+        The audit digest, lower-case hex in lookups, is SHA-256 of `kn-audit-digest-v1`, then for
+        each of `Kelta-Audit-Producer`, `Kelta-Audit-Schema-Version` and
+        `Kelta-Audit-Platform-Actor` (empty when absent) a NUL and the value, then a NUL and the body
+        bytes. `schemas/events/examples/audit-digest.golden.json` holds golden bytes and digests.
+      traits:
+        - $ref: '#/components/messageTraits/outbox'
+      headers:
+        type: object
+        required: [Kelta-Audit-Producer, Kelta-Audit-Schema-Version]
+        properties:
+          Kelta-Audit-Producer:
+            type: string
+            pattern: '^kn-[a-z][a-z0-9-]*$'
+            description: The service that emitted the event. The writer requires it in the entry's `producers`. Trusted-service provenance, not cryptographic authentication; Phase 4's per-service NATS credentials authenticate it.
+          Kelta-Audit-Schema-Version:
+            const: audit-event.v1
+            description: The payload's contract. A re-publication sends the stored value unchanged, so the digest holds across a producer upgrade.
+          Kelta-Audit-Platform-Actor:
+            type: string
+            pattern: '^[0-9a-f-]{36}:[0-9a-f-]{36}$'
+            description: '`<homeTenantId>:<userId>`, required on a tenant event with `actor.type` `platform-admin` and refused on any other: the writer turns it into the paired platform row. Part of the digest, never of the payload (spec p1/06 C26).'
+      payload:
+        allOf:
+          - $ref: '../schemas/events/platform-event.v1.schema.json'
+          - properties:
+              payload:
+                $ref: '../schemas/events/audit-event.v1.schema.json'
