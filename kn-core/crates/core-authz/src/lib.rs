@@ -44,6 +44,7 @@ pub mod error;
 pub mod field_access;
 pub mod grant;
 pub mod hooks;
+pub mod identity_copy;
 pub mod internal;
 pub mod list_views;
 pub mod loader;

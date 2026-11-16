@@ -288,6 +288,11 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-authz/src/grant.rs",
             "core-authz/src/identity_policy.rs",
             "core-authz/src/identity_security.rs",
+            // Kn-dev spec p5/02 C7, C16, C17: the internal sign-in data and the mail brand read
+            // `auth-methods`, `ui-messages` and `ui-themes` rows for kn-identity and kn-notify;
+            // `/api` never serves them.
+            "core-authz/src/internal/sign_in.rs",
+            "core-authz/src/internal/template_variants.rs",
             "core-authz/src/list_views.rs",
             "core-authz/src/loader.rs",
             // Kn-dev spec p4/03 C14: an install apply's tenant and installs guards and the record
@@ -328,6 +333,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-jobs/src/retention/mod.rs",
             "core-jobs/src/run.rs",
             "core-jobs/src/scheduler.rs",
+            // Kn-dev spec p5/02 C3: the lockout guard's count and the duplicate check's name.
+            "core-metadata/src/auth_methods.rs",
             "core-metadata/src/auto_number.rs",
             "core-metadata/src/checks.rs",
             "core-metadata/src/config.rs",

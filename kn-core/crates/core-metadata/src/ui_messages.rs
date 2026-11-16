@@ -20,7 +20,7 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value};
 
 use crate::error::{FieldError, WriteError};
-use crate::hooks::{HookContext, HooksBuilder, StoredRead, Trigger, ValidatorHook};
+use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
 use crate::store::{Record, Tx};
 
 /// The collection.
@@ -53,6 +53,20 @@ pub const FALLBACK_LOCALE: &str = "en";
 
 /// The area every caller receives; any other stored value reads as `setup`.
 pub const APP_AREA: &str = "app";
+
+/// The area of kn-identity's tenant pages (kn-dev spec p5/02 C9): never in `GET /api/ui/messages`,
+/// written only with `MANAGE_USERS`, and only on a key kn-identity's package ships.
+pub const IDENTITY_AREA: &str = "identity";
+
+/// The prefix of the keys kn-identity's package ships.
+pub const IDENTITY_PREFIX: &str = "module.kn-identity.";
+
+/// The prefix of the label overlay rows of `auth-methods` (kn-dev spec p5/02 C15): identity copy
+/// whatever their area.
+pub const AUTH_METHOD_LABEL_PREFIX: &str = "label.auth-methods.";
+
+/// The code of `area: identity` on a key kn-identity's package does not ship.
+pub const AREA_RESERVED: &str = "messageAreaReserved";
 
 /// The placeholder names of one text: every `{name}` whose name is a word.
 pub fn placeholders(text: &str) -> BTreeSet<String> {
@@ -161,6 +175,48 @@ pub fn packaged(registry: &core_model::SystemCollectionRegistry) -> BTreeMap<Str
     keys
 }
 
+/// The packaged rows' areas, by key (the first packaged row of a key decides).
+pub fn packaged_areas(registry: &core_model::SystemCollectionRegistry) -> BTreeMap<String, String> {
+    let mut areas = BTreeMap::new();
+    let rows = registry
+        .package()
+        .records_of(UI_MESSAGES)
+        .into_iter()
+        .flat_map(|file| &file.records);
+    for row in rows {
+        if let (Some(key), Some(area)) = (
+            row.get("key").and_then(Value::as_str),
+            row.get("area").and_then(Value::as_str),
+        ) {
+            areas.entry(key.to_owned()).or_insert_with(|| area.to_owned());
+        }
+    }
+    areas
+}
+
+/// Whether a row is identity copy (kn-dev spec p5/02 → Who may write identity copy): area
+/// `identity` as stored or written, a key whose packaged row is of area `identity`, or a label row
+/// of `auth-methods`.
+pub fn is_identity_copy(key: &str, areas: &[Option<&str>], packaged: &BTreeMap<String, String>) -> bool {
+    key.starts_with(AUTH_METHOD_LABEL_PREFIX)
+        || areas.contains(&Some(IDENTITY_AREA))
+        || packaged.get(key).is_some_and(|area| area == IDENTITY_AREA)
+}
+
+/// The problem of `area: identity` on a key with no packaged `module.kn-identity.*` row.
+pub fn area_problems(record: &Record, packaged: &BTreeMap<String, String>) -> Vec<FieldError> {
+    let key = record.get("key").and_then(Value::as_str).unwrap_or_default();
+    let area = record.get("area").and_then(Value::as_str);
+    if area == Some(IDENTITY_AREA) && !(key.starts_with(IDENTITY_PREFIX) && packaged.contains_key(key)) {
+        return vec![FieldError::new(
+            "area",
+            AREA_RESERVED,
+            "Only a key kn-identity's package ships takes the area identity",
+        )];
+    }
+    Vec::new()
+}
+
 /// The module of a key in a module's namespace, `module.<id>.<more>` (kn-dev spec p4/08 C13).
 pub fn key_module(key: &str) -> Option<&str> {
     let rest = key.strip_prefix(MODULE_PREFIX)?;
@@ -256,7 +312,35 @@ pub struct Rules;
 impl Rules {
     /// Binds the rules on `ui-messages`.
     pub fn bind(builder: HooksBuilder) -> HooksBuilder {
-        builder.validator(UI_MESSAGES, NAME, Arc::new(Self))
+        builder
+            .normalize(UI_MESSAGES, NAME, Arc::new(Self))
+            .validator(UI_MESSAGES, NAME, Arc::new(Self))
+    }
+}
+
+impl NormalizeHook for Rules {
+    fn normalize<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        // Kn-dev spec p5/02 C9: a locale variant of a packaged key takes its packaged row's area,
+        // so a variant of identity copy is identity copy too.
+        let key = body
+            .get("key")
+            .or_else(|| before.and_then(|b| b.get("key")))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        if let Some(area) = key.and_then(|key| packaged_areas(context.registry).remove(&key)) {
+            body.insert("area".into(), Value::String(area));
+        }
+        Ok(())
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // An update that sends no key is judged by its stored key.
+        StoredRead::each(&Trigger::AnyUpdate, UI_MESSAGES, &["key"])
     }
 }
 
@@ -273,6 +357,10 @@ impl ValidatorHook for Rules {
             if !shape.is_empty() {
                 return Ok(shape);
             }
+            let area = area_problems(after, &packaged_areas(context.registry));
+            if !area.is_empty() {
+                return Ok(area);
+            }
             let module = context.pipeline.apply().and_then(crate::apply::ApplyContext::module);
             Ok(rule_problems(after, before, module, &packaged(context.registry)))
         }
@@ -280,8 +368,8 @@ impl ValidatorHook for Rules {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // An update that sends only `text` is judged against its stored key.
-        StoredRead::each(&Trigger::AnyUpdate, UI_MESSAGES, &["key", "text"])
+        // An update that sends only `text` is judged against its stored key and area.
+        StoredRead::each(&Trigger::AnyUpdate, UI_MESSAGES, &["area", "key", "text"])
     }
 }
 
@@ -340,7 +428,8 @@ pub fn catalog(rows: Vec<Row>, chain: &[String], setup: bool) -> Catalog {
         let Some(at) = rank(&row.locale) else {
             continue;
         };
-        if row.area != APP_AREA && !setup {
+        // Kn-dev spec p5/02 C9: identity copy reaches only kn-identity, never the shell.
+        if row.area == IDENTITY_AREA || (row.area != APP_AREA && !setup) {
             continue;
         }
         if forms(&row.text).is_none() {

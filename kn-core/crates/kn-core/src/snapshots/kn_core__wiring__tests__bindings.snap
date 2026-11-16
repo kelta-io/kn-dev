@@ -8,6 +8,10 @@ activity-sources validator reference-guard
 activity-sources delete-guard reference-guard
 approval-processes validator reference-guard
 approval-processes delete-guard reference-guard
+auth-methods normalize auth-method-rules
+auth-methods validator auth-method-rules
+auth-methods validator reference-guard
+auth-methods delete-guard reference-guard
 collections access ddl-lock-first
 collections normalize owner-rules
 collections normalize user-definitions
@@ -162,6 +166,7 @@ ui-menus validator ui-menu-rules
 ui-menus validator reference-guard
 ui-menus delete-guard reference-guard
 ui-menus delete-guard ui-menu-rules
+ui-messages normalize ui-message-rules
 ui-messages validator ui-message-rules
 ui-messages validator reference-guard
 ui-messages delete-guard reference-guard

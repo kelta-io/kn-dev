@@ -1386,6 +1386,110 @@
       }
     },
     {
+      "name": "core.auth-methods",
+      "displayName": "Sign-in methods",
+      "description": "How people sign in to this workspace, in the order the sign-in page shows them.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "auth-methods",
+              "routes": {
+                "list": "core.auth-methods",
+                "detail": "core.auth-methods.edit",
+                "new": "core.auth-methods.new"
+              },
+              "columns": [
+                "name",
+                "kind",
+                "label",
+                "position",
+                "enabled",
+                "userTypes"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.auth-methods.new",
+      "displayName": "New sign-in method",
+      "description": "The sign-in method form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "auth-methods",
+              "mode": "new",
+              "listRoute": "core.auth-methods",
+              "recordRoute": "core.auth-methods.edit",
+              "newRoute": "core.auth-methods.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.auth-methods.edit",
+      "displayName": "Sign-in method",
+      "description": "One sign-in method: its form and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "auth-methods",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.auth-methods",
+              "recordRoute": "core.auth-methods.edit",
+              "newRoute": "core.auth-methods.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.security-audit.event",
       "displayName": "Audit event",
       "description": "The audit event screen.",

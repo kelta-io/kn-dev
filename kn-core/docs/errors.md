@@ -59,6 +59,10 @@ the edge).
 | 403 | `EXPORT_INCOMPLETE_VISIBILITY` | The caller cannot read all of the selection; nothing is masked | spec p2/20 |
 | 422 | `MEMBER_QUOTA_COLLECTION_INVALID` | A member quota's collection is not a tenant data collection, or only a module writes it, or (`meta.reason: owner-scope`) a portal quota's lookup owner is not portal scoped (pointer `/data/attributes/collection`) | spec p4/13 C5 |
 | 422 | `MEMBER_QUOTA_WHERE_INVALID` | A member quota's `where` fails spec p2/06's definition check 7 (pointer `/data/attributes/where`) | spec p4/13 C5 |
+| 400 | `AUTH_METHOD_NOT_SERVED` | An `auth-methods` user type (pointer `/data/attributes/userTypes/<i>`) or MFA rule (`/data/attributes/mfa/required`) no release serves | kn-dev spec p5/02 C2 |
+| 400 | `AUTH_METHOD_PROVIDER_UNEXPECTED` | A `provider` on a sign-in method kind that names none (pointer `/data/attributes/provider`) | kn-dev spec p5/02 C3 |
+| 409 | `AUTH_METHOD_DUPLICATE` | A second sign-in method of one kind (and provider), `meta.existing` the other row's name | kn-dev spec p5/02 C3 |
+| 409 | `AUTH_METHODS_LOCKOUT` | The transaction would commit with no enabled `INTERNAL` sign-in method, `meta.userType` `INTERNAL`; a plan marks its `auth-methods` steps `blocked` with `blockedBy` | kn-dev spec p5/02 C3 |
 | 422 | `MEMBER_QUOTA_LIMIT` | The collection already holds `quotas.member.max-per-collection` active member quotas, `meta.limit` | spec p4/13 C5, C20 |
 | 422 | `ROOT_NOT_EXPORTABLE` | An existing export root outside the tenant's tree | spec p2/20 |
 | 422 | `EXPORT_REFERENCE_UNRESOLVED` | A row has no unique natural key, or a reference no target | spec p2/20 |

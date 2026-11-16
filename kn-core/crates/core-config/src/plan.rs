@@ -216,6 +216,10 @@ pub struct Step {
     pub destructive: bool,
     /// R23.
     pub blocked: bool,
+    /// Why a step is blocked besides R23: the code its apply would answer (kn-dev spec p5/02:
+    /// `AUTH_METHODS_LOCKOUT` on every `auth-methods` step of a plan whose end state locks every
+    /// user out). `None` for R23's blocked reset.
+    pub blocked_by: Option<&'static str>,
     /// The DDL touches a shared `public` table.
     pub shared_lock: bool,
     /// The DDL.
@@ -1450,6 +1454,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             item_hash: form.map_or_else(String::new, |f| digest::content(&Value::Object(f.clone()))),
             destructive,
             blocked,
+            blocked_by: None,
             shared_lock,
             ddl: ops.iter().map(ddl_line).collect(),
             cascade,
@@ -1494,6 +1499,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             item_hash: form.map_or_else(String::new, |f| digest::content(&Value::Object(f.clone()))),
             destructive: false,
             blocked: false,
+            blocked_by: None,
             shared_lock: false,
             ddl: Vec::new(),
             cascade: Vec::new(),
@@ -1527,6 +1533,7 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             expected.insert(node.clone(), Some(packaged.form.clone()));
         }
     }
+    lockout(&snapshot.items, &expected, &mut steps);
     let base_digest = digest::base(&base(inputs));
     let hashed: Vec<Value> = steps.iter().map(step_digest).collect();
     let mut framed = json!({
@@ -1565,6 +1572,35 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         public,
         bundle,
     })
+}
+
+/// Kn-dev spec p5/02 C3: the lockout guard over the plan's end state. When a step writes
+/// `auth-methods` and the rows the apply would leave hold no enabled `INTERNAL` method, every
+/// `auth-methods` step is blocked with `AUTH_METHODS_LOCKOUT`, so the lockout shows at plan time and
+/// the apply refuses the plan before it writes.
+fn lockout(stored: &BTreeMap<NodeId, Item>, expected: &Expected, steps: &mut [Step]) {
+    let kind = core_metadata::auth_methods::COLLECTION;
+    if !steps.iter().any(|s| s.node.kind == kind && s.action.writes()) {
+        return;
+    }
+    let mut end: BTreeMap<&NodeId, &Map<String, Value>> = stored
+        .iter()
+        .filter(|(node, _)| node.kind == kind)
+        .map(|(node, item)| (node, &item.content))
+        .collect();
+    for (node, file) in expected.iter().filter(|(node, _)| node.kind == kind) {
+        match file {
+            Some(file) => end.insert(node, file),
+            None => end.remove(node),
+        };
+    }
+    if !core_metadata::auth_methods::locks_out(end.into_values()) {
+        return;
+    }
+    for step in steps.iter_mut().filter(|s| s.node.kind == kind) {
+        step.blocked = true;
+        step.blocked_by = Some(core_metadata::auth_methods::LOCKOUT);
+    }
 }
 
 fn step_digest(step: &Step) -> Value {

@@ -19509,6 +19509,57 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "How people sign in, and in what order the sign-in page offers each way",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.auth-methods",
+          "path": "/auth-methods",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 30,
+          "target": {
+            "kind": "view",
+            "ref": "core.auth-methods"
+          },
+          "title": "Sign-in methods"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.auth-methods.new",
+          "path": "/auth-methods/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.auth-methods.new"
+          },
+          "title": "New sign-in method"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.auth-methods.edit",
+          "path": "/auth-methods/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.auth-methods.edit"
+          },
+          "title": "Sign-in method"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.security-audit.event",
           "path": "/security-audit/:id",
@@ -20799,10 +20850,11 @@
         },
         {
           "default": "setup",
-          "description": "setup copy reaches only callers with setup access; app copy reaches every member.",
+          "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9).",
           "enum": [
             "setup",
-            "app"
+            "app",
+            "identity"
           ],
           "name": "area",
           "required": true,
@@ -29779,6 +29831,110 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "auth-methods",
+                  "columns": [
+                    "name",
+                    "kind",
+                    "label",
+                    "position",
+                    "enabled",
+                    "userTypes"
+                  ],
+                  "routes": {
+                    "detail": "core.auth-methods.edit",
+                    "list": "core.auth-methods",
+                    "new": "core.auth-methods.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "How people sign in to this workspace, in the order the sign-in page shows them.",
+          "displayName": "Sign-in methods",
+          "name": "core.auth-methods",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "auth-methods",
+                  "listRoute": "core.auth-methods",
+                  "mode": "new",
+                  "newRoute": "core.auth-methods.new",
+                  "recordRoute": "core.auth-methods.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The sign-in method form.",
+          "displayName": "New sign-in method",
+          "name": "core.auth-methods.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "auth-methods",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.auth-methods",
+                  "newRoute": "core.auth-methods.new",
+                  "recordRoute": "core.auth-methods.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One sign-in method: its form and history.",
+          "displayName": "Sign-in method",
+          "name": "core.auth-methods.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "record-detail",
                 "kind": "component",
                 "props": {
@@ -36893,6 +37049,128 @@
       "table": "message_template",
       "writePermission": [
         "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.",
+      "displayField": "label",
+      "displayName": "Sign-in methods",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "access": true,
+          "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable.",
+          "enum": [
+            "password"
+          ],
+          "name": "kind",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it.",
+          "name": "label",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "default": 100,
+          "description": "The page lists methods by position, then name.",
+          "name": "position",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 999.0,
+            "minValue": 0.0
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "A disabled method keeps its place and settings but is not offered, and its post is refused.",
+          "name": "enabled",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": [
+            "INTERNAL"
+          ],
+          "description": "The user types this method signs in (1-8, unique, each served).",
+          "name": "userTypes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-user-types.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The natural key of the provider row a kind that needs one names. Null for every kind that needs none.",
+          "name": "provider",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "access": true,
+          "default": {
+            "required": "never"
+          },
+          "description": "The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved.",
+          "name": "mfa",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json",
+          "type": "JSON"
+        }
+      ],
+      "immutableFields": [
+        "name",
+        "kind"
+      ],
+      "name": "auth-methods",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_USERS"
+      ],
+      "table": "auth_method",
+      "writePermission": [
+        "MANAGE_USERS"
+      ]
+    },
+    {
+      "collection": "auth-methods",
+      "records": [
+        {
+          "enabled": true,
+          "kind": "password",
+          "mfa": {
+            "required": "never"
+          },
+          "name": "password",
+          "position": 100,
+          "userTypes": [
+            "INTERNAL",
+            "PORTAL"
+          ]
+        }
       ]
     },
     {

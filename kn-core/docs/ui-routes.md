@@ -53,6 +53,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.search-settings` (hub: `dataModel`) | `/setup/search` | `core.search-settings` (`CUSTOMIZE_APPLICATION`; spec p2/32) |
 | `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
+| `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
 
 ## The manifest (`GET /{slug}/api/ui/manifest`)
 
@@ -177,6 +178,31 @@ resolves it with the caller's profile and reads the row in its own `TenantTx`: t
 always included, with `name`, `tokens`, `logo`, `density` and `defaultMode` only, or `null`.
 `ui.theme.mode` and `ui.density` (profile, user; `userEditable`) are the caller's mode and density;
 null takes the theme's `defaultMode` and `density`.
+
+The pages that run before sign-in read the theme the tenant-scope value names, never a profile's
+or user's (spec p5/02 C16): kn-identity's sign-in data and kn-notify's template variants
+(`core_authz::internal::template_variants`). Each keeps a logo URL only when it is `https`, has
+no userinfo and its WHATWG-serialized origin is in the effective `edge.image-origins`; the
+variants answer's `brand` is `{logoUrl, primaryColor}`: the allowed light logo and the light
+`primary` (C17).
+
+## Sign-in data (spec p5/02 C7)
+
+`GET /internal/identity/sign-in/{tenantId}?locales=<tags>` (`core_authz::internal::sign_in`,
+kn-protocol `internal/sign-in-data.v1`) is kn-identity's read for one page render: behind
+`KN_INTERNAL_TOKEN`, in one `TenantTx`, `Cache-Control: no-store`, cached nowhere.
+
+- `locales`: absent or empty is `en`; otherwise 1 to 8 distinct lower-case tags (`-`); any other
+  list is `400`. A tenant that is not `ACTIVE`, or unknown, is `404 {"reason":
+  "tenant-not-active"}`.
+- `methods`: the enabled `auth-methods` rows by `position`, then `name`; `seeded` is false only
+  when the tenant has no row at all.
+- `theme`: as above, with `name`, `tokens`, `defaultMode` and the filtered `logo`, or `null`.
+- `messages`: kn-identity's packaged keys (`module.kn-identity.*`) and the label rows of the
+  methods sent (`label.auth-methods.<name>.label`), each in the first requested locale with a row
+  (exact tag, then its language), else `en`; a plural map as its `other`. `locale` is the first
+  requested locale that matched any key, else `en`. The answer is capped at 256 KiB: a key that
+  does not fit is left out (kn-identity uses its embedded copy) and logged.
 
 ## Slot assignments (spec p2/34)
 

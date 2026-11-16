@@ -12,6 +12,7 @@ audit_intake_key
 audit_pending
 audit_receipt
 audit_storage_usage
+auth_method
 authz_revision
 auto_number_counter
 collection

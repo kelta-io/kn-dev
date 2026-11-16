@@ -58,6 +58,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`tenant-modules`](#tenant-modules) | `tenant_module` | core package | `log` |
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | core package | `config` |
+| [`auth-methods`](#auth-methods) | `auth_method` | core package | `config` |
 
 ## `tenants`
 
@@ -648,7 +649,7 @@ Immutable: `key`, `locale`.
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `key` | `STRING` | `key` | required, ≤ 120 chars, pattern `^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9-]+)+$` | The message key block code passes to t(). A key the package does not ship starts tenant. or label. (messageKeyReserved). Immutable. |
 | `locale` | `STRING` | `locale` | required, ≤ 20 chars, pattern `^[a-z]{2,3}([_-][A-Za-z0-9]{2,8})*$` | The locale. Authored spelling is kept; the variants of a key are unique ignoring case. Immutable. |
-| `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app | setup copy reaches only callers with setup access; app copy reaches every member. |
+| `area` | `STRING` | `area` | required, default `"setup"`, one of setup, app, identity | setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9). |
 | `text` | `JSON` | `text` | required | Plain text, never HTML: a string, or a plural map (zero, one, two, few, many, other) that holds other; each text at most 2000 characters. A key with a packaged row keeps exactly the packaged text's {placeholders} (messagePlaceholders). |
 
 ## `ui-slot-assignments`
@@ -1315,6 +1316,29 @@ Message templates · table `message_template` · core package · kind `config` �
 | `html` | `TEXT` | `html` | required, ≤ 524288 chars |  |
 | `text` | `TEXT` | `text` | ≤ 524288 chars |  |
 | `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
+
+## `auth-methods`
+
+How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.
+
+Sign-in methods · table `auth_method` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`, `kind`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of password | What the method is. Only kinds kn-identity serves can be saved. Immutable. |
+| `label` | `STRING` | `label` | ≤ 100 chars | The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it. |
+| `position` | `INTEGER` | `position` | required, default `100` | The page lists methods by position, then name. |
+| `enabled` | `BOOLEAN` | `enabled` | required, default `true` | A disabled method keeps its place and settings but is not offered, and its post is refused. |
+| `userTypes` | `JSON` | `user_types` | required, default `["INTERNAL"]` | The user types this method signs in (1-8, unique, each served). |
+| `provider` | `STRING` | `provider` | ≤ 100 chars | The natural key of the provider row a kind that needs one names. Null for every kind that needs none. |
+| `mfa` | `JSON` | `mfa` | required, default `{"required":"never"}` | The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved. |
 
 # Platform resources
 

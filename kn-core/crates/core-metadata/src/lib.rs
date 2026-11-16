@@ -7,6 +7,7 @@ pub mod actor;
 pub mod admission;
 pub mod apply;
 pub mod audit;
+pub mod auth_methods;
 pub mod auto_number;
 pub mod checks;
 pub mod collection_schema;

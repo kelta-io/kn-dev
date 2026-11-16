@@ -22,6 +22,7 @@ GET /internal/tenants/by-slug/{slug}
 GET /internal/tenants/{id}
 GET /internal/tenants/{id}/authz-head
 GET /internal/message-templates/{tenantId}/{key}
+GET /internal/identity/sign-in/{tenantId}
 GET /internal/principals/{tenantId}/{userId}
 POST /internal/users/lookup
 POST /internal/users/{userId}/logins

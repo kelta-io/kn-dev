@@ -306,6 +306,42 @@ Every write takes the tenant fence (UI input shared, then the tenant's metadata 
 its row locks (`Tx::security_fence`, R27). The catalog's delivery and the label overlay are in
 `docs/ui-routes.md` → Messages.
 
+Area `identity` (spec p5/02 C9) holds kn-identity's copy: only a packaged `module.kn-identity.*`
+key may carry it (`messageAreaReserved`, `400` at `area`), a locale variant of a packaged key takes
+the packaged row's area, and `GET /api/ui/messages` never delivers it. Writing an `identity` row
+or a `label.auth-methods.*` row needs `MANAGE_USERS` (`identity-copy-permission`, `403
+FORBIDDEN`).
+
+## Sign-in methods (p5/02)
+
+`auth-methods` is a config type keyed by `name` (`name` and `kind` immutable), with history,
+provenance and `ConfigChanged`; reads need `VIEW_SETUP` or `MANAGE_USERS`, writes
+`MANAGE_USERS`. `kind`, `enabled`, `userTypes`, `provider` and `mfa` are access attributes
+(`x-kn-access`): a plan lists their change under `access`, and a PAT changes them only with
+`config.apply.destructive-by-pat`. Each tenant is provisioned with the seeded `password` row (`userTypes` `["INTERNAL", "PORTAL"]`), in
+the transaction that creates it. The hook `auth-method-rules` (`core_metadata::auth_methods`):
+
+- checks `userTypes` and `mfa` against `auth-method-user-types.v1` and `auth-method-mfa.v1`;
+- `400 AUTH_METHOD_NOT_SERVED` at `userTypes/<i>` or `mfa/required` for a value this release
+  does not serve (user types `INTERNAL` and `PORTAL`, MFA rule `never` today); `400 AUTH_METHOD_PROVIDER_UNEXPECTED` for a
+  `provider` on a kind that names none;
+- `409 AUTH_METHOD_DUPLICATE` (`meta.existing`) for a second row of one kind and provider;
+- sorts `mfa.profiles` on write.
+
+The lockout guard (`auth_methods::lockout`) is not a per-write hook: every path that writes a row
+(the record routes and seed batches, config apply, module package apply, the package loader and
+provisioning, reset) runs it once, after its last write and before its commit, under the tenant's
+metadata fence (`security_metadata_exclusive`, taken before the row locks). A transaction that
+leaves no enabled method whose `userTypes` holds `INTERNAL` is `409 AUTH_METHODS_LOCKOUT`
+(`meta.userType: "INTERNAL"`), so a delete-then-create passes when its end state does. A config
+plan judges its planned end state (`core_config::plan`): it marks every `auth-methods` step
+`blocked` with `blockedBy: AUTH_METHODS_LOCKOUT`, and its apply is that `409`. Migration `0091`'s
+deferred constraint trigger is the database's backstop.
+
+kn-identity reads the enabled rows through `GET /internal/identity/sign-in/{tenantId}`
+(`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data). A tenant with no row at all
+answers `seeded: false` and logs `ERROR` `auth-methods.unseeded`.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

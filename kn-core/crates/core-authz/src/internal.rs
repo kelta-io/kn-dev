@@ -26,6 +26,9 @@ use uuid::Uuid;
 use crate::error::{ApiError, json};
 use crate::principal;
 
+pub mod sign_in;
+pub mod template_variants;
+
 /// The internal routes' state.
 #[derive(Clone)]
 pub struct InternalState {
@@ -33,6 +36,7 @@ pub struct InternalState {
     token: Secret<String>,
     template_registry: Option<Arc<core_model::SystemCollectionRegistry>>,
     pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    settings: Option<kn_settings::Settings>,
 }
 
 impl std::fmt::Debug for InternalState {
@@ -49,7 +53,14 @@ impl InternalState {
             token,
             template_registry: None,
             authorization: None,
+            settings: None,
         }
+    }
+    /// Supplies the settings view the brand and the sign-in data read (`ui.theme.active`,
+    /// `edge.image-origins`; spec p5/02 C7, C17).
+    pub fn with_settings(mut self, settings: kn_settings::Settings) -> Self {
+        self.settings = Some(settings);
+        self
     }
     /// Supplies current complete permission bundles for strict Identity admissions.
     pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
@@ -95,6 +106,7 @@ where
         .get("/internal/tenants/{id}", get_tenant)
         .get("/internal/tenants/{id}/authz-head", get_authz_head)
         .get("/internal/message-templates/{tenantId}/{key}", get_message_templates)
+        .get(sign_in::PATH, sign_in::get)
         .get("/internal/principals/{tenantId}/{userId}", get_principal)
         .post("/internal/users/lookup", lookup)
         .post("/internal/users/{userId}/logins", record_login)
@@ -223,9 +235,22 @@ async fn get_message_templates(
     })?;
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
     let variants = core_metadata::message_templates::read(&mut tx, &key, &locales, registry).await?;
+    let brand = match (&variants, state.settings.as_ref()) {
+        (Some(_), Some(settings)) => {
+            let (theme, origins) = template_variants::active(settings, &mut tx).await?;
+            Some(template_variants::brand(theme.as_ref(), &origins))
+        }
+        _ => None,
+    };
     tx.commit().await?;
     match variants {
-        Some(variants) => Ok(json(StatusCode::OK, variants)),
+        Some(mut variants) => {
+            // C17: the tenant's brand for its mail; a core without settings sends none.
+            if let (Some(brand), Some(object)) = (brand, variants.as_object_mut()) {
+                object.insert("brand".to_owned(), brand);
+            }
+            Ok(json(StatusCode::OK, variants))
+        }
         None => Ok(StatusCode::NOT_FOUND.into_response()),
     }
 }

@@ -3152,6 +3152,7 @@ mod tenant_documents;
 
 mod apply_prereqs;
 mod approvals;
+mod auth_methods;
 mod request_evidence;
 
 mod event_triggers;
@@ -3196,6 +3197,7 @@ mod run_as;
 mod run_identity;
 mod run_record_scope;
 mod setup_audit;
+mod sign_in;
 mod slots;
 mod system_calls;
 mod themes;

@@ -713,7 +713,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         authz_state,
         InternalState::new(db.clone(), internal_token.clone())
             .with_templates(registry.clone())
-            .with_authorization(authorization.clone()),
+            .with_authorization(authorization.clone())
+            .with_settings(settings.clone()),
         edge::internal::EdgeState::new(db.clone(), internal_token.clone()).with_authorization(authorization.clone()),
         audit::AuditState {
             db: db.clone(),

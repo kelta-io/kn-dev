@@ -576,6 +576,7 @@ ui-messages on write key: ui-messages.key
 ui-messages on write key: ui-messages.locale
 ui-messages on write locale: ui-messages.key
 ui-messages on write locale: ui-messages.locale
+ui-messages on AnyUpdate: ui-messages.area
 ui-messages on AnyUpdate: ui-messages.key
 ui-messages on AnyUpdate: ui-messages.text
 ui-messages on Delete: ui-messages.key
@@ -893,3 +894,9 @@ message-templates on AnyUpdate: message-templates.text
 message-templates on AnyUpdate: message-templates.variables
 message-templates on Delete: message-templates.key
 message-templates on Delete: message-templates.locale
+auth-methods on write name: auth-methods.name
+auth-methods on AnyUpdate: auth-methods.kind
+auth-methods on AnyUpdate: auth-methods.mfa
+auth-methods on AnyUpdate: auth-methods.provider
+auth-methods on AnyUpdate: auth-methods.userTypes
+auth-methods on Delete: auth-methods.name

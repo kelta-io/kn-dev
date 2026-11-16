@@ -682,7 +682,7 @@ fn step_json(step: &Step) -> Value {
             Value::Object(value)
         })
         .collect();
-    json!({
+    let mut value = json!({
         "action": step.action.as_str(),
         "type": step.node.kind,
         "key": step.node.key,
@@ -693,7 +693,12 @@ fn step_json(step: &Step) -> Value {
         "ddl": ddl,
         "cascade": nodes_json(&step.cascade),
         "changes": changes,
-    })
+    });
+    // Kn-dev spec p5/02 C3: the code a blocked step's apply would answer.
+    if let (Some(code), Value::Object(object)) = (step.blocked_by, &mut value) {
+        object.insert("blockedBy".into(), json!(code));
+    }
+    value
 }
 
 fn access_json(entry: &AccessEntry) -> Value {
@@ -1065,6 +1070,15 @@ async fn apply_in(
     if plan.is_empty() {
         return Ok(None);
     }
+    // Kn-dev spec p5/02 C3: a plan whose end state locks every user out is refused with the
+    // lockout guard's own code, before any write.
+    if plan
+        .steps
+        .iter()
+        .any(|s| s.blocked_by == Some(core_metadata::auth_methods::LOCKOUT))
+    {
+        return Err(ApiError::from(core_metadata::auth_methods::lockout_error()));
+    }
     if !plan.blocked().is_empty() {
         return Err(conflict(
             "PLAN_BLOCKED",
@@ -1123,6 +1137,15 @@ async fn apply_in(
         })?;
     if let (Some(writes), Some(installed)) = (&plan.bundle, &started.installed) {
         bundle_writes(state, tx, types, frozen, writes, installed).await?;
+    }
+    // Kn-dev spec p5/02 C3: the lockout guard, once, on the apply's end state.
+    if plan.steps.iter().any(|s| {
+        s.node.kind == core_metadata::auth_methods::COLLECTION
+            || s.cascade
+                .iter()
+                .any(|m| m.kind == core_metadata::auth_methods::COLLECTION)
+    }) {
+        core_metadata::auth_methods::lockout_in(tx).await.map_err(write_error)?;
     }
     pipeline.check_security_commit(tx).await.map_err(write_error)?;
     let public = apply.take_public();

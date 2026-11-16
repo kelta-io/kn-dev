@@ -215,6 +215,8 @@ pub struct ApplySession<'db> {
     deadline: tokio::time::Instant,
     pipeline: Option<Pipeline>,
     apply: Option<Arc<ApplyContext>>,
+    /// A step wrote `auth-methods`: [`ApplySession::finish`] runs the lockout guard (kn-dev spec p5/02 C3).
+    wrote_auth_methods: bool,
 }
 
 struct AdmittedParts {
@@ -296,6 +298,7 @@ impl<'db> ApplySession<'db> {
             deadline,
             pipeline: None,
             apply: None,
+            wrote_auth_methods: false,
         })
     }
 
@@ -438,6 +441,12 @@ impl<'db> ApplySession<'db> {
             RunError::NotConverged(node) => not_converged(&node),
         })?;
         package_writes(self.state, &mut self.tx, &self.types, frozen, plan, installed, tree).await?;
+        self.wrote_auth_methods |= plan.steps.iter().any(|s| {
+            s.node.kind == core_metadata::auth_methods::COLLECTION
+                || s.cascade
+                    .iter()
+                    .any(|m| m.kind == core_metadata::auth_methods::COLLECTION)
+        });
         self.pipeline = Some(pipeline);
         self.apply = Some(apply);
         Ok(pending)
@@ -454,6 +463,11 @@ impl<'db> ApplySession<'db> {
                 .pipeline
                 .with_user_authorization(Some(self.admission.evidence.clone()))
         });
+        if self.wrote_auth_methods {
+            core_metadata::auth_methods::lockout_in(&mut self.tx)
+                .await
+                .map_err(config_plan::write_error)?;
+        }
         pipeline
             .check_security_commit(&mut self.tx)
             .await

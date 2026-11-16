@@ -812,6 +812,57 @@
       "sortOrder": 60
     },
     {
+      "name": "core.auth-methods",
+      "path": "/auth-methods",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods"
+      },
+      "title": "Sign-in methods",
+      "description": "How people sign in, and in what order the sign-in page offers each way",
+      "icon": "key",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 30
+    },
+    {
+      "name": "core.auth-methods.new",
+      "path": "/auth-methods/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods.new"
+      },
+      "title": "New sign-in method",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.auth-methods.edit",
+      "path": "/auth-methods/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods.edit"
+      },
+      "title": "Sign-in method",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.security-audit.event",
       "path": "/security-audit/:id",
       "area": "setup",

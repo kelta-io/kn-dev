@@ -48,10 +48,11 @@
       "required": true,
       "enum": [
         "setup",
-        "app"
+        "app",
+        "identity"
       ],
       "default": "setup",
-      "description": "setup copy reaches only callers with setup access; app copy reaches every member."
+      "description": "setup copy reaches only callers with setup access; app copy reaches every member; identity copy reaches only kn-identity's tenant pages (never GET /api/ui/messages) and is written only with MANAGE_USERS, on a key kn-identity's package ships (spec p5/02 C9)."
     },
     {
       "name": "text",

@@ -277,7 +277,9 @@ fn ui_input(collection: &str) -> bool {
 
 /// Whether a write of `collection` takes the export guard and the security metadata lock.
 fn guards_metadata(collection: &str) -> bool {
-    core_events::authz::compiler_input(collection) || matches!(collection, "tenants" | "profile-field-permissions")
+    // Kn-dev spec p5/02 C3: `auth-methods` takes the fence its lockout guard relies on.
+    core_events::authz::compiler_input(collection)
+        || matches!(collection, "tenants" | "profile-field-permissions" | "auth-methods")
 }
 
 fn refusal(refusal: Refusal) -> ApiError {

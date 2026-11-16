@@ -235,6 +235,8 @@ fn bind_authorization(
         None => builder,
     };
     let builder = core_metadata::theme::Rules::bind(builder);
+    // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
+    let builder = core_metadata::auth_methods::Rules::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.
@@ -251,7 +253,9 @@ fn bind_authorization(
             let builder = core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections);
             let builder = core_authz::run_as::RetryCovered::bind(builder, authorization);
             // Spec p3/09 C3, D3: an event flow's writer holds its entry's readPermission.
-            core_authz::trigger_permission::TriggerPermission::bind(builder, authorization)
+            let builder = core_authz::trigger_permission::TriggerPermission::bind(builder, authorization);
+            // Kn-dev spec p5/02 C14: identity copy and sign-in method labels need MANAGE_USERS.
+            core_authz::identity_copy::IdentityCopy::bind(builder, authorization)
         }
         None => builder,
     };

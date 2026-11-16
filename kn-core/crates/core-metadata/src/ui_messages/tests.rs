@@ -270,3 +270,85 @@ fn the_version_moves_with_any_text() {
     assert_ne!(version(&one), version(&two));
     assert_eq!(version(&one).len(), 64);
 }
+
+/// Kn-dev spec p5/02 C9: `area: identity` is refused at `/data/attributes/area` on a key with no
+/// packaged `module.kn-identity.*` row; a packaged identity key and its locale variants take it.
+#[test]
+fn area_identity_needs_a_packaged_key() {
+    let packaged = BTreeMap::from([
+        (
+            "module.kn-identity.sign-in.heading".to_owned(),
+            IDENTITY_AREA.to_owned(),
+        ),
+        ("core.title".to_owned(), "setup".to_owned()),
+    ]);
+    let problems = |key: &str| {
+        area_problems(
+            &record(json!({"key": key, "locale": "de", "area": "identity", "text": "x"})),
+            &packaged,
+        )
+    };
+    assert!(problems("module.kn-identity.sign-in.heading").is_empty());
+    for key in [
+        "tenant.welcome",
+        "label.auth-methods.password.label",
+        "core.title",
+        "module.kn-identity.unknown",
+    ] {
+        let found = problems(key);
+        assert_eq!(codes(&found), [AREA_RESERVED], "{key}");
+        assert_eq!(found[0].pointer(), "/data/attributes/area");
+    }
+    let setup = record(json!({"key": "tenant.welcome", "area": "setup", "text": "x"}));
+    assert!(area_problems(&setup, &packaged).is_empty());
+    // Who may write it: identity area, a packaged identity key, or an auth-methods label row.
+    assert!(is_identity_copy(
+        "module.kn-identity.sign-in.heading",
+        &[None],
+        &packaged
+    ));
+    assert!(is_identity_copy(
+        "label.auth-methods.password.label",
+        &[Some("setup")],
+        &packaged
+    ));
+    assert!(is_identity_copy(
+        "tenant.x",
+        &[Some("app"), Some("identity")],
+        &packaged
+    ));
+    assert!(!is_identity_copy("core.title", &[Some("setup")], &packaged));
+    assert!(!is_identity_copy(
+        "label.ui-routes.core.home.label",
+        &[Some("setup")],
+        &packaged
+    ));
+}
+
+/// Kn-dev spec p5/02 C9: rows of area `identity` reach only kn-identity's sign-in data, never the
+/// catalog `GET /api/ui/messages` serves, setup access or not.
+#[test]
+fn area_identity_is_never_delivered_to_the_shell() {
+    let chain = locale_chain(Some("en"));
+    let rows = || {
+        vec![
+            row(
+                "module.kn-identity.sign-in.heading",
+                "en",
+                IDENTITY_AREA,
+                json!("Sign In"),
+            ),
+            row("core.title", "en", "setup", json!("Title")),
+            row("app.title", "en", APP_AREA, json!("App")),
+        ]
+    };
+    for setup in [true, false] {
+        let catalog = catalog(rows(), &chain, setup);
+        assert!(
+            !catalog.messages.contains_key("module.kn-identity.sign-in.heading"),
+            "setup {setup}"
+        );
+        assert!(catalog.messages.contains_key("app.title"));
+        assert_eq!(catalog.messages.contains_key("core.title"), setup);
+    }
+}

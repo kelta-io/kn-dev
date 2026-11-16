@@ -118,7 +118,9 @@ impl<'db> Tx<'_, 'db> {
         }
         if !ui_input
             && !core_events::authz::compiler_input(collection)
-            && !matches!(collection, "users" | "tenants" | "profile-field-permissions")
+            // Kn-dev spec p5/02 C3: a sign-in method write takes the tenant's metadata fence before
+            // its row locks, so two writes cannot each disable the other's last method.
+            && !matches!(collection, "users" | "tenants" | "profile-field-permissions" | "auth-methods")
         {
             return Ok(());
         }

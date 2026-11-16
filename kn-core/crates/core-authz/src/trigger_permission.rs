@@ -117,7 +117,7 @@ async fn asked(
 
 /// The system permissions of the writer's profile: the pinned ones under an apply, else the
 /// tenant's compiled bundle.
-async fn permissions(
+pub(crate) async fn permissions(
     authorization: &TenantAuthorization,
     context: HookContext<'_>,
     tx: &mut Tx<'_, '_>,

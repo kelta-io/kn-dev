@@ -78,6 +78,10 @@ files=(
   ui/component-contract-vectors.json
   ui/component-compat-vectors.json
   ui/isolated-frame-vectors.json
+  identity/auth-method-mfa.v1.schema.json
+  identity/auth-method-user-types.v1.schema.json
+  internal/sign-in-data.v1.schema.json
+  internal/message-template-variants.v1.schema.json
 )
 
 if [[ "$ref" == origin/* ]]; then

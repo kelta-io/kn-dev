@@ -485,6 +485,15 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/message-templates.json",
         include_str!("../../../metadata/system/collections/message-templates.json"),
     ),
+    // Kn-dev spec p5/02: how the tenant's users sign in, and the seeded password method.
+    (
+        "collections/auth-methods.json",
+        include_str!("../../../metadata/system/collections/auth-methods.json"),
+    ),
+    (
+        "records/auth-methods.json",
+        include_str!("../../../metadata/system/records/auth-methods.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

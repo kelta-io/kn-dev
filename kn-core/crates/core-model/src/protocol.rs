@@ -22,7 +22,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 26] = [
+const FILES: [(&str, &str); 28] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -126,6 +126,15 @@ const FILES: [(&str, &str); 26] = [
     (
         "approvals/approval-process.v1.schema.json",
         include_str!("../../../schemas/approvals/approval-process.v1.schema.json"),
+    ),
+    // Kn-dev spec p5/02: the two JSON fields of `auth-methods`.
+    (
+        "identity/auth-method-user-types.v1.schema.json",
+        include_str!("../../../schemas/identity/auth-method-user-types.v1.schema.json"),
+    ),
+    (
+        "identity/auth-method-mfa.v1.schema.json",
+        include_str!("../../../schemas/identity/auth-method-mfa.v1.schema.json"),
     ),
 ];
 
