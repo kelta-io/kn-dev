@@ -52,7 +52,8 @@ jobs:
     runs-on: kelta-small
     timeout-minutes: 5
     permissions:
-      contents: read
+      # contents: write is what GitHub requires to turn a pull request's auto-merge off.
+      contents: write
       pull-requests: write
       issues: write
     steps:
