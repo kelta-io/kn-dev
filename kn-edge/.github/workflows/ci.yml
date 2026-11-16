@@ -29,7 +29,7 @@ jobs:
   # branch protection lists "Pingora fork" next to "ci / Quality Gate".
   fork:
     name: Pingora fork
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
