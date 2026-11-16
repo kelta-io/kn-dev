@@ -36,10 +36,10 @@
    and, for `EveryType`, refresh the two baselines.
 
 ## Refresh the protocol types
-`scripts/vendor-protocol.sh` (needs a kn-protocol checkout at `../kn-protocol` or `KN_PROTOCOL_DIR`),
-then `pnpm run typecheck` and `pnpm run test`; commit `packages/sdk/src/protocol.ts` with the SHA
-line it writes, and `packages/sdk/src/schemas/` (`component.v1` and the config type schema the
-descriptor checks validate with; `VENDORED.json` names the commit).
+Nothing to copy: `@kn/protocol` and the symlinks in `packages/sdk/src/schemas/` and
+`packages/mfe-vite/src/` read kn-protocol in place (kn-dev spec ops/monorepo D6). In the same PR as
+the kn-protocol change, run `node scripts/sdk-core-types.ts` and `node scripts/mfe-vite-node.ts
+--write`, then `pnpm run typecheck` and `pnpm run test`.
 
 ## Release
 1. Bump `version` in the three `package.json` files (a security PR: manifests).

@@ -1,0 +1,18 @@
+# Every symlink in the tree (kn-dev spec ops/monorepo D6, Symlink rule): it resolves inside the
+# repository, never through a directory that holds a symlink, and is listed here. One path per line.
+kn-sdk-web/packages/mfe-vite/src/component.v1.schema.json
+kn-sdk-web/packages/mfe-vite/src/config-type-schema.v1.schema.json
+kn-sdk-web/packages/mfe-vite/src/module-surface.json
+kn-sdk-web/packages/mfe-vite/test/vectors
+kn-sdk-web/packages/sdk/src/schemas/canonical-vectors.json
+kn-sdk-web/packages/sdk/src/schemas/component-compat-vectors.json
+kn-sdk-web/packages/sdk/src/schemas/component.v1.schema.json
+kn-sdk-web/packages/sdk/src/schemas/config-type-schema.v1.schema.json
+kn-sdk-web/packages/sdk/src/schemas/core
+kn-sdk-web/packages/sdk/src/schemas/type-names.json
+kn-sdk-web/packages/sdk/src/schemas/ui-bridge.v1.schema.json
+kn-sdk-web/packages/sdk/src/schemas/ui-bridge-vectors.json
+kn-sdk-web/packages/sdk/src/schemas/ui-message-catalog.v1.schema.json
+kn-sdk-web/packages/sdk/src/schemas/ui-theme-tokens.v1.schema.json
+kn-sdk-web/packages/sdk/src/schemas/view-corpus.v1.json
+kn-shell/catalog/module-surface.json
