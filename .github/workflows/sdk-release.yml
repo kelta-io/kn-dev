@@ -173,6 +173,9 @@ jobs:
           done)
           args=()
           for c in "${crates[@]}"; do args+=(--package "$c"); done
+          # As ci.yml: cargo-semver-checks finds each package by walking the tree; the spikes are
+          # not workspace members but reuse SDK crate names (kn-db, kn-outbox).
+          rm -rf spikes
           echo "Comparing ${crates[*]} with $tag"
           cargo semver-checks check-release --baseline-root "$base/$root" "${args[@]}"
           git worktree remove --force "$base"
