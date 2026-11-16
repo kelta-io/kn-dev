@@ -1,0 +1,1812 @@
+{
+  "repos": {
+    "kn-cli": {
+      "commits": 3,
+      "rewrittenHead": "4ab3ac5b0bbc6c29e8852a32c65eb0f71551fa1d",
+      "source": "kelta-io/kn-cli",
+      "sourceMain": "e2217aae5edf1642dcf9ab39c3abad311e825c52",
+      "sourceTree": "84d89c2e9302f79afb44b0511580cd8080f51608",
+      "tags": {
+        "v0.1.0": {
+          "commit": "e9533cfd353e873bb93853f51016545b118925eb",
+          "sourceCommit": "5d13f74b0549f8df738cc70999dd8ed6f1874467",
+          "tag": "kn-cli/v0.1.0",
+          "tree": "2c8c57b9bfe2c5545e6b465f084009910107e666"
+        }
+      }
+    },
+    "kn-core": {
+      "commits": 394,
+      "rewrittenHead": "0deb8b1346a88ddc5b0a492b7e13d27041963275",
+      "source": "kelta-io/kn-core",
+      "sourceMain": "5eb155b25af264495bf7f606f6f3c1619ebd3e3f",
+      "sourceTree": "d8b6b00b1a6591bcc52116b1338a3cff64c31c7c",
+      "tags": {
+        "v0.1.0": {
+          "commit": "250f03664d2d231757e841545b3ef90b7420bcc5",
+          "sourceCommit": "ef8b28f33747654791165d85904e5f1ba329354f",
+          "tag": "kn-core/v0.1.0",
+          "tree": "ac6b94b51a1344c16cced0f92e438a5a0c9b5e82"
+        },
+        "v0.10.0": {
+          "commit": "41fb7a2e1c16d5a6a7eb750ecf83bf88fe57b2a5",
+          "sourceCommit": "eae406c6ac49ecb0b8ddef51f11ae29f135f3dab",
+          "tag": "kn-core/v0.10.0",
+          "tree": "9316a8ae5b84e73e94c7825170a20bc0fb9875ac"
+        },
+        "v0.11.0": {
+          "commit": "4ec31ae9bc863315632ed3521ec8f65770c9b79d",
+          "sourceCommit": "8c4bd5b158a20355092f8f468d0c4e4dc74062ba",
+          "tag": "kn-core/v0.11.0",
+          "tree": "ee4b21ac4e5e2ca58471ef4c2231e724c902afb1"
+        },
+        "v0.12.0": {
+          "commit": "3c966364d37c44f2eb3c20285d0bd6ee50e67f90",
+          "sourceCommit": "4355be420b18e27f2e7a1301f9d0c16ad749895d",
+          "tag": "kn-core/v0.12.0",
+          "tree": "40a53e2a65f87f5440757e5508427602cc500d23"
+        },
+        "v0.13.0": {
+          "commit": "224d199d5d5aa249df1dc1a8eccc7695542da510",
+          "sourceCommit": "c484b6671b6103fd70e9e46d4995ecd9eb003b82",
+          "tag": "kn-core/v0.13.0",
+          "tree": "daf1a5096377f05fc219bf5406ee7c5a5fef51f9"
+        },
+        "v0.14.0": {
+          "commit": "bccdd2822b12d5f7e9aa935aac48be1a8c521404",
+          "sourceCommit": "d9d45ef45a2d047d0fbfe20d50074150ffddad06",
+          "tag": "kn-core/v0.14.0",
+          "tree": "2a95e2cf3f77f2f124418e8a3810cceaf70ecdd6"
+        },
+        "v0.14.1": {
+          "commit": "9402e4fa23e33f360c0ffb6c6d28ca387a6ad2d2",
+          "sourceCommit": "b34fae2d3ac61bcd7f89b51315f5e6360a7dcd85",
+          "tag": "kn-core/v0.14.1",
+          "tree": "86a798705087ced0cb3003f8504cb5a208fa22a3"
+        },
+        "v0.15.0": {
+          "commit": "4d0f370193277a2577356407388d0ff73ce765fb",
+          "sourceCommit": "bddeb5df65ce193b3566328e8be2976ad0a5adb2",
+          "tag": "kn-core/v0.15.0",
+          "tree": "bbc906f6203b50ce04b3d3795670a76b0eeb26c8"
+        },
+        "v0.16.0": {
+          "commit": "8b7569f0fb1748d71fc5dc880cc7379bda1bd0d5",
+          "sourceCommit": "0318e3efe2b86dab28d52af540cd3bb9eccddc7e",
+          "tag": "kn-core/v0.16.0",
+          "tree": "972968228e800ab18ccdfdf12f47771ff941d314"
+        },
+        "v0.17.0": {
+          "commit": "ead6f38667057d8b27e16620f610b96155b16fdf",
+          "sourceCommit": "4edd2f7475df61054b01a51251558c8b594ae103",
+          "tag": "kn-core/v0.17.0",
+          "tree": "00d8e21b640dafa1219511205676bcded4625d4c"
+        },
+        "v0.18.0": {
+          "commit": "c495b3a7c353a89267c9e4872ef72867cf45ee24",
+          "sourceCommit": "629e4a5b82315d546095f79097315238133aed38",
+          "tag": "kn-core/v0.18.0",
+          "tree": "ca008f188be2b7a6a19f84a9b3696fe80c1b572e"
+        },
+        "v0.18.1": {
+          "commit": "5bfd2b1c9a9f92cda97385220ae9afaf9d530603",
+          "sourceCommit": "959e0690b2372b19614e954cc1ee57f07bab49cc",
+          "tag": "kn-core/v0.18.1",
+          "tree": "a7915b7d9b206f1a7d6f31630e0555b71d0896a8"
+        },
+        "v0.19.0": {
+          "commit": "93e1d5bd7a24d2c85fd1eecfd1461daee9e9320d",
+          "sourceCommit": "98184ceb02d553237ba2901853c6e30ab74d37e2",
+          "tag": "kn-core/v0.19.0",
+          "tree": "db4e55c325fd33dcc92931e6f4c962ad079d9361"
+        },
+        "v0.19.1": {
+          "commit": "e4fd144944d65e74dfac71563b61c206b162dd7d",
+          "sourceCommit": "84c0dc3ee9cb88ffc88c01aa343d5a72dddc3cda",
+          "tag": "kn-core/v0.19.1",
+          "tree": "acef572c4d4e0d4b13f926dcd6145907a3817790"
+        },
+        "v0.19.2": {
+          "commit": "61c61db2d3b6b154409587b802362b11528b072d",
+          "sourceCommit": "f681056f786086af126c1b5425c7dbba430e81f0",
+          "tag": "kn-core/v0.19.2",
+          "tree": "7f132e6ed7f2f32bab057bbad2f1e67f1fbf619c"
+        },
+        "v0.19.3": {
+          "commit": "1283492a10f870321da457d6334ab9582802fce9",
+          "sourceCommit": "87e829a2bf900325a1acd0395edc96bdc8b2c5d9",
+          "tag": "kn-core/v0.19.3",
+          "tree": "4140dbd1d26439d9b6ae9834c4f680df06f138b5"
+        },
+        "v0.19.4": {
+          "commit": "a0013737d525c1e183299d5016961fe5562a3e26",
+          "sourceCommit": "a7c97f090381f8fd25bfbf76b34027347cae3ed3",
+          "tag": "kn-core/v0.19.4",
+          "tree": "8e91139f82bee04d538d362f6056d6798f0f36a2"
+        },
+        "v0.2.0": {
+          "commit": "b4fcf9da60faf52062197dfcc369ff792353deee",
+          "sourceCommit": "ca46da246779dfa7f60cb4baf34002b9f0109086",
+          "tag": "kn-core/v0.2.0",
+          "tree": "e6854656d2cb71f0f516507a32ed61fed449897a"
+        },
+        "v0.20.0": {
+          "commit": "b1c2759735f1ce21ddc73cc2919b5f7651f234eb",
+          "sourceCommit": "4f6570d312cdf5d1a0798aff83c618061aff7550",
+          "tag": "kn-core/v0.20.0",
+          "tree": "f8ee159bf008d52712f7788e1dcaee79c0f924b5"
+        },
+        "v0.20.1": {
+          "commit": "9fb5863570856abaca0778f99c62d895e20ac05a",
+          "sourceCommit": "44b34bd890b50be2164a7cbdb64eddf4ce8f889f",
+          "tag": "kn-core/v0.20.1",
+          "tree": "50b4fcec17ebd97e82c137ce92b6d9c48774e514"
+        },
+        "v0.21.0": {
+          "commit": "60361ed7d3260a94bcd9d2b426a5aa3ecb840b9a",
+          "sourceCommit": "dbf6c5a1c1e769478cd98bc145030e54eec5464f",
+          "tag": "kn-core/v0.21.0",
+          "tree": "86e77a2d88a21554597df71039ef3597fd501890"
+        },
+        "v0.22.0": {
+          "commit": "4a8a9c47758bb10003d07daf1519d7feab6437aa",
+          "sourceCommit": "bc869c1b8fed08c92df1cdcb1dfb6bf43df88ded",
+          "tag": "kn-core/v0.22.0",
+          "tree": "18e147ae6497cccc37797aa108ab58fcafa3b8f2"
+        },
+        "v0.23.0": {
+          "commit": "de68052f28a1e29a1cb6611cc59202e3c2c662c8",
+          "sourceCommit": "a278af5b03568a5b4595400d795206a514a20bda",
+          "tag": "kn-core/v0.23.0",
+          "tree": "1730c9ad0315b807c6d8e870ca3a5a32ffb1168b"
+        },
+        "v0.24.0": {
+          "commit": "04d8b9b950568322a963cedf6ba94a370d6452ce",
+          "sourceCommit": "c7a17d8e0ceb4122d86768f9696f42c76160629d",
+          "tag": "kn-core/v0.24.0",
+          "tree": "9a1fdf9e726ad94f38960ba367ca8338416de315"
+        },
+        "v0.24.1": {
+          "commit": "f665278c166f81c868f1d0dbfbdd8b11d84ee033",
+          "sourceCommit": "8cdf9aa8d1006bcd27d8d98f187fe59eef86ddbf",
+          "tag": "kn-core/v0.24.1",
+          "tree": "ea6c9f46eead00177d35cd0ef281f63b5839267f"
+        },
+        "v0.25.0": {
+          "commit": "5137c605218433a34b572ca39dcf96411167c90b",
+          "sourceCommit": "e1cef57cb83aafd1ac83eafafb6781e6c2643a59",
+          "tag": "kn-core/v0.25.0",
+          "tree": "4d79d263bc78b039113cc2481a232ff34def81d5"
+        },
+        "v0.25.1": {
+          "commit": "79a29c0c3ce59c69e6fd2ba4d240911af3a58089",
+          "sourceCommit": "c654b93234fcf02f69d25e37f876f519cb67431f",
+          "tag": "kn-core/v0.25.1",
+          "tree": "91230a6d91c12c2486a92aebbfb9be429346a258"
+        },
+        "v0.25.2": {
+          "commit": "2a9160a632f9364e0f0bb112fccc9d495bd47f20",
+          "sourceCommit": "d16adb0ef30f6d6a0d135e583a5d0ab480980b5e",
+          "tag": "kn-core/v0.25.2",
+          "tree": "518cd241235dda3c64a002bf6c6fb78cff6066bd"
+        },
+        "v0.26.0": {
+          "commit": "db31d4818663cda9181ee84410ebebcde35d121c",
+          "sourceCommit": "4b0c88499364c1bd0d7c7cea10c1761531188a49",
+          "tag": "kn-core/v0.26.0",
+          "tree": "7d4c049388ef683b5366766a2652c54ce805e261"
+        },
+        "v0.27.0": {
+          "commit": "41459a384c36980416232f21c82108617b384a3d",
+          "sourceCommit": "5755ae7b964edfe175823c249efe8366090f7011",
+          "tag": "kn-core/v0.27.0",
+          "tree": "c99fee9b90bec1dd56426ee1b733616bb56dd550"
+        },
+        "v0.28.0": {
+          "commit": "9a3f6a41218e6b34240dfcf74969e60f31295010",
+          "sourceCommit": "f773dfd25aba8ac1ec0fb15b6c853cbd4730225d",
+          "tag": "kn-core/v0.28.0",
+          "tree": "4776b69fb309e8e441c655583cbd3047039a9e12"
+        },
+        "v0.29.0": {
+          "commit": "571aa892d4f75c0643d0c20c845140c0629a0b50",
+          "sourceCommit": "af20db81aa3c79d444a95364671152918067738d",
+          "tag": "kn-core/v0.29.0",
+          "tree": "f1202d676f9e5d8f0b7b04fdab04b52442cf9776"
+        },
+        "v0.29.1": {
+          "commit": "363b7f402714e3a677eb4e9eced248787b680014",
+          "sourceCommit": "4d69c4058c1dfa535be4840467d5f7a90db799e2",
+          "tag": "kn-core/v0.29.1",
+          "tree": "c852776a949c4e2c1a8f2c9ccd4109661cd075e9"
+        },
+        "v0.3.0": {
+          "commit": "7cce87c162ae2cbdd9af95e8a6e16aa35a3fc07d",
+          "sourceCommit": "12a484057c8a657f444641e896a935713f06c07f",
+          "tag": "kn-core/v0.3.0",
+          "tree": "0557286684e25142af0ac526ae439f6b54878840"
+        },
+        "v0.30.0": {
+          "commit": "ee768b71ffd4e4779213b28fcd8a300d437aeff9",
+          "sourceCommit": "0154471d8c2bdddc4656614e37031e61d640258b",
+          "tag": "kn-core/v0.30.0",
+          "tree": "826a9b7eb366f9ba5ea617c5922e1c9ca279d15b"
+        },
+        "v0.31.0": {
+          "commit": "89dfd841fce4c2fdf35724652e6a0850b83fced6",
+          "sourceCommit": "f0f54186cd1b733ce52ef742184f80d18c5d6628",
+          "tag": "kn-core/v0.31.0",
+          "tree": "25cbebaef77b5e51868a74d9a7ec7d19ce8881aa"
+        },
+        "v0.32.0": {
+          "commit": "e9064da0ace07e2beaa0b0cd2550b9d1f85d3930",
+          "sourceCommit": "cf05dd5e13a47ea9a64f36b2f3a1acffdcfbc253",
+          "tag": "kn-core/v0.32.0",
+          "tree": "1895e11c18fbe02b60556c41d96f5f774020c71c"
+        },
+        "v0.33.0": {
+          "commit": "acf9be8fe48209e31401bdb5d5a43be795515f47",
+          "sourceCommit": "6354dede49501d98625c70da0633fabfd2d4a6fb",
+          "tag": "kn-core/v0.33.0",
+          "tree": "6320d515404653ca7822535f19b4eaf91c4f96dc"
+        },
+        "v0.34.0": {
+          "commit": "9472b75918be8acc4cbfe9d67078b169b2859a51",
+          "sourceCommit": "83ad2f2dc3d315b979e9812c7063fbcbf3af8e6e",
+          "tag": "kn-core/v0.34.0",
+          "tree": "f85dc0c7ee282db1ac25410edee9d1b500559379"
+        },
+        "v0.34.1": {
+          "commit": "4e4ee42dd7108f7ba06861ea98668d90fe7432a9",
+          "sourceCommit": "26959cc7c83e674fa995e1b2c74c34309866c4b4",
+          "tag": "kn-core/v0.34.1",
+          "tree": "fb848004a41bc53ed3a2bbf85fc66a70d7f0d4e7"
+        },
+        "v0.34.2": {
+          "commit": "eefbe1d37edb3086448bd16aa8aa9bc91990bc01",
+          "sourceCommit": "ab87c94a8f2cd7f2b85824dd890dacfb249eb181",
+          "tag": "kn-core/v0.34.2",
+          "tree": "07e6804073e6b34ed9fb5c587f8c925bf7b37ef1"
+        },
+        "v0.35.0": {
+          "commit": "1efdf268d0b73e69594b7c49ab6718ae0f676031",
+          "sourceCommit": "9d80b35d5a1dfe006243e2decaf67d0ce7bec24c",
+          "tag": "kn-core/v0.35.0",
+          "tree": "e6093048d2d0eae694595f8eca1fe8c403b3f523"
+        },
+        "v0.35.1": {
+          "commit": "4febdc19b61fc8137203b1bc40ee89cfc2b54c7f",
+          "sourceCommit": "098d126dc6df94f457bf35f8f4f2680aafde47fe",
+          "tag": "kn-core/v0.35.1",
+          "tree": "c4c5cfe93bd886b62a71209d1a9c3584e0b7c532"
+        },
+        "v0.36.0": {
+          "commit": "4f2e854cebfcf608af93d18ad88528b27f604e9c",
+          "sourceCommit": "531ef5ed2dcbd643efee3c434f9227ee79976c7c",
+          "tag": "kn-core/v0.36.0",
+          "tree": "4ec7b1025052808ddefa5afd2ce72e9bab4276a4"
+        },
+        "v0.37.0": {
+          "commit": "e57852028efe5e1787fc63e166ab5c5d733374be",
+          "sourceCommit": "29b0e40d4597e578d7f63fb7228a262046c96a59",
+          "tag": "kn-core/v0.37.0",
+          "tree": "21e2e2f1c05584450f027247adb2bce025ac34cc"
+        },
+        "v0.38.0": {
+          "commit": "b0a1086ce70af2a275e12aa830ae943fe7fb6289",
+          "sourceCommit": "a60f8ca652914fbb40bad66ad60ea1c2ea48f187",
+          "tag": "kn-core/v0.38.0",
+          "tree": "aed23e2ff43ccad542e5101639639dfb32895cd5"
+        },
+        "v0.39.0": {
+          "commit": "db3be46c8326ace1a42f50afb3ec3622c82547c6",
+          "sourceCommit": "6f0e0ab92704fdcde52a1ac98401eeaa78fcbaf0",
+          "tag": "kn-core/v0.39.0",
+          "tree": "4a64f7a1c8a0ce7e506b587f678348a4d135e7ae"
+        },
+        "v0.4.0": {
+          "commit": "3b69d22af21619287d83013ad5dabeecb12707e3",
+          "sourceCommit": "768e4f44c02869c79682b6bf518cf2bb1bd879ac",
+          "tag": "kn-core/v0.4.0",
+          "tree": "73609f4fa1924acbd4ab8942f780f6f0748f0d25"
+        },
+        "v0.40.0": {
+          "commit": "c5ccb2f2bf634913f358f4d9ad8e91505d62aa7b",
+          "sourceCommit": "53f8a7278133cd641134ea2525095780fbb8c552",
+          "tag": "kn-core/v0.40.0",
+          "tree": "5c7be7b0a6a05ff0957d929a37981519cd5f7fff"
+        },
+        "v0.41.0": {
+          "commit": "8f26157895a9cdd6a5246b43b5232383b34f709d",
+          "sourceCommit": "a01f9ff7506b1c1454f6ce3f2ee4fa58703280e9",
+          "tag": "kn-core/v0.41.0",
+          "tree": "8651226a87471599893932c2f44e7672b45477b5"
+        },
+        "v0.42.0": {
+          "commit": "921c620393df4fc8700a803ee0e941162d4b7223",
+          "sourceCommit": "047e9ca153f05d055581f2e406770b6f5be9ee34",
+          "tag": "kn-core/v0.42.0",
+          "tree": "83b3c245e6f452f9b71be84e0118b4b92f9f55e5"
+        },
+        "v0.43.0": {
+          "commit": "d554192a2ce0555e4557ef8732042357eba785b8",
+          "sourceCommit": "d16c33e1bac94028903a442388b1913bc3867d4f",
+          "tag": "kn-core/v0.43.0",
+          "tree": "3381d775931b41a99118f2cd4a3c1484a9a71fe7"
+        },
+        "v0.44.0": {
+          "commit": "f63daffe72d9b786df8869bba93312829a3f560e",
+          "sourceCommit": "f7835ef8b46f094c87100416ccc1c28d0d5f6a20",
+          "tag": "kn-core/v0.44.0",
+          "tree": "c77e8aba28b0d83065966c1fa83b194c2869dce4"
+        },
+        "v0.45.0": {
+          "commit": "587b44b38f3a9d7bbf22659a72191cd131b82dc6",
+          "sourceCommit": "ba258dbcc0229d51db1d136f3b511d38aff2e3f2",
+          "tag": "kn-core/v0.45.0",
+          "tree": "2356fe64aab4268fe8fa5af3ade931efacf56c35"
+        },
+        "v0.46.0": {
+          "commit": "9b0aac1e07db4e116d2f28c0b93f09b5f0ef6635",
+          "sourceCommit": "c2eb883a98c285f91df8af5e1c0d83ee6230b6d3",
+          "tag": "kn-core/v0.46.0",
+          "tree": "fba50326ee2ae380de8138d3f5138f502e527045"
+        },
+        "v0.47.0": {
+          "commit": "a0b0fc14d4282f26809ce819bb91de73db9da198",
+          "sourceCommit": "39ecbc21c0dc74c6fc14cfbbf17c8bd80b98de15",
+          "tag": "kn-core/v0.47.0",
+          "tree": "e965abeca63ecaecfa207e3f6126b20b2c74d315"
+        },
+        "v0.48.0": {
+          "commit": "e6773ce1a46201322205bf85ac06de19f1932578",
+          "sourceCommit": "b33b4926b6b83d3dc415d0a47066ee6ad9cdd251",
+          "tag": "kn-core/v0.48.0",
+          "tree": "056bc52af47d9a0e05fcc87479d24f8f9e0f772e"
+        },
+        "v0.49.0": {
+          "commit": "3634e10336d82a3979d3d7c463c2a86f1bbfb808",
+          "sourceCommit": "db5e2c59ccaa66eaaf556215bdf30269d901a758",
+          "tag": "kn-core/v0.49.0",
+          "tree": "2cb73ce96790c2d0ad509d08675a26072039c46b"
+        },
+        "v0.5.0": {
+          "commit": "550105a59ab2fef713a7a47c53cdcf5f6badb2f3",
+          "sourceCommit": "c91b8b433c5b2b374ef0dbc777a0c6dd950df288",
+          "tag": "kn-core/v0.5.0",
+          "tree": "e20290d4792d6b14e4c4b59804f472ae29493946"
+        },
+        "v0.50.0": {
+          "commit": "b75e47449891a424daa2b5b64081cbf094af146f",
+          "sourceCommit": "59d19ffdf3d27539273e5b88a4f850cc1fbf05e9",
+          "tag": "kn-core/v0.50.0",
+          "tree": "a197461b5a2dfcfc7630c9ddc1a3e4cf1e5b1ded"
+        },
+        "v0.51.0": {
+          "commit": "01fe677df269570b6095bbac767dc53a8a9dbcbc",
+          "sourceCommit": "e71487c197e62fe4203a80ca6f5a796bf1619f21",
+          "tag": "kn-core/v0.51.0",
+          "tree": "897d56d509b381c64836bf7f140981b5bb11a7d2"
+        },
+        "v0.52.0": {
+          "commit": "668f46e8cd999da7cc90c1f7ee4d807dcbd1e64d",
+          "sourceCommit": "d9b2717d88421480066e723b93410d4572c7ac97",
+          "tag": "kn-core/v0.52.0",
+          "tree": "bee0125e948f1703124f44b0c2c473db30b43e31"
+        },
+        "v0.52.1": {
+          "commit": "daa62f45911693850e3ab187990278793aed74d9",
+          "sourceCommit": "a01887b3e87b52e729ee42cdd34917e37d8a04b4",
+          "tag": "kn-core/v0.52.1",
+          "tree": "fbe0926d8fc7bee65ea66f8653e1607ac94458af"
+        },
+        "v0.53.0": {
+          "commit": "1b43d5367deb787690abcc92451d71cacf691731",
+          "sourceCommit": "cc6c5b3e41da5f00784767674796f0e2e64d41c4",
+          "tag": "kn-core/v0.53.0",
+          "tree": "cc68ed40ebf7186b7196b88e06b46a983ac744c0"
+        },
+        "v0.54.0": {
+          "commit": "982410708a87eabce49418ed422f1a2fe76a812b",
+          "sourceCommit": "72aa6525882df1545741bad4deadbc70869aa9d8",
+          "tag": "kn-core/v0.54.0",
+          "tree": "3bf7744710aa679bb6cf24d90ec71fcc0564b47a"
+        },
+        "v0.55.0": {
+          "commit": "4bd9a465a36e9e53640d4560bab896d49748d3d2",
+          "sourceCommit": "ea57a841a6c58cc218bd3b001a0ae04ff1640b49",
+          "tag": "kn-core/v0.55.0",
+          "tree": "c2bf9496e7122e06754f118dc04aa8e19f066b36"
+        },
+        "v0.56.0": {
+          "commit": "d9d35e7e73b7e084268cf2c78e64bf29e70324ac",
+          "sourceCommit": "01d8926c53a887669b815adda1aab0a898200f09",
+          "tag": "kn-core/v0.56.0",
+          "tree": "0a3cb6cc324747fb332cb42c94549f238a76fc88"
+        },
+        "v0.56.1": {
+          "commit": "7021cff61f1cea9f5c80537fad2968ed99abb8a1",
+          "sourceCommit": "bdafe8ae1e922ca5c65df1d672df0f8dd4e33c7e",
+          "tag": "kn-core/v0.56.1",
+          "tree": "71dfacac34d00963405b73b6e8e81773a5d9b4fb"
+        },
+        "v0.56.2": {
+          "commit": "b8c7c0d294e9c7be56f50c35867777f60605e03c",
+          "sourceCommit": "55839c2802ac0f468bcf6c47b5584029bf3e8d39",
+          "tag": "kn-core/v0.56.2",
+          "tree": "7cc8a5af36f5cb060dc6589d22a8863b9e344249"
+        },
+        "v0.56.3": {
+          "commit": "2d8f8ed61c35da61e5a56cc1b644c2303e3515c0",
+          "sourceCommit": "1f8d0843c95e981ac79dd5284d86f3a046f8e566",
+          "tag": "kn-core/v0.56.3",
+          "tree": "5616947102320ebb7bc84b6c8c466be85e60bb80"
+        },
+        "v0.57.0": {
+          "commit": "3c54f743004a0eed0c8ae89c58e67cf05338324b",
+          "sourceCommit": "51e5bb522f30c9ddc663dcbfa55db00ffe06e27f",
+          "tag": "kn-core/v0.57.0",
+          "tree": "752d21a9927a5b87146d1f7fcc2db49e795e8517"
+        },
+        "v0.58.0": {
+          "commit": "24f2ce68ef3785ecb275ac03340010cb40a77e8e",
+          "sourceCommit": "bd6f6793de2dbe4b79f57f65c33351b4cd6d7517",
+          "tag": "kn-core/v0.58.0",
+          "tree": "4466ad7e429dc3fe77cade1cd94ec88a96185790"
+        },
+        "v0.59.0": {
+          "commit": "14a9f5d55450c6a5a9837a73d5c371ca5e283b32",
+          "sourceCommit": "39bdc41071da179577de909969958c04d01bbbdb",
+          "tag": "kn-core/v0.59.0",
+          "tree": "9954d135814cdfe415634a974d489ef9a88169d5"
+        },
+        "v0.6.0": {
+          "commit": "5b2a2d65c6d2a851a7299ba4d9eac62b50ad3ab7",
+          "sourceCommit": "9d6a2dd042f2678ed0eb79c10ff1d070b31439cf",
+          "tag": "kn-core/v0.6.0",
+          "tree": "48f9489e893d649c9f003382801810181098b471"
+        },
+        "v0.7.0": {
+          "commit": "d882ec373d4d3e2e8a34520a403b4008da1e08ca",
+          "sourceCommit": "a6c9bf8b114d01808a793f201f084dca123395e8",
+          "tag": "kn-core/v0.7.0",
+          "tree": "d851b5c3af9af2efa47a741a9025bacbbf6ecc72"
+        },
+        "v0.8.0": {
+          "commit": "5fe8a3acb70defb5354fbad7969d46647ca8ff87",
+          "sourceCommit": "accdaf479f8c95d7d31f81b253e5b2afb6f0ffd9",
+          "tag": "kn-core/v0.8.0",
+          "tree": "dc8d395fd85eb52bc74176206be1f941a42d0954"
+        },
+        "v0.9.0": {
+          "commit": "7a2347c71ca248858207bd3d26ea40541a3a784b",
+          "sourceCommit": "ae6b5f890c5a6684431038073b828e23d5f18d2e",
+          "tag": "kn-core/v0.9.0",
+          "tree": "b7af96cca23c8f6e2c815facf629f9d9ea6fb58a"
+        }
+      }
+    },
+    "kn-edge": {
+      "commits": 94,
+      "rewrittenHead": "b4e019bab6d3260557b5dd30075552f86b208166",
+      "source": "kelta-io/kn-edge",
+      "sourceMain": "2419aae754a2764f220cbfa56f0bc7ed4d5bd15d",
+      "sourceTree": "43872609e2e9449b8170c61fe1360444dab5476c",
+      "tags": {
+        "v0.1.0": {
+          "commit": "a5cd58ad3c8688535362f9ac665134ab3596d65a",
+          "sourceCommit": "e8a820d3a7b8ff8231f295eeb263f26d357fd179",
+          "tag": "kn-edge/v0.1.0",
+          "tree": "fc5392797dda688963d1712eb3243ef7d3856268"
+        },
+        "v0.1.1": {
+          "commit": "112fcd60e0475ba7c97cf6b1bd6e169a229e57cb",
+          "sourceCommit": "d5149d1657715b32af585c7aacc57a2c18ed186c",
+          "tag": "kn-edge/v0.1.1",
+          "tree": "0c34bf40ddaa136543f676e35725bf6654bb1964"
+        },
+        "v0.1.2": {
+          "commit": "f35b065c9c10768ffc35f0e98387d6607e1bc199",
+          "sourceCommit": "c30a877de5d3d30790cd346bb2bacd912b65bff5",
+          "tag": "kn-edge/v0.1.2",
+          "tree": "9506f56f93de753a6f89b7ebd42f5fd0a05428e6"
+        },
+        "v0.1.3": {
+          "commit": "7db49318a871887bd957f5121104886c2bcab119",
+          "sourceCommit": "855e33e061fb62c1752f7c80f1ca4564ae16a8b6",
+          "tag": "kn-edge/v0.1.3",
+          "tree": "259b0b4c2375a5c0dc81c11f1004dfe905ba13d4"
+        },
+        "v0.1.4": {
+          "commit": "15184a22954d424b17ef430e9354e952a103da0a",
+          "sourceCommit": "2e6d38cc8558682e9d6ae66c3ce497cc320ee00d",
+          "tag": "kn-edge/v0.1.4",
+          "tree": "f069a63abfd8d9a24244278a25aa6e4587615ba0"
+        },
+        "v0.1.5": {
+          "commit": "5b4473f4a4b0b159577501b5c6e2aafe4afa87eb",
+          "sourceCommit": "6b8a6b7f0eb9d365ed58024a3cc15677acf433fb",
+          "tag": "kn-edge/v0.1.5",
+          "tree": "488be722430bdaf5702c27eba7a44d543a88b82e"
+        },
+        "v0.1.6": {
+          "commit": "3e2ae0c821ee0e0da3d0690e370046c92cdc4871",
+          "sourceCommit": "6b2da5143f5d7260d7afb4ea85ad1d710d688fdd",
+          "tag": "kn-edge/v0.1.6",
+          "tree": "092a5df838e6c18e70f52369d49d951357347631"
+        },
+        "v0.1.7": {
+          "commit": "d568aa293a2bc9f8cc37f3fb35c2a2812451216d",
+          "sourceCommit": "5d4aa75a0c3586de9beca159be086c9c6ab0fb4d",
+          "tag": "kn-edge/v0.1.7",
+          "tree": "12307528b95cb5a4a494132b7f8e69361ff57c8a"
+        },
+        "v0.1.8": {
+          "commit": "087289b32c90f1b3e2da7e977648e4d136b5a0fd",
+          "sourceCommit": "31ea3fa9acbe74d5c005987c6bed15a8a65b0255",
+          "tag": "kn-edge/v0.1.8",
+          "tree": "0ed894506dfe85cffcf319d6361dfb1c9ced1db0"
+        },
+        "v0.10.0": {
+          "commit": "9200b34fd83b81f8c43fba343e585dcd785814a2",
+          "sourceCommit": "20025f8eea4c9f208627dc6da584ea9f73055e61",
+          "tag": "kn-edge/v0.10.0",
+          "tree": "054825e2d15269cc8ece05a17087b3adc7ec3187"
+        },
+        "v0.2.0": {
+          "commit": "2d5353f1503d69bf927e658301fb51fec27982d8",
+          "sourceCommit": "0f77010ef495800dc92749135f07ab24e8497e4e",
+          "tag": "kn-edge/v0.2.0",
+          "tree": "78e84a6b533cd85a8dfa1453832d969c554aabcb"
+        },
+        "v0.3.0": {
+          "commit": "0d3ee9e1f3d9917a302cad34950855b9dbfa44a0",
+          "sourceCommit": "30d600759932926a664845a1b131287745ef67dd",
+          "tag": "kn-edge/v0.3.0",
+          "tree": "9579b5a6e2ab67a88a7e03cfd68218777d97139e"
+        },
+        "v0.3.1": {
+          "commit": "5460c75c6b1a87cc407f9d6819d98f819c5d790f",
+          "sourceCommit": "eeb76e179dfbef7ab9b9b7ce4cb1fb15767d37fc",
+          "tag": "kn-edge/v0.3.1",
+          "tree": "249062c5ca5fe40cec2addfeaad17fe77ffef3a2"
+        },
+        "v0.5.0": {
+          "commit": "20526b270d1a08fbf163a2fd5058503d73da2335",
+          "sourceCommit": "6fad83cb2c0e309c9b3b00d94d057c3c698f219e",
+          "tag": "kn-edge/v0.5.0",
+          "tree": "bf3eaf25c2f7db349f238df620862b5d404b1ae8"
+        },
+        "v0.6.0": {
+          "commit": "b30c0840bcd96a8aa425d0d7bbd6fce71328b9f3",
+          "sourceCommit": "23cb9eb9d655e6d44ead93544e065c97c1481218",
+          "tag": "kn-edge/v0.6.0",
+          "tree": "91173ac4cb67644b7b4a90f5c6b4c51956cb56bf"
+        },
+        "v0.6.1": {
+          "commit": "4b5f80e3a5408fc71cc66141da441143903cd647",
+          "sourceCommit": "41f43983b9d12d1a089970c13440c31fb8fba910",
+          "tag": "kn-edge/v0.6.1",
+          "tree": "d2eb3562cb9caad4e2c56a6500d64c293a871127"
+        },
+        "v0.6.10": {
+          "commit": "381f3c6672e67bc694c1f99a6ce203670aca9c16",
+          "sourceCommit": "b3ec3518ddf62306921fc71aed3e112e04ace08c",
+          "tag": "kn-edge/v0.6.10",
+          "tree": "dee01b4f2d84d62c4d44f3f9c248397a47a603ae"
+        },
+        "v0.6.11": {
+          "commit": "3708ed182bbd0eaa60aa88393c66e3aa978a2e7f",
+          "sourceCommit": "2cf58f14e700674f6f942142f426702c3983b144",
+          "tag": "kn-edge/v0.6.11",
+          "tree": "2475d4edaaff6d3ea59f1b421c60764000b2cc07"
+        },
+        "v0.6.2": {
+          "commit": "bf6804476c650ae5c5e63196e02110cd6ec5bc2b",
+          "sourceCommit": "e2849df228209b278a360c746a462aacf35093b1",
+          "tag": "kn-edge/v0.6.2",
+          "tree": "d0a7840ab3c68c5a73f130cd38b13e9b88666da7"
+        },
+        "v0.6.3": {
+          "commit": "136fb14550f5ee8796b0698df1628330c2db4d79",
+          "sourceCommit": "253ba5e695c961b7658c141d4a564d4b7496c454",
+          "tag": "kn-edge/v0.6.3",
+          "tree": "042ab1e1fd22b0144b289aa0889363df67ff5965"
+        },
+        "v0.6.4": {
+          "commit": "a8c58ef2a88ead87a91b4e3eaf72b1a004c9d8c3",
+          "sourceCommit": "77c3037144fa3103d8e91b465fcb2adf1f7f1dcc",
+          "tag": "kn-edge/v0.6.4",
+          "tree": "a5f5005e649cee586c8334a7c0b1034fecfe253f"
+        },
+        "v0.6.5": {
+          "commit": "5ca4e19fa8500c8f7b0e66a339f5ea989b6fc910",
+          "sourceCommit": "802020ba78ba6d6f567b8e3e1424ad37ee65842a",
+          "tag": "kn-edge/v0.6.5",
+          "tree": "7a30d6e53d3cf777023643d8617a40261a245533"
+        },
+        "v0.6.6": {
+          "commit": "6f5a4a901764e845194a67e77aa9ffa3492e6b6b",
+          "sourceCommit": "e4f496c8c3115a27fd4b2aad3cd6628c405a7f82",
+          "tag": "kn-edge/v0.6.6",
+          "tree": "17e09bf117e461be019e4e7d9976ccf8440ef28f"
+        },
+        "v0.6.7": {
+          "commit": "0a1ceb502caef951db04ea118c6dde33cbfd9d3b",
+          "sourceCommit": "b5a739c306913df82b7045e95b66701a74f581a5",
+          "tag": "kn-edge/v0.6.7",
+          "tree": "897e6ba6a31a664fb5e934e4dfb16b9a0334c984"
+        },
+        "v0.6.8": {
+          "commit": "eb80d056d7be429e9525f8ff6ed1dcc3c3ebb432",
+          "sourceCommit": "12ef2f1009f723ef8bbb2117829ac5d8bd8c3a7c",
+          "tag": "kn-edge/v0.6.8",
+          "tree": "69b2eea252269350914428e19822e0ff5b3d36e0"
+        },
+        "v0.6.9": {
+          "commit": "26abc4be2b363788de61bf6bb6cafd3fe47ee133",
+          "sourceCommit": "9c1a53bfad7164026b8cde13d5717095c0a62746",
+          "tag": "kn-edge/v0.6.9",
+          "tree": "18331f1a83d5ba5bd606ec6306348fda3c384f63"
+        },
+        "v0.7.0": {
+          "commit": "3971f70ca69479631bb4e855cd81f8bacd1cc1f4",
+          "sourceCommit": "005d82754462c5c3320d408db22cc73e09db9469",
+          "tag": "kn-edge/v0.7.0",
+          "tree": "9e6c4af7202bb64edfde63e5603c2db67875593c"
+        },
+        "v0.7.1": {
+          "commit": "c56ea9571f2fa39be185f5f4bb0a2822848895cb",
+          "sourceCommit": "54bf2b8adc5af08de5b662cd0e091bb7a96469d1",
+          "tag": "kn-edge/v0.7.1",
+          "tree": "375f0fc03ea2314123a4cbc75da988ee2dc2adb2"
+        },
+        "v0.7.2": {
+          "commit": "1a524ef7464a6447cc5b61d5583faf1182644e67",
+          "sourceCommit": "01165fc455a0ae5ddedbb52bc656e3c9a7cc7ba4",
+          "tag": "kn-edge/v0.7.2",
+          "tree": "b69feb18f96b300078b3f79319c02f8e3d3f75b6"
+        },
+        "v0.8.0": {
+          "commit": "599f9e7f9774da8ff068c29164233e00a52383e9",
+          "sourceCommit": "b6c156ad7310f95e9d61e74ba084dca3701a45ca",
+          "tag": "kn-edge/v0.8.0",
+          "tree": "098cf9f65d56e18c3c887ed23f8b9ffc2b65fb39"
+        },
+        "v0.9.0": {
+          "commit": "02d3f10ca164c57f6160b14193f8a904d053f4e3",
+          "sourceCommit": "40b2254b05277c07ba023f42c640ce77e4fbbd3c",
+          "tag": "kn-edge/v0.9.0",
+          "tree": "a6e798cbb678fbb6d73627460de6f9f9bfeeedb9"
+        },
+        "v0.9.1": {
+          "commit": "f1250c9305fc5c4217644e28a0623229267358f2",
+          "sourceCommit": "9d460819ab84f99ba09aebda9706ca65ad298ee7",
+          "tag": "kn-edge/v0.9.1",
+          "tree": "d13e1717205d0bd6473d52895a900cf2a73e901b"
+        },
+        "v0.9.2": {
+          "commit": "8741ebc02a7279ebed8dadfa3bbadbc7a39d0a7d",
+          "sourceCommit": "6467f813d870312330ee8152d1a3f8402b6b44b1",
+          "tag": "kn-edge/v0.9.2",
+          "tree": "043462e6c8455a763ac2ea730f3e1c1768b4d180"
+        },
+        "v0.9.3": {
+          "commit": "6b7d16b5ecc38466d2ce325fec7e589ea8769948",
+          "sourceCommit": "28e86a17044720f65d40718898c4c31c903ae891",
+          "tag": "kn-edge/v0.9.3",
+          "tree": "64480d6e59f204caaf557a2f671a05c3dd6e1522"
+        }
+      }
+    },
+    "kn-identity": {
+      "commits": 114,
+      "rewrittenHead": "9c3d70fb34955515855db67fac3f5fc31f3d16e8",
+      "source": "kelta-io/kn-identity",
+      "sourceMain": "85662bd888a38548d2765be4d3e812f5868ecd83",
+      "sourceTree": "6b7df42996febab87497280981dbab70c77643e5",
+      "tags": {
+        "v0.1.0": {
+          "commit": "1fb644c576f9b6e204d7ce92058345f36122d2d8",
+          "sourceCommit": "9d190bf365afebd8473d2ef7ac235542d366b25c",
+          "tag": "kn-identity/v0.1.0",
+          "tree": "6e3ea5d9569ea9475db8ac176669c16ced912eae"
+        },
+        "v0.1.1": {
+          "commit": "2cd6145bf9faa2aa36ed74fe2c98f09224d3862a",
+          "sourceCommit": "07e358c5547544936b082f64727aa34f348a0330",
+          "tag": "kn-identity/v0.1.1",
+          "tree": "fcf32709f3a6711413da3dcf5f2c936169d25fa9"
+        },
+        "v0.1.2": {
+          "commit": "97c16c75e0c5b1daf8bb9dde17db638745aef725",
+          "sourceCommit": "4137319705938de8d989873c7832a8f668af5d31",
+          "tag": "kn-identity/v0.1.2",
+          "tree": "58e59079a94071ffda76eea7133ec1b50ea90162"
+        },
+        "v0.2.0": {
+          "commit": "8fef4e806e1fdbdafdf0b2c738fc4a85d84fcfca",
+          "sourceCommit": "8ea0a2372d8a0105e66ec762d3f702c67c7339ff",
+          "tag": "kn-identity/v0.2.0",
+          "tree": "aa40698acdd243a8809e9f883880587485cd5642"
+        },
+        "v0.3.0": {
+          "commit": "aad9e1a68d49185f47e283cf7c4d07227aa8e92c",
+          "sourceCommit": "86300d32eb913e5e00bdf41676e1ba1f81e57e2e",
+          "tag": "kn-identity/v0.3.0",
+          "tree": "bdfa537004585cfc13b378b1ce627ab7f419bc03"
+        },
+        "v0.3.1": {
+          "commit": "19eccec425994b5bf8f34fe69da3cfddc88fff50",
+          "sourceCommit": "773779a38f4ca5938d621251e6eee46f9f6526da",
+          "tag": "kn-identity/v0.3.1",
+          "tree": "229c2939a88c9751c35e7035112b88e04f5a89ba"
+        },
+        "v0.4.0": {
+          "commit": "bc25c33fed32b7a7974ec673a1582cbe00bb3507",
+          "sourceCommit": "030b8336bbbaf3fed351eb1109305f572c0862c2",
+          "tag": "kn-identity/v0.4.0",
+          "tree": "e5800dc5fa63206a5450289a0387e053e64077d3"
+        },
+        "v0.4.1": {
+          "commit": "c340c0cb29336853b0320f6fed5829550936bcff",
+          "sourceCommit": "46438a8a3ccf21ab6430e00c6046dd6483da1d80",
+          "tag": "kn-identity/v0.4.1",
+          "tree": "de5e346985326e97716bcb7c66de95382315b3b6"
+        },
+        "v0.4.2": {
+          "commit": "17bf1f07d6724bc78917acad335a599029cbb9ad",
+          "sourceCommit": "ce53ab95baf0ec3e796098c453a8d94c75649a0a",
+          "tag": "kn-identity/v0.4.2",
+          "tree": "f2418cfff52fc5f1ab13ca6172d5adca971fd87a"
+        },
+        "v0.4.3": {
+          "commit": "45ee882cdcc2f2d3bde6dd1c308385e132572924",
+          "sourceCommit": "d46c17d90df7b4ad6619ede52e2705fc56a09468",
+          "tag": "kn-identity/v0.4.3",
+          "tree": "4d869d6effa942664d791c3df870281d9d513f56"
+        },
+        "v0.4.4": {
+          "commit": "62f30dca615225b73165446e5c068718645231ac",
+          "sourceCommit": "b3a8da63379f9587fbfcd62a4111a3a492543a41",
+          "tag": "kn-identity/v0.4.4",
+          "tree": "944f322ea3d7e7cb97d25707a66417d914bba8eb"
+        },
+        "v0.5.0": {
+          "commit": "aa955ac651d18bb4c12974aafe29d867bb8358fa",
+          "sourceCommit": "b526941a0eec806cff0b526f5b1753d3ae7898ce",
+          "tag": "kn-identity/v0.5.0",
+          "tree": "cd707ff70628382e7d9e512e0439bde479ab8809"
+        },
+        "v0.5.1": {
+          "commit": "374228fc5a3e9657bfc9c6f1f47ea387a004d480",
+          "sourceCommit": "0efc5278f0b7b698bd588fda0e6a1f976b0e8c18",
+          "tag": "kn-identity/v0.5.1",
+          "tree": "5be24cee4e755a3e937f05a0cc28afb455b90f28"
+        },
+        "v0.5.2": {
+          "commit": "46d162db660694a4f6487e667ffc1f6189024599",
+          "sourceCommit": "1e1f357cea73a3a0b0aaf4ca59abcd921f4ebd30",
+          "tag": "kn-identity/v0.5.2",
+          "tree": "59d24af89c7682c19ce7461d8122d1a619a23b80"
+        },
+        "v0.5.3": {
+          "commit": "0ea351517975e6fbb29df2798829df3d2bdf031a",
+          "sourceCommit": "784f4de2b02cb9e2b6e58dd76033def2f7a3a8c0",
+          "tag": "kn-identity/v0.5.3",
+          "tree": "41e9b331243ed1ce50be1144ab251cc6151beaf8"
+        },
+        "v0.5.4": {
+          "commit": "7e44b8416a9e2d348d815f61eb79ed6ec6198118",
+          "sourceCommit": "8dbf6769c7dbc15d4042f25fadf85121dff50d8d",
+          "tag": "kn-identity/v0.5.4",
+          "tree": "0bd818fb3707460f4a3ce628068c124bee0d03af"
+        },
+        "v0.5.5": {
+          "commit": "58bb6970c5d3ecda89171d82ffaa74eb38a2f88b",
+          "sourceCommit": "bf76a5be989e5fd9b4ccc711bb995512465ce828",
+          "tag": "kn-identity/v0.5.5",
+          "tree": "88507d2b8e479d8d7aee09695dc963bddf735b33"
+        },
+        "v0.6.0": {
+          "commit": "3ece10dfb32e1554138da25630ba7209825eb383",
+          "sourceCommit": "3a9db37753883cb9e024e0aa19ffcb42eb6c8ec6",
+          "tag": "kn-identity/v0.6.0",
+          "tree": "e65d117b06e601cbc7165ab4cde57ae70e4d6334"
+        },
+        "v0.6.1": {
+          "commit": "d37c244620b5a790ff6e3f0bf2b12de8d59f5d54",
+          "sourceCommit": "f83c442075bf977f2750365e57fcf98325f2f449",
+          "tag": "kn-identity/v0.6.1",
+          "tree": "90e0e493155fc5db8527a9c5112dd68e4be8c728"
+        },
+        "v0.6.10": {
+          "commit": "5f0d8b270ea421ff4f5005a89018d0bd13677959",
+          "sourceCommit": "9fbd4c81b429c33f501c8a39d31b758637054768",
+          "tag": "kn-identity/v0.6.10",
+          "tree": "71f37846b0ed4907c4712f9851794cddf2102854"
+        },
+        "v0.6.11": {
+          "commit": "909b61091774a18bc2e34228f2414ceff9dc972b",
+          "sourceCommit": "ca66f1e754b5caa6111882cf8aa916295d8cb604",
+          "tag": "kn-identity/v0.6.11",
+          "tree": "a21117bdfe22447febe4dc1a8658a9def1e1a9fb"
+        },
+        "v0.6.12": {
+          "commit": "6293ae66adbacd222989688e54148fdcc2f90967",
+          "sourceCommit": "804e1aa3fa2cc329dadfba6a53d41b58908e7477",
+          "tag": "kn-identity/v0.6.12",
+          "tree": "7f5d32702ec85cde3c2d4898b5309a2efc4d66d0"
+        },
+        "v0.6.13": {
+          "commit": "d31783472a2a1af06f9cf6808f41297aa245c8ef",
+          "sourceCommit": "d77c7b844bdd1eb66acafe9c01eda2e9c586b6c7",
+          "tag": "kn-identity/v0.6.13",
+          "tree": "74dc3f6c9d468d30bb6f44aad259b9d0a83e65ef"
+        },
+        "v0.6.14": {
+          "commit": "ec3be501f5bec6a50104b208f63f4aea442ada13",
+          "sourceCommit": "b874bef71d00ae8964f9303becd02961d56c8e9b",
+          "tag": "kn-identity/v0.6.14",
+          "tree": "c31ae31c036437ea4d65656b7a97402224767287"
+        },
+        "v0.6.15": {
+          "commit": "a6a00488d1624b8d7a8df1248a12a9838777f441",
+          "sourceCommit": "256d75146d75836452661ad86a30aab250518152",
+          "tag": "kn-identity/v0.6.15",
+          "tree": "ec5d81d81c2095b9a1ffb77cf3ce14dc6ba18262"
+        },
+        "v0.6.16": {
+          "commit": "d51fd4fe71c862d14ac2af7363fbe8519e6a139b",
+          "sourceCommit": "7f7025d5bff405059043abc27241784118030213",
+          "tag": "kn-identity/v0.6.16",
+          "tree": "c0f176bfd600445fca98c33cee15506b94b7bd88"
+        },
+        "v0.6.17": {
+          "commit": "ec1aa1c1839287868a9821ac78820a842e272739",
+          "sourceCommit": "fd6478ae812183dd5bd69f11a1eb499af4045e91",
+          "tag": "kn-identity/v0.6.17",
+          "tree": "24c0018d7fb28722f811ee310685495a2f09bf12"
+        },
+        "v0.6.18": {
+          "commit": "7cd3a9790e4c4045d536ca5081b9d31e83791c2f",
+          "sourceCommit": "2aaba4f277bb252615844bde2ed838d7ee843acb",
+          "tag": "kn-identity/v0.6.18",
+          "tree": "f271deca8eb993030eb5330ba90c24376bf95466"
+        },
+        "v0.6.19": {
+          "commit": "c449827fb0f0fb580e59af935cf2a0f5a940106c",
+          "sourceCommit": "a90062a46960028f8bc212d2a50def0f0620f7e2",
+          "tag": "kn-identity/v0.6.19",
+          "tree": "53dddcc7b1e438909888f5af6103bd53b04a231a"
+        },
+        "v0.6.2": {
+          "commit": "04bb17d323f83fcf2e1126d31e99832e4574869a",
+          "sourceCommit": "da112586102d1634c9adab510c91e4c0332a655b",
+          "tag": "kn-identity/v0.6.2",
+          "tree": "451764d135ebcb9cd60334c50dd04e7db9c5ad62"
+        },
+        "v0.6.3": {
+          "commit": "6722ecbc1cf55b5d7da57deac849abef79201659",
+          "sourceCommit": "fa7328f4a535b6f89de45abd84bda0aa18c4c144",
+          "tag": "kn-identity/v0.6.3",
+          "tree": "a991080c239bec8e923faea2f6d8e60a72aa3518"
+        },
+        "v0.6.4": {
+          "commit": "12fdb507144e13109a7f56514a19f2fc92ab98df",
+          "sourceCommit": "f2cc81f483ad11805a9b355c1f6a240a18e68678",
+          "tag": "kn-identity/v0.6.4",
+          "tree": "f7cef0fa0f1ce70bd77dc70d02daeb186af003c5"
+        },
+        "v0.6.5": {
+          "commit": "9308f90e812c557d402f0ec5e249b228b2e68de9",
+          "sourceCommit": "e6501ac257cf5646046c82dcbbfbe558a0c46c9e",
+          "tag": "kn-identity/v0.6.5",
+          "tree": "1e00af99aedd8a5d8a7637ea0745fb8ca7291012"
+        },
+        "v0.6.6": {
+          "commit": "8c3da9641cc236453e64e63e4ba80a1f0304a391",
+          "sourceCommit": "777b065f5dc091d063c256c7eb3914478c9d5f26",
+          "tag": "kn-identity/v0.6.6",
+          "tree": "6f013fe9b2beddfe608c75d822602b62143a81a6"
+        },
+        "v0.6.7": {
+          "commit": "d7661e5464b004c651605cd517be93a2f33b9747",
+          "sourceCommit": "968689aa422649a4d5d84f2dbdde897dc7fd2914",
+          "tag": "kn-identity/v0.6.7",
+          "tree": "fccd3834ba699210d7e77da4b8e3c613b28cc4c1"
+        },
+        "v0.6.8": {
+          "commit": "606c3c19c2f845289744bb0513be9234940a3b74",
+          "sourceCommit": "e4b9d56625e2579607a1562ca96fb4e25a78d0a5",
+          "tag": "kn-identity/v0.6.8",
+          "tree": "1386d0b3640166eea54494d74c2152541d3746b9"
+        },
+        "v0.6.9": {
+          "commit": "4ed174f276a0f92be6768fa5bd14983c78e5d7a4",
+          "sourceCommit": "1b373553d229ca0a4612afc6b7ef0f324745510f",
+          "tag": "kn-identity/v0.6.9",
+          "tree": "f543becb505e18140701f9500b5040104f0f71d7"
+        },
+        "v0.7.0": {
+          "commit": "5230665ab34b9b04ce5bd1f90678b28e4a8db13a",
+          "sourceCommit": "07e7188206006e9b5d2b18bca1cd3fdc71119720",
+          "tag": "kn-identity/v0.7.0",
+          "tree": "eba7334cb2b72ca59af61db1d6064e75e6f0b472"
+        },
+        "v0.7.1": {
+          "commit": "5eb634564128d9ca67ccf098d9870304cf27212c",
+          "sourceCommit": "4ad2da5aaef531bf0332aba51607fca7c50a18a1",
+          "tag": "kn-identity/v0.7.1",
+          "tree": "1014fc0bbb1301036197a2414f3dd5c9ae67cadc"
+        },
+        "v0.7.2": {
+          "commit": "913baeeefd922433df0ab95c06328b52a78e273f",
+          "sourceCommit": "faa4d6bfa610580f074111071f2bec81f01a384b",
+          "tag": "kn-identity/v0.7.2",
+          "tree": "2e0d903cda5c36fe98a83ff5e39f5f44d6ee2407"
+        },
+        "v0.7.3": {
+          "commit": "77db8f2845e74cc14003a5c2d1f5c1e23b970f49",
+          "sourceCommit": "1dc9ef99a364db798a8a6e871b1a0c9784096b43",
+          "tag": "kn-identity/v0.7.3",
+          "tree": "d7ce9a5b57f8371eddbbed2bc79b25cafbdb3b92"
+        },
+        "v0.7.4": {
+          "commit": "1928d3d0fd617a5f6eaf1b3465305946ff38ac1f",
+          "sourceCommit": "e2c84bcc1f2d35a06d8da29a2acd61bc5438fdaf",
+          "tag": "kn-identity/v0.7.4",
+          "tree": "a377e9403e03cabe2929ddd1972c59b9e8f162b9"
+        },
+        "v0.8.0": {
+          "commit": "cff259331f1243d5bc234290ac8ec6a2ac3e9d22",
+          "sourceCommit": "30f2dc5220d14872b9953d0db5bf363add9e1b30",
+          "tag": "kn-identity/v0.8.0",
+          "tree": "d1590aa87249235ab9ca636890d7f101d51a7d8b"
+        },
+        "v0.8.1": {
+          "commit": "1970b5974e6bd27bc5fe2db5c1994a5a0a52a621",
+          "sourceCommit": "83b368fb8c08ec74dafa4565b3f62731e6d9ea20",
+          "tag": "kn-identity/v0.8.1",
+          "tree": "4f25cf32db6c211655099299bdf3b6504b73b029"
+        },
+        "v0.8.2": {
+          "commit": "506caae912fc961affbc02831f9554402b5460eb",
+          "sourceCommit": "40232929978d967df6a9e4c582eabf0d27f99d4c",
+          "tag": "kn-identity/v0.8.2",
+          "tree": "9573ea7c4f1d7c53e8ff20860c29eee8b732cc7a"
+        },
+        "v0.8.3": {
+          "commit": "409cb913b5c1b47001e52dbb9fb279b7a6ff0a9b",
+          "sourceCommit": "cc0b04cdae1ab6e7a0ad9666b5b0d06a6cbb837b",
+          "tag": "kn-identity/v0.8.3",
+          "tree": "b02ca6a75af4bf889945220547ae766950c5866f"
+        },
+        "v0.8.4": {
+          "commit": "2ce930ecc5bfc96d7fc2d724957b33cf77bc2353",
+          "sourceCommit": "091070b5894267613b41020eb042b7cd3688ecd7",
+          "tag": "kn-identity/v0.8.4",
+          "tree": "25685ef7ee99df7c36a90c098d989195c2c50fa6"
+        },
+        "v0.9.0": {
+          "commit": "9c3d70fb34955515855db67fac3f5fc31f3d16e8",
+          "sourceCommit": "85662bd888a38548d2765be4d3e812f5868ecd83",
+          "tag": "kn-identity/v0.9.0",
+          "tree": "6b7df42996febab87497280981dbab70c77643e5"
+        }
+      }
+    },
+    "kn-notify": {
+      "commits": 109,
+      "rewrittenHead": "98b29cfff5747c707d2ae1870fa4f92048e10c7f",
+      "source": "kelta-io/kn-notify",
+      "sourceMain": "d090c96db214c1d4fb5eec272fd0826718458a0c",
+      "sourceTree": "8bec463de5f00a9ecfa1e40e92b1a61a157d1640",
+      "tags": {
+        "v0.1.1": {
+          "commit": "abe5dd0dfcfeebfdf856760180a4ee55d67955fb",
+          "sourceCommit": "a268b35f9b98082b081130e3702ea310342e703c",
+          "tag": "kn-notify/v0.1.1",
+          "tree": "7d97c56b1f6c2615a89bfacbd91c1e6e4ca53783"
+        },
+        "v0.1.2": {
+          "commit": "ddaa4ec38ebc799aaf84363b3c85e004e102b538",
+          "sourceCommit": "8a11607b839869330123a2e949370aa68d4a74eb",
+          "tag": "kn-notify/v0.1.2",
+          "tree": "3153579e577bc078c9909094b889f58c24318805"
+        },
+        "v0.1.3": {
+          "commit": "6f70f9125f9c785511c0b9dd3efe23bea64340f3",
+          "sourceCommit": "f2f9bfa247267df96ac9cc862d38369fabb43199",
+          "tag": "kn-notify/v0.1.3",
+          "tree": "2ce4d7ff29948e127facacc37b93037c6364cfeb"
+        },
+        "v0.1.4": {
+          "commit": "7e0eefe7eb4b34d37706bd75540ffd07f37e3bd2",
+          "sourceCommit": "eac1d712e3aaf9fa97912a81f42b689fe9474bc4",
+          "tag": "kn-notify/v0.1.4",
+          "tree": "a5a6febf6afc01bb30d2e9742a6cff3fe1ab3f16"
+        },
+        "v0.1.5": {
+          "commit": "745326f769a50a88ae44d414cba800d581fd9318",
+          "sourceCommit": "8f4bcd75939ba0aa330338c8a74f62e91b6077af",
+          "tag": "kn-notify/v0.1.5",
+          "tree": "7543b44c15473f296c4c7fb9f108959c6073f39a"
+        },
+        "v0.2.0": {
+          "commit": "2f735cd0de790dff9db1c53a7039925b9e70981d",
+          "sourceCommit": "0e0ed19cba4d1134a96b6ad48fee0d11444a9b60",
+          "tag": "kn-notify/v0.2.0",
+          "tree": "10a3faf22fe20124540a5b0cc7cc6a70af368c2d"
+        },
+        "v0.3.0": {
+          "commit": "b2f7c83c56d0c01693176a8706d1917021d9e5f9",
+          "sourceCommit": "996867fbe0e0bb4fc246295a8d291438d36d6a94",
+          "tag": "kn-notify/v0.3.0",
+          "tree": "5e7831d568371666fea663ebe071b99966fe067f"
+        },
+        "v0.3.1": {
+          "commit": "094c48afa52301d51e4bbf8f88e31dab7c8f1b23",
+          "sourceCommit": "feb81e044f5ec16b64ea7c219cd980e9161b09d4",
+          "tag": "kn-notify/v0.3.1",
+          "tree": "26c5ebe58305e649d4345c028a10c5d8522ab2e5"
+        },
+        "v0.4.0": {
+          "commit": "96cdf3a729fddee6b803e486496efc73dc23ea3c",
+          "sourceCommit": "43f00efb1c8dc04d695d8b2d2dbc3e9145e99391",
+          "tag": "kn-notify/v0.4.0",
+          "tree": "d920ef6714fb904b981d104e9ad2e3f154775164"
+        },
+        "v0.4.1": {
+          "commit": "d10d64928d2f11286c45ee90d7ec55d951ff557b",
+          "sourceCommit": "ce028e2f7d4c06a868807b9bd6151ff4399323ef",
+          "tag": "kn-notify/v0.4.1",
+          "tree": "d387a001b291ce9014a7e8d640488c3eb3d1e446"
+        },
+        "v0.4.10": {
+          "commit": "e7736013f1cd028586bdcedc6811a677d3a8016f",
+          "sourceCommit": "8f26a71e16879e24ab31e037b0213627a055a1b2",
+          "tag": "kn-notify/v0.4.10",
+          "tree": "6751a1151f0efcb3f925d047c9cecdd2dc46c5d3"
+        },
+        "v0.4.11": {
+          "commit": "69de6c0525f835bb2114e3ee77ab007ab9385491",
+          "sourceCommit": "24278fd96e648761a7983f23614d798994438728",
+          "tag": "kn-notify/v0.4.11",
+          "tree": "089717792a9c65eccd669071d34c2e1e88bf9ff1"
+        },
+        "v0.4.12": {
+          "commit": "88ea1e957a82f42aec910e5d74de17eff746a179",
+          "sourceCommit": "6965ea52376f466090283859e56e9b38a3dc527e",
+          "tag": "kn-notify/v0.4.12",
+          "tree": "e879c03f85bc7b64025ede7d0e297310d69b5d78"
+        },
+        "v0.4.13": {
+          "commit": "d97eb98aa86e5ac1280974f0e3658e4956799e94",
+          "sourceCommit": "b94c46e5443696923e34ecc8dc66242c69c2994e",
+          "tag": "kn-notify/v0.4.13",
+          "tree": "b40e20937661c4e751a24297b68c7c3f6c62920c"
+        },
+        "v0.4.14": {
+          "commit": "0e0f17a6b537a4581ca61a0a76d22bc6f2f033ae",
+          "sourceCommit": "c1697b457cd43dbaf496ef3df2445a2b73eb7ba2",
+          "tag": "kn-notify/v0.4.14",
+          "tree": "08ba8a178d3cd591fdd73a7f479151716ac555dc"
+        },
+        "v0.4.2": {
+          "commit": "7dac90d70d1e32c34973e5ea44852db702624cb0",
+          "sourceCommit": "bc1c475d7d2bff409a62912f81205f28caf3863b",
+          "tag": "kn-notify/v0.4.2",
+          "tree": "dc2766c62b26a1943919536e658ed09c9b6cd601"
+        },
+        "v0.4.3": {
+          "commit": "59039ae643010b36e3689f97a357348ce36e845b",
+          "sourceCommit": "ae04031a702bcec5758d7cad5d6c321b7fe01336",
+          "tag": "kn-notify/v0.4.3",
+          "tree": "720b163cc01db959f1a7ea6b0b8f8a165fa7a67a"
+        },
+        "v0.4.4": {
+          "commit": "4fe94c9f5efd46fe3508467552ab77cfb37d0f36",
+          "sourceCommit": "8e52c1fce11f70efa74cc31ea0320ea5af3e9dea",
+          "tag": "kn-notify/v0.4.4",
+          "tree": "08d40e02fa6218fed9d446b8e5df3759d482e829"
+        },
+        "v0.4.5": {
+          "commit": "843bda69428e9876bb4a81a8a85c637ef6a931bc",
+          "sourceCommit": "c8d1efd8c6768f803d2b333133ad30688bac1783",
+          "tag": "kn-notify/v0.4.5",
+          "tree": "5579a9dabbcc097d0210ee8958be12edd35dd4dc"
+        },
+        "v0.4.6": {
+          "commit": "f5249380299fd139ad241b8c3a4d36400aefde4f",
+          "sourceCommit": "6f4c86408e52724e12f9abf1ccdceedf8a1473f9",
+          "tag": "kn-notify/v0.4.6",
+          "tree": "d186a62b03116beb3c783663f53901ef9003667b"
+        },
+        "v0.4.7": {
+          "commit": "e737b98e3b49d6fb2745d276ac1f0309977f528c",
+          "sourceCommit": "845b74d0a5ea056981f8f4d745d9d3bdaa9bd5b9",
+          "tag": "kn-notify/v0.4.7",
+          "tree": "0be875105eec6a5078605b763cadfa0476ec1f30"
+        },
+        "v0.4.8": {
+          "commit": "561905d17140626ea62e5cc436399c7cba2319e5",
+          "sourceCommit": "522dfb9030e97ef53ff0e1933bb8979d1c656999",
+          "tag": "kn-notify/v0.4.8",
+          "tree": "e7df4592000bca710d0510bfd0131a40cac8370c"
+        },
+        "v0.4.9": {
+          "commit": "17e17fd48aba9567f7f09609a88558fef3174194",
+          "sourceCommit": "edb468c78e845d93004ac5d72aaafefa8434902c",
+          "tag": "kn-notify/v0.4.9",
+          "tree": "68b7291b3bcb3485de3e106d71ffef9ce6213cce"
+        },
+        "v2.0.0": {
+          "commit": "93eea3001a76d617c0f2b9bf3c2cc958ea66029e",
+          "sourceCommit": "63580d0688b18273ffeb5210816f3507c2909d20",
+          "tag": "kn-notify/v2.0.0",
+          "tree": "bfedc4045762f05d101cb89f08ac718baf9fceaf"
+        },
+        "v2.0.1": {
+          "commit": "b149df7227162c8b97848bbba166b4a598a96a85",
+          "sourceCommit": "33c9efb5aedfb8f37015c5f1ef35e69a86e5f607",
+          "tag": "kn-notify/v2.0.1",
+          "tree": "5a48bd0fd3e2cc7d5d5a0843b3be76b90347a53f"
+        },
+        "v2.0.2": {
+          "commit": "417322bf57fc54dfc61c56626a1036e3bf2ded9a",
+          "sourceCommit": "53488483db13432542d00610a803044455cda948",
+          "tag": "kn-notify/v2.0.2",
+          "tree": "e9122178bc35ec6cf55eacb4596d9d0a15b88614"
+        },
+        "v2.0.3": {
+          "commit": "e8c716e30913a2e0ac3182ed3e7d45584563854f",
+          "sourceCommit": "c3367abdf9bca28689b2f639c179645001dc5e11",
+          "tag": "kn-notify/v2.0.3",
+          "tree": "b6e47560d53a4f99e17a8189baf18db7f565b41f"
+        },
+        "v2.0.4": {
+          "commit": "51bef5d1d30a12b64f69619a43134fbd9e289aa6",
+          "sourceCommit": "86db29f4fe70e90c5e2b54be41ef225a25ff719d",
+          "tag": "kn-notify/v2.0.4",
+          "tree": "4d56efa7102b45ceece687fd2015a51228280177"
+        },
+        "v2.0.5": {
+          "commit": "68aec4eb7b1e442eb4282c092e68f3c380fdd980",
+          "sourceCommit": "8806cdceaac8f84e24228d520aa1ef3f99bc4a4a",
+          "tag": "kn-notify/v2.0.5",
+          "tree": "182b61258259b0dc2972589f2f04b988e9d9d6ac"
+        },
+        "v2.1.0": {
+          "commit": "98b29cfff5747c707d2ae1870fa4f92048e10c7f",
+          "sourceCommit": "d090c96db214c1d4fb5eec272fd0826718458a0c",
+          "tag": "kn-notify/v2.1.0",
+          "tree": "8bec463de5f00a9ecfa1e40e92b1a61a157d1640"
+        }
+      }
+    },
+    "kn-protocol": {
+      "commits": 256,
+      "rewrittenHead": "0ef77b8bba45a656fee6a277a67afb16c8d7921d",
+      "source": "kelta-io/kn-protocol",
+      "sourceMain": "18698198d9b2ea3bdb9b473302f47be7abc7c15d",
+      "sourceTree": "33d8cde01513d764ffa7923653f09c838164cdfa",
+      "tags": {}
+    },
+    "kn-sdk-rust": {
+      "commits": 124,
+      "rewrittenHead": "4c70a65991c77654968e3597671a46b26e04a05b",
+      "source": "kelta-io/kn-sdk-rust",
+      "sourceMain": "c9377b0f0fc967faf56ae9171a6b0554c3c37b6f",
+      "sourceTree": "e84b71924304f9d483884c7ede2af1415f5446fc",
+      "tags": {
+        "v0.1.0": {
+          "commit": "0b3c1b53205528e4984b8e4add353494a04db7ed",
+          "sourceCommit": "c32b8638d70af1e03dc1b4d2c4e4b24e83d33762",
+          "tag": "kn-sdk-rust/v0.1.0",
+          "tree": "8933a0c9284a8c24f9151b0b2311f2f6fefce135"
+        },
+        "v0.10.0": {
+          "commit": "2af3fb7276e82e0c3086786190ac356f7a143c13",
+          "sourceCommit": "941ab3a3fb7fb3ec054ee0d823520b9129150c52",
+          "tag": "kn-sdk-rust/v0.10.0",
+          "tree": "319c6698c1ca6a2f2c900df7a9348544e7c45609"
+        },
+        "v0.11.0": {
+          "commit": "313301964480ec5140028a932babacabd4f3df9b",
+          "sourceCommit": "41abc48b09ce005f58fc8c425fd279c7a0fbacba",
+          "tag": "kn-sdk-rust/v0.11.0",
+          "tree": "bf8ac5e84534ce8533ed97390aeafc66f76428cb"
+        },
+        "v0.11.1": {
+          "commit": "bf2c9b104d97ed709d44266af40ebf3022202ad6",
+          "sourceCommit": "2fcb608d98364df9991e127989e481c9ab651d67",
+          "tag": "kn-sdk-rust/v0.11.1",
+          "tree": "43cd9c697aaf253d7b3ed3b6695dc363de03ede5"
+        },
+        "v0.11.2": {
+          "commit": "3b90dd5c6fe22a8decfa57c28cd615fdf981e30b",
+          "sourceCommit": "c9d121e60300d106a7a13778f3e4eb26daff71c8",
+          "tag": "kn-sdk-rust/v0.11.2",
+          "tree": "52ad0002244a206503012e394eaefb806e6d4bf7"
+        },
+        "v0.11.3": {
+          "commit": "61d65c964f0e7206f1219439f81f8b2172dd1d14",
+          "sourceCommit": "ac5489b54731a1dfc0ebb7e5af1505d72ed2f9ac",
+          "tag": "kn-sdk-rust/v0.11.3",
+          "tree": "b519c1a5f256fdd4dce98fcc1f30f5bcee5bdb99"
+        },
+        "v0.11.4": {
+          "commit": "e528af5ad6932b411dcd5243bdb56a077a116e0a",
+          "sourceCommit": "2cc0b31dc7e812d371ac4a6cbe35a97c2d2e9c29",
+          "tag": "kn-sdk-rust/v0.11.4",
+          "tree": "946b69cc00e727cfcee9958d3fbb760e51c7c716"
+        },
+        "v0.11.5": {
+          "commit": "23563c643140d3af1104b7d332666dfdcb20faee",
+          "sourceCommit": "b5d4fb28d064d742d764355db542155d7fec85c5",
+          "tag": "kn-sdk-rust/v0.11.5",
+          "tree": "aa8a2491d56b6729a5b3f8a4fa7b7f5f82e9a310"
+        },
+        "v0.12.0": {
+          "commit": "35baa1c69c3927e1c0f098d3432f181ed5c84a6d",
+          "sourceCommit": "bf48f207173dc12a82b57205407b72071d3ffe14",
+          "tag": "kn-sdk-rust/v0.12.0",
+          "tree": "6a0da2956f4e5078d1be7f4d5dd0a7b1c4b9c361"
+        },
+        "v0.12.1": {
+          "commit": "f45840d3afcf80a542178d47fdc6d775f35dc3e7",
+          "sourceCommit": "594dfaa9c0fefbfa57516fac0f3cd9a84de0eba6",
+          "tag": "kn-sdk-rust/v0.12.1",
+          "tree": "4c20d2dde48b435e554fffc52bb000ca0933e6ca"
+        },
+        "v0.13.0": {
+          "commit": "0b736697f632670c11fdb7b39ad8ef3e130c801b",
+          "sourceCommit": "4579b6e1e1367aad44240c986910c77273d89c23",
+          "tag": "kn-sdk-rust/v0.13.0",
+          "tree": "39fb3a68996f142f3e97078384f1a5c5b6ef5ada"
+        },
+        "v0.14.0": {
+          "commit": "08633d51964f5fa9a198b4012bcf144ff610dacf",
+          "sourceCommit": "86e99970f0ece432d302ea4beba062ccc49905c5",
+          "tag": "kn-sdk-rust/v0.14.0",
+          "tree": "627a21591628cad8f0f7348a7dfa2e9e1290ffeb"
+        },
+        "v0.15.0": {
+          "commit": "205241b921b42d6d221c9757b5b0c80f061c5b43",
+          "sourceCommit": "89fdb626ea8778ccd20439d8dc0203a55be9b4ae",
+          "tag": "kn-sdk-rust/v0.15.0",
+          "tree": "48456f898419ad3a89be3a6afad4b1599fb25638"
+        },
+        "v0.15.1": {
+          "commit": "ca0a98396901f9ef1ad3c83a6fba5e0ba0c63521",
+          "sourceCommit": "88d725ad1011d207f488b74fdfd00bbb57bd51af",
+          "tag": "kn-sdk-rust/v0.15.1",
+          "tree": "36c263133b5a84fb5b79b440450409fdc87e0ab8"
+        },
+        "v0.15.2": {
+          "commit": "b6876e9f391b8a5829c3e07b039cb66d4b5104b1",
+          "sourceCommit": "35baebf60f92f27d9d0749cd1940d4b7220fd8fc",
+          "tag": "kn-sdk-rust/v0.15.2",
+          "tree": "1edccdd18696132249cb684573aee13acda81886"
+        },
+        "v0.18.0": {
+          "commit": "e97d7fe1726c213ab9d7d06f11da047babbb2c7b",
+          "sourceCommit": "191a9383334d613448c323170f94868bdbf063d0",
+          "tag": "kn-sdk-rust/v0.18.0",
+          "tree": "5b13e698aa02d0bbf70829c204cfb67f582042ce"
+        },
+        "v0.19.0": {
+          "commit": "af7f97904ed68a776ab9ef0efec7000394a48ffc",
+          "sourceCommit": "1f9f807e1329b652d834ec9a80c71aada6079613",
+          "tag": "kn-sdk-rust/v0.19.0",
+          "tree": "a96b156ea7af972e6a374d1fdcdb3026ec1d9b72"
+        },
+        "v0.2.0": {
+          "commit": "d58116f07520ce5fe83f356041eb3c4d71c0ab03",
+          "sourceCommit": "62efdb573832c586ce771f9f24684b599db04099",
+          "tag": "kn-sdk-rust/v0.2.0",
+          "tree": "1967cad578d5cfc6f34bbfa03476f6151f88e87d"
+        },
+        "v0.20.0": {
+          "commit": "abef12168f241a9b890e33e5f7480de821780bdc",
+          "sourceCommit": "3ec4a455b3c9a323e2fe2e2404fcb3608affb2de",
+          "tag": "kn-sdk-rust/v0.20.0",
+          "tree": "11dd393b4c810d0cc7280bdcee2146d1a1d57684"
+        },
+        "v0.21.0": {
+          "commit": "c88f7743d58a6a2be0a85414bc8425acb299e35f",
+          "sourceCommit": "be93006e257f36b16867a54da85f6cbdd50b5221",
+          "tag": "kn-sdk-rust/v0.21.0",
+          "tree": "646be7c73d68654f7196ed96b09ce968077fc59c"
+        },
+        "v0.22.0": {
+          "commit": "0a202b38657756291151a66400ea8cbb5158afb6",
+          "sourceCommit": "e5654bbd857aff04371c117fee3cc7dcc2ba5e26",
+          "tag": "kn-sdk-rust/v0.22.0",
+          "tree": "9752a016187a627d5b0f4a9bd19499bf475d90bf"
+        },
+        "v0.22.1": {
+          "commit": "bfd4c8911263f8879b0e8febc487dfaca5c1ebb7",
+          "sourceCommit": "ecf192ca356faff9d3d0f70935a86f6f347205bd",
+          "tag": "kn-sdk-rust/v0.22.1",
+          "tree": "bf884de0931037cdee20a84009cdddf9ef8cd7c8"
+        },
+        "v0.22.2": {
+          "commit": "814d55f7728439b5691fc42de7ae1338e863cf78",
+          "sourceCommit": "10db54f73b6d6e64730dedecfe3a9b2edc85f2b2",
+          "tag": "kn-sdk-rust/v0.22.2",
+          "tree": "9c56a566bf5f6bd39fdabb15b5264eddfb6a3617"
+        },
+        "v0.22.3": {
+          "commit": "f65ef09ad0eb31a45c9e3b2ee21cc5a7d9fa77f4",
+          "sourceCommit": "d5d92e120b484265219418c94565894d5d2cffd4",
+          "tag": "kn-sdk-rust/v0.22.3",
+          "tree": "c6d5b463bb35597e189499c85953776fa5cf8011"
+        },
+        "v0.23.0": {
+          "commit": "eea5336d0dcfd34add3bc9ffddfa75c087fc27e4",
+          "sourceCommit": "fe59f02454253bdbb2fab93411c83f8efe6ab37a",
+          "tag": "kn-sdk-rust/v0.23.0",
+          "tree": "1ec229dfadd3b45f06a1186306722b862891bc55"
+        },
+        "v0.24.0": {
+          "commit": "c4282dd3f9e2134f98c4d3f7784605d20c1010f6",
+          "sourceCommit": "956671eac97ed973ce2cf051ea9f2b0b3fdd2aed",
+          "tag": "kn-sdk-rust/v0.24.0",
+          "tree": "f4ac8018b2ad612e78dac19fc5e0d8771a6d5ca3"
+        },
+        "v0.24.1": {
+          "commit": "d163eb6df979e27ea667dd85fbbd71a1ef43ddc5",
+          "sourceCommit": "7bf6e9621781de6cf466b448d7166fa4bc832adf",
+          "tag": "kn-sdk-rust/v0.24.1",
+          "tree": "0ed2b8b8f58cc8028b754aeee5e1b8178658851f"
+        },
+        "v0.25.0": {
+          "commit": "8ed501b8ce49ece966915cd4a66a3756a22c8d28",
+          "sourceCommit": "6e0a38bb618611420fe6d1d5165ffd95fba61235",
+          "tag": "kn-sdk-rust/v0.25.0",
+          "tree": "b6dc0c786aef755bd2376d605c88b1a33e9f8978"
+        },
+        "v0.26.0": {
+          "commit": "c45eaf7338d1f05f9cec6c1e47d8d80ccbb31f4e",
+          "sourceCommit": "47d6c750354b4ddedd23bcc7d185f1db5617045c",
+          "tag": "kn-sdk-rust/v0.26.0",
+          "tree": "fe3d02730d11dec06fa2283b91089554f0b18fb2"
+        },
+        "v0.27.0": {
+          "commit": "e4f6de5bd55d8faeab6c8f9045ee4cc325578577",
+          "sourceCommit": "7d7e65044cea027dfa32145a006e08caf313efa3",
+          "tag": "kn-sdk-rust/v0.27.0",
+          "tree": "e41d741a98ecc953d16ec2d3fe7fbfc87b5637e3"
+        },
+        "v0.27.1": {
+          "commit": "b4e56a5e305267103cd1711e606e1bccdbffaa53",
+          "sourceCommit": "651d27d6bb1763b38a7d3d73a784b7e5ead5cda6",
+          "tag": "kn-sdk-rust/v0.27.1",
+          "tree": "dc870c9cbf2a1cc2dec61d99736d38b65703bc13"
+        },
+        "v0.27.2": {
+          "commit": "47b470b4a8e0d200b84580ff918c485818aca8a6",
+          "sourceCommit": "e7af3db0ebe74e15325bd192df80a7470ff69225",
+          "tag": "kn-sdk-rust/v0.27.2",
+          "tree": "b0f71c0bea89466ea01d7787abd5b54bd84d4e35"
+        },
+        "v0.27.3": {
+          "commit": "ae3a21fcd32eab774275e91223efeac5e03553b8",
+          "sourceCommit": "807fa583c217c740a487d29cfa9def8641ddd821",
+          "tag": "kn-sdk-rust/v0.27.3",
+          "tree": "f642f629b709522a4ce06090f5cd8e17d11a45c6"
+        },
+        "v0.28.0": {
+          "commit": "4cb079021cef25e2bfaaa643b76da67e7567dee8",
+          "sourceCommit": "34a222df1ab21cf1898e2fec2de2702d895351e3",
+          "tag": "kn-sdk-rust/v0.28.0",
+          "tree": "77db1c8832c2df8049d19032fb28ac58ddac0ae1"
+        },
+        "v0.28.1": {
+          "commit": "1a887fd2c89189c3469fb5c984bf994b3db8749a",
+          "sourceCommit": "edfebb61e38b53a65ede24d579d0b3b784a017e8",
+          "tag": "kn-sdk-rust/v0.28.1",
+          "tree": "5f2dee5a0b92ca5bf6cc8ea0c52f16ab51607fa1"
+        },
+        "v0.28.2": {
+          "commit": "c8d5b0410e4e74d4c130798d70b5950ca6c1eab6",
+          "sourceCommit": "f81dc85c5a95ca6c81744f347daa9a1885e9dcbf",
+          "tag": "kn-sdk-rust/v0.28.2",
+          "tree": "20b287896b9bb33cf61e6487f327c225a12bfad9"
+        },
+        "v0.29.0": {
+          "commit": "a6221eac2280064cfac65ee1146d56edde4a4242",
+          "sourceCommit": "8f466c67cd20ad9bceca5f8fd7d741b9b9e8ff36",
+          "tag": "kn-sdk-rust/v0.29.0",
+          "tree": "f0c637dd022f8333f03dfb1b208269d65b5c64d2"
+        },
+        "v0.3.0": {
+          "commit": "eb6b9eeede64378e7272ae01228ab6c774072e33",
+          "sourceCommit": "5ce22291a2a07a8075f6da668394df273514061b",
+          "tag": "kn-sdk-rust/v0.3.0",
+          "tree": "f6195f682b560bb8fe90c96efbd36adf2881629f"
+        },
+        "v0.30.0": {
+          "commit": "bb6f9efb6843ac919cfac44031dd78322a21b8e5",
+          "sourceCommit": "c80d3da629e99c07deeff6008fb2ceb95c5c1404",
+          "tag": "kn-sdk-rust/v0.30.0",
+          "tree": "a8371b3154f79b13573f0711aeac66864eb748b6"
+        },
+        "v0.31.0": {
+          "commit": "eeec121b061890e47432ea7f2d3401326a161fd1",
+          "sourceCommit": "4fe5d898eb765318d920594984d3565f8602c2e0",
+          "tag": "kn-sdk-rust/v0.31.0",
+          "tree": "055cc0f8b8dacf3a15caff4e983479d266c9dbae"
+        },
+        "v0.32.0": {
+          "commit": "b16b51dacbd5a615074f11fead51276812618a5e",
+          "sourceCommit": "038260deeb6954b69e84244df558332cc7324016",
+          "tag": "kn-sdk-rust/v0.32.0",
+          "tree": "8c7c3c02fda788432ec7c41c9449e48268dddd9a"
+        },
+        "v0.34.0": {
+          "commit": "c39ba90db830657bff7ed2e8a6d7ad48115de022",
+          "sourceCommit": "b368d068a468632cd86133a25bca7475691d1ff6",
+          "tag": "kn-sdk-rust/v0.34.0",
+          "tree": "a8604773c0f3719665b36ce5b0957186a1ad891e"
+        },
+        "v0.36.0": {
+          "commit": "2ee22d9978a5c570265877afee85dc7bafcbe8b3",
+          "sourceCommit": "39b7670c68faa8a5ac7bc8edf53b9f4a969293b0",
+          "tag": "kn-sdk-rust/v0.36.0",
+          "tree": "9fa3ea74afc0966c246a58f4582081bd92568981"
+        },
+        "v0.37.0": {
+          "commit": "ae6b2f96ffb8c9fd99d4620dc54c385534dcf324",
+          "sourceCommit": "43981074124e8b09b0a844de28b42bca38b3a823",
+          "tag": "kn-sdk-rust/v0.37.0",
+          "tree": "c32492d60392574b2e969c64f8fcc97bc5cdddd7"
+        },
+        "v0.37.1": {
+          "commit": "be88033dcc2edaa56b751d073ea50d0cdc3a7a61",
+          "sourceCommit": "d8d4374fd271a6a7d97fa3e4d40439a3309ad8eb",
+          "tag": "kn-sdk-rust/v0.37.1",
+          "tree": "ad41e2a3d914f7fa2770b0826ecf108798dec195"
+        },
+        "v0.37.2": {
+          "commit": "529d8a540ac2a59473fe80fe6bd5ea9475499e2b",
+          "sourceCommit": "91b8746c668be504d5c5d7f706a684e493b9f89f",
+          "tag": "kn-sdk-rust/v0.37.2",
+          "tree": "03194d716ef92dc09829bb227dd4fc5ccc9ff6ac"
+        },
+        "v0.37.3": {
+          "commit": "f3c092f161f0eabfa0c7d8d5893afc96de1ba600",
+          "sourceCommit": "a02d8e2b1d1694a80cef44df6debabe88eb3db28",
+          "tag": "kn-sdk-rust/v0.37.3",
+          "tree": "8a7224ec767d57bb51164b7ed24dec9217ea46c5"
+        },
+        "v0.38.0": {
+          "commit": "dadadaf1378ef614513b55bbe0f6b5f428c898d3",
+          "sourceCommit": "a6b39997b9d2cc70f96cabee7802d1862158b67b",
+          "tag": "kn-sdk-rust/v0.38.0",
+          "tree": "5b6c7c51c9b15fb5971df405db5a86fda91af1ca"
+        },
+        "v0.39.0": {
+          "commit": "0664cb6b5d4873c5720e668ced6d51b45fa91814",
+          "sourceCommit": "0ce5cdbbbd7af446fbf7139a2248f681bc602e75",
+          "tag": "kn-sdk-rust/v0.39.0",
+          "tree": "25a2c819f2ce8c420b6dd3391ee22ccf883771e3"
+        },
+        "v0.4.0": {
+          "commit": "dac53ecce2f57cd76a0a84d0cf3ec0397b6c3d1d",
+          "sourceCommit": "ac899a551229814e08d2371a2f0475cbf49915e2",
+          "tag": "kn-sdk-rust/v0.4.0",
+          "tree": "d4d895c0494f552d0f5ffc7736629c25d8f8bda1"
+        },
+        "v0.5.0": {
+          "commit": "c533dd0952c759a76f611db273ba0005662199d8",
+          "sourceCommit": "069d18dced3877f8af0559eaf96fb04a1bf9cf8f",
+          "tag": "kn-sdk-rust/v0.5.0",
+          "tree": "130ecf21fa057a9cfc02207921848b4408797c31"
+        },
+        "v0.6.0": {
+          "commit": "8526a9755002cf3d4cbe33f054abced6b45d764a",
+          "sourceCommit": "26a61e1ec9d26860c6ba066aed8dcd6953102f73",
+          "tag": "kn-sdk-rust/v0.6.0",
+          "tree": "a3961e6161265e84a0558e77bbbd63827bce4e8c"
+        },
+        "v0.7.0": {
+          "commit": "75d1a46a021d659e9b686284ac212e2defca3ce2",
+          "sourceCommit": "f52070c59ad3556275630ef362a4c939bd4ddd4f",
+          "tag": "kn-sdk-rust/v0.7.0",
+          "tree": "1b94ddc56ff5b3d3860be1c25dc2bffd8ffc6611"
+        },
+        "v0.8.0": {
+          "commit": "8ea96308fb8c5e68ce634474b600efc77b5d52fc",
+          "sourceCommit": "1935cdf6ffd056c3e7f92920aa57b0e30c9a1dfe",
+          "tag": "kn-sdk-rust/v0.8.0",
+          "tree": "4882870e0b72063a8bb0e3f20c456671811b3f4a"
+        },
+        "v0.8.1": {
+          "commit": "799088940bbcba2a6171a1109e2bcc16da10bb16",
+          "sourceCommit": "4e9aab006f5f908b807cca9a1aab981f607115f5",
+          "tag": "kn-sdk-rust/v0.8.1",
+          "tree": "859a41b5de0faa6d8907123551e9942aa6b76cb4"
+        },
+        "v0.9.0": {
+          "commit": "9dbfcfadafe9b77b4f8e9c0b185ccf0f6792f4a6",
+          "sourceCommit": "faa752dc1071cfb8f099b8f7975a7bac01edabb8",
+          "tag": "kn-sdk-rust/v0.9.0",
+          "tree": "d0c3cc5f94d3c74691f89c5e360de00ee7f94838"
+        }
+      }
+    },
+    "kn-sdk-web": {
+      "commits": 109,
+      "rewrittenHead": "30339ca27dff57eaab6f56902e7d8c3dd1e08848",
+      "source": "kelta-io/kn-sdk-web",
+      "sourceMain": "eba53248df2cb253ce296ca5b6823208699421c6",
+      "sourceTree": "767e660203ba21000d2b7c77af43a81b68850d40",
+      "tags": {
+        "v0.1.0": {
+          "commit": "5c2afcd4cdeaab99c12ef0c3b5e7a0d80e724aa1",
+          "sourceCommit": "c3a2b54cbf699a20858bb101b7be314f3c984575",
+          "tag": "kn-sdk-web/v0.1.0",
+          "tree": "b0539a72fddabfb866e150c2596d8f4306fa9cea"
+        },
+        "v0.1.1": {
+          "commit": "7cf95072bfc18ea391d2c49592e6917b6c4c62ca",
+          "sourceCommit": "37ffe966b0656ed4d6869cb4c46648898e58b02c",
+          "tag": "kn-sdk-web/v0.1.1",
+          "tree": "ce71f51cbf4535a65368499a10a3eae0eaf6117d"
+        },
+        "v0.1.2": {
+          "commit": "75b01c63e916ea67d5b8f650320584ae4633c59f",
+          "sourceCommit": "47ee0c7a85ddecdeba5c197796068ea2e01d6a32",
+          "tag": "kn-sdk-web/v0.1.2",
+          "tree": "669262d815d638d000bd3689f781b86758336325"
+        },
+        "v0.10.0": {
+          "commit": "7139a9d11a8e507574c0d1d6382fbd7fee4be7ce",
+          "sourceCommit": "08528a22442fa576b36f0abb47e310ee6b71659a",
+          "tag": "kn-sdk-web/v0.10.0",
+          "tree": "70776a6d46b4327a176ef8b8d98731a532b3b572"
+        },
+        "v0.11.0": {
+          "commit": "3781801656fa8be6799d6c292538f4a672bf568d",
+          "sourceCommit": "a3839aa25325bc2033492db890cc4b9c301e91ce",
+          "tag": "kn-sdk-web/v0.11.0",
+          "tree": "1334bead555e8296df46fee353d9ffbbcab4fd7e"
+        },
+        "v0.11.1": {
+          "commit": "1049a7a735854f2de44d70f906d930f9d76da220",
+          "sourceCommit": "4836d66ca8eecb8963b5d98e09887d32e19b3951",
+          "tag": "kn-sdk-web/v0.11.1",
+          "tree": "a9007f4f3d7fc956087e6f26c72b074d8560b7a6"
+        },
+        "v0.11.2": {
+          "commit": "888912925ab4d33c28ab408a5e9fcacc39018817",
+          "sourceCommit": "07c59cbbeca07c1cd04519c39c41a2ecab177349",
+          "tag": "kn-sdk-web/v0.11.2",
+          "tree": "f3889fb2637c70b834574a209871529d989cbd04"
+        },
+        "v0.2.0": {
+          "commit": "bb20f64d557d9ab70053e2a1008951d57638a31f",
+          "sourceCommit": "df725e4e019f910387f60e0cfc6d8a3a01e462f2",
+          "tag": "kn-sdk-web/v0.2.0",
+          "tree": "319286e6a4917035077ae757f0543d2581ba662e"
+        },
+        "v0.3.0": {
+          "commit": "6706f2e34970c0df642cb7670f6fcfe75e55a8d4",
+          "sourceCommit": "349d5bb02469145aa13fb2584cac85fd1405ce93",
+          "tag": "kn-sdk-web/v0.3.0",
+          "tree": "3d653908f7d536232659f1a53a24a4d08e3cf0ca"
+        },
+        "v0.4.0": {
+          "commit": "40a8c5ce32d2bc336ba7bc684cfe330c2961be83",
+          "sourceCommit": "e6f4cbc0498b98e01161ef4b72c0eb520b5c61ae",
+          "tag": "kn-sdk-web/v0.4.0",
+          "tree": "8928d5aa59e4b4e82eac798a28a672a04c24fb27"
+        },
+        "v0.5.0": {
+          "commit": "1d46219856afe3439cceb9928ab0cd573f861695",
+          "sourceCommit": "8de7c872055600c1f1e1f354cc73525f46040419",
+          "tag": "kn-sdk-web/v0.5.0",
+          "tree": "318653b4ff9c378f1bafda0366297b62cc801ca6"
+        },
+        "v0.5.1": {
+          "commit": "590d8d9c894256b109368e640e5545b5dcf6f758",
+          "sourceCommit": "a3f6786e50e0353c7cfa59303a1ae27268b3e558",
+          "tag": "kn-sdk-web/v0.5.1",
+          "tree": "f4a621beac2c9b0c0cf8a9c3ef7fbbaae1b1091e"
+        },
+        "v0.6.0": {
+          "commit": "f7a1593fd19411299433df29f9d2dbbbbdf6130b",
+          "sourceCommit": "ce9ed396dd474defad963f045d9be2ddc210d951",
+          "tag": "kn-sdk-web/v0.6.0",
+          "tree": "702043f7a662234d93297a5efe28e0a98497519c"
+        },
+        "v0.7.0": {
+          "commit": "2c17586c6607c17994d7e2505265e15908ec7ec6",
+          "sourceCommit": "d914036494ceb086bcae39842553a770e724d62d",
+          "tag": "kn-sdk-web/v0.7.0",
+          "tree": "91888d52b0d52668fb623cac604e658af6f595b3"
+        },
+        "v0.8.0": {
+          "commit": "bbe49eef61333395bd41e8534f1be2e7b19e2f13",
+          "sourceCommit": "05363d6672368142a86fb56499da21447f9cc978",
+          "tag": "kn-sdk-web/v0.8.0",
+          "tree": "bc5384968383f708203f3e808f2e76ad92bcbe9c"
+        },
+        "v0.8.1": {
+          "commit": "bcbfc37bfc892ef0447e0c672970e5bb3fd7d393",
+          "sourceCommit": "6ceff13dd0e044dfd4b35ae17954a9784a19654f",
+          "tag": "kn-sdk-web/v0.8.1",
+          "tree": "ca2506e753bea77b4c5a808d4f5a80f1d0d81838"
+        },
+        "v0.8.2": {
+          "commit": "73ed1835a421b1e28217b161394d9f84c6d2a046",
+          "sourceCommit": "1dccbcfaf3c33d108f628880ee97d52bfe9ff308",
+          "tag": "kn-sdk-web/v0.8.2",
+          "tree": "ef26053a3b241a69db36008568915a36013967e6"
+        },
+        "v0.9.0": {
+          "commit": "68670b1a87f0041704b2ab6849d4e99ef3ad07b1",
+          "sourceCommit": "509b1400a714b938e0089f2a974ee169762d5b91",
+          "tag": "kn-sdk-web/v0.9.0",
+          "tree": "45160291f23dafd547cf03579f57523f41abe21b"
+        }
+      }
+    },
+    "kn-shell": {
+      "commits": 126,
+      "rewrittenHead": "9a665a945967ec09b4cb0787d9e376f7e0077fb9",
+      "source": "kelta-io/kn-shell",
+      "sourceMain": "de589e8152bf8dcdebc8ea61e4569ae815640252",
+      "sourceTree": "f23a43a310f46637838e6868306532c1f6831a9e",
+      "tags": {
+        "v0.1.0": {
+          "commit": "6c4da776aaa551bc8ce951f4a0d4176deb8f015b",
+          "sourceCommit": "ad4b224d66af8e572c6f905da52e033256e091a8",
+          "tag": "kn-shell/v0.1.0",
+          "tree": "42e842450f1b5a9e855bb2a41caf30eda8a52499"
+        },
+        "v0.1.1": {
+          "commit": "802bef01fb94b8a05c7e223ea03f04ddc07088b3",
+          "sourceCommit": "b81e05da20a2407201ebf6d2139a020648c66074",
+          "tag": "kn-shell/v0.1.1",
+          "tree": "bf15be5ed364163345c429381005bfb7eefe9159"
+        },
+        "v0.1.2": {
+          "commit": "c96378af44796ff338d0b74ab49eb8fd5b0c70c8",
+          "sourceCommit": "b00b3d186a4f40df10f072258febcfdc45e6d564",
+          "tag": "kn-shell/v0.1.2",
+          "tree": "555645ddce6b3cda989ca8059ce70abe6f627e9f"
+        },
+        "v0.1.3": {
+          "commit": "212ae6752aa4c6eebcaad3c80a2bb8a0ffec26dc",
+          "sourceCommit": "786d37f15350e02bf16505a81750a431a723da6d",
+          "tag": "kn-shell/v0.1.3",
+          "tree": "c00e4da7fdd0fafc3ea889e1fcdeb4f29538af08"
+        },
+        "v0.10.0": {
+          "commit": "4772849b13568d4fe7e5aa95e82e5b55f01815f7",
+          "sourceCommit": "43e2019a4916f2079f873542118738629470452e",
+          "tag": "kn-shell/v0.10.0",
+          "tree": "6b9e41871e252bf9fc9c11509d1ab9befdd41cc2"
+        },
+        "v0.11.0": {
+          "commit": "50749ba598a9cf156b3e44f39a5fce90e8bf76c3",
+          "sourceCommit": "c1db84f0c58ef070b9a7ab7452c65b69e000e116",
+          "tag": "kn-shell/v0.11.0",
+          "tree": "b067a3c249177f7f4c3a9c89fc690a9401bc6208"
+        },
+        "v0.12.0": {
+          "commit": "947974a554372359f0e428c9fcba6cd5d3e94b9f",
+          "sourceCommit": "de35ed161b4b22225fe247d973bdd4209bab67ee",
+          "tag": "kn-shell/v0.12.0",
+          "tree": "3924b139c37495ccb4cb72a5f71f089b0ae1ae05"
+        },
+        "v0.12.1": {
+          "commit": "215a6cb6da2c53a93702502415fa744a2d902bdf",
+          "sourceCommit": "604e6ca863ace42a6d987503542bd84ca65d641e",
+          "tag": "kn-shell/v0.12.1",
+          "tree": "2f307f76df4ea07688e98fa37cb6e599f9755bef"
+        },
+        "v0.12.2": {
+          "commit": "236eb054ddab8a49460bc00e276d8872f17c847f",
+          "sourceCommit": "a209574f3ffa1ebb4737555201412bcecd4bf2c0",
+          "tag": "kn-shell/v0.12.2",
+          "tree": "d22c3c1ed85a34c2f055633faf9122181530bbfa"
+        },
+        "v0.12.3": {
+          "commit": "9a665a945967ec09b4cb0787d9e376f7e0077fb9",
+          "sourceCommit": "de589e8152bf8dcdebc8ea61e4569ae815640252",
+          "tag": "kn-shell/v0.12.3",
+          "tree": "f23a43a310f46637838e6868306532c1f6831a9e"
+        },
+        "v0.2.0": {
+          "commit": "6fcd82500c4fd678cc3cc1729257ed677aeb51ac",
+          "sourceCommit": "90e99e3e05169847f04214f22ba23e52ce7b768d",
+          "tag": "kn-shell/v0.2.0",
+          "tree": "c447632f39acfc42e0f40323301d6e7d2ccf7bad"
+        },
+        "v0.3.0": {
+          "commit": "0c29837dd16896742327c9efa1e20928b2ccd749",
+          "sourceCommit": "7ff15e6cb9b35e407ac8fdff50fd6f3be8eb30d3",
+          "tag": "kn-shell/v0.3.0",
+          "tree": "cf912623d9b2ee617f034e9740e1f85f1551cd1b"
+        },
+        "v0.4.0": {
+          "commit": "d668d79c7ae78e8ffd471bcd13bcbec8f6038095",
+          "sourceCommit": "2da96585f3307f3ca64f10d7639e2e6ac711aed2",
+          "tag": "kn-shell/v0.4.0",
+          "tree": "31b64bf496ab12d8c5a34a60e3e4e0b2a63bcd65"
+        },
+        "v0.5.0": {
+          "commit": "0b95a355e1fe46c058b244f19deff2fe8ce34d6d",
+          "sourceCommit": "f4af31cf6532665aaeeca0082428c25535040d3f",
+          "tag": "kn-shell/v0.5.0",
+          "tree": "4edb15b46463acd68bfe7460e49e18d06b1ff6cc"
+        },
+        "v0.6.0": {
+          "commit": "950b7083c192a52e1bed6fc5dcabba2282513fbd",
+          "sourceCommit": "ed20ee3616e08b2f0d7ee37cc15991a743cbf65d",
+          "tag": "kn-shell/v0.6.0",
+          "tree": "2de18a4a186413413368e8750b340196e6cee590"
+        },
+        "v0.6.1": {
+          "commit": "437af0f19942ad20db8bac4628ec55104ac10001",
+          "sourceCommit": "8c2a4f6d0e00a860837c9a5e3ebb7dd61d013fe5",
+          "tag": "kn-shell/v0.6.1",
+          "tree": "d3fc9939bccfff6edaaa663cebbc3a0f2d6262db"
+        },
+        "v0.7.0": {
+          "commit": "6092a35cd152783143027fde7643fb46e54f1ec7",
+          "sourceCommit": "78d17783fa658c8cd8da427e0af81c35d4b57c66",
+          "tag": "kn-shell/v0.7.0",
+          "tree": "624adae45c7daea205c9c9c19468696272291331"
+        },
+        "v0.8.0": {
+          "commit": "7bc942e8d76a0f175763192d74a3da14bc74200b",
+          "sourceCommit": "e4bd1ac88af3c8fdb7f6fca4e697187172ba9309",
+          "tag": "kn-shell/v0.8.0",
+          "tree": "b3bc1e1743778666359a0743c80e2f3fe96bb28b"
+        },
+        "v0.8.1": {
+          "commit": "3627ee6d5b89a02a94c8f0feb11ea4557d8104aa",
+          "sourceCommit": "7f3c641a58309f0ffde220db454913d9792a0c93",
+          "tag": "kn-shell/v0.8.1",
+          "tree": "0aeb36a40ee6c13fa26c98ec13b5a12b8556c1f0"
+        },
+        "v0.9.0": {
+          "commit": "8bbd0b8933f418a4f300015c44884f1a47f2fe3a",
+          "sourceCommit": "cc6a0799f977b1457fe42877c08c3aca09add52f",
+          "tag": "kn-shell/v0.9.0",
+          "tree": "7c10deb7dec90eec22713e37ef160144eb1804a4"
+        },
+        "v0.9.1": {
+          "commit": "bf4bdc7406543e47d9c44776475d626edab41a93",
+          "sourceCommit": "ca8c075d464acf0045ee53b03f3dafcc9503e075",
+          "tag": "kn-shell/v0.9.1",
+          "tree": "2c74a69841ca593ce24e56729592096400999b1a"
+        },
+        "v0.9.2": {
+          "commit": "de4bcf3f1ac78eb18ab10bf11d2b9a6d382a5f75",
+          "sourceCommit": "c0a04c197909cef2488375ccafc322084cfa515a",
+          "tag": "kn-shell/v0.9.2",
+          "tree": "2616f14eb95d9ffc5cb9c0ae0287cb6ae103ba82"
+        },
+        "v0.9.3": {
+          "commit": "5c3c22dd5793b9a5cb9238401f41579803afc76e",
+          "sourceCommit": "1c75a8bbe0f6d9afe701d23bd99c1115d60f8e96",
+          "tag": "kn-shell/v0.9.3",
+          "tree": "b2e39773417b45b020eb66e3ec4726e707a8fc2c"
+        },
+        "v0.9.4": {
+          "commit": "95e3ee67b3852c0b8e8ee66d977de9afcc9e2b73",
+          "sourceCommit": "f94dfcc13753112a55ce18f9ab17e8c446abae74",
+          "tag": "kn-shell/v0.9.4",
+          "tree": "fd23bc814cda55ab2206d5ef9d38072f10670f21"
+        }
+      }
+    }
+  }
+}
