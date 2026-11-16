@@ -45,8 +45,10 @@ jobs:
         timeout-minutes: 2
         run: |
           set -euo pipefail
-          image=$(yq -r '.services.kn.image' distribution.yaml)
-          [[ "$image" == *@sha256:* ]] || { echo "::error::distribution.yaml pins no kn digest"; exit 1; }
+          # The current form (spec ops/monorepo D8): images.kn.digest, under ghcr.io/kelta-io/kn.
+          digest=$(yq -r '.images.kn.digest // ""' distribution.yaml)
+          [[ "$digest" == sha256:* ]] || { echo "::error::distribution.yaml pins no kn digest"; exit 1; }
+          image="ghcr.io/kelta-io/kn@$digest"
           echo "image=$image" >> "$GITHUB_OUTPUT"
 
   apply:
