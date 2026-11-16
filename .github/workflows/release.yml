@@ -1,0 +1,171 @@
+name: release
+
+# A platform release (spec ops/monorepo D8): a version is one kn-dev commit plus its image digests.
+# Dispatched on main with the commit whose distribution.yaml passed the gate (a `gate` push run that
+# succeeded on that commit). It
+#   1. tags that commit `platform/v<YYYY>.<M>.<n>` (CalVer: the n-th platform of the month),
+#   2. adds `:platform-v<version>` to every image distribution.yaml pins, by digest,
+#   3. opens the PR that writes `platform.version` into distribution.yaml (`distribution.py pin`).
+# The `phase-N` tags stay as they are. Any other repository (the rehearsal) tags its images under a
+# `rehearsal-` prefix, as ci.yml's Images job does.
+#
+# Secrets: none beyond the job's token (contents: write for the tag and the branch, packages: write
+# for the image tags, pull-requests: write for the PR, actions: read for the gate run).
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: The main commit whose distribution.yaml gate passed (full sha)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements.
+  UV_VERSION: 0.13.1
+  UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
+  # crane 0.20.6 (google/go-containerregistry release asset), by checksum.
+  CRANE_VERSION: v0.20.6
+  CRANE_SHA256: c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127
+  IMAGE_TAG_PREFIX: ${{ github.repository == 'kelta-io/kn-dev' && '' || 'rehearsal-' }}
+
+jobs:
+  release:
+    name: Platform release
+    runs-on: kelta-small
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      actions: read
+    steps:
+      - name: Main only
+        timeout-minutes: 1
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::release runs on main only"; exit 1; }
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit must be a full sha"; exit 1; }
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+      - name: Python 3.12 and the requirements
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/uv.tar.gz" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${UV_SHA256}  $dir/uv.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/uv.tar.gz" -C "$dir" --strip-components 1
+          "$dir/uv" venv --python 3.12 "$RUNNER_TEMP/venv"
+          VIRTUAL_ENV="$RUNNER_TEMP/venv" "$dir/uv" pip install --require-hashes -r scripts/requirements-distribution.txt
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+      - name: crane
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/crane"
+          mkdir -p "$dir"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/crane.tar.gz" -C "$dir" crane
+          echo "$dir" >> "$GITHUB_PATH"
+      - id: plan
+        name: The commit, its distribution and its gate
+        timeout-minutes: 3
+        env:
+          COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$COMMIT" origin/main \
+            || { echo "::error::$COMMIT is not on main"; exit 1; }
+          git show "$COMMIT:distribution.yaml" > "$RUNNER_TEMP/distribution.yaml"
+          platform=$(python scripts/distribution.py --file "$RUNNER_TEMP/distribution.yaml" get platform.commit) \
+            || { echo "::error::distribution.yaml at $COMMIT is the history form: no platform to release"; exit 1; }
+          # The gate a push of distribution.yaml runs (gate.yml): its run on this very commit passed.
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow gate.yml --commit "$COMMIT" --event push \
+            --status success --json databaseId --jq 'length')
+          [ "$runs" -ge 1 ] || { echo "::error::no successful gate push run on $COMMIT"; exit 1; }
+          month=$(date -u +%Y.%-m)
+          n=$(( $(git tag --list "platform/v${month}.*" | wc -l) + 1 ))
+          version="${month}.${n}"
+          ! git rev-parse -q --verify "refs/tags/platform/v$version" > /dev/null \
+            || { echo "::error::platform/v$version exists"; exit 1; }
+          if git tag --points-at "$COMMIT" | grep -q '^platform/v'; then
+            echo "::error::$COMMIT is already a platform release: $(git tag --points-at "$COMMIT" | grep '^platform/v')"
+            exit 1
+          fi
+          {
+            echo "version=$version"
+            echo "platform=$platform"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing platform v$version: kn-dev $COMMIT, images of $platform." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Tag every image :platform-v<version>
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$TOKEN" | crane auth login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'crane auth logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          python - "$RUNNER_TEMP/distribution.yaml" > "$RUNNER_TEMP/images" <<'PYTHON'
+          import sys, yaml
+          data = yaml.safe_load(open(sys.argv[1]))
+          for name, entry in data["images"].items():
+              print(name, entry["digest"])
+          PYTHON
+          [ -s "$RUNNER_TEMP/images" ] || { echo "::error::distribution.yaml pins no image"; exit 1; }
+          tag="${IMAGE_TAG_PREFIX}platform-v${VERSION}"
+          while read -r name digest; do
+            ref="ghcr.io/$OWNER/$name"
+            crane tag "$ref@$digest" "$tag"
+            [ "$(crane digest "$ref:$tag")" = "$digest" ]
+            echo "$name@$digest :$tag" | tee -a "$GITHUB_STEP_SUMMARY"
+          done < "$RUNNER_TEMP/images"
+      - name: Tag platform/v<version>
+        timeout-minutes: 3
+        env:
+          COMMIT: ${{ inputs.commit }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          PLATFORM: ${{ steps.plan.outputs.platform }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "platform/v$VERSION" -m "Kelta Next platform v$VERSION: images of kn-dev $PLATFORM" "$COMMIT"
+          git push origin "refs/tags/platform/v$VERSION"
+      - name: Open the PR that writes platform.version
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          PLATFORM: ${{ steps.plan.outputs.platform }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch="chore/platform-v$VERSION"
+          git checkout -q -b "$branch" origin/main
+          python scripts/distribution.py pin --commit "$PLATFORM" --version "$VERSION"
+          git diff --quiet -- distribution.yaml && { echo "::error::pin wrote no change"; exit 1; }
+          git add distribution.yaml
+          git commit -q -m "chore(release): platform v$VERSION"
+          git push origin "$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+            --title "chore(release): platform v$VERSION" \
+            --body "Writes \`platform.version: $VERSION\` into distribution.yaml for the images of kn-dev \`$PLATFORM\` (spec ops/monorepo D8). Tagged \`platform/v$VERSION\` by the release workflow, run $GITHUB_RUN_ID."
