@@ -597,6 +597,8 @@ not acceptable for throughput.
 | `KN_CORE_DEPLOY_KEY` | kn-notify | deleted with the repo |
 | Deploy keys `kn-identity-ci`, `kn-dev-ci-2`, `kn-notify-ci-core` (kn-core); `kn-ci`, `kn-identity-ci`, `kn-edge-ci`, `kn-dev-ci-2`, `kn-notify-ci` (kn-sdk-rust); `kn-dev-ci-2` (kn-identity, kn-edge); `kn-dev-ci-notify` (kn-notify); `kn-shell CI`, `kn-dev-ci-gate`, `kn-cli CI` (kn-sdk-web); `kn-dev-ci-gate` (kn-shell) | old repos | removed before archiving. The matching private halves in secrets are deleted above. |
 | `kn-billing CI` deploy key | kn-sdk-rust | kept: it reads the mirror |
+| `KN_SDK_RUST_DEPLOY_KEY`, with the `kn-dev-ci-sdk-rust` deploy key (kn-sdk-rust) | kn-dev | added for the move: `distribution.py` reads the kn-sdk-rust mirror (D8) |
+| `KN_SDK_MIRROR_TOKEN` | kn-dev | added for the move: `sdk-release` pushes the two SDK mirrors |
 | `kn-dev (gate, read-only)` | kn-billing | kept while the gate builds or reads kn-billing |
 | `KN_STAGING_REGISTRY*` | kn-dev | kept: move them into an Environment `staging-mirror` so only that workflow reads them |
 
