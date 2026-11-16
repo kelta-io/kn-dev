@@ -113,9 +113,10 @@ exec "$REAL_PY" "\$@"
 EOF
 chmod +x "$T/bin/"*
 
-# This checkout's distribution.yaml, as a Phase 1 release whatever phase it pins (the phase
-# blocks below derive theirs from it); the suites and the gate list are this checkout's acceptance/.
-"$REAL_PY" - "$ROOT/distribution.yaml" "$T/distribution.yaml" <<'PYTHON'
+# The last old-form distribution.yaml (scripts/testdata/distribution-phase-4.yaml), as a Phase 1
+# release: the phase blocks below derive theirs from it and edit its services. The suites and the
+# gate list are this checkout's acceptance/.
+"$REAL_PY" - "$ROOT/scripts/testdata/distribution-phase-4.yaml" "$T/distribution.yaml" <<'PYTHON'
 import sys, yaml
 from pathlib import Path
 data = yaml.safe_load(Path(sys.argv[1]).read_text())
@@ -204,7 +205,7 @@ json_ok() { jq -e "$2" "$1" >/dev/null; }
 check "meta.json names the run" json_ok "$T/out/split/run-1/meta.json" '.topology == "split" and .run == 1 and (.workflow.runId | startswith("local-"))'
 knDev="$(git -C "$ROOT" rev-parse HEAD)"
 check "  and its tests are this kn-dev commit's alone" json_ok "$T/out/split/run-1/meta.json" ".commits == {knDev: \"$knDev\"}"
-pinned_core="$(sed -n 's/.*kn-core@\(sha256:[0-9a-f]*\).*/\1/p' "$ROOT/distribution.yaml")"
+pinned_core="$(sed -n 's/.*kn-core@\(sha256:[0-9a-f]*\).*/\1/p' "$T/distribution.yaml")"
 check "images.json has the container's pinned digest" json_ok "$T/out/split/run-1/images.json" ".[0].digest == \"$pinned_core\""
 
 gate run all-in-one 2
