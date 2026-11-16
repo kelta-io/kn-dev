@@ -1,0 +1,325 @@
+//! The per-tenant OIDC provider (spec p1/09a → OIDC contract): discovery, JWKS, the code flow
+//! with PKCE, the sign-in form, the token endpoint and userinfo.
+
+pub mod authorize;
+pub mod claims;
+pub mod logout;
+pub mod refresh;
+pub mod revocation;
+pub mod signin;
+pub mod token;
+pub mod userinfo;
+
+use std::time::Duration;
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::store::kv::Expires;
+use crate::web::{AppState, Refusal, TenantCtx, cors, resolve};
+use claims::Subject;
+
+/// The code lifetime (Q11).
+pub const CODE_TTL: Duration = Duration::from_secs(300);
+/// The largest code value.
+pub const CODE_MAX_BYTES: usize = 16 * 1024;
+/// Room for a pending request's fixed fields beyond `identity.authorize.max-request-bytes`.
+pub const PENDING_OVERHEAD_BYTES: usize = 2048;
+
+/// What an authorization request grants, kept from the request to the code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grant {
+    /// The client.
+    pub client_id: String,
+    /// The exact `redirect_uri`.
+    pub redirect_uri: String,
+    /// The granted scopes.
+    pub scope: Vec<String>,
+    /// `state`.
+    pub state: Option<String>,
+    /// `nonce`.
+    pub nonce: Option<String>,
+    /// The S256 challenge.
+    pub code_challenge: Option<String>,
+    /// `acr_values` asked for `password` (the `claims` parameter is not supported).
+    pub acr_requested: bool,
+}
+
+/// A pending request in `KN_IDENTITY_PENDING` (`p.<sha256(id)>`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pending {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// What it grants.
+    pub grant: Grant,
+    /// `login_hint`.
+    pub login_hint: Option<String>,
+    /// The SHA-256 of the browser's cookie (C5).
+    pub binding: String,
+    /// The original `<path of I>/oauth2/authorize?…` (R9).
+    pub authorize_url: String,
+    /// The end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for Pending {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// A code's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CodeState {
+    /// Not redeemed.
+    Issued,
+    /// Redeemed once.
+    Redeemed,
+}
+
+/// A code in `KN_IDENTITY_CODES` (`c.<sha256(code)>`).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Code {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// What it grants.
+    pub grant: Grant,
+    /// The user snapshot (X1).
+    pub subject: Subject,
+    /// The sign-in time.
+    pub auth_time: Timestamp,
+    /// The session's public id.
+    pub public_sid: Uuid,
+    /// `acr` when asked.
+    pub acr: Option<String>,
+    /// The session key it was issued from (spec 09b X5).
+    pub session_key: String,
+    /// Issued or redeemed.
+    pub state: CodeState,
+    /// The grant of the redemption.
+    pub grant_id: Option<Uuid>,
+    /// The end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for Code {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// The KV key of a pending request id.
+pub fn pending_key(id: &str) -> String {
+    format!("p.{}", crate::util::sha256_hex(id.as_bytes()))
+}
+
+/// The KV key of a code.
+pub fn code_key(code: &str) -> String {
+    format!("c.{}", crate::util::sha256_hex(code.as_bytes()))
+}
+
+/// The discovery document of `I` (C9: exactly what is served).
+pub fn discovery_document(issuer: &str) -> Value {
+    json!({
+        "issuer": issuer,
+        "authorization_endpoint": format!("{issuer}/oauth2/authorize"),
+        "token_endpoint": format!("{issuer}/oauth2/token"),
+        "jwks_uri": format!("{issuer}/oauth2/jwks"),
+        "userinfo_endpoint": format!("{issuer}/userinfo"),
+        "response_types_supported": ["code"],
+        "response_modes_supported": ["query"],
+        "grant_types_supported": ["authorization_code", "refresh_token"],
+        "revocation_endpoint": format!("{issuer}/oauth2/revoke"),
+        "revocation_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+        "end_session_endpoint": format!("{issuer}/connect/logout"),
+        "subject_types_supported": ["public"],
+        "id_token_signing_alg_values_supported": ["RS256"],
+        "token_endpoint_auth_methods_supported": ["client_secret_basic", "client_secret_post", "none"],
+        "code_challenge_methods_supported": ["S256"],
+        "scopes_supported": ["openid", "profile", "email"],
+        "claims_supported": [
+            "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "azp", "at_hash", "sid",
+            "email", "email_verified", "name", "given_name", "family_name", "preferred_username",
+            "updated_at", "tenant_id", "profile_id", "profile_name", "user_type"
+        ],
+        "acr_values_supported": ["password"],
+        // Claims (Craig 2026-11-01): the `claims` parameter is not supported.
+        "claims_parameter_supported": false,
+        "request_parameter_supported": false,
+        "request_uri_parameter_supported": false,
+        "authorization_response_iss_parameter_supported": true,
+    })
+}
+
+fn public_json(status: StatusCode, body: &Value) -> Response {
+    let mut response = (status, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
+    response
+}
+
+async fn with_tenant(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &Method,
+    uri: &Uri,
+    slug: &str,
+) -> Result<TenantCtx, Refusal> {
+    resolve(state, headers, method, uri, slug)
+}
+
+/// `GET I/.well-known/openid-configuration` and `…/oauth-authorization-server`.
+pub async fn discovery(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    let ctx = match with_tenant(&state, &headers, &method, &uri, &slug).await {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let mut response = public_json(StatusCode::OK, &discovery_document(&ctx.issuer));
+    cors(
+        &headers,
+        &state.settings.platform().cors_origins(),
+        false,
+        &mut response,
+    );
+    response
+}
+
+/// `GET I/oauth2/jwks`: the public keys only.
+pub async fn jwks(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(refusal) = with_tenant(&state, &headers, &method, &uri, &slug).await {
+        return refusal.into_response();
+    }
+    let mut response = public_json(StatusCode::OK, state.keys.jwks());
+    cors(
+        &headers,
+        &state.settings.platform().cors_origins(),
+        false,
+        &mut response,
+    );
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use crate::testing::{Served, harness, lazy_db};
+
+    /// C33, Q16: a core or KV outage answers `503` and counts nothing.
+    #[tokio::test]
+    async fn core_or_kv_outage_answers_503_and_counts_nothing() {
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let authorize = "/acme/oauth2/authorize?response_type=code&client_id=kelta-platform\
+            &redirect_uri=http%3A%2F%2Flocalhost%3A5173%2Facme%2Fauth%2Fcallback&scope=openid\
+            &code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256";
+        let (status, _, _) = h.call(&served, tenant, "GET", authorize, None).await;
+        assert_eq!(status, 302, "a working KV gives the form");
+        h.kv.set_failing(true);
+        let (status, headers, body) = h.call(&served, tenant, "GET", authorize, None).await;
+        assert_eq!(status, 503);
+        assert_eq!(headers[header::RETRY_AFTER], "1");
+        assert!(body.contains(crate::pages::UNAVAILABLE.en()));
+        let token_body = "grant_type=authorization_code&code=abc&client_id=kelta-platform".to_owned();
+        let (status, _, body) = h
+            .call(
+                &served,
+                tenant,
+                "POST",
+                "/acme/oauth2/token",
+                Some(("application/x-www-form-urlencoded", token_body)),
+            )
+            .await;
+        assert_eq!(status, 503);
+        assert!(body.contains("temporarily_unavailable"));
+        h.kv.set_failing(false);
+
+        // Core down: the lookup fails before any hashing or counting.
+        h.core.add_user(tenant, "ada@example.test");
+        h.core.set_failing(true);
+        let ctx = h.ctx(tenant, "acme");
+        let values = h.state.settings.platform();
+        let attempt = crate::audit::attempt::admitted(&h.state, &ctx).await;
+        let seeded = crate::core_client::sign_in::SignInMethod::seeded_password();
+        let how = crate::oidc::signin::SignInHow {
+            client_id: "kelta-platform",
+            method: crate::oidc::signin::PASSWORD,
+            password_method: Some(&seeded),
+        };
+        let checked = crate::oidc::signin::check_password(
+            &h.state,
+            &attempt,
+            &ctx,
+            &values,
+            "ada@example.test",
+            kn_config::Secret::new("whatever it is 123".to_owned()),
+            how,
+        )
+        .await;
+        assert!(matches!(checked, crate::oidc::signin::Checked::Unavailable));
+        let counts = h.state.hasher.counts();
+        assert_eq!((counts.argon2(), counts.bcrypt()), (0, 0));
+        served.stop().await;
+    }
+
+    /// C9, R1: the advertised values, nothing of 09b.
+    #[test]
+    fn discovery_advertises_exactly_what_is_served() {
+        let doc = discovery_document("https://auth.test/acme");
+        assert_eq!(doc["issuer"], "https://auth.test/acme");
+        assert_eq!(
+            doc["grant_types_supported"],
+            json!(["authorization_code", "refresh_token"])
+        );
+        assert_eq!(doc["code_challenge_methods_supported"], json!(["S256"]));
+        assert_eq!(doc["authorization_response_iss_parameter_supported"], json!(true));
+        // Claims (Craig 2026-11-01): no `claims` parameter; userinfo's claims are listed.
+        assert_eq!(doc["claims_parameter_supported"], json!(false));
+        let supported = doc["claims_supported"].as_array().unwrap();
+        for claim in ["email_verified", "given_name", "family_name", "updated_at"] {
+            assert!(supported.contains(&json!(claim)), "{claim}");
+        }
+        // Exactly the 09b additions (X9).
+        assert_eq!(doc["revocation_endpoint"], "https://auth.test/acme/oauth2/revoke");
+        assert_eq!(
+            doc["revocation_endpoint_auth_methods_supported"],
+            json!(["client_secret_basic", "client_secret_post", "none"])
+        );
+        assert_eq!(doc["end_session_endpoint"], "https://auth.test/acme/connect/logout");
+        for absent in [
+            "registration_endpoint",
+            "introspection_endpoint",
+            "check_session_iframe",
+            "frontchannel_logout_supported",
+            "backchannel_logout_supported",
+        ] {
+            assert!(doc.get(absent).is_none(), "{absent}");
+        }
+        assert_eq!(pending_key("x").len(), 2 + 64);
+        assert!(code_key("x").starts_with("c."));
+    }
+}

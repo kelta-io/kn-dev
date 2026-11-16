@@ -1,0 +1,26 @@
+[
+  {
+    "test-name": "oidcc-unsigned-request-object-supported-correctly-or-rejected-as-unsupported",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "kn-identity does not support request objects (request_parameter_supported is false); it answers request_not_supported, which the suite accepts and then skips."
+  },
+  {
+    "test-name": "oidcc-scope-address",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "kn-identity offers the scopes openid, profile and email only (spec p1/09a, identity.clients schema): users have no address. The suite skips the module when scopes_supported lacks the scope."
+  },
+  {
+    "test-name": "oidcc-scope-phone",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "kn-identity offers the scopes openid, profile and email only (spec p1/09a, identity.clients schema): users have no phone number. The suite skips the module when scopes_supported lacks the scope."
+  },
+  {
+    "test-name": "oidcc-scope-all",
+    "variant": "*",
+    "configuration-filename": "*",
+    "comment": "Requests address and phone too, which kn-identity does not offer (see oidcc-scope-address); the suite skips it."
+  }
+]

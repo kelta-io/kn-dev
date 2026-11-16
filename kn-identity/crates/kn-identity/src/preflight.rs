@@ -1,0 +1,323 @@
+//! CORS preflights (spec p1/09a R24 and §9 item 4; spec 09b → Refresh cookie; spec 11 X20).
+//!
+//! A browser on the app origin preflights a call that carries a header outside the CORS
+//! safelist: the bearer token of userinfo and the claim-link mint, a JSON body for the password
+//! change, and the SPA's token and revocation calls. The edge forwards such a preflight without a
+//! credential (spec 10 → Preflights on `upstream` routes), so each `OPTIONS` route resolves the
+//! tenant from the edge's assertion like every other route, then answers `204` with the path's
+//! methods in `Allow`. A listed origin (`identity.cors.allowed-origins`) also gets the CORS
+//! headers of the actual request ([`crate::web::cors`]) plus the methods and request headers it
+//! may use; any other origin gets no CORS header at all, so the browser drops the call.
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+
+use crate::web::{AppState, Identity, cors, resolve};
+
+/// The request headers a cross-origin caller may send: a bearer token or client credentials,
+/// and the body's media type.
+pub const ALLOW_HEADERS: &str = "Authorization, Content-Type";
+
+/// What one path's preflight answers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Preflight {
+    /// The methods the path serves besides `OPTIONS` (`Access-Control-Allow-Methods`).
+    pub methods: &'static str,
+    /// `Access-Control-Allow-Credentials: true` for a listed origin: only the token and
+    /// revocation endpoints, which the refresh cookie rides on (spec 09b, 09a R24).
+    pub credentials: bool,
+}
+
+/// `POST /{slug}/oauth2/token`.
+pub const TOKEN: Preflight = Preflight {
+    methods: "POST",
+    credentials: true,
+};
+/// `POST /{slug}/oauth2/revoke`.
+pub const REVOKE: Preflight = Preflight {
+    methods: "POST",
+    credentials: true,
+};
+/// `GET, POST /{slug}/userinfo`.
+pub const USERINFO: Preflight = Preflight {
+    methods: "GET, POST",
+    credentials: false,
+};
+/// `POST /{slug}/auth/password/change`.
+pub const PASSWORD_CHANGE: Preflight = Preflight {
+    methods: "POST",
+    credentials: false,
+};
+/// `POST /{slug}/claim-links`.
+pub const CLAIM_LINKS: Preflight = Preflight {
+    methods: "POST",
+    credentials: false,
+};
+
+/// The preflight answer for `path` (see the module docs).
+pub fn answer(
+    state: &Identity,
+    headers: &HeaderMap,
+    method: &Method,
+    uri: &Uri,
+    slug: &str,
+    path: Preflight,
+) -> Response {
+    if let Err(refusal) = resolve(state, headers, method, uri, slug) {
+        return refusal.into_response();
+    }
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    let allow = format!("OPTIONS, {}", path.methods);
+    if let Ok(value) = HeaderValue::from_str(&allow) {
+        response.headers_mut().insert(header::ALLOW, value);
+    }
+    cors(
+        headers,
+        &state.settings.platform().cors_origins(),
+        path.credentials,
+        &mut response,
+    );
+    let out = response.headers_mut();
+    if out.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN) {
+        out.insert(
+            header::ACCESS_CONTROL_ALLOW_METHODS,
+            HeaderValue::from_static(path.methods),
+        );
+        out.insert(
+            header::ACCESS_CONTROL_ALLOW_HEADERS,
+            HeaderValue::from_static(ALLOW_HEADERS),
+        );
+    }
+    response
+}
+
+macro_rules! preflight_route {
+    ($(#[$doc:meta])* $name:ident => $path:expr) => {
+        $(#[$doc])*
+        pub async fn $name(
+            State(state): State<AppState>,
+            Path(slug): Path<String>,
+            method: Method,
+            uri: Uri,
+            headers: HeaderMap,
+        ) -> Response {
+            answer(&state, &headers, &method, &uri, &slug, $path)
+        }
+    };
+}
+
+preflight_route!(
+    /// `OPTIONS /{slug}/oauth2/token`.
+    token => TOKEN
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/oauth2/revoke`.
+    revoke => REVOKE
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/userinfo`.
+    userinfo => USERINFO
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/auth/password/change`.
+    password_change => PASSWORD_CHANGE
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/claim-links`.
+    claim_links => CLAIM_LINKS
+);
+
+preflight_route!(
+    /// `OPTIONS /{slug}/user-invitations`.
+    user_invitations => CLAIM_LINKS
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/admin-password-resets`.
+    admin_password_resets => CLAIM_LINKS
+);
+
+/// `OPTIONS I/user-delivery-work/{operationId}`: a read-only progress request.
+pub async fn user_delivery_work(
+    State(state): State<AppState>,
+    Path((slug, _operation)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    answer(
+        &state,
+        &headers,
+        &method,
+        &uri,
+        &slug,
+        Preflight {
+            methods: "GET",
+            credentials: false,
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::settings::CORS_ORIGINS;
+    use crate::testing::{Harness, Served, harness_with, lazy_db};
+
+    const LISTED: &str = "https://app.example.test";
+
+    /// One preflight of `path` through the served router, with `origin` and, when `assert`, the
+    /// edge's assertion for it.
+    async fn preflight(
+        h: &Harness,
+        served: &Served,
+        tenant: Uuid,
+        path: &str,
+        origin: Option<&str>,
+        assert: bool,
+    ) -> reqwest::Response {
+        let mut request = reqwest::Client::new()
+            .request(Method::OPTIONS, format!("http://{}{path}", served.addr))
+            .header("access-control-request-method", "POST")
+            .header("access-control-request-headers", "authorization, content-type");
+        if assert {
+            request = request.header("kn-assertion", h.assertion(tenant, None, "OPTIONS", path));
+        }
+        if let Some(origin) = origin {
+            request = request.header("origin", origin);
+        }
+        request.send().await.unwrap()
+    }
+
+    fn header<'a>(response: &'a reqwest::Response, name: &str) -> Option<&'a str> {
+        response.headers().get(name).map(|v| v.to_str().unwrap())
+    }
+
+    /// R24, spec 09b → Refresh cookie, spec 11 X20: each preflight route answers a listed origin
+    /// with its methods, the request headers and credentials only on token and revocation; an
+    /// unlisted origin, `null` or no origin gets `204` and no CORS header at all.
+    #[tokio::test]
+    async fn preflights_answer_only_listed_origins() {
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        for (path, methods, credentials) in [
+            ("/acme/oauth2/token", "POST", true),
+            ("/acme/oauth2/revoke", "POST", true),
+            ("/acme/userinfo", "GET, POST", false),
+            ("/acme/auth/password/change", "POST", false),
+            ("/acme/claim-links", "POST", false),
+            ("/acme/user-invitations", "POST", false),
+            ("/acme/admin-password-resets", "POST", false),
+            (
+                "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
+                "GET",
+                false,
+            ),
+        ] {
+            let listed = preflight(&h, &served, tenant, path, Some(LISTED), true).await;
+            assert_eq!(listed.status(), 204, "{path}");
+            assert_eq!(
+                header(&listed, "allow"),
+                Some(format!("OPTIONS, {methods}").as_str()),
+                "{path}"
+            );
+            assert_eq!(header(&listed, "access-control-allow-origin"), Some(LISTED), "{path}");
+            assert_eq!(header(&listed, "access-control-allow-methods"), Some(methods), "{path}");
+            assert_eq!(
+                header(&listed, "access-control-allow-headers"),
+                Some(ALLOW_HEADERS),
+                "{path}"
+            );
+            assert_eq!(header(&listed, "vary"), Some("Origin"), "{path}");
+            assert_eq!(
+                header(&listed, "access-control-allow-credentials"),
+                credentials.then_some("true"),
+                "{path}"
+            );
+            assert!(listed.headers().get("access-control-max-age").is_none(), "{path}");
+            for origin in [Some("https://evil.example.test"), Some("null"), None] {
+                let other = preflight(&h, &served, tenant, path, origin, true).await;
+                assert_eq!(other.status(), 204, "{path} {origin:?}");
+                assert_eq!(header(&other, "allow"), Some(format!("OPTIONS, {methods}").as_str()));
+                let cors: Vec<_> = other
+                    .headers()
+                    .keys()
+                    .filter(|name| name.as_str().starts_with("access-control-"))
+                    .collect();
+                assert!(cors.is_empty(), "{path} {origin:?}: {cors:?}");
+            }
+        }
+        served.stop().await;
+    }
+
+    /// C22, Topology 3: a preflight resolves the tenant like any route. Without the edge's
+    /// assertion it is `401`, and an unknown slug is `404`; neither carries a CORS header.
+    #[tokio::test]
+    async fn a_preflight_needs_the_edge_assertion_and_a_known_tenant() {
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let unasserted = preflight(&h, &served, tenant, "/acme/userinfo", Some(LISTED), false).await;
+        assert_eq!(unasserted.status(), 401);
+        assert!(unasserted.headers().get("access-control-allow-origin").is_none());
+        let unknown = preflight(&h, &served, tenant, "/nobody/userinfo", Some(LISTED), true).await;
+        assert_eq!(unknown.status(), 404);
+        assert!(unknown.headers().get("access-control-allow-origin").is_none());
+        served.stop().await;
+    }
+
+    /// A method none of a JSON:API route's handlers serves is a JSON:API error with `Allow`
+    /// (spec p2/40 C11); the OAuth and HTML routes keep axum's empty `405`.
+    #[tokio::test]
+    async fn a_wrong_method_on_a_json_api_route_is_a_json_api_error() {
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        for path in [
+            "/acme/auth/password/change",
+            "/acme/claim-links",
+            "/acme/user-invitations",
+            "/acme/admin-password-resets",
+            "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
+        ] {
+            let (status, headers, body) = h.call(&served, tenant, "PUT", path, None).await;
+            assert_eq!(status, 405, "{path}");
+            assert_eq!(
+                headers.get("content-type").and_then(|v| v.to_str().ok()),
+                Some(kn_jsonapi::MEDIA_TYPE),
+                "{path}"
+            );
+            assert!(headers.get("allow").is_some_and(|v| !v.is_empty()), "{path}: Allow");
+            let document: serde_json::Value = serde_json::from_str(&body).unwrap();
+            assert!(kn_jsonapi::check::document(&document).is_empty(), "{path}: {body}");
+            assert_eq!(document["errors"][0]["status"], "405", "{path}");
+            assert_eq!(document["errors"][0]["code"], "METHOD_NOT_ALLOWED", "{path}");
+        }
+        let (status, headers, body) = h.call(&served, tenant, "PUT", "/acme/login", None).await;
+        assert_eq!(status, 405);
+        assert!(headers.get("content-type").is_none(), "an HTML route's 405 stays empty");
+        assert!(body.is_empty(), "{body}");
+        served.stop().await;
+    }
+
+    /// The other methods of a preflighted path still answer; a path without a preflight route
+    /// keeps answering `OPTIONS` with `405`.
+    #[tokio::test]
+    async fn only_the_listed_paths_have_a_preflight() {
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let served = Served::start(h.state.clone()).await;
+        let login = preflight(&h, &served, tenant, "/acme/login", Some(LISTED), true).await;
+        assert_eq!(login.status(), 405);
+        assert!(login.headers().get("access-control-allow-origin").is_none());
+        let (status, _, _) = h.call(&served, tenant, "GET", "/acme/userinfo", None).await;
+        assert_eq!(status, 401, "userinfo without a token still answers");
+        served.stop().await;
+    }
+}

@@ -1,0 +1,32 @@
+[
+  {
+    "clientId": "conformance-1",
+    "name": "OpenID conformance suite, client 1",
+    "type": "confidential",
+    "tokenEndpointAuthMethods": ["client_secret_basic", "client_secret_post"],
+    "redirectRule": "exact",
+    "redirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/callback"],
+    "scopes": ["openid", "profile", "email"],
+    "requirePkce": false,
+    "accessTokenTtlSeconds": 300,
+    "idTokenTtlSeconds": 300,
+    "refreshTokens": true,
+    "postLogoutRedirectRule": "exact",
+    "postLogoutRedirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/post_logout_redirect"]
+  },
+  {
+    "clientId": "conformance-2",
+    "name": "OpenID conformance suite, client 2",
+    "type": "confidential",
+    "tokenEndpointAuthMethods": ["client_secret_basic", "client_secret_post"],
+    "redirectRule": "exact",
+    "redirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/callback"],
+    "scopes": ["openid", "profile", "email"],
+    "requirePkce": false,
+    "accessTokenTtlSeconds": 300,
+    "idTokenTtlSeconds": 300,
+    "refreshTokens": true,
+    "postLogoutRedirectRule": "exact",
+    "postLogoutRedirectUris": ["https://suite.conformance.test:8443/test/a/kn-identity/post_logout_redirect"]
+  }
+]

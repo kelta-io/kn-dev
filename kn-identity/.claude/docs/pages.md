@@ -1,0 +1,117 @@
+# Tenant pages: sign-in methods, theme and copy
+
+Spec: kn-dev `specs/p5/02-sign-in-methods.md`. Code: `crates/kn-identity/src/pages.rs`,
+`pages/read.rs`, `pages/theme.rs`, `pages/copy.rs`, `core_client/sign_in.rs`, `templates/`.
+
+## The sign-in data read
+
+`core_client::sign_in::read` calls core's `GET /internal/identity/sign-in/{tenantId}?locales=…`
+with `KN_INTERNAL_TOKEN`, bounded by `identity.core-call.timeout-ms` and a 256 KiB body cap. The
+answer carries the enabled `auth-methods` rows, the tenant-scope theme and the identity copy.
+
+- It is read on every render and every password check. Nothing is cached (rule 3), so nothing
+  needs invalidating.
+- The answers map as follows:
+  - `404` with `{"reason":"tenant-not-active"}`: `TenantNotActive`.
+  - Any other `404`: `RouteMissing`. This is a core older than p5/02, so deploy core first.
+  - `400`: `LocalesRefused`. This is a kn-identity bug.
+  - Anything else: `Unavailable`.
+  - An answer for another tenant id is also `Unavailable`.
+- `pages::read::sign_in_data` logs each failure once per tenant and event per minute
+  (`Throttle`, `Identity::sign_in_log`):
+  - `WARN sign-in-data.unavailable`
+  - `ERROR sign-in-data.route-missing`
+  - `ERROR sign-in-data.locales-refused`
+  - `INFO sign-in-data.tenant-not-active`
+  - `ERROR sign-in-data.unseeded`, for data with `seeded: false`
+- The locales sent come from `copy::locales`: the pending request's `ui_locales` (read from its
+  `authorize_url`) first, then `Accept-Language` by `q`. Every tag is lower-cased and checked
+  against the `ui-messages` pattern. `*` and duplicates are dropped, and at most 8 tags are sent.
+  A request's input can change which copy shows. It can never stop the page from rendering.
+- The stub core (`testing::StubCore`) answers per `SignInStub`: `Seeded` (default), `Data`,
+  `Fail`, `Hang`, `NotActive` or `RouteMissing`. `sign_in_reads()` lists the reads.
+
+## Fail closed, fail open
+
+- **Closed:** the sign-in form (`GET I/login`), its post and direct login answer `503`. A failed
+  read gives the built-in unavailable page with `Retry-After: 1`, or direct login's JSON `503`.
+  Unseeded data gets the same answer. kn-identity never guesses which methods a tenant offers.
+- **Open:** every other tenant page renders with the built-in look and the packaged copy, and
+  keeps its usual status. These pages are the claim, change-password, sign-out, message and
+  error pages. `tenant_pages` / `tenant_pages_in` pick `Pages::for_data` or `Pages::for_tenant`.
+
+## Password post and direct login (C12)
+
+`SignInHow::password_method` is the data's `password` method for `INTERNAL` users. Core's seeded
+row lists `["INTERNAL", "PORTAL"]` (Craig, 2026-11-15: "Serve PORTAL now"), so a PORTAL user with
+a password signs in on the form. The page still shows sections only for rows whose `userTypes`
+holds `INTERNAL`. The type check is made per row, and the stub core's default data mirrors the
+seed.
+
+- **None:** `check_password` sets the failure floor and records `method-not-offered` (a
+  coalescing window, no user). It answers `Checked::NotOffered`. It does no lookup, runs no hash
+  and counts nothing.
+- **A user whose type the method does not sign in:** `check_credential(…, offered: false)`
+  reads the credential but runs only the dummy hashes. No branch is taken whatever the
+  password. The attempt is counted like a wrong password and recorded as `sign-in.failed`
+  `method-not-offered` (`audit::events::method_not_offered`, individual).
+- The form re-renders, and direct login answers the same `401 invalid_credentials` body as a
+  wrong password.
+
+`sign-in.succeeded` gains `authMethod` (the row's name) once kn-sdk-rust's `SignInSucceeded`
+has the field. The marked spot is `audit::events::sign_in_succeeded`.
+
+## Rendering
+
+`Pages::with` sets these per-render globals on a clone of the parsed environment:
+
+- `lang`
+- `t`: the copy table, keyed without the `module.kn-identity.` prefix
+- `color_scheme`
+- `theme_style`
+- `tenant_name`
+- `brand`: `brand.html`, the logo or the tenant name
+
+The sign-in page shows one `section.method` per served kind (`password` today) whose
+`userTypes` holds `INTERNAL`. Sections are ordered by `position`, then `name`, with a
+`.method-divider` between two of them. The password section holds 09a's form byte for byte. With
+no section, `#no-method` shows. A section's label is taken from the first of these that exists:
+
+1. the `label.auth-methods.<name>.label` row
+2. the row's `label`
+3. `sign-in.method.<kind>`
+
+## Theme
+
+`theme::Look::of` re-checks every token value as `^#[0-9a-f]{6}$`. One bad value drops the whole
+theme (no style, no logo) and logs `ERROR theme.invalid` with the theme's name, never the value.
+
+- Token names come from the vendored `schemas/ui-theme-tokens.v1.schema.json`. Unknown names
+  are skipped.
+- The style text is exact:
+  - `light` or `dark`: `:root{--kn-<token>:#rrggbb;…}`
+  - `system`: both maps, the dark one under `@media (prefers-color-scheme: dark)`, plus
+    `<meta name="color-scheme" content="light dark">`
+- The CSP's `style-src` adds the style's sha256. No page sends `'unsafe-inline'`.
+- Logo URLs are parsed again (WHATWG). Only `https` with a host and no userinfo is accepted, and
+  the serialized URL is written. The logo follows the mode:
+  - `light`: the light logo
+  - `dark`: the dark logo, else the light one
+  - `system`: the light logo, with the dark one as a `<picture>` source
+- `img-src` lists the logo origins, else `'none'`.
+- `style.css` reads `var(--kn-<token>, <built-in color>)`.
+
+## Copy
+
+- Every user-visible string is a `ui-messages` key under `module.kn-identity.`, and the code
+  names it as a `copy::Key`.
+- `package/records/ui-messages.json` is kn-protocol's
+  `modules/kn-identity/package/records/ui-messages.json`, byte for byte. It is embedded:
+  - It is the fallback when the read fails.
+  - It fills in any key the data lacks, one key at a time.
+- A plural map reads as its `other` form.
+- `{tenant}` is filled with the tenant display name. Every text is plain and autoescaped.
+- API error `detail`s use the packaged `en` text (`Key::en`, `Message::en`).
+- A new key goes into kn-protocol first (`node scripts/module-packages.mjs && npm run check`) and
+  is then re-vendored. `pages::tests::packaged_copy_equals_the_package` fails if a template or a
+  `Key` constant names a key the package lacks.

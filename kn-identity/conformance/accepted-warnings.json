@@ -1,0 +1,25 @@
+[
+  {
+    "condition": "VerifyScopesReturnedInUserInfoClaims",
+    "modules": ["*"],
+    "missing-items-within": [
+      "given_name",
+      "family_name",
+      "middle_name",
+      "nickname",
+      "profile",
+      "picture",
+      "website",
+      "gender",
+      "birthdate",
+      "zoneinfo",
+      "locale"
+    ],
+    "comment": "Spec p1/09a Q2 and Claims (Craig 2026-11-01): userinfo returns the profile claims Kelta holds (name, given_name and family_name when the user has them, preferred_username, updated_at); the other standard profile claims are attributes Kelta users do not have. The run's admin has no first or last name (kn bootstrap sets neither), so given_name and family_name are not held either. Accepted only when every missing item is in this list: a missing email, email_verified, name, preferred_username or updated_at still fails the gate."
+  },
+  {
+    "condition": "EnsureUserInfoContainsName",
+    "modules": ["oidcc-claims-essential"],
+    "comment": "Spec p1/09a Claims (Craig 2026-11-01): the claims request parameter is not supported (claims_parameter_supported: false, OIDC Core 5.5 makes it optional), so the module's essential userinfo name with scope openid alone is ignored and userinfo answers sub only."
+  }
+]

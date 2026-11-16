@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.9.0"
+edition = "2024"
+rust-version = "1.99"
+repository = "https://github.com/kelta-io/kn-identity"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[workspace.dependencies]
+# Trusted Phase 2 SDK source, uniform across direct and transitive consumers.
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jose = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+# kn-core and kn-sdk-rust move together (kn-core v0.59.0 builds on kn-sdk-rust v0.39.0).
+kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-identity-data = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-events = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-modules = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
+
+kn-identity = { path = "crates/kn-identity" }
+
+# JetStream KV with per-message TTL (NATS >= 2.11; spike h). Same version as kn-nats.
+async-nats = { version = "0.51", default-features = false, features = ["jetstream", "kv", "ring", "server_2_10", "server_2_11"] }
+# RS256, HMAC-SHA-256, SHA-256 and the CSPRNG: one constant-time crypto library (spike e
+# decisions 12 and 13). `rsa` is banned in deny.toml.
+aws-lc-rs = "1.19"
+argon2 = "0.6"
+bcrypt = "0.19"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
+base64 = "0.22"
+bytes = "1"
+clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+form_urlencoded = "1"
+futures = "0.3"
+http = "1"
+jiff = { version = "0.2", features = ["serde"] }
+# The same addr-spec parser Notify uses; no SMTP/client transport features.
+lettre = { version = "=0.11.23", default-features = false }
+# The sign-in, claim and error pages: seeded templates, autoescaped (Q10).
+minijinja = { version = "2", default-features = false, features = ["builtins", "serde"] }
+# Counters of spec 09b → Logs and metrics; the same version as kn-sdk-rust.
+opentelemetry = "0.33"
+reqwest = { version = "0.13", default-features = false }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["raw_value"] }
+# Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+thiserror = "2.0"
+# Below 1.54 for Pingora, as in kn-sdk-rust (ROADMAP → Library picks).
+tokio = { version = "1.48", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-util = "0.7"
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tracing = "0.1.44"
+url = "2.5"
+uuid = { version = "1.18", features = ["serde", "v4", "v7"] }
+
+# Tests only.
+insta = "1.49"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Password hashing at release speed in dev and test builds: the sign-in tests hash hundreds of
+# times, and the failure-timing test needs the work under the failure floor.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.bcrypt]
+opt-level = 3
+[profile.dev.package.blowfish]
+opt-level = 3
