@@ -6,8 +6,10 @@ trust the code and fix this file in the same PR.
 ## CI
 
 Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](../../.github/workflows/rust-ci.yml)
-(spec p1/01): its `Rust` job on `kn-rust-runner` (homelab-argo `arc/values/kn-rust.yaml`), every
-other job on `kn-runner`:
+(spec p1/01). Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC
+sizes named in `runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo
+`arc/README.md` → kelta-io sizes). rust-ci's `Rust` job defaults to `kelta-large`, `Image` to
+`kelta-medium`, `Changes` and `Quality Gate` to `kelta-small`:
 
 ```yaml
 jobs:
@@ -25,7 +27,8 @@ jobs:
   `only` for a nightly caller, below), `fast-profile` (the fast pass, below), `postgres` (database tests, below), `nats` (tests that
   need NATS with JetStream, below), `sql-guard-allow` (the one crate directory that may hold raw
   SQL and the tenant binding: `crates/kn-db` in kn-sdk-rust, empty everywhere else), `image`,
-  `image-name`, `image-push` and `image-context` (the service image, below), `tag-tests` (tag runs, below).
+  `image-name`, `image-push` and `image-context` (the service image, below), `tag-tests` (tag runs, below),
+  `runner`, `rust-runner`, `image-runner` (size labels, defaults above).
 - **Jobs:** `Changes`; `Rust` (fmt, clippy `-D warnings`, nextest, doc tests, `cargo deny check`,
   semver, and first the wiring checks: no `#[ctor]`, `linkme`, `inventory::submit!`,
   `distributed_slice`; no `AssertSqlSafe`, `set_config`, `app.current_tenant_id` or `SET ROLE` in
@@ -104,7 +107,8 @@ Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml
   (`vitest run --coverage`), `build`, and `test:browser` with `browser: true`; `pnpm-lock.yaml`;
   `biome.json`.
 - **Inputs:** `working-directory` (pnpm workspace root, default `.`), `paths` (regex of changed
-  paths that run the jobs), `browser` (run `test:browser` in `browser-image`, the pinned Playwright
+  paths that run the jobs), `runner` (`Changes`, `Quality Gate`; default `kelta-small`),
+  `typescript-runner`, `browser-runner`, `image-runner` (default `kelta-medium`), `browser` (run `test:browser` in `browser-image`, the pinned Playwright
   image), `image` (build `Dockerfile` on every run; on a `v*` tag push
   `ghcr.io/kelta-io/<repo>:<version>` and `:<sha>`: the caller grants `packages: write`),
   `route-literal-dirs` (page-code directories where a path literal passed to `navigate(`, `to=` or

@@ -36,7 +36,7 @@ permissions:
 jobs:
   verify:
     if: github.ref == 'refs/heads/main'
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

@@ -20,7 +20,8 @@ name: TypeScript CI
 #
 # The one required check is "ci / Quality Gate". It is green only if every job that ran
 # passed: a skipped job passes, a failed or cancelled one (change detection included) fails it.
-# Jobs run on the homelab kn-runner pool, never on GitHub-hosted runners.
+# Jobs run on the homelab's shared kelta-io ARC sizes, never on GitHub-hosted runners: TypeScript,
+# Browser and Image on kelta-medium, Changes and Quality Gate on kelta-small (inputs `*-runner`).
 #
 # No top-level permissions: every job but Image narrows its token to contents: read, and Image
 # inherits the caller's, so only a caller that grants packages: write can push an image (a
@@ -29,6 +30,26 @@ name: TypeScript CI
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner size label of Changes and Quality Gate. The size classes are kelta-small, kelta-medium and kelta-large (homelab-argo arc/README.md).
+        type: string
+        default: kelta-small
+      typescript-runner:
+        description: >-
+          Runner size label of the TypeScript job.
+        type: string
+        default: kelta-medium
+      browser-runner:
+        description: >-
+          Runner size label of the Browser job (Playwright runs in the node's Docker).
+        type: string
+        default: kelta-medium
+      image-runner:
+        description: >-
+          Runner size label of the Image job (the build runs in the node's Docker).
+        type: string
+        default: kelta-medium
       working-directory:
         description: The pnpm workspace root, relative to the repository root.
         type: string
@@ -77,7 +98,7 @@ env:
 jobs:
   changes:
     name: Changes
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -111,7 +132,7 @@ jobs:
     name: TypeScript
     needs: changes
     if: needs.changes.outputs.ts == 'true'
-    runs-on: kn-runner
+    runs-on: ${{ inputs.typescript-runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -211,7 +232,7 @@ jobs:
     name: Browser
     needs: changes
     if: needs.changes.outputs.ts == 'true' && inputs.browser
-    runs-on: kn-runner
+    runs-on: ${{ inputs.browser-runner }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -270,7 +291,7 @@ jobs:
     name: Image
     needs: changes
     if: needs.changes.outputs.ts == 'true' && inputs.image
-    runs-on: kn-runner
+    runs-on: ${{ inputs.image-runner }}
     timeout-minutes: 30
     # No permissions key: the caller's grant applies (packages: write to push on a tag).
     defaults:
@@ -344,7 +365,7 @@ jobs:
     name: Quality Gate
     needs: [changes, typescript, browser, image]
     if: always()
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read

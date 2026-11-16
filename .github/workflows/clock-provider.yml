@@ -23,7 +23,7 @@ permissions:
 jobs:
   image:
     name: Image
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 20
     permissions:
       contents: read

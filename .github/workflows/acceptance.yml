@@ -24,7 +24,7 @@ env:
 jobs:
   changes:
     name: Changes
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     outputs:
       acceptance: ${{ steps.diff.outputs.acceptance }}
@@ -57,7 +57,7 @@ jobs:
     name: gate tooling
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 15
     defaults:
       run:
@@ -87,7 +87,7 @@ jobs:
     name: case counts
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 30
     defaults:
       run:
@@ -132,7 +132,7 @@ jobs:
     name: types (${{ matrix.suite }})
     needs: changes
     if: needs.changes.outputs.acceptance == 'true'
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -166,7 +166,7 @@ jobs:
     name: acceptance / Quality Gate
     needs: [changes, gate, counts, suites]
     if: always()
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     steps:
       - name: Every job that ran passed

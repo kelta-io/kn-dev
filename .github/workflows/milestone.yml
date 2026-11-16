@@ -31,7 +31,7 @@ env:
 jobs:
   topology:
     name: ${{ matrix.topology }}
-    runs-on: kn-runner
+    runs-on: kelta-large
     # Spec p1/12 → Steps and timeouts: the job, preflight and two runs.
     timeout-minutes: 420
     strategy:
@@ -168,7 +168,7 @@ jobs:
   report:
     needs: topology
     if: always()
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 15
     permissions:
       contents: read

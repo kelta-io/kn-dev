@@ -13,7 +13,7 @@ name: Config
 #   `workflow_dispatch` with `plan-digest` equal to the fresh plan's and `allow-destructive`.
 # - `drift`: on a schedule; a non-empty plan fails the run, its keys in the summary.
 #
-# `kn` comes out of `kn-image` (by digest) with `docker create` and `docker cp`: on kn-runner a
+# `kn` comes out of `kn-image` (by digest) with `docker create` and `docker cp`: on a homelab runner a
 # bind mount would be empty. A `ghcr.io` image is pulled with the job's token (`packages: read`,
 # granted by the caller). No value of the configuration reaches a comment or an artifact.
 
@@ -41,9 +41,9 @@ on:
         type: string
         required: true
       runner:
-        description: "The runner label"
+        description: "The runner size label: kelta-small, kelta-medium or kelta-large (homelab-argo arc/README.md)"
         type: string
-        default: kn-runner
+        default: kelta-small
       plan-github-environment:
         description: "The GitHub Environment holding the plan PAT"
         type: string

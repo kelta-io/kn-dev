@@ -360,7 +360,7 @@ compose.split.test.yaml compose.split.gate.yaml` (split), with `up --no-build --
   own `127.0.0.1:8080` to the edge (`acceptance/gate/loopback.mjs`).
 - Both hand the role init script and the edge's key over **by content**
   (`configs`/`secrets` from the variables `KN_GATE_POSTGRES_INIT` and `KN_GATE_EDGE_SIGNING_KEY`):
-  on `kn-runner` the Docker daemon is the node's and cannot see the runner's checkout, so a bind
+  on a homelab runner the Docker daemon is the node's and cannot see the runner's checkout, so a bind
   mount or a `file:` source from it would be empty. The dev and split stacks use files.
 - `kn/tests/compose.rs` checks no port, no bind mount, the content-sourced config and secret,
   the pinned image variables and the replicas.
