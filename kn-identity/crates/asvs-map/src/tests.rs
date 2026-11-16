@@ -71,11 +71,11 @@ struct Entry {
 }
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
 fn asvs_map() -> AsvsMap {
-    let path = root().join("docs/asvs.json");
+    let path = root().join("kn-identity/docs/asvs.json");
     let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("docs/asvs.json: {e}"))
 }
@@ -238,7 +238,7 @@ enum Kind {
 /// (`#[test]`, `#[tokio::test]`, `#[sqlx::test]`).
 fn workspace_tests() -> BTreeMap<String, Kind> {
     let mut found = BTreeMap::new();
-    let crates = root().join("crates");
+    let crates = root().join("kn-identity/crates");
     let mut dirs: Vec<PathBuf> = fs::read_dir(&crates)
         .unwrap_or_else(|e| panic!("{}: {e}", crates.display()))
         .filter_map(|d| d.ok().map(|d| d.path()))
