@@ -1,0 +1,532 @@
+//! The guarded client: one lookup, checked addresses only, no proxy, no redirect, verified TLS,
+//! enforced timeouts and a response cap. Three sends share the guard: a buffered one, a streamed
+//! one and an HTTP/1.1 upgrade (kn-dev spec p4/06 C14).
+
+use std::error::Error as _;
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use bytes::{Bytes, BytesMut};
+use futures::future::BoxFuture;
+use futures::{Stream, StreamExt};
+use http::header::{AUTHORIZATION, HeaderName, HeaderValue};
+use http::{HeaderMap, Method, StatusCode};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use url::{Host, Url};
+
+use crate::Roots;
+use crate::policy::{Blocked, Policy};
+
+/// How a host's addresses are found. [`SystemLookup`] in services; tests answer as they need.
+pub trait Lookup: Send + Sync + 'static {
+    /// The addresses of `host`. Called once per call.
+    fn lookup(&self, host: String, port: u16) -> BoxFuture<'static, std::io::Result<Vec<IpAddr>>>;
+}
+
+/// The system resolver (`getaddrinfo` on tokio's blocking pool).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SystemLookup;
+
+impl Lookup for SystemLookup {
+    fn lookup(&self, host: String, port: u16) -> BoxFuture<'static, std::io::Result<Vec<IpAddr>>> {
+        Box::pin(async move {
+            Ok(tokio::net::lookup_host((host.as_str(), port))
+                .await?
+                .map(|a| a.ip())
+                .collect())
+        })
+    }
+}
+
+/// A call's limits (rule 8): the TCP and TLS connect, the whole call (lookup, connect, answer and
+/// body), and the most body bytes read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Connecting, the TLS handshake included.
+    pub connect: Duration,
+    /// The whole call.
+    pub total: Duration,
+    /// The most body bytes read; more is [`EgressError::TooLarge`].
+    pub max_body: usize,
+}
+
+/// One outbound request.
+#[derive(Clone)]
+pub struct Request {
+    method: Method,
+    url: Url,
+    headers: HeaderMap,
+    body: Option<Bytes>,
+}
+
+impl fmt::Debug for Request {
+    // Header values may hold a credential: only their names are shown.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("url", &self.url.as_str())
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Request {
+    /// A request without headers or body.
+    pub fn new(method: Method, url: Url) -> Self {
+        Self {
+            method,
+            url,
+            headers: HeaderMap::new(),
+            body: None,
+        }
+    }
+
+    /// A `GET`.
+    pub fn get(url: Url) -> Self {
+        Self::new(Method::GET, url)
+    }
+
+    /// Adds a header.
+    pub fn header(mut self, name: HeaderName, value: HeaderValue) -> Self {
+        self.headers.append(name, value);
+        self
+    }
+
+    /// `Authorization: Bearer <token>`, marked sensitive so no layer records it. A token that is
+    /// not a valid header value is refused without saying why.
+    pub fn bearer(self, token: &str) -> Result<Self, EgressError> {
+        let mut value = HeaderValue::try_from(format!("Bearer {token}")).map_err(|_| EgressError::Request)?;
+        value.set_sensitive(true);
+        Ok(self.header(AUTHORIZATION, value))
+    }
+
+    /// The body.
+    pub fn body(mut self, body: impl Into<Bytes>) -> Self {
+        self.body = Some(body.into());
+        self
+    }
+}
+
+/// The destination's answer, whatever its status: a `3xx` is an answer, not followed.
+#[derive(Debug, Clone)]
+pub struct Response {
+    /// The status.
+    pub status: StatusCode,
+    /// The headers.
+    pub headers: HeaderMap,
+    /// The body, at most [`Limits::max_body`] bytes. Untrusted: it may echo the request's secret.
+    pub body: Bytes,
+}
+
+/// Why a call failed. No variant holds the URL, a header or the destination's text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum EgressError {
+    /// The guard refused the destination.
+    #[error("destination blocked: {0}")]
+    Blocked(Blocked),
+    /// No address, or no connection.
+    #[error("the destination is unreachable")]
+    Unreachable,
+    /// Past a limit of [`Limits`].
+    #[error("the call timed out")]
+    Timeout,
+    /// The TLS handshake or the certificate failed.
+    #[error("TLS failed")]
+    Tls,
+    /// A body over [`Limits::max_body`].
+    #[error("the answer is too large")]
+    TooLarge,
+    /// Not HTTP the client can read.
+    #[error("the answer is not readable HTTP")]
+    Protocol,
+    /// The request could not be built (a header value).
+    #[error("the request is malformed")]
+    Request,
+}
+
+impl EgressError {
+    /// The credential-test code (kn-protocol `credential-test.v1` `$defs/code`).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Blocked(_) => "DESTINATION_BLOCKED",
+            Self::Unreachable => "UNREACHABLE",
+            Self::Timeout => "TIMEOUT",
+            Self::Tls => "TLS_FAILED",
+            Self::TooLarge | Self::Protocol | Self::Request => "UNEXPECTED_ANSWER",
+        }
+    }
+}
+
+/// The guarded client of one process: its TLS roots and its resolver.
+#[derive(Clone)]
+pub struct Egress {
+    tls: rustls::ClientConfig,
+    lookup: Arc<dyn Lookup>,
+}
+
+impl fmt::Debug for Egress {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Egress").finish_non_exhaustive()
+    }
+}
+
+impl Egress {
+    /// A client trusting `roots`, resolving with [`SystemLookup`].
+    pub fn new(roots: &Roots) -> Result<Self, rustls::Error> {
+        Ok(Self {
+            tls: roots.client_config()?,
+            lookup: Arc::new(SystemLookup),
+        })
+    }
+
+    /// The same client with another resolver.
+    pub fn with_lookup(mut self, lookup: impl Lookup) -> Self {
+        self.lookup = Arc::new(lookup);
+        self
+    }
+
+    /// Sends `request` if `policy` allows its destination, within `limits`.
+    pub async fn send(&self, policy: &Policy, request: Request, limits: Limits) -> Result<Response, EgressError> {
+        tokio::time::timeout(limits.total, self.send_checked(policy, request, limits))
+            .await
+            .map_err(|_| EgressError::Timeout)?
+    }
+
+    async fn send_checked(&self, policy: &Policy, request: Request, limits: Limits) -> Result<Response, EgressError> {
+        let client = self
+            .client(policy, &request.url, limits.connect, Some(limits.total), false)
+            .await?;
+        let answer = outbound(&client, request).send().await.map_err(classify)?;
+        if answer.content_length().is_some_and(|n| n > limits.max_body as u64) {
+            return Err(EgressError::TooLarge);
+        }
+        let status = answer.status();
+        let headers = answer.headers().clone();
+        let mut body = BytesMut::new();
+        let mut stream = answer.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(classify)?;
+            if body.len() + chunk.len() > limits.max_body {
+                return Err(EgressError::TooLarge);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(Response {
+            status,
+            headers,
+            body: body.freeze(),
+        })
+    }
+
+    /// Sends `request` if `policy` allows its destination and answers as soon as the response
+    /// head is read, within [`StreamLimits::head`]. The body is not buffered: [`Streamed::body`]
+    /// yields it chunk by chunk under the idle timeout, the whole-call deadline and the byte cap.
+    /// The guard is [`Egress::send`]'s: one lookup, the checked addresses only, no proxy, no
+    /// redirect, no pooled connection. A `Content-Length` over the cap is
+    /// [`EgressError::TooLarge`] before any byte is passed on.
+    pub async fn send_streaming(
+        &self,
+        policy: &Policy,
+        request: Request,
+        limits: StreamLimits,
+    ) -> Result<Streamed, EgressError> {
+        let started = tokio::time::Instant::now();
+        let answer = tokio::time::timeout(limits.head_deadline(), async {
+            let client = self.client(policy, &request.url, limits.connect, None, false).await?;
+            outbound(&client, request).send().await.map_err(classify)
+        })
+        .await
+        .map_err(|_| EgressError::Timeout)??;
+        streamed(answer, limits, started)
+    }
+
+    /// Sends an HTTP/1.1 upgrade request (a WebSocket handshake) under the same guard and
+    /// address pinning as [`Egress::send`], within [`StreamLimits::head`]. The caller writes the
+    /// handshake's headers (`Connection`, `Upgrade`, `Sec-WebSocket-*`) and checks the answer's:
+    /// a `101` gives its raw response headers and the connection's bytes
+    /// ([`Upgrade::Switched`]), and nothing here reads `Sec-WebSocket-Accept`, a subprotocol or
+    /// an extension. Any other status is an ordinary answer ([`Upgrade::Answered`]), streamed
+    /// under `limits`. The URL keeps the `https` scheme: `wss` is refused like any other.
+    pub async fn upgrade(
+        &self,
+        policy: &Policy,
+        request: Request,
+        limits: StreamLimits,
+    ) -> Result<Upgrade, EgressError> {
+        let started = tokio::time::Instant::now();
+        tokio::time::timeout(limits.head_deadline(), async {
+            let client = self.client(policy, &request.url, limits.connect, None, true).await?;
+            let answer = outbound(&client, request).send().await.map_err(classify)?;
+            if answer.status() != StatusCode::SWITCHING_PROTOCOLS {
+                return streamed(answer, limits, started).map(Upgrade::Answered);
+            }
+            let headers = answer.headers().clone();
+            let io = answer.upgrade().await.map_err(|_| EgressError::Protocol)?;
+            Ok(Upgrade::Switched(Upgraded {
+                headers,
+                io: UpgradedIo(io),
+            }))
+        })
+        .await
+        .map_err(|_| EgressError::Timeout)?
+    }
+
+    /// The guard, shared by every send: the policy's verdict on the URL, one lookup, every
+    /// address checked, and a client that can connect only to the checked addresses.
+    async fn client(
+        &self,
+        policy: &Policy,
+        url: &Url,
+        connect: Duration,
+        total: Option<Duration>,
+        http1_only: bool,
+    ) -> Result<reqwest::Client, EgressError> {
+        let target = policy.target(url).map_err(EgressError::Blocked)?;
+        let addresses = match &target.host {
+            Host::Ipv4(ip) => vec![IpAddr::V4(*ip)],
+            Host::Ipv6(ip) => vec![IpAddr::V6(*ip)],
+            Host::Domain(domain) => self
+                .lookup
+                .lookup(domain.clone(), target.port)
+                .await
+                .map_err(|_| EgressError::Unreachable)?,
+        };
+        if addresses.is_empty() {
+            return Err(EgressError::Unreachable);
+        }
+        if !target.listed && !addresses.iter().all(|ip| policy.address_allowed(*ip)) {
+            return Err(EgressError::Blocked(Blocked::Address));
+        }
+        let checked: Vec<SocketAddr> = addresses.iter().map(|ip| SocketAddr::new(*ip, target.port)).collect();
+
+        let mut builder = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .https_only(true)
+            .connect_timeout(connect)
+            .pool_max_idle_per_host(0)
+            .tls_backend_preconfigured(self.tls.clone())
+            .dns_resolver(Arc::new(NoLookup));
+        if let Some(total) = total {
+            builder = builder.timeout(total);
+        }
+        if http1_only {
+            builder = builder.http1_only();
+        }
+        if let Host::Domain(domain) = &target.host {
+            builder = builder.resolve_to_addrs(domain, &checked);
+        }
+        builder.build().map_err(|_| EgressError::Request)
+    }
+}
+
+fn outbound(client: &reqwest::Client, request: Request) -> reqwest::RequestBuilder {
+    let mut outbound = client.request(request.method, request.url).headers(request.headers);
+    if let Some(body) = request.body {
+        outbound = outbound.body(body);
+    }
+    outbound
+}
+
+/// A streamed call's limits (rule 8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StreamLimits {
+    /// Connecting, the TLS handshake included.
+    pub connect: Duration,
+    /// The lookup, the connection, the request and the response head (the status line and the
+    /// headers; a `101` and its upgrade for [`Egress::upgrade`]).
+    pub head: Duration,
+    /// The longest wait for the next body chunk; past it the body ends with
+    /// [`EgressError::Timeout`].
+    pub idle: Duration,
+    /// The whole call, from its start to the body's last byte; `None` for a stream that only
+    /// `idle` and its reader bound. Past it the body ends with [`EgressError::Timeout`].
+    pub total: Option<Duration>,
+    /// The most body bytes passed on, counted while streaming; a chunk that would pass it is
+    /// dropped and the body ends with [`EgressError::TooLarge`].
+    pub max_body: u64,
+}
+
+impl StreamLimits {
+    /// The head's deadline: `head`, or `total` when that is shorter.
+    fn head_deadline(&self) -> Duration {
+        self.total.map_or(self.head, |total| total.min(self.head))
+    }
+}
+
+/// A streamed answer, whatever its status: a `3xx` is an answer, not followed.
+#[derive(Debug)]
+pub struct Streamed {
+    /// The status.
+    pub status: StatusCode,
+    /// The headers.
+    pub headers: HeaderMap,
+    /// The body. Untrusted: it may echo the request's secret.
+    pub body: BodyStream,
+}
+
+/// A streamed answer's body: each chunk as the destination sends it, never buffered here. It ends
+/// with one `Err` when a limit of [`StreamLimits`] is passed or the connection fails; dropping it
+/// closes the connection. It is fused: polled after its end, it yields `None` again.
+pub struct BodyStream {
+    inner: futures::stream::Fuse<Chunks>,
+}
+
+/// The unfused chunk stream behind a [`BodyStream`].
+type Chunks = Pin<Box<dyn Stream<Item = Result<Bytes, EgressError>> + Send>>;
+
+impl fmt::Debug for BodyStream {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BodyStream").finish_non_exhaustive()
+    }
+}
+
+impl Stream for BodyStream {
+    type Item = Result<Bytes, EgressError>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        Pin::new(&mut self.inner).poll_next(cx)
+    }
+}
+
+impl futures::stream::FusedStream for BodyStream {
+    fn is_terminated(&self) -> bool {
+        self.inner.is_terminated()
+    }
+}
+
+/// What the destination answered an upgrade request.
+#[derive(Debug)]
+pub enum Upgrade {
+    /// `101 Switching Protocols`: the connection is the caller's.
+    Switched(Upgraded),
+    /// Any other status: an ordinary answer.
+    Answered(Streamed),
+}
+
+/// An upgraded connection.
+#[derive(Debug)]
+pub struct Upgraded {
+    /// The `101` response's headers, as received: the caller checks them.
+    pub headers: HeaderMap,
+    /// The connection's bytes after the response head, both ways.
+    pub io: UpgradedIo,
+}
+
+/// The bytes of an upgraded connection: the pinned, TLS-verified connection the handshake used.
+pub struct UpgradedIo(reqwest::Upgraded);
+
+impl fmt::Debug for UpgradedIo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UpgradedIo").finish_non_exhaustive()
+    }
+}
+
+impl AsyncRead for UpgradedIo {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl AsyncWrite for UpgradedIo {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<std::io::Result<usize>> {
+        Pin::new(&mut self.0).poll_write(cx, buf)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.0).poll_shutdown(cx)
+    }
+}
+
+/// The head of `answer` and its body under `limits`, for a call that began at `started`.
+fn streamed(
+    answer: reqwest::Response,
+    limits: StreamLimits,
+    started: tokio::time::Instant,
+) -> Result<Streamed, EgressError> {
+    if answer.content_length().is_some_and(|n| n > limits.max_body) {
+        return Err(EgressError::TooLarge);
+    }
+    let status = answer.status();
+    let headers = answer.headers().clone();
+    let deadline = limits.total.map(|total| started + total);
+    let chunks = answer.bytes_stream();
+    // State: the chunks, the bytes passed on, and whether the body has ended.
+    let inner = futures::stream::unfold(
+        (Box::pin(chunks), 0u64, false),
+        move |(mut chunks, sent, ended)| async move {
+            if ended {
+                return None;
+            }
+            let idle = tokio::time::Instant::now() + limits.idle;
+            let wait = deadline.map_or(idle, |deadline| deadline.min(idle));
+            let item = match tokio::time::timeout_at(wait, chunks.next()).await {
+                Err(_) => Err(EgressError::Timeout),
+                Ok(None) => return None,
+                Ok(Some(Err(error))) => Err(classify(error)),
+                Ok(Some(Ok(chunk))) => match sent.checked_add(chunk.len() as u64) {
+                    Some(total) if total <= limits.max_body => return Some((Ok(chunk), (chunks, total, false))),
+                    _ => Err(EgressError::TooLarge),
+                },
+            };
+            Some((item, (chunks, sent, true)))
+        },
+    );
+    Ok(Streamed {
+        status,
+        headers,
+        body: BodyStream {
+            inner: (Box::pin(inner) as Chunks).fuse(),
+        },
+    })
+}
+
+/// The client's resolver for every name but the checked one: no second lookup, ever.
+struct NoLookup;
+
+impl reqwest::dns::Resolve for NoLookup {
+    fn resolve(&self, _name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async { Err::<reqwest::dns::Addrs, _>("kn-egress resolves each host once".into()) })
+    }
+}
+
+fn classify(error: reqwest::Error) -> EgressError {
+    if error.is_timeout() {
+        return EgressError::Timeout;
+    }
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if is_tls(cause) {
+            return EgressError::Tls;
+        }
+        source = cause.source();
+    }
+    if error.is_connect() {
+        EgressError::Unreachable
+    } else {
+        EgressError::Protocol
+    }
+}
+
+/// A rustls error, or an `io::Error` wrapping one at any depth: `io::Error::source` skips the
+/// error it wraps, so the chain alone never reaches it.
+fn is_tls(mut cause: &(dyn std::error::Error + 'static)) -> bool {
+    loop {
+        if cause.downcast_ref::<rustls::Error>().is_some() {
+            return true;
+        }
+        match cause.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()) {
+            Some(inner) => cause = inner,
+            None => return false,
+        }
+    }
+}
