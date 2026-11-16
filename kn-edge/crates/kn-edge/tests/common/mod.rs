@@ -96,6 +96,7 @@ pub fn upstreams_at(addr: SocketAddr) -> Upstreams {
         identity: url(),
         identity_internal: url(),
         shell: url(),
+        cli: url(),
     }
 }
 

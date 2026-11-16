@@ -18,6 +18,7 @@ setting served by core (spec p1/04), never an environment variable.
 | `KN_EDGE_ASSERTION_SIGNING_KEY` | — | the PEM itself; exactly one of the two |
 | `KN_CORE_URL`, `KN_NOTIFY_URL`, `KN_IDENTITY_URL`, `KN_IDENTITY_INTERNAL_URL` | — | required by `kn-edge serve`; `kn serve` sets them in `main()` |
 | `KN_SHELL_URL` | unset | optional in both topologies: unset, the `kn-shell` routes answer `503` and the edge is ready without it |
+| `KN_CLI_URL` | unset | kn-cli's static server (kn-dev spec p5/19 C25), optional in both topologies like `KN_SHELL_URL`: unset, `/cli/**` answers `503 SERVICE_UNAVAILABLE`; down, `502 UPSTREAM_UNAVAILABLE` |
 | `KELTA_AUTH_ISSUER_URI` | — | the issuer base, the same value as kn-identity's |
 | `KN_INTERNAL_TOKEN`, `NATS_URL`, `NATS_CREDS_FILE` | — | spec p1/04, p1/05 |
 
@@ -175,6 +176,14 @@ No `X-Frame-Options`: the frame holds nothing to protect. `{scriptHashes}` takes
 frame document's import map from core's `Kn-Script-Hashes`. **A stored `edge.response-headers`
 value without this profile keeps isolated UI off**: add it before setting
 `edge.isolated-ui.origin` (`kn migrate` warns).
+
+**The `static` profile** (kn-dev spec p5/19 C25) is the one the CLI's files (`/cli/**`, route
+`cli.files`) answer under: `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`,
+nothing else. No `Content-Security-Policy` and no caching header, so kn-cli's own
+`Cache-Control` (`no-cache` on `manifest.json` and `config.json`, `immutable` on release files)
+and content type stand. **A stored `edge.response-headers` value without it** falls back to
+`api`, whose `Cache-Control: no-store` replaces kn-cli's: add the profile above to the stored
+value.
 
 **CORS headers from an upstream.** A profile may not name `Access-Control-*`. On a `cors: edge`
 route CORS is the edge's own, and an upstream's `Access-Control-Allow-Origin` is removed. On a

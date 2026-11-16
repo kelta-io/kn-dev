@@ -27,6 +27,9 @@ pub const IDENTITY_URL: &str = "KN_IDENTITY_URL";
 pub const IDENTITY_INTERNAL_URL: &str = "KN_IDENTITY_INTERNAL_URL";
 /// The shell's static server (optional in both topologies, spec p1/11 X20).
 pub const SHELL_URL: &str = "KN_SHELL_URL";
+/// kn-cli's static server: the CLI's binaries and installer (optional in both topologies, spec
+/// p5/19 C25).
+pub const CLI_URL: &str = "KN_CLI_URL";
 /// A health-only listener without PROXY.
 pub const HEALTH_PORT: &str = "KN_EDGE_HEALTH_PORT";
 /// `off` or `required`.
@@ -43,13 +46,14 @@ pub const SIGNING_KEY_FILE: &str = "KN_EDGE_ASSERTION_SIGNING_KEY_FILE";
 pub const SIGNING_KEY: &str = "KN_EDGE_ASSERTION_SIGNING_KEY";
 
 /// Every variable this crate reads that `kn_config::SCHEMA` does not list.
-pub const NAMES: [&str; 13] = [
+pub const NAMES: [&str; 14] = [
     ISSUER_URI,
     CORE_URL,
     NOTIFY_URL,
     IDENTITY_URL,
     IDENTITY_INTERNAL_URL,
     SHELL_URL,
+    CLI_URL,
     HEALTH_PORT,
     PROXY_PROTOCOL,
     PUBLIC_SCHEME,
@@ -100,6 +104,13 @@ pub const VARS: ServiceVars = ServiceVars {
         },
         VarSpec {
             name: SHELL_URL,
+            required: false,
+            default: None,
+            secret: false,
+            format: "optional http:// upstream",
+        },
+        VarSpec {
+            name: CLI_URL,
             required: false,
             default: None,
             secret: false,
@@ -356,6 +367,8 @@ pub struct Upstreams {
     pub identity_internal: Option<UpstreamUrl>,
     /// The shell's static server; optional in both topologies.
     pub shell: Option<UpstreamUrl>,
+    /// kn-cli's static server; optional in both topologies.
+    pub cli: Option<UpstreamUrl>,
 }
 
 /// The validated bootstrap config of kn-edge. The edge has no database and holds no encryption
@@ -511,9 +524,11 @@ impl<'a> Reader<'a> {
 
     fn upstreams(&mut self, topology: Topology) -> Option<Upstreams> {
         let shell = self.optional(SHELL_URL, UpstreamUrl::parse);
+        let cli = self.optional(CLI_URL, UpstreamUrl::parse);
         if topology == Topology::AllInOne {
             return Some(Upstreams {
                 shell: shell?,
+                cli: cli?,
                 ..Upstreams::default()
             });
         }
@@ -527,6 +542,7 @@ impl<'a> Reader<'a> {
             identity: Some(identity?),
             identity_internal: Some(identity_internal?),
             shell: shell?,
+            cli: cli?,
         })
     }
 }
@@ -803,6 +819,23 @@ mod tests {
             config.upstreams.shell.map(|u| u.authority()),
             Some("shell.internal:8080".to_owned())
         );
+    }
+
+    #[test]
+    fn cli_url_is_optional() {
+        let config = EdgeConfig::from_vars(&split(), Topology::Split).unwrap();
+        assert_eq!(config.upstreams.cli, None);
+        for topology in [Topology::Split, Topology::AllInOne] {
+            let vars = with(split(), &[(CLI_URL, "http://kn-cli.internal:8080")]);
+            let config = EdgeConfig::from_vars(&vars, topology).unwrap();
+            assert_eq!(
+                config.upstreams.cli.map(|u| u.authority()),
+                Some("kn-cli.internal:8080".to_owned()),
+                "{topology:?}"
+            );
+        }
+        let invalid = with(split(), &[(CLI_URL, "https://kn-cli.internal")]);
+        assert!(!problem(&invalid, Topology::Split, CLI_URL).is_empty());
     }
 
     #[test]

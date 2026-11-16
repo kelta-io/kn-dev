@@ -425,6 +425,33 @@ mod tests {
         assert_eq!(module.len(), 9);
     }
 
+    /// kn-dev spec p5/19 C25: the `static` profile (the CLI's files, `/cli/**`) sets `nosniff`
+    /// and `no-referrer` only, so the upstream's caching, content type and policy stand.
+    #[test]
+    fn static_profile_leaves_caching_and_policy_to_the_upstream() {
+        let seeded = seeded();
+        let profile = seeded["static"].as_object().unwrap();
+        assert_eq!(profile.len(), 2);
+        assert_eq!(profile["X-Content-Type-Options"], "nosniff");
+        assert_eq!(profile["Referrer-Policy"], "no-referrer");
+        let profiles = Profiles::parse(&seeded, &issuer_only()).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "cache-control",
+            HeaderValue::from_static("public, max-age=31536000, immutable"),
+        );
+        headers.insert("content-type", HeaderValue::from_static("application/octet-stream"));
+        headers.insert("referrer-policy", HeaderValue::from_static("unsafe-url"));
+        profiles.apply("static", &mut headers);
+        assert_eq!(headers["cache-control"], "public, max-age=31536000, immutable");
+        assert_eq!(headers["content-type"], "application/octet-stream");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        for absent in ["content-security-policy", "pragma", "x-frame-options"] {
+            assert!(headers.get(absent).is_none(), "{absent}");
+        }
+    }
+
     /// kn-dev spec p4/06 C11: whatever a module sends, its answer is sandboxed, not sniffed, not
     /// framed and not cached; the headers core let through stay.
     #[test]

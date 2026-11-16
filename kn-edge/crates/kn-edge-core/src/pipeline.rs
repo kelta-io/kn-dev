@@ -2363,6 +2363,42 @@ mod tests {
         assert_eq!(builder.core.principal_calls(), 0);
     }
 
+    /// kn-dev spec p5/19 C25: `/cli/**` forwards to `KN_CLI_URL`. Unset, the route answers as
+    /// `KN_SHELL_URL`'s routes do (`503 SERVICE_UNAVAILABLE`); set but down, a refused connection
+    /// is `502 UPSTREAM_UNAVAILABLE`.
+    #[tokio::test]
+    async fn an_unset_kn_cli_url_answers_unavailable() {
+        let mut feed = testing::route_feed(2);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "cli.files", "owner": "kn-cli", "base": "root", "tenant": false, "path": "/cli/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-cli"}, "auth": "public",
+            "responseHeaders": "static"
+        }));
+        let head = || testing::head("GET", "/cli/manifest.json", &[]);
+
+        let builder = EdgeBuilder::new();
+        builder.core.set_routes(feed.clone());
+        let edge = builder.build_loaded().await;
+        let forwarded = plan(edge.decide(&head(), Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "cli.files");
+        assert_eq!(forwarded.service, Service::Cli);
+        assert_eq!(forwarded.upstream, "127.0.0.1:18085");
+        let down = edge.failure_reply(&forwarded, Failure::ConnectRefused);
+        assert_eq!(down.status, 502);
+        assert_eq!(code(&down), "UPSTREAM_UNAVAILABLE");
+
+        let unset = Upstreams {
+            cli: None,
+            ..testing::upstreams()
+        };
+        let builder = EdgeBuilder::new().upstreams(unset);
+        builder.core.set_routes(feed);
+        let edge = builder.build_loaded().await;
+        let refused = reply(edge.decide(&head(), Phase::Ready).await);
+        assert_eq!(refused.status, 503);
+        assert_eq!(code(&refused), "SERVICE_UNAVAILABLE");
+    }
+
     #[tokio::test]
     async fn notify_contract_forwards_to_notify_with_bound_audience_and_existing_authz() {
         use kn_service::assertion::{AssertionKeys, Verifier};

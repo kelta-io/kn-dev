@@ -296,6 +296,7 @@ pub fn upstreams() -> Upstreams {
         identity: url(18081),
         identity_internal: url(18082),
         shell: url(18083),
+        cli: url(18085),
     }
 }
 

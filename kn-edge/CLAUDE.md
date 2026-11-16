@@ -389,3 +389,13 @@ cannot read: core must ship its definitions before an edge that reads them. Ther
 a reply that misses any of the five echoes is `503`. The context supervisor is a background task,
 so readiness does not wait for a context and a finite path answers `503` until it holds one.
 `testing::FakeCore::rate_reply` scripts the ledger; `admission/it.rs` is the pipeline's test map.
+
+## P5/19 the CLI's files
+
+kn-dev spec p5/19 C25. The package seed's `edge.response-headers` has the `static` profile
+(`nosniff` and `no-referrer` only: kn-cli's own `Cache-Control` stands;
+`headers::tests::static_profile_leaves_caching_and_policy_to_the_upstream`), the profile of
+kn-core's route `cli.files` (`/cli/**`). The service `kn-cli` (`kn_routes::Service::Cli`,
+kn-sdk-rust v0.39.0) has the optional upstream `KN_CLI_URL`, read in both topologies like
+`KN_SHELL_URL`: a route table naming `kn-cli` compiles without it, and its routes answer `503`
+(`pipeline::tests::an_unset_kn_cli_url_answers_unavailable`, `bootstrap::tests::cli_url_is_optional`).

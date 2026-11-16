@@ -32,17 +32,17 @@ print_stdout = "warn"
 # v0.30.0: `kn_routes::module` (a tenant's derived module routes and their set check) and the
 # `module-routes` handler (kn-dev spec p4/06 C4, C9). v0.36.0: the `isolated-ui` base
 # (`kn_routes::Base::IsolatedUi`, kn-dev spec p4/14 C3). v0.37.3: one SDK tag with kn-core v0.56.2 and the conformance images.
-kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
-kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.37.3" }
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
 
 kn-edge-core = { path = "crates/kn-edge-core" }
 

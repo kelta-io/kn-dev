@@ -63,6 +63,7 @@ pub fn address(upstreams: &Upstreams, service: Service) -> Option<&UpstreamUrl> 
         Service::Identity => upstreams.identity.as_ref(),
         Service::Shell => upstreams.shell.as_ref(),
         Service::Notify => upstreams.notify.as_ref(),
+        Service::Cli => upstreams.cli.as_ref(),
     }
 }
 
@@ -116,6 +117,7 @@ impl CompiledTable {
         for route in routes {
             if let Target::Service(service) = route.target
                 && service != Service::Shell
+                && service != Service::Cli
                 && address(upstreams, service).is_none()
             {
                 problems.push(problem(
@@ -422,6 +424,10 @@ mod tests {
         let mut no_shell = upstreams();
         no_shell.shell = None;
         assert!(CompiledTable::compile(&testing::route_feed(1), &no_shell).is_ok());
+        // kn-cli is optional.
+        let mut no_cli = upstreams();
+        no_cli.cli = None;
+        assert!(CompiledTable::compile(&testing::route_feed(1), &no_cli).is_ok());
     }
 
     #[test]
