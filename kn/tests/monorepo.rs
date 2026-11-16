@@ -134,3 +134,30 @@ fn release_binaries_have_no_test_features() {
         assert!(hits.is_empty(), "{bin} links test features: {hits:?}");
     }
 }
+
+/// Spec p1/10 → Pingora (M10): the edge's core has no Pingora dependency; only the `kn-edge`
+/// binary crate links it. (kn-edge's own CI checked this with `cargo tree`; the fork itself is
+/// `pingora_fork.rs`.)
+#[test]
+fn kn_edge_core_has_no_pingora_dependency() {
+    let out = cargo()
+        .args([
+            "tree",
+            "--locked",
+            "-p",
+            "kn-edge-core",
+            "-e",
+            "normal",
+            "--prefix",
+            "none",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let tree = String::from_utf8_lossy(&out.stdout);
+    let pingora: Vec<&str> = tree
+        .lines()
+        .filter(|line| line.to_lowercase().contains("pingora"))
+        .collect();
+    assert!(pingora.is_empty(), "kn-edge-core depends on Pingora: {pingora:?}");
+}

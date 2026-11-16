@@ -1,3 +1,0 @@
-kn-sdk-rust (kelta-io/kn-sdk-rust) crates/kn-js-engine
-tag: v0.34.0
-build: scripts/build-wasm-guests.sh engine (crates/kn-js-engine/BUILD.md)

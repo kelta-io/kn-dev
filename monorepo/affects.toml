@@ -1,0 +1,149 @@
+# What a changed path affects, beyond the package that owns it (spec ops/monorepo D7.1). Read by
+# scripts/affected.py; its tests (scripts/test_affected.py) pin the behaviour.
+#
+# A file inside a Rust crate or a pnpm package affects that package and every package that depends
+# on it. Every other path is matched here, first match wins, in this order:
+#   [everything]  build inputs every package reads: the whole workspace runs;
+#   [nothing]     prose and specs: no job but Guards;
+#   [[path]]      a non-package path mapped to packages and/or jobs;
+# and an unmatched path inside an area affects all of that area's packages (fail-safe).
+# Globs: `*` stays in one segment, `**` crosses them.
+
+[everything]
+paths = [
+  "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/**", "deny.toml", ".config/**",
+  "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "biome.json", ".node-version",
+  ".github/workflows/ci.yml", ".github/actions/**", "scripts/affected.py", "monorepo/affects.toml",
+  "monorepo/symlinks.txt",
+]
+
+[nothing]
+paths = [
+  "**/*.md", "specs/**", "docs/**", "**/docs/**", "reports/**", "inventory/**", "ROADMAP.md",
+  "**/.claude/**", "CLAUDE.md", "spikes/**", "gate0/**", "candidates/**", "samples/**",
+  "**/LICENSE", "**/.gitignore", ".github/CODEOWNERS", ".github/security-paths.yaml",
+]
+
+# The role init script: kn's compose test reads it, and clock-provider/smoke.sh runs it.
+[[path]]
+glob = ["compose/postgres/**"]
+rust = ["kn"]
+jobs = ["clock"]
+
+# kn/tests/compose.rs reads every compose file and compose/.
+[[path]]
+glob = ["compose*.yaml", "compose/**"]
+rust = ["kn"]
+images = []
+
+[[path]]
+glob = ["acceptance/**"]
+jobs = ["acceptance"]
+
+[[path]]
+glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
+jobs = ["tooling"]
+
+[[path]]
+glob = ["kn-protocol/**"]
+jobs = ["protocol"]
+
+[[path]]
+glob = [".github/**"]
+jobs = ["guards"]
+
+[[path]]
+glob = ["github-stand-in/**"]
+images = ["kn-github-stand-in"]
+jobs = ["stand-in"]
+
+[[path]]
+glob = ["clock-provider/**"]
+images = ["kn-postgres-clock"]
+jobs = ["clock"]
+
+# The wasm guests (spec p4/11): the JavaScript engine is a workspace of its own, outside the Cargo
+# graph, and kn-core vendors its build. The guest stubs are workspace members (owner rule).
+[[path]]
+glob = ["kn-sdk-rust/crates/kn-js-engine/**", "kn-sdk-rust/scripts/build-wasm-guests.sh", "kn-core/crates/core-wasm/engine/**"]
+jobs = ["wasm-guests"]
+
+# Data the Rust crates embed from outside their crate directory.
+[[path]]
+glob = ["kn-core/metadata/**", "kn-core/schemas/**", "kn-core/tests/**"]
+rust = ["kn-core"]
+
+
+# The Rust shards (spec D7.2): one per affected group, a group's tests split into partitions.
+# postgres and nats are the test services the old repo's CI started for that group.
+[groups.sdk]
+area = "kn-sdk-rust"
+partitions = 1
+postgres = true
+nats = false
+# kn-db, kn-nats, kn-outbox and kn-settings have trybuild compile-fail tests: they build offline.
+fetch_sources = true
+[groups.core]
+area = "kn-core"
+partitions = 3
+postgres = true
+nats = false
+fast_profile = "fast"
+[groups.identity]
+area = "kn-identity"
+partitions = 1
+postgres = true
+nats = false
+[groups.edge]
+area = "kn-edge"
+partitions = 1
+postgres = false
+nats = true
+[groups.notify]
+area = "kn-notify"
+partitions = 1
+postgres = true
+nats = true
+[groups.kn]
+area = "kn"
+partitions = 2
+postgres = true
+nats = false
+
+# Images (spec D8). A Rust image is rebuilt when its package is affected; a pnpm image when its
+# package is; any other image when a [[path]] above names it. The Dockerfile and its .dockerignore
+# count as the image's inputs.
+[images.kn]
+dockerfile = "kn/Dockerfile"
+rust = "kn"
+[images.kn-core]
+dockerfile = "kn-core/Dockerfile"
+rust = "kn-core"
+[images.kn-identity]
+dockerfile = "kn-identity/Dockerfile"
+rust = "kn-identity"
+[images.kn-edge]
+dockerfile = "kn-edge/Dockerfile"
+rust = "kn-edge"
+[images.kn-notify]
+dockerfile = "kn-notify/Dockerfile"
+rust = "kn-notify"
+[images.kn-conformance]
+dockerfile = "kn-sdk-rust/crates/kn-conformance/Dockerfile"
+rust = "kn-conformance"
+[images.kn-module-stub]
+dockerfile = "kn-sdk-rust/crates/kn-module-stub/Dockerfile"
+rust = "kn-module-stub"
+[images.kn-shell]
+dockerfile = "kn-shell/Dockerfile"
+pnpm = "kn-shell"
+[images.kn-cli]
+dockerfile = "kn-cli/Dockerfile"
+pnpm = "kn-cli"
+[images.kn-github-stand-in]
+dockerfile = "github-stand-in/Dockerfile"
+context = "github-stand-in"
+# The rate admission clock: compose.p2.yaml and distribution.yaml pin ghcr.io/kelta-io/kn-postgres-clock.
+[images.kn-postgres-clock]
+dockerfile = "clock-provider/Dockerfile"
+context = "clock-provider"

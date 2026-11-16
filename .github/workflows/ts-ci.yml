@@ -259,7 +259,7 @@ jobs:
           docker create --name "$id" -w "/work/$WD" -e CI=true \
             --entrypoint timeout "$IMAGE" -s INT -k 60 2100 \
             bash -c 'npm install -g --silent "$(node -p "require(\"./package.json\").packageManager")" && pnpm install --frozen-lockfile && pnpm run test:browser' > /dev/null
-          tar -c --exclude=./.git --transform='s,^\.,work,' -f - . | docker cp - "$id:/"
+          tar -c --exclude=./.git --transform='s,^\.,work,S' -f - . | docker cp - "$id:/"
           docker start -a "$id"
       - name: Collect browser results
         if: failure() && steps.browser.outputs.id != ''

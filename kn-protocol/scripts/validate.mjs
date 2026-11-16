@@ -659,7 +659,8 @@ counts.moduleManifests = 0
     if (!packageJson || JSON.parse(packageJson.content).id !== id) fail(`${where}/package/package.json`, `its id is not ${id}`)
   }
 
-  // A changed module bumps its version against main (C21). CI fetches origin/main (ci.yaml); without
+  // A changed module bumps its version against main (C21). CI fetches origin/main (the root ci.yml
+  // protocol job); `./` keeps each path relative to kn-protocol/, not the repository root. Without
   // it the check is skipped and says so.
   const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
   let main = null
@@ -672,7 +673,7 @@ counts.moduleManifests = 0
     for (const id of ids) {
       let before
       try {
-        before = { manifest: git('show', `${main}:modules/${id}/${MANIFEST}`), document: git('show', `${main}:modules/${id}/${DOCUMENT}`) }
+        before = { manifest: git('show', `${main}:./modules/${id}/${MANIFEST}`), document: git('show', `${main}:./modules/${id}/${DOCUMENT}`) }
       } catch {
         continue
       }
@@ -740,7 +741,7 @@ counts.moduleRoutes = 0
   else {
     let base = null
     try {
-      base = JSON.parse(execFileSync('git', ['show', `origin/main:${MODULE_SURFACE_FILE}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+      base = JSON.parse(execFileSync('git', ['show', `origin/main:./${MODULE_SURFACE_FILE}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
     } catch {
       base = null // not on main yet, or no origin/main in this checkout
     }

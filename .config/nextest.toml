@@ -84,3 +84,21 @@ threads-required = "num-test-threads"
 [[profile.default.overrides]]
 filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name)) | (package(kn-nats) & test(=testing::tests::a_leased_account_is_empty)) | (package(kn-nats) & test(=testing::tests::concurrent_callers_on_a_fresh_name_share_one_server)) | (package(kn-nats) & test(=testing::tests::a_container_stuck_in_created_is_replaced))'
 test-group = 'sdk-docker-fixtures'
+
+# --- CI (ci.yml's Rust tests run `--profile ci`; everything above applies too)
+# Known flaky tests get two retries in CI only. nextest reports a test that passed on a retry as
+# FLAKY in the run summary, so they stay visible; a test that fails all three tries fails the run.
+# Each entry names the fix that removes it.
+[profile.ci]
+
+# kn-identity's timing and concurrency tests answer Unavailable on a loaded runner. kn-dev spec
+# p5/02's kn-identity PR fixes both; drop this override with it.
+[[profile.ci.overrides]]
+filter = 'package(kn-identity) & (test(=it::concurrent_failures_all_count) | test(=it::failure_timing_is_equal))'
+retries = 2
+
+# Asserts readiness after a fixed 2 s sleep (kn-core authz_it/module_signing.rs); the fix waits
+# for the ring load to finish instead of sleeping.
+[[profile.ci.overrides]]
+filter = 'package(kn-core) & test(=authz_it::module_signing::serve_is_not_ready_without_both_rings)'
+retries = 2

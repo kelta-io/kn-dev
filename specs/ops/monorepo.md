@@ -268,6 +268,10 @@ and `workflow_dispatch`. Its jobs:
 | `Browser` | `kn-runner` | affected packages with `test:browser` (Playwright image, as today) |
 | `protocol` | `kn-runner` | `kn-protocol/**` or a generator changed: `npm run check` (now `pnpm --filter kn-protocol check`) and every generate-and-diff check |
 | `acceptance` | `kn-runner` | `acceptance/**` changed: today's acceptance workflow (`verdict.mjs counts`, `tsc`) |
+| `Wasm guests` | `kn-rust-runner` | the engine, the guest stubs or their build script changed: kn-sdk-rust's `wasm-guests.yml` (two builds, one digest, the committed engine). `Guards` checks every vendored engine copy against that digest, which replaces kn-core's `engine-provenance.yml` and `engine/SOURCE` |
+| `Formula WASM` | `kn-rust-runner` | `core-formula-wasm` or `@kn/formula` affected: builds the WASM, runs the 365 vectors and diffs it against `kn-sdk-web/packages/formula/wasm/` (D6) |
+| `CLI binaries` | `kn-runner` | `kn-cli` affected: kn-cli's three Bun targets, the smokes and the darwin signature (p5/19 C21) |
+| `GitHub stand-in`, `Clock provider` | `kn-runner` | their directories (and `compose/postgres/**` for the clock) changed: their tests and image smokes; `Images` pushes them |
 | `Images` | `kn-runner` | `push: main` only: D8 |
 | `Quality Gate` | `kn-runner` | always: `needs` every job. A skipped job passes; a failed or cancelled job fails. |
 
@@ -366,7 +370,11 @@ GitHub Enterprise Cloud, and `kelta-io` is on the **Team** plan (one seat). So:
 - `pnpm -r test` and `test:browser`;
 - the SDK mirror export.
 
-It replaces the three nightlies. Its `nightly / Quality Gate` is not required, as today.
+It replaces the three nightlies. Its `nightly / Quality Gate` is not required, as today. kn-identity's
+OpenID conformance run stays a scheduled workflow of its own (`identity-conformance.yml`), and kn-core's
+two manual diagnostics become `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml`.
+The SDK web release check runs on `sdk-web/v*` tags (`sdk-web-release-check.yml`) and installs
+`pnpm pack` tarballs, since `workspace:*` cannot be installed by git path.
 
 **D7.6 The org templates stay.** `rust-ci.yml` and `ts-ci.yml` stay at their paths for kn-billing
 and future module repos. Their `KN_DEPLOY_KEYS` input stays: an external module still needs a key
@@ -381,7 +389,8 @@ tests of the commit they run from. They now also run that commit's images (D8). 
 
 - **Images.**
   - **Names are kept:** `kn`, `kn-core`, `kn-identity`, `kn-edge`, `kn-notify`, `kn-shell`,
-    `kn-cli`, `kn-conformance`, `kn-module-stub`, `kn-github-stand-in`, `clock-provider`. Compose
+    `kn-cli`, `kn-conformance`, `kn-module-stub`, `kn-github-stand-in`, `kn-postgres-clock` (built
+    from `clock-provider/`). Compose
     files, staging and the candidate tooling name them.
   - **On every `push: main`,** the `Images` job builds each image whose inputs are affected
     (D7.1, with each Dockerfile's context mapped in `affects.yaml`) and pushes `:<commit>`.

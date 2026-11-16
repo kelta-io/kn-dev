@@ -1,0 +1,27 @@
+name: Pass marker
+description: >-
+  Records that a unit passed at its inputs (spec ops/monorepo D7.6): an artifact `ci-pass-<key>`
+  holding the run that passed. A later main push skips a unit whose marker a run of this
+  repository uploaded. Runs only when every earlier step passed; an empty key records nothing.
+inputs:
+  key:
+    description: the unit's input key from scripts/affected.py (empty -> no marker)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Marker file
+      if: success() && inputs.key != ''
+      shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+      run: |
+        set -euo pipefail
+        printf '%s %s %s\n' "$KEY" "$GITHUB_SHA" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/ci-pass"
+    - if: success() && inputs.key != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ci-pass-${{ inputs.key }}
+        path: ${{ runner.temp }}/ci-pass
+        retention-days: 30
+        overwrite: true
