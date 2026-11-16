@@ -1,0 +1,291 @@
+//! Supervised delivery: stop fetching on cancellation, drain in-flight work until the process
+//! deadline, and leave uncommitted leases recoverable when the supervisor aborts at that deadline.
+use crate::{
+    core_client, delivery::AfterFailure, metrics, queue, settings::NotifySettings, smtp, store,
+    tls::Roots,
+};
+use async_nats::jetstream::{self, AckKind, Message};
+use futures::StreamExt as _;
+use kn_db::Db;
+use std::time::{Duration, Instant};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+/// Static task failures; the shared supervisor never receives SMTP/database payload diagnostics.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// Broker fetch/ack failed; no uncommitted work is acknowledged.
+    #[error("Notification delivery broker unavailable")]
+    Broker,
+    /// Tenant settings could not be loaded.
+    #[error("Notification delivery settings unavailable")]
+    Settings,
+    /// Database transaction could not safely commit the claim/outcome.
+    #[error("Notification delivery persistence unavailable")]
+    Storage,
+    /// A supervised child panicked or exited unexpectedly.
+    #[error("Notification delivery task failed")]
+    Task,
+}
+/// Cloneable worker dependencies. No secret/config/content Debug output.
+#[derive(Clone)]
+pub struct Worker {
+    db: Db,
+    js: jetstream::Context,
+    settings: NotifySettings,
+    core: core_client::Client,
+    roots: Roots,
+}
+impl Worker {
+    /// Constructs the worker; stream provisioning and schema checks are separate startup tasks.
+    /// `core` reads the relay credential per attempt; `roots` is the relay's TLS trust.
+    pub fn new(
+        db: Db,
+        js: jetstream::Context,
+        settings: NotifySettings,
+        core: core_client::Client,
+        roots: Roots,
+    ) -> Self {
+        Self {
+            db,
+            js,
+            settings,
+            core,
+            roots,
+        }
+    }
+    /// The background task name is part of the service wiring inventory.
+    pub fn task(&self) -> kn_service::BackgroundTask {
+        let worker = self.clone();
+        kn_service::BackgroundTask::critical("notify email delivery", move |cancel| {
+            let worker = worker.clone();
+            async move {
+                worker
+                    .run(cancel)
+                    .await
+                    .map_err(|error| Box::new(error) as kn_service::BoxError)
+            }
+        })
+    }
+    /// Runs at most the live configured number of deliveries. Pull batches contain one message
+    /// and are requested only with a free process slot, avoiding hidden prefetched in-flight jobs.
+    pub async fn run(&self, cancel: CancellationToken) -> Result<(), Error> {
+        let mut lease = self.settings.platform().lease();
+        // `None` after any broker failure: the consumer is made again once the broker answers.
+        let mut consumer = None;
+        let mut jobs = JoinSet::new();
+        loop {
+            if cancel.is_cancelled() {
+                break;
+            }
+            while jobs.len() >= self.settings.platform().concurrency() {
+                tokio::select! {_ = cancel.cancelled()=>break, done=jobs.join_next()=>{finish(done)?;}}
+                if cancel.is_cancelled() {
+                    break;
+                }
+            }
+            if cancel.is_cancelled() {
+                break;
+            }
+            while let Some(done) = jobs.try_join_next() {
+                finish(Some(done))?;
+            }
+            let current = self.settings.platform().lease();
+            if current != lease {
+                consumer = None;
+                lease = current;
+            }
+            let Some(ready) = consumer.as_ref() else {
+                match queue::consumer(&self.js, lease).await {
+                    Ok(made) => consumer = Some(made),
+                    Err(_) => {
+                        if !broker_down(&cancel).await {
+                            break;
+                        }
+                    }
+                }
+                continue;
+            };
+            let fetched = tokio::select! {_ = cancel.cancelled()=>break, batch=ready.fetch().max_messages(1).expires(Duration::from_secs(1)).messages()=>batch};
+            let Ok(mut batch) = fetched else {
+                consumer = None;
+                if !broker_down(&cancel).await {
+                    break;
+                }
+                continue;
+            };
+            let message =
+                tokio::select! {_ = cancel.cancelled()=>break, message=batch.next()=>message};
+            let Some(message) = message else { continue };
+            let Ok(message) = message else {
+                consumer = None;
+                if !broker_down(&cancel).await {
+                    break;
+                }
+                continue;
+            };
+            let worker = self.clone();
+            jobs.spawn(async move { worker.deliver(message).await });
+        }
+        // No cancellation select here: the outer shared supervisor owns the common deadline.
+        while let Some(done) = jobs.join_next().await {
+            finish(Some(done))?;
+        }
+        Ok(())
+    }
+    async fn deliver(&self, message: Message) -> Result<(), Error> {
+        let header = message
+            .headers
+            .as_ref()
+            .and_then(|headers| headers.get(kn_nats::headers::TENANT_ID))
+            .map(|value| value.as_str());
+        let Some((tenant, queued)) =
+            queue::decode(message.subject.as_str(), header, &message.payload)
+        else {
+            metrics::discarded();
+            return message.double_ack().await.map_err(|_| Error::Broker);
+        };
+        let values = self
+            .settings
+            .tenant(tenant)
+            .await
+            .map_err(|_| Error::Settings)?;
+        let scope = store::scope(tenant);
+        let mut tx = self
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| Error::Storage)?;
+        let claim = store::claim(
+            &mut tx,
+            queued.message_id,
+            values.lease(),
+            values.max_attempts(),
+        )
+        .await
+        .map_err(|_| Error::Storage)?;
+        tx.commit().await.map_err(|_| Error::Storage)?;
+        let attempt = match claim {
+            store::Claim::Ack => return message.double_ack().await.map_err(|_| Error::Broker),
+            store::Claim::Exhausted { source } => {
+                metrics::failure(crate::delivery::Failure::AttemptsExhausted);
+                metrics::transition(&source, "FAILED");
+                return message.double_ack().await.map_err(|_| Error::Broker);
+            }
+            store::Claim::Defer(delay) => return nak(&message, delay).await,
+            store::Claim::Send(attempt) => attempt,
+        };
+        metrics::transition(&attempt.source, "SENDING");
+        let relay = values.relay();
+        let settings = relay.settings();
+        let started = Instant::now();
+        let outcome = match smtp::prepare(
+            &settings,
+            &attempt.recipient,
+            &attempt.rendered,
+            attempt.id,
+        ) {
+            Ok(prepared) => {
+                // The credential read and the SMTP session share the lease renewal below.
+                let future = smtp::attempt(
+                    &settings,
+                    &self.roots,
+                    &self.core,
+                    values.core_timeout(),
+                    prepared,
+                );
+                tokio::pin!(future);
+                let heartbeat = (values.lease() / 3).max(Duration::from_millis(1));
+                let mut renew = tokio::time::interval(heartbeat);
+                renew.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                renew.tick().await;
+                loop {
+                    tokio::select! {outcome=&mut future=>break outcome,_=renew.tick()=>{
+                        let mut tx=self.db.begin_tenant(&scope).await.map_err(|_|Error::Storage)?;
+                        let owns=store::renew(&mut tx,attempt.id,attempt.fence,values.lease()).await.map_err(|_|Error::Storage)?;tx.commit().await.map_err(|_|Error::Storage)?;
+                        if !owns{return nak(&message,Duration::from_secs(1)).await;}
+                    }}
+                }
+            }
+            Err(failure) => Err(failure),
+        };
+        metrics::duration(started.elapsed().as_secs_f64());
+        let mut tx = self
+            .db
+            .begin_tenant(&scope)
+            .await
+            .map_err(|_| Error::Storage)?;
+        match outcome {
+            Ok(message_id) => {
+                let changed = store::sent(&mut tx, attempt.id, attempt.fence, &message_id)
+                    .await
+                    .map_err(|_| Error::Storage)?;
+                tx.commit().await.map_err(|_| Error::Storage)?;
+                if changed {
+                    metrics::transition(&attempt.source, "SENT");
+                    message.double_ack().await.map_err(|_| Error::Broker)
+                } else {
+                    nak(&message, Duration::from_secs(1)).await
+                }
+            }
+            Err(failure) => {
+                let changed = store::failed(
+                    &mut tx,
+                    attempt.id,
+                    attempt.fence,
+                    failure,
+                    values.max_attempts(),
+                    values.backoff(),
+                )
+                .await
+                .map_err(|_| Error::Storage)?;
+                tx.commit().await.map_err(|_| Error::Storage)?;
+                match changed {
+                    Some(AfterFailure::Failed(reason)) => {
+                        metrics::failure(reason);
+                        metrics::transition(&attempt.source, "FAILED");
+                        message.double_ack().await.map_err(|_| Error::Broker)
+                    }
+                    Some(AfterFailure::Retry(delay)) => {
+                        metrics::failure(failure);
+                        metrics::transition(&attempt.source, "QUEUED");
+                        nak(&message, delay).await
+                    }
+                    None => nak(&message, Duration::from_secs(1)).await,
+                }
+            }
+        }
+    }
+}
+/// A broker outage (NATS down or restarting) is not a reason to stop the process that also serves
+/// core's API: delivery waits for the broker and retries. Returns false when the worker is stopping.
+async fn broker_down(cancel: &CancellationToken) -> bool {
+    metrics::broker_unavailable("fetch");
+    tokio::select! {
+        _ = cancel.cancelled() => false,
+        _ = tokio::time::sleep(BROKER_RETRY) => true,
+    }
+}
+/// Delay between attempts to reach the broker again.
+const BROKER_RETRY: Duration = Duration::from_secs(1);
+/// An acknowledgement that the broker did not take leaves the message to be delivered again; the
+/// claim fence makes a second delivery a no-op, so it is counted and not fatal.
+fn finish(done: Option<Result<Result<(), Error>, tokio::task::JoinError>>) -> Result<(), Error> {
+    match done {
+        Some(Ok(Err(Error::Broker))) => {
+            metrics::broker_unavailable("ack");
+            Ok(())
+        }
+        Some(Ok(result)) => result,
+        Some(Err(_)) => Err(Error::Task),
+        None => Ok(()),
+    }
+}
+async fn nak(message: &Message, delay: Duration) -> Result<(), Error> {
+    message
+        .ack_with(AckKind::Nak(Some(delay.max(Duration::from_millis(1)))))
+        .await
+        .map_err(|_| Error::Broker)
+}
+
+#[cfg(test)]
+mod tests;

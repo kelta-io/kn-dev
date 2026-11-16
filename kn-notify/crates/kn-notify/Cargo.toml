@@ -1,0 +1,68 @@
+[package]
+name = "kn-notify"
+description = "Kelta Next tenant email templates, durable SMTP delivery and email logs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kn-config.workspace = true
+kn-egress.workspace = true
+kn-template.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+reqwest.workspace = true
+futures.workspace = true
+tokio.workspace = true
+url.workspace = true
+lettre.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-settings.workspace = true
+async-nats.workspace = true
+kn-service.workspace = true
+tokio-util.workspace = true
+opentelemetry.workspace = true
+core-api.workspace = true
+core-settings.workspace = true
+core-catalogs.workspace = true
+core-metadata.workspace = true
+kn-jsonapi.workspace = true
+axum.workspace = true
+jiff.workspace = true
+kn-routes.workspace = true
+sqlx.workspace = true
+kn-core.workspace = true
+core-modules.workspace = true
+kn-jose.workspace = true
+bytes.workspace = true
+
+kn-telemetry.workspace = true
+
+clap.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+
+# One startup warning (kn-dev spec p4/15 C6).
+tracing = "0.1"
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+insta.workspace = true
+tokio-rustls.workspace = true
+base64.workspace = true
+sha2 = "0.10"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
