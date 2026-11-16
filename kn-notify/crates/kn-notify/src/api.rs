@@ -182,7 +182,9 @@ impl Api {
             &values.default_locale(),
         )
         .map_err(|_| unknown_template())?;
-        let variants = self
+        let core_client::Templates {
+            variants, brand, ..
+        } = self
             .core
             .templates(tenant.id, &send.key, &candidates, values.core_timeout())
             .await
@@ -234,6 +236,10 @@ impl Api {
             template::Context {
                 tenant_name: &tenant.name,
                 tenant_slug: &tenant.slug,
+                tenant_brand: &template::Brand::checked(
+                    brand.logo_url.as_deref(),
+                    brand.primary_color.as_deref(),
+                ),
                 recipient: &send.recipient,
                 variables: send.variables.expose(),
             },

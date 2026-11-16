@@ -39,6 +39,26 @@ target exports only `cargo-metadata.json`; the final distroless runtime excludes
 and all temporary Git/SSH configuration. The publisher verifies the exported source graph
 against this exact commit's lock before retaining immutable image evidence.
 
+## The tenant's brand in mail (spec p5/02 C17)
+
+[Spec p5/02](https://github.com/kelta-io/kn-dev/blob/main/specs/p5/02-sign-in-methods.md) C17.
+
+- Core's template read (`message-template-variants.v1`) carries `brand: {logoUrl, primaryColor}`
+  (`core_client::Templates::brand`); an answer without it, from an older core, is both `null`.
+- `template::Brand::checked` re-checks both before rendering, since the color lands in a CSS
+  context where HTML escaping protects nothing: `logoUrl` must parse (WHATWG, `url`) as `https`
+  with a host and no userinfo, at most 2048 bytes, and the serialized URL is written;
+  `primaryColor` must match `^#[0-9a-f]{6}$`. A failing value becomes `null`, never an error.
+- The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
+  `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
+- The packaged identity templates (`user.invite`, `user.password_reset`,
+  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.1.0, so the crate is 2.1.0:
+  `package::tests` requires the two to match) show
+  the logo (`alt` the tenant name) when set and color their one button (invite and reset) with
+  it; without a brand they render as before.
+- Tests: `template::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`,
+  `core_client::tests::template_answer_carries_the_brand`.
+
 ## SMTP authentication through the vault (spec p3/05, security path)
 
 [Spec p3/05](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/05-credentials-vault.md) C14,

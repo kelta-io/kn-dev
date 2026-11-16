@@ -158,11 +158,27 @@ pub struct Variant {
     /// History version captured by the send.
     pub version: i64,
 }
+/// The tenant's brand as core sends it (kn-dev spec p5/02 C17); the caller re-checks both
+/// values (`template::Brand::checked`) before they reach the render context.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Brand {
+    /// The active theme's light logo, or `None`.
+    pub logo_url: Option<String>,
+    /// The active theme's light primary color, or `None`.
+    pub primary_color: Option<String>,
+}
+
+/// Core's answer to a template read: the requested variants and the tenant's brand.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Templates {
+pub struct Templates {
     key: String,
-    variants: Vec<Variant>,
+    /// The 1–3 requested locale candidates core found.
+    pub variants: Vec<Variant>,
+    /// Absent from a core older than kn-dev spec p5/02: both values `None`.
+    #[serde(default)]
+    pub brand: Brand,
 }
 
 struct SchemaBytes(usize);
@@ -424,7 +440,7 @@ impl Client {
         key: &str,
         candidates: &[String],
         timeout: Duration,
-    ) -> Result<Option<Vec<Variant>>, Error> {
+    ) -> Result<Option<Templates>, Error> {
         if key.is_empty()
             || key.len() > 100
             || !key.bytes().all(|byte| {
@@ -466,7 +482,7 @@ impl Client {
         {
             return Err(Error::Response);
         }
-        Ok(Some(value.variants))
+        Ok(Some(value))
     }
 }
 
@@ -600,7 +616,7 @@ mod tests {
     #[tokio::test]
     async fn template_request_is_filtered_and_preserves_authored_locale() {
         let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en-US\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":2}]}",Duration::ZERO).await;
-        let variants = client
+        let templates = client
             .templates(
                 Uuid::nil(),
                 "user.invite",
@@ -610,9 +626,32 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(variants[0].locale, "en-US");
+        assert_eq!(templates.variants[0].locale, "en-US");
+        // An answer without `brand` (a core older than kn-dev spec p5/02) has none.
+        assert!(templates.brand.logo_url.is_none() && templates.brand.primary_color.is_none());
         let request = task.await.unwrap();
         assert!(request.starts_with("GET /internal/message-templates/00000000-0000-0000-0000-000000000000/user.invite?locales=en-us%2Cen HTTP/1.1"));
+    }
+
+    #[tokio::test]
+    async fn template_answer_carries_the_brand() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":1}],\"brand\":{\"logoUrl\":\"https://cdn.example.com/logo.png\",\"primaryColor\":null}}",Duration::ZERO).await;
+        let templates = client
+            .templates(
+                Uuid::nil(),
+                "user.invite",
+                &["en".to_owned()],
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            templates.brand.logo_url.as_deref(),
+            Some("https://cdn.example.com/logo.png")
+        );
+        assert!(templates.brand.primary_color.is_none());
+        task.await.unwrap();
     }
 
     #[tokio::test]

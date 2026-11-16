@@ -2,6 +2,7 @@
 use kn_config::Secret;
 use kn_template::{Limits, Part};
 use serde_json::{Value, json};
+use url::Url;
 
 /// Sources returned by Core's authenticated, bounded, dispatch-time validated template read.
 pub struct Sources<'a> {
@@ -13,12 +14,61 @@ pub struct Sources<'a> {
     pub text: Option<&'a str>,
 }
 
+/// The tenant's brand for its mail (kn-dev spec p5/02 C17), `tenant.brand` in the render context.
+///
+/// Core already checks both values, but the color lands in a CSS context, where HTML escaping
+/// protects nothing: [`Brand::checked`] re-checks each and drops a failing one to `None`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Brand {
+    /// The serialized WHATWG URL of an `https` logo with no userinfo.
+    pub logo_url: Option<String>,
+    /// A lowercase `#rrggbb` color.
+    pub primary_color: Option<String>,
+}
+
+/// The longest logo URL core sends (`message-template-variants.v1`'s `maxLength`).
+const LOGO_URL_MAX: usize = 2048;
+
+impl Brand {
+    /// Keeps a logo URL that parses as an `https` URL with a host and no userinfo (written in
+    /// its serialized form) and a color that matches `^#[0-9a-f]{6}$`; anything else is `None`.
+    pub fn checked(logo_url: Option<&str>, primary_color: Option<&str>) -> Self {
+        let logo_url = logo_url
+            .filter(|raw| raw.len() <= LOGO_URL_MAX)
+            .and_then(|raw| Url::parse(raw).ok())
+            .filter(|url| {
+                url.scheme() == "https"
+                    && url.host_str().is_some_and(|host| !host.is_empty())
+                    && url.username().is_empty()
+                    && url.password().is_none()
+            })
+            .map(String::from)
+            .filter(|url| url.len() <= LOGO_URL_MAX);
+        let primary_color = primary_color
+            .filter(|color| {
+                let bytes = color.as_bytes();
+                bytes.len() == 7
+                    && bytes[0] == b'#'
+                    && bytes[1..]
+                        .iter()
+                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+            })
+            .map(str::to_owned);
+        Self {
+            logo_url,
+            primary_color,
+        }
+    }
+}
+
 /// Caller-bounded variables plus reserved context read from Core/the validated recipient.
 pub struct Context<'a> {
     /// Committed tenant display name; never fabricated from a slug.
     pub tenant_name: &'a str,
     /// Committed tenant slug.
     pub tenant_slug: &'a str,
+    /// The tenant's checked brand.
+    pub tenant_brand: &'a Brand,
     /// The validated single addr-spec.
     pub recipient: &'a Secret<String>,
     /// Already schema/byte validated caller variables.
@@ -106,7 +156,14 @@ pub fn render(
     }
     variables.insert(
         "tenant".into(),
-        json!({"name":context.tenant_name,"slug":context.tenant_slug}),
+        json!({
+            "name": context.tenant_name,
+            "slug": context.tenant_slug,
+            "brand": {
+                "logoUrl": context.tenant_brand.logo_url,
+                "primaryColor": context.tenant_brand.primary_color,
+            },
+        }),
     );
     variables.insert(
         "recipient".into(),
@@ -162,6 +219,7 @@ mod tests {
     #[test]
     fn reserved_context_and_html_escaping_are_applied_without_exposing_debug_data() {
         let recipient = Secret::new("ada@example.com".to_owned());
+        let brand = Brand::default();
         let variables =
             json!({"firstName":"<Ada & Co>","actionUrl":"https://example.com/#secret-link"});
         let rendered = render(
@@ -173,6 +231,7 @@ mod tests {
             Context {
                 tenant_name: "Acme",
                 tenant_slug: "acme",
+                tenant_brand: &brand,
                 recipient: &recipient,
                 variables: &variables,
             },
@@ -198,6 +257,7 @@ mod tests {
                     Context {
                         tenant_name: "Acme",
                         tenant_slug: "acme",
+                        tenant_brand: &brand,
                         recipient: &recipient,
                         variables: &variables
                     },
@@ -210,10 +270,12 @@ mod tests {
     #[test]
     fn aggregate_utf8_budget_and_header_injection_are_rejected() {
         let recipient = Secret::new("ada@example.com".to_owned());
+        let brand = Brand::default();
         let variables = json!({});
         let context = || Context {
             tenant_name: "Acme",
             tenant_slug: "acme",
+            tenant_brand: &brand,
             recipient: &recipient,
             variables: &variables,
         };
@@ -272,6 +334,7 @@ mod tests {
     #[test]
     fn rendered_subject_obeys_the_protocol_character_cap_before_queueing() {
         let recipient = Secret::new("ada@example.com".to_owned());
+        let brand = Brand::default();
         for (text, valid) in [
             ("a".repeat(998), true),
             ("a".repeat(999), false),
@@ -288,6 +351,7 @@ mod tests {
                 Context {
                     tenant_name: "Acme",
                     tenant_slug: "acme",
+                    tenant_brand: &brand,
                     recipient: &recipient,
                     variables: &variables,
                 },
@@ -303,6 +367,149 @@ mod tests {
                     })
                 ));
             }
+        }
+    }
+
+    fn packaged(key: &str) -> (String, Option<String>) {
+        let seeds: Value =
+            serde_json::from_str(crate::package::file("records/message-templates.json")).unwrap();
+        let row = seeds["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["key"] == key)
+            .unwrap();
+        (
+            row["html"].as_str().unwrap().to_owned(),
+            row["text"].as_str().map(str::to_owned),
+        )
+    }
+    fn identity_mail(key: &str, brand: &Brand) -> Rendered {
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let variables = json!({
+            "actionUrl": "https://acme.example.com/claim#token",
+            "expiresAt": "2030-01-01T00:00:00Z",
+            "changedAt": "2030-01-01T00:00:00Z",
+            "unlockAt": "2030-01-01T00:00:00Z",
+        });
+        let (html, text) = packaged(key);
+        render(
+            Sources {
+                subject: "{{ tenant.name }}",
+                html: &html,
+                text: text.as_deref(),
+            },
+            Context {
+                tenant_name: "Acme & Co",
+                tenant_slug: "acme",
+                tenant_brand: brand,
+                recipient: &recipient,
+                variables: &variables,
+            },
+            limits(),
+        )
+        .unwrap()
+    }
+    const IDENTITY: [&str; 4] = [
+        "user.invite",
+        "user.password_reset",
+        "user.password_changed",
+        "user.account_locked",
+    ];
+    #[test]
+    fn tenant_brand_is_in_the_context() {
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let variables = json!({});
+        let brand = Brand::checked(Some("https://cdn.example.com/logo.png"), Some("#1a2b3c"));
+        let rendered = render(
+            Sources {
+                subject: "x",
+                html: "{{ tenant.brand.logoUrl is none }}|{{ tenant.brand.primaryColor }}",
+                text: Some("{{ tenant.brand.logoUrl }}"),
+            },
+            Context {
+                tenant_name: "Acme",
+                tenant_slug: "acme",
+                tenant_brand: &brand,
+                recipient: &recipient,
+                variables: &variables,
+            },
+            limits(),
+        )
+        .unwrap();
+        assert_eq!(rendered.html.expose(), "False|#1a2b3c");
+        assert_eq!(
+            rendered.text.unwrap().expose(),
+            "https://cdn.example.com/logo.png"
+        );
+        // The packaged identity templates show the logo with the tenant's name and color the
+        // one button; without a brand they render as before: no image, no style.
+        for key in IDENTITY {
+            let branded = identity_mail(key, &brand);
+            let html = branded.html.expose();
+            assert!(
+                html.contains(
+                    // HTML escaping writes `/` as `&#x2f;`, which an attribute decodes back.
+                    r#"<img src="https:&#x2f;&#x2f;cdn.example.com&#x2f;logo.png" alt="Acme &amp; Co" height="48">"#
+                ),
+                "{key}"
+            );
+            let button = matches!(key, "user.invite" | "user.password_reset");
+            assert_eq!(html.contains("background-color:#1a2b3c"), button, "{key}");
+            let plain = identity_mail(key, &Brand::default());
+            let html = plain.html.expose();
+            assert!(!html.contains("<img") && !html.contains("style="), "{key}");
+            assert_eq!(
+                html.contains(r#"<a href="https:&#x2f;&#x2f;acme.example.com&#x2f;claim#token">"#),
+                button,
+                "{key}"
+            );
+            assert_eq!(branded.text.unwrap().expose(), plain.text.unwrap().expose());
+        }
+    }
+    #[test]
+    fn an_invalid_brand_value_is_dropped() {
+        for logo in [
+            "http://cdn.example.com/logo.png",
+            "https://user:pass@cdn.example.com/logo.png",
+            "https://user@cdn.example.com/logo.png",
+            "javascript:alert(1)",
+            "data:image/png;base64,AAAA",
+            "//cdn.example.com/logo.png",
+            "not a url",
+            "",
+        ] {
+            assert_eq!(Brand::checked(Some(logo), None), Brand::default(), "{logo}");
+        }
+        let long = format!("https://cdn.example.com/{}", "a".repeat(2048));
+        assert_eq!(Brand::checked(Some(&long), None), Brand::default());
+        // The serialized URL is written, never the raw string.
+        assert_eq!(
+            Brand::checked(Some("HTTPS://CDN.Example.com/a b.png"), None).logo_url,
+            Some("https://cdn.example.com/a%20b.png".to_owned())
+        );
+        for color in [
+            "#1A2B3C",
+            "#1a2b3",
+            "#1a2b3c4",
+            "1a2b3c4",
+            "red",
+            "#1a2b3g",
+            "#1a2b3c;background:url(x)",
+            "#1a2b3c\n",
+            "",
+        ] {
+            assert_eq!(
+                Brand::checked(None, Some(color)),
+                Brand::default(),
+                "{color}"
+            );
+        }
+        // A dropped value renders as no brand at all.
+        let brand = Brand::checked(Some("http://cdn.example.com/x.png"), Some("red;x"));
+        for key in IDENTITY {
+            let html = identity_mail(key, &brand).html.expose().to_owned();
+            assert!(!html.contains("<img") && !html.contains("style="), "{key}");
         }
     }
 }
