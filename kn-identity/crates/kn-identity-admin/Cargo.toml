@@ -12,12 +12,14 @@ workspace = true
 
 [dependencies]
 clap.workspace = true
+clap.features = ["derive", "error-context", "help", "std", "usage"]
 core-authz.workspace = true
 core-identity-data.workspace = true
 core-metadata.workspace = true
 core-outbox.workspace = true
 core-tenancy.workspace = true
 jiff.workspace = true
+jiff.features = ["serde"]
 kn-audit.workspace = true
 kn-config.workspace = true
 kn-core.workspace = true
@@ -28,16 +30,21 @@ kn-service.workspace = true
 kn-settings.workspace = true
 kn-telemetry.workspace = true
 serde_json.workspace = true
+serde_json.features = ["raw_value"]
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
 tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["serde", "v4", "v7"]
 
 [dev-dependencies]
 bytes.workspace = true
 # kn-notify's registered version (spec p4/07 C27) in the bootstrap test.
 core-modules.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["test-util"] }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "default"]

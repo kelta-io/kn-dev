@@ -17,8 +17,10 @@ path = "src/main.rs"
 [dependencies]
 async-trait.workspace = true
 axum.workspace = true
+axum.features = ["http1", "json", "tokio"]
 bytes.workspace = true
 clap.workspace = true
+clap.features = ["derive", "error-context", "help", "std", "usage"]
 http.workspace = true
 kn-config.workspace = true
 kn-edge-core.workspace = true
@@ -30,8 +32,9 @@ pingora-error.workspace = true
 pingora-http.workspace = true
 pingora-proxy.workspace = true
 ppp.workspace = true
-tokio = { workspace = true, features = ["io-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tokio-util.workspace = true
+tokio-util.features = ["rt"]
 tower.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
@@ -40,8 +43,10 @@ tracing-opentelemetry.workspace = true
 kn-edge-core = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
-opentelemetry_sdk = { workspace = true, features = ["trace"] }
+opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "testing"] }
 reqwest = { workspace = true, features = ["json"] }
 serde_json.workspace = true
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "std"]
 uuid.workspace = true
+uuid.features = ["serde", "v4", "v7"]

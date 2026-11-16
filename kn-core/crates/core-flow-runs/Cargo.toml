@@ -27,10 +27,12 @@ kn-settings.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
-tokio = { workspace = true, features = ["time"] }
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
+tokio = { workspace = true, features = ["time", "macros", "rt"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "test-util", "time"] }

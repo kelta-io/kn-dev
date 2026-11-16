@@ -27,5 +27,6 @@ sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]

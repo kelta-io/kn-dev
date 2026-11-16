@@ -15,7 +15,9 @@ testing = []
 
 [dependencies]
 axum.workspace = true
+axum.features = ["http1", "json", "matched-path", "query", "tokio"]
 cedar-policy.workspace = true
+cedar-policy.features = ["partial-eval"]
 core-api.workspace = true
 core-catalogs.workspace = true
 core-config.workspace = true
@@ -48,9 +50,12 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 tokio.workspace = true
+tokio.features = ["macros", "rt", "time"]
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 url.workspace = true
 
@@ -60,4 +65,4 @@ core-query = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 jsonschema.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "rt", "time"] }

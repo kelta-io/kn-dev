@@ -1,6 +1,0 @@
-.git
-target
-.env
-.env.*
-*.pem
-*.key

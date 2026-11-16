@@ -1,6 +1,3 @@
-[workspace]
-resolver = "3"
-
 [package]
 name = "kn"
 description = "Kelta Next all-in-one binary: every service in one process (dev, CI, small installs)."
@@ -29,18 +26,18 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "toki
 base64 = "0.22"
 clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
 # `kn config export`: the tree's verification (spec p2/20).
-core-config-tree = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
-kn-core = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+core-config-tree = {workspace = true}
+kn-config = {workspace = true}
+kn-core = {workspace = true}
+kn-db = {workspace = true}
 # The edge Pingora adapter and core share one tagged SDK (v0.39.0) with Core, Identity and Notify.
-kn-edge = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.10.0" }
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.10.0" }
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.9.0" }
-kn-identity-admin = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.9.0" }
-kn-notify = { git = "https://github.com/kelta-io/kn-notify", tag = "v2.1.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-edge = {workspace = true}
+kn-edge-core = {workspace = true}
+kn-identity = {workspace = true}
+kn-identity-admin = {workspace = true}
+kn-notify = {workspace = true}
+kn-nats = {workspace = true}
+kn-service = {workspace = true}
 # `kn config bundle`: a bundle is gzip (spec p2/36).
 flate2 = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
@@ -60,25 +57,25 @@ rustix = { version = "1.1.5", features = ["fs"] }
 [dev-dependencies]
 # tests/modules.rs: a module install's service principal on core's write pipeline and core's
 # principal-token client (spec p4/02 C22, C24), as slice p4/03 drives them.
-core-authz = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-core-metadata = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-core-modules = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-core-outbox = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-core-settings = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-core-tenancy = { git = "https://github.com/kelta-io/kn-core", tag = "v0.59.0" }
-kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+core-authz = {workspace = true}
+core-metadata = {workspace = true}
+core-modules = {workspace = true}
+core-outbox = {workspace = true}
+core-settings = {workspace = true}
+core-tenancy = {workspace = true}
+kn-outbox = {workspace = true}
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
 form_urlencoded = "1"
-kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0", features = ["testing"] }
+kn-db = {workspace = true, features = ["testing"]}
 # The test signing keys of JWK_SET.
-kn-identity = { git = "https://github.com/kelta-io/kn-identity", tag = "v0.9.0", features = ["testing"] }
+kn-identity = {workspace = true, features = ["testing"]}
 # tests/notify.rs: a `Kn-System-Call` signed with the stack's identity key (spec p4/07 C9).
-kn-jose = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
-kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0", features = ["testing"] }
+kn-jose = {workspace = true}
+kn-nats = {workspace = true, features = ["testing"]}
 # A fresh edge signing key per test (`kn_edge_core::testing::signing_key_pem`).
-kn-edge-core = { git = "https://github.com/kelta-io/kn-edge", tag = "v0.10.0", features = ["testing"] }
+kn-edge-core = {workspace = true, features = ["testing"]}
 # The test signer of Kn-Assertion: tests that call the loopback listener directly trust it too.
-kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0", features = ["testing"] }
+kn-service = {workspace = true, features = ["testing"]}
 # tests/edge.rs: the realtime socket through the edge (spec p2/02).
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # tests/compose.rs: the dev stack's edge signing key.
@@ -99,31 +96,3 @@ uuid = { version = "1", features = ["v7"] }
 # Line tables only: backtraces keep file and line, and each test binary is a third of its size
 # with full debuginfo (wasmtime and cranelift arrived with kn-core v0.54.0), so linking the test
 # binaries in parallel fits the CI runner's memory.
-[profile.dev]
-debug = "line-tables-only"
-
-# kn-identity's password hashing at full speed in test builds too (as in kn-identity's workspace):
-# an unoptimized argon2id takes seconds per hash.
-[profile.dev.package.argon2]
-opt-level = 3
-[profile.dev.package.blake2]
-opt-level = 3
-[profile.dev.package.bcrypt]
-opt-level = 3
-[profile.dev.package.blowfish]
-opt-level = 3
-
-# Every Pingora crate in the tree comes from the fork (spec p1/10 → Pingora: the fork), as in
-# kn-edge's own workspace: [patch] applies only in a workspace root. tests/pingora_fork.rs fails
-# unless Cargo.lock shows this source for every Pingora crate.
-[patch.crates-io]
-pingora-cache = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-core = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-error = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-header-serde = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-http = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-lru = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-pool = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-proxy = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-runtime = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }
-pingora-timeout = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }

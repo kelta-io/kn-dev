@@ -341,7 +341,7 @@
         "kn-dev: .github/workflows/rust-ci.yml › Wiring › Tenant SQL stays in kn-db (spec p1/02 C6)"
       ],
       "files": [
-        "crates/kn-identity/src/store/sql.rs"
+        "kn-identity/crates/kn-identity/src/store/sql.rs"
       ],
       "note": "Every statement is a sqlx query with bound parameters in store::sql; the org CI template's SQL guard refuses raw SQL and the tenant binding outside kn-db."
     },
@@ -466,24 +466,24 @@
     {
       "id": "V2.1.1",
       "files": [
-        ".claude/docs/oidc.md",
-        ".claude/docs/passwords.md"
+        "kn-identity/.claude/docs/oidc.md",
+        "kn-identity/.claude/docs/passwords.md"
       ],
       "note": "The machine form is kn-protocol's openapi/identity/*.yaml and schemas/identity/clients.v1.schema.json."
     },
     {
       "id": "V2.1.2",
       "files": [
-        ".claude/docs/oidc.md"
+        "kn-identity/.claude/docs/oidc.md"
       ],
       "note": "The client and its redirect URI; the code bound to its client, redirect URI, PKCE challenge and session."
     },
     {
       "id": "V2.1.3",
       "files": [
-        ".claude/docs/passwords.md",
-        ".claude/docs/kv.md",
-        "crates/kn-identity/package/platform/setting-definitions.json"
+        "kn-identity/.claude/docs/passwords.md",
+        "kn-identity/.claude/docs/kv.md",
+        "kn-identity/crates/kn-identity/package/platform/setting-definitions.json"
       ],
       "note": "Lockout, the hashing queue, bucket sizes and TTLs, and each setting's bounds."
     },
@@ -717,7 +717,7 @@
     {
       "id": "V6.1.1",
       "files": [
-        ".claude/docs/passwords.md"
+        "kn-identity/.claude/docs/passwords.md"
       ],
       "planned": "Phase 2: rate limits per client and address at the edge.",
       "note": "Per-account lockout (3-10 failures per at least 600 s: at most 60 attempts per hour, so a lockout ends on its own), equal work and timing for every failure."
@@ -732,9 +732,9 @@
     {
       "id": "V6.1.3",
       "files": [
-        ".claude/docs/oidc.md",
-        ".claude/docs/claim-links.md",
-        "CLAUDE.md"
+        "kn-identity/.claude/docs/oidc.md",
+        "kn-identity/.claude/docs/claim-links.md",
+        "kn-identity/CLAUDE.md"
       ],
       "note": "Pathways: the sign-in form, direct login (test installs only), claim links (first credential) and kn bootstrap; all share one password check."
     },
@@ -744,7 +744,7 @@
         "kn-identity::password::policy::tests::length_bounds"
       ],
       "files": [
-        "crates/kn-identity/package/platform/setting-definitions.json"
+        "kn-identity/crates/kn-identity/package/platform/setting-definitions.json"
       ],
       "note": "identity.password.min-length: default 15, bounds 12-64."
     },
@@ -812,14 +812,14 @@
         "kn-identity::password::policy::tests::length_bounds"
       ],
       "files": [
-        "crates/kn-identity/package/platform/setting-definitions.json"
+        "kn-identity/crates/kn-identity/package/platform/setting-definitions.json"
       ],
       "note": "identity.password.max-length: default 128, bounds 64-128."
     },
     {
       "id": "V6.2.10",
       "files": [
-        ".claude/docs/passwords.md"
+        "kn-identity/.claude/docs/passwords.md"
       ],
       "note": "No password expiry. 09b's forced change applies only to kn bootstrap's password, a first-use secret (V6.4.1)."
     },
@@ -837,7 +837,7 @@
         "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match"
       ],
       "files": [
-        "crates/kn-identity/data/common-passwords.txt"
+        "kn-identity/crates/kn-identity/data/common-passwords.txt"
       ],
       "note": "The NCSC's top 100,000 of the Pwned Passwords corpus."
     },
@@ -873,7 +873,7 @@
         "kn-identity::it::direct_login_records_a_grant_under_the_user_lock"
       ],
       "files": [
-        ".claude/docs/oidc.md"
+        "kn-identity/.claude/docs/oidc.md"
       ],
       "note": "Every pathway uses the same check (oidc::signin): lockout and equal work apply alike."
     },
@@ -963,19 +963,19 @@
     {
       "id": "V7.1.1",
       "files": [
-        ".claude/docs/asvs.md",
-        ".claude/docs/sessions.md",
-        ".claude/docs/refresh.md",
-        "crates/kn-identity/package/platform/setting-definitions.json"
+        "kn-identity/.claude/docs/asvs.md",
+        "kn-identity/.claude/docs/sessions.md",
+        "kn-identity/.claude/docs/refresh.md",
+        "kn-identity/crates/kn-identity/package/platform/setting-definitions.json"
       ],
       "note": "Browser session: idle 1800 s, absolute 28800 s; refresh family: idle 30 days, absolute 90 days (09b P1). The risk analysis and the deviation from NIST SP 800-63B are in .claude/docs/asvs.md, Session lifetimes."
     },
     {
       "id": "V7.1.2",
       "files": [
-        ".claude/docs/asvs.md",
-        ".claude/docs/sessions.md",
-        ".claude/docs/kv.md"
+        "kn-identity/.claude/docs/asvs.md",
+        "kn-identity/.claude/docs/sessions.md",
+        "kn-identity/.claude/docs/kv.md"
       ],
       "note": "No limit: a user may hold any number of browser sessions (one KV entry each) and grants, so no maximum is ever reached (.claude/docs/asvs.md, Session lifetimes). Listing and ending them from a page is Phase 2 (V7.5.2)."
     },
@@ -986,9 +986,9 @@
         "kn-identity::it::sessions::idle_expiry_keeps_the_grants"
       ],
       "files": [
-        ".claude/docs/asvs.md",
-        ".claude/docs/sessions.md",
-        ".claude/docs/refresh.md"
+        "kn-identity/.claude/docs/asvs.md",
+        "kn-identity/.claude/docs/sessions.md",
+        "kn-identity/.claude/docs/refresh.md"
       ],
       "note": "kn-identity is the one IdP; its relying parties hold grants. The two lifetimes and how end-session, password change and status changes end both are documented (09b Q1)."
     },
@@ -1039,7 +1039,7 @@
         "kn-identity::settings::tests::reader_takes_the_smaller_value"
       ],
       "files": [
-        ".claude/docs/asvs.md"
+        "kn-identity/.claude/docs/asvs.md"
       ],
       "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.idle-timeout-seconds (1800 s, read at use, touched only by the authorization endpoint) and the refresh family's identity.refresh.idle-timeout-seconds (30 days, per token). A tenant may only shorten either. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
     },
@@ -1058,7 +1058,7 @@
         "kn-identity::settings::tests::reader_takes_the_smaller_value"
       ],
       "files": [
-        ".claude/docs/asvs.md"
+        "kn-identity/.claude/docs/asvs.md"
       ],
       "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.max-age-seconds (28800 s) and the refresh family's identity.refresh.max-age-seconds (90 days from the sign-in; no refresh extends it). A tenant may only shorten either, grant holders included. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
     },
@@ -1133,8 +1133,8 @@
         "kn-identity::oidc::authorize::tests::prompt_values"
       ],
       "files": [
-        ".claude/docs/sessions.md",
-        ".claude/docs/asvs.md"
+        "kn-identity/.claude/docs/sessions.md",
+        "kn-identity/.claude/docs/asvs.md"
       ],
       "note": "The browser session (SSO) and each relying party's grant have separate limits (09b Q1): end-session ends both; a session that idles out ends SSO only and its grants run to their own limits; prompt=login and max_age force a new sign-in, and refreshed ID tokens keep the original auth_time."
     },
@@ -1149,15 +1149,15 @@
     {
       "id": "V8.1.1",
       "files": [
-        ".claude/docs/claim-links.md",
-        "CLAUDE.md"
+        "kn-identity/.claude/docs/claim-links.md",
+        "kn-identity/CLAUDE.md"
       ],
       "note": "The mint route's rules (claim-links.md); the internal route needs KN_INTERNAL_TOKEN; direct login needs two keys."
     },
     {
       "id": "V8.1.2",
       "files": [
-        ".claude/docs/oidc.md"
+        "kn-identity/.claude/docs/oidc.md"
       ],
       "note": "Field level: userinfo's claims follow the granted scope; the ID token carries only the ID-token claims and the client's idTokenClaims (spec 09a Claims)."
     },
@@ -1477,15 +1477,15 @@
     {
       "id": "V11.1.1",
       "files": [
-        ".claude/docs/keys.md",
-        ".claude/docs/secrets.md"
+        "kn-identity/.claude/docs/keys.md",
+        "kn-identity/.claude/docs/secrets.md"
       ],
       "planned": "Phase 3: signing keys and client-secret keys move to the vault, rotated without a restart (spec 09a Q4)."
     },
     {
       "id": "V11.1.2",
       "files": [
-        ".claude/docs/keys.md"
+        "kn-identity/.claude/docs/keys.md"
       ],
       "note": "The cryptographic inventory table in keys.md."
     },
@@ -1505,7 +1505,7 @@
         "kn-identity-admin::clients::tests::a_second_run_replaces_the_secret"
       ],
       "files": [
-        ".claude/docs/keys.md"
+        "kn-identity/.claude/docs/keys.md"
       ]
     },
     {
@@ -1544,7 +1544,7 @@
         "kn-identity::password::verify::tests::spike_g_vectors"
       ],
       "files": [
-        "crates/kn-identity/package/platform/setting-definitions.json"
+        "kn-identity/crates/kn-identity/package/platform/setting-definitions.json"
       ],
       "note": "argon2id with identity.password.argon2, whose schema minimum is the OWASP floor (Q7); bcrypt hashes are rehashed at sign-in."
     },
@@ -1580,8 +1580,8 @@
     {
       "id": "V13.1.1",
       "files": [
-        "CLAUDE.md",
-        ".claude/docs/kv.md"
+        "kn-identity/CLAUDE.md",
+        "kn-identity/.claude/docs/kv.md"
       ],
       "note": "Core's internal routes (KN_CORE_URL), PostgreSQL and NATS; no call to a URL from input (V1.3.6)."
     },
@@ -1601,7 +1601,7 @@
         "kn-identity-admin::bootstrap::tests::first_access_runs_in_a_tenant_tx"
       ],
       "files": [
-        "CLAUDE.md"
+        "kn-identity/CLAUDE.md"
       ],
       "note": "The app role kn_app (NOINHERIT) under RLS: tenant tables only in a TenantTx, identity.client_secret only in a PlatformTx; kn-identity reads no core table."
     },
@@ -1633,14 +1633,14 @@
     {
       "id": "V13.3.1",
       "files": [
-        ".claude/docs/secrets.md"
+        "kn-identity/.claude/docs/secrets.md"
       ],
       "planned": "Phase 3: the vault holds JWK_SET and the client-secret hash key (spec 09a Q4). Until then they are bootstrap secrets from the deployment's secret store, never in source or images."
     },
     {
       "id": "V13.3.2",
       "files": [
-        ".claude/docs/secrets.md"
+        "kn-identity/.claude/docs/secrets.md"
       ],
       "planned": "Phase 3: vault access control (spec 09a Q4)."
     },
@@ -1681,14 +1681,14 @@
     {
       "id": "V14.1.1",
       "files": [
-        ".claude/docs/secrets.md"
+        "kn-identity/.claude/docs/secrets.md"
       ]
     },
     {
       "id": "V14.1.2",
       "files": [
-        ".claude/docs/secrets.md",
-        ".claude/docs/kv.md"
+        "kn-identity/.claude/docs/secrets.md",
+        "kn-identity/.claude/docs/kv.md"
       ]
     },
     {

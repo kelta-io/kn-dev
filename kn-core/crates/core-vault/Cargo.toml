@@ -22,6 +22,7 @@ sha2.workspace = true
 thiserror.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 zeroize.workspace = true
 
 [dev-dependencies]

@@ -1,53 +1,32 @@
 # syntax=docker/dockerfile:1
-# Private SDK/Core keys live only on tmpfs. Refresh source inside the locked target cache
-# mount to prevent a cached binary from another source graph entering the image.
+#
+# kn-notify's image (split topology): public listener 8080, internal 8081.
+# A static musl binary on distroless, no shell.
+#
+# Built from the repo root (spec ops/monorepo D10): the context is `.`, and
+# kn-notify/Dockerfile.dockerignore admits only the workspace's Rust inputs. Every dependency is in the
+# tree or on crates.io (the Pingora fork is public), so the build needs no SSH key and no token:
+#   docker build -f kn-notify/Dockerfile -t kn-notify .
+# CI's Images job builds it on `push: main` when its inputs changed (monorepo/affects.yaml).
+#
+# One workspace means one feature-unified graph: `-p kn-notify` keeps the image to its own package's
+# features (T5, root test monorepo::release_binaries_have_no_test_features).
+
 FROM rust:1.99.1-alpine@sha256:7e9e2d068a107a2adafd19930011178d14a78326053cd4c3a9f7ad3fd049557d AS build
-RUN apk add --no-cache git openssh-client
-# GitHub's published ed25519 host key: the SSH path never trusts a key on first use.
-RUN mkdir -p /root/.ssh && chmod 700 /root/.ssh \
-    && echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
-       > /root/.ssh/known_hosts
 WORKDIR /src
 COPY . .
-# Cargo fetches git dependencies with the git CLI (.cargo/config.toml). The git and SSH settings
-# live on a tmpfs for this one command: with the token, a credential helper reads the secret;
-# else each private repo whose key was forwarded under its name goes through that socket only;
-# else every GitHub URL goes through the default agent. A new private dependency adds its mount.
-RUN --mount=type=secret,id=github_token,required=false \
-    --mount=type=ssh,required=false \
-    --mount=type=ssh,id=kn-sdk-rust,target=/run/kn-ssh/kn-sdk-rust,required=false \
-    --mount=type=ssh,id=kn-core,target=/run/kn-ssh/kn-core,required=false \
-    --mount=type=tmpfs,target=/run/kn-git \
-    --mount=type=cache,target=/usr/local/cargo/registry \
+# The target cache is locked for the whole build-and-copy step, and every input is touched first,
+# so a cache another branch wrote can never supply a stale binary (CLAUDE.md → Image cache
+# integrity).
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,id=kn-notify-target,target=/src/target,sharing=locked \
     set -eu; \
-    export GIT_CONFIG_GLOBAL=/run/kn-git/config GIT_SSH_COMMAND="ssh -F /run/kn-git/ssh_config"; \
-    : > /run/kn-git/ssh_config; \
-    if [ -s /run/secrets/github_token ]; then \
-      git config --global credential.https://github.com.helper \
-        '!f() { test "$1" = get && echo username=x-access-token && echo "password=$(cat /run/secrets/github_token)"; }; f'; \
-    elif ls /run/kn-ssh/* > /dev/null 2>&1; then \
-      for sock in /run/kn-ssh/*; do \
-        repo=${sock##*/}; \
-        printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityAgent %s\n' "$repo" "$sock" \
-          >> /run/kn-git/ssh_config; \
-        git config --global --add "url.git@$repo.github.com:kelta-io/$repo.insteadOf" "https://github.com/kelta-io/$repo"; \
-      done; \
-    elif [ -S "${SSH_AUTH_SOCK:-}" ]; then \
-      git config --global url.git@github.com:.insteadOf https://github.com/; \
-    fi; \
-    find /src/crates -type f -exec touch {} +; \
-    touch /src/Cargo.toml /src/Cargo.lock; \
-    cargo metadata --locked --all-features --format-version 1 > /candidate-cargo-metadata.json \
-    && cargo build --release --locked --bin kn-notify \
+    find . -path ./target -prune -o -type f -exec touch {} +; \
+    cargo build --release --locked -p kn-notify --bin kn-notify \
     && cp target/release/kn-notify /kn-notify
 
-# Build-only exact-source dependency evidence; excluded from the runtime image.
-FROM scratch AS candidate-metadata
-COPY --from=build /candidate-cargo-metadata.json /cargo-metadata.json
-
-# busybox's static wget, run by a compose healthcheck: the image has no shell, and Kubernetes
+# busybox's static wget, run by the compose healthcheck: the image has no shell, and Kubernetes
 # probes need nothing inside it.
 FROM busybox:1.37.0-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478 AS wget
 

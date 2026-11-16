@@ -11,7 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-axum = { workspace = true, features = ["ws"] }
+axum = { workspace = true, features = ["ws", "http1", "json", "matched-path", "query", "tokio"] }
 core-api.workspace = true
 core-events.workspace = true
 core-model.workspace = true
@@ -28,12 +28,13 @@ kn-settings.workspace = true
 opentelemetry.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["sync", "time", "macros", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 core-query = { workspace = true, features = ["testing"] }
 core-catalogs.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }

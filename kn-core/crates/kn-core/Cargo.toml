@@ -16,13 +16,15 @@ workspace = true
 
 [dependencies]
 async-nats.workspace = true
+async-nats.features = ["jetstream", "ring"]
 core-catalogs.workspace = true
 jiff.workspace = true
 thiserror.workspace = true
 kn-audit.workspace = true
-axum = { workspace = true, features = ["ws"] }
+axum = { workspace = true, features = ["ws", "http1", "json", "matched-path", "query", "tokio"] }
 base64.workspace = true
 clap.workspace = true
+clap.features = ["derive", "error-context", "help", "std", "usage"]
 core-api.workspace = true
 core-authz.workspace = true
 core-config-git.workspace = true
@@ -70,12 +72,15 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 tokio.workspace = true
+tokio.features = ["macros", "rt", "time"]
 tokio-tungstenite.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 core-config-git = { workspace = true, features = ["testing"] }
@@ -96,6 +101,9 @@ kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 tower.workspace = true
 rustls.workspace = true
+rustls.features = ["aws_lc_rs", "std", "tls12"]
 rustls-pki-types.workspace = true
 tokio-rustls.workspace = true
+tokio-rustls.features = ["aws_lc_rs", "tls12"]
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "default"]

@@ -23,6 +23,7 @@ thiserror.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [dev-dependencies]
 insta.workspace = true
@@ -30,6 +31,10 @@ jiff.workspace = true
 kn-db = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 opentelemetry_sdk.workspace = true
+opentelemetry_sdk.features = ["trace"]
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 tokio.workspace = true
+tokio.features = ["macros", "rt", "time"]
 tracing-subscriber.workspace = true
+tracing-subscriber.features = ["env-filter", "fmt", "default"]

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+axum.features = ["http1", "json", "matched-path", "query", "tokio"]
 base64.workspace = true
 bytes.workspace = true
 core-api.workspace = true
@@ -50,17 +51,20 @@ kn-settings.workspace = true
 opentelemetry.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
+rustls.features = ["aws_lc_rs", "std", "tls12"]
 semver.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["sync", "time", "macros", "rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
+uuid.features = ["v5", "v7"]
 
 [build-dependencies]
 serde_json.workspace = true
@@ -68,6 +72,8 @@ serde_json.workspace = true
 [dev-dependencies]
 tower.workspace = true
 rustls.workspace = true
+rustls.features = ["aws_lc_rs", "std", "tls12"]
 rustls-pki-types.workspace = true
-tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "test-util"] }
+tokio = { workspace = true, features = ["macros", "rt", "net", "io-util", "test-util", "time"] }
 tokio-rustls.workspace = true
+tokio-rustls.features = ["aws_lc_rs", "tls12"]

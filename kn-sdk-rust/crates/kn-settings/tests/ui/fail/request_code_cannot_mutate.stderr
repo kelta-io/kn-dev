@@ -4,7 +4,7 @@ error[E0624]: associated function `reloaded` is private
 9 |     let fake = kn_nats::config::ConfigDelivery::reloaded();
   |                                                 ^^^^^^^^ private associated function
   |
- ::: $WORKSPACE/crates/kn-nats/src/config.rs
+ ::: $WORKSPACE/kn-sdk-rust/crates/kn-nats/src/config.rs
   |
   |     pub(crate) fn reloaded() -> Self {
   |     -------------------------------- private associated function defined here

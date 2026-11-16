@@ -1,3 +1,7 @@
+# nextest for the one workspace (spec ops/monorepo D4): kn-core's, kn-identity's and kn-sdk-rust's
+# configs merged. Profiles and groups are workspace-wide; each override names its package.
+
+# --- kn-core
 # Bound Docker-backed core fixtures independently of CPU-only tests. Most tests lease an account
 # of one shared NATS container and copy a once-migrated template database, so they start no
 # container; the few that stop, kill or restart NATS (or read its server-wide monitor) start a
@@ -5,6 +9,8 @@
 # during the 30 s readiness budget.
 [test-groups]
 docker-fixtures = { max-threads = 8 }
+# kn-sdk-rust's fixtures start real NATS servers; two at a time bound their subnets and I/O.
+sdk-docker-fixtures = { max-threads = 2 }
 
 # Run the catalog-sensitive DDL budget first for quick regression feedback. It still reserves
 # the entire test pool, uses the original assertion, and is followed by the complete suite.
@@ -48,3 +54,33 @@ default-filter = '''
       | binary(metadata_docs) | binary(events_doc)))
   | (package(core-settings) & test(seed::tests::))
 '''
+
+# --- kn-identity
+# Timing tests measure the code, not the runner: each runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'package(kn-identity) & test(=it::failure_timing_is_equal)'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-identity) & test(=it::failure_rate_is_equal)'
+threads-required = "num-test-threads"
+
+# --- kn-sdk-rust
+# Bound real Docker/JetStream fixture startup independently of CPU-only tests. Sharing the
+# bridge bounds subnet use; it does not make concurrent container I/O or stream creation free.
+
+# Timing tests measure the code, not the runner: each runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'package(kn-outbox) & test(=lag_p99_at_1k_per_second)'
+threads-required = "num-test-threads"
+
+# The crash suite (#[ignore]d, nightly) kills relays, writers and NATS under load: each scenario
+# runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'binary_id(kn-outbox::crash)'
+threads-required = "num-test-threads"
+
+# Preserve every assertion/deadline while limiting simultaneous isolated server provisioning.
+[[profile.default.overrides]]
+filter = 'binary_id(kn-nats::it) | binary_id(kn-outbox::it) | (package(kn-nats) & test(=tests::connection_name_is_binary_name)) | (package(kn-nats) & test(=testing::tests::a_leased_account_is_empty)) | (package(kn-nats) & test(=testing::tests::concurrent_callers_on_a_fresh_name_share_one_server)) | (package(kn-nats) & test(=testing::tests::a_container_stuck_in_created_is_replaced))'
+test-group = 'sdk-docker-fixtures'
