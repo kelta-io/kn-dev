@@ -16,7 +16,12 @@ the outcome: unknown login, no credential, locked credential, wrong password. A 
 waits until `identity.sign-in.min-failure-ms` plus 0–50 ms of jitter after the request started.
 `it::failure_timing_is_equal` runs 200 attempts of each kind concurrently and checks that the
 p99 work stays under the floor and the trimmed means agree within 10 ms; it runs alone
-(`.config/nextest.toml`). The hashing crates build at `opt-level = 3` in dev and test profiles
+(`.config/nextest.toml`). p99 is the bar, not every attempt: on a CPU-throttled CI runner (a
+pod's CFS quota, neighbours on the node) a hash or a pool's first connection now and then outlasts
+the floor, and that attempt answers `Unavailable` at the floor by design. So at most 1 % of a
+kind's attempts may overrun, and their answers count in the means. One untimed attempt per kind
+opens the pool's connections first. `it::concurrent_failures_all_count` checks counting, not
+timing, so it runs on a 3 s floor. The hashing crates build at `opt-level = 3` in dev and test profiles
 so debug builds stay under the floor.
 
 The hashing pool has half the CPUs as workers; `identity.password.hash-queue` bounds the

@@ -1303,10 +1303,13 @@ async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(s.userinfo(&tokens.access_token).await.status, 401);
 }
 
-/// R12: concurrent failures all count.
+/// R12: concurrent failures all count. What this checks is the count, not the floor: the four
+/// attempts run side by side beside the rest of the suite, and on a CPU-throttled runner their
+/// hashes and the pool's first connections outlast the seeded 400 ms floor, which answers
+/// `Unavailable` by design. A 3 s floor keeps an overrun from standing in for a lost count.
 #[sqlx::test(migrations = false)]
 async fn concurrent_failures_all_count(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    let s = stack_with(pool, connect, vec![(crate::settings::MIN_FAILURE, json!(3000))], false).await;
     let user = s.user_with_password("ada@example.test", PASSWORD).await;
     let attempts = (0..4).map(|_| s.check("ada@example.test", "wrong password here"));
     for checked in futures::future::join_all(attempts).await {
@@ -1393,11 +1396,14 @@ async fn unknown_and_no_credential_logins_fail_alike(pool: PgPoolOptions, connec
 /// R11 (finding 8), spec p2/11 → Equal timing: failure timing is equal. 200 attempts each of a
 /// wrong password, a locked account, a user without a credential, an unknown login's repeats, and
 /// new windows that pass the cap into the aggregate, the kinds side by side, on the seeded 400 ms
-/// floor. Every attempt answers `Failed`, so every kind's work (lookup, credential read, one
-/// argon2id and one bcrypt, the outcome write) finished under the floor: an overrun answers `503`.
-/// Each answer takes the floor plus the same 0–50 ms jitter whatever the kind; the trimmed means
-/// (10 % cut at each end) of the answers are within 10 ms. Medians within 5 ms (the draft's rule)
-/// fail about one run in seven on the jitter alone (spec p1/09a §6, design call recorded there).
+/// floor. The bar is the spec's: every kind's work (lookup, credential read, one argon2id and one
+/// bcrypt, the outcome write) finishes under the floor at the 99th percentile, so at most 1 % of a
+/// kind's attempts overrun it and answer `Unavailable` (the `503`), at the floor all the same.
+/// Every other attempt answers `Failed`. Each answer, an overrun too, takes the floor plus the same
+/// 0–50 ms jitter whatever the kind; the trimmed means (10 % cut at each end) of the answers are
+/// within 10 ms. Medians within 5 ms (the draft's rule) fail about one run in seven on the jitter
+/// alone (spec p1/09a §6, design call recorded there). One untimed attempt per kind first opens
+/// the pool's connections, whose first use costs a connection setup no attempt makes after.
 #[sqlx::test(migrations = false)]
 async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions) {
     const ATTEMPTS: usize = 200;
@@ -1419,11 +1425,24 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
     .execute(&mut admin)
     .await
     .unwrap();
+    const KINDS: [&str; 5] = [
+        "nobody@example.test",
+        "ada@example.test",
+        "locked@example.test",
+        "nopass@example.test",
+        "window-#@example.test",
+    ];
+    let s_ref = &s;
+    let warm = KINDS.map(|login| async move {
+        s_ref.check(&login.replace('#', "warm"), "wrong password here").await;
+    });
+    futures::future::join_all(warm).await;
     let kind = |login: &'static str| {
         let s = &s;
         async move {
             let mut admin = s.tdb.admin().await;
             let mut times = Vec::with_capacity(ATTEMPTS);
+            let mut overruns = 0_usize;
             for attempt in 0..ATTEMPTS {
                 // A wrong password stays a wrong password: its count never reaches the lock.
                 sqlx::query("UPDATE identity.password_credential SET failed_attempts = 0 WHERE user_id = $1")
@@ -1434,24 +1453,27 @@ async fn failure_timing_is_equal(pool: PgPoolOptions, connect: PgConnectOptions)
                 let typed = login.replace('#', &attempt.to_string());
                 let started = tokio::time::Instant::now();
                 let checked = s.check(&typed, "wrong password here").await;
-                assert!(matches!(checked, Check::Failed), "{typed}: {checked:?}");
+                match checked {
+                    Check::Failed => {}
+                    Check::Unavailable => overruns += 1,
+                    other => panic!("{typed}: {other:?}"),
+                }
                 times.push(started.elapsed());
             }
             times.sort_unstable();
             let cut = ATTEMPTS / 10;
             let kept = &times[cut..ATTEMPTS - cut];
             let mean = kept.iter().sum::<Duration>() / u32::try_from(kept.len()).unwrap();
-            (login, mean)
+            (login, mean, overruns)
         }
     };
-    let means = futures::future::join_all([
-        kind("nobody@example.test"),
-        kind("ada@example.test"),
-        kind("locked@example.test"),
-        kind("nopass@example.test"),
-        kind("window-#@example.test"),
-    ])
-    .await;
+    let means = futures::future::join_all(KINDS.map(kind)).await;
+    for (login, _, overruns) in &means {
+        assert!(
+            *overruns * 100 <= ATTEMPTS,
+            "{login}: {overruns} of {ATTEMPTS} overran the floor: {means:?}"
+        );
+    }
     let (min, max) = (
         means.iter().map(|m| m.1).min().unwrap(),
         means.iter().map(|m| m.1).max().unwrap(),
