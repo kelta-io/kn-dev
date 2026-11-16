@@ -19,6 +19,11 @@ name: module-conformance
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner size label of the conformance job. The size classes are kelta-small, kelta-medium and kelta-large (homelab-argo arc/README.md).
+        type: string
+        default: kelta-medium
       image:
         description: >-
           The module image: a registry reference (a digest is best) the node's Docker can pull, or
@@ -65,7 +70,7 @@ on:
 
 jobs:
   conformance:
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 30
     permissions:
       contents: read

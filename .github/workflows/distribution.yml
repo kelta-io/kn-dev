@@ -110,7 +110,7 @@ env:
 jobs:
   distribution:
     name: distribution
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 45
     permissions:
       contents: read

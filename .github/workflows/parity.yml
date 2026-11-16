@@ -33,7 +33,7 @@ env:
 jobs:
   parity:
     name: parity
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

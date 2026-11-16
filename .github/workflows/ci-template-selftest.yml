@@ -21,7 +21,7 @@ env:
 jobs:
   gate:
     name: Gate logic
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -31,7 +31,7 @@ jobs:
 
   route-literals:
     name: Route-literal check
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -41,7 +41,7 @@ jobs:
 
   sql-guard:
     name: Tenant SQL guard
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -51,7 +51,7 @@ jobs:
 
   postgres:
     name: Postgres steps
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -61,7 +61,7 @@ jobs:
 
   nats:
     name: NATS steps
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +71,7 @@ jobs:
 
   image:
     name: Image job
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -81,7 +81,7 @@ jobs:
 
   config:
     name: Config workflow
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
@@ -91,7 +91,7 @@ jobs:
 
   lint:
     name: Workflow lint
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

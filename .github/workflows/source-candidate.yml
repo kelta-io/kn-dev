@@ -62,7 +62,7 @@ jobs:
   candidate:
     name: candidate
     if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push')
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 120
     steps:
       - name: Verify actual source CI and main ancestry

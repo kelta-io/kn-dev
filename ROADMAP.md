@@ -562,12 +562,12 @@ protocol and SDKs (decided 2026-10-31, kelta-io/kelta#2131), so a third-party mo
 language can use them. The license for core and the other repos is still open: today's platform
 is AGPL-3.0-only.
 
-CI runners: every `kn-*` workflow job uses `runs-on: kn-runner`. That is the homelab's ARC
-runner scale set `kn`, registered for the `kelta-io` org (homelab-argo `arc/`).
-Jobs never run on GitHub-hosted runners, because their minutes are billed for private repos. The pool
-mounts the host Docker socket, so compose stacks run there. It has no Rust toolchain yet, so Rust jobs
-install one. A heavy suite, such as the nightly reference run, may need its own larger pool; add one in
-homelab-argo rather than falling back to hosted runners. `main` on every `kn-*` repo is protected by a
+CI runners: every `kn-*` workflow job, like every `kelta-io/kelta` job, runs on one of three shared
+homelab ARC sizes registered for the `kelta-io` org, `kelta-small`, `kelta-medium` and `kelta-large`
+(homelab-argo `arc/README.md` → kelta-io sizes), and names its size in `runs-on`.
+Jobs never run on GitHub-hosted runners, because their minutes are billed for private repos. The pods
+mount the host Docker socket, so compose stacks run there. A job that outgrows its size moves up a
+size; a new size is a homelab-argo change, never a fallback to hosted runners. `main` on every `kn-*` repo is protected by a
 ruleset: changes land through a PR, and force-pushes and deletion are blocked.
 
 ## Architecture review: stack and runtime

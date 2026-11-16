@@ -30,6 +30,11 @@ name: gate
 on:
   workflow_dispatch:
     inputs:
+      runner:
+        description: >-
+          Runner size label of each topology job (two stacks in the node's Docker). Push runs use the default. The size classes are kelta-small, kelta-medium and kelta-large (homelab-argo arc/README.md).
+        type: string
+        default: kelta-large
       phase:
         description: Phase whose complete cumulative checked list (acceptance/gate/p<n>.yaml) must run
         type: string
@@ -63,7 +68,7 @@ env:
 
 jobs:
   plan:
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 15
     outputs:
       phase: ${{ steps.plan.outputs.phase }}
@@ -134,7 +139,7 @@ jobs:
   topology:
     needs: plan
     name: ${{ matrix.topology }}
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner || 'kelta-large' }}
     # Spec p3/16 C6: the job budget is the list's two runs plus preflight and prepare.
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.job) }}
     env:
@@ -248,7 +253,7 @@ jobs:
   report:
     needs: [plan, topology]
     if: always() && needs.plan.result == 'success'
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 15
     env:
       KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}

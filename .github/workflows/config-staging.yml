@@ -32,7 +32,7 @@ concurrency:
 jobs:
   image:
     name: image
-    runs-on: kn-runner
+    runs-on: kelta-small
     timeout-minutes: 5
     outputs:
       kn: ${{ steps.kn.outputs.image }}

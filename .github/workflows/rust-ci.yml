@@ -25,9 +25,9 @@ name: Rust CI
 # that commit passed Rust on its main push, and the tag run exists to push the image. A tag of a
 # commit not on main still runs Rust, and `tag-tests: true` always does.
 #
-# Jobs run on homelab ARC pools, never on GitHub-hosted runners: the Rust job on kn-rust-runner
-# (large pods, a pool of its own so its 30-50 minute runs never queue the short jobs), every
-# other job on kn-runner. There is no type=gha cache for Rust there (Gate 0 9f review), so each
+# Jobs run on the homelab's shared kelta-io ARC sizes, never on GitHub-hosted runners: the Rust job
+# on `rust-runner` (default kelta-large), Image on `image-runner` (kelta-medium), Changes and
+# Quality Gate on `runner` (kelta-small). There is no type=gha cache for Rust there (Gate 0 9f review), so each
 # run builds from a clean target.
 #
 # No top-level permissions: every job but Image narrows its token to contents: read, and Image
@@ -37,6 +37,21 @@ name: Rust CI
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner size label of Changes and Quality Gate. The size classes are kelta-small, kelta-medium and kelta-large (homelab-argo arc/README.md).
+        type: string
+        default: kelta-small
+      rust-runner:
+        description: >-
+          Runner size label of the Rust job (clippy, tests: CPU-bound in the pod, peaks near 15 GiB).
+        type: string
+        default: kelta-large
+      image-runner:
+        description: >-
+          Runner size label of the Image job (the build runs in the node's Docker).
+        type: string
+        default: kelta-medium
       working-directory:
         description: Cargo workspace root, relative to the repository root.
         type: string
@@ -143,7 +158,7 @@ env:
 jobs:
   changes:
     name: Changes
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -200,7 +215,7 @@ jobs:
     name: Rust
     needs: changes
     if: needs.changes.outputs.tests == 'true'
-    runs-on: kn-rust-runner
+    runs-on: ${{ inputs.rust-runner }}
     timeout-minutes: 60
     permissions:
       contents: read
@@ -491,7 +506,7 @@ jobs:
     name: Image
     needs: changes
     if: needs.changes.outputs.rust == 'true' && inputs.image
-    runs-on: kn-runner
+    runs-on: ${{ inputs.image-runner }}
     timeout-minutes: 60
     # No permissions key: the caller's grant applies (packages: write to push).
     defaults:
@@ -625,7 +640,7 @@ jobs:
     name: Quality Gate
     needs: [changes, rust, image]
     if: always()
-    runs-on: kn-runner
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read
