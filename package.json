@@ -1,0 +1,21 @@
+{
+  "name": "kn-dev",
+  "private": true,
+  "type": "module",
+  "description": "The Kelta Next pnpm workspace (spec ops/monorepo D5): kn-protocol, kn-sdk-web, kn-shell and kn-cli.",
+  "packageManager": "pnpm@10.34.8",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build",
+    "test:browser": "pnpm -r --if-present test:browser",
+    "lint": "biome ci .",
+    "format": "biome format --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.3"
+  }
+}

@@ -13,6 +13,9 @@
   "files": [
     "src"
   ],
+  "dependencies": {
+    "@kn/protocol": "workspace:*"
+  },
   "peerDependencies": {
     "@tanstack/react-query": "^5.104.0",
     "react": "^19.2.0"

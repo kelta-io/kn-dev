@@ -1,0 +1,22 @@
+# One pnpm workspace for every TypeScript package of the platform (spec ops/monorepo D5).
+# kn-sdk-web's and kn-protocol's own roots are packages too: they hold the scripts that test,
+# build and check the packages below them. kn-protocol/packages/core is a module package
+# (`formatVersion`), not an npm package, so only kn-protocol/packages/protocol is listed.
+# kn-shell's setup bundle stays one install, one build, one image with the shell (spec p2/09a D1).
+# The acceptance suites stay npm packages with their own lockfiles (spec ops/monorepo §1).
+packages:
+  - kn-protocol
+  - kn-protocol/packages/protocol
+  - kn-sdk-web
+  - kn-sdk-web/packages/*
+  - kn-shell
+  - kn-shell/mfe/*
+  - kn-cli
+
+# A new version is installable only after it has been public for 7 days (minutes; spec p1/11
+# Supply chain). Renovate waits the same.
+minimumReleaseAge: 10080
+
+# Dependencies whose install scripts run: kn-cli's `bun` (its binaries build, spec p5/19).
+onlyBuiltDependencies:
+  - bun
