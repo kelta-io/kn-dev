@@ -267,7 +267,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        timeout-minutes: 5
+        timeout-minutes: 10
+        with:
+          # The export's catalog-version test (K8) reads the last kn-sdk-web/v* or sdk-web/v*
+          # tag's tree: a shallow checkout without tags makes every descriptor look unreleased.
+          # As sdk-mirror-check.yml: the history, without old blobs.
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-python@v6
         timeout-minutes: 3
         with:
