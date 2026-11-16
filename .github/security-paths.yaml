@@ -9,6 +9,10 @@
 #
 # codeowners.py always adds /.github/, /.github/CODEOWNERS, /.github/security-paths.yaml and
 # /monorepo/: who controls CI and this list controls every other rule.
+#
+# The ruleset protect-main requires a code owner's approval of the last push on a PR that touches
+# one of these paths; every other PR needs no review (D11). security-paths.yml labels such a PR
+# `security` and turns its auto-merge off.
 owners: "@cklinker"
 paths:
   - path: /kn/src/identity_commands.rs
