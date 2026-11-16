@@ -29,6 +29,8 @@ jobs:
       # workflow with ci.yml.
       paths: '^(kn/|compose/|compose(\.[a-z0-9]+)*\.yaml$|\.github/workflows/(kn|rust-ci)\.yml$|Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo/|kn-(sdk-rust|core|identity|edge|notify)/)'
       postgres: true
+      # One workspace: until 6c's sharded ci.yml, this job runs the whole platform's tests.
+      test-timeout-minutes: 45
       image: true
       # kn/Dockerfile builds from the repo root (D10).
       image-context: ..
