@@ -327,7 +327,11 @@ fn the_kn_cli_service_is_in_the_phase_5_overlays_only_unpublished_with_kn_cli_ur
     for key in ["build", "ports", "profiles", "volumes"] {
         assert!(cli.get(key).is_none(), "{SHARED}: {CLI} sets {key}");
     }
-    assert_eq!(cli["read_only"], serde_json::json!(true), "{SHARED}: {CLI} is read-only");
+    assert_eq!(
+        cli["read_only"],
+        serde_json::json!(true),
+        "{SHARED}: {CLI} is read-only"
+    );
     assert_eq!(
         env(&shared, CLI, ISSUER),
         env(&load("compose.yaml"), "kn", ISSUER),
