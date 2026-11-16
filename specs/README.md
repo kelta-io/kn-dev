@@ -30,4 +30,4 @@ is changed in the spec with a note, in the same PR.
 | [p8](p8/README.md) | enhancements: 01 tenant database | 🟡 spec reviewed |
 | ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |
 | ops | [acceptance in kn-dev](ops/acceptance-in-kn-dev.md): no compatibility with today's Kelta; the Kelta Next suites and the gate tooling move from kn-acceptance into kn-dev | 🟡 Cut over |
-| ops | [monorepo](ops/monorepo.md): the platform repos move into kn-dev with history; one Cargo and one pnpm workspace, one CI, CODEOWNERS enforced by the ruleset, SDK release mirrors | ⚪ Draft |
+| ops | [monorepo](ops/monorepo.md): the platform repos move into kn-dev with history; one Cargo and one pnpm workspace, one CI, CODEOWNERS enforced by the ruleset, SDK release mirrors | 🟡 Spec reviewed |

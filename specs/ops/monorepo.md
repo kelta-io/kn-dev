@@ -1,6 +1,7 @@
 # ops — One repository for the Kelta Next platform
 
-> **Status:** ⚪ Draft — awaiting Craig's review. The move was decided by Craig on 2026-11-16
+> **Status:** 🟡 Spec reviewed — Craig, 2026-11-16: "i will accept your recomendations" (Q1–Q5
+> decided as recommended, §5). The move was decided by Craig on 2026-11-16
 > ("lets do it"). This spec records how it is done. The build is its own slice: after Phase 5
 > wave 1 (p5/02, p5/19) lands and before wave 2 starts.
 > **Repos:** kn-dev (target), kn-core, kn-sdk-rust, kn-identity, kn-edge, kn-notify, kn-protocol,
@@ -666,6 +667,10 @@ repo free of tenant data, and the license of core is still open (ROADMAP → Rep
 | kn-protocol's npm lockfile | pnpm workspace (D5) |
 
 ## 5. Open questions for Craig
+
+**Decided 2026-11-16:** Craig accepted every recommendation below ("i will accept your
+recomendations"): Q1 yes, create the `kelta-agents` App; Q2 keep `kn-dev`; Q3 no merge queue;
+Q4 `Cargo.lock` is not a security path; Q5 one gate run per topology on the cut-over commit.
 
 These are the only calls that are Craig's. Everything else is decided above.
 
