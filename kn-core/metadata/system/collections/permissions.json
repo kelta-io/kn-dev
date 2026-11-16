@@ -1,0 +1,90 @@
+{
+  "name": "permissions",
+  "displayName": "Permissions",
+  "description": "The system permissions (spec p2/04 → The permissions catalog): what a profile may hold, what the profile editor shows for it and what it grants on data collections. Only packages write it.",
+  "table": "permission",
+  "fieldGrants": false,
+  "readOnly": true,
+  "moduleWrite": "host",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "description": "The permission's name, as profiles, routes and collections' permission lists name it."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The editor's label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "The editor's help text."
+    },
+    {
+      "name": "category",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The editor groups permissions by it."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "description": "Order inside the category; null sorts last, then by name."
+    },
+    {
+      "name": "platformOnly",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "True: no profile may hold it; only the platform-admin grant carries it."
+    },
+    {
+      "name": "setupGrade",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "True: a setup route may list it, and holding it can open setup (kn-dev spec p2/41 → Setup-grade permissions). False on the permissions ordinary users hold. Code reads the flag from the embedded catalog, never from this row."
+    },
+    {
+      "name": "dataActions",
+      "type": "JSON",
+      "default": [],
+      "description": "The record actions (read, create, edit, delete) holding the permission grants on every data collection."
+    },
+    {
+      "name": "copies",
+      "type": "JSON",
+      "default": [],
+      "description": "Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission."
+    },
+    {
+      "name": "serviceGrantable",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row."
+    }
+  ]
+}

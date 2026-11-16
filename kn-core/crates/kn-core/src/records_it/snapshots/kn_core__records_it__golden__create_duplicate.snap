@@ -1,0 +1,30 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "unique",
+        "detail": "Value must be unique",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "pointer": "/data/attributes/slug"
+        },
+        "status": "400",
+        "title": "Validation Error"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "POST accounts",
+  "status": 400
+}

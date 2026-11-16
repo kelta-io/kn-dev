@@ -1,0 +1,68 @@
+{
+  "name": "ui-setup-categories",
+  "displayName": "UI setup categories",
+  "description": "The setup hub's categories (spec p1/11 → Setup hub; spec p2/41 C8): the core package seeds them and a tenant edits them, adds its own, and reverts them. A category a route names cannot be deleted, and its name never changes.",
+  "table": "ui_setup_category",
+  "fieldGrants": false,
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-zA-Z][a-zA-Z0-9]*$"
+      },
+      "description": "The natural key that a route row names in setupCategory."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the category holds."
+    },
+    {
+      "name": "icon",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "A name of the catalog's icon set."
+    },
+    {
+      "name": "group",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "The setup hub's filter tabs: one per group present."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "default": 0,
+      "description": "Order on the setup hub."
+    }
+  ]
+}

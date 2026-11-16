@@ -1,0 +1,227 @@
+//! A caller's read scope on a collection (spec p2/02 → Terms; spec p2/03 → Access contract):
+//! what the access stage admits of a read. Every read path applies it: the list adds its
+//! conditions to the query's filters, a `GET` and a re-read add them to the id lookup, each
+//! include level and the aggregate add them to their statement, and the realtime check
+//! evaluates them in memory on an event's images ([`crate::eval`]).
+//!
+//! **Only the access stage makes one** (spec p2/03 D5, rule 4's pattern): the fields are
+//! private, the one constructor is [`ReadScope::from_access_stage`], and kn-core's
+//! `read_scope_is_made_only_by_the_access_stage` test fails a build that calls it outside
+//! core-authz's `read_scope` module. Tests build one with the `testing` feature.
+
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_model::{AuthorizationVersion, Collection};
+use uuid::Uuid;
+
+use crate::grammar::{Condition, Typed};
+
+/// What a caller may read of one collection, once the access stage admitted the read: a row
+/// predicate (the `AND` of its conditions; none for every row) and a field set (`None` for every
+/// served field).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadScope {
+    rows: Option<Vec<Condition>>,
+    fields: Option<BTreeSet<String>>,
+    /// The bundle the decision came from (spec p2/24 P4); `None` on a framework gate.
+    stamp: Option<AuthorizationVersion>,
+    /// The readable field identities, for keys a stored version names by identity (§5.4).
+    identities: Option<BTreeSet<Uuid>>,
+    /// The governance tier: complete definitions, and nothing more (spec p2/24 §1).
+    governance: bool,
+    /// Served `JSON` fields reduced to some of their members (kn-dev spec p3/12 C6): each serves
+    /// only the named members of its object, and no request may name it in a filter, a sort, a
+    /// `groupBy` or a measure, since its stored value holds more than is served.
+    reduced: BTreeMap<String, BTreeSet<String>>,
+}
+
+/// Whether locked row `stored` is inside a write's `conditions` (spec p2/25 → Writes). Undecidable
+/// is outside: a caller never writes a row the scope cannot place.
+pub fn in_scope(stored: &crate::eval::Image, conditions: &[Condition]) -> bool {
+    conditions.is_empty() || crate::eval::matches(conditions, stored) == Some(true)
+}
+
+impl ReadScope {
+    /// **The access stage's constructor** (core-authz `read_scope`; nowhere else): `rows` the
+    /// conditions narrowing hooks answered (`None`: every row), `fields` the intersection of
+    /// their field sets (`None`: every served field), `stamp` the bundle that decided.
+    #[doc(hidden)]
+    pub fn from_access_stage(
+        rows: Option<Vec<Condition>>,
+        fields: Option<BTreeSet<String>>,
+        stamp: Option<AuthorizationVersion>,
+    ) -> Self {
+        Self {
+            rows,
+            fields,
+            stamp,
+            identities: None,
+            governance: false,
+            reduced: BTreeMap::new(),
+        }
+    }
+
+    /// The same scope with the access stage's readable identities and governance answer.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_identities(mut self, identities: BTreeSet<Uuid>, governance: bool) -> Self {
+        self.identities = Some(identities);
+        self.governance = governance;
+        self
+    }
+
+    /// The same scope with `field` reduced to `members` (kn-dev spec p3/12 C6): the access
+    /// stage's only.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_reduced(mut self, field: &str, members: &[&str]) -> Self {
+        self.reduced.insert(
+            field.to_owned(),
+            members.iter().map(|member| (*member).to_owned()).collect(),
+        );
+        self
+    }
+
+    /// Every row and every served field, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn testing_all() -> Self {
+        Self {
+            rows: None,
+            fields: None,
+            stamp: None,
+            identities: None,
+            governance: true,
+            reduced: BTreeMap::new(),
+        }
+    }
+
+    /// The rows matching `conditions`, every served field, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn testing_rows(conditions: Vec<Condition>) -> Self {
+        Self {
+            rows: Some(conditions),
+            fields: None,
+            stamp: None,
+            identities: None,
+            governance: true,
+            reduced: BTreeMap::new(),
+        }
+    }
+
+    /// The same scope limited to `fields`, for tests.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn testing_fields(mut self, fields: &[&str]) -> Self {
+        self.fields = Some(fields.iter().map(|f| (*f).to_owned()).collect());
+        self
+    }
+
+    /// The conditions a read adds to its own: none when every row is admitted.
+    pub fn conditions(&self) -> &[Condition] {
+        self.rows.as_deref().unwrap_or_default()
+    }
+
+    /// `true` when no hook narrowed the rows.
+    pub fn is_all(&self) -> bool {
+        self.rows.is_none()
+    }
+
+    /// The field set, `None` for every served field.
+    pub fn fields(&self) -> Option<&BTreeSet<String>> {
+        self.fields.as_ref()
+    }
+
+    /// Whether the field set holds `name` (`id` always).
+    pub fn admits_field(&self, name: &str) -> bool {
+        name == "id" || self.fields.as_ref().is_none_or(|f| f.contains(name))
+    }
+
+    /// Whether keys are decided by identity; a framework gate's are not.
+    pub fn restricts_identities(&self) -> bool {
+        self.identities.is_some()
+    }
+
+    /// Whether the field identity `id` is readable.
+    pub fn admits_identity(&self, id: Uuid) -> bool {
+        self.identities.as_ref().is_none_or(|ids| ids.contains(&id))
+    }
+
+    /// Whether the caller is in the governance tier.
+    pub fn governance(&self) -> bool {
+        self.governance
+    }
+
+    /// The bundle stamp.
+    pub fn stamp(&self) -> Option<AuthorizationVersion> {
+        self.stamp
+    }
+
+    /// The members a reduced field serves (kn-dev spec p3/12 C6); `None` for a field served whole.
+    pub fn reduced(&self, name: &str) -> Option<&BTreeSet<String>> {
+        self.reduced.get(name)
+    }
+
+    /// Every reduced field and the members it serves.
+    pub fn reductions(&self) -> impl Iterator<Item = (&str, &BTreeSet<String>)> {
+        self.reduced.iter().map(|(name, members)| (name.as_str(), members))
+    }
+
+    /// Whether `name` is a served field or to-many relationship of `collection` this scope hides
+    /// (spec p2/24 §7 step 3), or a reduced field, which no request names either (kn-dev spec
+    /// p3/12 C6). A server-only name is not: it is never reported as a visibility, and an unknown
+    /// one stays the grammar's `400`.
+    pub fn hides(&self, collection: &Collection, name: &str) -> bool {
+        let served = crate::grammar::served_field(collection, name) || collection.to_many(name).is_some();
+        served && (!self.admits_field(name) || self.reduced.contains_key(name))
+    }
+
+    /// `collection` as this scope may select it: a field outside the field set is treated like a
+    /// server-only one, so no statement selects its column and no lookup matches on it. The type
+    /// field of an admitted polymorphic reference stays selected (kn-dev spec p3/11 C3, p3/12 C6):
+    /// the reference's linkage names its type, so a reader of the reference reads the type with it;
+    /// the field itself is served as an attribute only when the set admits it.
+    pub fn view<'c>(&self, collection: &'c Collection) -> Cow<'c, Collection> {
+        let typed: BTreeSet<&str> = collection
+            .fields
+            .iter()
+            .filter(|field| self.admits_field(field.name()))
+            .filter_map(|field| field.type_field())
+            .collect();
+        let hidden = |name: &str| !self.admits_field(name) && !typed.contains(name);
+        if !collection.fields.iter().any(|field| hidden(field.name())) {
+            return Cow::Borrowed(collection);
+        }
+        let hidden: BTreeSet<String> = collection
+            .fields
+            .iter()
+            .map(|field| field.name().to_owned())
+            .filter(|name| hidden(name))
+            .collect();
+        let mut view = collection.clone();
+        for field in view
+            .fields
+            .iter_mut()
+            .filter(|field| hidden.contains(field.spec.name.as_str()))
+        {
+            field.spec.server_only = true;
+        }
+        Cow::Owned(view)
+    }
+
+    /// Whether the row predicate excludes the record `id` by id alone: a definition row removed
+    /// from the caller's reads (spec p2/24 D3), which that caller may not write either.
+    pub fn excludes(&self, id: &str) -> bool {
+        let Ok(id) = Uuid::try_parse(id) else {
+            return false;
+        };
+        self.conditions().iter().any(|condition| match condition {
+            Condition::Compare {
+                field,
+                op,
+                value: Typed::Uuid(excluded),
+            } => field.name == "id" && *op == crate::operator::Operator::Neq && *excluded == id,
+            _ => false,
+        })
+    }
+}

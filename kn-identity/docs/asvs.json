@@ -1,0 +1,1860 @@
+{
+  "$comment": "kn-identity's OWASP ASVS map (spec p1/09a Q15). `standard` is copied from the pinned release file (ids and titles only; regenerate with the jq command in .claude/docs/asvs.md, never edit by hand). `requirements` maps each id to what holds it. The asvs-map crate's tests check both.",
+  "standard": {
+    "name": "OWASP Application Security Verification Standard",
+    "version": "5.0.0",
+    "level": 2,
+    "release": "https://github.com/OWASP/ASVS/releases/tag/v5.0.0_release",
+    "file": "https://github.com/OWASP/ASVS/releases/download/v5.0.0_release/OWASP_Application_Security_Verification_Standard_5.0.0_en.flat.json",
+    "commit": "5cf9b032440be53ce345ab3c130fda46ba1ce7a2",
+    "sha256": "8201b20eec2908c3380ac600c91c8ba746346fbb808859366abb232027532311",
+    "license": "CC BY-SA 4.0 (OWASP Foundation); ids and titles only",
+    "chapters": {
+      "V1": "Encoding and Sanitization",
+      "V2": "Validation and Business Logic",
+      "V3": "Web Frontend Security",
+      "V6": "Authentication",
+      "V7": "Session Management",
+      "V8": "Authorization",
+      "V9": "Self-contained Tokens",
+      "V10": "OAuth and OIDC",
+      "V11": "Cryptography",
+      "V13": "Configuration",
+      "V14": "Data Protection",
+      "V16": "Security Logging and Error Handling"
+    },
+    "sections": {
+      "V1.1": "Encoding and Sanitization Architecture",
+      "V1.2": "Injection Prevention",
+      "V1.3": "Sanitization",
+      "V1.4": "Memory, String, and Unmanaged Code",
+      "V1.5": "Safe Deserialization",
+      "V2.1": "Validation and Business Logic Documentation",
+      "V2.2": "Input Validation",
+      "V2.3": "Business Logic Security",
+      "V2.4": "Anti-automation",
+      "V3.2": "Unintended Content Interpretation",
+      "V3.3": "Cookie Setup",
+      "V3.4": "Browser Security Mechanism Headers",
+      "V3.5": "Browser Origin Separation",
+      "V3.7": "Other Browser Security Considerations",
+      "V6.1": "Authentication Documentation",
+      "V6.2": "Password Security",
+      "V6.3": "General Authentication Security",
+      "V6.4": "Authentication Factor Lifecycle and Recovery",
+      "V6.5": "General Multi-factor authentication requirements",
+      "V6.6": "Out-of-Band authentication mechanisms",
+      "V6.8": "Authentication with an Identity Provider",
+      "V7.1": "Session Management Documentation",
+      "V7.2": "Fundamental Session Management Security",
+      "V7.3": "Session Timeout",
+      "V7.4": "Session Termination",
+      "V7.5": "Defenses Against Session Abuse",
+      "V7.6": "Federated Re-authentication",
+      "V8.1": "Authorization Documentation",
+      "V8.2": "General Authorization Design",
+      "V8.3": "Operation Level Authorization",
+      "V8.4": "Other Authorization Considerations",
+      "V9.1": "Token source and integrity",
+      "V9.2": "Token content",
+      "V10.1": "Generic OAuth and OIDC Security",
+      "V10.2": "OAuth Client",
+      "V10.3": "OAuth Resource Server",
+      "V10.4": "OAuth Authorization Server",
+      "V10.5": "OIDC Client",
+      "V10.6": "OpenID Provider",
+      "V10.7": "Consent Management",
+      "V11.1": "Cryptographic Inventory and Documentation",
+      "V11.2": "Secure Cryptography Implementation",
+      "V11.3": "Encryption Algorithms",
+      "V11.4": "Hashing and Hash-based Functions",
+      "V11.5": "Random Values",
+      "V11.6": "Public Key Cryptography",
+      "V13.1": "Configuration Documentation",
+      "V13.2": "Backend Communication Configuration",
+      "V13.3": "Secret Management",
+      "V13.4": "Unintended Information Leakage",
+      "V14.1": "Data Protection Documentation",
+      "V14.2": "General Data Protection",
+      "V14.3": "Client-side Data Protection",
+      "V16.1": "Security Logging Documentation",
+      "V16.2": "General Logging",
+      "V16.3": "Security Events",
+      "V16.4": "Log Protection",
+      "V16.5": "Error Handling"
+    },
+    "ids": [
+      "V1.1.1",
+      "V1.1.2",
+      "V1.2.1",
+      "V1.2.2",
+      "V1.2.3",
+      "V1.2.4",
+      "V1.2.5",
+      "V1.2.6",
+      "V1.2.7",
+      "V1.2.8",
+      "V1.2.9",
+      "V1.3.1",
+      "V1.3.2",
+      "V1.3.3",
+      "V1.3.4",
+      "V1.3.5",
+      "V1.3.6",
+      "V1.3.7",
+      "V1.3.8",
+      "V1.3.9",
+      "V1.3.10",
+      "V1.3.11",
+      "V1.4.1",
+      "V1.4.2",
+      "V1.4.3",
+      "V1.5.1",
+      "V1.5.2",
+      "V2.1.1",
+      "V2.1.2",
+      "V2.1.3",
+      "V2.2.1",
+      "V2.2.2",
+      "V2.2.3",
+      "V2.3.1",
+      "V2.3.2",
+      "V2.3.3",
+      "V2.3.4",
+      "V2.4.1",
+      "V3.2.1",
+      "V3.2.2",
+      "V3.3.1",
+      "V3.3.2",
+      "V3.3.3",
+      "V3.3.4",
+      "V3.4.1",
+      "V3.4.2",
+      "V3.4.3",
+      "V3.4.4",
+      "V3.4.5",
+      "V3.4.6",
+      "V3.5.1",
+      "V3.5.2",
+      "V3.5.3",
+      "V3.5.4",
+      "V3.5.5",
+      "V3.7.1",
+      "V3.7.2",
+      "V6.1.1",
+      "V6.1.2",
+      "V6.1.3",
+      "V6.2.1",
+      "V6.2.2",
+      "V6.2.3",
+      "V6.2.4",
+      "V6.2.5",
+      "V6.2.6",
+      "V6.2.7",
+      "V6.2.8",
+      "V6.2.9",
+      "V6.2.10",
+      "V6.2.11",
+      "V6.2.12",
+      "V6.3.1",
+      "V6.3.2",
+      "V6.3.3",
+      "V6.3.4",
+      "V6.4.1",
+      "V6.4.2",
+      "V6.4.3",
+      "V6.4.4",
+      "V6.5.1",
+      "V6.5.2",
+      "V6.5.3",
+      "V6.5.4",
+      "V6.5.5",
+      "V6.6.1",
+      "V6.6.2",
+      "V6.6.3",
+      "V6.8.1",
+      "V6.8.2",
+      "V6.8.3",
+      "V6.8.4",
+      "V7.1.1",
+      "V7.1.2",
+      "V7.1.3",
+      "V7.2.1",
+      "V7.2.2",
+      "V7.2.3",
+      "V7.2.4",
+      "V7.3.1",
+      "V7.3.2",
+      "V7.4.1",
+      "V7.4.2",
+      "V7.4.3",
+      "V7.4.4",
+      "V7.4.5",
+      "V7.5.1",
+      "V7.5.2",
+      "V7.6.1",
+      "V7.6.2",
+      "V8.1.1",
+      "V8.1.2",
+      "V8.2.1",
+      "V8.2.2",
+      "V8.2.3",
+      "V8.3.1",
+      "V8.4.1",
+      "V9.1.1",
+      "V9.1.2",
+      "V9.1.3",
+      "V9.2.1",
+      "V9.2.2",
+      "V9.2.3",
+      "V9.2.4",
+      "V10.1.1",
+      "V10.1.2",
+      "V10.2.1",
+      "V10.2.2",
+      "V10.3.1",
+      "V10.3.2",
+      "V10.3.3",
+      "V10.3.4",
+      "V10.4.1",
+      "V10.4.2",
+      "V10.4.3",
+      "V10.4.4",
+      "V10.4.5",
+      "V10.4.6",
+      "V10.4.7",
+      "V10.4.8",
+      "V10.4.9",
+      "V10.4.10",
+      "V10.4.11",
+      "V10.5.1",
+      "V10.5.2",
+      "V10.5.3",
+      "V10.5.4",
+      "V10.5.5",
+      "V10.6.1",
+      "V10.6.2",
+      "V10.7.1",
+      "V10.7.2",
+      "V10.7.3",
+      "V11.1.1",
+      "V11.1.2",
+      "V11.2.1",
+      "V11.2.2",
+      "V11.2.3",
+      "V11.3.1",
+      "V11.3.2",
+      "V11.3.3",
+      "V11.4.1",
+      "V11.4.2",
+      "V11.4.3",
+      "V11.4.4",
+      "V11.5.1",
+      "V11.6.1",
+      "V13.1.1",
+      "V13.2.1",
+      "V13.2.2",
+      "V13.2.3",
+      "V13.2.4",
+      "V13.2.5",
+      "V13.3.1",
+      "V13.3.2",
+      "V13.4.1",
+      "V13.4.2",
+      "V13.4.3",
+      "V13.4.4",
+      "V13.4.5",
+      "V14.1.1",
+      "V14.1.2",
+      "V14.2.1",
+      "V14.2.2",
+      "V14.2.3",
+      "V14.2.4",
+      "V14.3.1",
+      "V14.3.2",
+      "V14.3.3",
+      "V16.1.1",
+      "V16.2.1",
+      "V16.2.2",
+      "V16.2.3",
+      "V16.2.4",
+      "V16.2.5",
+      "V16.3.1",
+      "V16.3.2",
+      "V16.3.3",
+      "V16.3.4",
+      "V16.4.1",
+      "V16.4.2",
+      "V16.4.3",
+      "V16.5.1",
+      "V16.5.2",
+      "V16.5.3"
+    ]
+  },
+  "requirements": [
+    {
+      "id": "V1.1.1",
+      "tests": [
+        "kn-identity::web::tests::single_refuses_repeats",
+        "kn-identity::clients::tests::refuses_parser_edge_cases",
+        "kn-identity::pages::tests::restart_location_is_built_from_the_issuer"
+      ],
+      "note": "Query strings and form bodies are decoded once (web::pairs) before any check; a repeated parameter is refused; redirect URIs are compared as received, never decoded again."
+    },
+    {
+      "id": "V1.1.2",
+      "tests": [
+        "kn-identity::pages::tests::login_hint_is_escaped",
+        "kn-identity::oidc::authorize::tests::redirect_keeps_an_existing_query"
+      ],
+      "note": "Pages escape at render (minijinja autoescape); JSON is written by serde_json; redirect URLs are built by the url crate."
+    },
+    {
+      "id": "V1.2.1",
+      "tests": [
+        "kn-identity::pages::tests::login_hint_is_escaped",
+        "kn-identity::pages::tests::error_page_shows_no_request_value",
+        "kn-identity::pages::tests::restart_location_is_built_from_the_issuer"
+      ],
+      "note": "HTML values are autoescaped; a Location that is not a valid header value (CR, LF) is refused."
+    },
+    {
+      "id": "V1.2.2",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::redirect_keeps_an_existing_query",
+        "kn-identity::clients::tests::clients_refuse_non_https_fragment_userinfo_wildcard",
+        "kn-identity::pages::tests::restart_location_is_built_from_the_issuer"
+      ],
+      "note": "Response parameters are added to the registered redirect URI with URL encoding; a client's redirect URIs are https (or loopback http), so javascript: and data: never pass."
+    },
+    {
+      "id": "V1.2.3",
+      "tests": [
+        "kn-identity::pages::tests::style_and_script_hashes_match_the_inline_text",
+        "kn-identity::claim::tests::mint_body"
+      ],
+      "note": "JSON comes from serde_json values, never string concatenation; the one script is a fixed file pinned by its CSP hash."
+    },
+    {
+      "id": "V1.2.4",
+      "external": [
+        "kn-dev: .github/workflows/rust-ci.yml › Wiring › Tenant SQL stays in kn-db (spec p1/02 C6)"
+      ],
+      "files": [
+        "crates/kn-identity/src/store/sql.rs"
+      ],
+      "note": "Every statement is a sqlx query with bound parameters in store::sql; the org CI template's SQL guard refuses raw SQL and the tenant binding outside kn-db."
+    },
+    {
+      "id": "V1.2.5",
+      "notApplicable": "kn-identity starts no operating-system process and builds no command line."
+    },
+    {
+      "id": "V1.2.6",
+      "notApplicable": "No LDAP: kn-identity has no directory integration (Phase 5 federation is OIDC and SAML)."
+    },
+    {
+      "id": "V1.2.7",
+      "notApplicable": "No XML and no XPath."
+    },
+    {
+      "id": "V1.2.8",
+      "notApplicable": "No LaTeX processing."
+    },
+    {
+      "id": "V1.2.9",
+      "notApplicable": "kn-identity builds no regular expression, from input or otherwise."
+    },
+    {
+      "id": "V1.3.1",
+      "notApplicable": "kn-identity accepts no HTML input."
+    },
+    {
+      "id": "V1.3.2",
+      "tests": [
+        "kn-identity::pages::tests::style_and_script_hashes_match_the_inline_text"
+      ],
+      "note": "No dynamic code execution: the pages' only script is fixed (claim.js) and the CSP allows only its hash."
+    },
+    {
+      "id": "V1.3.3",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::oversized_parameters_are_refused",
+        "kn-identity::store::kv::tests::value_size_is_checked_before_write",
+        "kn-identity::pages::tests::restart_location_is_built_from_the_issuer"
+      ],
+      "note": "Parameters have size limits; a value reaches a header, a KV key or a URL only after its check."
+    },
+    {
+      "id": "V1.3.4",
+      "notApplicable": "kn-identity accepts no uploaded content, SVG included."
+    },
+    {
+      "id": "V1.3.5",
+      "notApplicable": "kn-identity accepts no user-supplied Markdown, CSS, XSL or template content; its page templates are package data (Q10). Per-tenant templates (Phase 5) map this again."
+    },
+    {
+      "id": "V1.3.6",
+      "tests": [
+        "kn-identity::core_client::tests::calls_only_spec_06_routes",
+        "kn-identity::oidc::authorize::tests::step_two_errors"
+      ],
+      "note": "kn-identity calls only core (KN_CORE_URL), PostgreSQL and NATS. It fetches no URL from a request: request_uri is refused, there is no dynamic registration and no jwks_uri fetch."
+    },
+    {
+      "id": "V1.3.7",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup",
+        "kn-identity::pages::tests::login_hint_is_escaped"
+      ],
+      "note": "Templates come only from package files; request values are template variables, autoescaped."
+    },
+    {
+      "id": "V1.3.8",
+      "notApplicable": "No JNDI (Java only)."
+    },
+    {
+      "id": "V1.3.9",
+      "tests": [
+        "kn-identity::store::kv::tests::bucket_slugs_and_keys"
+      ],
+      "note": "No memcache. The NATS KV store keys only on SHA-256 hex digests and UUIDs, so no input reaches a key."
+    },
+    {
+      "id": "V1.3.10",
+      "notApplicable": "Rust's format macros take only literal format strings, checked at compile time; no format string comes from input."
+    },
+    {
+      "id": "V1.3.11",
+      "notApplicable": "kn-identity sends no mail in Phase 1 (the account-locked email waits for kn-notify, spec 09a §4)."
+    },
+    {
+      "id": "V1.4.1",
+      "files": [
+        "Cargo.toml"
+      ],
+      "note": "Safe Rust: the workspace lints forbid unsafe_code; cryptography is aws-lc-rs (V11.2.1)."
+    },
+    {
+      "id": "V1.4.2",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::oversized_parameters_are_refused",
+        "kn-identity::settings::tests::lockout_bounds_allow_at_most_60_attempts_per_hour"
+      ],
+      "note": "Numbers from requests parse with Rust's checked parsing (max_age as u64; an overflow is invalid_request); settings are bounded by their schema."
+    },
+    {
+      "id": "V1.4.3",
+      "files": [
+        "Cargo.toml"
+      ],
+      "note": "Safe Rust frees memory by ownership; unsafe_code is forbidden, so no raw pointer is dereferenced."
+    },
+    {
+      "id": "V1.5.1",
+      "notApplicable": "No XML parser (SAML is Phase 5 and maps this then)."
+    },
+    {
+      "id": "V1.5.2",
+      "tests": [
+        "kn-identity::clients::tests::refuses_parser_edge_cases",
+        "kn-identity::settings::tests::the_package_parses_and_owns_only_identity_keys",
+        "kn-identity::oidc::authorize::tests::step_two_errors"
+      ],
+      "note": "Input is deserialized only into fixed serde types or form pairs; no type comes from input."
+    },
+    {
+      "id": "V2.1.1",
+      "files": [
+        ".claude/docs/oidc.md",
+        ".claude/docs/passwords.md"
+      ],
+      "note": "The machine form is kn-protocol's openapi/identity/*.yaml and schemas/identity/clients.v1.schema.json."
+    },
+    {
+      "id": "V2.1.2",
+      "files": [
+        ".claude/docs/oidc.md"
+      ],
+      "note": "The client and its redirect URI; the code bound to its client, redirect URI, PKCE challenge and session."
+    },
+    {
+      "id": "V2.1.3",
+      "files": [
+        ".claude/docs/passwords.md",
+        ".claude/docs/kv.md",
+        "crates/kn-identity/package/platform/setting-definitions.json"
+      ],
+      "note": "Lockout, the hashing queue, bucket sizes and TTLs, and each setting's bounds."
+    },
+    {
+      "id": "V2.2.1",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::oidc::authorize::tests::oversized_parameters_are_refused",
+        "kn-identity::oidc::authorize::tests::challenge_must_be_43_base64url",
+        "kn-identity::oidc::token::tests::verifier_format",
+        "kn-identity::web::tests::single_refuses_repeats",
+        "kn-identity::clients::tests::refuses_parser_edge_cases",
+        "kn-identity::password::policy::tests::length_bounds"
+      ]
+    },
+    {
+      "id": "V2.2.2",
+      "tests": [
+        "kn-identity::password::policy::tests::length_bounds",
+        "kn-identity::it::claim_link_mint_redeem_once"
+      ],
+      "note": "Every check runs in kn-identity; the claim page's script only copies the token from the fragment into a form field."
+    },
+    {
+      "id": "V2.2.3",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::missing_redirect_uri_is_a_400_page",
+        "kn-identity::oidc::token::tests::redirect_uri_is_compared_exactly",
+        "kn-identity::oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client",
+        "kn-identity::settings::tests::tenant_session_max_age_above_platform_is_refused"
+      ]
+    },
+    {
+      "id": "V2.3.1",
+      "tests": [
+        "kn-identity::store::kv::tests::pending_request_taken_once",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
+        "kn-identity::oidc::token::tests::challenge_without_verifier_is_invalid_grant",
+        "kn-identity::oidc::token::tests::verifier_without_challenge_is_invalid_grant",
+        "kn-identity::it::code_from_a_purged_session_is_invalid_grant"
+      ],
+      "note": "Authorize, sign-in, code and token follow in order: the sign-in post needs its stored pending request (single use), the code needs its session, client, redirect URI and verifier."
+    },
+    {
+      "id": "V2.3.2",
+      "tests": [
+        "kn-identity::it::concurrent_failures_all_count",
+        "kn-identity::it::locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh",
+        "kn-identity::password::tests::saturated_pool_answers_503_and_counts_nothing",
+        "kn-identity::store::kv::tests::value_size_is_checked_before_write"
+      ]
+    },
+    {
+      "id": "V2.3.3",
+      "tests": [
+        "kn-identity::it::concurrent_redeems_store_one_credential",
+        "kn-identity::it::direct_login_records_a_grant_under_the_user_lock",
+        "kn-identity::it::bcrypt_is_rehashed_and_rehash_does_not_overwrite_a_changed_hash",
+        "kn-identity-admin::bootstrap::tests::first_access_runs_in_a_tenant_tx",
+        "kn-identity-admin::out_file::tests::a_file_not_kept_is_removed"
+      ]
+    },
+    {
+      "id": "V2.3.4",
+      "tests": [
+        "kn-identity::it::concurrent_mints_leave_one_open_link",
+        "kn-identity::it::concurrent_redemptions_one_wins_then_both_end",
+        "kn-identity::store::kv::tests::code_redeemed_once_under_race",
+        "kn-identity::it::concurrent_redeems_store_one_credential"
+      ],
+      "note": "One open claim link per user, one redemption per code and per link, under the user lock or a compare-and-swap."
+    },
+    {
+      "id": "V2.4.1",
+      "tests": [
+        "kn-identity::it::concurrent_failures_all_count",
+        "kn-identity::password::tests::saturated_pool_answers_503_and_counts_nothing",
+        "kn-identity::store::kv::tests::value_size_is_checked_before_write",
+        "kn-identity::oidc::authorize::tests::oversized_parameters_are_refused",
+        "kn-identity::it::provisions_identity_buckets"
+      ],
+      "planned": "Phase 2: request rate limits per client and address are the edge's (ROADMAP Phase 2, edge rate limits).",
+      "note": "Per-account lockout, a bounded hashing queue, one KV bucket per kind of state with max_bytes, value and parameter size limits."
+    },
+    {
+      "id": "V3.2.1",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup",
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::pages::tests::an_invalid_token_writes_no_theme_style",
+        "kn-identity::pages::tests::copy_is_escaped"
+      ],
+      "note": "Tenant data on a page (kn-dev spec p5/02): theme token values are re-checked as #rrggbb before the theme style is written and logo URLs are re-parsed and serialized; copy, labels and the tenant name are autoescaped text.",
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): the JSON answers (token, userinfo, discovery, JWKS, errors) carry Content-Type application/json but no X-Content-Type-Options: nosniff (web::json_no_store); pages carry it."
+    },
+    {
+      "id": "V3.2.2",
+      "tests": [
+        "kn-identity::pages::tests::style_and_script_hashes_match_the_inline_text"
+      ],
+      "note": "The one script (claim.js) only sets an input's value; no HTML is built in the browser."
+    },
+    {
+      "id": "V3.3.1",
+      "tests": [
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::session::tests::secure_follows_the_issuer_scheme_not_forwarded_headers",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ],
+      "note": "An https issuer always sets Secure and __Host-; an http issuer (allowed on loopback hosts only, for dev) sets neither."
+    },
+    {
+      "id": "V3.3.2",
+      "tests": [
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ],
+      "note": "SameSite from identity.session.cookie-same-site, default Lax: the session must survive the client's top-level redirect back to authorize."
+    },
+    {
+      "id": "V3.3.3",
+      "tests": [
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::session::tests::notice_cookie"
+      ]
+    },
+    {
+      "id": "V3.3.4",
+      "tests": [
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ],
+      "note": "The session cookie is HttpOnly and its value is sent only in Set-Cookie."
+    },
+    {
+      "id": "V3.4.1",
+      "planned": "Slice p1/10 (kn-edge): the edge sends Strict-Transport-Security on every https response, kn-identity's included (spec 09a Security headers). The test edge does not."
+    },
+    {
+      "id": "V3.4.2",
+      "tests": [
+        "kn-identity::web::tests::cors_answers_only_listed_origins",
+        "kn-identity::preflight::tests::preflights_answer_only_listed_origins"
+      ],
+      "note": "Only an Origin listed in identity.cors.allowed-origins gets Access-Control-Allow-Origin (never *), with Vary: Origin; the preflights answer the same way."
+    },
+    {
+      "id": "V3.4.3",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup",
+        "kn-identity::pages::tests::error_page_shows_no_request_value",
+        "kn-identity::pages::tests::style_and_script_hashes_match_the_inline_text"
+      ],
+      "note": "Every HTML page: default-src 'none' (so object-src 'none'), the inline style and script by hash, base-uri 'none', frame-ancestors 'none', form-action per page. JSON answers are not documents."
+    },
+    {
+      "id": "V3.4.4",
+      "tests": [
+        "kn-identity::pages::tests::every_page_sends_the_security_headers"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): JSON answers and redirects lack nosniff (web::json_no_store, web::redirect); see V3.2.1."
+    },
+    {
+      "id": "V3.4.5",
+      "tests": [
+        "kn-identity::pages::tests::every_page_sends_the_security_headers"
+      ],
+      "note": "Referrer-Policy: no-referrer on every page and claim answer."
+    },
+    {
+      "id": "V3.4.6",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup",
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::oidc::logout::tests::confirmation_page_headers"
+      ],
+      "note": "frame-ancestors 'none' on every HTML page; JSON answers and redirects render nothing to frame."
+    },
+    {
+      "id": "V3.5.1",
+      "tests": [
+        "kn-identity::store::kv::tests::pending_request_taken_once",
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::it::claim_link_mint_redeem_once",
+        "kn-identity::oidc::token::tests::client_secret_basic_and_post",
+        "kn-identity::oidc::logout::tests::confirm_needs_the_browser_binding"
+      ],
+      "note": "The sign-in post carries the auth_request id of a stored single-use pending request bound to the browser's anonymous id; the sign-out confirmation's post carries a single-use sign-out ticket bound the same way to the browser's cookie (09b C20); the claim post carries the claim token; the token endpoint and the mint route authenticate the client or a bearer token; the session cookie is SameSite."
+    },
+    {
+      "id": "V3.5.2",
+      "notApplicable": "kn-identity answers CORS preflights for browser callers (crate::preflight) but does not rely on them: each state-changing route authenticates the client, a bearer token or a single-use form value (V3.5.1)."
+    },
+    {
+      "id": "V3.5.3",
+      "tests": [
+        "kn-identity::routes::tests::route_table"
+      ],
+      "note": "Sign-in, claim, token, mint and direct login are POST. GET authorize is OIDC's front channel: before sign-in it only stores a pending request."
+    },
+    {
+      "id": "V3.5.4",
+      "tests": [
+        "kn-identity::config::tests::issuer_base_rules",
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix"
+      ],
+      "note": "In production the issuer base is its own origin (spec P1: https://auth.<domain>), apart from the app; the session cookie is __Host- per tenant. The test stack serves the issuer and the API on one origin."
+    },
+    {
+      "id": "V3.5.5",
+      "notApplicable": "No page of kn-identity listens to postMessage."
+    },
+    {
+      "id": "V3.7.1",
+      "tests": [
+        "kn-identity::pages::tests::style_and_script_hashes_match_the_inline_text"
+      ],
+      "note": "Plain HTML, one stylesheet and one small script; no plugin technology."
+    },
+    {
+      "id": "V3.7.2",
+      "tests": [
+        "kn-identity::clients::tests::exact",
+        "kn-identity::clients::tests::origin_tenant_callback",
+        "kn-identity::clients::tests::loopback_any_port",
+        "kn-identity::oidc::authorize::tests::missing_redirect_uri_is_a_400_page",
+        "kn-identity::pages::tests::restart_location_is_built_from_the_issuer"
+      ],
+      "note": "kn-identity redirects only to a registered redirect URI of the client, or to its own issuer."
+    },
+    {
+      "id": "V6.1.1",
+      "files": [
+        ".claude/docs/passwords.md"
+      ],
+      "planned": "Phase 2: rate limits per client and address at the edge.",
+      "note": "Per-account lockout (3-10 failures per at least 600 s: at most 60 attempts per hour, so a lockout ends on its own), equal work and timing for every failure."
+    },
+    {
+      "id": "V6.1.2",
+      "tests": [
+        "kn-identity::password::policy::tests::personal_data"
+      ],
+      "planned": "Phase 5: password policies (core.identity-data.password-policy) bring a documented list of context-specific words (tenant name and slug, product names). Today only the user's own email and name are refused."
+    },
+    {
+      "id": "V6.1.3",
+      "files": [
+        ".claude/docs/oidc.md",
+        ".claude/docs/claim-links.md",
+        "CLAUDE.md"
+      ],
+      "note": "Pathways: the sign-in form, direct login (test installs only), claim links (first credential) and kn bootstrap; all share one password check."
+    },
+    {
+      "id": "V6.2.1",
+      "tests": [
+        "kn-identity::password::policy::tests::length_bounds"
+      ],
+      "files": [
+        "crates/kn-identity/package/platform/setting-definitions.json"
+      ],
+      "note": "identity.password.min-length: default 15, bounds 12-64."
+    },
+    {
+      "id": "V6.2.2",
+      "tests": [
+        "kn-identity::it::password::grant_holder_changes_own",
+        "kn-identity::it::password::caller_grant_survives_every_session_ends",
+        "kn-identity::it::password::concurrent_changes_one_wins",
+        "kn-identity::password::change::tests::body_parsing"
+      ],
+      "note": "POST I/auth/password/change with the user's bearer access token (09b C15); kn-shell's account page calls it (09b P2). A flagged credential is changed at sign-in instead (V6.4.1)."
+    },
+    {
+      "id": "V6.2.3",
+      "tests": [
+        "kn-identity::password::change::tests::body_parsing",
+        "kn-identity::it::password::locked_and_missing_look_like_wrong",
+        "kn-identity::it::password::equal_work",
+        "kn-identity::it::password::guard_miss_rerenders_and_counts_nothing"
+      ],
+      "note": "currentPassword and newPassword are both required; a wrong current password is 400 CURRENT_PASSWORD_INVALID and counts toward lockout, as at sign-in. The forced-change form asks for both too (09b C15, C16)."
+    },
+    {
+      "id": "V6.2.4",
+      "tests": [
+        "kn-identity::password::policy::tests::bundled_list_has_at_least_10000_entries",
+        "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match"
+      ],
+      "note": "Checked wherever a password is set: claim redemption, kn bootstrap, and the self-service and forced change (password::policy::violations)."
+    },
+    {
+      "id": "V6.2.5",
+      "tests": [
+        "kn-identity::password::policy::tests::length_bounds",
+        "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match",
+        "kn-identity::password::policy::tests::personal_data"
+      ],
+      "note": "The rules are length, the common-password list and personal data; no composition rule."
+    },
+    {
+      "id": "V6.2.6",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup"
+      ]
+    },
+    {
+      "id": "V6.2.7",
+      "tests": [
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup"
+      ],
+      "note": "autocomplete=username and current-password; nothing blocks paste."
+    },
+    {
+      "id": "V6.2.8",
+      "tests": [
+        "kn-identity::password::verify::tests::spike_g_vectors",
+        "kn-identity::password::tests::bcrypt_and_old_parameters_are_rehashed"
+      ],
+      "note": "argon2id hashes the password as received. A legacy bcrypt hash imported from today's Kelta reads only the first 72 bytes (bcrypt's limit; password::verify::tests::bcrypt_truncates_at_72_bytes) until the next sign-in rehashes it to argon2id."
+    },
+    {
+      "id": "V6.2.9",
+      "tests": [
+        "kn-identity::password::policy::tests::length_bounds"
+      ],
+      "files": [
+        "crates/kn-identity/package/platform/setting-definitions.json"
+      ],
+      "note": "identity.password.max-length: default 128, bounds 64-128."
+    },
+    {
+      "id": "V6.2.10",
+      "files": [
+        ".claude/docs/passwords.md"
+      ],
+      "note": "No password expiry. 09b's forced change applies only to kn bootstrap's password, a first-use secret (V6.4.1)."
+    },
+    {
+      "id": "V6.2.11",
+      "tests": [
+        "kn-identity::password::policy::tests::personal_data"
+      ],
+      "planned": "Phase 5: the context-specific word list of V6.1.2."
+    },
+    {
+      "id": "V6.2.12",
+      "tests": [
+        "kn-identity::password::policy::tests::bundled_list_has_at_least_10000_entries",
+        "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match"
+      ],
+      "files": [
+        "crates/kn-identity/data/common-passwords.txt"
+      ],
+      "note": "The NCSC's top 100,000 of the Pwned Passwords corpus."
+    },
+    {
+      "id": "V6.3.1",
+      "tests": [
+        "kn-identity::it::concurrent_failures_all_count",
+        "kn-identity::it::locked_attempts_are_not_counted_and_an_expired_lock_starts_fresh",
+        "kn-identity::it::success_resets",
+        "kn-identity::it::unknown_and_no_credential_logins_fail_alike",
+        "kn-identity::it::failure_timing_is_equal",
+        "kn-identity::settings::tests::lockout_bounds_allow_at_most_60_attempts_per_hour"
+      ]
+    },
+    {
+      "id": "V6.3.2",
+      "tests": [
+        "kn-identity-admin::bootstrap::tests::a_run_without_a_flag_provisions_and_mints_nothing",
+        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change"
+      ],
+      "note": "No migration seeds an account; kn bootstrap creates the first admin from the operator's email and password, or a claim link (C18)."
+    },
+    {
+      "id": "V6.3.3",
+      "planned": "Phase 5: MFA (TOTP, recovery codes). Until then a password is the only factor; ASVS L2 asks for MFA or a documented rationale."
+    },
+    {
+      "id": "V6.3.4",
+      "tests": [
+        "kn-identity::routes::tests::route_table",
+        "kn-identity::direct::tests::needs_both_keys",
+        "kn-identity::it::direct_login_off_answers_404",
+        "kn-identity::it::direct_login_records_a_grant_under_the_user_lock"
+      ],
+      "files": [
+        ".claude/docs/oidc.md"
+      ],
+      "note": "Every pathway uses the same check (oidc::signin): lockout and equal work apply alike."
+    },
+    {
+      "id": "V6.4.1",
+      "tests": [
+        "kn-identity::claim::tests::token_has_256_bits",
+        "kn-identity::it::expired_link_is_refused",
+        "kn-identity::it::claim_link_mint_redeem_once",
+        "kn-identity-admin::bootstrap::tests::the_bootstrap_link_expires_within_the_bootstrap_ttl",
+        "kn-identity-admin::bootstrap::tests::bootstrap_password_sets_force_change",
+        "kn-identity::it::password::ticket_is_single_use",
+        "kn-identity::it::password::ticket_is_bound_to_the_browser",
+        "kn-identity::it::password::expired_ticket_restarts_the_request",
+        "kn-identity::it::password::direct_login_flagged_is_credentials_expired"
+      ],
+      "note": "kn-identity generates no initial password: a claim link (256 bits, expiring, single use) lets the user set one under the policy. kn bootstrap's password is flagged (force_change): the first sign-in must replace it before any session or code, and direct login answers credentials_expired (09b R14, C16, C17)."
+    },
+    {
+      "id": "V6.4.2",
+      "tests": [
+        "kn-identity::routes::tests::route_table"
+      ],
+      "note": "No password hint or secret question exists: no route, field or column for one."
+    },
+    {
+      "id": "V6.4.3",
+      "planned": "Phase 5: forgot password (spec 09a §4)."
+    },
+    {
+      "id": "V6.4.4",
+      "planned": "Phase 5, with MFA (V6.3.3)."
+    },
+    {
+      "id": "V6.5.1",
+      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+    },
+    {
+      "id": "V6.5.2",
+      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+    },
+    {
+      "id": "V6.5.3",
+      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+    },
+    {
+      "id": "V6.5.4",
+      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+    },
+    {
+      "id": "V6.5.5",
+      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+    },
+    {
+      "id": "V6.6.1",
+      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+    },
+    {
+      "id": "V6.6.2",
+      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+    },
+    {
+      "id": "V6.6.3",
+      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+    },
+    {
+      "id": "V6.8.1",
+      "planned": "Phase 5: federation (several IdPs). Phase 1 has one: kn-identity itself."
+    },
+    {
+      "id": "V6.8.2",
+      "tests": [
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
+        "kn-identity::keys::tests::verify_refuses_forged_headers",
+        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401"
+      ],
+      "note": "The edge's Kn-Assertion, the bearer tokens at userinfo and id_token_hint are verified with configured keys. Phase 5 federation adds upstream assertions."
+    },
+    {
+      "id": "V6.8.3",
+      "planned": "Phase 5: SAML."
+    },
+    {
+      "id": "V6.8.4",
+      "planned": "Phase 5: federation (an upstream IdP's acr, amr and auth_time)."
+    },
+    {
+      "id": "V7.1.1",
+      "files": [
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
+        ".claude/docs/refresh.md",
+        "crates/kn-identity/package/platform/setting-definitions.json"
+      ],
+      "note": "Browser session: idle 1800 s, absolute 28800 s; refresh family: idle 30 days, absolute 90 days (09b P1). The risk analysis and the deviation from NIST SP 800-63B are in .claude/docs/asvs.md, Session lifetimes."
+    },
+    {
+      "id": "V7.1.2",
+      "files": [
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
+        ".claude/docs/kv.md"
+      ],
+      "note": "No limit: a user may hold any number of browser sessions (one KV entry each) and grants, so no maximum is ever reached (.claude/docs/asvs.md, Session lifetimes). Listing and ending them from a page is Phase 2 (V7.5.2)."
+    },
+    {
+      "id": "V7.1.3",
+      "tests": [
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::sessions::idle_expiry_keeps_the_grants"
+      ],
+      "files": [
+        ".claude/docs/asvs.md",
+        ".claude/docs/sessions.md",
+        ".claude/docs/refresh.md"
+      ],
+      "note": "kn-identity is the one IdP; its relying parties hold grants. The two lifetimes and how end-session, password change and status changes end both are documented (09b Q1)."
+    },
+    {
+      "id": "V7.2.1",
+      "tests": [
+        "kn-identity::it::session_older_than_status_change_gets_no_code",
+        "kn-identity::oidc::authorize::tests::session_user_check",
+        "kn-identity::store::kv::tests::expired_but_present_entry_is_refused"
+      ],
+      "note": "The session is a KV record read and checked by kn-identity on every authorization request."
+    },
+    {
+      "id": "V7.2.2",
+      "tests": [
+        "kn-identity::util::tests::tokens_have_256_bits",
+        "kn-identity::session::tests::cookie_values"
+      ]
+    },
+    {
+      "id": "V7.2.3",
+      "tests": [
+        "kn-identity::util::tests::tokens_have_256_bits"
+      ],
+      "note": "32 CSPRNG bytes (aws-lc-rs); KV keeps only their SHA-256."
+    },
+    {
+      "id": "V7.2.4",
+      "tests": [
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
+        "kn-identity::session::tests::cookie_values"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): a sign-in sets a new 256-bit id (no fixation), but a session the browser held before stays valid in KV until its TTL."
+    },
+    {
+      "id": "V7.3.1",
+      "tests": [
+        "kn-identity::session::tests::idle_session_is_no_session",
+        "kn-identity::session::tests::touch_is_throttled_to_a_tenth_of_idle",
+        "kn-identity::session::tests::idle_limit_is_read_at_use",
+        "kn-identity::it::sessions::idle_limit_is_read_at_use",
+        "kn-identity::it::sessions::refresh_never_touches",
+        "kn-identity::oidc::refresh::tests::rotation_starts_a_new_idle_window",
+        "kn-identity::it::refresh::rotation_starts_a_new_idle_window",
+        "kn-identity::it::refresh::idle_expired_token_is_invalid_grant",
+        "kn-identity::settings::tests::seeded_refresh_lifetimes",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "files": [
+        ".claude/docs/asvs.md"
+      ],
+      "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.idle-timeout-seconds (1800 s, read at use, touched only by the authorization endpoint) and the refresh family's identity.refresh.idle-timeout-seconds (30 days, per token). A tenant may only shorten either. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
+    },
+    {
+      "id": "V7.3.2",
+      "tests": [
+        "kn-identity::session::tests::max_age_is_absolute",
+        "kn-identity::session::tests::touch_never_passes_max_age",
+        "kn-identity::settings::tests::tenant_session_max_age_above_platform_is_refused",
+        "kn-identity::store::kv::tests::expired_but_present_entry_is_refused",
+        "kn-identity::oidc::refresh::tests::absolute_limit_bounds_every_rotation",
+        "kn-identity::it::refresh::family_end_bounds_every_stored_token",
+        "kn-identity::settings::tests::seeded_refresh_lifetimes",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::grant_holder_cannot_lengthen_either",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "files": [
+        ".claude/docs/asvs.md"
+      ],
+      "note": "Both lifetimes (09b P1, finding 19): the browser session's identity.session.max-age-seconds (28800 s) and the refresh family's identity.refresh.max-age-seconds (90 days from the sign-in; no refresh extends it). A tenant may only shorten either, grant holders included. Risk analysis: .claude/docs/asvs.md, Session lifetimes."
+    },
+    {
+      "id": "V7.4.1",
+      "tests": [
+        "kn-identity::store::kv::tests::expired_but_present_entry_is_refused",
+        "kn-identity::it::code_from_a_purged_session_is_invalid_grant",
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant",
+        "kn-identity::it::logout::redemption_racing_sign_out_leaves_no_live_grant",
+        "kn-identity::it::logout::sign_out_wins_over_a_concurrent_touch",
+        "kn-identity::it::logout::confirm_ends_only_the_cookie_session",
+        "kn-identity::session::tests::touch_never_recreates_a_purged_session",
+        "kn-identity::it::revoke::revoking_an_access_token_ends_its_grant",
+        "kn-identity::it::revoke::markers_cover_every_live_access_token"
+      ],
+      "note": "Ending a session purges its KV entry and revokes the grants issued in it, in one transaction under the user lock (09b C5). Access tokens are self-contained: a revoked grant's tokens are refused at userinfo, and each live one gets a KN_REVOCATIONS marker that kn-edge's revocation view refuses (09b C10, slice p1/10)."
+    },
+    {
+      "id": "V7.4.2",
+      "tests": [
+        "kn-identity::it::session_older_than_status_change_gets_no_code",
+        "kn-identity::it::user_check_failure_at_redemption_purges_and_is_invalid_grant",
+        "kn-identity::it::grant_older_than_status_change_is_401",
+        "kn-identity::oidc::authorize::tests::session_user_check",
+        "kn-identity::it::sweeps::inval_for_inactive_user_ends_everything",
+        "kn-identity::it::sweeps::reactivated_before_the_event_still_ends_older_grants",
+        "kn-identity::it::sweeps::gap_sweep_catches_a_missed_deactivation",
+        "kn-identity::it::sweeps::tenant_sweep_is_idempotent",
+        "kn-identity::it::refresh::grant_older_than_status_change_is_revoked"
+      ],
+      "note": "A user or tenant that leaves ACTIVE loses every grant and browser session: the sweeps on kn.inval.principal.> and kn.config.tenants.>, the gap sweep for missed events, and the statusChangedAt rule at every use, so a reactivation revives nothing (09b R12, C12, C13)."
+    },
+    {
+      "id": "V7.4.3",
+      "tests": [
+        "kn-identity::it::password::caller_grant_survives_every_session_ends",
+        "kn-identity::it::password::direct_login_grant_is_revoked",
+        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant"
+      ],
+      "note": "Not an option but the rule: a password change, self-service or forced, revokes every other grant and ends every browser session; the caller's grant survives (09b C15, finding 13). kn-identity has no other authentication factor and no reset yet; Phase 5's reset and MFA (V6.4.3, V6.3.3) must do the same."
+    },
+    {
+      "id": "V7.4.4",
+      "notApplicable": "kn-identity's pages (sign-in, claim, errors) are shown before authentication; the signed-in pages and their sign-out control are kn-shell's (slice p1/11)."
+    },
+    {
+      "id": "V7.4.5",
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): an administrator ends one user's sessions or everyone's (the revoke procedure's admin-reset reason). Meanwhile deactivating and reactivating a user ends all of their sessions and grants and revives nothing (V7.4.2, 09b C12)."
+    },
+    {
+      "id": "V7.5.1",
+      "tests": [
+        "kn-identity::password::change::tests::body_parsing",
+        "kn-identity::password::change::tests::cookie_is_not_a_credential",
+        "kn-identity::it::password::bearer_checks_match_userinfo",
+        "kn-identity::it::password::locked_and_missing_look_like_wrong"
+      ],
+      "note": "The only authentication attribute kn-identity changes is the password, and the change needs the current one besides the bearer token; the session cookie is not a credential (09b C15). kn-identity changes no other account attribute; core owns them."
+    },
+    {
+      "id": "V7.5.2",
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): a user lists their sessions (session::list) and ends any of them after re-entering the password. Meanwhile a password change ends every other session (V7.4.3)."
+    },
+    {
+      "id": "V7.6.1",
+      "tests": [
+        "kn-identity::it::sessions::idle_expiry_keeps_the_grants",
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::refresh::refreshed_id_token_keeps_sid_and_auth_time_and_has_no_nonce",
+        "kn-identity::oidc::authorize::tests::prompt_values"
+      ],
+      "files": [
+        ".claude/docs/sessions.md",
+        ".claude/docs/asvs.md"
+      ],
+      "note": "The browser session (SSO) and each relying party's grant have separate limits (09b Q1): end-session ends both; a session that idles out ends SSO only and its grants run to their own limits; prompt=login and max_age force a new sign-in, and refreshed ID tokens keep the original auth_time."
+    },
+    {
+      "id": "V7.6.2",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::prompt_values",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ],
+      "note": "A session starts only when the user submits the sign-in form; prompt=none never starts one."
+    },
+    {
+      "id": "V8.1.1",
+      "files": [
+        ".claude/docs/claim-links.md",
+        "CLAUDE.md"
+      ],
+      "note": "The mint route's rules (claim-links.md); the internal route needs KN_INTERNAL_TOKEN; direct login needs two keys."
+    },
+    {
+      "id": "V8.1.2",
+      "files": [
+        ".claude/docs/oidc.md"
+      ],
+      "note": "Field level: userinfo's claims follow the granted scope; the ID token carries only the ID-token claims and the client's idTokenClaims (spec 09a Claims)."
+    },
+    {
+      "id": "V8.2.1",
+      "tests": [
+        "kn-identity::claim::tests::authz_matrix",
+        "kn-identity::internal::tests::jwks_needs_the_internal_token",
+        "kn-identity::direct::tests::needs_both_keys",
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401"
+      ]
+    },
+    {
+      "id": "V8.2.2",
+      "tests": [
+        "kn-identity::claim::tests::authz_matrix",
+        "kn-identity::it::grant_holders_at_redeem",
+        "kn-identity::web::tests::tenant_comes_only_from_the_assertion",
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token"
+      ]
+    },
+    {
+      "id": "V8.2.3",
+      "tests": [
+        "kn-identity::oidc::claims::tests::scope_driven_plus_client_list",
+        "kn-identity::oidc::authorize::tests::step_two_errors"
+      ]
+    },
+    {
+      "id": "V8.3.1",
+      "tests": [
+        "kn-identity::web::tests::tenant_comes_only_from_the_assertion",
+        "kn-identity::claim::tests::authz_matrix"
+      ],
+      "note": "Every decision is made in kn-identity from the verified assertion and core's principal, never from client-side state."
+    },
+    {
+      "id": "V8.4.1",
+      "tests": [
+        "kn-identity::web::tests::tenant_comes_only_from_the_assertion",
+        "kn-identity::web::tests::unknown_or_unroutable_slug_is_404",
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token",
+        "kn-identity::clients::tests::origin_tenant_callback",
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::oidc::claims::tests::no_token_without_tenant",
+        "kn-identity-admin::bootstrap::tests::first_access_runs_in_a_tenant_tx"
+      ],
+      "note": "The tenant comes only from the assertion and must be the URL's; issuers, cookies and tenant tables (RLS, TenantTx) are per tenant."
+    },
+    {
+      "id": "V9.1.1",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401",
+        "kn-identity::keys::tests::verify_refuses_forged_headers",
+        "kn-identity::keys::tests::signs_and_verifies_with_the_typ_it_was_given",
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401"
+      ]
+    },
+    {
+      "id": "V9.1.2",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401",
+        "kn-identity::keys::tests::verify_refuses_forged_headers",
+        "kn-identity::keys::tests::refusals"
+      ],
+      "note": "RS256 only for kn-identity's tokens; ES256 only for the edge's assertion (kn-sdk-rust's verifier)."
+    },
+    {
+      "id": "V9.1.3",
+      "tests": [
+        "kn-identity::keys::tests::verify_refuses_forged_headers",
+        "kn-identity::keys::tests::jwks_has_public_members_only"
+      ],
+      "note": "Keys come only from JWK_SET (and KN_ASSERTION_PUBLIC_KEYS for the assertion), chosen by kid; jku, x5u and jwk headers are never read."
+    },
+    {
+      "id": "V9.2.1",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401",
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
+        "kn-identity::oidc::token::tests::code_at_301_s_is_refused"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): userinfo checks exp but not nbf (oidc::userinfo::verify_bearer); kn-identity's own tokens set nbf to iat."
+    },
+    {
+      "id": "V9.2.2",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token",
+        "kn-identity::keys::tests::signs_and_verifies_with_the_typ_it_was_given"
+      ],
+      "note": "Access tokens carry typ at+jwt and only they are bearer tokens; an ID token is refused."
+    },
+    {
+      "id": "V9.2.3",
+      "tests": [
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token"
+      ],
+      "note": "The assertion must name kn-identity. Userinfo accepts every access token of its own issuer, aud I/api or I/userinfo, by design (spec 09a Userinfo); the edge requires I/api (slice p1/10)."
+    },
+    {
+      "id": "V9.2.4",
+      "tests": [
+        "kn-identity::oidc::claims::tests::api_access_client_gets_the_api_audience",
+        "kn-identity::oidc::claims::tests::client_without_api_access_gets_the_userinfo_audience",
+        "kn-identity::oidc::claims::tests::id_token_aud_stays_the_client",
+        "kn-identity::oidc::claims::tests::client_id_claim_names_the_client"
+      ]
+    },
+    {
+      "id": "V10.1.1",
+      "tests": [
+        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::it::refresh::code_redemption_sets_the_cookie_and_leaves_the_token_out_of_the_body"
+      ],
+      "note": "Code flow only: tokens are returned only to the client at the token endpoint, never in a URL. A cookie client's refresh token travels only in an HttpOnly, SameSite=Strict cookie on the issuer's /oauth2/ path (09b C19)."
+    },
+    {
+      "id": "V10.1.2",
+      "notApplicable": "A client duty: kn-shell (slice p1/11) and the CLI make and bind state, nonce and the PKCE verifier. kn-identity's part, binding the code to its client, redirect URI, challenge and session, is V10.4.6 and V2.3.1."
+    },
+    {
+      "id": "V10.2.1",
+      "planned": "Phase 5: federation makes kn-identity an OAuth client of upstream IdPs. Phase 1 has no client role."
+    },
+    {
+      "id": "V10.2.2",
+      "planned": "Phase 5: federation (mix-up defence against several IdPs)."
+    },
+    {
+      "id": "V10.3.1",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token"
+      ],
+      "note": "kn-identity's one protected resource is userinfo: it accepts the access tokens of its own issuer only (aud I/api or I/userinfo, spec 09a Userinfo). The API audience check is the edge's (slice p1/10)."
+    },
+    {
+      "id": "V10.3.2",
+      "tests": [
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ],
+      "note": "Userinfo answers sub plus the claims of the token's scope."
+    },
+    {
+      "id": "V10.3.3",
+      "tests": [
+        "kn-identity::it::grant_older_than_status_change_is_401",
+        "kn-identity::it::unknown_jti_is_401"
+      ],
+      "note": "Userinfo identifies the user by sub, a UUID that is never reassigned (P2); the lookup by the token's email must return the same id (C14)."
+    },
+    {
+      "id": "V10.3.4",
+      "notApplicable": "Userinfo needs no particular authentication strength, method or recency."
+    },
+    {
+      "id": "V10.4.1",
+      "tests": [
+        "kn-identity::clients::tests::exact",
+        "kn-identity::oidc::token::tests::redirect_uri_is_compared_exactly",
+        "kn-identity::oidc::authorize::tests::missing_redirect_uri_is_a_400_page",
+        "kn-identity::clients::tests::origin_tenant_callback",
+        "kn-identity::clients::tests::loopback_any_port",
+        "kn-identity::clients::tests::loopback_refuses_localhost_name"
+      ],
+      "note": "Rules per client: exact; origin-tenant-callback (one exact URI from a registered origin and the issuer's slug); loopback for native clients (RFC 8252 7.3: any port on 127.0.0.1 or [::1], fixed path)."
+    },
+    {
+      "id": "V10.4.2",
+      "tests": [
+        "kn-identity::it::code_reuse_revokes_the_grant",
+        "kn-identity::it::concurrent_redemptions_one_wins_then_both_end",
+        "kn-identity::store::kv::tests::code_redeemed_once_under_race"
+      ]
+    },
+    {
+      "id": "V10.4.3",
+      "tests": [
+        "kn-identity::oidc::token::tests::code_at_301_s_is_refused"
+      ],
+      "note": "300 s, a protocol constant (Q11)."
+    },
+    {
+      "id": "V10.4.4",
+      "tests": [
+        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::it::direct_login_off_answers_404",
+        "kn-identity::direct::tests::needs_both_keys",
+        "kn-identity::oidc::refresh::tests::client_without_refresh_tokens_is_unauthorized_client"
+      ],
+      "note": "authorization_code, and refresh_token only for clients with refreshTokens (unauthorized_client otherwise); response_type token is refused. Direct login, a password grant for test installs, needs a setting and a deployment variable (Q8)."
+    },
+    {
+      "id": "V10.4.5",
+      "tests": [
+        "kn-identity::it::refresh::concurrent_rotation_one_wins_the_other_is_reuse",
+        "kn-identity::it::refresh::reuse_marks_every_live_access_token",
+        "kn-identity::it::refresh::revoke_during_rotation_marks_the_new_token",
+        "kn-identity::it::refresh::code_reuse_revokes_refreshed_tokens_too",
+        "kn-identity::it::revoke::revoking_a_rotated_refresh_token_ends_the_live_family"
+      ],
+      "note": "Every refresh token works once: spending one issues the next generation; presenting a spent one revokes the whole grant (refresh-reuse) and marks its live access tokens (09b C1)."
+    },
+    {
+      "id": "V10.4.6",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::challenge_must_be_43_base64url",
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::oidc::token::tests::rfc_7636_vector",
+        "kn-identity::oidc::token::tests::verifier_without_challenge_is_invalid_grant",
+        "kn-identity::oidc::token::tests::challenge_without_verifier_is_invalid_grant",
+        "kn-identity::oidc::token::tests::verifier_format",
+        "kn-identity::clients::tests::require_pkce_defaults_true",
+        "kn-identity::clients::tests::clients_schema_refuses_public_without_pkce"
+      ],
+      "note": "S256 only (plain refused). requirePkce defaults true and a public client cannot turn it off; a confidential client may set requirePkce false (the OIDF basic plan's clients, Q2)."
+    },
+    {
+      "id": "V10.4.7",
+      "notApplicable": "No dynamic client registration (spec 09a Q2); clients are platform data in identity.clients."
+    },
+    {
+      "id": "V10.4.8",
+      "tests": [
+        "kn-identity::oidc::refresh::tests::absolute_limit_bounds_every_rotation",
+        "kn-identity::oidc::refresh::tests::limits_are_read_at_issue",
+        "kn-identity::it::refresh::family_end_bounds_every_stored_token",
+        "kn-identity::it::refresh::idle_expired_token_is_invalid_grant",
+        "kn-identity::it::refresh::tenant_value_applies_to_new_tokens_only",
+        "kn-identity::it::store::expires_at_covers_the_refresh_family",
+        "kn-identity::settings::tests::tenant_lifetime_above_platform_is_refused",
+        "kn-identity::settings::tests::reader_takes_the_smaller_value"
+      ],
+      "note": "identity.refresh.max-age-seconds (90 days) bounds the family from its first token, sliding or not; identity.refresh.idle-timeout-seconds (30 days) bounds each token. A tenant may only shorten either (09b C3, R6, P1, finding 19)."
+    },
+    {
+      "id": "V10.4.9",
+      "planned": "Phase 2 (spec 09b P3, deferred from Phase 1): a user revokes a client's grants from kn-identity's interface. Meanwhile a client revokes its own tokens at /oauth2/revoke (RFC 7009) and a password change revokes every other grant."
+    },
+    {
+      "id": "V10.4.10",
+      "tests": [
+        "kn-identity::oidc::token::tests::client_secret_basic_and_post",
+        "kn-identity::oidc::token::tests::bad_secret_is_401_with_www_authenticate",
+        "kn-identity::oidc::token::tests::two_auth_methods_is_invalid_request",
+        "kn-identity::oidc::token::tests::unlisted_method_public_secret_or_other_client_id_is_invalid_client",
+        "kn-identity::oidc::token::tests::client_secret_check_is_a_constant_time_hmac"
+      ]
+    },
+    {
+      "id": "V10.4.11",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::it::refresh::refresh_may_narrow_the_scope_never_widen_it"
+      ],
+      "note": "A scope outside the client's scopes is invalid_scope; a refresh may narrow the grant's scope, never widen it (09b R15)."
+    },
+    {
+      "id": "V10.5.1",
+      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+    },
+    {
+      "id": "V10.5.2",
+      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+    },
+    {
+      "id": "V10.5.3",
+      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+    },
+    {
+      "id": "V10.5.4",
+      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+    },
+    {
+      "id": "V10.5.5",
+      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+    },
+    {
+      "id": "V10.6.1",
+      "tests": [
+        "kn-identity::oidc::authorize::tests::step_two_errors",
+        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served"
+      ],
+      "note": "response_type code and response_mode query only."
+    },
+    {
+      "id": "V10.6.2",
+      "tests": [
+        "kn-identity::oidc::tests::discovery_advertises_exactly_what_is_served",
+        "kn-identity::oidc::logout::tests::expired_hint_is_accepted",
+        "kn-identity::oidc::logout::tests::modified_hint_is_refused",
+        "kn-identity::oidc::logout::tests::access_token_hint_is_refused",
+        "kn-identity::oidc::logout::tests::errors_are_pages_never_redirects",
+        "kn-identity::oidc::logout::tests::cookie_session_of_another_user_is_kept",
+        "kn-identity::it::logout::another_users_hint_keeps_this_browsers_session",
+        "kn-identity::oidc::logout::tests::confirmation_page_headers",
+        "kn-identity::oidc::logout::tests::confirm_needs_the_browser_binding",
+        "kn-identity::oidc::logout::tests::post_logout_uri_without_hint_needs_client_id",
+        "kn-identity::it::logout::confirm_ends_only_the_cookie_session"
+      ],
+      "note": "end-session signs out at once only with an id_token_hint signed with the tenant's keys (iss = I, not an access token); a bad hint signs nobody out and shows an error page. A hint ends its own user's session only, and leaves another user's cookie alone (09b R10, C6, finding 12). Without a hint it ends nothing until the user confirms: the confirmation page (frame-ancestors 'none') posts a single-use ticket bound to this browser's cookie, and only that browser's own session ends; a post-logout URI without a hint needs a client_id whose rule allows it (09b P4, C20). The OpenID RP-Initiated Logout plan runs nightly (.claude/docs/conformance.md)."
+    },
+    {
+      "id": "V10.7.1",
+      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+    },
+    {
+      "id": "V10.7.2",
+      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+    },
+    {
+      "id": "V10.7.3",
+      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+    },
+    {
+      "id": "V11.1.1",
+      "files": [
+        ".claude/docs/keys.md",
+        ".claude/docs/secrets.md"
+      ],
+      "planned": "Phase 3: signing keys and client-secret keys move to the vault, rotated without a restart (spec 09a Q4)."
+    },
+    {
+      "id": "V11.1.2",
+      "files": [
+        ".claude/docs/keys.md"
+      ],
+      "note": "The cryptographic inventory table in keys.md."
+    },
+    {
+      "id": "V11.2.1",
+      "files": [
+        "deny.toml",
+        "Cargo.toml"
+      ],
+      "note": "aws-lc-rs for RS256, HMAC-SHA-256, SHA-256 and the CSPRNG; the argon2 and bcrypt crates for passwords; rsa is banned."
+    },
+    {
+      "id": "V11.2.2",
+      "tests": [
+        "kn-identity::keys::tests::a_public_only_key_verifies_for_the_rotation_overlap",
+        "kn-identity::password::tests::bcrypt_and_old_parameters_are_rehashed",
+        "kn-identity-admin::clients::tests::a_second_run_replaces_the_secret"
+      ],
+      "files": [
+        ".claude/docs/keys.md"
+      ]
+    },
+    {
+      "id": "V11.2.3",
+      "tests": [
+        "kn-identity::config::tests::a_hash_key_under_32_bytes_refuses_to_start",
+        "kn-identity::keys::tests::a_key_under_2048_bits_refuses_to_start",
+        "kn-identity::util::tests::tokens_have_256_bits"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): JWK_SET accepts 2048-bit RSA keys (112-bit security) for today's key set; ASVS 5.0 asks 128 bits (RSA 3072). Raise the floor no later than the move to the vault (Phase 3, Q4)."
+    },
+    {
+      "id": "V11.3.1",
+      "notApplicable": "kn-identity encrypts no data: it signs (RS256, which is RSASSA-PKCS1-v1_5, a signature scheme: V11.6.1) and hashes. TLS is the edge's."
+    },
+    {
+      "id": "V11.3.2",
+      "notApplicable": "kn-identity encrypts no data; TLS is the edge's."
+    },
+    {
+      "id": "V11.3.3",
+      "notApplicable": "kn-identity encrypts no data."
+    },
+    {
+      "id": "V11.4.1",
+      "tests": [
+        "kn-identity::util::tests::hex_and_hashes",
+        "kn-identity::password::verify::tests::spike_g_vectors"
+      ],
+      "note": "SHA-256 and HMAC-SHA-256 only; MD5, SHA-1 and other stored schemes never match (spec 09a §4)."
+    },
+    {
+      "id": "V11.4.2",
+      "tests": [
+        "kn-identity::password::tests::bcrypt_and_old_parameters_are_rehashed",
+        "kn-identity::password::verify::tests::spike_g_vectors"
+      ],
+      "files": [
+        "crates/kn-identity/package/platform/setting-definitions.json"
+      ],
+      "note": "argon2id with identity.password.argon2, whose schema minimum is the OWASP floor (Q7); bcrypt hashes are rehashed at sign-in."
+    },
+    {
+      "id": "V11.4.3",
+      "tests": [
+        "kn-identity::util::tests::hex_and_hashes"
+      ],
+      "note": "SHA-256 everywhere, RS256 included."
+    },
+    {
+      "id": "V11.4.4",
+      "notApplicable": "kn-identity derives no key from a password."
+    },
+    {
+      "id": "V11.5.1",
+      "tests": [
+        "kn-identity::util::tests::tokens_have_256_bits",
+        "kn-identity::claim::tests::token_has_256_bits",
+        "kn-identity::oidc::claims::tests::sid_is_not_the_cookie_value"
+      ],
+      "note": "Session ids, anonymous ids, request ids, codes, claim tokens and client secrets: 32 bytes from aws-lc-rs. UUIDs (sid, jti) are identifiers, never secrets."
+    },
+    {
+      "id": "V11.6.1",
+      "tests": [
+        "kn-identity::keys::tests::refusals",
+        "kn-identity::keys::tests::a_key_under_2048_bits_refuses_to_start",
+        "kn-identity::keys::tests::signs_and_verifies_with_the_typ_it_was_given"
+      ],
+      "note": "RS256 through aws-lc-rs. kn-identity generates no key pair; the operator's JWK_SET is checked at start (type, size, use, alg)."
+    },
+    {
+      "id": "V13.1.1",
+      "files": [
+        "CLAUDE.md",
+        ".claude/docs/kv.md"
+      ],
+      "note": "Core's internal routes (KN_CORE_URL), PostgreSQL and NATS; no call to a URL from input (V1.3.6)."
+    },
+    {
+      "id": "V13.2.1",
+      "tests": [
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
+        "kn-identity::internal::tests::jwks_needs_the_internal_token",
+        "kn-identity::core_client::tests::calls_only_spec_06_routes"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): kn-identity's calls to core, and the edge's to /internal/jwks, carry the shared KN_INTERNAL_TOKEN (spec 06), an unchanging credential; the database and NATS logins are deployment passwords.",
+      "note": "The edge's requests carry a signed Kn-Assertion that lives 30 s."
+    },
+    {
+      "id": "V13.2.2",
+      "tests": [
+        "kn-identity-admin::bootstrap::tests::first_access_runs_in_a_tenant_tx"
+      ],
+      "files": [
+        "CLAUDE.md"
+      ],
+      "note": "The app role kn_app (NOINHERIT) under RLS: tenant tables only in a TenantTx, identity.client_secret only in a PlatformTx; kn-identity reads no core table."
+    },
+    {
+      "id": "V13.2.3",
+      "tests": [
+        "kn-identity::config::tests::a_missing_hash_key_refuses_to_start",
+        "kn-identity::config::tests::a_hash_key_under_32_bytes_refuses_to_start",
+        "kn-identity::keys::tests::refusals"
+      ],
+      "note": "No credential has a default: each is a required bootstrap value. The dev stack's values are dev-only (kn-dev compose.yaml)."
+    },
+    {
+      "id": "V13.2.4",
+      "tests": [
+        "kn-identity::core_client::tests::calls_only_spec_06_routes",
+        "kn-identity::config::tests::a_valid_split_config_reads"
+      ],
+      "note": "Outbound calls go only to core, PostgreSQL and NATS, from the bootstrap config."
+    },
+    {
+      "id": "V13.2.5",
+      "tests": [
+        "kn-identity::core_client::tests::calls_only_spec_06_routes",
+        "kn-identity::config::tests::a_valid_split_config_reads"
+      ],
+      "note": "As V13.2.4; network policy is the deployment's."
+    },
+    {
+      "id": "V13.3.1",
+      "files": [
+        ".claude/docs/secrets.md"
+      ],
+      "planned": "Phase 3: the vault holds JWK_SET and the client-secret hash key (spec 09a Q4). Until then they are bootstrap secrets from the deployment's secret store, never in source or images."
+    },
+    {
+      "id": "V13.3.2",
+      "files": [
+        ".claude/docs/secrets.md"
+      ],
+      "planned": "Phase 3: vault access control (spec 09a Q4)."
+    },
+    {
+      "id": "V13.4.1",
+      "notApplicable": "A deployment requirement of kn-dev's image: kn-identity serves no files, and the image (kn-dev kn/Dockerfile) is a static binary on distroless with no source tree."
+    },
+    {
+      "id": "V13.4.2",
+      "tests": [
+        "kn-identity::direct::tests::needs_both_keys",
+        "kn-identity::it::direct_login_off_answers_404"
+      ],
+      "note": "No debug mode. Direct login (test installs) needs a setting and a deployment variable, and a set variable logs a security warning at start."
+    },
+    {
+      "id": "V13.4.3",
+      "tests": [
+        "kn-identity::routes::tests::route_table"
+      ],
+      "note": "No static file or directory route."
+    },
+    {
+      "id": "V13.4.4",
+      "tests": [
+        "kn-identity::routes::tests::route_table"
+      ],
+      "note": "Only GET and POST routes: any other method, TRACE included, answers 405."
+    },
+    {
+      "id": "V13.4.5",
+      "tests": [
+        "kn-identity::internal::tests::internal_listener_serves_only_internal_routes",
+        "kn-identity::routes::tests::public_listener_serves_no_internal_route"
+      ],
+      "planned": "Slice p1/10 (kn-edge): the edge never forwards /actuator/** (the test edge already refuses it)."
+    },
+    {
+      "id": "V14.1.1",
+      "files": [
+        ".claude/docs/secrets.md"
+      ]
+    },
+    {
+      "id": "V14.1.2",
+      "files": [
+        ".claude/docs/secrets.md",
+        ".claude/docs/kv.md"
+      ]
+    },
+    {
+      "id": "V14.2.1",
+      "tests": [
+        "kn-identity::oidc::userinfo::tests::token_sources",
+        "kn-identity::claim::tests::link_url_holds_the_token_in_the_fragment"
+      ],
+      "note": "A bearer token in the query is ignored; the claim token travels in the fragment. The authorization code travels in the redirect's query by OAuth design: single use, 300 s, bound to PKCE."
+    },
+    {
+      "id": "V14.2.2",
+      "tests": [
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
+        "kn-identity::internal::tests::jwks_needs_the_internal_token",
+        "kn-identity::pages::tests::every_page_sends_the_security_headers"
+      ],
+      "note": "Cache-Control: no-store on token, userinfo, error and internal answers, redirects and pages."
+    },
+    {
+      "id": "V14.2.3",
+      "tests": [
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::pages::tests::seeded_template_renders_todays_markup"
+      ],
+      "note": "No third-party resource (CSP default-src 'none'); Referrer-Policy: no-referrer."
+    },
+    {
+      "id": "V14.2.4",
+      "tests": [
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
+        "kn-identity::config::tests::errors_never_print_values",
+        "kn-identity-admin::bootstrap::tests::link_never_reaches_stdout_or_stderr",
+        "kn-identity-admin::clients::tests::secret_is_written_only_to_out_and_stored_only_as_an_hmac"
+      ]
+    },
+    {
+      "id": "V14.3.1",
+      "tests": [
+        "kn-identity::it::logout::end_session_revokes_the_sessions_grants_and_signs_out",
+        "kn-identity::it::logout::end_session_clears_it_only_with_the_session_cookie",
+        "kn-identity::oidc::logout::tests::cookie_session_of_another_user_is_kept",
+        "kn-identity::it::refresh::reuse_clears_the_cookie",
+        "kn-identity::it::refresh::cleared_on_every_invalid_grant",
+        "kn-identity::it::revoke::revocation_reads_the_cookie_and_clears_it"
+      ],
+      "planned": "Slice p1/11: kn-shell clears what it keeps in the browser (tokens and data in memory or storage) when its session ends.",
+      "note": "kn-identity keeps only cookies in the browser: end-session clears the session cookie and the refresh cookie (Max-Age=0), and every invalid_grant and a revocation clear the refresh cookie (09b C7, C19)."
+    },
+    {
+      "id": "V14.3.2",
+      "tests": [
+        "kn-identity::pages::tests::every_page_sends_the_security_headers",
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing"
+      ]
+    },
+    {
+      "id": "V14.3.3",
+      "tests": [
+        "kn-identity::session::tests::cookie_name_per_tenant_with_host_prefix",
+        "kn-identity::session::tests::notice_cookie"
+      ],
+      "note": "Only the session cookie (HttpOnly) and a 60 s notice cookie whose value is the word expired; no web storage."
+    },
+    {
+      "id": "V16.1.1",
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): a log inventory for kn-identity: the security target's actions, kn-telemetry's export and retention.",
+      "note": "Today: tracing through kn-sdk-rust's kn-telemetry; security lines on target security."
+    },
+    {
+      "id": "V16.2.1",
+      "tests": [
+        "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line",
+        "kn-identity::settings::tests::clients_change_logs_a_security_line"
+      ],
+      "note": "Security lines carry action, tenant_id and user_id; kn-telemetry adds the time, service and trace."
+    },
+    {
+      "id": "V16.2.2",
+      "notApplicable": "Held by kn-sdk-rust's kn-telemetry (UTC timestamps) and the hosts' clock synchronization; kn-identity sets no timestamp format of its own."
+    },
+    {
+      "id": "V16.2.3",
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): the log inventory of V16.1.1.",
+      "note": "kn-identity writes logs only through kn-telemetry; it opens no log file or other sink."
+    },
+    {
+      "id": "V16.2.4",
+      "notApplicable": "Held by kn-sdk-rust's kn-telemetry: structured tracing events in one format for every kn-* service."
+    },
+    {
+      "id": "V16.2.5",
+      "tests": [
+        "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
+        "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line",
+        "kn-identity-admin::bootstrap::tests::link_never_reaches_stdout_or_stderr"
+      ],
+      "note": "No value of secrets.md reaches tracing at any level."
+    },
+    {
+      "id": "V16.3.1",
+      "tests": [
+        "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): a failed sign-in or a lockout writes no security line, and no test asserts sign_in.succeeded or direct_login.succeeded."
+    },
+    {
+      "id": "V16.3.2",
+      "tests": [
+        "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): no test asserts the assertion.refused line (web::resolve)."
+    },
+    {
+      "id": "V16.3.3",
+      "tests": [
+        "kn-identity::settings::tests::clients_change_logs_a_security_line",
+        "kn-identity::it::every_mint_redeem_and_revoke_logs_one_security_line"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): the security events of V16.3.1 and V16.3.2."
+    },
+    {
+      "id": "V16.3.4",
+      "tests": [
+        "kn-identity::oidc::tests::core_or_kv_outage_answers_503_and_counts_nothing"
+      ],
+      "planned": "Unscheduled (no slice owns it yet; Craig decides): core and KV failures log a WARN line (Q16), but no test asserts it."
+    },
+    {
+      "id": "V16.4.1",
+      "notApplicable": "Held by kn-sdk-rust's kn-telemetry: tracing records values as structured fields, never spliced into the line."
+    },
+    {
+      "id": "V16.4.2",
+      "notApplicable": "The log store and its access control are the platform's (OTLP to the collector), not kn-identity's."
+    },
+    {
+      "id": "V16.4.3",
+      "notApplicable": "Log shipping is the platform's (OTLP to the collector), not kn-identity's."
+    },
+    {
+      "id": "V16.5.1",
+      "tests": [
+        "kn-identity::pages::tests::error_page_shows_no_request_value",
+        "kn-identity::config::tests::errors_never_print_values",
+        "kn-identity::oidc::tests::core_or_kv_outage_answers_503_and_counts_nothing"
+      ]
+    },
+    {
+      "id": "V16.5.2",
+      "tests": [
+        "kn-identity::oidc::tests::core_or_kv_outage_answers_503_and_counts_nothing",
+        "kn-identity::store::kv::tests::kv_unavailable_fails_closed",
+        "kn-identity::core_client::tests::every_call_has_a_timeout",
+        "kn-identity::password::tests::saturated_pool_answers_503_and_counts_nothing"
+      ]
+    },
+    {
+      "id": "V16.5.3",
+      "tests": [
+        "kn-identity::store::kv::tests::kv_unavailable_fails_closed",
+        "kn-identity::oidc::authorize::tests::session_user_check",
+        "kn-identity::it::user_check_failure_at_redemption_purges_and_is_invalid_grant",
+        "kn-identity::registry::tests::not_ready_before_first_load"
+      ],
+      "note": "Every failure fails closed: no code, token or session on an error."
+    }
+  ]
+}

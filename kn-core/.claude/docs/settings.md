@@ -1,0 +1,195 @@
+# Settings in kn-core (spec p1/04)
+
+The contract is kn-dev `specs/p1/04-settings.md`. This page maps it onto the code.
+
+## Data
+
+| What | Where | Written by |
+|---|---|---|
+| Definitions | `setting_definition` (platform) | `migrate`, from each package's `platform/setting-definitions.json` (core's: `metadata/system/platform/`) |
+| Tiers | `tier` (platform) | `migrate`, once, from `platform/tiers.json` (seed content, spec p2/06); then the tier admin API |
+| Platform and tier values | `setting_platform_value` (platform) | `SettingsService::put/delete` (`Target::Platform`, `Target::Tier`) |
+| Tenant values | `setting_value` (tenant; collection `setting-values`, kind `config`) | `SettingsService::put/delete` (`Target::Tenant`), or generic CRUD through the pipeline (slice p1/08) |
+| A tenant's tier | `tenant.edition` | the `tenants` collection (slice p1/06 provisions); the `edition-code` hook stores the tier's code |
+| Period quota usage | `quota_usage` (tenant) | `QuotaMeter` (spec p2/06) |
+
+Resolution is `user → profile → tenant → tier → platform → default` (kn-sdk-rust
+`kn_settings::resolve`). `setting_value` holds tenant, profile and user values (spec p2/23). The
+layers and every cached view carry tenant and profile values; a user value is read in the request
+that needs it (`SettingsService::own_values`) and nothing caches it (C3). `/api/me/settings` is the
+only read that resolves one, through `View::with_profile` and `View::with_user`;
+`/api/admin/settings/{key}?profileId=` previews a profile. Own writes are
+`core_settings::own` (`/api/me/setting-values`): personal rows through `Pipeline::for_owner`, no
+version and no event (C4), and no admin route reaches one (C2).
+
+## Reading
+
+- `kn_settings::Settings` holds the registry (definitions, tiers, platform and tier values) and
+  a bounded cache of tenant snapshots. `core_settings::DbLayers` loads both: the registry in one
+  `PlatformTx("settings.registry")`, a tenant in its own `TenantTx` (scope from
+  `TenantScopes`: kn-core passes `core_tenancy::TenantRegistry`, spec p1/06).
+- Before the first load every lookup answers the embedded definitions' defaults
+  (`core_settings::definitions::fallback_registry()`).
+- `migrate` and `streams sync` read `core_settings::layers::job_registry(db)`: the tables when
+  they exist, plus every embedded definition the database lacks.
+- kn-edge and kn-identity read `/internal/settings/layers?prefix=…&tenantId=…` with
+  `kn_settings::HttpLayers` and `KN_INTERNAL_TOKEN`; the same resolver runs on both sides.
+  Core answers it from the database (`DbLayers`: the platform layers in a `PlatformTx`, the
+  tenant's in its `TenantTx`), never from its registry or snapshot cache, under the request
+  deadline `api.request-timeout-seconds` (`503` past it). Those readers react to a
+  `ConfigChanged` the outbox sent after the commit, so the database has the write; core's
+  registry may not have applied the same event yet (spec p1/04 §9).
+
+## Invalidation (agent guide rule 3)
+
+- `kn_core::settings::dispatcher` registers `Settings::apply` for every name in
+  `kn_settings::CONFIG_NAMES` (`setting-values`, `tenants`, `setting-platform-values`,
+  `setting-definitions`, `tiers`), then pushes the log filter and the sample ratio to
+  `kn_telemetry::controls()`.
+- The `settings load` startup task subscribes first, then loads (so no event is lost between);
+  the `settings events` background task runs the subscription with the backstop
+  (`cache.backstop-ttl-seconds`, a periodic `reloaded` delivery).
+- A writer echoes its own receipts (`ConfigDispatcher::echo`), so it reads its write at once
+  (R9); every other process applies the event from `KN_CONFIG` (≤ 1 s, C16).
+
+## Writing
+
+`SettingsService::put(actor, request_id, key, &target, value)` runs checks 2, 3, 5, 6 and 7; the
+API (`core_settings::api`, under `/{slug}` on core's router) runs 1 to 5 in order first (signed
+in, key visible, scope allowed, permission, tier exists), then reads the body. Check 1 is the
+`PrincipalSource`: core-authz's `Authenticator` (the assertion, the tenant, the principal; spec
+p1/06), which answers `401`, `404` `TENANT_NOT_FOUND` or `503`.
+
+- Value checks (`core_settings::value::check`): the size (`settings.value-max-bytes`, alone when
+  it fails, code `maxBytes`), every failing schema keyword (codes `type`, `nullable`, `enum`,
+  `minValue`, `maxValue`, `minLength`, `maxLength`, `pattern`, `format`, …), then the check the
+  schema names in `x-kn-check` (`tier-code`, `time-zone`, `log-filter`, `window-of`,
+  `response-header-profiles`).
+- Tenant writes: the pipeline on `setting-values` in the caller's `TenantTx` (row, version and
+  `ConfigChanged` commit together, C9). Its `setting-value-checks` validator runs checks 2, 3
+  and 6 for generic CRUD too. Checks 2 and 4 run at stage 1a in core-authz's `setting-access`
+  hook on every tenant path, from `authz::sees` and `authz::permits`: `Actor::User` only, `key`
+  from the stored row on update and delete, an undefined key left to stage 8, a hidden key
+  answered as an undefined one. Under an apply both hooks read the frozen definitions
+  (`ApplyContext::definitions`, spec p2/31 R30). The settings route keeps its own early call of
+  the same functions, for tier and platform scope and for its check order.
+- A `guard` definition (spec p2/31 R49) refuses a PAT, `403 DESTRUCTIVE_NEEDS_SESSION`: tenant
+  writes in `setting-access`; platform-admin routes (`/tenants/{id}/setting-values`, and the
+  platform and tier scopes of `setting-values`) in `api::guard_refused`, where only a stated
+  `amr` of `pat` refuses.
+- An explicit `null` of `setting-values.value` is a value, not a missing one: the generic validator
+  (`core_metadata::validate::null_is_judged_by_schema`) leaves a `JSON` field with `schemaFrom` to
+  the schema check above (an absent `value` still fails `required`), and the store keeps it as
+  JSON `null`, never SQL `NULL`. A definition whose schema allows `null` (`quota.*`: no limit)
+  accepts it; one that does not answers the schema's `type` error.
+- Platform and tier writes: one upsert or delete in a `PlatformTx("settings.write")` with a
+  platform `ConfigChanged` on `kn.config.setting-platform-values.changed`, no version.
+- A delete of nothing is a success with no event (C13).
+
+## Hooks (`core_settings::hooks`, bound in `kn_core::wiring::bind`)
+
+- `tenants` defaults `default-tier`: a blank `edition` becomes `tenancy.default-tier`.
+- `tenants` validator `edition-names-a-tier`: a non-blank `edition` names a `tier` row (`enum`).
+- `users` defaults `default-locale-and-timezone`: `users.locale.default` and
+  `users.timezone.default`, effective for the user's tenant.
+- `setting-values` validator `setting-value-checks`.
+
+## Live knobs (`src/settings.rs`)
+
+Each is a `Live<T>` closure over `settings.platform()`, read at every use: `relay`
+(`events.outbox.relay.*`, `events.outbox.stats-interval-ms`), `broadcast`, `timings`
+(`service.*`), `regex_backtrack_limit`, `max_payload`, `backstop`, `request_deadline`
+(`api.request-timeout-seconds`, the layers endpoint's bound); the pool's `TxTimeouts` is
+`SettingsTimeouts` (`db.*`). The module deliveries read `modules.events.backoff-seconds` and `.max-in-flight` per delivery and update each install's durable in place on a settings change (`module_deliveries::work_settings`, spec p4/05 C10). Values that cannot change while running stay bootstrap.
+
+## Quotas and tiers (spec p2/06)
+
+A quota is a setting: a definition with a `quota` member (`setting_definition.quota`; check 7 in
+`core_settings::quota::check_definition`: schema `["integer","null"]` with `minimum` 0, scopes
+`P`/`T`/`N`, protected, category `quota`, a `count` counter's collection and fields exist). The
+limit is the effective value (`null` = unlimited); tier values are core seed content
+(`platform/setting-platform-values.json`).
+
+- `core_settings::quota::Quotas`: the catalog (definitions with a quota), changed only in
+  `apply` (a `setting-definitions` `ConfigChanged` or a reload; `kn_core::settings::follow_quotas`
+  registers it; rule 3) and loaded by the `settings load` task. It implements core-metadata's
+  `QuotaRules`: the rules of a collection and a tenant's limit.
+- **Write stage 8b** (`core_metadata::quota::check`, `Pipeline::with_quota`): on a write by any
+  actor but `Platform` that makes a row count (a create, or an update that starts matching the
+  `where`), it takes the advisory lock `kn.quota:{tenant}:{key}:{per}` in the write's
+  transaction, counts the other matching rows (`store::count_matching`) and refuses at the limit
+  with `409 QUOTA_EXCEEDED` (`meta.quota`, `limit`, `used`, `parentId`). A failing count fails
+  the write (C11). Seats count `ACTIVE`, `LOCKED` and `PENDING_ACTIVATION` users.
+- **Member quotas** (kn-dev spec p4/13 C5–C7, `core_metadata::quota::member`): `member-quotas` is a
+  config type (table `member_quota`); a row is a `count` quota per owner whose limit is read from
+  the owner's `user-entitlements` row, else the default row (the row with no `user`), through
+  `limit_meaning`: `false` is 0, `true` and `null` no limit, an integer that limit, an array, an
+  absent key and no row at all the quota's own `default`. Stage 8b runs it after the tenant quotas
+  (so the locks are taken in one order: quotas by key, then member quotas by `name`) for every
+  actor but `Platform`: `store::member_quotas` (one indexed read on `(tenant_id, collection)
+  WHERE active`, in the write's transaction, no cache), the owner (`ownerField`, else `createdBy`;
+  a null `LOOKUP` owner or a `createdBy` of a create is the actor), the owner's `userType` against
+  `appliesTo`, the lock `kn.member-quota:{tenant}:{name}:{owner}`, the count as core
+  (`count_matching`, no read scope) and `409 QUOTA_EXCEEDED` with `meta.kind: "member"`, `quota`,
+  `entitlement`, `limit`, `used`, `owner`. Spec p2/06's own refusals carry `meta.kind: "tenant"`.
+  The write checks of `member-quotas` (`member::bind`): `MEMBER_QUOTA_COLLECTION_INVALID` (not a
+  tenant data collection, a `writableBy` one, or `meta.reason: "owner-scope"`),
+  `MEMBER_QUOTA_WHERE_INVALID`, `MEMBER_QUOTA_LIMIT` (the setting
+  `quotas.member.max-per-collection`, platform, 1–100, default 20), all `422`.
+  `user-entitlements` (table `user_entitlement`): one row per member and one default row (a unique
+  index on `coalesce(user_id, nil)`), the `values` field of the built-in type `ENTITLEMENTS`
+  (kn-protocol `entitlements/values.v1`: its `$defs/fieldSchema` is the type's `schema`; the key
+  pattern, 200 keys and 16 KiB are `core_metadata::entitlements::problems`, codes `pattern`,
+  `maxProperties`, `maxLength`), owner `user` with `ownerScope: PORTAL` and
+  `nullOwnerReadable`: the one named exception to spec p2/25 R7, a row with no owner is readable
+  by every reader of the collection (the `OwnerRule.ownerless_readable` policy and the
+  `Condition::Any` of `read_scope::owner_condition`; security path `crates/core-authz/`).
+- **Usage**: `/{slug}/api/admin/settings` adds the quota spec to a quota's definition and
+  `meta.usage` (`core_settings::quota::usage`: `count` from the store, `period` from
+  `quota_usage`), read in one `TenantTx`; a failed read omits the usage and logs a warning.
+- **`QuotaMeter`** (`period` quotas): `record` adds to the UTC period's row, `consume` refuses
+  past the limit; both are one conditional upsert. `POST /internal/quota-usage`
+  (`core_settings::internal::quota_usage`, internal token) takes the edge's batches
+  (`{"entries":[{"tenantId","key","periodStart","amount"}]}`, ≤ 1000 entries): a bad entry refuses the
+  whole batch (`400`), an unknown or decommissioned tenant is skipped, one `TenantTx` per tenant.
+- **Tiers** (`core_settings::tiers`, platform admins only): `/{slug}/api/admin/tiers[/{code}]`
+  creates, renames and deletes `tier` rows in one `PlatformTx` with a platform `ConfigChanged`
+  on `tiers`; a tier a tenant's `edition` or `tenancy.default-tier` names is `409 TIER_IN_USE`.
+  A delete removes the tier's values too (one `setting-platform-values` `deleted` event each).
+- **Another tenant's settings** (`core_settings::tenant_settings`, platform admins only):
+  `/{slug}/api/admin/tenants/{id}/settings[/{key}]` and `/setting-values[/{value}]`, written in
+  the target tenant's `TenantTx` as `Actor::PlatformAdmin` (`NULL` stamps, history `SYSTEM`),
+  one `security` line per write (admin, tenant, key; never the value). Scope `tenant` only.
+- **Seed content**: `docs/metadata-package.md` → Apply rules.
+- **Not built**: the per-tenant request concurrency layer (`tenancy.request-concurrency`, R12,
+  C12). The setting is defined; the layer needs a router layer API in kn-service (kn-sdk-rust)
+  and is a follow-up.
+
+## Tests
+
+- Unit: `core-settings` (`schema`, `definitions`, `value`, `authz`, `tier`, `seed`, `quota`,
+  `tiers`, `internal`); core-metadata's quota stage (`pipeline::tests::quota_stage_*`) and seed
+  content (`loader::tests::seed_*`).
+- Integration: `kn_core::authz_it::member_quotas` and `::user_entitlements` (spec p4/13: the stage
+  over a user collection, the concurrency, the write checks, the read scope), `kn_core::quota::it` (the meter, the stage under 20 concurrent writes, the
+  internal report), `schema::tests::phase1_tiers_become_seeded`,
+  `authz_it::nested_setting_write_stamps_null_and_logs`.
+- Integration: `kn_core::settings::it` (database, NATS, two core processes, the API over HTTP;
+  the layers endpoint beside a core registry that has not applied a write:
+  `internal_layers_answer_a_write_core_has_not_applied`, `consumer_ahead_of_core_keeps_the_write`).
+  Its timing tests (`cold_load_p99`, `two_instances_see_write_within_budget`) run with no other
+  test beside them (`.config/nextest.toml`).
+- `seed::defaults_match_appendix_a` pins every seeded default to spec Appendix A: a new
+  definition adds its row there.
+
+## The `wasm.*` settings (kn-dev spec p4/11 → Limits)
+
+28 definitions, category `wasm`, each an integer whose schema maximum is its hard cap in
+`core_wasm::caps` (`kn_core::extensions::tests::wasm_settings_definitions` holds the seed, the
+table `core_modules::wasm_settings::DEFINITIONS` and the caps equal). Scopes are platform and
+tier, or platform only: a tenant's own admin cannot raise its limits. `core-wasm` clamps every
+value to its cap whatever a row says.
+
+Writing `wasm.write.budget-ms`, `api.request-timeout-seconds` or
+`db.idle-in-transaction-timeout-ms` is refused (`400`, code `crossCheck`) unless the budget stays
+at most the request timeout and below the idle timeout (`core_settings::hooks::budget_refusal`).

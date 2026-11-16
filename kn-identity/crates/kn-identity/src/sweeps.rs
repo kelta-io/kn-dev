@@ -1,0 +1,607 @@
+//! Ending access on status changes (spec p1/09b → Ending access, Missed events).
+//!
+//! **The rule.** A grant or browser session created before its user's or its tenant's last status
+//! change (`statusChangedAt`, a database `now()` core stamps) is dead. Three paths apply it:
+//!
+//! - [`on_principal_event`]: 09a's durable work consumer on `kn.inval.principal.>` (in
+//!   [`crate::claim::run_revocations`]) reads the principal and applies the user rule, then 09a's
+//!   claim-link rule;
+//! - [`run_tenant_sweep`]: the durable work consumer `kn-identity-tenant-sweep` on
+//!   `kn.config.tenants.>` reads the tenant and applies the tenant rule; a `reloaded` delivery of
+//!   the config broadcast runs the tenant part of the gap sweep ([`tenant_part`]);
+//! - [`gap_sweep`]: on start, reconnect and gap, the tenant rule for every tenant of the registry,
+//!   then the user rule for every user with a live grant or a session key.
+//!
+//! Every user's grants and sessions end in one `TenantTx` under that user's lock
+//! ([`end_user`]), so a code redemption cannot slip a grant in between. Running any path twice
+//! changes nothing.
+//!
+//! (review finding 1) A sweep never stops on one user or one tenant: a failure is logged with
+//! the tenant and user ids only, counted (`identity_sweep_runs_total{outcome="failed"}`) and left
+//! for the next run ([`Swept::failed`]). The gap sweep runs beside the invalidation consumer,
+//! never before it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_nats::jetstream::AckKind;
+use futures::StreamExt as _;
+use futures::future::BoxFuture;
+use jiff::Timestamp;
+use kn_db::TenantId;
+use kn_nats::streams::{KN_CONFIG, KN_INVAL};
+use kn_nats::{CacheInvalidated, Owner, PlatformEvent, Verdict, check_tenant};
+use serde::Deserialize;
+use tokio::sync::Notify;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::core_client::{CoreError, Principal, TenantDoc};
+use crate::session;
+use crate::store::revoke::{Reason, Revocations, Selector};
+use crate::store::sql::{self, Holders};
+use crate::web::Identity;
+
+/// The durable work consumer of tenant status changes (one replica handles each event).
+pub const TENANT_CONSUMER: &str = "kn-identity-tenant-sweep";
+/// Its filter.
+pub const TENANT_SUBJECTS: &str = "kn.config.tenants.>";
+
+/// What ends: everything, or what was created before a status change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cutoff {
+    /// Every grant and every session.
+    All,
+    /// The grants and sessions created before this `statusChangedAt`.
+    Before(Timestamp),
+}
+
+/// What one user's end changed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ended {
+    /// Grants revoked now.
+    pub grants: usize,
+    /// Session keys purged that still held a live value.
+    pub sessions: usize,
+}
+
+impl std::ops::AddAssign for Ended {
+    fn add_assign(&mut self, other: Self) {
+        self.grants += other.grants;
+        self.sessions += other.sessions;
+    }
+}
+
+/// What a sweep over many users changed, and what it left for the next run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Swept {
+    /// Grants revoked now.
+    pub grants: usize,
+    /// Session keys purged that still held a live value.
+    pub sessions: usize,
+    /// Users and tenants whose rule failed: logged, counted and left for the next run.
+    pub failed: usize,
+}
+
+impl std::ops::AddAssign<Ended> for Swept {
+    fn add_assign(&mut self, ended: Ended) {
+        self.grants += ended.grants;
+        self.sessions += ended.sessions;
+    }
+}
+
+impl std::ops::AddAssign for Swept {
+    fn add_assign(&mut self, other: Self) {
+        self.grants += other.grants;
+        self.sessions += other.sessions;
+        self.failed += other.failed;
+    }
+}
+
+/// One user's rule failed inside a sweep: logged (tenant and user ids only), counted, left for
+/// the next run.
+fn user_failed(tenant: Uuid, user: Uuid, error: &str) {
+    crate::metrics::sweep("user", "failed");
+    tracing::warn!(tenant_id = %tenant, user_id = %user, %error, "a user's sweep failed; the next run retries it");
+}
+
+/// One tenant's rule failed inside a sweep: logged (tenant id only), counted, left for the next
+/// run.
+fn tenant_failed(tenant: Uuid, error: &str) {
+    crate::metrics::sweep("tenant", "failed");
+    tracing::warn!(tenant_id = %tenant, %error, "a tenant's sweep failed; the next run retries it");
+}
+
+/// Keeps a work consumer's message from redelivery while its work runs (review finding 8): the
+/// tenant rule reports progress before its listing and before each user, so a large tenant never
+/// outlives the consumer's `ack_wait`.
+pub trait Progress: Sync {
+    /// Tells NATS the work goes on.
+    fn progress(&self) -> BoxFuture<'_, ()>;
+}
+
+impl Progress for async_nats::jetstream::Message {
+    fn progress(&self) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            if let Err(error) = self.ack_with(AckKind::Progress).await {
+                tracing::debug!(%error, "progress ack not sent");
+            }
+        })
+    }
+}
+
+/// No message to keep alive (the sweeps).
+impl Progress for () {
+    fn progress(&self) -> BoxFuture<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+}
+
+/// Whether a change at `changed_at` can predate a live session: a session lives at most the
+/// platform `identity.session.max-age-seconds` (a tenant can only shorten it), so an older
+/// change has none to end and the listing is skipped (finding 21).
+fn may_predate_a_session(state: &Identity, changed_at: Timestamp) -> bool {
+    let max_age = state.settings.platform().session_max_age();
+    let horizon = state
+        .clock
+        .now()
+        .checked_sub(jiff::SignedDuration::try_from(max_age).unwrap_or(jiff::SignedDuration::MAX))
+        .unwrap_or(Timestamp::MIN);
+    changed_at >= horizon
+}
+
+/// Ends `user`'s grants and sessions that `cutoff` names, in one `TenantTx` of `tenant` under the
+/// user lock: the revoke procedure (`reason`), then, when `list_sessions`, a listing of the
+/// user's session keys and an unconditional purge of each one `cutoff` names (and of each dead
+/// one), then the commit. A failure rolls back; the caller retries.
+///
+/// # Errors
+///
+/// Database, outbox or KV failure.
+pub async fn end_user(
+    state: &Identity,
+    tenant: TenantId,
+    user: Uuid,
+    cutoff: Cutoff,
+    reason: Reason,
+    list_sessions: bool,
+) -> Result<Ended, String> {
+    let mut tx = state
+        .db
+        .begin_tenant(&crate::store::scope(tenant))
+        .await
+        .map_err(|e| e.to_string())?;
+    let lock = sql::lock_user(&mut tx, user).await.map_err(|e| e.to_string())?;
+    let selector = match cutoff {
+        Cutoff::All => Selector::User,
+        Cutoff::Before(at) => Selector::UserCreatedBefore(at),
+    };
+    let mut revocations = Revocations::new();
+    let grants = revocations
+        .revoke(&state.outbox, &mut tx, &lock, selector, reason)
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut sessions = 0;
+    if list_sessions {
+        let now = state.clock.now();
+        for listed in session::list(&state.kv, tenant.as_uuid(), user, now)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            let ends = match (&listed.value, cutoff) {
+                (None, _) | (Some(_), Cutoff::All) => true,
+                (Some(value), Cutoff::Before(at)) => value.created_at < at,
+            };
+            if ends {
+                session::purge(&state.kv, &tx, &lock, &listed.key)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                sessions += usize::from(listed.value.is_some());
+            }
+        }
+    }
+    revocations.commit(&state.outbox, tx).await.map_err(|e| e.to_string())?;
+    if sessions > 0 {
+        tracing::info!(
+            target: "security",
+            action = "session.ended",
+            tenant_id = %tenant,
+            user_id = %user,
+            reason = reason.as_str(),
+            sessions,
+            "sessions ended"
+        );
+        crate::metrics::sessions_ended(reason.as_str(), sessions);
+    }
+    Ok(Ended { grants, sessions })
+}
+
+/// The user rule for a principal read (or its absence): `404` or not `ACTIVE` ends everything;
+/// `ACTIVE` ends what was created before `statusChangedAt`, listing sessions only when the change
+/// may predate one.
+///
+/// # Errors
+///
+/// Core unavailable, or [`end_user`] failed.
+pub async fn apply_user_rule(
+    state: &Identity,
+    tenant: TenantId,
+    user: Uuid,
+    principal: Result<Principal, CoreError>,
+) -> Result<Ended, String> {
+    let (cutoff, list) = match principal {
+        Err(CoreError::NotFound) => (Cutoff::All, true),
+        Err(CoreError::Unavailable(e)) => return Err(e),
+        Ok(p) if p.status != "ACTIVE" => (Cutoff::All, true),
+        Ok(p) => (
+            Cutoff::Before(p.status_changed_at),
+            may_predate_a_session(state, p.status_changed_at),
+        ),
+    };
+    end_user(state, tenant, user, cutoff, Reason::UserInactive, list).await
+}
+
+/// Reads `user`'s principal and applies the user rule.
+///
+/// # Errors
+///
+/// As [`apply_user_rule`].
+pub async fn user_rule(state: &Identity, tenant: TenantId, user: Uuid) -> Result<Ended, String> {
+    let principal = state.core.principal(tenant.as_uuid(), user).await;
+    apply_user_rule(state, tenant, user, principal).await
+}
+
+/// The tenant rule for `tenant`'s document (`None`: gone): gone or not `ACTIVE` ends everything of
+/// every user; `ACTIVE` ends what was created before `statusChangedAt`. User by user, one
+/// `TenantTx` under that user's lock each: the users with an unrevoked grant the cutoff names and
+/// the users of the tenant's session keys (one listing, skipped for an old change). A user that
+/// fails is counted in [`Swept::failed`] and the others still run; `progress` hears of each step.
+///
+/// # Errors
+///
+/// The users could not be listed (database or KV failure): the caller retries the whole rule,
+/// which is idempotent.
+pub async fn tenant_rule(
+    state: &Identity,
+    tenant: Uuid,
+    doc: Option<&TenantDoc>,
+    progress: &dyn Progress,
+) -> Result<Swept, String> {
+    let tenant_id = TenantId::from_uuid(tenant).map_err(|e| e.to_string())?;
+    let (cutoff, list) = match doc {
+        Some(doc) if doc.is_routable() => (
+            Cutoff::Before(doc.status_changed_at),
+            may_predate_a_session(state, doc.status_changed_at),
+        ),
+        _ => (Cutoff::All, true),
+    };
+    let holders = match cutoff {
+        Cutoff::All => Holders::All,
+        Cutoff::Before(at) => Holders::CreatedBefore(at),
+    };
+    let mut users = {
+        let mut tx = state
+            .db
+            .begin_tenant(&crate::store::scope(tenant_id))
+            .await
+            .map_err(|e| e.to_string())?;
+        let users = sql::grant_holders(&mut tx, holders).await.map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        users
+    };
+    if list {
+        progress.progress().await;
+        users.extend(
+            session::users_with_sessions(&state.kv, tenant)
+                .await
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    users.sort_unstable();
+    users.dedup();
+    let mut swept = Swept::default();
+    for user in users {
+        progress.progress().await;
+        match end_user(state, tenant_id, user, cutoff, Reason::TenantInactive, list).await {
+            Ok(ended) => swept += ended,
+            Err(error) => {
+                user_failed(tenant, user, &error);
+                swept.failed += 1;
+            }
+        }
+    }
+    Ok(swept)
+}
+
+/// The tenant part of the gap sweep: the tenant rule for every tenant of the registry, from the
+/// registry's values (a `reloaded` delivery of `kn.config.tenants.>` runs it). A tenant that
+/// fails is counted in [`Swept::failed`] and the others still run.
+pub async fn tenant_part(state: &Identity) -> Swept {
+    let mut swept = Swept::default();
+    for tenant in state.tenants.all() {
+        swept += tenant_sweep(state, &tenant).await;
+    }
+    swept
+}
+
+/// The tenant rule of one registry tenant inside a sweep; a failure is counted, not returned.
+async fn tenant_sweep(state: &Identity, tenant: &TenantDoc) -> Swept {
+    match tenant_rule(state, tenant.id, Some(tenant), &()).await {
+        Ok(swept) => swept,
+        Err(error) => {
+            tenant_failed(tenant.id, &error);
+            Swept {
+                failed: 1,
+                ..Swept::default()
+            }
+        }
+    }
+}
+
+/// The gap sweep (start, reconnect and gap of 09a's invalidation consumer; spec 09b → Missed
+/// events): for each tenant of the registry, the tenant rule from the registry's values; then,
+/// for each routable tenant, the user rule for the users with an unrevoked grant whose
+/// `expires_at` is ahead and the users of the tenant's session keys, at most
+/// `identity.sweep.principal-reads-in-flight` principal reads in flight; then 09a's claim-link sweep. A user
+/// or a tenant that fails is logged, counted and left for the next run (review finding 1); the
+/// sweep goes on.
+pub async fn gap_sweep(state: &Identity) -> Swept {
+    let swept = gap_sweep_once(state).await;
+    crate::metrics::sweep("gap", if swept.failed == 0 { "ok" } else { "failed" });
+    swept
+}
+
+async fn gap_sweep_once(state: &Identity) -> Swept {
+    let in_flight = state.settings.platform().sweep_reads();
+    let mut swept = Swept::default();
+    for tenant in state.tenants.all() {
+        swept += tenant_sweep(state, &tenant).await;
+        if !tenant.is_routable() {
+            continue;
+        }
+        let users = match gap_users(state, tenant.id).await {
+            Ok(users) => users,
+            Err(error) => {
+                tenant_failed(tenant.id, &error);
+                swept.failed += 1;
+                continue;
+            }
+        };
+        let core = state.core.clone();
+        let mut principals = futures::stream::iter(users)
+            .map(|(tenant_id, user)| {
+                let core = core.clone();
+                async move { (tenant_id, user, core.principal(tenant_id.as_uuid(), user).await) }
+            })
+            .buffer_unordered(in_flight);
+        while let Some((tenant_id, user, principal)) = principals.next().await {
+            match apply_user_rule(state, tenant_id, user, principal).await {
+                Ok(ended) => swept += ended,
+                Err(error) => {
+                    user_failed(tenant.id, user, &error);
+                    swept.failed += 1;
+                }
+            }
+        }
+    }
+    let links = match crate::claim::sweep(state).await {
+        Ok(links) => links,
+        Err(error) => {
+            tracing::warn!(%error, "the claim-link sweep failed; the next run retries it");
+            swept.failed += 1;
+            0
+        }
+    };
+    tracing::info!(
+        grants = swept.grants,
+        sessions = swept.sessions,
+        failed = swept.failed,
+        links,
+        "gap sweep done"
+    );
+    swept
+}
+
+/// The users the gap sweep reads in one routable tenant: those with an unrevoked grant whose
+/// `expires_at` is ahead, and those of the tenant's session keys.
+async fn gap_users(state: &Identity, tenant: Uuid) -> Result<Vec<(TenantId, Uuid)>, String> {
+    let tenant_id = TenantId::from_uuid(tenant).map_err(|e| e.to_string())?;
+    let mut users = {
+        let mut tx = state
+            .db
+            .begin_tenant(&crate::store::scope(tenant_id))
+            .await
+            .map_err(|e| e.to_string())?;
+        let users = sql::grant_holders(&mut tx, Holders::Unexpired)
+            .await
+            .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
+        users
+    };
+    users.extend(
+        session::users_with_sessions(&state.kv, tenant)
+            .await
+            .map_err(|e| e.to_string())?,
+    );
+    users.sort_unstable();
+    users.dedup();
+    Ok(users.into_iter().map(|user| (tenant_id, user)).collect())
+}
+
+/// What a consumer does with a message after its handler ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handled {
+    /// Applied, or dropped as not ours: ack.
+    Done,
+    /// A transient failure: nak for redelivery.
+    Retry,
+}
+
+/// Handles one `kn.inval.principal.<userId>` event (spec 09b → User status): the tenant check
+/// (the tenant is the event's `X-Tenant-Id`), the user rule in one `TenantTx` under the user lock,
+/// then 09a's claim-link rule. A message that is not a tenant's principal event is dropped.
+pub async fn on_principal_event(
+    state: &Identity,
+    subject: &str,
+    tenant_header: Option<&str>,
+    payload: &[u8],
+) -> Handled {
+    let tenant = match check_tenant(&KN_INVAL, subject, tenant_header, payload) {
+        Verdict::Accept(Owner::Tenant(tenant)) => tenant,
+        Verdict::Accept(Owner::Platform) => return Handled::Done,
+        Verdict::Discard(reason) => {
+            tracing::warn!(subject, reason, "invalidation discarded");
+            return Handled::Done;
+        }
+    };
+    let Ok(event) = serde_json::from_slice::<PlatformEvent<CacheInvalidated>>(payload) else {
+        tracing::warn!(subject, "invalidation discarded: not a cache invalidation");
+        return Handled::Done;
+    };
+    let Ok(user) = Uuid::parse_str(&event.payload.key) else {
+        return Handled::Done;
+    };
+    let result = async {
+        user_rule(state, tenant, user).await?;
+        crate::claim::revoke_for_event(state, tenant.as_uuid(), user, event.timestamp).await
+    }
+    .await;
+    match result {
+        Ok(_) => {
+            crate::metrics::sweep("user", "ok");
+            Handled::Done
+        }
+        Err(error) => {
+            crate::metrics::sweep("user", "failed");
+            tracing::warn!(tenant_id = %tenant, user_id = %user, %error, "user status event failed; redelivering");
+            Handled::Retry
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordOf {
+    record_id: Uuid,
+}
+
+/// Handles one `kn.config.tenants.>` event (spec 09b → Tenant status): reads
+/// `/internal/tenants/{id}` and applies the tenant rule. The tenant is the event's tenant, or the
+/// changed record of a platform event.
+pub async fn on_tenant_event(
+    state: &Identity,
+    subject: &str,
+    tenant_header: Option<&str>,
+    payload: &[u8],
+    progress: &dyn Progress,
+) -> Handled {
+    let tenant = match check_tenant(&KN_CONFIG, subject, tenant_header, payload) {
+        Verdict::Accept(Owner::Tenant(tenant)) => tenant.as_uuid(),
+        Verdict::Accept(Owner::Platform) => match serde_json::from_slice::<PlatformEvent<RecordOf>>(payload) {
+            Ok(event) => event.payload.record_id,
+            Err(_) => {
+                tracing::warn!(subject, "tenant event discarded: no record id");
+                return Handled::Done;
+            }
+        },
+        Verdict::Discard(reason) => {
+            tracing::warn!(subject, reason, "tenant event discarded");
+            return Handled::Done;
+        }
+    };
+    let result = async {
+        let doc = match state.core.tenant(tenant).await {
+            Ok(doc) => Some(doc),
+            Err(CoreError::NotFound) => None,
+            Err(CoreError::Unavailable(e)) => return Err(e),
+        };
+        tenant_rule(state, tenant, doc.as_ref(), progress).await
+    }
+    .await;
+    match result {
+        Ok(swept) if swept.failed == 0 => {
+            crate::metrics::sweep("tenant", "ok");
+            Handled::Done
+        }
+        // Some users failed (each counted): the redelivery runs the idempotent rule again.
+        Ok(_) => Handled::Retry,
+        Err(error) => {
+            crate::metrics::sweep("tenant", "failed");
+            tracing::warn!(tenant_id = %tenant, %error, "tenant status event failed; redelivering");
+            Handled::Retry
+        }
+    }
+}
+
+/// Acks or naks `message` as `handled` says.
+///
+/// # Errors
+///
+/// The ack did not reach NATS.
+pub async fn settle(message: &async_nats::jetstream::Message, handled: Handled, retry: Duration) -> Result<(), String> {
+    let kind = match handled {
+        Handled::Done => AckKind::Ack,
+        Handled::Retry => AckKind::Nak(Some(retry)),
+    };
+    message.ack_with(kind).await.map_err(|e| e.to_string())
+}
+
+/// The tenant-sweep task (restartable): the durable work consumer `kn-identity-tenant-sweep` on
+/// `KN_CONFIG`'s `kn.config.tenants.>`, and the tenant part of the gap sweep each time
+/// `reloaded` fires (the config broadcast's `reloaded` delivery). Each handled event is acked; a
+/// failed one is nakked for redelivery. While an event's work runs, its message gets a progress
+/// ack before each user (review finding 8).
+///
+/// # Errors
+///
+/// The consumer could not be made or ended; the restartable task starts it again.
+pub async fn run_tenant_sweep(
+    state: &Identity,
+    jetstream: &async_nats::jetstream::Context,
+    reloaded: Arc<Notify>,
+    cancel: CancellationToken,
+) -> Result<(), String> {
+    use async_nats::jetstream::consumer::{AckPolicy, DeliverPolicy, pull};
+
+    let stream = jetstream.get_stream(KN_CONFIG.name).await.map_err(|e| e.to_string())?;
+    let consumer = stream
+        .get_or_create_consumer(
+            TENANT_CONSUMER,
+            pull::Config {
+                durable_name: Some(TENANT_CONSUMER.to_owned()),
+                filter_subject: TENANT_SUBJECTS.to_owned(),
+                ack_policy: AckPolicy::Explicit,
+                deliver_policy: DeliverPolicy::New,
+                ack_wait: Duration::from_secs(30),
+                ..Default::default()
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    let mut messages = consumer.messages().await.map_err(|e| e.to_string())?;
+    loop {
+        tokio::select! {
+            () = cancel.cancelled() => return Ok(()),
+            () = reloaded.notified() => {
+                // A tenant that fails is counted and left for the next run; the consumer goes on.
+                if tenant_part(state).await.failed == 0 {
+                    crate::metrics::sweep("tenant", "ok");
+                }
+            }
+            next = messages.next() => {
+                let Some(message) = next else {
+                    return Err("the tenant-sweep consumer ended".to_owned());
+                };
+                let message = message.map_err(|e| e.to_string())?;
+                let header = message
+                    .headers
+                    .as_ref()
+                    .and_then(|h| h.get(kn_nats::headers::TENANT_ID))
+                    .map(|v| v.as_str().to_owned());
+                let handled =
+                    on_tenant_event(state, &message.subject, header.as_deref(), &message.payload, &message).await;
+                settle(&message, handled, state.settings.platform().sweep_retry()).await?;
+            }
+        }
+    }
+}

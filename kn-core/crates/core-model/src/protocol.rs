@@ -1,0 +1,219 @@
+//! The kn-protocol schemas kn-core embeds (spec p2/08 → Definition keys added, Publishing): the
+//! schemas a `JSON` field's `schema` may name, and the config type meta-schema. The files under
+//! `schemas/` are copies of kn-protocol's; change kn-protocol first, then copy them
+//! (`scripts/vendor-protocol-schemas.sh`).
+
+use std::sync::LazyLock;
+
+use serde_json::Value;
+
+/// The `$id` base of kn-protocol's schemas.
+pub const PROTOCOL_BASE: &str = "https://schemas.kelta.io/kn-protocol/schemas/";
+
+/// The `$id` base of core's generated config type schemas.
+pub const CONFIG_TYPES_BASE: &str = "https://schemas.kelta.io/kn-protocol/schemas/config/types/";
+
+/// `config-type-schema.v1`: what a generated config type schema may contain.
+pub const META_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/config/config-type-schema.v1.schema.json";
+
+/// `unique-constraints.v1`: the value of `collections.uniqueConstraints` (spec p2/05, p2/08).
+pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
+
+/// The embedded files: (path under kn-protocol's `schemas/`, contents).
+const FILES: [(&str, &str); 28] = [
+    (
+        "metadata/formula.v1.schema.json",
+        include_str!("../../../schemas/metadata/formula.v1.schema.json"),
+    ),
+    (
+        "metadata/rollup.v1.schema.json",
+        include_str!("../../../schemas/metadata/rollup.v1.schema.json"),
+    ),
+    (
+        "metadata/auto-number.v1.schema.json",
+        include_str!("../../../schemas/metadata/auto-number.v1.schema.json"),
+    ),
+    (
+        "metadata/picklist-options.v1.schema.json",
+        include_str!("../../../schemas/metadata/picklist-options.v1.schema.json"),
+    ),
+    (
+        "ui/component.v1.schema.json",
+        include_str!("../../../schemas/ui/component.v1.schema.json"),
+    ),
+    (
+        "ui/ui-route-target.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-route-target.v1.schema.json"),
+    ),
+    (
+        "ui/ui-menu-items.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-menu-items.v1.schema.json"),
+    ),
+    (
+        "ui/ui-theme-tokens.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-theme-tokens.v1.schema.json"),
+    ),
+    (
+        "ui/ui-theme-logo.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-theme-logo.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-columns.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-columns.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-filters.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-filters.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-sort.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-sort.v1.schema.json"),
+    ),
+    (
+        "ui/list-view-modes.v1.schema.json",
+        include_str!("../../../schemas/ui/list-view-modes.v1.schema.json"),
+    ),
+    (
+        "ui/ui-slot-target.v1.schema.json",
+        include_str!("../../../schemas/ui/ui-slot-target.v1.schema.json"),
+    ),
+    (
+        "metadata/unique-constraints.v1.schema.json",
+        include_str!("../../../schemas/metadata/unique-constraints.v1.schema.json"),
+    ),
+    (
+        "settings/definition-schema.v1.schema.json",
+        include_str!("../../../schemas/settings/definition-schema.v1.schema.json"),
+    ),
+    (
+        "config/config-type-schema.v1.schema.json",
+        include_str!("../../../schemas/config/config-type-schema.v1.schema.json"),
+    ),
+    (
+        "flows/flow-definition.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-definition.v1.schema.json"),
+    ),
+    (
+        "flows/flow-trigger.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-trigger.v1.schema.json"),
+    ),
+    (
+        "flows/flow-run-trigger.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-run-trigger.v1.schema.json"),
+    ),
+    (
+        "flows/flow-run-error.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-run-error.v1.schema.json"),
+    ),
+    (
+        "flows/flow-layout.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-layout.v1.schema.json"),
+    ),
+    (
+        "flows/flow-signals.v1.schema.json",
+        include_str!("../../../schemas/flows/flow-signals.v1.schema.json"),
+    ),
+    (
+        "catalogs/trigger-types.v1.schema.json",
+        include_str!("../../../schemas/catalogs/trigger-types.v1.schema.json"),
+    ),
+    (
+        "catalogs/flow-tools.v1.schema.json",
+        include_str!("../../../schemas/catalogs/flow-tools.v1.schema.json"),
+    ),
+    (
+        "approvals/approval-process.v1.schema.json",
+        include_str!("../../../schemas/approvals/approval-process.v1.schema.json"),
+    ),
+    // Kn-dev spec p5/02: the two JSON fields of `auth-methods`.
+    (
+        "identity/auth-method-user-types.v1.schema.json",
+        include_str!("../../../schemas/identity/auth-method-user-types.v1.schema.json"),
+    ),
+    (
+        "identity/auth-method-mfa.v1.schema.json",
+        include_str!("../../../schemas/identity/auth-method-mfa.v1.schema.json"),
+    ),
+];
+
+/// One embedded schema.
+#[derive(Clone, Debug)]
+pub struct ProtocolSchema {
+    /// Its `$id`.
+    pub id: String,
+    /// The `$defs` key a self-contained schema embeds it under: its file name without
+    /// `.schema.json` (`ui-route-target.v1`).
+    pub name: String,
+    /// The document.
+    pub document: Value,
+}
+
+static SCHEMAS: LazyLock<Vec<ProtocolSchema>> = LazyLock::new(|| {
+    FILES
+        .iter()
+        .filter_map(|(path, text)| {
+            let document: Value = serde_json::from_str(text).ok()?;
+            let file = path.rsplit('/').next()?;
+            Some(ProtocolSchema {
+                id: format!("{PROTOCOL_BASE}{path}"),
+                name: file.trim_end_matches(".schema.json").to_owned(),
+                document,
+            })
+        })
+        .collect()
+});
+
+/// Every embedded schema.
+pub fn schemas() -> &'static [ProtocolSchema] {
+    &SCHEMAS
+}
+
+/// The embedded schema whose `$id` is `id`.
+pub fn schema(id: &str) -> Option<&'static ProtocolSchema> {
+    SCHEMAS.iter().find(|s| s.id == id)
+}
+
+/// An embedded schema or one of its JSON-pointer fragments, without a network lookup.
+pub fn schema_node(id: &str) -> Option<(&'static ProtocolSchema, &'static Value)> {
+    let (uri, fragment) = id.split_once('#').unwrap_or((id, ""));
+    let root = schema(uri)?;
+    let node = if fragment.is_empty() {
+        &root.document
+    } else {
+        root.document.pointer(fragment)?
+    };
+    (node.is_object() || node.is_boolean()).then_some((root, node))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn schema_fragments_resolve_only_existing_schema_nodes() {
+        let id = "https://schemas.kelta.io/kn-protocol/schemas/ui/component.v1.schema.json";
+        let (_, node) = schema_node(&format!("{id}#/properties/placements")).unwrap();
+        assert_eq!(node["type"], "array");
+        assert!(schema_node(&format!("{id}#/missing")).is_none());
+        assert!(schema_node(&format!("{id}#/title")).is_none());
+    }
+
+    /// Every file parses, and its `$id` is its kn-protocol path.
+    #[test]
+    fn embedded_schemas_are_named_by_their_path() {
+        assert_eq!(schemas().len(), FILES.len());
+        for schema in schemas() {
+            assert_eq!(
+                schema.document["$id"],
+                Value::String(schema.id.clone()),
+                "{}",
+                schema.name
+            );
+        }
+        assert!(schema(META_SCHEMA_ID).is_some());
+    }
+}

@@ -1,0 +1,322 @@
+{
+  "setup": {
+    "kind": "chrome",
+    "entry": "src/SetupChrome.tsx",
+    "export": "SetupChrome"
+  },
+  "core.users.sign-in-link": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "signInLinkAction"
+  },
+  "core.users.api-tokens": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userApiTokensAction"
+  },
+  "core.users.invite": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userInvitationAction"
+  },
+  "core.users.reset-password": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userPasswordResetAction"
+  },
+  "kn.view-builder": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "viewBuilderBlock"
+  },
+  "kn.builder-palette": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderPaletteBlock"
+  },
+  "kn.builder-canvas": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderCanvasBlock"
+  },
+  "kn.builder-inspector": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderInspectorBlock"
+  },
+  "kn.builder-diagnostics": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "builderDiagnosticsBlock"
+  },
+  "kn.view-new": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "viewNewBlock"
+  },
+  "kn.record-page-start": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "recordPageStartBlock"
+  },
+  "kn.setup-tabs": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupTabsBlock"
+  },
+  "kn.route-form": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "routeFormBlock"
+  },
+  "kn.config-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configEditorBlock"
+  },
+  "kn.config-audit": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configAuditBlock"
+  },
+  "kn.config-dictionary": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configDictionaryBlock"
+  },
+  "kn.settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "settingsBlock"
+  },
+  "kn.quotas": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "quotasBlock"
+  },
+  "kn.tenants": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "tenantsBlock"
+  },
+  "core.collections.delete": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "collectionDeleteAction"
+  },
+  "core.profiles.edit": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "profileEditAction"
+  },
+  "core.profiles.copy": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "profileCopyAction"
+  },
+  "kn.setup-stats": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupStatsBlock"
+  },
+  "kn.setup-directory": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "setupDirectoryBlock"
+  },
+  "kn.wizard": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "wizardBlock"
+  },
+  "kn.wizard-step": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "wizardStepBlock"
+  },
+  "kn.collection-basics": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionBasicsBlock"
+  },
+  "kn.collection-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionHeaderBlock"
+  },
+  "kn.field-list-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "fieldListEditorBlock"
+  },
+  "kn.grant-matrix": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "grantMatrixBlock"
+  },
+  "kn.collection-review": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionReviewBlock"
+  },
+  "kn.profile-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "profileHeaderBlock"
+  },
+  "kn.component-spec": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "componentSpecBlock"
+  },
+  "kn.dependants-list": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "dependantsListBlock"
+  },
+  "kn.collection-cards": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "collectionCardsBlock"
+  },
+  "kn.search-settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "searchSettingsBlock"
+  },
+  "kn.packages": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "packagesBlock"
+  },
+  "kn.user-tokens": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "userTokensBlock"
+  },
+  "kn.admin-changes": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "adminChangesBlock"
+  },
+  "kn.theme-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "themeEditorBlock"
+  },
+  "kn.setup-frame": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "setupFrameBlock"
+  },
+  "kn.brand": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "brandBlock"
+  },
+  "kn.setup-breadcrumb": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "breadcrumbBlock"
+  },
+  "kn.shell-slot": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "shellSlotBlock"
+  },
+  "kn.user-menu": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "userMenuBlock"
+  },
+  "kn.setup-menu": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "menuBlock"
+  },
+  "kn.command-palette": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "commandPaletteBlock"
+  },
+  "kn.outlet": {
+    "kind": "block",
+    "entry": "src/chrome/index.ts",
+    "export": "outletBlock"
+  },
+  "core.credentials.test": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "credentialTestAction"
+  },
+  "kn.platform-credentials": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "platformCredentialsBlock"
+  },
+  "kn.credential-editor": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "credentialEditorBlock"
+  },
+  "kn.config-git": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "configGitBlock"
+  },
+  "kn.flow-designer": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "flowDesignerBlock"
+  },
+  "kn.flow-run": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "flowRunBlock"
+  },
+  "kn.job-runs": {
+    "kind": "block",
+    "entry": "src/blocks/flows/index.ts",
+    "export": "jobRunsBlock"
+  },
+  "kn.module-versions": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleVersionsBlock"
+  },
+  "kn.module-plan": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "modulePlanBlock"
+  },
+  "kn.module-header": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleHeaderBlock"
+  },
+  "kn.module-contents": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleContentsBlock"
+  },
+  "kn.module-settings": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleSettingsBlock"
+  },
+  "kn.module-resources": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "moduleResourcesBlock"
+  },
+  "core.modules.dead-letter-replay": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "deadLetterReplayAction"
+  },
+  "core.modules.dead-letter-discard": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "deadLetterDiscardAction"
+  }
+}

@@ -1,0 +1,201 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next configuration plan and apply
+  version: 1.0.0
+  description: |
+    Kn-dev spec p2/31. A plan compares a config tree with the tenant's live configuration and
+    writes nothing. An apply recomputes the plan under the tenant's guards, refuses a digest that
+    moved, and runs the steps in one transaction through the write pipeline. Plan admission is
+    active non-portal VIEW_SETUP plus the underlying read of every compared item; apply and
+    approval add CUSTOMIZE_APPLICATION. A plan is not stored: the client keeps it and sends the
+    tree back.
+
+    Kn-dev spec p2/36: a request may carry a `bundle` (manifest and seed records, unpacked by the
+    client; the server never receives an archive). Its plan decides each item by provenance, and
+    its apply writes the seed records after the config commits, in a transaction of their own.
+    Kn-dev spec p2/37: `GET /api/admin/config/state` reports `config.managed-by-git` and the
+    changes made since the last apply. Under `block` a bundle is `403 CONFIG_MANAGED_BY_GIT`.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug: { default: acme }
+security:
+  - bearer: []
+paths:
+  /api/admin/config/plans:
+    post:
+      operationId: planConfigTree
+      x-kn-caller: admin
+      x-kn-no-location: a plan is not stored
+      summary: Compare a config tree with the tenant, without writing.
+      description: |
+        A preview, not a proof: stage 8 validators and data checks run only at apply. Holds no
+        write lock and leaves no row, history, outbox entry or cache change.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/PlanRequestDocument' }
+      responses:
+        '200':
+          description: The plan; not persisted. Its id is its digest.
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/PlanDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/applies:
+    get:
+      operationId: listConfigApplies
+      x-kn-caller: admin
+      summary: The tenant's apply log, newest first.
+      parameters:
+        - { name: 'page[size]', in: query, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { name: 'page[number]', in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: One page of the log.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApplyList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+    post:
+      operationId: applyConfigTree
+      x-kn-caller: admin
+      summary: Apply one reviewed plan, all or nothing.
+      description: |
+        Needs the plan's digest. A refusal, conflict, timeout or crash leaves the tenant as it was,
+        DDL included. An empty plan writes nothing and answers 200 with `meta.outcome`
+        `no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:
+        the config committed either way, and a repeat of the same bundle finishes the seed records.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApplyRequestDocument' }
+      responses:
+        '200':
+          description: The plan was empty; nothing was written.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/NoChanges' }
+        '201':
+          description: Applied.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApplyDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '500': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/applies/{id}:
+    get:
+      operationId: getConfigApply
+      x-kn-caller: admin
+      summary: One entry of the apply log.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: The entry.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApplyDocument' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/state:
+    get:
+      operationId: getConfigState
+      x-kn-caller: admin
+      summary: Whether git manages the configuration, and what changed since the last apply.
+      description: |
+        A singleton (kn-dev spec p2/37 R19, R20), served to VIEW_SETUP. `changesSinceApply` counts
+        history rows of config types written other than by an apply since the newest applied
+        row; it computes no tree.
+      responses:
+        '200':
+          description: The state.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ConfigStateDocument' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+  /api/admin/config/approvals:
+    post:
+      operationId: approveConfigPlan
+      x-kn-caller: admin
+      x-kn-no-location: an approval has no read route; its row is not a resource
+      summary: Record that a signed-in person approved one plan for a PAT apply.
+      description: |
+        The server recomputes the plan with the approver's own authority and refuses a different
+        digest. A signed-in session only: the route is tagged at the edge and refused again in core.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApprovalRequestDocument' }
+      responses:
+        '201':
+          description: Recorded; it serves one apply of that digest before it expires.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-plan.v1.schema.json#/$defs/ApprovalDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '413': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }

@@ -1,0 +1,130 @@
+/**
+ * The descriptors of the setup bundle's blocks and record actions (spec p2/09 → kn-shell). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
+ * catalogs into catalog/components.json; runtime code never imports this directory (S3).
+ */
+import type { ComponentDescriptor } from '@kn/sdk';
+import {
+  builderCanvasDescriptor,
+  builderDiagnosticsDescriptor,
+  builderInspectorDescriptor,
+  builderPaletteDescriptor,
+  recordPageStartDescriptor,
+  viewBuilderDescriptor,
+  viewNewDescriptor,
+} from './builder.ts';
+import { CHROME_DESCRIPTORS } from './chrome.ts';
+import {
+  configAuditDescriptor,
+  configDictionaryDescriptor,
+  configEditorDescriptor,
+  quotasDescriptor,
+  settingsDescriptor,
+  tenantsDescriptor,
+} from './config.ts';
+import { configGitDescriptor } from './config-git.ts';
+import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
+import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
+import {
+  deadLetterDiscardDescriptor,
+  deadLetterReplayDescriptor,
+  moduleContentsDescriptor,
+  moduleHeaderDescriptor,
+  modulePlanDescriptor,
+  moduleResourcesDescriptor,
+  moduleSettingsDescriptor,
+  moduleVersionsDescriptor,
+} from './modules.ts';
+import {
+  adminChangesDescriptor,
+  collectionBasicsDescriptor,
+  collectionCardsDescriptor,
+  collectionHeaderDescriptor,
+  collectionReviewDescriptor,
+  collectionsCreateDescriptor,
+  collectionsDeleteDescriptor,
+  componentSpecDescriptor,
+  dependantsListDescriptor,
+  fieldListEditorDescriptor,
+  grantMatrixDescriptor,
+  packagesDescriptor,
+  profileHeaderDescriptor,
+  profilesCopyDescriptor,
+  profilesEditDescriptor,
+  searchSettingsDescriptor,
+  setupDirectoryDescriptor,
+  setupStatsDescriptor,
+  themeEditorDescriptor,
+  userTokensDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
+} from './pages.ts';
+import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
+import { usersApiTokensDescriptor } from './users-api-tokens.ts';
+import { usersInviteDescriptor } from './users-invite.ts';
+import { usersResetPasswordDescriptor } from './users-reset-password.ts';
+import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
+
+export const DESCRIPTORS: readonly ComponentDescriptor[] = [
+  ...CHROME_DESCRIPTORS,
+  builderCanvasDescriptor,
+  builderDiagnosticsDescriptor,
+  builderInspectorDescriptor,
+  builderPaletteDescriptor,
+  viewBuilderDescriptor,
+  viewNewDescriptor,
+  recordPageStartDescriptor,
+  routeFormDescriptor,
+  setupTabsDescriptor,
+  configAuditDescriptor,
+  configDictionaryDescriptor,
+  configEditorDescriptor,
+  quotasDescriptor,
+  settingsDescriptor,
+  tenantsDescriptor,
+  usersApiTokensDescriptor,
+  usersSignInLinkDescriptor,
+  usersInviteDescriptor,
+  usersResetPasswordDescriptor,
+  // Spec p2/41: the setup pages as blocks and record actions.
+  setupStatsDescriptor,
+  setupDirectoryDescriptor,
+  wizardDescriptor,
+  wizardStepDescriptor,
+  collectionBasicsDescriptor,
+  collectionHeaderDescriptor,
+  fieldListEditorDescriptor,
+  grantMatrixDescriptor,
+  collectionReviewDescriptor,
+  profileHeaderDescriptor,
+  componentSpecDescriptor,
+  dependantsListDescriptor,
+  collectionCardsDescriptor,
+  searchSettingsDescriptor,
+  packagesDescriptor,
+  userTokensDescriptor,
+  adminChangesDescriptor,
+  themeEditorDescriptor,
+  collectionsCreateDescriptor,
+  collectionsDeleteDescriptor,
+  profilesEditDescriptor,
+  profilesCopyDescriptor,
+  // Spec p3/05: the vault's pages.
+  credentialsTestDescriptor,
+  platformCredentialsDescriptor,
+  credentialEditorDescriptor,
+  // Spec p3/15: the git page.
+  configGitDescriptor,
+  // Spec p3/13: the flow designer.
+  flowDesignerDescriptor,
+  flowRunDescriptor,
+  jobRunsDescriptor,
+  // Spec p4/09: the modules pages.
+  moduleVersionsDescriptor,
+  modulePlanDescriptor,
+  moduleHeaderDescriptor,
+  moduleContentsDescriptor,
+  moduleSettingsDescriptor,
+  moduleResourcesDescriptor,
+  deadLetterReplayDescriptor,
+  deadLetterDiscardDescriptor,
+];

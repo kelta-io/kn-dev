@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-identity:<version> and
+    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    permissions:
+      contents: read
+      packages: write
+    with:
+      # The integration tests run on sqlx::test databases with core's and kn-identity's schemas
+      # (spec p1/02 §6), and on NATS 2.11 with JetStream for the KV buckets (spec p1/09a X14).
+      postgres: true
+      # Real KV/queue/quarantine tests own their NATS 2.11 containers through NatsServer;
+      # no test consumes the reusable workflow's shared NATS_URL service.
+      nats: false
+      image: true
+    secrets: inherit

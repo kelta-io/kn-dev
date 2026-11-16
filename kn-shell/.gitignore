@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+build/
+test-results/
+playwright-report/
+.ladle/build/
+*.tsbuildinfo
+.DS_Store
+.kn-build/
+.pnpm-store/

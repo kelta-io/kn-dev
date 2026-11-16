@@ -1,0 +1,360 @@
+# UI routes and setup categories
+
+The shell's pages are data (spec p1/11 → ui-routes): every page a tenant's shell can open is a
+row of `ui-routes`, and every group on the setup hub is a row of `ui-setup-categories`. Both are
+core-package collections (kind `config`, tenancy `tenant`; natural key `name`), seeded into every
+tenant by the package loader. The shell reads them through the manifest (below); an admin edits
+`ui-routes` through the generic record API (spec p2/33). `ui-setup-categories` stays read-only. Their
+fields are in [`system-collections.md`](system-collections.md) (generated); their tables in
+[`schema.md`](schema.md) → Tables (`0008`).
+
+- Read: `ui-routes` needs `VIEW_SETUP` (`readPermission`, spec p2/33 R24): a row can carry a private
+  view's name or an external URL, so a member reads routes only through the manifest, which holds
+  just what the caller may open. A member cannot subscribe to `ui-routes` either; the frame below
+  replaces that.
+- Write: `CUSTOMIZE_APPLICATION` or `MODIFY_ALL_DATA` (`writePermission`). Every write runs the
+  rules below as hooks, under the tenant's security fence.
+- The row shape is kn-protocol's `schemas/ui/ui-route.v1.schema.json` (target:
+  `ui-route-target.v1`) and `ui-setup-category.v1`. kn-protocol validates the seeded rows as
+  those schemas' `examples`; `core_model::ui_routes::RouteRow` and `CategoryRow` mirror them in
+  Rust with unknown keys refused.
+
+## Route rows
+
+| Field | Meaning |
+|---|---|
+| `name` | Natural key, `<package>.<…>` (`core.users.detail`). Redirects and page params name routes by it. |
+| `path` | Relative to `/{slug}`: `/`, or segments that are each a literal `[a-z0-9][a-z0-9._-]*` or a parameter `:[a-z][a-zA-Z0-9]*`. No trailing slash, no `*`, no parameter twice. The first segment is never `api`, `auth`, `login`, `ui` or `ws` (the edge and the shell own those). At most 200 characters. |
+| `area` | `setup`, `app` or `portal`: who the route is for. `INTERNAL` callers get `setup` and `app`, `PORTAL` callers `portal` only, a `SERVICE` caller none. Every `setup` route carries a permission. |
+| `chrome` | `setup`, `app` or `none`: the frame around the page. |
+| `target` | `{"kind": "component", "ref": "<page key>", "params": {…}}` renders a page component of the shell's registry with those props; `{"kind": "redirect", "ref": "<route name>"}` replaces the URL with another route's. In `params`, `{"$route": "<parameter>"}` (an object with that one key) binds a path parameter, at any depth. |
+| `title`, `description`, `icon` | The page title; the setup hub's text and icon. |
+| `permissions` | System permissions, any one of which opens the route (at most 10). Absent or empty: any signed-in user. |
+| `setupCategory` | A `ui-setup-categories` name: the route is an entry of the setup hub. |
+| `enabled` | Default `true`. A disabled row is not routed and is ignored by the pattern check. |
+| `sortOrder` | Default `0`. Order on the hub. |
+
+## Seeded rows
+
+`metadata/system/records/ui-routes.json` and `records/ui-setup-categories.json`
+(`dataModel`, `administration`, group `core`):
+
+| Route | Path | Target |
+|---|---|---|
+| `core.root`, `core.app` | `/`, `/app` | redirect → `core.app.home` |
+| `core.app.home` | `/app/home` | `shell.app-home` |
+| `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
+| `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
+| `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
+| `core.account.password` | `/account/password` | `shell.change-password` |
+| `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |
+| `core.collections` (hub: `dataModel`), `.new`, `.detail`, `.edit` | `/collections[/new \| /:id[/edit]]` | `kn.record-list`, `core.collection-wizard`, `core.collection-detail`, `kn.record-form` (`CUSTOMIZE_APPLICATION`) |
+| `core.resources` (hub: `dataModel`), `.records`, `.record-new`, `.record`, `.record-edit` | `/resources[/:collection[/new \| /:id[/edit]]]` | `core.resource-browser`, then the record pages (`VIEW_SETUP`) |
+| `core.search-settings` (hub: `dataModel`) | `/setup/search` | `core.search-settings` (`CUSTOMIZE_APPLICATION`; spec p2/32) |
+| `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
+| `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
+| `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
+
+## The manifest (`GET /{slug}/api/ui/manifest`)
+
+Spec p2/09a: the shell's boot reads its route table here, and a member's table holds no setup
+route, so the shell never loads the setup bundle for them. A JSON:API document (kn-protocol
+`ui-manifest.v1`, spec p2/40), `Cache-Control: no-store`:
+
+- `data`: the `ui-manifests` singleton, `id` the caller's user id, `links.self` the manifest.
+  Its to-many relationships `routes` and `setupCategories` are always included; the route takes
+  no query parameter (`400 INVALID_QUERY` with `source.parameter`).
+- `routes`: the tenant's enabled rows the caller may open (an empty `permissions`, or any one of
+  them held among the caller's effective system permissions), by `sortOrder`, then `name`.
+- `setupCategories`: only the categories a returned route names, in the same order.
+- Each included resource has its schema's fields only (no `id`, `enabled` or audit field in
+  `attributes`) and `links.self` its record URL. `included` follows each relationship's order.
+- `401` without a session; `403` without `API_ACCESS` (the edge's `core.api` route checks it
+  first). Read in one `TenantTx`; no paging (route rows are config).
+
+`core_api::ui_manifest` builds the document (unit tests: the filter, the order, the categories,
+the JSON:API shape); `core_authz::api` serves it (`authz_it::the_ui_manifest_lists_what_the_caller_may_open`).
+
+## Package checks
+
+`core_model::ui_routes::check` runs every check over a package's route and category records; the
+registry build (`SystemCollectionRegistry::build`) runs it, so a package whose routes fail is
+refused at startup and by `migrate`, like any other package check. Each check is a function and a
+named unit test in `crates/core-model/src/ui_routes/tests.rs`:
+
+| Check | Rule |
+|---|---|
+| `rows_pass_the_schema` | Each row deserializes as `ui-route.v1` / `ui-setup-category.v1` (unknown keys, wrong enum values and missing required fields refused), and passes the name patterns, lengths, the permission list limits (≤ 10, no repeats) and the binding shape. |
+| `names_unique` | Route names and category names are unique. |
+| `paths_follow_grammar` | The path grammar above. |
+| `bindings_name_path_parameters` | Every `{"$route": p}` names a parameter of the row's path. |
+| `no_two_enabled_rows_share_a_pattern` | No two enabled rows match the same URLs (same literals, parameters in the same places, whatever their names). A literal next to a parameter (`/collections/new`, `/collections/:id`) is allowed: the literal wins. |
+| `redirect_and_category_targets_exist` | A redirect names an existing route; a `setupCategory` an existing category. |
+
+Both are config graph references (spec p2/08, `docs/config-types.md`): `setupCategory` is a
+by-key reference to `ui-setup-categories`, and a redirect's `target.ref` is an `x-kn-ref` to
+`ui-routes` in `ui-route-target.v1`. A tenant write naming a missing route or category is
+refused (G1); a route a redirect names, or a category a route names, cannot be deleted (G2,
+`409 IN_USE`); a redirect cycle is refused (G5).
+| `permissions_are_known` | Every permission is a system permission of the package (`profile-system-permissions`). |
+| `setup_routes_carry_a_permission` | Every `area: setup` row has a non-empty `permissions`. |
+| `setup_routes_list_only_setup_grade` | Every `area: setup` row lists only setup-grade permissions (spec p2/41 R6). |
+
+A row is a setup hub entry exactly when it has a `setupCategory` (spec p2/41 C6): no name list
+in code says which setup pages are not entries. `ui_routes::tests::seeded_hub_entries_match_the_golden`
+compares the seeded entries (`ui_routes::hub_entries`) with
+`crates/core-model/src/ui_routes/hub-entries.golden`, so a setup page that loses its category,
+or a new entry, fails until the file is changed on purpose.
+
+Component keys are checked against the generated `components` catalog (spec p2/09 P1–P3).
+`core_model::components::check` validates each descriptor against `component.v1`, requires a
+`route` placement for component targets and a `record-action` placement for detail actions.
+Dependencies may supply catalog entries. This replaces the setup-bundle key fixture and broad
+`kn.*`/`shell.*` prefix allowance. The target schema's reference to `components` feeds the
+config graph and its restrict guard, so used-by lists and deletion checks share the same edge.
+
+## Field renderers
+
+The shell picks each field's control and display by the field type's `renderer` key
+(`field-types`, [`field-types.md`](field-types.md)): `text`, `textarea`, `integer`, `number`,
+`checkbox`, `date`, `datetime`, `json`, `reference`. They are catalog data; a module's field type
+names its own. `package::tests::every_phase1_field_type_has_a_catalog_renderer` pins the Phase 1
+keys.
+
+## Adding a route
+
+Append a row to `metadata/system/records/ui-routes.json` (a module: to its package's
+`records/ui-routes.json`), run `cargo test -p core-model ui_routes`, then
+`KN_UPDATE_DOCS=1 cargo test -p core-model`, copy `schemas/metadata/package.v1.schema.json`
+to kn-protocol (its examples carry the core files) and land it there, then run
+`scripts/vendor-protocol-schemas.sh`: the test compares the generated schema with kn-protocol's
+copy. A new page component key needs the shell's
+registry entry too (kn-shell), or, for a setup page, an entry in kn-shell's
+`mfe/setup/exposes.json` and a descriptor in the generated catalog. Copy that catalog through
+kn-protocol and run `scripts/vendor-component-catalog.sh`; use exact source commits during
+Phase 2 and defer tags/releases until the phase is complete.
+
+The embedded component catalog matches kn-protocol commit
+`068295abe0c141abcfc7d74394117b309e5965e5` and kn-shell commit
+`4e3a840fb8516f79d98f0f98076ed29ab2dad3aa`, including the shared table keyboard contract.
+Snapshots use source commits while Phase 2 tags and releases are on hold.
+
+## View targets (spec p2/29, p2/41)
+
+A route target of kind `view` names a `ui-views` row by `ref`, or takes it from a path parameter
+with `{"$route": "<param>"}` in `params` (the seeded `core.app.views`, `/app/views/:view`).
+Setup-area targets take literal `params` only. The manifest drops a static view target the caller
+may not render, with its row, so a denied view's name and title never reach the browser.
+
+## Menus (spec p2/22)
+
+Every piece of navigation is a row of `ui-menus`: `app` menus (the seeded `default`, and any an
+admin adds), the one `setup` menu and the one `user` menu. A link's `route` is an `x-kn-ref` to
+`ui-routes`, so a route that a menu names cannot be deleted. `core_metadata::menus` holds the save
+rules: the tree's shape, `ui.menus.max-items`, one row per single region, and the lockout guard (the
+`user` row keeps `shell.sign-out`, the `setup` row keeps `core.setup` or a `setup-categories`
+source). `GET /api/ui/manifest` carries the caller's
+`menus` and `favorites`, filtered by the routes the caller may open, with sources expanded and
+labels filled in (`core_api::ui_manifest`). A link may carry a `count` (spec p3/12 C10):
+`{collection, filters}` with `eq` filters whose value is a scalar or `{"$user": "id"}`. The shell
+asks `GET /api/{collection}/_aggregate` and shows the badge. A save checks the count's shape, at
+most `ui.menus.max-counts` per menu (`core_metadata::menus`), and the author's read scope
+(`core_authz::menu_counts`). The collection is a graph edge. The `collections` source lists readable, non-system
+collections. A menu is presentation: a route's guards still decide.
+
+## Themes (spec p2/23)
+
+A tenant's colors, logo and density per mode are a row of `ui-themes`. `tokens` holds complete
+light and dark maps of the catalog's color tokens (kn-protocol `ui-theme-tokens.v1`): lower-case
+`#rrggbb` only, so a value cannot carry CSS. `core_metadata::theme` (hook `ui-theme-rules`) refuses
+a pair of the schema's `x-kn-contrast-pairs` below its minimum, in either mode: `400`, code
+`contrast`, one error per pair at `/data/attributes/tokens/<mode>/<foreground>`, with `meta`
+`mode`, `foreground`, `background`, `ratio` (two decimals, rounded down) and `minimum`. The server
+holds no copy of the catalog's tokens.
+
+`ui.theme.active` (tenant, profile) names the caller's theme by key; it is an `x-kn-ref` with
+`onDelete: restrict`, so the active theme cannot be deleted (`409 IN_USE`). `GET /api/ui/manifest`
+resolves it with the caller's profile and reads the row in its own `TenantTx`: the to-one `theme`,
+always included, with `name`, `tokens`, `logo`, `density` and `defaultMode` only, or `null`.
+`ui.theme.mode` and `ui.density` (profile, user; `userEditable`) are the caller's mode and density;
+null takes the theme's `defaultMode` and `density`.
+
+The pages that run before sign-in read the theme the tenant-scope value names, never a profile's
+or user's (spec p5/02 C16): kn-identity's sign-in data and kn-notify's template variants
+(`core_authz::internal::template_variants`). Each keeps a logo URL only when it is `https`, has
+no userinfo and its WHATWG-serialized origin is in the effective `edge.image-origins`; the
+variants answer's `brand` is `{logoUrl, primaryColor}`: the allowed light logo and the light
+`primary` (C17).
+
+## Sign-in data (spec p5/02 C7)
+
+`GET /internal/identity/sign-in/{tenantId}?locales=<tags>` (`core_authz::internal::sign_in`,
+kn-protocol `internal/sign-in-data.v1`) is kn-identity's read for one page render: behind
+`KN_INTERNAL_TOKEN`, in one `TenantTx`, `Cache-Control: no-store`, cached nowhere.
+
+- `locales`: absent or empty is `en`; otherwise 1 to 8 distinct lower-case tags (`-`); any other
+  list is `400`. A tenant that is not `ACTIVE`, or unknown, is `404 {"reason":
+  "tenant-not-active"}`.
+- `methods`: the enabled `auth-methods` rows by `position`, then `name`; `seeded` is false only
+  when the tenant has no row at all.
+- `theme`: as above, with `name`, `tokens`, `defaultMode` and the filtered `logo`, or `null`.
+- `messages`: kn-identity's packaged keys (`module.kn-identity.*`) and the label rows of the
+  methods sent (`label.auth-methods.<name>.label`), each in the first requested locale with a row
+  (exact tag, then its language), else `en`; a plural map as its `other`. `locale` is the first
+  requested locale that matched any key, else `en`. The answer is capped at 256 KiB: a key that
+  does not fit is left out (kn-identity uses its embedded copy) and logged.
+
+## Slot assignments (spec p2/34)
+
+`ui-slot-assignments` says which view or component renders in a slot, per collection and profile.
+The hook `slot-assignment` checks a row: slot scope, target kind, the record block of a page view,
+setup code and duplicates. The hook `assigned-view` keeps an assigned view usable: it refuses
+unpublishing one, or moving its record block to another collection.
+
+The manifest's `slotAssignments` holds the caller's rows only. A row of another profile, and a view
+the caller may not render, never reach the browser. For `detail.page` and `form.page` the caller's
+profile row wins, else the row with no profile; a lost view falls to the next candidate. Setup rows
+go only to a caller who opens a setup route. A row is served without its `profile`.
+
+`GET /api/collection-definitions/{name}` gains `relatedLists`: active reverse references from
+non-system collections, kept when the caller may read the child and its field. The audit fields
+are not related lists.
+
+## Seeded views
+
+`metadata/system/records/ui-views.json` seeds the setup views that routes target by name:
+`core.views`, `core.views.new` and `core.views.edit` (spec p2/35), and spec p2/19's
+generated admin screens: `core.config-editor`, `core.setup-audit`, `core.config-dictionary`,
+`core.settings`, `core.quotas` and `core.tenants`. The record page step (spec p2/35 R16): the
+collection page `core.collections.detail` holds a `kn.action-button` "Record page" to the route
+`core.collections.record-page` (`/collections/:id/record-page`, `CUSTOMIZE_APPLICATION`), whose
+view holds the setup block `kn.record-page-start`: it opens `core.views.edit` on the view of the
+collection's general `detail.page` assignment, else on the collection's own
+`tenant.record-page.<collection>` (made unpublished from `@kn/blocks`' `defaultRecordView` when
+missing); the builder offers Assign after publish. Forms work the same: the "Record form" button
+goes to `core.collections.record-form` (`/collections/:id/record-form`), whose
+`kn.record-page-start` has `slot: form.page`; a new `tenant.record-form.<collection>` starts from
+the detail page (its assigned view, else the generated one), and Assign writes `form.page`. A
+seeded view is an ordinary
+`ui-views` row: the builder edits it as it edits any other. `core-views`
+`seeded_views_are_valid` checks each one against the seeded catalog and routes.
+
+### Generated config editors (spec p2/19)
+
+One view serves every config type: the routes `core.config` (`/config/:collection`),
+`core.config.new` (`/config/:collection/new`, target params `{mode: "new"}`) and
+`core.config.record` (`/config/:collection/:id`) all target `core.config-editor`, whose
+`kn.config-editor` binds `configType` to `{$route: "collection"}`, `id` to `{$route: "id"}` and
+`mode` to `{$route: "mode"}`. The path parameter is `collection` because the record blocks
+navigate with `{collection, id}`. A new config type gets its editor with no new route: the data
+dictionary (`/config-dictionary`) links every type to `core.config`. The other screens are
+`/setup-audit`, `/settings`, `/quotas` (`VIEW_SETUP`) and `/tenants` (`MANAGE_TENANTS`; the
+tenant API itself needs a platform admin).
+
+## Route writes (spec p2/33)
+
+`core_authz::routes::RouteRules` holds the rules of an API write: a normalize hook refuses an
+unknown `area` (`routeAreaUnknown`; at stage 6, so the field's `enum` stays for forms and it is
+that write's only error), and a validator hook reports every other failure at once. Package rows
+skip them: `ui_routes::check` covers those at load.
+
+| Code | Pointer | Refused |
+|---|---|---|
+| `routeNameReserved` | `name` | A new row's name does not start `tenant.`. |
+| `routePathReserved` | `path` | The first segment is reserved (`RESERVED_FIRST_SEGMENTS`). |
+| `routePathCollision` | `path` | An enabled row matches the same URLs. The fence makes concurrent writes judge each other's commits. |
+| `routeTargetUnavailable` | `target` | The view, component or route does not exist, or is inactive, unpublished or disabled; a redirect names itself. |
+| `routeTargetInvalid` | `target` | The shape is wrong for the kind, literal params fail the component's `propsSchema`, or a view param shadows a path parameter. |
+| `routeParamUnbound` | `target`, `path` | A redirect needs a parameter this row lacks; a path change takes away a parameter an enabled redirect needs. |
+| `routePermissionUnknown` | `permissions` | A name is not a permission. |
+| `routeExternalInvalid` | `target` | An `external` URL is unsafe, or the row has path parameters or is of area `setup`. |
+| `routeSetupCode` | the attribute | A row outside the setup area names setup-bundle code. |
+| `routeSetupPermission` | `permissions` | A `setup` row has no permission, or lists one that is not setup-grade (spec p2/41 R6, X13). |
+
+`propsSchema` runs only when the target changes, on literal top-level params: a stored row never
+blocks a title edit. Disabling a route an enabled redirect names answers `409 IN_USE` with the
+redirect in `meta.dependants`. A package row that would take an enabled row's URLs installs
+disabled and keeps the package's hash, so it reads as modified and an upgrade keeps it (R23).
+
+## Setup-grade permissions and author limits (spec p2/41)
+
+- **Setup-grade.** The embedded permission catalog states `setupGrade` on every row (a package
+  check); all but `API_ACCESS`, `MANAGE_LISTVIEWS` and `VIEW_CREDENTIALS` are setup-grade
+  (`MANAGE_APPROVALS` is admin-grade since kn-dev spec p3/11 C17), and no seeded ordinary member's profile (`API_ACCESS` without `VIEW_SETUP`)
+  holds one (`no_ordinary_profile_holds_a_setup_grade_permission`). Code reads the flag from the
+  binary's catalog (`core_model::registry::setup_grade_permissions`), never from a row: a setup
+  row must list at least one and only those on a write (`routeSetupPermission`); on a manifest
+  read a setup row keeps only its setup-grade names (the others are ignored, and dropped from
+  the served `permissions`), and one with none left is dropped. `MANAGE_TENANTS` counts only
+  through the platform-admin grant. Module catalogs state the flag too; admission and the
+  manifest count the core catalog's.
+- **A bad row** (R12). The manifest checks each stored `ui-routes`, `ui-setup-categories` and
+  `ui-menus` row against its generated config type schema (`ui_manifest::conforming`; the
+  row's own columns and null members aside) and a route's `permissions` against "a list of
+  names". A failing row is dropped and its name logged, never its content; the manifest still
+  answers `200`.
+- **Author limits** (R16, `core_authz::author`): on a create, `PATCH`, revert or apply of
+  `ui-views`, `ui-routes` or `ui-slot-assignments`, each view node, view `actions` entry or
+  `target` added or changed asks its author for the catalog entry's `authorPermission`, for the
+  `writePermission` of a collection or config type a literal `x-kn-writes` prop names (a view
+  route's literal `params` value feeding a `{"$route": …}`-bound one included), and for
+  `MODIFY_ALL_DATA` when such a prop is bound. Record actions are found by the props schema's
+  `x-kn-ref` to `components`. Refusal: `403 VIEW_AUTHOR_NOT_PERMITTED` at the placement, nothing
+  written. Removing a node, and every trusted actor (packages, resets), is free. A user
+  collection has no `writePermission`, so a literal one asks nothing beyond its object grants.
+- **`ui-setup-categories`** (C8) is writable like `ui-routes` (`CUSTOMIZE_APPLICATION` or
+  `MODIFY_ALL_DATA`), takes the tenant fence, has an immutable `name`, refuses a blank label or
+  group (`categoryBlank`), keeps a category a route names (G2) and reverts. `_revert` works on
+  `ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-slot-assignments`, `ui-views` and
+  `ui-themes` (a revert never writes a personal row's owner).
+
+## The manifest's stamp and frame (spec p2/33 R25, R26)
+
+`data.attributes.version` is the SHA-256 of the caller's canonical document without `links`
+(`ui_manifest::stamp`): per caller, so it discloses nothing. `core-realtime`'s `manifest_input`
+lists the collections the document reads; a change of one, or of a principal's scope, sends
+`{"type":"manifest.changed"}` to every socket of the tenant, once per 250 ms. The shell compares
+stamps, so a frame for a change the caller does not see costs one read and nothing else.
+`ui.manifest.recheck-seconds` paces the shell's re-read while its socket is down.
+
+`ui_manifest::visible_routes` drops a row of a type's closed area and any row outside the setup area
+that names setup code, even one that reached the table without the validator (R20).
+
+## Messages (spec p2/41 → Copy)
+
+`ui-messages` rows (`docs/config-types.md` → Messages) hold admin and app copy per key and locale.
+The core package seeds the setup copy, area `setup`, locale `en`: `metadata/system/records/ui-messages.json`
+is generated by `scripts/vendor-ui-messages.sh` from `metadata/ui-messages.en.json`, a byte copy of
+kn-shell's `mfe/setup/messages/en.json` (`docs/metadata-package.md` → UI messages).
+
+**`GET /{slug}/api/ui/messages`** (`core_authz::ui_messages`, a security path) answers the singleton
+`ui-message-catalogs`: `id` and `attributes.locale` the chosen locale, `attributes.messages` the map
+`{key: string | {other, …forms}}`. Any query parameter is `400`; `401` without a session, `403`
+without `API_ACCESS`; `Cache-Control: no-store`. In one `TenantTx`, per request, with no cache:
+
+- the locale chain: the caller's `users.locale`, then its language, then `en` (lower case, `_` read
+  as `-`); per key the most specific locale wins. The chosen locale is the chain's most specific
+  locale that has a row, else `en`;
+- rows of area `app` reach every caller; any other stored area reads as `setup` and reaches only a
+  caller with setup access, admission's setup bit (`core_authz::views::caller_facts`, one SQL
+  definition shared with view admission): an `INTERNAL` user who may open an enabled setup route
+  by a setup-grade permission;
+- a row whose `text` is malformed (SQL skips the hook) is left out and logged by key and locale,
+  never by content.
+
+**The manifest** reads the same catalog in its transaction:
+
+- `attributes.messagesVersion` is the SHA-256 of the catalog's canonical JSON (locale and
+  messages), and the document's stamp covers it (`ui_manifest::with_messages_version`), so any
+  copy change moves the stamp. `ui-messages` is a `manifest_input`, so a write sends
+  `manifest.changed`.
+- **Label overlay** (design call 9, `ui_manifest::overlay_labels`): a catalog row
+  `label.<type>.<natural key>.<field>` replaces the served value of
+  - a route's `title` or `description`: `label.ui-routes.<route name>.title`;
+  - a setup category's `displayName` or `description`: `label.ui-setup-categories.<name>.displayName`;
+  - a shared menu item's `label`, at any depth: `label.ui-menus.<menu name>.<item key>.label`
+    (a personal menu takes no overlay; an item key with `_` cannot be named, since a message key
+    segment is `[a-zA-Z0-9-]+`).
+
+  The rows are unchanged; a menu link without its own label takes the overlaid route title. A
+  `label.` row is area `setup` unless written `app`, so a member sees it only when it is `app`.

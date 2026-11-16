@@ -1,0 +1,364 @@
+# Errors
+
+The error envelope of the record routes and the codes they answer (spec p1/08 R31–R35,
+C23, C26; spec p2/40). Code: `crates/core-api/src/error.rs` (`ApiError`, `Context`, the `WORDING`
+table); the document is rendered by kn-jsonapi (`errors`, one renderer for core, kn-identity and
+the edge).
+
+## The envelope
+
+```json
+{
+  "errors": [
+    {
+      "status": "409",
+      "code": "STALE_WRITE",
+      "title": "Conflict",
+      "detail": "This record was modified since you opened it. Reload the latest version and try again.",
+      "source": {"pointer": "/data/attributes/name"},
+      "meta": {"requestId": "…"}
+    }
+  ],
+  "jsonapi": {"version": "1.1"}
+}
+```
+
+- `status` is the HTTP status as a string; `title` is its reason phrase.
+- `source.pointer` names a body member: `/data/attributes/<f>`, or `/data/relationships/<f>`
+  when the body sent `f` as a relationship (spec p1/07 C22). A query error has
+  `source.parameter` only (the parameter's name) and the field in `meta.field` (spec p2/40
+  C15): a pointer names the request document, and a `GET` has none.
+- `meta.requestId` is the request id (`X-Request-Id`, also a response header, C4).
+- `meta.path` is the path without the tenant prefix, on errors without a `source`.
+- `meta` may carry a code's own keys (`counts` of `CASCADE_TOO_LARGE`).
+- Every `503` carries `Retry-After` from `api.retry-after-seconds`.
+- A `500` never names its cause (R34); the cause is logged.
+
+## Codes
+
+| Status | Code | Detail | When |
+|---|---|---|---|
+| 400 | `INVALID_PAYLOAD` | `Request body is missing or could not be parsed as JSON`; `Request body must be a JSON:API document with a data object` (pointer `/data`); a missing `data.id` on `PATCH` (pointer `/data/id`); `'<f>' is a relationship` (pointer `/data/attributes/<f>`); a linkage that is not `{type, id}` of the field's target or `null` (pointer `/data/relationships/<f>/data`); `Request body must be a metadata-reverts document with a version number from 1` (`_revert`, pointer `/data/attributes/version`) | R20, spec p2/40 R10, R11, D6 |
+| 400 | `INVALID_QUERY` | the grammar's messages (`Filter field does not exist …`, `unknown filter operator …`, …); kn-jsonapi's admission (`Unknown query parameter '<name>'`, `Query parameter '<name>' is not supported by this endpoint`, `… is given more than once`) | R12–R18, C33, spec p2/40 D4 |
+| 400 | `INVALID_QUERY` | `include`: `Unknown relationship '<name>' on '<collection>' in include path '<path>'`, `Empty relationship name in include path …`, `Include path '<path>' is deeper than <n>`, `include names more than <n> paths`, `fields[<type>] names a type that is not in the document`; `_aggregate`: `Field '<f>' does not exist in collection '<c>'`, `<param> does not apply to field '<f>' of type <T>`, `<param> needs at least one field name`, `groupBy names more than <n> fields` (`source.parameter` the parameter) | spec p2/03 |
+| 400 | `INCLUDE_TOO_LARGE` | `include would return more than <n> resources; request fewer records or follow the relationship's related link` (`source.parameter` `include`) | spec p2/03 C7 |
+| 400 | `AGGREGATE_TOO_LARGE` | `groupBy would return more than <n> groups; narrow the filter` (`source.parameter` `groupBy`) | spec p2/03 C15 |
+| 403 | `CLIENT_ID_UNSUPPORTED` | a create sent `data.id` (pointer `/data/id`) | spec p2/40 R11 |
+| 400 | field codes (`required`, `type`, `unique`, `reference`, …) | the validator's messages, `source.pointer` at the field | R24, R26 (validator) |
+| 403 | `READ_ONLY_COLLECTION` | `Collection '<name>' is read-only` | R25 |
+| 401 | `UNAUTHORIZED` | `Authentication required` | step 2 |
+| 403 | `FORBIDDEN` | `Insufficient permissions for <action> on <collection>` | the access stage (C34) |
+| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT or a service principal's token (spec p4/02 C18) asked for a delete of a config item, a grant write, an access attribute change, or a guard setting: the change needs a signed-in session or an approved plan | spec p2/31 R49 |
+| 403 | `MANAGED_BY_MODULE` | `Service principals are managed by their module`: an update or delete of a `SERVICE` user, an assignment of a service profile to another user, or a write of a service profile or of its system, object or field grant rows, by any caller (a platform admin included) and any platform writer but the module host; a grant row's delete with its deleted collection or field passes | kn-dev spec p4/02 C14, C15 |
+| 403 | `FORBIDDEN` (`A personal access token is issued only on a signed-in session`) | `POST /{slug}/api/me/tokens` or `POST /{slug}/api/admin/users/{id}/tokens` on a PAT, a service principal's token or a missing `amr` (kn-edge's `pat-no-credential-issuance` refuses it first) | spec p2/01, spec p4/02 C18 |
+| 404 | `NOT_FOUND` | `Collection '<name>' not found`; `Record '<id>' not found in collection '<name>'`; `Version '<n>' of record '<id>' not found in collection '<name>'`; `No handler for <METHOD> <path>` | R2, R5, spec p1/03 history, R3 |
+| 404 | `TENANT_NOT_FOUND` | `Tenant not found: <slug>` | step 2 |
+| 405 | `METHOD_NOT_ALLOWED` | `Method <METHOD> is not supported for this endpoint` | R3 |
+| 406 | `NOT_ACCEPTABLE` | `The Accept header allows no supported JSON:API media type` (`source.header` `Accept`) | spec p2/40 (kn-jsonapi) |
+| 409 | `TYPE_CONFLICT` | `Resource type '<sent>' does not match '<expected>'` (pointer `/data/type`) | spec p2/40 R10 |
+| 403 | `EXPORT_INCOMPLETE_VISIBILITY` | The caller cannot read all of the selection; nothing is masked | spec p2/20 |
+| 422 | `MEMBER_QUOTA_COLLECTION_INVALID` | A member quota's collection is not a tenant data collection, or only a module writes it, or (`meta.reason: owner-scope`) a portal quota's lookup owner is not portal scoped (pointer `/data/attributes/collection`) | spec p4/13 C5 |
+| 422 | `MEMBER_QUOTA_WHERE_INVALID` | A member quota's `where` fails spec p2/06's definition check 7 (pointer `/data/attributes/where`) | spec p4/13 C5 |
+| 400 | `AUTH_METHOD_NOT_SERVED` | An `auth-methods` user type (pointer `/data/attributes/userTypes/<i>`) or MFA rule (`/data/attributes/mfa/required`) no release serves | kn-dev spec p5/02 C2 |
+| 400 | `AUTH_METHOD_PROVIDER_UNEXPECTED` | A `provider` on a sign-in method kind that names none (pointer `/data/attributes/provider`) | kn-dev spec p5/02 C3 |
+| 409 | `AUTH_METHOD_DUPLICATE` | A second sign-in method of one kind (and provider), `meta.existing` the other row's name | kn-dev spec p5/02 C3 |
+| 409 | `AUTH_METHODS_LOCKOUT` | The transaction would commit with no enabled `INTERNAL` sign-in method, `meta.userType` `INTERNAL`; a plan marks its `auth-methods` steps `blocked` with `blockedBy` | kn-dev spec p5/02 C3 |
+| 422 | `MEMBER_QUOTA_LIMIT` | The collection already holds `quotas.member.max-per-collection` active member quotas, `meta.limit` | spec p4/13 C5, C20 |
+| 422 | `ROOT_NOT_EXPORTABLE` | An existing export root outside the tenant's tree | spec p2/20 |
+| 422 | `EXPORT_REFERENCE_UNRESOLVED` | A row has no unique natural key, or a reference no target | spec p2/20 |
+| 422 | `EXPORT_PATH_UNREPRESENTABLE` | A natural key has no portable path | spec p2/20 |
+| 503 | `EXPORT_LIMIT_EXCEEDED` | An `export.*` limit was passed; `meta.limit` names it | spec p2/20 |
+| 422 | `TREE_INVALID` | A file of the tree is not an item, a sidecar, an overlay or the manifest; `meta` lists each problem | spec p2/31 |
+| 422 | `TREE_EMPTY` | A `full` tree holds no item, which would delete everything | spec p2/31 |
+| 422 | `OVERLAY_MISMATCH` | A `$knEnv` placeholder and the overlay disagree; `meta` names type, key and pointer | spec p2/31 |
+| 422 | `ENV_VALUE_IN_BASE` | An authored item holds a literal at an `x-kn-env` position | spec p2/31 |
+| 422 | `ITEM_NOT_WRITABLE` | A tree names an item the caller, or the approver, cannot write; `meta.items` lists them | spec p2/31 |
+| 422 | `REFERENCE_UNRESOLVED`, `REFERENCE_CYCLE` | The tree's references do not resolve, or form a cycle | spec p2/31 |
+| 409 | `IN_USE`, `REPLACE_PUBLIC_REFERENCE` | A delete or replace has dependants the tree keeps | spec p2/31 |
+| 409 | `PLAN_STALE` | The tenant moved, or the request's flags are not the plan's; `meta.currentPlanDigest` | spec p2/31 |
+| 409 | `PLAN_BLOCKED` | A reset in the plan cannot run; `meta.items` | spec p2/31 |
+| 409 | `DESTRUCTIVE_NOT_ALLOWED` | The plan has destructive steps and `allowDestructive` is not set; `meta.steps` | spec p2/31 |
+| 403 | `DESTRUCTIVE_NEEDS_SESSION` | A PAT needs an approval of the digest, or `config.apply.destructive-by-pat`; a guard setting needs a session or an approval | spec p2/31 |
+| 500 | `APPLY_NOT_CONVERGED` | A step's live form is not the desired one; the apply rolled back | spec p2/31 |
+| 422 | `APPLY_LIMIT_EXCEEDED` | A `config.apply.*` limit was passed; `meta.limit` names it | spec p2/31 |
+| 422 | `BUNDLE_INVALID` | A bundle's seed records are not consistent (a dangling or cyclic reference, a duplicate key, an `id`, a collection that is neither the tenant's nor the tree's); `meta.problems` | spec p2/36 |
+| 422 | `BUNDLE_REQUIREMENT_UNMET` | The platform or a required bundle does not meet the manifest's `requires`; `meta.requirement` | spec p2/36 |
+| 403 | `CONFIG_MANAGED_BY_GIT` | `config.managed-by-git` is `block`: a user's config write outside an apply, or any bundle | spec p2/37 |
+| 409 | `ID_CONFLICT` | `Resource id '<sent>' does not match '<expected>'` (pointer `/data/id`) | spec p2/40 R11 |
+| 409 | `STALE_WRITE` | `This record was modified since you opened it. …` | R30 |
+| 409 | `UNIQUE_VIOLATION` | `Unique constraint violation: field '<field>' in collection '<name>' already has value '<value>'`, `source.pointer` at the field | R26 (a race past the validator) |
+| 409 | `REFERENCED_RECORD` | `Record '<id>' in collection '<name>' is still referenced by other records and cannot be deleted` | R27 |
+| 409 | `QUOTA_EXCEEDED` | `Quota '<label>' allows <limit>; <used> in use` (a member quota: its `message`), `meta.kind` (`tenant`, or `member`), `meta.quota`, `meta.limit`, `meta.used`, `meta.parentId` (a `per` quota); a member quota also `meta.entitlement`, `meta.owner` | spec p2/06 C6: the pipeline's quota stage (8b) on a write that adds a counted row |
+| 409 | `DEFAULT_VIEW_EXISTS` | `The collection already has a default view: '<id>'`, `meta.existing` (that view's id); nothing changes the other row | spec p2/28 R6: a `list-views` write with `isDefault` when its collection and owner already have one |
+| 409 | `TIER_IN_USE` | `Tier '<code>' is in use`, `meta.tenants` (tenants on it), `meta.defaultTier` (whether `tenancy.default-tier` names it) | spec p2/06 Q3: `DELETE /{slug}/api/admin/tiers/{code}` |
+| 409 | `CASCADE_TOO_LARGE` | `Deleting record '<id>' would delete more than <limit> records`, `meta.counts` | C22 |
+| 413 | `PAYLOAD_TOO_LARGE` | `The request body is larger than <n> bytes` | the body passed `edge.request.max-body-bytes` (the tenant's value on a `/{slug}/api` route): kn-service's body-limit layer, before the route for a `Content-Length` over it, else when a streamed body passes it (spec p1/10 X13) |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type must be application/vnd.api+json`; `… without parameters other than ext or profile`; `Unsupported extension '<uri>'` (`source.header` `Content-Type`; kn-jsonapi, on `POST` and `PATCH`) | spec p2/40 |
+| 500 | `INTERNAL_ERROR` | `An unexpected error occurred` | R34 |
+| 503 | `QUERY_TIMEOUT` | `The request took longer than the allowed time` | statement timeout, request deadline |
+| 503 | `DATABASE_BUSY` | `The database is busy; retry shortly` | pool timeout, deadlock, serialization failure, a definition that changed twice |
+
+`crates/core-api/src/error/snapshots/` holds every row rendered (`envelope_per_code`).
+
+## Database errors (C23)
+
+`core_query::constraint::kind` maps a `kn_db::DbError`: statement timeout → `QUERY_TIMEOUT`;
+pool timeout, deadlock, serialization failure, lock timeout → `DATABASE_BUSY`; `42703` /
+`42P01` → the stale-definition retry; `23505` → `UNIQUE_VIOLATION`; `23503` on delete →
+`REFERENCED_RECORD`, on insert or update → `400 reference` at the field. A constraint name maps
+to its field by computing every field's constraint name from the definition (user tables:
+`kn_db::ddl::names`; system tables: the Postgres default names), never by parsing it; an
+unmapped constraint, an RLS refusal and a data error on a list are defects: `500`, logged.
+
+## Adding a code
+
+1. Add the wording to `WORDING` in `crates/core-api/src/error.rs` (a `CODE` or `CODE.variant`
+   key; `{name}` placeholders) and the code to `CODES`.
+2. Add a constructor or a `From` arm that produces it.
+3. Run the tests: `every_code_has_wording` fails until both lists agree; `envelope_per_code`
+   records the new row (`cargo insta review`).
+4. Add the code to kn-protocol's `errors.yaml` and to this table.
+
+Reserved collection names and migration route ownership now read the same
+`kn_routes::ApiPrefixes::contract()` list. A non-core service target under a tenant API
+prefix must match that prefix owner; an unlisted or differently owned prefix refuses
+the entire route migration without a write or event (p2/13).
+
+The internal tenant document includes its committed display `name` (protocol #55), allowing
+identity page titles to follow tenant metadata without a separate product-name setting.
+
+## Slot codes (spec p2/34)
+
+Field errors on `ui-slot-assignments`, status 400: `slotViewMismatch`, `slotScope`, `slotSetupCode`,
+`slotDuplicate`, `slotTargetInactive`. The last also answers a `ui-views` write that would unpublish
+or deactivate an assigned view.
+
+## Rollup and auto-number codes (spec p2/27)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `ROLLUP_INVALID` | 400 | A rollup that does not check on save, at `/data/attributes/rollup`. |
+| `AUTO_NUMBER_INVALID` | 400 | An auto-number configuration that does not check on save, at `/data/attributes/autoNumber`. |
+| `ROLLUP_OVERFLOW` | 422 | A child write whose `SUM` passes `numeric(28,10)`; `meta.field` names the rollup, and nothing is stored. |
+
+## Validation rule codes (spec p2/26)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `VALIDATION_RULE_FAILED` | 422 | A true `ERROR` rule. One error object per rule, in name order, `meta.rule`, at `errorField` or `/data/attributes/_record`. An error at a field hidden from the caller is the uniform `403` |
+| `VALIDATION_RULE_ERROR` | 422 | An `ERROR` rule failed at run time; `meta.rule`, `meta.diagnostics`. A `WARNING` rule that fails reports in `meta.validationWarnings` and blocks nothing |
+| `VALIDATION_RULE_LIMIT` | 409 | A create past `metadata.validation-rules.max-per-collection`; `meta.limit`. Inactive rules count |
+
+A rule that does not check answers `400 FORMULA_INVALID` at `errorConditionFormula`. A field change
+that would break a rule answers it at `fieldType` or `active`, with fixed diagnostics: a field writer
+may not read rules, so no rule text reaches the answer. A `400` or `422` from a definition that has
+moved since the request read it is retried once from the database (C21).
+
+## Route codes (spec p2/33)
+
+`routePathReserved`, `routePathCollision`, `routeNameReserved`, `routeTargetUnavailable`,
+`routeTargetInvalid`, `routeParamUnbound`, `routePermissionUnknown`, `routeExternalInvalid`,
+`routeAreaUnknown`, `routeSetupCode` and `routeSetupPermission` (also a non-setup-grade name on a
+setup row, spec p2/41) are field codes of a
+`ui-routes` write, under `400 VALIDATION_FAILED`. Each row's meaning is in
+[`ui-routes.md`](ui-routes.md).
+
+## View codes (spec p2/29)
+
+| Code | Status | Meaning |
+|---|---|---|
+| `VIEW_NOT_FOUND` | 404 | Unknown, unpublished, inactive, foreign or denied view: one envelope for all of them, so a caller cannot tell which |
+| `VIEW_INVALID` | 422 | A save refused: one error per diagnostic, `source.pointer` under `/data/attributes/definition`, the validator's code in `meta.diagnostic` |
+| `VIEW_TOO_LARGE` | 413 | The definition is over the effective byte limit |
+| `VIEW_CHROME_OUTLET` | 400 | Spec p2/41 R24: at `/data/attributes/definition`. A `kn.outlet` outside a view of area `setup`, a second one, or a write that leaves the published `core.chrome.setup` without exactly one outlet, or with it under a `visible` condition or in a slot its block mounts conditionally (the slot's `conditional`) |
+| `VIEW_AUTHOR_NOT_PERMITTED` | 403 | Spec p2/41 R16: one error per placement the author could not do themselves, `source.pointer` at the node, action or target; nothing written ([`ui-routes.md`](ui-routes.md) → Author limits) |
+
+`viewNameReserved` (spec p2/41 R29) is a field code of a `ui-views` write under `400
+VALIDATION_FAILED`, at `/data/attributes/name`: an API caller may not create a view named under
+`core.` or an embedded module's prefix (`<id>.` and the id without `kn-`); only a package install
+or a reset does (`core_views::is_reserved_view_name`). `categoryBlank` is a field code of a
+`ui-setup-categories` write: a blank `displayName` or `group`.
+
+The record block rules (spec p2/34) add the diagnostics `VIEW_FIELD_UNKNOWN`,
+`VIEW_FIELD_DUPLICATE` and `VIEW_FORM_REQUIRED_FIELD_MISSING` under `VIEW_INVALID`.
+
+A stored definition over the current limit, or a broken admission proof, answers `503`. A caller
+without `API_ACCESS` gets `403`, and an unauthenticated one `401`, before any view is looked at.
+
+## Flow codes (spec p3/02)
+
+A `flows` write's field checks answer `400` with constraint codes ([`flows.md`](flows.md) → What a
+save checks): `reference` at `/data/attributes/trigger/type`, the configSchema's codes under
+`/data/attributes/trigger/config/`, `reference`, `required`, `runAsInactive` or `runAsNotPermitted` (spec p3/06 C17) at `/data/attributes/runAs`, `unique` at `/data/attributes/name`,
+`flowInputSchemaMissing` at `/data/attributes/inputSchema`, `format` for a schema outside spec
+p1/04's subset. A webhook flow (spec p3/14) adds `reference`, `webhookSecretUnavailable` and
+`runAsNotPermitted` at `/data/attributes/trigger/config/secret`. A `flow-tools` write adds `toolKeyReserved`, `toolSchemaFromFlow` and
+`flowInputSchemaMissing`; a tool of a package kind written by an API caller is `403 FORBIDDEN`.
+
+When every field passes, the definition's problems are `422`, one error object each, all at once,
+`source.pointer` the member under `/data/attributes/definition`:
+
+| Code | Meaning |
+|---|---|
+| `FLOW_DEFINITION_INVALID` | A member the language refuses that no other code covers |
+| `FLOW_START_UNKNOWN` | `startAt` names no state of its machine |
+| `FLOW_TARGET_UNKNOWN` | A `next`, choice target, `default` or catcher `next` names no state of its machine |
+| `FLOW_STATE_EXIT` | A non-terminal state with neither or both of `next` and `end` |
+| `FLOW_STATE_UNREACHABLE` | No path from `startAt` |
+| `FLOW_STATE_TYPE_UNKNOWN` | A `type` outside the language |
+| `FLOW_STATE_TYPE_UNAVAILABLE` | `wait`, until slice p3/08 |
+| `FLOW_TOOL_UNKNOWN` | A task's `tool` names no `flow-tools` row |
+| `FLOW_TOOL_NOT_USABLE` | The tool's `triggerTypes` leaves out the flow's trigger type |
+| `FLOW_PARAMETERS_INVALID` | A literal parameter fails the tool's `inputSchema`, a required one is absent, or an unknown one is sent (`meta.constraint`) |
+| `FLOW_PATH_INVALID` | A `.$` value or path that is not a query of the subset, or not singular where one must be |
+| `FLOW_LIMIT_EXCEEDED` | A `flows.definition.*` limit (`meta.limit`, `meta.setting`) or a tool's `maxTimeoutSeconds` (`meta.limit`) |
+| `FLOW_NOT_RUNNABLE` | `active: true` with a task whose tool kind has no engine yet (subflow tools until p3/03) |
+
+A record tool's call (spec p3/06, [`flows.md`](flows.md) → Record tools) answers like the route it
+stands for, plus `403 FLOW_ACCESS_DENIED` (`Flows may not <action> <collection>`) for a collection
+whose `flowAccess` does not allow the tool, and `401` for a run whose actor is no `ACTIVE` user of
+the tenant.
+The tool raises the flow error its answer names (`Record.NotFound`, `.Forbidden`, `.Invalid`,
+`.RuleFailed`, `.Conflict`, `.QuotaExceeded`, `.QueryInvalid`, `.Busy`, `.ActorUnavailable`; a
+statement timeout is `States.Timeout`), with `details` of codes and pointers and never a value.
+
+## Field security (spec p2/24)
+
+- A write naming a restricted field: `403 FORBIDDEN`, one error per sorted `source.pointer`, detail
+  `Insufficient permissions for <action> on <collection>`, no value. `If-Match` from a caller who
+  cannot read `updatedAt` has `source.header: If-Match`.
+- `409 UNIQUE_VIOLATION` on a key with a restricted member names no field and no value, and has no
+  `source.pointer`.
+- `CASCADE_TOO_LARGE` leaves out `meta.counts` when the plan crosses a hidden reference.
+- `IN_USE` leaves out a dependant reached through a hidden field, and then its counted detail.
+
+## Field protection (spec p2/21)
+
+- A value that does not open has no code: the response stays `200`, the value is left out and the
+  resource's `meta.unavailableFields` names it. A formula reading it is suppressed, value and
+  diagnostic.
+- A filter, sort, group or unique key on an encrypted field: `400 VALIDATION_FAILED`, detail
+  `Field '<name>' is encrypted and cannot be queried`. A `secret` field reads as an unknown field.
+- A change of `encrypted` or of the `secret` class after creation: `400 VALIDATION_FAILED`.
+- A formula that reaches a secret: `FORMULA_INVALID`, diagnostic `SECRET`.
+- No message, on any path, holds a value of a protected field.
+
+## Credentials vault (spec p3/05, `docs/vault.md`)
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `credentialTypeNotAllowed` (field code, pointer `/data/attributes/credentialType`) | The type's `scopes` do not hold the owner (`tenant`, or `platform` on `/{slug}/api/admin/platform-credentials`) |
+| 400 | field codes (`type`, `additionalProperties`, `required`, `pattern`, …, `maxBytes`; pointer `/data/attributes/secret…`) | A secret that does not match the type's `secretSchema`, or longer than `vault.secret.max-bytes`: the detail is static and never quotes the value or the schema |
+| 403 | `FORBIDDEN` (`Platform credentials need a signed-in session`) | A platform credential route called with a PAT or without `amr: oidc` (C11; kn-edge refuses it first) |
+| 403 | `FORBIDDEN` | A `VIEW_CREDENTIALS` holder tests a credential: tests need `MANAGE_CREDENTIALS` |
+| 400 | `format` (pointer `/data/attributes/secret/key`) | A `webhook-secret` key whose base64 does not decode to 24 to 64 bytes (spec p3/14 C2) |
+| 400 | `runAsNotPermitted` (pointer `/data/attributes/secret` or `/data/attributes/properties/flow`) | Setting a `webhook-secret` or changing its `flow` when the writer's profile does not cover the bound flow's run-as user (spec p3/14 C4) |
+| 409 | `IN_USE` | Deleting a credential a reference names: a config item's `x-kn-ref`, a webhook flow's `trigger.config.secret`, or for a platform credential `notify.smtp.credential`; deactivating, clearing or rebinding a credential an active webhook flow names (spec p3/14 C3) |
+| 409 | `TYPE_MISMATCH` (pointer `/data/type`) | A credential-test document whose type is not `credential-tests` or `platform-credential-tests` |
+| 422 | `CREDENTIAL_TYPE_NOT_TESTABLE` | The credential's type has no test; no budget is spent |
+| 429 | `CREDENTIAL_TEST_TOO_SOON` (`Retry-After`) | The credential was tested less than `vault.test.min-interval-seconds` ago, or the owner ran `vault.test.max-per-minute` tests this minute; nothing is spent |
+| 503 | `SERVICE_UNAVAILABLE` (`Retry-After`) | An `smtp-login` test while kn-notify is not configured or does not answer; no test row is recorded |
+
+A test that runs answers `201` with its row, whatever the destination said: the row's `status` is
+`PASSED` or `FAILED` and its `code` one of `OK`, `REJECTED`, `INSUFFICIENT_ACCESS`,
+`UNEXPECTED_ANSWER`, `UNREACHABLE`, `DESTINATION_BLOCKED`, `TLS_REQUIRED`, `TLS_FAILED`,
+`TIMEOUT`, `SECRET_MISSING` or `SECRET_UNAVAILABLE` (kn-protocol `credential-test.v1`); any other
+code kn-notify sends is recorded as `UNEXPECTED_ANSWER`. The destination's body is never
+stored or echoed.
+
+The internal capability route `POST /internal/vault/capabilities/notify.smtp/reads` (kn-notify
+only) answers `422` with `CREDENTIAL_UNAVAILABLE` (no such credential, another type, inactive, no
+secret, or a secret that does not open), `CREDENTIAL_NEEDS_TLS` (`notify.smtp.tls` is `none`) or
+`CREDENTIAL_BINDING_MISMATCH` (the credential's `host` is not `notify.smtp.host` after
+normalization); `404 NOT_FOUND` for another capability. No error carries a value, a name of a
+secret part or an envelope.
+
+## Webhook receiver (spec p3/14)
+
+`POST /{slug}/hooks/{flow}` is not JSON:API: Standard Webhooks, answered with RFC 9457 problem
+documents holding only `type` (`about:blank`), `title` (the reason phrase), `status` and, for a
+`400`, `errors: [{pointer, code}]` (a pointer into the body, a constraint code). `202` has no
+body. `401` carries `WWW-Authenticate: StandardWebhooks` for every reason; `503` carries
+`Retry-After`. [`flows.md`](flows.md) → Webhook flows has the order of checks.
+
+## Module signing keys (kn-dev spec p4/02, `docs/runbooks/module-signing.md`)
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `FORBIDDEN` (`Module signing keys need a signed-in session`) | A `module-signing-keys` or `module-signing-key-rotations` route called with a PAT, a principal token or without `amr: oidc` (C5; the edge refuses it first, route tag `session-only`) |
+| 403 | `FORBIDDEN` | The caller is not a platform admin |
+| 400 | `INVALID_PAYLOAD` (pointer `/data/attributes/<name>`) | A rotation body without `purpose`, with a `purpose` other than `module-call` or `principal-grant`, a non-boolean `emergency`, a `reason` over 500 characters, or any other attribute |
+| 409 | `TYPE_MISMATCH` (pointer `/data/type`) | A rotation document whose type is not `module-signing-key-rotations` |
+| 403 | `CLIENT_ID_UNSUPPORTED` (pointer `/data/id`) | A rotation document with an `id` |
+| 409 | `ROTATION_TOO_SOON` | A non-emergency rotation less than `modules.signing.min-rotation-interval-seconds` after the ring's last rotation of any kind (C3); nothing changes |
+| 503 | (no body, `Retry-After: 1`) | `GET /api/modules/.well-known/jwks.json` or the grant JWKS before the replica's rings loaded (the startup task `module signing keys`) |
+
+The JWKS routes are not JSON:API: `GET /api/modules/.well-known/jwks.json` answers an RFC 7517 JWK
+Set (`application/jwk-set+json`) and `304` to a matching `If-None-Match`;
+`GET /internal/modules/principal-grant-jwks` answers `401` without the internal token. No answer
+carries a private member or an envelope.
+
+## Module installs (kn-dev spec p4/03, `docs/modules.md` → Installs)
+
+| Status | Code | When |
+|---|---|---|
+| 409 | `MODULE_ALREADY_INSTALLED` (`meta.tenantModule`) | A plan or apply of an install of a module the tenant has; also a lost race on the unique index |
+| 422 | `MODULE_ID_MISMATCH` | An upgrade to another module's version |
+| 409 | `MODULE_VERSION_WITHDRAWN` | An install of, or upgrade to, a withdrawn registry version |
+| 409 | `MODULE_VERSION_IN_USE` (`meta.tenantModule` for a tenant version) | `DELETE` of a version an install uses |
+| 403 | `MODULE_CONSENT_NEEDS_SESSION` | An apply, or an enable, without `amr: oidc` |
+| 409 | `MODULE_ENABLE_BLOCKED` (`meta.blockers`) | An enable whose tenant checks fail |
+| 422 | `TIER_NOT_ALLOWED` | A `system`- or `platform`-tier version |
+| 422 | `MODULE_ID_RESERVED` (`meta.id`, `meta.pointer` `/id`) | A registration of an id the seed holds or ever held (spec p4/13 C8) |
+| 409 | `PLAN_STALE` (`meta.currentPlanDigest`), `PLAN_BLOCKED` (`meta.blockers`), `DESTRUCTIVE_NOT_ALLOWED` (`meta.steps`), `QUOTA_EXCEEDED` | As spec p2/31 and p2/06 |
+| 503 | `SCHEMA_BUSY` (`Retry-After`) | spec p2/31's lock budget: an apply, or an enable or disable, that waits past `config.apply.lock-timeout-ms` for the tenant guard (kn-dev spec p4/03 C23) |
+| 400 | `INVALID_PAYLOAD` / `immutable` | A `PATCH` of any attribute but `enabled` |
+
+Kn-dev spec p4/13 adds the plan blocker `ENTITLEMENTS_WRITER_CONFLICT` (`meta.writer`, at
+`/permissions/objects/<n>`): another install's consent already writes `user-entitlements`.
+
+Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUSED` with
+`meta.status`, `MODULE_NOTICE_UNDELIVERED`), are kn-dev spec p4/03 Annex D's.
+Kn-dev spec p4/07 adds the plan blockers `MODULE_PORT_IN_USE` (`meta.dependants`: a provider's
+uninstall or upgrade while an enabled install requires its port, C5) and
+`MODULE_TEMPLATE_KEY_NOT_OWN` (`meta.type`, `meta.key`, `meta.file`: a packaged template outside the
+module's namespace, C29), and the manifest constraints `portNamespace` and `portSelf`
+(`422 INVALID_MANIFEST`, C1). `PORT_UNAVAILABLE` (spec p4/03 C12) keeps its code; `PORT_CONFLICT`
+is never built (C4).
+
+Port calls (`POST /{slug}/api/port-calls`, kn-dev spec p4/07 C8–C12, `docs/modules.md` → Ports and
+the broker):
+
+| Status | Code | When |
+|---|---|---|
+| 403 | `FORBIDDEN` | The caller is not the `SERVICE` principal of an install |
+| 409 | `MODULE_NOT_ACTIVE` | The calling install is not `active` |
+| 400 | `INVALID_PAYLOAD`, `pattern`, `maxBytes` (`meta.maxBytes`), `minValue`, `maxValue` | A missing, unknown or ill-typed member, at its pointer; `input` over `modules.ports.max-payload-bytes` |
+| 403 | `PORT_NOT_DECLARED` (`meta.port`) | The port is not in the `requires` of the caller's last apply |
+| 429 | `RATE_LIMIT_EXCEEDED` (`Retry-After`) | Past `modules.ports.max-calls-per-minute` for the install |
+| 503 | `PORT_PROVIDER_UNAVAILABLE` (`meta.port`, `meta.reason`: `no-provider`, `not-active`, `degraded` with `Retry-After`, `not-deployed`, `unreachable`) | No provider to call, or it could not be reached (also its `502`, `503`, `504`) |
+| 422 | `PORT_OPERATION_UNKNOWN` (`meta.port`, `meta.op`) | The provider's version has no such operation |
+| 504 | `PORT_TIMEOUT` (`meta.port`) | The call's deadline passed |
+| 502 | `PORT_ANSWER_INVALID` (`meta.port`, `meta.status` or `meta.reason`: `shape`, `too-large`) | Another status, or a body of neither shape or over the cap |
+
+The module route proxy (`/{slug}/modules/**`, kn-dev spec p4/06 C13–C17; JSON:API error documents
+although the route is outside `/api`):
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | `UNAUTHORIZED` | No verified assertion; a `required` route's caller is not `ACTIVE`; a stream without the access token's claims |
+| 403 | `FORBIDDEN` | `amr` `service` on any module route; a caller without `API_ACCESS` or the route's permission |
+| 400 | `INVALID_PATH` | A rest holding `%2F` or `%5C`; a path or query that cannot be signed as it would be sent |
+| 404 | `NOT_FOUND` | No `active` install of the module, or no route for the path and method |
+| 415 | `CONTENT_ENCODING_UNSUPPORTED` | A request `Content-Encoding` other than `identity` |
+| 413 | `PAYLOAD_TOO_LARGE` | A body over the route's cap |
+| 408 | `REQUEST_TIMEOUT` | The request body did not arrive within the route's `timeoutMs` |
+| 503 | `MODULE_BUSY` (`Retry-After: 1`) | A call, public-call, stream or buffered-bytes cap is reached |
+| 503 | `MODULE_UNAVAILABLE` (`Retry-After`) | The install's breaker is open (kn-dev spec p4/04 C27) |
+| 503 | `MODULE_SIGNING_UNAVAILABLE`, `MODULE_TOKEN_UNAVAILABLE` (`Retry-After: 1`) | The call cannot be signed, or no principal token |
+| 504 | `MODULE_TIMEOUT` | No status line (or handshake) within the route's `timeoutMs` |
+| 502 | `MODULE_UNREACHABLE` (`meta.reason`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) | The call could not be made |
+| 502 | `MODULE_ERROR` (`meta.status`) | The module answered `5xx` |
+| 502 | `MODULE_CALL_REFUSED` | The module answered `401` on a `required` route |
+| 502 | `MODULE_RESPONSE_INVALID` (`meta.reason`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`) | The module's answer cannot be passed on |
+| 502 | `MODULE_ANSWER_REFUSED` (`meta.route`: the route's key) | The module's answer on a route that declares a redirect answer is not a JSON:API document with an `https` URL to a declared host, or is over 16 KiB (kn-dev spec p4/12 C19) |

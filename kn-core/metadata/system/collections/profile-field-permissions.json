@@ -1,0 +1,60 @@
+{
+  "name": "profile-field-permissions",
+  "displayName": "Profile field permissions",
+  "description": "One field's visibility for a profile (spec p2/04 → Grants): VISIBLE (read and write), READ_ONLY or HIDDEN. At most one row per profile and field.",
+  "grants": true,
+  "table": "profile_field_permission",
+  "fieldGrants": false,
+  "naturalKey": [
+    "profileId",
+    "fieldId"
+  ],
+  "immutableFields": [
+    "profileId",
+    "fieldId"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "profileId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "profiles",
+        "relationshipName": "Field Permissions",
+        "inverseName": "fieldPermissions"
+      },
+      "description": "The profile."
+    },
+    {
+      "name": "fieldId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "fields",
+        "relationshipName": "Profile Permissions"
+      },
+      "description": "The field."
+    },
+    {
+      "name": "visibility",
+      "type": "STRING",
+      "required": true,
+      "default": "VISIBLE",
+      "enum": [
+        "VISIBLE",
+        "READ_ONLY",
+        "HIDDEN"
+      ],
+      "description": "VISIBLE: read and write; READ_ONLY: read only; HIDDEN: neither."
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+# Search (kn-dev spec p2/32 → §9.4, §9.7; R1–R4, R12, C1–C3, C13, C15). JSON:API 1.1 (spec
+# p2/40); errors use the JSON:API error envelope (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next search API
+  version: 1.0.0
+  description: |
+    One request searches every active user collection of the tenant and answers only hits the
+    caller could read through the record API: a collection the caller may not read gives no hit,
+    a field the caller may not read is never consulted, and hits the caller cannot read take no
+    place on the page (spec p2/32 → §9.4). System collections are not indexed.
+
+    The index status and reindex routes need `CUSTOMIZE_APPLICATION` (checked by the access
+    stage); others get `403` `FORBIDDEN`. A reindex is durable: it survives a restart and never
+    empties the index first, so search keeps answering while it runs (C14).
+
+    A search or index failure is an error (`503`), never an empty result (C13).
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/_search:
+    get:
+      operationId: search
+      x-kn-caller: member
+      summary: Search every user collection the caller may read.
+      description: |
+        `filter[text]` is required (missing: `400` `INVALID_QUERY`), once; any other filter,
+        `page[number]` (search gives the top page only, C3), `q` and `limit` (C1) answer `400`
+        `INVALID_QUERY`. The text is trimmed: shorter than `search.query.min-length` (default 3)
+        answers `200` with an empty `data` and runs no search (R3); longer than
+        `search.query.max-length` (default 256) is `400` `INVALID_QUERY`, `source.parameter`
+        `filter[text]`. Terms are split on every non-alphanumeric character and ORed; the last
+        term is a prefix when it has at least `search.query.min-prefix-length` characters (C9).
+        Hits come in rank order with a stable tie-break (R2). `503` `DATABASE_BUSY` when the
+        index or the caller's authorization snapshot is unavailable.
+      parameters:
+        - name: 'filter[text]'
+          in: query
+          required: true
+          description: The text to search for.
+          schema: { type: string }
+        - name: 'page[size]'
+          in: query
+          required: false
+          description: |
+            Default `search.page.default-size` (20), clamped to 1 – `search.page.max-size` (at most
+            100, R4). Unparsable is the default.
+          schema: { type: string, default: '20' }
+      responses:
+        '200':
+          description: The top page of hits, possibly empty.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/search-hit.v1.schema.json#/$defs/list' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/search-indexes:
+    get:
+      operationId: listSearchIndexes
+      x-kn-caller: admin
+      summary: The index status of every active user collection.
+      description: |
+        One `search-indexes` resource per active user collection (`id` the collection's id),
+        ordered by collection name, with the last finished coverage check's counts and the
+        collection's active reindex job, if any. `meta.totalIndexed` is the sum of
+        `indexedRecords`. Not paged.
+      responses:
+        '200':
+          description: Every collection's status.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/search-index.v1.schema.json#/$defs/list' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/search-reindexes:
+    post:
+      operationId: startSearchReindex
+      x-kn-caller: admin
+      summary: Start a reindex of one user collection, or of all.
+      description: |
+        Answers `202` at once with the job (R12). A second start while a job for the same scope
+        is `PENDING` or `RUNNING` answers `202` with that job, which then passes over every record
+        again. An unknown or system collection is `422` `VALIDATION_FAILED` at
+        `/data/attributes/collection`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/core/search-reindex.v1.schema.json#/$defs/request' }
+      responses:
+        '202':
+          description: Accepted; poll the job at `Content-Location`.
+          headers:
+            Content-Location:
+              description: The job's URL, equal to its `data.links.self` (`/{slug}/api/admin/search-reindexes/{id}`).
+              required: true
+              schema: { type: string, pattern: '^/' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/search-reindex.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/search-reindexes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+        description: The job's id (anything else is `404`).
+    get:
+      operationId: getSearchReindex
+      x-kn-caller: admin
+      summary: One reindex job; the setup page polls it.
+      responses:
+        '200':
+          description: The job.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/core/search-reindex.v1.schema.json#/$defs/document' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a PAT, verified by the edge; core reads the caller from the edge's `Kn-Assertion`.

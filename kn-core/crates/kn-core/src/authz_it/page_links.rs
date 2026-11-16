@@ -1,0 +1,114 @@
+//! Rule 10 (spec p2/40 C8): every list route of the table either refuses `page[...]` or answers it
+//! with its pagination links, so a list cannot quietly page without them.
+
+use super::*;
+
+/// The one list that serves the top page only (spec p2/32 C3): `self`, no `first` or `last`.
+const TOP_PAGE_ONLY: &[&str] = &["/{slug}/api/_search"];
+
+/// A user collection, so its collection history answers too (spec p2/30 C15).
+const COLLECTION: &str = "projects";
+
+/// The query a list needs besides the page: search takes its text.
+fn required_query(path: &str) -> &'static str {
+    if path == "/{slug}/api/_search" {
+        "&filter[text]=a"
+    } else {
+        ""
+    }
+}
+
+/// The lists the walk reaches through its placeholders: a collection, one of its records and a
+/// config type.
+fn concrete(path: &str, slug: &str, record: &str) -> Option<String> {
+    let segments: Option<Vec<String>> = path
+        .split('/')
+        .map(|segment| match segment {
+            "{slug}" => Some(slug.to_owned()),
+            "{collection}" => Some(COLLECTION.to_owned()),
+            "{id}" if path.starts_with("/{slug}/api/{collection}/") => Some(record.to_owned()),
+            "{type}" => Some("profiles".to_owned()),
+            s if s.starts_with('{') => None,
+            s => Some(s.to_owned()),
+        })
+        .collect();
+    segments.map(|segments| segments.join("/"))
+}
+
+fn refuses_page(body: &Value) -> bool {
+    body["errors"].as_array().is_some_and(|errors| {
+        errors.iter().any(|error| {
+            error["source"]["parameter"]
+                .as_str()
+                .is_some_and(|p| p.starts_with("page["))
+        })
+    })
+}
+
+#[sqlx::test(migrations = false)]
+async fn every_list_route_refuses_page_or_links_it(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let projects = definition(COLLECTION, json!([{"name": "title", "type": "STRING"}]));
+    let define = definitions_path(&h.a, None);
+    let (status, body) = h
+        .call(Method::POST, &define, &h.a, Some(h.a.admin), Some(projects))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.post(&h.a, h.a.admin, COLLECTION, json!({"title": "one"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let record = body["data"]["id"].as_str().unwrap().to_owned();
+    let table = include_str!("../snapshots/kn_core__routes__tests__route_table.snap");
+    let mut paged = Vec::new();
+    let mut problems = Vec::new();
+    for line in table.lines() {
+        let Some(("GET", path)) = line.split_once(' ') else {
+            continue;
+        };
+        if !path.starts_with("/{slug}/api/") {
+            continue;
+        }
+        let Some(concrete) = concrete(path, h.a.slug, &record) else {
+            continue;
+        };
+        let (status, body) = h
+            .get(
+                &format!("{concrete}?page[size]=1{}", required_query(path)),
+                &h.a,
+                h.a.admin,
+            )
+            .await;
+        if status == StatusCode::BAD_REQUEST && refuses_page(&body) {
+            continue;
+        }
+        if status != StatusCode::OK {
+            problems.push(format!("{path}: {status} {body}"));
+            continue;
+        }
+        if !body["data"].is_array() {
+            continue;
+        }
+        paged.push(path);
+        let names: &[&str] = if TOP_PAGE_ONLY.contains(&path) {
+            &["self"]
+        } else {
+            &["self", "first", "last"]
+        };
+        for name in names {
+            if !body["links"][*name].is_string() {
+                problems.push(format!("{path}: no links.{name}: {body}"));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{problems:#?}");
+    for path in [
+        "/{slug}/api/_search",
+        "/{slug}/api/admin/config/applies",
+        "/{slug}/api/admin/config/audit",
+        "/{slug}/api/admin/config/types/{type}/items",
+        "/{slug}/api/{collection}",
+        "/{slug}/api/{collection}/_history",
+        "/{slug}/api/{collection}/{id}/_history",
+    ] {
+        assert!(paged.contains(&path), "{path} pages: {paged:?}");
+    }
+}

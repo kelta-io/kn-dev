@@ -1,0 +1,401 @@
+# kn-edge — agent guide
+
+Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
+Read it first. This file adds what is specific to this repo. The slice spec is
+[`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md).
+
+**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's Phase 4 exception
+(kn-dev `CLAUDE.md` rule 10) permits merging by squash auto-merge after every required check is
+green; the PR body identifies security paths. Restore the ordinary human-review/auto-merge
+restriction when the Phase 4 gate passes.
+
+## Package map
+
+| Crate / path | Owns | Spec |
+|---|---|---|
+| `crates/kn-edge-core` | the whole request pipeline, the registries, their config handlers and the startup tasks. **No Pingora type, no Pingora dependency** (M10, checked in CI) | p1/10 |
+| `pipeline` | **the seam** (below): `RequestHead`, `Edge::decide` → `Decision`, `ForwardPlan`, `Reply`, `ResponseEdits`, `Edge::on_upstream_response`, `Edge::failure_reply`, `ListenerSettings`, `Edge::dispatcher` | Request pipeline |
+| `startup` | `register(service, &edge, &nats)`: startup tasks 1–8, the background tasks, the `nats` health check, the NATS drain | Startup, readiness and shutdown |
+| `bootstrap` | `EdgeConfig` (`NAMES`, `VARS`, `Topology`): exit `78`, one line per variable, never a value; `IssuerBase`, `UpstreamUrl`, `Upstreams` | Bootstrap config |
+| `framing`, `health` | step 1's HTTP/1.1 framing check; which requests go to kn-service's health router | Limits → Framing; Listeners and trust |
+| `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
+| `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check); a tenant's module routes are matched from its document (kn-dev p4/06, below) | Route registry contract; Tenant resolution |
+| `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
+| `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal` or `service`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
+| `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
+| `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
+| `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
+| `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
+| `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
+| `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, or `none` for a guest; `Policies::check_as`); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{scriptHashes}` and `{isolatedUiOrigin}` (kn-dev p4/14 C8: the isolated origin or `'none'`, never empty; the edge's own replies always `'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
+| `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat` or `service`); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
+| `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). The protocol copy is kn-protocol `packages/system-modules/kn-edge/`; change both together | Route registry contract; Settings |
+| `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
+| `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
+| `proxy` | `EdgeProxy`, the `ProxyHttp` impl: every hook calls the seam; the upstream peer and pool; `failure_reply` for every transport failure; `early_reply` for every refusal Pingora makes before a filter (fork patch (e)); M5's error-log suppression | the seam |
+| `proxy_protocol` | PROXY v1/v2 (`ppp`): trust before any read, the header timeout, exact reads | M3 |
+| `trace`, `cli` | the request span and the upstream `traceparent`; `kn-edge [serve]` | Observability; Bootstrap config |
+
+Deep dives: [`docs/routes.md`](docs/routes.md) (the route table), [`docs/pingora.md`](docs/pingora.md)
+(the fork, its patches, the residuals and the fallback), [`docs/operations.md`](docs/operations.md)
+(bootstrap values, listeners, PROXY, readiness, shutdown, key rotation).
+
+## The seam (kn-edge-core ↔ adapter)
+
+The adapter turns each request head into a `RequestHead` and acts on what `Edge::decide` says.
+It decides nothing itself.
+
+- `RequestHead { method: String, target: Vec<u8>, version, headers: HeaderMap, peer, proxy_source,
+  chunked, content_length }`: the method token and the raw target as received; `proxy_source` is
+  the PROXY header's source when there is one.
+- `Edge::decide(&head, Phase) -> Decision` (async). `Phase` is `Starting`, `Ready` or
+  `Draining`, read from `kn_service::Readiness` per request.
+  - `Decision::Health`: serve the request with kn-service's health router
+    (`IntakeContext::health`). Only `GET`/`HEAD` on `/actuator/health`, `…/liveness`,
+    `…/readiness` and `/actuator/info`, before the route table and before readiness.
+  - `Decision::Reply(Reply { status, headers, body, close })`: write it; close the connection
+    when `close`.
+  - `Decision::Forward(Box<ForwardPlan>)`: forward the request as follows.
+    - Connect to `plan.upstream` (`host:port`).
+    - Send `plan.method` and `plan.target` byte for byte.
+    - Call `plan.apply_request_headers(&mut headers)`. It removes `plan.remove` (the stripped
+      headers, the client's `traceparent`/`tracestate`, and `Authorization`/`Cookie` unless the
+      route forwards credentials). Then it sets `X-Request-Id`, `X-Forwarded-For`,
+      `X-Forwarded-Proto`, `X-Forwarded-Host` and, on tenant routes, `Kn-Assertion`. `Host` is
+      kept.
+    - Send the edge span's own `traceparent`. `plan.trace` says whether the client's context is
+      the parent (trusted proxy) or only a link.
+    - Stream the body, at most `plan.max_body_bytes`, and use `plan.timeouts`.
+    - Retry only when `plan.retry_idempotent`, and only on a stale pooled connection.
+    - Refuse an upgrade when `plan.deny_upgrades` (every route but a `ws` one). On a `ws` route
+      allow it, bound each direction of the tunnel by `plan.timeouts.idle`, and tunnel after the
+      upstream's `101`; any other status is a normal response (kn-dev spec p2/02 E8).
+- When the upstream answers: `Edge::on_upstream_response(&plan, status, &headers)`. On `Pass`, take
+  `plan.response.for_upstream(&headers)` (`ResponseEdits`) and apply it: remove its `remove` (every
+  `Kn-*` header of the upstream response, on every route) and the names it sets, then `set`, then
+  `append`. `for_upstream` fills the profile's `{scriptHashes}` from the upstream's
+  `Kn-Script-Hashes` (`headers::script_hashes`: 1 to 8 `'sha256-…='` tokens, else nothing; a
+  broken header logs a warning without its value) and warns once per profile when a profile
+  without `{scriptHashes}` gets the header (kn-dev spec p2/09a C5, X5, X6; docs/operations.md →
+  Response headers). `ResponseEdits::apply(&mut HeaderMap)` does the same on a `HeaderMap`. On
+  `Refuse(reply)` (a `101` on a route that denies upgrades), drop the upstream connection and
+  write `reply`. A `101` on a `ws` route passes with its own headers: only its `Kn-*` headers go
+  and `X-Request-Id` is added (no profile, so a draining `Connection: close` never breaks it).
+- When the transport fails before the response: `Edge::failure_reply(&plan, Failure)`.
+  - `ConnectRefused` and `Reset` answer `502 UPSTREAM_UNAVAILABLE`.
+  - `ConnectTimeout`, `ReadTimeout` and `WriteTimeout` answer `504 UPSTREAM_TIMEOUT`.
+  - `BodyTooLarge` answers `413` and closes both connections.
+- After every forwarded request, call `Edge::record_response(&plan, status)` with the status the
+  client got. The edge's own replies are counted inside `decide`.
+- When Pingora refuses a request before any filter (the fork's `early_error_response`: a head it
+  cannot parse or validate, one over its 64 KiB cap, `CONNECT`): write
+  `Edge::early_reply(EarlyRefusal, Option<EarlyHead>, client)`. It answers the envelope with the
+  `api` profile and `Connection: close` (`400` `BAD_REQUEST` or `INVALID_PATH`, `431`, `405`), so
+  no answer is Pingora's bare one.
+- Per accepted connection: `Edge::listener_settings()`. It holds the PROXY mode and trusted
+  senders, the header timeout, the connection cap, keep-alive, the header-read, body-idle and
+  write-idle deadlines, the upstream idle timeout and the header byte limit.
+- Wiring in `main()`:
+  - `Edge::from_config(&EdgeConfig)`.
+  - `startup::register(Service::new(..), &edge, &nats)` before any listener serves.
+  - The adapter's listeners run under `kn_service::Process`.
+
+## The adapter (`crates/kn-edge`)
+
+- `kn_edge::service(&edge, &nats, listener, &AdapterOptions)` is the whole edge as a kn-service
+  `Service`: no axum route, the public listener as an `Intake` (`kn_edge::intake`), then
+  `startup::register`. `kn_edge::bind(addr)` binds the public socket inside the runtime. The
+  split binary (`cli.rs`) and kn-dev's `kn` both build it; `kn` also hands
+  `edge.signer().public_key_pem()` to its in-process verifiers.
+- `kn-edge serve` (the default): `read_split()` (exit `78`), then `kn_service::serve_with`:
+  telemetry, the health listener on `KN_EDGE_HEALTH_PORT`, `KN_EDGE_THREADS` workers, SIGTERM.
+- The listener owns the accept loop (`listener.rs`). Per connection it reads
+  `Edge::listener_settings()`, applies the cap, PROXY, and builds a Pingora `ServerSession` per
+  request: header reads unbounded inside Pingora (`set_keepalive(Some(0))`) and bounded by the
+  head deadline outside it; body reads and writes by Pingora's per-I/O timeouts. On
+  `IntakeContext::stop` it stops accepting, closes idle connections and waits for in-flight
+  requests (`TaskTracker`).
+- `ws` routes (kn-dev spec p2/02): the peer allows the upgrade only there; Pingora tunnels after
+  core's `101`, with fork patch (f) ending the tunnel only on an upgraded body's end (M2:
+  `proxy_it::ws_burst_2000_no_resets`, zero resets in 2,000 sockets). The tunnel keeps its
+  connection slot and ends at `edge.upstream.ws-idle-timeout-ms` without a byte, or at the
+  shutdown deadline.
+- `EdgeProxy` (`proxy.rs`) maps Pingora's hooks to the seam. The connection's peer and PROXY
+  source reach each request through Pingora's connection user context. `fail_to_proxy` writes
+  only edge replies (`Edge::failure_reply` or the refusal), never Pingora's;
+  `early_error_response` (fork patch (e)) writes `Edge::early_reply` for what Pingora refuses
+  before any other hook; a downstream error is counted, not answered; `suppress_error_log` keeps
+  both out of Pingora's `ERROR` log; `request_summary` prints the method and path only.
+- Pingora's `ServerConf` is built in code: `threads = 1` (the pool is
+  `upstream_keepalive_pool_size × threads`), `max_retries = 2` (one retry), the grace fields
+  inert.
+
+## Rules of this repo
+
+- **Pingora only in `crates/kn-edge`.** No Pingora type in kn-edge-core's API or dependencies:
+  CI's `Pingora fork` job fails otherwise. A Pingora upgrade replaces the adapter, nothing else.
+- **Every Pingora crate comes from the fork** `kelta-io/pingora`, through `[patch.crates-io]` in
+  the workspace root (kn-dev's `kn` carries the same table). Never add a Pingora crate without
+  its patch line. A Pingora bump needs the fork rebased and `proxy_it::smuggling_corpus` green
+  ([`docs/pingora.md`](docs/pingora.md)). There is no tokio cap.
+- **Build Pingora's `ServerConf` in code.** Never load a Pingora YAML file:
+  `deny.toml` ignores the `unsafe-libyaml` advisory on that ground.
+- **Edge errors are JSON:API documents, rendered by `kn-jsonapi`** (spec p2/40 A24):
+  `errors::render` builds `ErrorObject`s and calls `kn_jsonapi::errors`, never its own JSON.
+  Every refusal on an API path (`/api/**`, `/{slug}/api/**`, absolute-form targets by their
+  path) or with no parsed head answers `application/vnd.api+json`, whatever `Accept` says
+  (`errors::answers_json_api`); other paths (shell pages) answer the same document as
+  `application/json` unless `Accept` names JSON:API. `errors::tests::always_json_api` covers
+  each refusal.
+- **Registries change only in `ConfigChanged` handlers** (rule 3; `Edge::dispatcher`). The
+  startup loads run once, after the subscriptions exist; afterwards only the handlers swap the
+  tenant registry, the route table, the policies, the settings and the principal cache. A
+  handler error returns `Err`, so the dispatcher redelivers `reloaded`. A lower `version` (route
+  table, policies) is ignored.
+- **Never log a token, an assertion, a key or a header value.** `RequestHead`, `ForwardPlan` and
+  `Signer` print no header value, no query and no assertion in `Debug`. Audit events name the
+  reason, never the credential.
+- **`PolicyDenied` and `InsufficientPermissions` are decisions; `AccessDenied` and
+  `PolicyUnavailable` are not.** The first three answer `403`, but only a decision is an
+  `access.denied` audit event (kn-dev spec p2/11). A Cedar error on a usable snapshot stays
+  `AccessDenied`. A snapshot that cannot decide now (transport disconnected, follower
+  resynchronizing, tenant entry or document not loaded, closed or below its minimum, platform set
+  closed) is `PolicyUnavailable`: `503 SERVICE_UNAVAILABLE` with `Retry-After: 1`, never `403`
+  (kn-dev spec p2/14 → Convergence window). `Edge::authorize_confirmed` waits on a pending refresh
+  and checks again when the snapshot published during the check, so a convergence never stands as
+  a deny. `Edge::report_denial` runs on the check's final answer, after confirm-before-deny. The
+  report never changes or delays an answer: `Reporter::record` takes a short lock and makes no call.
+- **Fail closed.** A refused first route table, policy set or a missing bucket keeps the edge
+  not ready. Any Cedar construction or evaluation error is `403 Access denied`; a snapshot that
+  is not usable is `503`, and neither is ever an allow. A setting outside its schema reads as the
+  compiled default.
+- **Tests use fake names only** (`acme`, `app.example.test`, `auth.example.test`); keys are
+  generated at test time (`testing.rs`).
+
+## Test commands
+
+```bash
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo nextest run --workspace --all-features
+cargo test --doc --workspace
+cargo deny check
+```
+
+The NATS tests (`revocation::tests::*`, `startup::tests::*`, kn-edge's `smoke` and
+`shutdown_it`) start their own NATS 2.11 container through `kn_nats::testing::NatsServer`
+(Docker). Stub upstreams run on loopback. CI runs the org template with `nats: true`, plus the
+`Pingora fork` job (`.github/workflows/ci.yml`).
+
+kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/mod.rs`):
+
+- `proxy_it`: the public listener in process (a loaded `EdgeBuilder` edge under
+  `kn_service::Process`), a raw HTTP/1.1 client and a raw upstream that records every request
+  byte for byte. Each test sets its own settings and upstream behaviour. `Action::Upgrade`
+  answers a `101` (`common::switching_protocols`) and echoes every byte after it: the `ws`
+  tests (`ws_*`, `non_101_from_core_passes_through`) use it with `common::ws_handshake`.
+- `assertion_e2e`: an upstream with kn-service's `Verifier` accepts the edge's assertion.
+- `smoke`, `shutdown_it`: the built binary (`CARGO_BIN_EXE_kn-edge`) over NATS, a stub core
+  (internal API and forwarded requests) and a stub kn-identity; SIGTERM through `kill`.
+  `Binary::start_with` changes the fakes before the binary loads from them.
+- `kn-edge-core`'s `testing` feature exposes the fakes, the stub routers
+  (`EdgeBuilder::core_router`, `identity_router`) and the log capture to these tests.
+
+```bash
+cargo nextest run -p kn-edge --test proxy_it          # the adapter, in process
+cargo nextest run -p kn-edge --test smoke --test shutdown_it   # the binary (Docker for NATS)
+```
+
+## Image and releases
+
+The image build holds an exclusive target-cache mount through source-input refresh, Cargo
+build and binary copy. All context files except cached target artifacts get fresh mtimes, so
+another branch's newer fingerprints cannot select stale local code (kn-dev p2/39).
+
+`Dockerfile` builds the `kn-edge` image (kn-dev spec p1/12, D4): the split binary `kn-edge` (`serve`
+by default) as a static musl binary on distroless, plus busybox's `wget` for a compose healthcheck;
+it exposes 8080. A split install and kn-dev's split and gate stacks run it; `distribution.yaml` pins
+it by digest.
+
+- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
+  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-edge:<version>` (the tag
+  without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
+  prints the digest. The package is private: pulling it needs a token with `read:packages`.
+- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
+  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
+  reuse a tag (`git ls-remote --tags origin` first).
+- **Into the platform:** a tag changes nothing that runs until kn-dev pins it. First a pin-only
+  kn-dev PR moves the tag in `kn/Cargo.toml` (the all-in-one `kn` image, which kn-dev's `main`
+  publishes); then `python3 scripts/distribution.py pin` in a second kn-dev PR records this
+  image's tag, commit and digest in `distribution.yaml`. That PR's merge runs kn-dev's gate
+  (`gate.yml`) on both topologies with the pinned images (kn-dev `CLAUDE.md` → `distribution.yaml`).
+- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
+  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`; the Pingora fork is
+  public); CI forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git
+  dependency adds its mount line in the same PR as its deploy key.
+- **Locally**, with your own GitHub key in the agent or a token:
+
+```bash
+docker build --ssh default -t kn-edge .
+GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-edge .
+```
+
+
+## Phase 2 edge knobs
+
+The edge declares its bootstrap names in `kn_edge_core::bootstrap::VARS`; shared SCHEMA
+variables are not redeclared. The database-free split binary uses NatsBootstrap's declared-name
+validation and the same edge parser, without requiring DB/encryption credentials. kn's
+commands pass this declaration next to identity's. There is no split_vars/unknown-name copy.
+
+robots.txt reads `edge.robots-txt` on every request (HEAD retains the stored byte length).
+Upstream resolution reads `edge.upstream.dns-ttl-seconds` per connection; zero bypasses cached
+answers. The settings client's timeout follows `edge.internal-call.timeout-ms` through a weak
+live platform view. NATS drain receives only the remaining process shutdown budget. Route
+validation reads `kn_routes::ApiPrefixes::contract()`, shared with migrate and reserved names.
+The SDK dependency is one tag, for every crate.
+
+## P2/14 principal binding prerequisite
+
+Edge Principal consumes authenticated Core `profileId`. JWT and PAT route decisions run
+inside the existing principal-cache invalidation epoch, covering policy evaluation and JWT
+status freshness rather than cache insertion alone. A raced RPC reply is discarded and one
+bounded refresh obtains the current binding; another race or refresh failure denies. Tenant
+policy/current-grant compilation remains pending; this increment does not claim P2/14 or
+acceptance completion. No Phase2 tags/releases.
+
+## Candidate build metadata (p2/39)
+
+The authenticated Docker build captures actual locked all-features Cargo metadata before
+compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.json` via
+`--output type=local,dest=<private-evidence-dir>`; it is excluded from the final runtime image.
+Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
+main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
+New tags/releases remain held until all Phase 2 work and its full gate are complete.
+
+The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
+verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
+package token and existing read-only dependency keys, emits a unique candidate transport tag
+and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
+that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
+created. Actual hosted publication and full candidate-gate validation remain separate checks.
+
+P2/14 closed tenant admission emits the existing bounded internal `authz.error` audit event
+with a static stage. Snapshot unavailability records only ready/usable, installed/minimum
+revision and local/follower epoch integers; it excludes principal IDs, grants, policy text and
+credentials. It distinguishes observed invalidation from an actual Cedar policy denial during
+real-process integration diagnosis; publicly, the first answers `503` with `Retry-After: 1`
+(`PolicyUnavailable`) and only the second `403`.
+
+P2/14 startup ordering: before Edge creates its config consumer, its supervised startup task
+checks Core's existing usable tenant-policy exports. Production Core makes those usable only
+after draining its captured historical outbox prefix. The preflight closes admission, validates
+and discards documents, retains only their maximum revision watermark, and never installs
+or reopens a snapshot. Edge then subscribes and
+performs the existing authoritative ALL load before Ready. Historical bootstrap messages
+therefore precede this subscription instead of replaying behind Ready; live changes after
+subscription still invalidate and reload through the existing handlers. No request fetch,
+notification suppression, new endpoint, grace period or last-good fallback exists.
+
+P2/14 tenant-policy catch-up: only actual HTTP503 policy responses retry inside one
+`edge.internal-call.timeout-ms` budget, separated by `edge.tenant-policies.retry-delay-ms`.
+The target remains invalidated; ordinary requests never fetch policies. Other statuses, parse
+errors, timeout exhaustion and genuine follower loss retain fail-closed recovery.
+
+Keep one SDK SourceID throughout Edge and its composed consumers (kn-sdk-rust v0.19.0 at P2/25).
+This source update does not establish Identity/Core17 runtime acceptance; the earlier
+SDK486678 Edge68a1088 artifact remains a distinct qualified source for the repair cohort.
+
+## P4/06 module routes
+
+kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes.
+
+- `TenantPolicyDoc.module_routes` is the tenant document's `moduleRoutes`: optional (the edge
+  deploys first), kept raw, then checked with `kn_routes::module::check_document` and compiled
+  last in `Compiled::compile` (`tenant_policies::ModuleRoutes`). A refused member is `Refused` on
+  its own: the document still loads, module paths answer `503`, and
+  `kn_edge_module_routes_refused_total` counts it. `tenant-modules` is in `INPUT_NAMES`.
+- Step 7: `Edge::module_route` runs when the table's match is the `module-routes` handler
+  (`core.modules.routes`). Keep its order: preflight to step 8, anonymous `401` unless a `public`
+  route matches, `404` for any miss, and the one refresh only after the credential verifies.
+  `TenantPolicies::module_routes` never waits and never calls core: do not route an anonymous
+  request through `settled` or `confirm_behind`.
+- The derived route is then the route of every later step. `is_module_route` (owner
+  `module:<id>`) refuses `amr` `service`. `Kind::Sse` refuses a PAT and signs `cexp`/`cjti`, as
+  `Kind::Ws` does. `pat_claim` treats the handler's match as a route that authenticates a PAT.
+  `errors::is_api_target` takes a second segment `modules`; `ApiCalls` skips `public` derived
+  routes; `ForwardPlan.route_id` and the metrics label are `metrics::MODULE_ROUTE_LABEL`.
+- The `module` response-header profile is in the package seed. There is no module upstream:
+  `kn_routes::Service` stays closed, and a derived route targets `kn-core`.
+- Tests: `testing::module_routes()` and `FakeCore::set_module_routes`;
+  `routing::tests` (the match), `pipeline::tests` (each step), `tenant_policies::tests` (the
+  member), `proxy_it::module_sse_route_streams_under_the_module_profile`.
+
+## P4/14 the isolated host
+
+kn-dev spec p4/14 C2, C3, C6, C8; [`docs/operations.md`](docs/operations.md) → The isolated host.
+
+- `settings::isolated_host` parses `edge.isolated-ui.origin` (the issuer base's URL rule, no path)
+  and refuses one equal to the issuer's origin or host or to `platform.public-base-url`'s origin
+  (`PREFIXES` reads that one kn-core key). `Parsed.isolated` is `None` (isolated UI off) for an
+  empty or refused value, or when the effective `edge.response-headers` has no `isolated-ui`
+  profile; a refusal logs its reason, never the value, once per settings snapshot.
+- `Edge::decide`, right after step 4: a request whose normalized `Host` is the isolated host loses
+  `Authorization` and `Cookie`, answers in the `isolated-ui` profile, and any method but
+  `GET`/`HEAD` is `405`. `routing::locate(.., on_isolated_host, ..)` gives it only `/robots.txt`
+  (root, tenantless) or `Base::IsolatedUi` tenant routes; after the find, any other match is `404`.
+  On every other host `/{slug}/module-ui` and below is `Scope::NotFound` in `locate`.
+- `headers::Fills::isolated_ui_origin` fills `{isolatedUiOrigin}`; `Profiles::upstream_templates`
+  holds every value an upstream's answer fills differently from an edge reply (`{scriptHashes}` or
+  `{isolatedUiOrigin}`), and `has_script_hashes` drives the unused-hash warning.
+  `ResponseEdits.upstream_allow_origin` (`route.cors == Cors::Upstream`) keeps an upstream's
+  `Access-Control-Allow-Origin`; every other route removes it.
+- Tests: `settings::tests::isolated_*`, `routing::tests::isolated_*`, `::module_ui_paths_*`,
+  `::no_isolated_host_when_unset`, `::cookies_and_authorization_dropped_on_the_isolated_host`,
+  `::upstream_allow_origin_passes_only_on_isolated_ui_routes`, `headers::tests::isolated_*`,
+  `::script_hashes_fill_isolated_ui`, `::frame_src_none_*`, `::edge_replies_frame_src_none`;
+  `testing::route_feed` carries `core.ui.isolated`.
+
+## P2/25 guest admission
+
+`Auth::Guest` with an `Authorization` header is `required`, whatever the header holds. With none,
+`Edge::admit_guest` runs after step 12: `TenantPolicies::guest_gate` (the closed-snapshot answer,
+`guest.enabled`, the route check as the fixed `User` `guest`), then the budgets, then the forward
+with today's `tid`-only assertion. `guest_gate` never waits and never calls core: do not route it
+through `settled` or `confirm_behind`, since anonymous callers could then hold connections open
+and drive `authz-head`. `Entry::guest_last_known` survives closures, so `503` and `401` stay
+apart. The document's `guest` is optional until a later release; core sends it only after this
+edge is deployed. `core.api` stays `required` until spec 18's ledger exists, so this branch is
+dormant. Spec 18's `admission::LedgerGuests` implements `guest::GuestLedger`. `RATE_LIMIT_EXCEEDED`
+and `RATE_LIMIT_UNAVAILABLE` are spec 18's codes.
+
+## P2/11 security audit log
+
+The edge's
+part is the `cip` claim and the `access.denied` reporter; core's `POST /internal/audit-events`
+stores what it sends (kn-core vendors this package's `edge.audit.*` settings). kn-audit's builder
+validates each event, and `audit::tests::details_schema_matches_catalog` holds the edge to the
+catalog. The `authz.denied` line stays, one per denial: it is telemetry beside the coalesced event.
+
+## P2/18 rate admission
+
+The durable ledger is in kn-core; the edge only asks it. `Edge::preauth` runs before `learn`, and
+`Edge::postauth` after the credential on an API target; a guest route debits through
+`admission::LedgerGuests` after taking its slot. An unlimited policy makes no call, holds no
+context and reads no clock. Strict readers answer `503 RATE_LIMIT_UNAVAILABLE` for a value they
+cannot read: core must ship its definitions before an edge that reads them. There are no retries:
+a reply that misses any of the five echoes is `503`. The context supervisor is a background task,
+so readiness does not wait for a context and a finite path answers `503` until it holds one.
+`testing::FakeCore::rate_reply` scripts the ledger; `admission/it.rs` is the pipeline's test map.
+
+## P5/19 the CLI's files
+
+kn-dev spec p5/19 C25. The package seed's `edge.response-headers` has the `static` profile
+(`nosniff` and `no-referrer` only: kn-cli's own `Cache-Control` stands;
+`headers::tests::static_profile_leaves_caching_and_policy_to_the_upstream`), the profile of
+kn-core's route `cli.files` (`/cli/**`). The service `kn-cli` (`kn_routes::Service::Cli`,
+kn-sdk-rust v0.39.0) has the optional upstream `KN_CLI_URL`, read in both topologies like
+`KN_SHELL_URL`: a route table naming `kn-cli` compiles without it, and its routes answer `503`
+(`pipeline::tests::an_unset_kn_cli_url_answers_unavailable`, `bootstrap::tests::cli_url_is_optional`).

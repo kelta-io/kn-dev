@@ -1,0 +1,70 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "data": [
+      {
+        "attributes": {
+          "amount": null,
+          "createdAt": "<time>",
+          "name": "Gamma",
+          "slug": "gamma",
+          "updatedAt": "<time>"
+        },
+        "id": "acc-3",
+        "links": {
+          "self": "/tenant-a/api/accounts/acc-3"
+        },
+        "relationships": {
+          "createdBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          },
+          "owner": {
+            "data": null
+          },
+          "region": {
+            "data": {
+              "id": "reg-2",
+              "type": "regions"
+            }
+          },
+          "updatedBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          }
+        },
+        "type": "accounts"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    },
+    "links": {
+      "first": "/tenant-a/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=2",
+      "last": "/tenant-a/api/accounts?page%5Bnumber%5D=2&page%5Bsize%5D=2",
+      "next": null,
+      "prev": "/tenant-a/api/accounts?page%5Bnumber%5D=1&page%5Bsize%5D=2",
+      "self": "/tenant-a/api/accounts?page%5Bnumber%5D=2&page%5Bsize%5D=2"
+    },
+    "meta": {
+      "page": {
+        "number": 2,
+        "size": 2,
+        "total": 3,
+        "totalPages": 2
+      }
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts?page[number]=2&page[size]=2",
+  "status": 200
+}

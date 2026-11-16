@@ -1,0 +1,60 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next configuration export
+  version: 1.0.0
+  description: |
+    Approved P2/20 wire only. Current active nonportal VIEW_SETUP AND CUSTOMIZE_APPLICATION
+    plus current underlying READ/exposure/field authority are required. Complete bounded
+    coherent authorized snapshot or explicit whole refusal; no partial masked tree.
+    SDK RO-RR/writer fences, strict codec and native CLI publication are pending runtime work.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug: { default: acme }
+security:
+  - bearer: []
+paths:
+  /api/admin/config/exports:
+    post:
+      operationId: exportConfigTree
+      x-kn-caller: admin
+      x-kn-no-location: true
+      summary: Compute a complete deterministic configuration file set without mutations.
+      description: |
+        Omitted roots=whole; explicit roots[]=none (manifest-only). Closure forbidden without
+        roots; explicit roots default exact. dependants-with-dependencies first freezes reverse
+        closure from roots then adds forward dependencies, never reverse-traversing newly added
+        shared dependencies. Excludes/external requirements are explicit, current-authorized.
+        A missing/foreign/hidden root follows current admission/existence rules; only an existing
+        authorized non-tree root returns422 ROOT_NOT_EXPORTABLE. No Notify/history/outbox write.
+        Response has no durable resource/read URL/Location; ID equals aggregate digest.
+        Return all exact files including config-tree.json; validate complete inventory/annotations,
+        UTF8 hashes and framed digest before accepting. No pagination, output truncation or cache.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-export.v1.schema.json#/$defs/RequestDocument' }
+      responses:
+        '200':
+          description: Complete verified file-set operation result; not persisted.
+          headers:
+            Cache-Control: { schema: { const: 'private, no-store' } }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-export.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }

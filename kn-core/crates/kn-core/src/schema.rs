@@ -1,0 +1,603 @@
+//! The core schema: `migrations/` embedded in the binary, applied by `kn-core migrate` with
+//! history in `_kn_migrations_core` (spec p1/02; contract in `docs/schema.md`).
+
+use kn_db::migrate::Migrations;
+
+/// The `kn-core` binary's migrate command; its `serve` names it while the schema is behind.
+pub const MIGRATE_COMMAND: &str = "kn-core migrate";
+
+/// The core migrations, history table `_kn_migrations_core`.
+pub fn migrations() -> Migrations {
+    Migrations::new("core", sqlx::migrate!("./migrations"))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use kn_db::DbOptions;
+    use kn_db::testing::{Convention, Exception, TestDatabase, check_catalog, history_exceptions};
+    use kn_db::{SchemaName, TenantId, TenantScope};
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::testing::{migrated, sqlstate};
+
+    #[sqlx::test(migrations = false)]
+    async fn catalog_follows_conventions(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: catalog").await.unwrap();
+        let mut exceptions = history_exceptions(&[super::migrations()]);
+        // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
+        exceptions.extend(kn_outbox::testing::catalog_exceptions());
+        exceptions.extend(crate::testing::module_store_exceptions());
+        // The export fence is a lock target with no column and no row (spec p2/20).
+        exceptions.extend(
+            [Convention::Ids, Convention::Types, Convention::Names]
+                .map(|c| Exception::new("kn_export_catalog_guard", c, "a lock target")),
+        );
+        if let Err(violations) = check_catalog(&mut tx, &["public"], &exceptions).await {
+            panic!("the core schema breaks the conventions:\n{violations}");
+        }
+        tx.rollback().await.unwrap();
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn core_tables_are_exactly(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY 1",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        insta::assert_snapshot!(tables.join("\n"));
+    }
+
+    /// Spec p3/01: core's copy of kn-jobs's queue tables is exactly kn-jobs's shape.
+    #[sqlx::test(migrations = false)]
+    async fn job_queue_tables_match_kn_jobs(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: job queue").await.unwrap();
+        if let Err(mismatch) = kn_jobs::testing::check_queue_tables(&mut tx, &kn_jobs::JobQueue::core()).await {
+            panic!("migration 0050's queue tables differ from kn-jobs's:\n{mismatch}");
+        }
+        tx.rollback().await.unwrap();
+    }
+
+    /// Migration SQL is not templated (R18): `${…}` reaches the database as written.
+    #[sqlx::test(migrations = false)]
+    async fn dollar_brace_survives_migration(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let dir = std::env::temp_dir().join(format!("kn-core-r18-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("0001_placeholders.sql"),
+            "CREATE TABLE r18_probe (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());\n\
+             COMMENT ON TABLE r18_probe IS 'kept as written: ${tenant} ${flyway:user}';",
+        )
+        .unwrap();
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let sets = [
+            crate::schema::migrations(),
+            kn_db::migrate::Migrations::new("r18", migrator),
+        ];
+        let result = kn_db::migrate::run(&tdb.database(), &sets, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let comment: String = sqlx::query_scalar("SELECT obj_description('r18_probe'::regclass, 'pg_class')")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(comment, "kept as written: ${tenant} ${flyway:user}");
+    }
+
+    #[sqlx::test(migrations = false)]
+    async fn no_admin_bypass_policy(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let policies: Vec<(String, String)> = sqlx::query_as(
+            "SELECT c.relname::text, p.polname::text FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid \
+             WHERE c.relnamespace = 'public'::regnamespace ORDER BY 1, 2",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        // Spec p1/03's tenant tables get the same one policy; its platform tables none.
+        let expected: Vec<(String, String)> = [
+            "activity_source",
+            "approval_assignment",
+            "approval_process",
+            "approval_request",
+            "audit_event",
+            "audit_intake_key",
+            "audit_pending",
+            "audit_receipt",
+            "audit_storage_usage",
+            "auth_method",
+            "authz_revision",
+            "auto_number_counter",
+            "collection",
+            "component",
+            "config_apply",
+            "config_git_push",
+            "config_git_save_branch",
+            "config_plan_approval",
+            "credential",
+            "credential_read_window",
+            "credential_secret",
+            "credential_state",
+            "credential_test",
+            "credential_test_budget",
+            "credential_type",
+            "data_record_version",
+            "event_dead_letter",
+            "event_type",
+            "field",
+            "field_type",
+            "flow",
+            "flow_run",
+            "flow_run_step",
+            "flow_signal",
+            "flow_tool",
+            "global_picklist",
+            "identity_creation_receipt",
+            "identity_profile_security",
+            "identity_tenant_security",
+            "identity_user_security",
+            "job_queue",
+            "job_queue_dead",
+            "job_run",
+            "job_type",
+            "list_view",
+            "member_quota",
+            "message_template",
+            "module_fetch_budget",
+            "module_task",
+            "module_wasm_binding",
+            "outbox",
+            "outbox_dead",
+            "package_install",
+            "package_resource",
+            "permission",
+            "personal_access_token",
+            "platform_user",
+            "profile",
+            "profile_field_permission",
+            "profile_object_permission",
+            "profile_system_permission",
+            "quota_usage",
+            "rate_tenant_head",
+            "rate_tenant_realm",
+            "rate_tenant_receipt",
+            "record_version",
+            "scheduled_job",
+            "search_coverage",
+            "search_reindex",
+            "search_retry",
+            "setting_value",
+            "tenant",
+            "tenant_module",
+            "tenant_module_apply",
+            "tenant_module_blob",
+            "tenant_module_budget",
+            "tenant_module_health",
+            "tenant_module_notice",
+            "tenant_module_route",
+            "tenant_module_subscription",
+            "tenant_module_version",
+            "tenant_module_version_file",
+            "trigger_type",
+            "ui_input_tenant_head",
+            "ui_menu",
+            "ui_message",
+            "ui_route",
+            "ui_setup_category",
+            "ui_slot_assignment",
+            "ui_theme",
+            "ui_view",
+            "user_entitlement",
+            "validation_rule",
+        ]
+        .iter()
+        .map(|table| ((*table).to_owned(), "tenant_isolation".to_owned()))
+        .collect();
+        assert_eq!(policies, expected, "tenant_isolation only, on the tenant tables");
+    }
+
+    /// Spec p1/05: `0002_outbox.sql` made the tables the linked kn-outbox expects (columns,
+    /// keys, reloptions, policies, grants).
+    #[sqlx::test(migrations = false)]
+    async fn outbox_tables_match_kn_outbox(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: queue tables").await.unwrap();
+        if let Err(mismatch) = kn_outbox::testing::check_queue_tables(&mut tx).await {
+            panic!("{mismatch}");
+        }
+        tx.rollback().await.unwrap();
+        let outbox = kn_outbox::Outbox::connect(&db).await.unwrap();
+        assert_eq!(outbox.partitions(), Some(16));
+    }
+
+    /// Outside a platform transaction the app role has DML only (C17): it cannot alter a table,
+    /// drop a policy, turn RLS off or create a table.
+    #[sqlx::test(migrations = false)]
+    async fn app_role_has_dml_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut conn = tdb.app_connection().await;
+        for statement in [
+            "ALTER TABLE tenant ADD COLUMN extra text",
+            "DROP POLICY tenant_isolation ON tenant",
+            "ALTER TABLE tenant DISABLE ROW LEVEL SECURITY",
+            "ALTER TABLE ONLY tenant NO FORCE ROW LEVEL SECURITY",
+            "DROP TABLE tenant_db_role",
+            "CREATE TABLE public.extra (id uuid PRIMARY KEY)",
+            "DROP FUNCTION kn_pinned_tenant()",
+            "SELECT count(*) FROM tenant_db_role",
+            "INSERT INTO tenant_db_role (id, role_name, pinned_tenant_id) VALUES (gen_random_uuid(), 'x', gen_random_uuid())",
+        ] {
+            let error = sqlx::query(statement).execute(&mut conn).await.unwrap_err();
+            assert_eq!(sqlstate(&error), "42501", "{statement}: {error}");
+        }
+        let grants: Vec<(String, String)> = sqlx::query_as(
+            "SELECT table_name::text, privilege_type::text FROM information_schema.role_table_grants \
+             WHERE grantee = current_user AND table_schema = 'public' ORDER BY 1, 2",
+        )
+        .fetch_all(&mut conn)
+        .await
+        .unwrap();
+        let dml = ["DELETE", "INSERT", "SELECT", "UPDATE"];
+        // The outbox tables get DML through kn_platform's default privileges (spec p1/05); RLS
+        // still keeps a TenantTx to its own tenant's rows and out of the platform queue.
+        // Spec p1/03's tables likewise: RLS scopes its tenant tables, and its platform tables
+        // (`package_state`, `package_platform_resource`) have no policy, so a TenantTx reads none.
+        // Spec p1/04's: `setting_value` is a tenant table; `tier`, `setting_definition` and
+        // `setting_platform_value` are platform tables. Spec p1/10's `edge_route`,
+        // `edge_route_version` and `edge_route_policy` are platform tables. Spec p1/11's
+        // `ui_route` and `ui_setup_category` are tenant tables. Spec p2/06's `quota_usage` is a
+        // tenant table. Spec p2/09's `component` is a tenant table too, and so are spec p3/01's
+        // `job_*` tables and `scheduled_job` (a worker's claim reads the queue in a `PlatformTx`).
+        // Kn-dev spec p3/11's `approval_*` tables are tenant tables. Kn-dev spec p4/02's
+        // `module_signing_key` and `module_signing_key_rotation` are platform tables.
+        let tables = [
+            "activity_source",
+            "approval_assignment",
+            "approval_process",
+            "approval_request",
+            "audit_event",
+            "audit_intake_key",
+            "audit_pending",
+            "audit_receipt",
+            "audit_storage_usage",
+            "auth_method",
+            "authz_revision",
+            "auto_number_counter",
+            "collection",
+            "component",
+            "config_apply",
+            "config_git_push",
+            "config_git_save_branch",
+            "config_plan_approval",
+            "credential",
+            "credential_read_window",
+            "credential_secret",
+            "credential_state",
+            "credential_test",
+            "credential_test_budget",
+            "credential_type",
+            "data_record_version",
+            "edge_route",
+            "edge_route_policy",
+            "edge_route_version",
+            "event_dead_letter",
+            "event_type",
+            "field",
+            "field_type",
+            "flow",
+            "flow_run",
+            "flow_run_step",
+            "flow_signal",
+            "flow_tool",
+            "global_picklist",
+            "identity_creation_receipt",
+            "identity_profile_security",
+            "identity_tenant_security",
+            "identity_user_security",
+            "job_queue",
+            "job_queue_dead",
+            "job_run",
+            "job_type",
+            "kn_export_catalog_guard",
+            "list_view",
+            "member_quota",
+            "message_template",
+            "migrate_once_step",
+            "module_blob",
+            "module_fetch_budget",
+            "module_signing_key",
+            "module_signing_key_rotation",
+            "module_task",
+            "module_version",
+            "module_version_file",
+            "module_wasm_binding",
+            "outbox",
+            "outbox_dead",
+            "outbox_partition",
+            "package_install",
+            "package_platform_resource",
+            "package_resource",
+            "package_state",
+            "permission",
+            "personal_access_token",
+            "platform_admin",
+            "platform_audit_event",
+            "platform_audit_pending",
+            "platform_audit_receipt",
+            "platform_credential",
+            "platform_credential_read_window",
+            "platform_credential_secret",
+            "platform_credential_state",
+            "platform_credential_test",
+            "platform_credential_test_budget",
+            "platform_event_dead_letter",
+            "platform_outbox",
+            "platform_outbox_dead",
+            "platform_user",
+            "profile",
+            "profile_field_permission",
+            "profile_object_permission",
+            "profile_system_permission",
+            "quota_usage",
+            "rate_authority",
+            "rate_context",
+            "rate_install_marker",
+            "rate_ip_head",
+            "rate_ip_realm",
+            "rate_ip_receipt",
+            "rate_tenant_head",
+            "rate_tenant_realm",
+            "rate_tenant_receipt",
+            "record_version",
+            "scheduled_job",
+            "search_coverage",
+            "search_reindex",
+            "search_retry",
+            "setting_definition",
+            "setting_platform_value",
+            "setting_value",
+            "tenant",
+            "tenant_module",
+            "tenant_module_apply",
+            "tenant_module_blob",
+            "tenant_module_budget",
+            "tenant_module_health",
+            "tenant_module_notice",
+            "tenant_module_route",
+            "tenant_module_subscription",
+            "tenant_module_version",
+            "tenant_module_version_file",
+            "tier",
+            "trigger_type",
+            "ui_input_head",
+            "ui_input_tenant_head",
+            "ui_menu",
+            "ui_message",
+            "ui_route",
+            "ui_setup_category",
+            "ui_slot_assignment",
+            "ui_theme",
+            "ui_view",
+            "user_entitlement",
+            "validation_rule",
+        ];
+        let mut expected: Vec<(String, String)> = tables
+            .iter()
+            .flat_map(|t| dml.iter().map(|p| ((*t).to_owned(), (*p).to_owned())))
+            // Kn-dev spec p4/05 C17: the module dead-letter view is read-only.
+            .chain([("tenant_module_dead_letter".to_owned(), "SELECT".to_owned())])
+            .collect();
+        expected.sort();
+        assert_eq!(grants, expected, "DML only, and none on tenant_db_role (kn_platform's)");
+    }
+
+    /// R10 on core's own `kn_pinned_tenant()`: it reads `tenant_db_role`, which the app role
+    /// cannot, and a pinned login sees only its tenant whatever its binding says.
+    #[sqlx::test(migrations = false)]
+    async fn pinned_login_sees_only_its_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        sqlx::query(
+            "INSERT INTO tenant (id, slug, data_schema, name, edition, status, updated_at) VALUES \
+             ('00000000-0000-7000-8000-00000000000a', 'tenant-a', 'tenant_a', 'A', 'PROFESSIONAL', 'ACTIVE', now()), \
+             ('00000000-0000-7000-8000-00000000000b', 'tenant-b', 'tenant_b', 'B', 'PROFESSIONAL', 'ACTIVE', now())",
+        )
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let mut conn = tdb.app_connection().await;
+        let unpinned: Option<uuid::Uuid> = sqlx::query_scalar("SELECT kn_pinned_tenant()")
+            .fetch_one(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(unpinned, None, "the app role is not pinned");
+
+        sqlx::query(
+            "INSERT INTO tenant_db_role (id, role_name, pinned_tenant_id) \
+             VALUES ('00000000-0000-7000-8000-0000000000aa', $1, '00000000-0000-7000-8000-00000000000a')",
+        )
+        .bind(tdb.app_role())
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let unbound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(unbound, ["tenant-a"], "no binding");
+
+        let b = TenantScope::new(
+            TenantId::parse("00000000-0000-7000-8000-00000000000b").unwrap(),
+            SchemaName::parse("tenant_b").unwrap(),
+        );
+        let db = tdb.db();
+        let mut tx = db.begin_tenant(&b).await.unwrap();
+        let bound: Vec<String> = sqlx::query_scalar("SELECT slug FROM tenant")
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(bound, ["tenant-a"], "bound to b, the pin wins");
+        tx.rollback().await.unwrap();
+    }
+
+    /// Slice 02 seeds nothing (C14), nor does slice 03: with no tenant, migrate writes only the
+    /// `package_state` row of the core package (spec p1/03 C30), which `serve` readiness reads,
+    /// and the package's platform content (spec p1/04: the tiers and the setting definitions),
+    /// each with its provenance row and one platform event. Slice p1/10 adds the system modules'
+    /// platform content (kn-edge's setting definitions, spec p1/04 Q5) the same way, and the
+    /// route table and policies with their versions and one platform event each. Slice p2/06 adds
+    /// core's seeded tier values of the quotas (spec p2/06 → Seed content).
+    #[sqlx::test(migrations = false)]
+    async fn fresh_install_has_no_seed_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let mut admin = tdb.admin().await;
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT c.relname::text, \
+                    (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I', c.relname), \
+                                                         false, true, '')))[1]::text::bigint \
+             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname NOT LIKE '\\_kn\\_migrations\\_%' \
+             ORDER BY 1",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        assert!(!rows.is_empty());
+        // `outbox_partition`'s rows are structure, not data: their count is the partition count
+        // (spec p1/05 Q3).
+        let package = core_model::package::core().unwrap();
+        let count = |resource: &str| {
+            package
+                .platform
+                .iter()
+                .filter(|f| f.resource == resource)
+                .map(|f| f.records.len() as i64)
+                .sum::<i64>()
+        };
+        let (core_definitions, tiers) = (count("setting-definitions"), count("tiers"));
+        let tier_values = count("setting-platform-values");
+        let module_definitions: i64 = core_modules::seed::packages(&crate::wiring::registry().unwrap())
+            .unwrap()
+            .iter()
+            .map(|p| core_settings::definitions::of_package(p).len() as i64)
+            .sum();
+        assert!(module_definitions > 0, "kn-edge's definitions");
+        let definitions = core_definitions + module_definitions;
+        let routes = crate::edge::declared_routes().unwrap().len() as i64;
+        // Spec p4/01 C22: one registry row per seeded module, with its files and their blobs.
+        let seed = core_modules::seed::modules().unwrap();
+        let module_versions = seed.len() as i64;
+        let module_files = seed.iter().map(|m| m.files.len() as i64).sum::<i64>();
+        let module_blobs = seed
+            .iter()
+            .flat_map(|m| m.files.iter().map(|f| f.sha256.clone()))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len() as i64;
+        let platform_content = [
+            ("edge_route".to_owned(), routes),
+            ("edge_route_policy".to_owned(), 1),
+            ("edge_route_version".to_owned(), 1),
+            ("migrate_once_step".to_owned(), 1),
+            ("module_blob".to_owned(), module_blobs),
+            ("module_version".to_owned(), module_versions),
+            ("module_version_file".to_owned(), module_files),
+            (
+                "package_platform_resource".to_owned(),
+                definitions + tiers + tier_values,
+            ),
+            (
+                "platform_outbox".to_owned(),
+                definitions + tiers + tier_values + 2 + module_versions,
+            ),
+            ("setting_definition".to_owned(), definitions),
+            ("setting_platform_value".to_owned(), tier_values),
+            ("tier".to_owned(), tiers),
+            ("ui_input_head".to_owned(), 1),
+        ];
+        let seeded: Vec<(String, i64)> = rows
+            .iter()
+            .filter(|(table, n)| *n > 0 && table != "outbox_partition" && table != "package_state")
+            .cloned()
+            .collect();
+        assert_eq!(seeded, platform_content, "seed rows");
+        let state: Vec<(String, String)> = sqlx::query_as("SELECT package_key, package_hash FROM package_state")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(state, [("core".to_owned(), crate::testing::core_hash())]);
+    }
+
+    /// Spec p2/06 → Seed content: a deployment migrated in Phase 1 holds core's tiers as
+    /// `CURRENT` content; migration 0014 makes them `SEEDED`, and the next `migrate` leaves an
+    /// operator's change to them as it is.
+    #[sqlx::test(migrations = false)]
+    async fn phase1_tiers_become_seeded(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = TestDatabase::provision(pool, connect).await;
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let dir = std::env::temp_dir().join(format!("kn-core-p1-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for entry in std::fs::read_dir(&source).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_str().unwrap().to_owned();
+            if name.as_str() < "0014" {
+                std::fs::copy(&path, dir.join(&name)).unwrap();
+            }
+        }
+        let migrator = sqlx::migrate::Migrator::new(dir.as_path()).await.unwrap();
+        let phase1 = [kn_db::migrate::Migrations::new("core", migrator)];
+        let result = kn_db::migrate::run(&tdb.database(), &phase1, &[], &DbOptions::default()).await;
+        std::fs::remove_dir_all(&dir).unwrap();
+        result.unwrap();
+
+        let mut admin = tdb.admin().await;
+        let tier = uuid::Uuid::now_v7();
+        sqlx::query("INSERT INTO tier (id, code, label, updated_at) VALUES ($1, 'FREE', 'Starter', now())")
+            .bind(tier)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO package_platform_resource (id, package_key, resource_type, natural_key, resource_id, \
+             content_hash, package_version, state, updated_at) \
+             VALUES ($1, 'core', 'tiers', 'FREE', $2, 'phase-1', '0.0.0', 'CURRENT', now())",
+        )
+        .bind(uuid::Uuid::now_v7())
+        .bind(tier)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+
+        crate::testing::migrate(&tdb).await;
+        let label: String = sqlx::query_scalar("SELECT label FROM tier WHERE code = 'FREE'")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        assert_eq!(label, "Starter", "seed content is never updated");
+        let states: Vec<(String, String)> = sqlx::query_as(
+            "SELECT natural_key, state FROM package_platform_resource \
+             WHERE package_key = 'core' AND resource_type = 'tiers' ORDER BY 1",
+        )
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+        assert_eq!(
+            states,
+            ["ENTERPRISE", "FREE", "PROFESSIONAL", "UNLIMITED"].map(|code| (code.to_owned(), "SEEDED".to_owned()))
+        );
+    }
+}

@@ -1,0 +1,274 @@
+//! The revoke procedure (spec p1/09b → The revoke procedure): the one way any path ends access.
+//!
+//! In the caller's `TenantTx`, under the user lock of the one user its selector names:
+//!
+//! 1. `UPDATE identity.grant SET revoked_at = now(), revoke_reason = $reason WHERE <selector>
+//!    AND revoked_at IS NULL RETURNING id, client_id`;
+//! 2. read those grants' access tokens that may still pass a check
+//!    (`access_expires_at > now() - 120 s`), with the transaction's `now()`;
+//! 3. enqueue one `KN_REVOCATIONS` marker per token on kn-identity's own outbox
+//!    (`kn_revocation::enqueue_access_revoked`).
+//!
+//! The caller commits through [`Revocations::commit`], which commits the transaction through the
+//! outbox and then writes one `security` line `grant.revoked` per grant. A rolled-back
+//! transaction leaves no marker and revokes nothing.
+
+use kn_config::Secret;
+use kn_db::TenantTx;
+use kn_outbox::{Outbox, OutboxError, PendingReceipt};
+use sqlx::Row as _;
+use uuid::Uuid;
+
+use crate::store::sql::UserLock;
+
+/// Which of the locked user's grants to revoke. Every selector names one user: the lock's.
+#[derive(Clone, Copy, Debug)]
+pub enum Selector<'a> {
+    /// One grant.
+    Grant(Uuid),
+    /// The grant of a redeemed code (its `code_hash`).
+    Code(&'a Secret<[u8; 32]>),
+    /// The grants bound to a browser session's public `sid`.
+    Session(Uuid),
+    /// Every grant of the user.
+    User,
+    /// Every grant of the user except one (the password change's caller grant).
+    UserExcept(Uuid),
+    /// Every grant of the user created before a status change (spec 09b → Ending access: the
+    /// `statusChangedAt` rule).
+    UserCreatedBefore(jiff::Timestamp),
+}
+
+/// Why a grant was revoked: the `CHECK` list of `identity.grant.revoke_reason`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// End-session.
+    SignOut,
+    /// A rotated refresh token presented again.
+    RefreshReuse,
+    /// A redeemed code presented again.
+    CodeReuse,
+    /// `/oauth2/revoke`.
+    ClientRevoke,
+    /// A password change (self-service or forced).
+    PasswordChange,
+    /// Approved administrative reset: revoke OIDC sessions/grants, preserving PATs.
+    AdminReset,
+    /// The user left `ACTIVE` (or is gone).
+    UserInactive,
+    /// The tenant left `ACTIVE`.
+    TenantInactive,
+}
+
+impl Reason {
+    /// The stored value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::SignOut => "sign-out",
+            Self::RefreshReuse => "refresh-reuse",
+            Self::CodeReuse => "code-reuse",
+            Self::ClientRevoke => "client-revoke",
+            Self::PasswordChange => "password-change",
+            Self::AdminReset => "admin-reset",
+            Self::UserInactive => "user-inactive",
+            Self::TenantInactive => "tenant-inactive",
+        }
+    }
+}
+
+/// Why the procedure failed. Every case leaves the transaction to roll back.
+#[derive(Debug, thiserror::Error)]
+pub enum RevokeError {
+    /// A database error.
+    #[error(transparent)]
+    Db(#[from] sqlx::Error),
+    /// The outbox refused the marker or the commit.
+    #[error(transparent)]
+    Outbox(#[from] OutboxError),
+    /// The transaction could not begin.
+    #[error(transparent)]
+    Begin(#[from] kn_db::DbError),
+    /// The request has no tenant scope.
+    #[error("no tenant scope")]
+    NoTenant,
+}
+
+/// One revoked grant, for the `security` line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevokedGrant {
+    /// The grant id.
+    pub id: Uuid,
+    /// Its user.
+    pub user_id: Uuid,
+    /// Its client.
+    pub client_id: String,
+    /// Why.
+    pub reason: Reason,
+    /// The markers written for its access tokens.
+    pub markers: usize,
+}
+
+/// The revocations of one transaction: the markers waiting for the commit and the grants to log.
+#[derive(Debug, Default)]
+pub struct Revocations {
+    pending: Vec<PendingReceipt>,
+    grants: Vec<RevokedGrant>,
+}
+
+const UPDATE_GRANT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND id = $4 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_CODE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND code_hash = $4 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_SESSION: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND session_sid = $4 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_USER: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_USER_EXCEPT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND id <> $4 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_USER_BEFORE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND created_at < to_timestamp($4::double precision / 1000000) \
+     AND revoked_at IS NULL RETURNING id, client_id";
+/// The access tokens that may still pass a check: unexpired, or expired less than the marker
+/// margin ago (spec 09b step 2). `now_ms` is the transaction's clock.
+const LIVE_ACCESS: &str = "SELECT t.grant_id, t.access_jti, \
+     (extract(epoch FROM t.access_expires_at) * 1000)::bigint AS exp_ms, \
+     (extract(epoch FROM now()) * 1000)::bigint AS now_ms \
+     FROM identity.grant_token t \
+     WHERE t.tenant_id = $1 AND t.grant_id = ANY($2) AND t.access_expires_at > now() - ($3::double precision * interval '1 second')";
+
+impl Revocations {
+    /// No revocation yet.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The grants revoked so far.
+    pub fn grants(&self) -> &[RevokedGrant] {
+        &self.grants
+    }
+
+    /// Runs the revoke procedure for `selector` in `tx` under `lock`, and keeps the markers for
+    /// [`Revocations::commit`]. Answers how many grants it revoked now.
+    ///
+    /// # Errors
+    ///
+    /// A database or outbox error; the caller rolls back.
+    pub async fn revoke(
+        &mut self,
+        outbox: &Outbox,
+        tx: &mut TenantTx<'_>,
+        lock: &UserLock,
+        selector: Selector<'_>,
+        reason: Reason,
+    ) -> Result<usize, RevokeError> {
+        lock.check(tx)?;
+        let tenant = tx.tenant().as_uuid();
+        let user = lock.user();
+        let base = |sql: &'static str| sqlx::query(sql).bind(tenant).bind(user).bind(reason.as_str());
+        let query = match selector {
+            Selector::Grant(id) => base(UPDATE_GRANT).bind(id),
+            Selector::Code(hash) => base(UPDATE_CODE).bind(hash.expose().to_vec()),
+            Selector::Session(sid) => base(UPDATE_SESSION).bind(sid),
+            Selector::User => base(UPDATE_USER),
+            Selector::UserExcept(id) => base(UPDATE_USER_EXCEPT).bind(id),
+            Selector::UserCreatedBefore(at) => base(UPDATE_USER_BEFORE).bind(crate::store::sql::micros_f64(at)),
+        };
+        let rows = query.fetch_all(tx.conn()).await?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let mut revoked = Vec::with_capacity(rows.len());
+        for row in &rows {
+            revoked.push(RevokedGrant {
+                id: row.try_get("id")?,
+                user_id: user,
+                client_id: row.try_get("client_id")?,
+                reason,
+                markers: 0,
+            });
+        }
+        let ids: Vec<Uuid> = revoked.iter().map(|g| g.id).collect();
+        let tokens = sqlx::query(LIVE_ACCESS)
+            .bind(tenant)
+            .bind(&ids)
+            .bind(kn_nats::buckets::REVOCATION_MARGIN.as_secs_f64())
+            .fetch_all(tx.conn())
+            .await?;
+        for token in &tokens {
+            let grant: Uuid = token.try_get("grant_id")?;
+            let jti: Uuid = token.try_get("access_jti")?;
+            let exp_ms: i64 = token.try_get("exp_ms")?;
+            let now_ms: i64 = token.try_get("now_ms")?;
+            let pending = kn_revocation::enqueue_access_revoked(outbox, tx, jti, exp_ms, now_ms).await?;
+            self.pending.push(pending);
+            if let Some(g) = revoked.iter_mut().find(|g| g.id == grant) {
+                g.markers += 1;
+            }
+        }
+        let count = revoked.len();
+        self.grants.extend(revoked);
+        Ok(count)
+    }
+
+    /// Commits `tx` through `outbox` with every marker, then writes one `security` line
+    /// `grant.revoked` per grant and counts the metrics.
+    ///
+    /// # Errors
+    ///
+    /// Commits additional same-transaction ID-only delivery wakes alongside all revocation
+    /// markers. SDK receipt ownership rejects receipts from another physical transaction.
+    pub async fn commit_with(
+        mut self,
+        outbox: &Outbox,
+        tx: TenantTx<'_>,
+        additional: Vec<PendingReceipt>,
+    ) -> Result<Vec<RevokedGrant>, RevokeError> {
+        self.pending.extend(additional);
+        self.commit(outbox, tx).await
+    }
+
+    /// The commit failed: nothing was revoked.
+    pub async fn commit(self, outbox: &Outbox, tx: TenantTx<'_>) -> Result<Vec<RevokedGrant>, RevokeError> {
+        let tenant = tx.tenant().as_uuid();
+        outbox.commit(tx, self.pending).await?;
+        Ok(Self::log(tenant, self.grants))
+    }
+
+    /// [`Revocations::commit_with`] for a transaction that also wrote audit events: one commit
+    /// wakes both relays.
+    ///
+    /// # Errors
+    ///
+    /// The commit failed: nothing was revoked.
+    pub async fn commit_audited(
+        mut self,
+        outbox: &Outbox,
+        tx: TenantTx<'_>,
+        additional: Vec<PendingReceipt>,
+        audit: crate::audit::Staged,
+        queue: &kn_audit::AuditQueue,
+    ) -> Result<Vec<RevokedGrant>, RevokeError> {
+        let tenant = tx.tenant().as_uuid();
+        self.pending.extend(additional);
+        audit.commit_with(queue, outbox, self.pending, tx).await?;
+        Ok(Self::log(tenant, self.grants))
+    }
+
+    fn log(tenant: Uuid, grants: Vec<RevokedGrant>) -> Vec<RevokedGrant> {
+        for grant in &grants {
+            tracing::info!(
+                target: "security",
+                action = "grant.revoked",
+                tenant_id = %tenant,
+                user_id = %grant.user_id,
+                client_id = %grant.client_id,
+                grant_id = %grant.id,
+                reason = grant.reason.as_str(),
+                markers = grant.markers,
+                "grant revoked"
+            );
+            crate::metrics::grant_revoked(grant.reason, grant.markers);
+        }
+        grants
+    }
+}

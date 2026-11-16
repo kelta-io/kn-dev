@@ -1,0 +1,30 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "INVALID_QUERY",
+        "detail": "Unknown relationship 'bogus' on 'accounts' in include path 'bogus'",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "parameter": "include"
+        },
+        "status": "400",
+        "title": "Bad Request"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts?include=bogus,contacts",
+  "status": 400
+}

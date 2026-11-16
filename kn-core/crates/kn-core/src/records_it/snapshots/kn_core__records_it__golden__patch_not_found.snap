@@ -1,0 +1,28 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "NOT_FOUND",
+        "detail": "Record 'missing' not found in collection 'accounts'",
+        "meta": {
+          "path": "/api/accounts/missing",
+          "requestId": "<request-id>"
+        },
+        "status": "404",
+        "title": "Not Found"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "PATCH accounts/{missing}",
+  "status": 404
+}

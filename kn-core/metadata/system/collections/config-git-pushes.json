@@ -1,0 +1,219 @@
+{
+  "name": "config-git-pushes",
+  "displayName": "Saves to git",
+  "description": "One save of the tenant's configuration to git (spec p3/15 C3-C8): written by POST /api/config-git-pushes and its queue job, never edited. The row also keeps, unexposed, the connection copied at the request. Only the newest config.git.pushes.keep rows of a tenant are kept. Not config: in no tree, export or bundle.",
+  "table": "config_git_push",
+  "fieldGrants": false,
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "title",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200,
+        "pattern": "^[^\\r\\n]+$"
+      },
+      "description": "The commit subject and the pull request title; empty: the ui-messages entry core.configGit.commitTitle."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED"
+      ],
+      "description": "QUEUED, RUNNING, SUCCEEDED or FAILED."
+    },
+    {
+      "name": "outcome",
+      "type": "STRING",
+      "enum": [
+        "COMMITTED",
+        "NO_CHANGES"
+      ],
+      "description": "On SUCCEEDED: COMMITTED or NO_CHANGES."
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "enum": [
+        "CREDENTIAL_UNAVAILABLE",
+        "DESTINATION_BLOCKED",
+        "UNREACHABLE",
+        "TIMEOUT",
+        "TLS_FAILED",
+        "GIT_RATE_LIMITED",
+        "REJECTED",
+        "INSUFFICIENT_ACCESS",
+        "GIT_REPOSITORY_NOT_FOUND",
+        "GIT_REPOSITORY_EMPTY",
+        "GIT_REPOSITORY_PUBLIC",
+        "GIT_BRANCH_NOT_FOUND",
+        "GIT_BRANCH_CONFLICT",
+        "GIT_BRANCH_MOVED",
+        "GIT_TREE_UNSUPPORTED",
+        "GIT_TREE_TOO_LARGE",
+        "GIT_SERVER_ERROR",
+        "UNEXPECTED_ANSWER",
+        "NOT_PERMITTED",
+        "CONFIG_GIT_CONNECTION_CHANGED",
+        "EXPORT_LIMIT_EXCEEDED",
+        "EXPORT_REFERENCE_UNRESOLVED",
+        "EXPORT_PATH_UNREPRESENTABLE",
+        "EXPORT_INCOMPLETE_VISIBILITY",
+        "DEADLINE_EXCEEDED",
+        "ABANDONED",
+        "INTERNAL_ERROR"
+      ],
+      "description": "On FAILED: why (spec p3/15 C11)."
+    },
+    {
+      "name": "environment",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The copied config.git.environment."
+    },
+    {
+      "name": "credential",
+      "type": "STRING",
+      "required": true,
+      "column": "credential_name",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The copied credential's name, never its secret."
+    },
+    {
+      "name": "repository",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 201
+      },
+      "description": "The credential's repository binding, owner/name."
+    },
+    {
+      "name": "baseBranch",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The base branch, once known."
+    },
+    {
+      "name": "baseCommit",
+      "type": "STRING",
+      "validation": {
+        "pattern": "^[0-9a-f]{40}$"
+      },
+      "description": "The base branch's head, once read."
+    },
+    {
+      "name": "branch",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 163
+      },
+      "description": "The save branch, <branch-prefix><environment>."
+    },
+    {
+      "name": "commit",
+      "type": "STRING",
+      "column": "commit_sha",
+      "validation": {
+        "pattern": "^[0-9a-f]{40}$"
+      },
+      "description": "The commit the save branch was moved to."
+    },
+    {
+      "name": "pullRequestNumber",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "The open pull request kept or created; on NO_CHANGES, the one closed, if any."
+    },
+    {
+      "name": "pullRequestUrl",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "<web origin>/<owner>/<name>/pull/<number>, derived, never read from GitHub (spec p3/15 C13)."
+    },
+    {
+      "name": "written",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 0.0
+      },
+      "description": "Files written."
+    },
+    {
+      "name": "removed",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 0.0
+      },
+      "description": "Files removed."
+    },
+    {
+      "name": "unchanged",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 0.0
+      },
+      "description": "Files unchanged."
+    },
+    {
+      "name": "attempts",
+      "type": "INTEGER",
+      "required": true,
+      "validation": {
+        "minValue": 0.0
+      },
+      "description": "Attempts started."
+    },
+    {
+      "name": "queuedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the save was asked."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "description": "The start of the latest attempt."
+    },
+    {
+      "name": "contentSentAt",
+      "type": "DATETIME",
+      "description": "When file content first left for GitHub (audited config-git.content-sent)."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "description": "When the push ended."
+    },
+    {
+      "name": "requestedBy",
+      "type": "LOOKUP",
+      "column": "requested_by_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user who asked."
+    }
+  ]
+}

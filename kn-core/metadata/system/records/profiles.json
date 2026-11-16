@@ -1,0 +1,14 @@
+{
+  "collection": "profiles",
+  "records": [
+    {"name": "System Administrator", "description": "Full, unrestricted access to all features and data", "isSystem": true},
+    {"name": "Standard User", "description": "Read, create, and edit records in all collections", "isSystem": true},
+    {"name": "Read Only", "description": "View all records and reports, no create/edit/delete capability", "isSystem": true},
+    {"name": "Marketing User", "description": "Standard User plus manage email templates and campaigns", "isSystem": true},
+    {"name": "Contract Manager", "description": "Standard User plus manage approval processes", "isSystem": true},
+    {"name": "Solution Manager", "description": "Customize application structure: collections, fields, layouts, picklists, reports", "isSystem": true},
+    {"name": "Minimum Access", "description": "Login only, no data access until explicitly granted via Permission Sets", "isSystem": true},
+    {"name": "Portal User", "description": "An external member: API access and no collection until one is granted", "isSystem": true},
+    {"name": "Guest", "description": "Anonymous callers: read and create on the data collections granted here, nothing else", "isSystem": true}
+  ]
+}

@@ -1,0 +1,165 @@
+{
+  "name": "tenant-module-applies",
+  "displayName": "Module applies",
+  "description": "The consent record of every committed module install, upgrade and uninstall (kn-dev spec p4/03 C3). Written by the apply route only, never updated or purged.",
+  "table": "tenant_module_apply",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "operation",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "install, upgrade or uninstall."
+    },
+    {
+      "name": "moduleId",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The module id."
+    },
+    {
+      "name": "fromVersion",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The version before the apply; null for an install."
+    },
+    {
+      "name": "toVersion",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The version after the apply; null for an uninstall."
+    },
+    {
+      "name": "manifestSha256",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The target (or removed) version's manifest digest."
+    },
+    {
+      "name": "packageSha256",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The target (or removed) version's package digest."
+    },
+    {
+      "name": "planDigest",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The digest of the plan consented to."
+    },
+    {
+      "name": "widened",
+      "type": "JSON",
+      "required": true,
+      "description": "The upgrade's widenings: {kind, pointer, before, after}; [] when nothing widened."
+    },
+    {
+      "name": "removeData",
+      "type": "BOOLEAN",
+      "description": "Whether an uninstall removed the module's data."
+    },
+    {
+      "name": "allowDestructive",
+      "type": "BOOLEAN",
+      "description": "Whether the apply allowed destructive steps."
+    },
+    {
+      "name": "grants",
+      "type": "JSON",
+      "required": true,
+      "description": "The consented grants: {system, objects, fields}."
+    },
+    {
+      "name": "egress",
+      "type": "JSON",
+      "required": true,
+      "description": "The consented egress hosts."
+    },
+    {
+      "name": "credentials",
+      "type": "JSON",
+      "required": true,
+      "description": "The consented credential reads: {key, type}."
+    },
+    {
+      "name": "capabilities",
+      "type": "JSON",
+      "required": true,
+      "description": "The consented capabilities: {kind, key}."
+    },
+    {
+      "name": "counts",
+      "type": "JSON",
+      "required": true,
+      "description": "The package steps per decision: create, update, adopt, delete, keep, orphan."
+    },
+    {
+      "name": "requestId",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The request's id."
+    },
+    {
+      "name": "moduleVersionType",
+      "type": "STRING",
+      "column": "module_version_type",
+      "required": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "The type of the moduleVersion relationship: module-versions."
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "column": "actor_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user who applied."
+    },
+    {
+      "name": "tenantModule",
+      "type": "LOOKUP",
+      "column": "tenant_module_id",
+      "reference": {
+        "collection": "tenant-modules"
+      },
+      "description": "The install; it may be gone (an uninstall)."
+    },
+    {
+      "name": "moduleVersion",
+      "type": "LOOKUP",
+      "column": "module_version_id",
+      "reference": {
+        "typeField": "moduleVersionType"
+      },
+      "description": "The target (or removed) version; it may be gone."
+    }
+  ]
+}

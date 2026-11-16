@@ -1,0 +1,45 @@
+// The audit digest's golden bytes and the catalog's lanes (spec p2/11 → Durable transfer, Audit
+// capacity). Every producer's Rust digest is compared with the same golden file.
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { parse } from 'yaml'
+
+const root = join(import.meta.dirname, '..')
+const examples = join(root, 'schemas/events/examples')
+const catalog = parse(readFileSync(join(root, 'schemas/events/event-types.v1.yaml'), 'utf8'))
+
+function digest(prefix, { producer, schemaVersion, platformActor }, body) {
+  const hash = createHash('sha256').update(prefix)
+  for (const value of [producer, schemaVersion, platformActor ?? '']) hash.update('\0').update(value)
+  return hash.update('\0').update(body).digest('hex')
+}
+
+test('the digest golden file matches its framing', () => {
+  const golden = JSON.parse(readFileSync(join(examples, 'audit-digest.golden.json'), 'utf8'))
+  assert.ok(golden.cases.length >= 4)
+  for (const entry of golden.cases) {
+    const body = readFileSync(join(examples, entry.example), 'utf8').trimEnd()
+    assert.equal(digest(golden.prefix, entry, body), entry.digest, entry.example)
+  }
+})
+
+test('the digest separates every field', () => {
+  const base = { producer: 'kn-core', schemaVersion: 'audit-event.v1', platformActor: null }
+  const one = digest('p', base, '{}')
+  assert.notEqual(one, digest('p', { ...base, platformActor: 'a:b' }, '{}'))
+  assert.notEqual(one, digest('p', { ...base, producer: 'kn-edge' }, '{}'))
+  assert.notEqual(digest('p', { ...base, producer: 'kn-a', schemaVersion: 'b' }, ''), digest('p', { ...base, producer: 'kn-', schemaVersion: 'ab' }, ''))
+})
+
+test('the catalog names the spec\'s lanes', () => {
+  const audit = catalog.eventTypes.filter((entry) => entry.audit)
+  assert.equal(audit.length, 66)
+  const lane = (name) => audit.filter((entry) => entry.lane === name).map((entry) => entry.eventType).sort()
+  assert.deepEqual(lane('containment'), ['claim-link.revoked', 'module-principal.retired', 'module-principal.suspended', 'password.changed', 'pat.revoked', 'tenant-module.disabled', 'tenant-module.failed', 'tenant-module.uninstalled', 'token.reuse-detected', 'user.status-changed'])
+  assert.deepEqual(lane('intake'), ['access.denied'])
+  assert.equal(lane('ordinary').length, 40)
+  assert.ok(audit.filter((entry) => entry.scope === 'platform').every((entry) => !entry.lane))
+})

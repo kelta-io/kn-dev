@@ -1,0 +1,33 @@
+import { fireEvent, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { renderWithShell } from '../testing/shell.tsx';
+import { THEME } from '../testing/theme.ts';
+import { Brand } from './parts.tsx';
+
+const LOGO = { light: 'https://images.example.com/light.png', dark: 'https://images.example.com/dark.png' };
+
+describe('chrome/parts › Brand (spec p2/23 R11)', () => {
+  it('without a theme logo, the product mark', () => {
+    renderWithShell(<Brand />, { theme: THEME });
+    expect(screen.getByTestId('brand-mark')).toHaveAttribute('alt', 'Kelta');
+    expect(screen.queryByTestId('brand-logo')).toBeNull();
+    expect(screen.getByText('Acme Co')).toBeVisible();
+  });
+
+  it('the logo of the resolved mode, named by the workspace', () => {
+    renderWithShell(<Brand />, { theme: { ...THEME, logo: LOGO, defaultMode: 'dark' } });
+    const logo = screen.getByTestId('brand-logo');
+    expect(logo).toHaveAttribute('src', LOGO.dark);
+    expect(logo).toHaveAttribute('alt', 'Acme Co');
+    expect(screen.queryByTestId('brand-mark')).toBeNull();
+  });
+
+  it('a logo that fails to load falls back to the mark', () => {
+    renderWithShell(<Brand />, { theme: { ...THEME, logo: LOGO, defaultMode: 'light' } });
+    const logo = screen.getByTestId('brand-logo');
+    expect(logo).toHaveAttribute('src', LOGO.light);
+    fireEvent.error(logo);
+    expect(screen.queryByTestId('brand-logo')).toBeNull();
+    expect(screen.getByTestId('brand-mark')).toBeVisible();
+  });
+});

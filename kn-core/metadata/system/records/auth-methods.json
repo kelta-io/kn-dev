@@ -1,0 +1,6 @@
+{
+  "collection": "auth-methods",
+  "records": [
+    {"name": "password", "kind": "password", "position": 100, "enabled": true, "userTypes": ["INTERNAL", "PORTAL"], "mfa": {"required": "never"}}
+  ]
+}

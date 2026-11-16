@@ -1,0 +1,135 @@
+# Private rate admission (kn-dev spec p2/18 → technical closure). Never routed by the edge (it
+# answers 404 for `/internal/**`). Caller: kn-edge only, and only on a finite path.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal rate admission
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as `Authorization: Bearer
+    <token>`, compared in constant time; a missing or wrong token answers 401 with no body. That
+    token is the trust boundary: every holder is a trusted deployment service, and a context id
+    is correlation data, not a capability.
+
+    Core derives every key, rate and exemption from its own settings; no field carries one.
+    Bodies are at most 32 KiB, replies 2 KiB. A private status here is never a public rate
+    decision: a proved denial is a `200` decision that the edge renders as its `429`.
+paths:
+  /internal/rate-admission/contexts:
+    post:
+      operationId: createRateAdmissionContext
+      description: |
+        Creates the edge incarnation's context, or returns the existing one: create is idempotent
+        per incarnation, so a lost reply leaks nothing. An expired or fenced incarnation is never
+        resurrected. A context grants no credit, and a new one never resets debt.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/contextCreate' }
+      responses:
+        '201':
+          description: The context.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/context' }
+        '400':
+          description: A malformed body.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: No installed authority, a recovering clock, a fenced incarnation or a full table.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
+  /internal/rate-admission/contexts/renew:
+    post:
+      operationId: renewRateAdmissionContext
+      description: Extends a live context in place. An expired or fenced context is not renewed.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/contextRenew' }
+      responses:
+        '200':
+          description: The context.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/context' }
+        '400':
+          description: A malformed body.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The context is gone, or the clock is unsafe.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
+  /internal/rate-admission/close-through:
+    post:
+      operationId: closeRateAdmissionSequences
+      description: |
+        Raises a realm's closed watermark and collects its receipts. It never creates a realm and
+        refunds nothing. A stale close is idempotent; a watermark ahead of the highest issued
+        sequence is refused without a change.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/closeThrough' }
+      responses:
+        '204':
+          description: Closed.
+        '400':
+          description: A malformed body, or a watermark ahead of the highest issued sequence.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: The context is gone, or the clock is unsafe.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
+  /internal/rate-admission:
+    post:
+      operationId: admitRate
+      description: |
+        One atomic bundle: all its keys debit, or none. The same sequence with the same fingerprint
+        returns the durable receipt and debits nothing; with another fingerprint it is a `400`.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/preauth'
+                - $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/postauth'
+                - $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/guest'
+      responses:
+        '200':
+          description: The decision, allow or deny.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/decision' }
+        '400':
+          description: A malformed body, a fingerprint mismatch or a sequence outside the window.
+        '401':
+          description: A missing or wrong internal token.
+        '503':
+          description: A stale policy revision, an obsolete context, an unsafe clock, a full table or a deadline passed; nothing is promised about a debit.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/rate-admission.v1.schema.json#/$defs/unavailable' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

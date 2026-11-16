@@ -1,0 +1,143 @@
+{
+  "name": "approval-processes",
+  "displayName": "Approval processes",
+  "description": "How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).",
+  "table": "approval_process",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name",
+    "collection"
+  ],
+  "readPermission": [
+    "MANAGE_APPROVALS",
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "writePermission": [
+    "MANAGE_APPROVALS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+      },
+      "description": "The natural key, unique per tenant; what a flow's approval.submit names. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      }
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      }
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "reference": {
+        "collection": "collections"
+      },
+      "description": "The user collection whose records it routes, by name. Immutable after create; the collection cannot be deleted while a process names it."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "An inactive process never applies. Deactivating changes no pending request (C4)."
+    },
+    {
+      "name": "order",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "Without a named process, submit takes the collection's first active process that applies, by order, then name (C3)."
+    },
+    {
+      "name": "condition",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "validation": {
+        "maxLength": 4000
+      },
+      "description": "A BOOLEAN formula over the collection: the process applies only to a record for which it is true. Absent: every record."
+    },
+    {
+      "name": "recordEditability",
+      "type": "STRING",
+      "required": true,
+      "default": "LOCKED",
+      "enum": [
+        "LOCKED",
+        "ADMIN_ONLY"
+      ],
+      "access": true,
+      "description": "While a request is pending: LOCKED, nobody but a platform writer updates or deletes the record; ADMIN_ONLY, a writer whose profile is owner-exempt for the action may (C11, D2)."
+    },
+    {
+      "name": "submitterField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "access": true,
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collection"
+        }
+      },
+      "description": "A single-valued LOOKUP to users on the collection: when set, only the user it names may submit."
+    },
+    {
+      "name": "allowRecall",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "The submitter may recall a pending request. An approvals admin may whatever it says (C8)."
+    },
+    {
+      "name": "allowSelfApproval",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "False: the submitter is never one of their request's approvers (C5, D4)."
+    },
+    {
+      "name": "fieldUpdates",
+      "type": "JSON",
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/$defs/fieldUpdates",
+      "description": "What each outcome (submit, approve, reject, recall) writes on the record, through the write pipeline with the acting user's attribution (C9, C10)."
+    },
+    {
+      "name": "steps",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/approvals/approval-process.v1.schema.json#/properties/steps",
+      "description": "The ordered steps: a name, an optional BOOLEAN condition, the approvers (a user by email, a LOOKUP field to users, or the submitter's manager) and requireAll (C2)."
+    }
+  ]
+}

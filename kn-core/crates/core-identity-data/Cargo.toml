@@ -1,0 +1,39 @@
+[package]
+name = "core-identity-data"
+description = "Users (spec p1/06): the users write rules, the principal invalidation event, the /api/me documents and the sign-in reads core answers for kn-identity."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kn-audit.workspace = true
+base64.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+futures.workspace = true
+getrandom.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-revocation.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+unicode-general-category = "1.1"
+uuid.workspace = true
+
+[dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

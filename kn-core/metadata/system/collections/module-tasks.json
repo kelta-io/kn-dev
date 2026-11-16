@@ -1,0 +1,90 @@
+{
+  "name": "module-tasks",
+  "displayName": "Module tasks",
+  "description": "One async module action call waiting for its outcome (kn-dev spec p4/04 C10, C15a). Written by the flow engine and the task routes only.",
+  "table": "module_task",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "action",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The manifest action's key."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "PENDING, SUCCEEDED, FAILED, EXPIRED or CANCELLED."
+    },
+    {
+      "name": "output",
+      "type": "JSON",
+      "description": "A SUCCEEDED task's output."
+    },
+    {
+      "name": "error",
+      "type": "JSON",
+      "description": "A FAILED task's error: {name, cause}."
+    },
+    {
+      "name": "expiresAt",
+      "type": "DATETIME",
+      "column": "expires_at",
+      "required": true,
+      "description": "The task's deadline; a heartbeat never extends it."
+    },
+    {
+      "name": "lastHeartbeatAt",
+      "type": "DATETIME",
+      "column": "last_heartbeat_at",
+      "description": "The newest heartbeat."
+    },
+    {
+      "name": "completedAt",
+      "type": "DATETIME",
+      "column": "completed_at",
+      "description": "When the task became final."
+    },
+    {
+      "name": "tenantModule",
+      "type": "LOOKUP",
+      "column": "tenant_module_id",
+      "required": true,
+      "reference": {
+        "collection": "tenant-modules"
+      },
+      "description": "The install."
+    },
+    {
+      "name": "run",
+      "type": "LOOKUP",
+      "column": "run_id",
+      "required": true,
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "description": "The flow run."
+    },
+    {
+      "name": "step",
+      "type": "LOOKUP",
+      "column": "step_id",
+      "required": true,
+      "reference": {
+        "collection": "flow-run-steps"
+      },
+      "description": "The waiting step."
+    }
+  ]
+}

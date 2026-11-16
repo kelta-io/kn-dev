@@ -1,0 +1,228 @@
+# Module events' API (kn-dev spec p4/05 §7): a module publishing its own event, and an admin
+# reading, replaying and discarding the dead letters of an install's event deliveries. Documents
+# are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The delivery the platform
+# sends to a module (`POST {baseUrl}/events/{key}`) is `module/openapi.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next module events and their dead letters
+  version: 1.0.0
+  description: |-
+    A module publishes an event of an `event-types` entry its package owns with `POST /api/module-events`, as its install's `SERVICE` principal (the principal token as `Authorization: Bearer`). Core enqueues it through its outbox to `KELTA_EVENTS` (kn-dev spec p4/05 C22): event flows start on a triggerable entry, and other installs' subscriptions receive it.
+
+    An event delivery that a module refused, or that ran out of attempts, is a row of `tenant-module-dead-letters` (`schemas/modules/tenant-module-dead-letter.v1.schema.json`): a system collection (`readOnly`, `kind: log`, `readPermission: [VIEW_SETUP]`) on the generic record routes (`openapi/core/records.yaml`: `filter[tenantModule]`, `filter[subscription]`, oldest first). A generic create or update is `403 READ_ONLY_COLLECTION`. Its two write routes are dedicated and need `MANAGE_MODULES` (a personal access token may): the replay `POST /api/tenant-module-dead-letter-replays` and the discard `DELETE /api/tenant-module-dead-letters/{id}`, matched before the generic `/{collection}/{id}`. The operator's `kn events dead list|replay|discard` reads and writes the same rows through the same functions.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-events:
+    post:
+      operationId: createModuleEvent
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation.
+      summary: A module publishes an event of its own `event-types` entry.
+      description: |-
+        Route `core.module-events` (kn-dev spec p4/05 C22, C23, Annex B), as the install's principal. Checks, in order: (1) the caller is the `SERVICE` principal of an install, else `403 FORBIDDEN`; (2) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (3) `eventType` names an entry of the tenant's catalog whose `owner` is the install's module, else `403 EVENT_TYPE_NOT_OWNED` (the same answer for an unknown name); (4) the body: an `id` that is not a UUID is `400 format` at `/data/id`, an `occurredAt` more than 5 minutes ahead is `400` at its pointer, a `run` that is not one of the tenant's runs is `400 reference`, a serialized `payload` over `modules.events.max-payload-bytes` is `400 maxBytes`, a payload outside the entry's `inputSchema` is `422 EVENT_PAYLOAD_INVALID`; (5) the install's rate `modules.events.publish-max-per-minute`, else `429` with `Retry-After`.
+
+        Then, in one transaction, core enqueues the event for `kelta.event.<tenantId>.<eventType>`: `eventId` the given `id` or a new UUIDv7, `userId` the principal, `correlationId` the named run's root run id or the request's id, `timestamp` `occurredAt` or now. A repeat with the same `id` publishes the same event id again, which the stream's duplicate window, the flow trigger (one run per flow and event) and the deliveries' ids absorb, so a module may retry a lost answer. The publishing install is never sent its own event (C7).
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-event.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The event is enqueued.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-event.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-dead-letters:
+    get:
+      operationId: listTenantModuleDeadLetters
+      x-kn-caller: admin
+      summary: The installs' dead letters (`VIEW_SETUP`), through the generic record list, oldest first.
+      parameters:
+      - name: filter[tenantModule]
+        in: query
+        required: false
+        description: 'An install''s id, with spec p2/40''s operators.'
+        schema:
+          type: string
+      - name: filter[subscription]
+        in: query
+        required: false
+        description: 'A subscription key, with spec p2/40''s operators.'
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of dead letters.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/modules/tenant-module-dead-letter.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-dead-letters/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: getTenantModuleDeadLetter
+      x-kn-caller: admin
+      summary: One dead letter (`VIEW_SETUP`), through the generic record read.
+      parameters:
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The dead letter.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module-dead-letter.v1.schema.json
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteTenantModuleDeadLetter
+      x-kn-caller: admin
+      summary: Discards one dead letter (`MANAGE_MODULES`); it is never delivered.
+      description: |-
+        Route `core.tenant-module-dead-letters.discard` (kn-dev spec p4/05 C18): deletes the row, so the delivery is never sent again. A personal access token may. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. Audited `tenant-module.dead-letter-discarded` with the install, the subscription, the event type and the event id.
+      responses:
+        '204':
+          description: The dead letter is gone.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/tenant-module-dead-letter-replays:
+    post:
+      operationId: createTenantModuleDeadLetterReplay
+      x-kn-caller: admin
+      x-kn-no-location: Nonpersisted replay; its fresh resource id has no GET, list or retained representation.
+      summary: Replays one dead letter to its install (`MANAGE_MODULES`).
+      description: |-
+        Route `core.tenant-module-dead-letter-replays` (kn-dev spec p4/05 C18, Annex C), with relationship `deadLetter`; a personal access token may. Core publishes the stored delivery again to its subject, so only that install's consumer gets it, with the same `deliveryId` and a new message id, starting at attempt 1 and projected under the grants of now; then it deletes the row. An unknown row, another tenant's and a row whose consumer is not an install are `404 NOT_FOUND`. An install that is not `active` is `409 MODULE_NOT_ACTIVE`, and the row stays. Audited `tenant-module.dead-letter-replayed`.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/tenant-module-dead-letter-replay.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The delivery is enqueued again.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/tenant-module-dead-letter-replay.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token, a personal access token, or (`POST /api/module-events`) an install's principal token, verified by the edge.

@@ -1,0 +1,662 @@
+//! Calls to core (spec p1/09a → Internal calls): only spec 06's routes that name kn-identity as
+//! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
+//! (rule 8). kn-identity reads and writes no core table.
+
+pub mod security;
+pub mod sign_in;
+
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+use jiff::Timestamp;
+use kn_audit::receipts::{Lookup, LookupRequest, LookupResponse};
+use kn_config::{Live, Secret};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use url::Url;
+use uuid::Uuid;
+
+/// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
+pub const ROUTES: [(&str, &str); 13] = [
+    ("GET", "/internal/tenants"),
+    ("GET", "/internal/tenants/{id}"),
+    ("GET", "/internal/principals/{tenantId}/{userId}"),
+    ("POST", "/internal/users/lookup"),
+    ("POST", "/internal/users/{userId}/logins"),
+    ("POST", security::ADMISSIONS),
+    ("POST", security::SUBJECTS),
+    ("POST", security::AUTOMATIC_POLICY),
+    ("POST", security::PASSWORD_POLICY),
+    ("POST", security::CREATION_RECEIPTS),
+    ("POST", AUDIT_RECEIPTS),
+    ("GET", PRINCIPAL_GRANT_JWKS),
+    ("GET", sign_in::SIGN_IN_DATA),
+];
+
+/// Core's `principal-grant` keys (kn-dev spec p4/02 C20 (4)): the JWKS of that ring's `next`,
+/// `current` and `previous` keys, read with [`kn_jose::jwk::MAX_JWKS_BYTES`] as its cap.
+pub const PRINCIPAL_GRANT_JWKS: &str = "/internal/modules/principal-grant-jwks";
+
+/// The audit receipt lookup (spec p2/11 → Durable transfer).
+pub const AUDIT_RECEIPTS: &str = "/internal/audit-receipts/lookup";
+
+/// A tenant of `/internal/tenants`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TenantDoc {
+    /// The tenant id.
+    pub id: Uuid,
+    /// Its slug.
+    pub slug: String,
+    /// Tenant display name for identity page titles.
+    pub name: String,
+    /// `PROVISIONING`, `ACTIVE`, `SUSPENDED`, `DECOMMISSIONED`.
+    pub status: String,
+    /// When `status` last changed (spec 09b X17).
+    pub status_changed_at: Timestamp,
+}
+
+impl TenantDoc {
+    /// Whether it answers requests (only `ACTIVE`).
+    pub fn is_routable(&self) -> bool {
+        self.status == "ACTIVE"
+    }
+}
+
+#[derive(Deserialize)]
+struct TenantList {
+    tenants: Vec<TenantDoc>,
+}
+
+/// A principal of `/internal/principals/{tenantId}/{userId}`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Principal {
+    /// The user.
+    pub user_id: Uuid,
+    /// The user's tenant.
+    pub tenant_id: Uuid,
+    /// The email; `null` for a `SERVICE` principal, which has none (kn-dev spec p4/02 C14).
+    #[serde(default)]
+    pub email: Option<String>,
+    /// `INTERNAL`, `PORTAL`, `SERVICE`.
+    pub user_type: String,
+    /// `ACTIVE`, …
+    pub status: String,
+    /// When `status` last changed.
+    pub status_changed_at: Timestamp,
+    /// The profile.
+    #[serde(default)]
+    pub profile_id: Option<Uuid>,
+    /// The profile's name.
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    /// The display name.
+    #[serde(default)]
+    pub display_name: Option<String>,
+    /// The granted system permissions.
+    #[serde(default)]
+    pub system_permissions: Vec<String>,
+    /// The user holds the platform-admin grant.
+    #[serde(default)]
+    pub platform_admin: bool,
+    /// When a `SERVICE` principal was retired for good (its install was uninstalled; kn-dev spec
+    /// p4/02 C16); absent for every other principal.
+    #[serde(default)]
+    pub retired_at: Option<Timestamp>,
+}
+
+/// The user type of a module install's service principal (kn-dev spec p4/02 C14).
+pub const SERVICE: &str = "SERVICE";
+
+impl Principal {
+    /// `ACTIVE` and `INTERNAL`.
+    pub fn is_active_internal(&self) -> bool {
+        self.status == "ACTIVE" && self.user_type == "INTERNAL"
+    }
+
+    /// `ACTIVE`, `SERVICE` and not retired: a principal the service-token grant serves (kn-dev
+    /// spec p4/02 C20 (9)).
+    pub fn is_active_service(&self) -> bool {
+        self.status == "ACTIVE" && self.user_type == SERVICE && self.retired_at.is_none()
+    }
+
+    /// Whether it holds `permission`.
+    pub fn has(&self, permission: &str) -> bool {
+        self.system_permissions.iter().any(|p| p == permission)
+    }
+
+    /// The login a test signs in with: the email, or `""` for a principal without one.
+    #[cfg(test)]
+    pub(crate) fn login(&self) -> &str {
+        self.email.as_deref().unwrap_or_default()
+    }
+
+    /// The display name, or the email when there is none (`""` for neither).
+    pub fn name(&self) -> &str {
+        self.display_name
+            .as_deref()
+            .or(self.email.as_deref())
+            .unwrap_or_default()
+    }
+}
+
+/// A match of `POST /internal/users/lookup`: an `ACTIVE`, non-service user.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoginMatch {
+    /// The user.
+    pub user_id: Uuid,
+    /// The email.
+    pub email: String,
+    /// The profile.
+    #[serde(default)]
+    pub profile_id: Option<Uuid>,
+    /// The profile's name.
+    #[serde(default)]
+    pub profile_name: Option<String>,
+    /// `INTERNAL` or `PORTAL`.
+    pub user_type: String,
+    /// The display name.
+    pub display_name: String,
+    /// The first name, null when blank (userinfo's `given_name`). Absent from a core older than
+    /// the claim decisions, which reads as none.
+    #[serde(default)]
+    pub first_name: Option<String>,
+    /// The last name, null when blank (userinfo's `family_name`); as `first_name`.
+    #[serde(default)]
+    pub last_name: Option<String>,
+    /// The user's last change (userinfo's `updated_at`); as `first_name`.
+    #[serde(default)]
+    pub updated_at: Option<Timestamp>,
+    /// When `status` last changed.
+    pub status_changed_at: Timestamp,
+}
+
+/// Why a call failed.
+#[derive(Debug, thiserror::Error)]
+pub enum CoreError {
+    /// `404`.
+    #[error("not found")]
+    NotFound,
+    /// Unreachable, over the timeout, or any other answer: `503`, never a guess.
+    #[error("core unavailable: {0}")]
+    Unavailable(String),
+}
+
+/// The calls kn-identity makes to core. [`HttpCore`] in production; a stub in tests.
+pub trait CoreApi: Send + Sync + 'static {
+    /// Strict current caller admission, before target locks; missing implementations fail closed.
+    fn security_admit(
+        &self,
+        _request: security::AdmissionRequest,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CallerAdmission, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Privileged target observation; it confers no authority to issue a credential.
+    fn security_subject(
+        &self,
+        _tenant: Uuid,
+        _user: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::SubjectObservation, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Authoritative automatic policy observation, never a cached/default boolean fallback.
+    fn automatic_policy(
+        &self,
+        _tenant: Uuid,
+        _origin: security::Origin,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::AutomaticPolicy, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Authoritative target password policy, admitted before hashing.
+    fn password_policy(
+        &self,
+        _tenant: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::PasswordPolicy, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// Durable Core source receipt proving automatic creation provenance before recognition.
+    fn creation_receipt(
+        &self,
+        _tenant: Uuid,
+        _user: Uuid,
+        _operation: Uuid,
+        _deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(async { Err(security::Error::Unavailable) })
+    }
+    /// `GET /internal/tenants`.
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>>;
+    /// `GET /internal/tenants/{id}`.
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>>;
+    /// `GET /internal/principals/{tenantId}/{userId}`.
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>>;
+    /// `POST /internal/users/lookup` `{tenantId, login}`.
+    fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>>;
+    /// `POST /internal/users/{userId}/logins` `{tenantId}`.
+    fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>>;
+    /// `POST /internal/audit-receipts/lookup`: which of these events core has stored, and its
+    /// storage states. Read-only, on the core timeout.
+    fn audit_receipts(&self, request: LookupRequest) -> BoxFuture<'_, Result<Lookup, CoreError>>;
+    /// `GET /internal/modules/principal-grant-jwks` (kn-dev spec p4/02 C20 (4)): the body, at most
+    /// [`kn_jose::jwk::MAX_JWKS_BYTES`], on the core timeout. A core without it fails closed.
+    fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no principal-grant keys".to_owned())) })
+    }
+    /// `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 C7): the tenant's
+    /// methods, theme and identity copy, at most [`sign_in::MAX_SIGN_IN_DATA_BYTES`], on the core
+    /// timeout. `locales` is already normalized ([`crate::pages::copy::locales`]). A core without
+    /// it fails closed.
+    fn sign_in_data<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _locales: &'a [String],
+    ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
+        Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
+    }
+}
+
+/// Core over HTTP.
+pub struct HttpCore {
+    client: reqwest::Client,
+    base: Url,
+    token: Secret<String>,
+    timeout: Live<Duration>,
+}
+
+impl std::fmt::Debug for HttpCore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpCore")
+            .field("base", &self.base.as_str())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The failure counter's name (Q16).
+pub const FAILURES_METRIC: &str = "identity_core_call_failures_total";
+
+impl HttpCore {
+    /// A client of core at `base` (`KN_CORE_URL`), every call bounded by `timeout`.
+    pub fn new(base: Url, token: Secret<String>, timeout: impl Into<Live<Duration>>) -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            // The per-call timeout below is the live setting; this one is its ceiling.
+            .timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            client,
+            base,
+            token,
+            timeout: timeout.into(),
+        })
+    }
+
+    fn url(&self, path: &str) -> Result<Url, CoreError> {
+        self.base.join(path).map_err(|e| CoreError::Unavailable(e.to_string()))
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder, route: &'static str) -> Result<bytes::Bytes, CoreError> {
+        self.send_capped(request, route, None).await
+    }
+
+    /// [`HttpCore::send`], refusing an answer body over `cap` bytes without reading the rest.
+    async fn send_capped(
+        &self,
+        request: reqwest::RequestBuilder,
+        route: &'static str,
+        cap: Option<usize>,
+    ) -> Result<bytes::Bytes, CoreError> {
+        let request = request.header("authorization", format!("Bearer {}", self.token.expose()));
+        let call = async {
+            let mut response = request
+                .send()
+                .await
+                .map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            match response.status().as_u16() {
+                200..=299 => match cap {
+                    None => response
+                        .bytes()
+                        .await
+                        .map_err(|e| CoreError::Unavailable(e.to_string())),
+                    Some(cap) => {
+                        let mut body = bytes::BytesMut::new();
+                        while let Some(chunk) = response
+                            .chunk()
+                            .await
+                            .map_err(|e| CoreError::Unavailable(e.to_string()))?
+                        {
+                            if body.len() + chunk.len() > cap {
+                                return Err(CoreError::Unavailable(format!("answer over {cap} bytes")));
+                            }
+                            body.extend_from_slice(&chunk);
+                        }
+                        Ok(body.freeze())
+                    }
+                },
+                404 => Err(CoreError::NotFound),
+                status => Err(CoreError::Unavailable(format!("status {status}"))),
+            }
+        };
+        let result = match tokio::time::timeout(self.timeout.get(), call).await {
+            Ok(result) => result,
+            Err(_) => Err(CoreError::Unavailable("timed out".to_owned())),
+        };
+        if let Err(CoreError::Unavailable(error)) = &result {
+            tracing::warn!(route, %error, metric = FAILURES_METRIC, "core call failed");
+        }
+        result
+    }
+
+    async fn get<T: DeserializeOwned>(&self, path: &str, route: &'static str) -> Result<T, CoreError> {
+        let bytes = self.send(self.client.get(self.url(path)?), route).await?;
+        serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+    }
+
+    async fn post(&self, path: &str, body: serde_json::Value, route: &'static str) -> Result<bytes::Bytes, CoreError> {
+        let request = self
+            .client
+            .post(self.url(path)?)
+            .header("content-type", "application/json")
+            .body(body.to_string());
+        self.send(request, route).await
+    }
+}
+
+impl CoreApi for HttpCore {
+    fn creation_receipt(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        operation: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CreationReceipt, security::Error>> {
+        Box::pin(security::creation_receipt(self, tenant, user, operation, deadline))
+    }
+    fn security_admit(
+        &self,
+        request: security::AdmissionRequest,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::CallerAdmission, security::Error>> {
+        Box::pin(security::admit(self, request, deadline))
+    }
+    fn security_subject(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::SubjectObservation, security::Error>> {
+        Box::pin(security::observe(self, tenant, user, deadline))
+    }
+    fn automatic_policy(
+        &self,
+        tenant: Uuid,
+        origin: security::Origin,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::AutomaticPolicy, security::Error>> {
+        Box::pin(security::automatic_policy(self, tenant, origin, deadline))
+    }
+    fn password_policy(
+        &self,
+        tenant: Uuid,
+        deadline: tokio::time::Instant,
+    ) -> BoxFuture<'_, Result<security::PasswordPolicy, security::Error>> {
+        Box::pin(security::password_policy(self, tenant, deadline))
+    }
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CoreError>> {
+        Box::pin(async move {
+            let list: TenantList = self.get("/internal/tenants", ROUTES[0].1).await?;
+            Ok(list.tenants)
+        })
+    }
+
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CoreError>> {
+        Box::pin(async move { self.get(&format!("/internal/tenants/{id}"), ROUTES[1].1).await })
+    }
+
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>> {
+        Box::pin(async move {
+            self.get(&format!("/internal/principals/{tenant}/{user}"), ROUTES[2].1)
+                .await
+        })
+    }
+
+    fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant, "login": login });
+            let bytes = self.post("/internal/users/lookup", body, ROUTES[3].1).await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant });
+            self.post(&format!("/internal/users/{user}/logins"), body, ROUTES[4].1)
+                .await
+                .map(drop)
+        })
+    }
+
+    fn audit_receipts(&self, request: LookupRequest) -> BoxFuture<'_, Result<Lookup, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::to_value(&request).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            let bytes = self.post(AUDIT_RECEIPTS, body, AUDIT_RECEIPTS).await?;
+            let response: LookupResponse =
+                serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            Ok(Lookup::from(response))
+        })
+    }
+
+    fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async move {
+            let request = self.client.get(self.url(PRINCIPAL_GRANT_JWKS)?);
+            self.send_capped(request, PRINCIPAL_GRANT_JWKS, Some(kn_jose::jwk::MAX_JWKS_BYTES))
+                .await
+        })
+    }
+
+    fn sign_in_data<'a>(
+        &'a self,
+        tenant: Uuid,
+        locales: &'a [String],
+    ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
+        // Logged by the caller, once per tenant per minute (`pages::read`).
+        Box::pin(sign_in::read(self, tenant, locales))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::collections::BTreeSet;
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::body::Bytes as Body;
+    use axum::extract::{Request, State};
+    use axum::routing::any;
+
+    use super::*;
+
+    type Seen = Arc<Mutex<Vec<(String, String, String)>>>;
+
+    async fn record(State(seen): State<Seen>, request: Request) -> axum::response::Response {
+        let method = request.method().to_string();
+        let path = request.uri().path().to_owned();
+        let body = axum::body::to_bytes(request.into_body(), 1 << 16)
+            .await
+            .unwrap_or_default();
+        seen.lock()
+            .unwrap()
+            .push((method, path.clone(), String::from_utf8_lossy(&body).into_owned()));
+        let answer = if path == "/internal/tenants" {
+            r#"{"tenants":[]}"#.to_owned()
+        } else if path.starts_with("/internal/tenants/") {
+            r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
+        } else if path.starts_with("/internal/principals/") {
+            r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
+        } else if path.starts_with("/internal/identity/sign-in/") {
+            format!(
+                r#"{{"tenantId":"{}","seeded":true,"methods":[],"theme":null,"locale":"en","messages":{{}}}}"#,
+                path.rsplit('/').next().unwrap_or_default()
+            )
+        } else if path == PRINCIPAL_GRANT_JWKS {
+            r#"{"keys":[]}"#.to_owned()
+        } else if path == "/internal/users/lookup" {
+            r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
+        } else {
+            return axum::response::IntoResponse::into_response(axum::http::StatusCode::NO_CONTENT);
+        };
+        axum::response::Response::new(axum::body::Body::from(Body::from(answer)))
+    }
+
+    async fn serve(router: Router) -> Url {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        Url::parse(&format!("http://{address}")).unwrap()
+    }
+
+    fn pattern_of(path: &str) -> String {
+        path.split('/')
+            .enumerate()
+            .map(|(i, part)| {
+                if Uuid::parse_str(part).is_ok() {
+                    match (path.starts_with("/internal/principals/"), i) {
+                        (false, 4) if path.starts_with("/internal/identity/sign-in/") => "{tenantId}",
+                        (true, 3) => "{tenantId}",
+                        (true, _) => "{userId}",
+                        (false, 3) if path.starts_with("/internal/users/") => "{userId}",
+                        _ => "{id}",
+                    }
+                    .to_owned()
+                } else {
+                    part.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("/")
+    }
+
+    /// C21: the client's routes are exactly the Internal calls table.
+    #[tokio::test]
+    async fn calls_only_spec_06_routes() {
+        let seen: Seen = Arc::default();
+        let url = serve(Router::new().fallback(any(record)).with_state(seen.clone())).await;
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_secs(5)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        core.tenants().await.unwrap();
+        core.tenant(t).await.unwrap();
+        core.principal(t, u).await.unwrap();
+        core.lookup(t, "a@x.test").await.unwrap();
+        core.record_login(t, u).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        // The stub deliberately returns no security DTO: every strict parser must refuse it,
+        // while the actual client still proves each declared HTTP method/path was invoked.
+        assert!(
+            security::admit(&core, security::route_test_admission(), deadline)
+                .await
+                .is_err()
+        );
+        assert!(security::observe(&core, t, u, deadline).await.is_err());
+        assert!(
+            security::automatic_policy(&core, t, security::Origin::RuntimeUser, deadline)
+                .await
+                .is_err()
+        );
+        assert!(security::password_policy(&core, t, deadline).await.is_err());
+        assert!(
+            security::creation_receipt(&core, t, u, Uuid::now_v7(), deadline)
+                .await
+                .is_err()
+        );
+        let lookup = LookupRequest {
+            tenant_id: t,
+            source: crate::audit::PRODUCER.to_owned(),
+            items: Vec::new(),
+        };
+        assert!(core.audit_receipts(lookup).await.is_err());
+        core.principal_grant_jwks().await.unwrap();
+        core.sign_in_data(t, &["en".to_owned()]).await.unwrap();
+        let called: BTreeSet<(String, String)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(m, p, _)| (m.clone(), pattern_of(p)))
+            .collect();
+        let table: BTreeSet<(String, String)> =
+            ROUTES.iter().map(|(m, p)| ((*m).to_owned(), (*p).to_owned())).collect();
+        assert_eq!(called, table);
+    }
+
+    /// kn-dev spec p4/02 C14: a `SERVICE` principal has no email (`null`), may be retired, and
+    /// reads as a principal all the same; its name is its display name.
+    #[test]
+    fn principal_client_reads_a_service_row() {
+        let row = r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":null,"userType":"SERVICE","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","profileId":"00000000-0000-7000-8000-000000000003","profileName":"module-i","displayName":"Example module","systemPermissions":["API_ACCESS"],"platformAdmin":false,"retiredAt":null}"#;
+        let principal: Principal = serde_json::from_str(row).unwrap();
+        assert_eq!(principal.email, None);
+        assert_eq!(principal.user_type, SERVICE);
+        assert_eq!(principal.name(), "Example module");
+        assert!(principal.is_active_service());
+        assert!(!principal.is_active_internal());
+        let retired = row.replace(r#""retiredAt":null"#, r#""retiredAt":"2026-02-01T00:00:00Z""#);
+        let principal: Principal = serde_json::from_str(&retired).unwrap();
+        assert!(principal.retired_at.is_some());
+        assert!(!principal.is_active_service());
+        let internal = row
+            .replace(r#""email":null"#, r#""email":"a@x.test""#)
+            .replace("SERVICE", "INTERNAL")
+            .replace(r#","retiredAt":null"#, "");
+        let principal: Principal = serde_json::from_str(&internal).unwrap();
+        assert_eq!(principal.email.as_deref(), Some("a@x.test"));
+        assert!(!principal.is_active_service());
+    }
+
+    /// C23: `/logins` sends the tenant id only.
+    #[tokio::test]
+    async fn logins_sends_tenant_id_only() {
+        let seen: Seen = Arc::default();
+        let url = serve(Router::new().fallback(any(record)).with_state(seen.clone())).await;
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_secs(5)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        core.record_login(t, u).await.unwrap();
+        let body: serde_json::Value = serde_json::from_str(&seen.lock().unwrap()[0].2).unwrap();
+        assert_eq!(body, serde_json::json!({ "tenantId": t }));
+    }
+
+    /// Rule 8: a core that never answers is a timeout, not a hang.
+    #[tokio::test]
+    async fn every_call_has_a_timeout() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        // Accepts and never answers.
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        let url = Url::parse(&format!("http://{address}")).unwrap();
+        let core = HttpCore::new(url, Secret::new("t".repeat(32)), Duration::from_millis(100)).unwrap();
+        let (t, u) = (Uuid::now_v7(), Uuid::now_v7());
+        let started = std::time::Instant::now();
+        assert!(matches!(core.tenants().await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.principal(t, u).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.lookup(t, "x").await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.record_login(t, u).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(core.tenant(t).await, Err(CoreError::Unavailable(_))));
+        assert!(matches!(
+            core.sign_in_data(t, &[]).await,
+            Err(sign_in::SignInDataError::Unavailable(_))
+        ));
+        assert!(started.elapsed() < Duration::from_secs(3));
+    }
+}

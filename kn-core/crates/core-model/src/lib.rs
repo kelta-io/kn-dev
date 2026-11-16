@@ -1,0 +1,51 @@
+//! The kernel metamodel and the metadata package format (spec p1/03).
+//!
+//! - [`spec`]: collection and field definitions, the package format's collection document.
+//! - [`kernel`]: the six collections declared in Rust.
+//! - [`package`]: the package format and the core package embedded in the binary.
+//! - [`platform`]: platform resources, declared by the slice that owns each platform table.
+//! - [`registry`]: the kernel and a package resolved against the `field-types` catalog and
+//!   checked; `serve` and `migrate` build it without the database (C1).
+//! - [`schema`]: the JSON Schemas kn-protocol publishes, generated from these types.
+//! - [`canonical`]: canonical JSON (compact and pretty) and the content hash (R28).
+//! - [`protocol`]: the kn-protocol schemas kn-core embeds (spec p2/08).
+//! - [`ui_routes`]: the shell's route rows and setup categories, and their package checks
+//!   (spec p1/11).
+
+pub mod activity_sources;
+pub mod canonical;
+pub mod components;
+pub mod kernel;
+pub mod module_bindings;
+pub mod package;
+pub mod platform;
+pub mod protocol;
+pub mod registry;
+pub mod schema;
+pub mod search;
+pub mod spec;
+pub mod ui_routes;
+
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+
+pub use module_bindings::{BindingKind, BindingSpec, ModuleBinding};
+pub use package::{Apply, Manifest, Package, PackageDocument, PlatformFile, RecordFile};
+pub use platform::{PlatformLookup, PlatformResource};
+pub use registry::{
+    AuthorizationVersion, ChildRollup, Collection, CollectionIdentity, Field, Origin, Pattern, RuleEvent, RuleSeverity,
+    SystemCollectionRegistry, ToMany, UniqueKey, ValidationRule, to_many_of,
+};
+
+/// The name of the `validation-rules` collection (spec p2/26).
+pub const VALIDATION_RULES: &str = "validation-rules";
+pub use spec::{
+    Access, AccessWhen, AutoNumberSpec, Classification, CollectionSpec, FieldSpec, FlowAccess, FormulaReturnType,
+    FormulaSpec, Kind, ModuleWrite, OnDelete, OwnerScope, OwnerSpec, ReferenceSpec, RollupCondition, RollupFunction,
+    RollupSpec, SchemaFromSpec, SidecarSpec, Tenancy, Within, WritableBy,
+};
+
+/// Picklist configuration and validation (p2/15).
+pub mod picklists;

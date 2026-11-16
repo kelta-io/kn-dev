@@ -1,0 +1,133 @@
+{
+  "name": "list-views",
+  "displayName": "List views",
+  "description": "A saved query of one collection (spec p2/28): columns, filters, sort, page size, grouping and a mode. A row without an owner is a shared view, authored with MANAGE_LISTVIEWS; a row with one is that user's saved view, reached only through /api/me/list-views. A shared view is read by everyone who may read its collection.",
+  "table": "list_view",
+  "fieldGrants": false,
+  "naturalKey": [
+    "collectionId",
+    "name"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "displayName",
+  "immutableFields": [
+    "collectionId"
+  ],
+  "personalField": "ownerId",
+  "readThrough": "collectionId",
+  "writePermission": [
+    "MANAGE_LISTVIEWS",
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "List Views"
+      },
+      "description": "The collection the view lists. Immutable; deleting the collection deletes its views."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "Unique in the collection, per owner; what a page's `view` prop names."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The view selector's label."
+    },
+    {
+      "name": "isDefault",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "The view a clean URL opens: at most one per collection and owner. A personal default wins over the shared one."
+    },
+    {
+      "name": "columns",
+      "type": "JSON",
+      "required": true,
+      "description": "1 to 50 unique field names, in order (kn-protocol list-view-columns.v1).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-columns.v1.schema.json"
+    },
+    {
+      "name": "filters",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "description": "Conditions of the list grammar, all ANDed, at most 20 (kn-protocol list-view-filters.v1). A value is config text: never a place for a secret.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-filters.v1.schema.json"
+    },
+    {
+      "name": "sort",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "description": "Sort levels, first level first, at most 5 (kn-protocol list-view-sort.v1).",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-sort.v1.schema.json"
+    },
+    {
+      "name": "pageSize",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "Rows per page: 1 to the largest ui.list.page-sizes value. Null uses query.page-size.default."
+    },
+    {
+      "name": "groupBy",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "fields",
+        "within": {
+          "attribute": "collectionId"
+        }
+      },
+      "description": "One sortable field the rows group by."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "required": true,
+      "default": "table",
+      "enum": [
+        "table",
+        "kanban",
+        "calendar",
+        "gallery"
+      ],
+      "description": "The renderer a user starts in. A user's switch is their own ui.list.mode-choices value."
+    },
+    {
+      "name": "modeConfig",
+      "type": "JSON",
+      "description": "Per-mode fields (kn-protocol list-view-modes.v1); only the section for mode is read.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/list-view-modes.v1.schema.json"
+    },
+    {
+      "name": "ownerId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user of a personal view; null on a shared view. The server sets it."
+    }
+  ]
+}

@@ -1,0 +1,374 @@
+# The config read API (kn-dev spec p2/08 → API; spec p2/40 S4–S6, S9) and its recovery writes (kn-dev spec p2/41). Config types are the
+# system collections with `kind: config` and `tenancy: tenant`; their items are addressed by
+# (type, natural key), never by UUID. Documents are `schemas/jsonapi/document.schema.json`; the
+# resources are `schemas/config/config-graph.v1.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next config read API
+  version: 1.0.0
+  description: |
+    Every route needs `VIEW_SETUP` (403 `FORBIDDEN`; portal users never reach `/api/admin/**`).
+    Recovery (kn-dev spec p2/41): `…/items/{key}/packaged` reads the embedded package's item
+    form, and the two `item-resets` routes write it back; their own permissions are on each.
+    An unknown type answers 404 `NOT_FOUND`, detail `Config type '<type>' not found`; a bad
+    query parameter 400 `INVALID_QUERY` with `source.parameter`.
+
+    The items, graph and dependency answers hold what the caller reads through the record API
+    (`GET /api/<type>`): values of `platform`-exposure settings, their nodes and their edges only
+    for a platform admin. The write guards (spec p2/08 G1–G5) see every row.
+
+    **Field security (kn-dev spec p2/24 D4).** Item attributes follow the type's read scope;
+    `fields` items follow the `fields` read scope, so a hidden field's item is absent; graph
+    edges through a hidden reference are absent. A type whose natural key is hidden from the
+    caller answers `403` `FORBIDDEN`. The governance tier reads complete items. Config serves no
+    field value of a data row in any tier.
+servers:
+  - url: /{tenantSlug}
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /api/admin/config/types:
+    get:
+      operationId: listConfigTypes
+      x-kn-caller: admin
+      summary: Every config type, sorted by name, without its schema. Not paged.
+      responses:
+        '200':
+          description: The `config-types` list.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/ConfigTypeList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/types/{type}:
+    parameters:
+      - $ref: '#/components/parameters/type'
+    get:
+      operationId: getConfigType
+      x-kn-caller: admin
+      summary: One config type, with its JSON Schema in attribute `schema`.
+      description: '`schemaHash` is the SHA-256 of the schema''s canonical compact form (`schemas/config/README.md`), which a client recomputes from the value.'
+      responses:
+        '200':
+          description: The `config-types` resource.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/ConfigTypeDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/types/{type}/items:
+    parameters:
+      - $ref: '#/components/parameters/type'
+    get:
+      operationId: listConfigItems
+      x-kn-caller: admin
+      summary: A type's items as `config-items`, sorted by key (code point), paged.
+      description: |
+        `page[size]` defaults to 100 and is clamped to 1–1000 (`meta.page.clamped`). An item's
+        `links.self` is this list filtered to its key: there is no single-item route.
+      parameters:
+        - { $ref: '#/components/parameters/filterKey' }
+        - { $ref: '#/components/parameters/filterProvenance' }
+        - { $ref: '#/components/parameters/filterInTree' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageNumber' }
+        - { $ref: '../common/jsonapi.yaml#/components/parameters/pageSize' }
+      responses:
+        '200':
+          description: One page of items.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/ConfigItemList' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/types/{type}/items/{key}/dependants:
+    parameters:
+      - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: listConfigItemDependants
+      x-kn-caller: admin
+      summary: The items that refer to one item, within `maxDepth`.
+      description: Ordered by distance, then (type, key). `meta.found` is false, with `data` empty, for a key no item has.
+      parameters:
+        - { $ref: '#/components/parameters/maxDepth' }
+      responses:
+        '200':
+          description: The `config-items` within `maxDepth`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/dependencyDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/types/{type}/items/{key}/dependencies:
+    parameters:
+      - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: listConfigItemDependencies
+      x-kn-caller: admin
+      summary: The items one item refers to, within `maxDepth`.
+      description: Ordered by distance, then (type, key). `meta.found` is false, with `data` empty, for a key no item has.
+      parameters:
+        - { $ref: '#/components/parameters/maxDepth' }
+      responses:
+        '200':
+          description: The `config-items` within `maxDepth`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/dependencyDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/types/{type}/items/{key}/packaged:
+    parameters:
+      - $ref: '#/components/parameters/type'
+      - $ref: '#/components/parameters/key'
+    get:
+      operationId: getPackagedConfigItem
+      x-kn-caller: admin
+      summary: The embedded package's item form for one item, for a diff before a reset.
+      description: |
+        The `packaged-config-items` resource (kn-dev spec p2/41 → Package upgrades), `id`
+        `<type>/<key>`: what this binary's embedded package holds for the item, which a reset
+        would write. Needs `VIEW_SETUP` and the type's read permission. An item no package of
+        this binary holds (a tenant row, `ADOPTED`, `bundle:<name>`) is `404 NOT_FOUND`.
+        Admits no query parameter. `Cache-Control: no-store`.
+      responses:
+        '200':
+          description: The packaged item.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/packaged-config-item.v1.schema.json' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/graph:
+    get:
+      operationId: getConfigGraph
+      x-kn-caller: admin
+      summary: The tenant's config graph, the `config-graphs` singleton `current`.
+      parameters:
+        - { $ref: '#/components/parameters/filterType' }
+      responses:
+        '200':
+          description: The graph.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/graphDocument' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+  /api/admin/config/item-resets:
+    post:
+      operationId: createConfigItemReset
+      x-kn-caller: admin
+      x-kn-no-location: Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.
+      summary: Resets one package row, or the admin set, to the embedded package content.
+      description: |
+        Returns package rows to the content embedded in this binary (kn-dev spec p2/41 →
+        Recovery, Reset), through the write pipeline and the tenant's UI writer fence,
+        atomically, with a new version and `ConfigChanged` through the outbox. One row
+        (`configType`, `key`) or the admin set (`scope: admin-ui`). A row whose provenance is
+        `ADOPTED`, `bundle:<name>` or the tenant is `409 RESET_NOT_AVAILABLE`; a reference the
+        row needs is gone, or a route collides, is `422` with the pointer, nothing written. An
+        unchanged row answers `201` with `changed: false`. A stale `If-Match` is `409
+        STALE_WRITE`. Nothing is stored, so there is no `GET`. Admits no query parameter.
+        A one-row reset needs the collection's `writePermission` and every pipeline stage, and
+        takes `If-Match` when the row exists; `scope` needs `CUSTOMIZE_APPLICATION` and takes
+        none. A collision with a tenant row refuses the whole admin-set reset and names the row,
+        unless `disableColliding` is true. A tenant whose config is managed by git (`block`)
+        gets the same refusal as any config write.
+      parameters:
+        - $ref: '#/components/parameters/ifMatchOptional'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-item-reset.v1.schema.json#/$defs/request' }
+      responses:
+        '201':
+          description: The reset result.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-item-reset.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+  /api/admin/tenants/{tenantId}/config/item-resets:
+    parameters:
+      - $ref: '#/components/parameters/tenantId'
+    post:
+      operationId: createTenantConfigItemReset
+      x-kn-caller: platform
+      x-kn-no-location: Nonpersisted operation result; its fresh resource id has no GET, list or retained representation.
+      summary: A platform admin resets another tenant's admin UI rows.
+      description: |
+        Returns package rows to the content embedded in this binary (kn-dev spec p2/41 →
+        Recovery, Reset), through the write pipeline and the tenant's UI writer fence,
+        atomically, with a new version and `ConfigChanged` through the outbox. One row
+        (`configType`, `key`) or the admin set (`scope: admin-ui`). A row whose provenance is
+        `ADOPTED`, `bundle:<name>` or the tenant is `409 RESET_NOT_AVAILABLE`; a reference the
+        row needs is gone, or a route collides, is `422` with the pointer, nothing written. An
+        unchanged row answers `201` with `changed: false`. A stale `If-Match` is `409
+        STALE_WRITE`. Nothing is stored, so there is no `GET`. Admits no query parameter.
+        Cross-tenant (the p2/06 pattern): needs current `MANAGE_TENANTS`, runs as the platform
+        admin in one `TenantTx` of the target tenant, and is limited to the seven `ui-*` types
+        (`ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-slot-assignments`, `ui-views`,
+        `ui-messages`, `ui-themes`; another type is `400`). Validators run; API-caller guards do
+        not. It writes embedded package content and, with `disableColliding`, nothing else but
+        `enabled: false` on tenant rows; never a profile, a grant or a record. It ignores
+        "managed by git" and says so in `meta`. An unknown tenant is `404`.
+      parameters:
+        - $ref: '#/components/parameters/ifMatchOptional'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '../../schemas/config/config-item-reset.v1.schema.json#/$defs/request' }
+      responses:
+        '201':
+          description: The reset result.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - { $ref: '../../schemas/config/config-item-reset.v1.schema.json#/$defs/document' }
+        '400': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '401': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '403': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '404': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '422': { $ref: '../common/jsonapi.yaml#/components/responses/Error' }
+        '503': { $ref: '../common/jsonapi.yaml#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      description: A tenant id (a UUID; anything else is `404`).
+      schema: { type: string }
+    ifMatchOptional:
+      name: If-Match
+      in: header
+      required: false
+      description: A one-row reset of an existing row checks it (`409 STALE_WRITE` when stale); an admin-set reset ignores it.
+      schema: { type: string }
+    type:
+      name: type
+      in: path
+      required: true
+      description: A config type name.
+      schema: { type: string, maxLength: 100 }
+    key:
+      name: key
+      in: path
+      required: true
+      description: An item's natural key, one percent-encoded path segment.
+      schema: { type: string }
+    filterKey:
+      name: filter[key]
+      in: query
+      required: false
+      description: The item with this natural key (exact). `filter[key][eq]` is the same.
+      schema: { type: string }
+    filterProvenance:
+      name: filter[provenance]
+      in: query
+      required: false
+      description: '`core`, `module:<id>`, `tenant` or `platform`.'
+      schema: { type: string }
+    filterInTree:
+      name: filter[inTree]
+      in: query
+      required: false
+      schema: { enum: ['true', 'false'] }
+    filterType:
+      name: filter[type]
+      in: query
+      required: false
+      description: Comma-separated config types; the nodes of those types and the edges between them. An unknown type is 400.
+      schema: { type: string }
+    maxDepth:
+      name: maxDepth
+      in: query
+      required: false
+      description: At least 1; unlimited when absent.
+      schema: { type: integer, minimum: 1 }
+  schemas:
+    ConfigTypeList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items:
+                allOf:
+                  - { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/configTypeResource' }
+                  - properties:
+                      attributes:
+                        not: { required: [schema] }
+    ConfigTypeDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - properties:
+            data:
+              allOf:
+                - { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/configTypeResource' }
+                - properties:
+                    attributes: { required: [schema] }
+    ConfigItemList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - properties:
+            data:
+              type: array
+              items: { $ref: '../../schemas/config/config-graph.v1.schema.json#/$defs/configItemResource' }

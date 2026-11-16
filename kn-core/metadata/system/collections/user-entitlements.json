@@ -1,0 +1,84 @@
+{
+  "name": "user-entitlements",
+  "displayName": "User entitlements",
+  "description": "One member's resolved entitlements, or the tenant's default (the row with no user): features on or off, caps and lists of allowed options (kn-dev spec p4/13 C1). Written by the one module install that holds the write grant (writableBy modules); read by member quotas inside every write.",
+  "table": "user_entitlement",
+  "kind": "data",
+  "owner": {
+    "field": "user",
+    "scope": "PORTAL",
+    "nullOwnerReadable": true
+  },
+  "fields": [
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "reference": {
+        "collection": "users",
+        "onDelete": "cascade"
+      },
+      "description": "The member; empty on the tenant's default row."
+    },
+    {
+      "name": "values",
+      "type": "ENTITLEMENTS",
+      "required": true,
+      "description": "Entitlement key to value: true or false, an integer cap, null for no limit, or a list of strings."
+    },
+    {
+      "name": "planCode",
+      "type": "STRING",
+      "column": "plan_code",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The plan the base entitlements come from."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "enum": [
+        "subscription",
+        "pass",
+        "default"
+      ],
+      "description": "Where the base comes from: a subscription, the default plan (with a pass on top), or the default row."
+    },
+    {
+      "name": "subscriptionStatus",
+      "type": "STRING",
+      "column": "subscription_status",
+      "validation": {
+        "maxLength": 32
+      },
+      "description": "The base subscription's status."
+    },
+    {
+      "name": "validUntil",
+      "type": "DATETIME",
+      "column": "valid_until",
+      "description": "The earliest end of a live pass."
+    },
+    {
+      "name": "provider",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The writing module's id, set by core."
+    },
+    {
+      "name": "computedAt",
+      "type": "DATETIME",
+      "column": "computed_at",
+      "required": true,
+      "description": "When the writer computed the row."
+    }
+  ],
+  "naturalKey": [
+    "user"
+  ],
+  "writableBy": "modules"
+}

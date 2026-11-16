@@ -1,0 +1,241 @@
+{
+  "name": "flow-runs",
+  "displayName": "Flow runs",
+  "description": "One execution of one flow version (spec p3/03): launched by POST naming flow, retried by POST naming retryOf, cancelled by PATCH status CANCELLED; the engine writes the rest. Readable with MANAGE_WORKFLOWS only: its input, output and error may hold values a reader's field security hides (C15).",
+  "table": "flow_run",
+  "kind": "log",
+  "immutableFields": [
+    "flow",
+    "input",
+    "test",
+    "mode",
+    "retryOf",
+    "collection",
+    "record"
+  ],
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "flow",
+      "type": "LOOKUP",
+      "column": "flow_id",
+      "reference": {
+        "collection": "flows"
+      },
+      "description": "The flow it runs; null once the flow is deleted (its name and version stay). A launch names it."
+    },
+    {
+      "name": "flowName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63
+      },
+      "systemMaintained": true,
+      "description": "The flow's name when the run started."
+    },
+    {
+      "name": "flowDisplayName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "systemMaintained": true,
+      "description": "The displayName of the flow version the run pinned, else its flowName (kn-dev spec p3/12 C7)."
+    },
+    {
+      "name": "flowVersion",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "The flow's metadata history version the run pinned (C3)."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "enum": [
+        "QUEUED",
+        "RUNNING",
+        "WAITING",
+        "SUCCEEDED",
+        "FAILED",
+        "CANCELLED"
+      ],
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(QUEUED|RUNNING|WAITING|SUCCEEDED|FAILED|CANCELLED)$"
+      },
+      "description": "QUEUED, RUNNING, WAITING, SUCCEEDED, FAILED or CANCELLED. A PATCH sets only CANCELLED (C12)."
+    },
+    {
+      "name": "test",
+      "type": "BOOLEAN",
+      "default": false,
+      "description": "A test run (C18): runs an inactive flow's current version as its caller; listed only with filter[test]=true."
+    },
+    {
+      "name": "trigger",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-trigger.v1.schema.json",
+      "systemMaintained": true,
+      "description": "How the run started (kn-protocol flow-run-trigger.v1): launch, schedule, retry, subflow, branch, item, webhook, event or record."
+    },
+    {
+      "name": "input",
+      "type": "JSON",
+      "description": "The launch's input, at $.input of the run state, checked against the flow's inputSchema (C2)."
+    },
+    {
+      "name": "output",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The final run state of a SUCCEEDED run."
+    },
+    {
+      "name": "error",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-run-error.v1.schema.json",
+      "systemMaintained": true,
+      "description": "Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}."
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "column": "actor_id",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The user the run acts as (C14)."
+    },
+    {
+      "name": "actorSource",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(CALLER|RUN_AS|ORIGINAL|PARENT|WRITER)$"
+      },
+      "systemMaintained": true,
+      "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5)."
+    },
+    {
+      "name": "queuedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the run was queued."
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When its first state ran."
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When it ended."
+    },
+    {
+      "name": "stepCount",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "States it executed, attempts included."
+    },
+    {
+      "name": "waiting",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "What a WAITING run waits for (spec p3/08 C5): {state, step, until, signal: {name, key}}; until is a time wait's due time or a signal wait's timeout, signal a signal wait's. Null when the run is not waiting."
+    },
+    {
+      "name": "mode",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 12,
+        "pattern": "^(full|from-failure)$"
+      },
+      "description": "A retry's mode: full (from startAt) or from-failure (at the failed state, with the run state before it)."
+    },
+    {
+      "name": "parentRun",
+      "type": "LOOKUP",
+      "column": "parent_run_id",
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "systemMaintained": true,
+      "description": "The run whose subflow task, parallel branch or map item started it."
+    },
+    {
+      "name": "retryOf",
+      "type": "LOOKUP",
+      "column": "retry_of_id",
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "description": "The FAILED or CANCELLED run it retries. A retry names it."
+    },
+    {
+      "name": "jobRun",
+      "type": "LOOKUP",
+      "column": "job_run_id",
+      "reference": {
+        "collection": "job-runs"
+      },
+      "systemMaintained": true,
+      "description": "The flow.run job run that started it (C16)."
+    },
+    {
+      "name": "chainDepth",
+      "type": "INTEGER",
+      "systemMaintained": true,
+      "description": "How many runs led to it through the events they caused (kn-dev spec p3/09 C10): 0 for a launch, a schedule or an event no run caused, the original's for a retry, the parent's for a child run."
+    },
+    {
+      "name": "triggerEvent",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 36
+      },
+      "systemMaintained": true,
+      "description": "The eventId of the event that started an event run (p3/09 C6); one run per flow and event."
+    },
+    {
+      "name": "triggerDelivery",
+      "type": "STRING",
+      "validation": {"maxLength": 256, "pattern": "^[A-Za-z0-9_-]{1,256}$"},
+      "systemMaintained": true,
+      "description": "The verified webhook-id of the delivery that started a webhook run (spec p3/14 C10): unique per flow, so a redelivery starts no second run. A retry does not copy it."
+    },
+    {
+      "name": "collection",
+      "type": "STRING",
+      "column": "record_collection",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The collection of the record the run ran against (kn-dev spec p3/07 C8): a record run's, or a launch's that named a record; the type of the record relationship. Filter it with filter[record]."
+    },
+    {
+      "name": "record",
+      "type": "LOOKUP",
+      "column": "record_id",
+      "reference": {
+        "typeField": "collection"
+      },
+      "description": "The record the run ran against (kn-dev spec p3/07 C8, C9): polymorphic, its type the collection; kept when the record is deleted. A launch of a record flow may name it; a retry keeps its original's."
+    },
+    {
+      "name": "recordState",
+      "type": "JSON",
+      "column": "record_state",
+      "serverOnly": true,
+      "systemMaintained": true,
+      "description": "The run state's $.record and $.trigger as the run started, which a full retry runs on (kn-dev spec p3/07 C8). Never served."
+    }
+  ]
+}

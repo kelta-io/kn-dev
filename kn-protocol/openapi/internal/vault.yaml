@@ -1,0 +1,82 @@
+# kn-core's vault capability read (kn-dev spec p3/05 C13, C14). Never routed by the edge (it
+# answers 404 for `/internal/**`). Plain JSON, like every internal route; errors use the JSON:API
+# error envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal vault
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Per-caller credentials replace it in Phase 4 (spec p1/06 X3).
+
+    `POST /internal/vault/capabilities/{key}/reads` is served by kn-core on its internal listener
+    (the loopback listener in `kn serve`). A capability is code in core: it names the credential
+    and the destination from its own source, checks them, opens the secret and answers it once.
+    The one Phase 3 capability is `notify.smtp` (caller: kn-notify, once per delivery attempt
+    that authenticates). An unknown key answers 404. Every answer is `Cache-Control: no-store`,
+    and no layer logs a request or an answer body. A read updates the credential's `lastUsedAt`
+    (at most one minute late) and the coalesced audit `platform-credential.read`.
+
+    A capability may instead be verify-only (kn-dev spec p3/05 C13 as amended by p3/14 C5): it
+    takes the material to check and answers verified or refused, never the secret, so it has no
+    route here. The one such capability is `flows.webhook`, which kn-core's webhook receiver
+    (`openapi/core/webhooks.yaml`) calls in process: it opens only the `webhook-secret`
+    credential the addressed flow's own `trigger.config.secret` names, whose `properties.flow` is
+    that flow's name. Only a verified delivery sets `lastUsedAt` and audits; a refused one writes
+    nothing.
+paths:
+  /internal/vault/capabilities/{key}/reads:
+    post:
+      operationId: readVaultCapability
+      summary: Opens the credential one capability chooses (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema: { type: string, enum: [notify.smtp] }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/request' }
+      responses:
+        '200':
+          description: The opened credential, for one operation.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/answer' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such capability.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+        '422':
+          description: >-
+            `CREDENTIAL_UNAVAILABLE`, `CREDENTIAL_NEEDS_TLS` or `CREDENTIAL_BINDING_MISMATCH`
+            (`schemas/internal/vault-capability-read.v1.schema.json#/$defs/refusal`). The detail is
+            static: never a name, a host or a value.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

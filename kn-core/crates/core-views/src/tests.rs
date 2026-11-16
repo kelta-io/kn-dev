@@ -1,0 +1,872 @@
+use std::collections::BTreeMap;
+
+use core_formula::ValueType;
+use serde_json::{Value, json};
+
+use crate::{
+    Area, Catalog, CollectionField, Descriptor, Diagnostic, Input, Limits, Severity, is_record_page,
+    record_collections, validate,
+};
+
+const CORPUS: &str = include_str!("../../../schemas/ui/view-corpus.v1.json");
+
+struct Fixture {
+    components: BTreeMap<String, Descriptor>,
+    collections: BTreeMap<String, Vec<CollectionField>>,
+}
+
+impl Catalog for Fixture {
+    fn component(&self, key: &str) -> Option<&Descriptor> {
+        self.components.get(key)
+    }
+    fn route(&self, name: &str) -> bool {
+        name == "core.app.home"
+    }
+    fn adapter(&self, adapter: &str, operation: &str) -> bool {
+        adapter == "flow" && operation == "flow.launch"
+    }
+    fn flow(&self, name: &str) -> bool {
+        name == "escalate"
+    }
+    fn field_type(&self, collection: &str, field: &str) -> Option<ValueType> {
+        (collection == "collections" && field == "name").then_some(ValueType::Text)
+    }
+    fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]> {
+        self.collections.get(collection).map(Vec::as_slice)
+    }
+}
+
+fn fixture(corpus: &Value) -> Fixture {
+    let mut components = BTreeMap::new();
+    for record in corpus["catalog"].as_array().unwrap() {
+        let descriptor = Descriptor::from_record(record).unwrap();
+        components.insert(descriptor.key.clone(), descriptor);
+    }
+    Fixture {
+        components,
+        collections: BTreeMap::new(),
+    }
+}
+
+fn run(definition: &Value, catalog: &Fixture, published: bool, area: Area, limits: Limits) -> crate::Report {
+    validate(&Input {
+        definition,
+        published,
+        area,
+        catalog,
+        limits,
+    })
+}
+
+/// Required by spec p2/29 §6: `view_validate_budgets_and_pointer_corpus`, the corpus half.
+#[test]
+fn view_validate_budgets_and_pointer_corpus() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    for case in corpus["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let report = run(&case["definition"], &catalog, true, Area::App, Limits::default());
+        assert_eq!(
+            report.valid(),
+            case["valid"].as_bool().unwrap(),
+            "{name}: {:?}",
+            report.diagnostics
+        );
+        for expected in case["errors"].as_array().unwrap() {
+            let found = report.diagnostics.iter().any(|item| {
+                item.severity == Severity::Error
+                    && item.code == expected["code"].as_str().unwrap()
+                    && item.pointer == expected["pointer"].as_str().unwrap()
+            });
+            assert!(found, "{name}: wanted {expected}, got {:?}", report.diagnostics);
+        }
+    }
+}
+
+fn definition(nodes: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": nodes})
+}
+
+fn heading(id: &str) -> Value {
+    json!({"kind": "component", "id": id, "type": "kn.page-header", "componentVersion": "1.0.0",
+           "props": {"title": "Queue"}, "slots": {}, "events": {}})
+}
+
+fn codes(report: &crate::Report) -> Vec<&'static str> {
+    report.diagnostics.iter().map(|item| item.code).collect()
+}
+
+#[test]
+fn every_limit_accepts_its_boundary_and_refuses_one_over() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let limits = Limits {
+        max_nodes: 2,
+        max_sources: 1,
+        max_actions: 1,
+        max_source_page_size: 5,
+        max_binding_segments: 2,
+        ..Limits::default()
+    };
+
+    let two = definition(json!([heading("a"), heading("b")]));
+    assert!(run(&two, &catalog, true, Area::App, limits).valid());
+    let three = definition(json!([heading("a"), heading("b"), heading("c")]));
+    assert_eq!(
+        codes(&run(&three, &catalog, true, Area::App, limits)),
+        ["VIEW_LIMIT_EXCEEDED"]
+    );
+
+    let source =
+        |size: u64| json!({"kind": "query", "collection": "collections", "select": ["name"], "pageSize": size});
+    let mut one = definition(json!([]));
+    one["sources"] = json!({"rows": source(5)});
+    assert!(run(&one, &catalog, true, Area::App, limits).valid());
+    one["sources"] = json!({"rows": source(6)});
+    assert_eq!(
+        codes(&run(&one, &catalog, true, Area::App, limits)),
+        ["VIEW_LIMIT_EXCEEDED"]
+    );
+    one["sources"] = json!({"rows": source(5), "more": source(5)});
+    assert_eq!(
+        codes(&run(&one, &catalog, true, Area::App, limits)),
+        ["VIEW_LIMIT_EXCEEDED"]
+    );
+
+    let deep = Limits {
+        max_depth: 1,
+        ..Limits::default()
+    };
+    let nested = definition(json!([{
+        "kind": "component", "id": "outer", "type": "kn.section", "componentVersion": "1.0.0",
+        "props": {"title": "Outer"}, "events": {},
+        "slots": {"children": [{"kind": "text", "id": "inner", "value": "x"}]}
+    }]));
+    assert_eq!(
+        codes(&run(&nested, &catalog, true, Area::App, deep)),
+        ["VIEW_LIMIT_EXCEEDED"]
+    );
+}
+
+#[test]
+fn a_draft_keeps_unresolved_references_as_warnings_and_cycles_as_errors() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let mut unresolved = definition(json!([heading("a")]));
+    unresolved["nodes"][0]["visible"] = json!({"$state": "missing"});
+    let draft = run(&unresolved, &catalog, false, Area::App, Limits::default());
+    assert!(draft.valid());
+    assert_eq!(draft.diagnostics[0].severity, Severity::Warning);
+    assert_eq!(codes(&draft), ["VIEW_STATE_UNRESOLVED"]);
+    assert!(!run(&unresolved, &catalog, true, Area::App, Limits::default()).valid());
+
+    let edge = |to: &str| json!({"name": {"eq": {"$source": to, "path": ["data", 0, "id"]}}});
+    let mut cycle = definition(json!([]));
+    cycle["sources"] = json!({
+        "a": {"kind": "query", "collection": "collections", "select": ["name"], "pageSize": 1, "filter": edge("b")},
+        "b": {"kind": "query", "collection": "collections", "select": ["name"], "pageSize": 1, "filter": edge("a")},
+    });
+    assert!(!run(&cycle, &catalog, false, Area::App, Limits::default()).valid());
+}
+
+#[test]
+fn setup_blocks_stay_out_of_app_views() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let mut block = catalog.components["kn.page-header"].clone();
+    block.key = "kn.setup-stats".into();
+    block.bundle = Some("setup".into());
+    catalog.components.insert(block.key.clone(), block);
+    let mut node = heading("a");
+    node["type"] = json!("kn.setup-stats");
+    let view = definition(json!([node]));
+    assert_eq!(
+        codes(&run(&view, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_SETUP_CODE"]
+    );
+    assert!(run(&view, &catalog, true, Area::Setup, Limits::default()).valid());
+}
+
+#[test]
+fn a_message_binding_fits_text_only_and_a_formula_input_is_never_a_formula() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let mut view = definition(json!([heading("a")]));
+    view["nodes"][0]["props"]["title"] =
+        json!({"$message": "core.queue.title", "values": {"count": {"$route": "count"}}});
+    assert!(run(&view, &catalog, true, Area::App, Limits::default()).valid());
+
+    view["nodes"][0]["visible"] = json!({"$message": "core.queue.title"});
+    assert_eq!(
+        codes(&run(&view, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_BINDING_POSITION"]
+    );
+
+    view["nodes"][0]["visible"] = json!({"$formula": "a", "inputs": {"a": {"$formula": "true"}}});
+    assert!(codes(&run(&view, &catalog, true, Area::App, Limits::default())).contains(&"VIEW_BINDING_UNKNOWN"));
+
+    view["nodes"][0]["visible"] = json!({"$formula": "'text'"});
+    assert_eq!(
+        codes(&run(&view, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_FORMULA_INVALID"]
+    );
+}
+
+#[test]
+fn an_uninstalled_adapter_is_a_draft_warning_and_a_publish_error() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    let mut view = definition(json!([]));
+    view["actions"] = json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "core.approve"}});
+    assert!(run(&view, &catalog, false, Area::App, Limits::default()).valid());
+    assert_eq!(
+        codes(&run(&view, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_ADAPTER_UNAVAILABLE"]
+    );
+}
+
+fn field(name: &str, must_supply: bool, references: Option<&str>) -> CollectionField {
+    CollectionField {
+        name: name.to_owned(),
+        must_supply,
+        references: references.map(str::to_owned),
+    }
+}
+
+fn node(id: &str, kind: &str, props: Value, slots: Value) -> Value {
+    json!({"kind": "component", "id": id, "type": kind, "componentVersion": "1.0.0",
+           "props": props, "slots": slots, "events": {}})
+}
+
+fn page(root: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [root]})
+}
+
+/// The record blocks over the corpus's own catalog, and a parent and child collection.
+fn record_fixture() -> Fixture {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let any = json!({"x-kn-bindable": true});
+    let names = [
+        "collection",
+        "id",
+        "field",
+        "span",
+        "columns",
+        "titleFields",
+        "avatarField",
+        "metaFields",
+    ];
+    let props: serde_json::Map<String, Value> = names.iter().map(|name| ((*name).to_owned(), any.clone())).collect();
+    for key in [
+        "kn.record-detail",
+        "kn.record-form",
+        "kn.record-section",
+        "kn.record-field",
+        "kn.record-control",
+        "kn.record-header",
+        "kn.related-list",
+    ] {
+        let slots = ["header", "body", "tabs", "rail", "sections", "children"]
+            .map(|name| json!({"name": name, "multiple": true}));
+        let record = json!({"key": key, "version": "1.0.0", "placements": ["view"], "events": [],
+            "propsSchema": {"type": "object", "properties": props}, "slots": slots});
+        catalog
+            .components
+            .insert(key.to_owned(), Descriptor::from_record(&record).unwrap());
+    }
+    catalog.collections.insert(
+        "tickets".to_owned(),
+        vec![field("subject", true, None), field("notes", false, None)],
+    );
+    catalog.collections.insert(
+        "replies".to_owned(),
+        vec![field("ticket", true, Some("tickets")), field("body", false, None)],
+    );
+    catalog
+}
+
+fn record_codes(definition: &Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    run(definition, &record_fixture(), published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+fn detail(body: Value) -> Value {
+    page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "tickets", "id": {"$route": "id"}}),
+        json!({"body": body}),
+    ))
+}
+
+#[test]
+fn a_field_is_placed_once_and_must_exist() {
+    let subject = |id: &str| node(id, "kn.record-field", json!({"field": "subject"}), json!({}));
+    assert_eq!(record_codes(&detail(json!([subject("a")])), true), vec![]);
+    let twice = record_codes(&detail(json!([subject("a"), subject("b")])), false);
+    assert_eq!(twice.len(), 1);
+    assert_eq!(twice[0].0, "VIEW_FIELD_DUPLICATE");
+    assert_eq!(twice[0].1, "/nodes/0/slots/body/1/props/field");
+    assert_eq!(twice[0].2, Severity::Error, "a duplicate is an error on a draft too");
+
+    let unknown = detail(json!([node(
+        "a",
+        "kn.record-field",
+        json!({"field": "gone"}),
+        json!({})
+    )]));
+    assert_eq!(record_codes(&unknown, false)[0].2, Severity::Warning);
+    assert_eq!(record_codes(&unknown, true)[0].0, "VIEW_FIELD_UNKNOWN");
+    assert_eq!(record_codes(&unknown, true)[0].2, Severity::Error);
+}
+
+#[test]
+fn a_field_inside_a_section_counts_and_spans_at_most_its_columns() {
+    let inner = |id: &str, span: u64| {
+        node(
+            id,
+            "kn.record-field",
+            json!({"field": "notes", "span": span}),
+            json!({}),
+        )
+    };
+    let section = node(
+        "s",
+        "kn.record-section",
+        json!({"columns": 2}),
+        json!({"children": [inner("a", 3)]}),
+    );
+    let found = record_codes(&detail(json!([section])), true);
+    assert_eq!(found[0].0, "VIEW_PROP_INVALID");
+    assert_eq!(found[0].1, "/nodes/0/slots/body/0/slots/children/0/props/span");
+    let split = detail(json!([
+        node(
+            "s",
+            "kn.record-section",
+            json!({}),
+            json!({"children": [inner("a", 1)]})
+        ),
+        node(
+            "t",
+            "kn.record-section",
+            json!({}),
+            json!({"children": [inner("b", 1)]})
+        ),
+    ]));
+    assert_eq!(
+        record_codes(&split, true)[0].0,
+        "VIEW_FIELD_DUPLICATE",
+        "one view, not one section"
+    );
+}
+
+#[test]
+fn a_header_names_only_fields_of_the_collection() {
+    let header = node(
+        "h",
+        "kn.record-header",
+        json!({"titleFields": ["subject", "gone"], "avatarField": "missing"}),
+        json!({}),
+    );
+    let found = record_codes(
+        &page(node(
+            "page",
+            "kn.record-detail",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({"header": [header]}),
+        )),
+        true,
+    );
+    let pointers: Vec<&str> = found.iter().map(|item| item.1.as_str()).collect();
+    assert_eq!(
+        pointers,
+        [
+            "/nodes/0/slots/header/0/props/avatarField",
+            "/nodes/0/slots/header/0/props/titleFields/1"
+        ]
+    );
+}
+
+#[test]
+fn a_related_list_field_must_target_the_record() {
+    let list = |field: &str| {
+        node(
+            "r",
+            "kn.related-list",
+            json!({"collection": "replies", "field": field}),
+            json!({}),
+        )
+    };
+    assert_eq!(record_codes(&detail(json!([list("ticket")])), true), vec![]);
+    assert_eq!(
+        record_codes(&detail(json!([list("body")])), true)[0].0,
+        "VIEW_FIELD_UNKNOWN"
+    );
+}
+
+#[test]
+fn a_published_form_holds_every_required_field() {
+    let form = |fields: &[&str]| {
+        let controls: Vec<Value> = fields
+            .iter()
+            .map(|name| {
+                node(
+                    &format!("f-{name}"),
+                    "kn.record-control",
+                    json!({"field": name}),
+                    json!({}),
+                )
+            })
+            .collect();
+        page(node(
+            "form",
+            "kn.record-form",
+            json!({"collection": "tickets", "id": {"$route": "id"}}),
+            json!({"sections": [node("s", "kn.record-section", json!({}), json!({"children": controls}))]}),
+        ))
+    };
+    assert_eq!(record_codes(&form(&["subject"]), true), vec![]);
+    let left_off = form(&["notes"]);
+    let found = record_codes(&left_off, true);
+    assert_eq!(found[0].0, "VIEW_FORM_REQUIRED_FIELD_MISSING");
+    assert_eq!(found[0].1, "/nodes/0");
+    assert_eq!(found[0].2, Severity::Error);
+    assert_eq!(
+        record_codes(&left_off, false)[0].2,
+        Severity::Warning,
+        "a draft may keep it"
+    );
+    let generated = page(node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "tickets", "id": {"$route": "id"}}),
+        json!({}),
+    ));
+    assert_eq!(record_codes(&generated, true), vec![], "no layout renders every field");
+}
+
+#[test]
+fn a_bound_collection_has_no_fields_to_check() {
+    let bound = page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": {"$route": "collection"}, "id": {"$route": "id"}}),
+        json!({"body": [node("a", "kn.record-field", json!({"field": "gone"}), json!({}))]}),
+    ));
+    assert_eq!(record_codes(&bound, true), vec![]);
+}
+
+#[test]
+fn a_record_page_has_the_collection_as_a_literal_and_the_id_bound() {
+    let bare = detail(json!([]));
+    assert!(is_record_page(&bare, "kn.record-detail", "tickets"));
+    assert!(!is_record_page(&bare, "kn.record-detail", "replies"));
+    assert!(!is_record_page(&bare, "kn.record-form", "tickets"));
+    let wrapped = page(node(
+        "wrap",
+        "kn.stack",
+        json!({}),
+        json!({"children": [bare["nodes"][0].clone()]}),
+    ));
+    assert!(
+        is_record_page(&wrapped, "kn.record-detail", "tickets"),
+        "under a layout node"
+    );
+    let fixed = page(node(
+        "page",
+        "kn.record-detail",
+        json!({"collection": "tickets", "id": "0190"}),
+        json!({}),
+    ));
+    assert!(
+        !is_record_page(&fixed, "kn.record-detail", "tickets"),
+        "a fixed id is no record page"
+    );
+}
+
+#[test]
+fn record_collections_names_each_literal_once() {
+    let definition = detail(json!([node(
+        "r",
+        "kn.related-list",
+        json!({"collection": "replies", "field": "ticket"}),
+        json!({})
+    )]));
+    let names: Vec<String> = record_collections(&definition).into_iter().collect();
+    assert_eq!(names, ["replies", "tickets"]);
+}
+
+/// The seeded views pass the validator against the seeded catalog and routes (spec p2/35, p2/41).
+#[test]
+fn seeded_views_are_valid() {
+    struct Seeded {
+        components: BTreeMap<String, Descriptor>,
+        routes: Vec<String>,
+    }
+    impl Catalog for Seeded {
+        fn component(&self, key: &str) -> Option<&Descriptor> {
+            self.components.get(key)
+        }
+        fn route(&self, name: &str) -> bool {
+            self.routes.iter().any(|route| route == name)
+        }
+        fn adapter(&self, adapter: &str, operation: &str) -> bool {
+            adapter == "flow" && operation == "flow.launch"
+        }
+        fn flow(&self, _name: &str) -> bool {
+            true
+        }
+        fn field_type(&self, _collection: &str, _field: &str) -> Option<ValueType> {
+            None
+        }
+        fn collection_fields(&self, _collection: &str) -> Option<&[CollectionField]> {
+            None
+        }
+    }
+    let file = |text: &str| serde_json::from_str::<Value>(text).unwrap()["records"].clone();
+    let components = file(include_str!("../../../metadata/system/records/components.json"));
+    let routes = file(include_str!("../../../metadata/system/records/ui-routes.json"));
+    let views = file(include_str!("../../../metadata/system/records/ui-views.json"));
+    let catalog = Seeded {
+        components: components
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| {
+                let descriptor = Descriptor::from_record(record).unwrap();
+                (descriptor.key.clone(), descriptor)
+            })
+            .collect(),
+        routes: routes
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|route| route["name"].as_str().unwrap().to_owned())
+            .collect(),
+    };
+    for view in views.as_array().unwrap() {
+        let report = validate(&Input {
+            definition: &view["definition"],
+            published: true,
+            area: Area::Setup,
+            catalog: &catalog,
+            limits: Limits::default(),
+        });
+        // The record field rules need the tenant's collections, which this catalog lacks:
+        // `authz_it::views::seeded_views_validate_on_a_tenant` checks them (spec p2/41 R2).
+        let problems: Vec<_> = report
+            .diagnostics
+            .iter()
+            .filter(|item| item.code != "VIEW_FIELD_UNKNOWN")
+            .collect();
+        assert_eq!(problems, Vec::<&Diagnostic>::new(), "{}", view["name"]);
+    }
+}
+
+/// Spec p2/35 R16: the record page the builder starts from (`@kn/blocks`' `defaultRecordView`), and
+/// the record form derived from it, publish as `app` views against the seeded catalog and are the
+/// views a `detail.page` and a `form.page` assignment take (spec p2/34 R3, R11), so Publish and
+/// then Assign work on a fresh collection.
+#[test]
+fn the_generated_record_page_and_form_publish_and_are_record_views() {
+    let records =
+        serde_json::from_str::<Value>(include_str!("../../../metadata/system/records/components.json")).unwrap();
+    let components: BTreeMap<String, Descriptor> = records["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            let descriptor = Descriptor::from_record(record).unwrap();
+            (descriptor.key.clone(), descriptor)
+        })
+        .collect();
+    let version = |key: &str| components[key].version.clone();
+    let field = |name: &str, must_supply: bool| CollectionField {
+        name: name.to_owned(),
+        must_supply,
+        references: None,
+    };
+    let catalog = Fixture {
+        collections: BTreeMap::from([(
+            "orders".to_owned(),
+            vec![
+                field("subject", true),
+                field("createdAt", false),
+                field("updatedAt", false),
+            ],
+        )]),
+        components: components.clone(),
+    };
+    let node = |id: &str, kind: &str, props: Value, slots: Value| {
+        json!({"kind": "component", "id": id, "type": kind, "componentVersion": version(kind),
+            "props": props, "slots": slots, "events": {}})
+    };
+    // As `defaultRecordView` writes it: the header, one section of every field, audit fields last.
+    let fields: Vec<Value> = ["subject", "createdAt", "updatedAt"]
+        .iter()
+        .map(|name| {
+            node(
+                &format!("field-{name}"),
+                "kn.record-field",
+                json!({"field": name}),
+                json!({}),
+            )
+        })
+        .collect();
+    let definition = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "record",
+        "kn.record-detail",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({
+            "header": [node("header", "kn.record-header", json!({}), json!({}))],
+            "body": [node("fields", "kn.record-section", json!({}), json!({"children": fields}))],
+        }),
+    )]});
+    let report = run(&definition, &catalog, true, Area::App, Limits::default());
+    assert_eq!(report.diagnostics, Vec::<Diagnostic>::new());
+    assert!(is_record_page(&definition, "kn.record-detail", "orders"));
+
+    // "Start from the detail page" (spec p2/34 Q1): kn-shell's `formFromDetail` keeps the sections,
+    // turns each field a form can hold into a record control and leaves the audit fields out. The
+    // form publishes and is the record form a `form.page` assignment takes (R11).
+    let control = node(
+        "field-subject",
+        "kn.record-control",
+        json!({"field": "subject"}),
+        json!({}),
+    );
+    let section = node("fields", "kn.record-section", json!({}), json!({"children": [control]}));
+    let form = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({"sections": [section]}),
+    )]});
+    let report = run(&form, &catalog, true, Area::App, Limits::default());
+    assert_eq!(report.diagnostics, Vec::<Diagnostic>::new());
+    assert!(is_record_page(&form, "kn.record-form", "orders"));
+    // A laid-out form without the field it must supply cannot publish, so the derivation adds it.
+    let empty = json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [node(
+        "form",
+        "kn.record-form",
+        json!({"collection": "orders", "id": {"$route": "id"}}),
+        json!({"sections": [node("fields", "kn.record-section", json!({}), json!({"children": []}))]}),
+    )]});
+    let report = run(&empty, &catalog, true, Area::App, Limits::default());
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|item| item.code == "VIEW_FORM_REQUIRED_FIELD_MISSING"),
+        "{:?}",
+        report.diagnostics
+    );
+}
+
+/// A test catalog of the chrome's blocks: a frame with plain slots, tabs whose panels mount
+/// conditionally (the descriptor says so), and the outlet.
+fn chrome_catalog() -> Fixture {
+    let block = |key: &str, slots: Value| {
+        Descriptor::from_record(&json!({"key": key, "version": "1.0.0", "placements": ["view"],
+            "bundle": "setup", "propsSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            "events": [], "slots": slots}))
+        .unwrap()
+    };
+    let components = [
+        block(
+            "kn.setup-frame",
+            json!([{"name": "header", "multiple": true}, {"name": "main", "multiple": true}]),
+        ),
+        block(
+            "kn.tabs",
+            json!([{"name": "children", "multiple": true, "conditional": true}]),
+        ),
+        block(crate::OUTLET, json!([])),
+    ]
+    .into_iter()
+    .map(|d| (d.key.clone(), d))
+    .collect();
+    Fixture {
+        components,
+        collections: BTreeMap::new(),
+    }
+}
+
+fn outlet(extra: Value) -> Value {
+    let mut node = json!({"kind": "component", "id": "outlet", "type": "kn.outlet", "componentVersion": "1.0.0",
+        "props": {}, "slots": {}, "events": {}});
+    node.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    node
+}
+
+fn chrome(main: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [{
+        "kind": "component", "id": "frame", "type": "kn.setup-frame", "componentVersion": "1.0.0",
+        "props": {}, "events": {}, "slots": {"header": [], "main": main}}]})
+}
+
+/// Spec p2/41 R24: the published chrome keeps exactly one outlet, visible and in a slot its block
+/// always mounts; an outlet is valid only in a setup view, once.
+#[test]
+fn the_chrome_must_keep_its_outlet() {
+    let catalog = chrome_catalog();
+    let check =
+        |definition: &Value, area: Area, chrome: bool| crate::outlet_problem(definition, area, chrome, &catalog);
+    assert_eq!(check(&chrome(json!([outlet(json!({}))])), Area::Setup, true), None);
+    assert!(check(&chrome(json!([])), Area::Setup, true).is_some(), "no outlet");
+    assert_eq!(
+        check(&chrome(json!([])), Area::Setup, false),
+        None,
+        "only the chrome needs one"
+    );
+    let two = chrome(json!([outlet(json!({})), outlet(json!({"id": "again"}))]));
+    assert!(check(&two, Area::Setup, false).is_some(), "at most one per view");
+    assert!(
+        check(&chrome(json!([outlet(json!({}))])), Area::App, false).is_some(),
+        "setup only"
+    );
+    let hidden = chrome(json!([outlet(json!({"visible": {"$state": "show"}}))]));
+    assert!(
+        check(&hidden, Area::Setup, true).is_some(),
+        "a hidden outlet is refused"
+    );
+    let mut hidden_parent = chrome(json!([outlet(json!({}))]));
+    hidden_parent["nodes"][0]["visible"] = json!(false);
+    assert!(
+        check(&hidden_parent, Area::Setup, true).is_some(),
+        "an ancestor's condition counts"
+    );
+    let shown = chrome(json!([outlet(json!({"visible": true}))]));
+    assert_eq!(check(&shown, Area::Setup, true), None, "literal true is unconditional");
+    let tabs = chrome(
+        json!([{"kind": "component", "id": "tabs", "type": "kn.tabs", "componentVersion": "1.0.0",
+        "props": {}, "events": {}, "slots": {"children": [outlet(json!({}))]}}]),
+    );
+    assert!(
+        check(&tabs, Area::Setup, true).is_some(),
+        "a conditional slot is refused"
+    );
+}
+
+/// Spec p2/41 R29: `core.` and each embedded module's prefix are reserved; other names are not.
+#[test]
+fn reserved_view_names() {
+    let modules = ["kn-notify", "kn-shell"];
+    for name in [
+        "core.setup",
+        "core.chrome.setup",
+        "kn-notify.log",
+        "notify.log",
+        "shell.home",
+    ] {
+        assert!(crate::is_reserved_view_name(name, &modules), "{name}");
+    }
+    for name in ["tenant.page", "corel.x", "kn.page", "notifyx.y", "my.core.x", "core"] {
+        assert!(!crate::is_reserved_view_name(name, &modules), "{name}");
+    }
+}
+
+/// Kn-dev spec p3/12 D4: `{"$user": "id"}` is a literal in a prop, judged by the prop's schema
+/// (an untyped value admits it, a string prop refuses it); any other `$user` object is an unknown
+/// binding.
+#[test]
+fn the_user_token_is_a_literal_its_prop_schema_judges() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let record = json!({"key": "kn.filtered", "version": "1.0.0", "placements": ["view"], "events": [], "slots": [],
+        "propsSchema": {"type": "object", "additionalProperties": false, "properties": {
+            "filters": {"type": "array", "items": {"type": "object", "properties": {"value": {}}}},
+            "label": {"type": "string"}}}});
+    catalog
+        .components
+        .insert("kn.filtered".to_owned(), Descriptor::from_record(&record).unwrap());
+    let view = |props: Value| page(node("list", "kn.filtered", props, json!({})));
+    let token = json!({"$user": "id"});
+    let fine = view(json!({"filters": [{"value": token}]}));
+    assert!(codes(&run(&fine, &catalog, true, Area::App, Limits::default())).is_empty());
+    let text = view(json!({"label": token}));
+    assert_eq!(
+        codes(&run(&text, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_PROP_INVALID"]
+    );
+    let other = view(json!({"filters": [{"value": {"$user": "email"}}]}));
+    assert_eq!(
+        codes(&run(&other, &catalog, true, Area::App, Limits::default())),
+        ["VIEW_BINDING_UNKNOWN"]
+    );
+}
+
+fn launch(input: Value) -> Value {
+    let mut view = definition(json!([]));
+    view["actions"] = json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch", "input": input}});
+    view
+}
+
+fn diagnostics(view: &Value, published: bool) -> Vec<(&'static str, String, Severity)> {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let catalog = fixture(&corpus);
+    run(view, &catalog, published, Area::App, Limits::default())
+        .diagnostics
+        .into_iter()
+        .map(|item| (item.code, item.pointer, item.severity))
+        .collect()
+}
+
+/// Kn-dev spec p3/12 C13: a literal `flow` that names no flow is `VIEW_ACTION_UNRESOLVED` at
+/// `/actions/<id>/input/flow`, a draft's warning and a published view's error; a known flow and a
+/// record by `$route` pass.
+#[test]
+fn flow_launch_unresolved_is_a_draft_warning_and_a_publish_error() {
+    let known = launch(json!({"flow": "escalate", "collection": {"$route": "collection"}, "id": {"$route": "id"}}));
+    assert_eq!(diagnostics(&known, true), vec![]);
+    let unknown = launch(json!({"flow": "absent"}));
+    let at = "/actions/run/input/flow".to_owned();
+    assert_eq!(
+        diagnostics(&unknown, false),
+        vec![("VIEW_ACTION_UNRESOLVED", at.clone(), Severity::Warning)]
+    );
+    assert_eq!(
+        diagnostics(&unknown, true),
+        vec![("VIEW_ACTION_UNRESOLVED", at, Severity::Error)]
+    );
+}
+
+/// C13: a bound `flow` is `VIEW_ACTION_INVALID`, on a draft too; so are a record named by half,
+/// an unknown input member and a launch with no input.
+#[test]
+fn flow_launch_bound_flow_is_invalid() {
+    let bound = launch(json!({"flow": {"$route": "flow"}}));
+    let found = diagnostics(&bound, false);
+    assert!(
+        found.contains(&(
+            "VIEW_ACTION_INVALID",
+            "/actions/run/input/flow".to_owned(),
+            Severity::Error
+        )),
+        "{found:?}"
+    );
+    let half = launch(json!({"flow": "escalate", "collection": "tasks"}));
+    assert_eq!(
+        diagnostics(&half, false),
+        vec![("VIEW_ACTION_INVALID", "/actions/run/input".to_owned(), Severity::Error)]
+    );
+    let extra = launch(json!({"flow": "escalate", "other": 1}));
+    assert_eq!(
+        diagnostics(&extra, false),
+        vec![(
+            "VIEW_ACTION_INVALID",
+            "/actions/run/input/other".to_owned(),
+            Severity::Error
+        )]
+    );
+    let mut bare = definition(json!([]));
+    bare["actions"] = json!({"run": {"kind": "invoke", "adapter": "flow", "operation": "flow.launch"}});
+    assert_eq!(
+        diagnostics(&bare, false),
+        vec![("VIEW_ACTION_INVALID", "/actions/run/input".to_owned(), Severity::Error)]
+    );
+}

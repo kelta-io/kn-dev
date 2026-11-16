@@ -1,0 +1,2125 @@
+//! The write pipeline (spec p1/03 → Write-pipeline contract): the stages every write to a
+//! system collection runs, in order. Slice p1/08's engine calls it for API writes; `migrate`
+//! and package installs call it as a platform actor. User collections run the same stages minus
+//! history and `ConfigChanged` (their `kind` is `data`).
+//!
+//! 0. Field admission (`Actor::User`, spec p2/24): the access stage's entry for the collection
+//!    refuses the whole write on one member it does not admit, before any stage below runs.
+//! 1. Read-only (API callers).
+//! 2. Server-only attributes dropped (API callers).
+//! 3. Tenant column (C22).
+//! 4. System-maintained fields (API callers, R6).
+//! 5. Identity, audit and immutable fields (R3, R7, C8).
+//! 6. Coerce (R13), normalize hooks, then defaults on create (defaults hooks, then field
+//!    defaults, R14).
+//!    6b. Module before-save hooks (kn-dev spec p4/11): a user collection's bindings
+//!    ([`crate::extensions`]), each seeing the record as the earlier ones left it; a `change`
+//!    sets fields that stage 7 then validates.
+//! 7. Validate (R8–R16). An error at a field a hook set last is the hook's (`MODULE_FAILED`
+//!    `invalid-change`), unless the caller's own fields fail too.
+//! 8. Validator hooks (R11, C21), then the module validators (kn-dev spec p4/11), which run only
+//!    when stages 7 and 8 found nothing.
+//!    8a. Validation rules (spec p2/26): the final merged record against the collection's rules
+//!    ([`crate::rules`]); every actor but `Actor::Platform`, and not a cascade's lookup clear.
+//!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
+//!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`.
+//! 9. Stamp (C25, C27): the request's one instant ([`crate::extensions::WriteSession`], kn-dev
+//!    spec p4/11 C18), which is also what a guest's clock read.
+//! 10. Store; then (10b) effect hooks.
+//! 11. History (config kind, C12).
+//! 12. Events: `ConfigChanged` (config kind) and the record-change event (every kind), in the
+//!     write's transaction (C16).
+//!
+//! The caller commits with the returned receipts, then echoes them locally (C17).
+//!
+//! Deletes: read-only · delete guards (`409 CONFIRMATION_REQUIRED` unless confirmed) · module
+//! before-delete hooks (kn-dev spec p4/11) · the guards' `prepare` (dependent rows deleted through
+//! the pipeline) · delete · delete effects · history · events.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use core_catalogs::Relationship;
+use core_events::{ConfigChange, ConfigChanged, emit_config_changed, emit_platform_config_changed};
+use core_model::{Collection, Kind, SystemCollectionRegistry, Tenancy};
+use core_outbox::{Emitter, Event, RecordChange, RecordWrite, record_key, record_subject};
+use core_protection::FieldKeys;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use kn_nats::EventContext;
+use kn_outbox::{EventScope, PendingReceipt};
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::actor::{Actor, PlatformWriter, UserAuthorization};
+use crate::admission::{self, Admissions, CreateScope, Write};
+use crate::apply::ApplyContext;
+use crate::error::{FieldError, WriteError};
+use crate::extensions::{Saved, StageCall, WriteSession};
+use crate::graph::NodeId;
+use crate::history::{self, ChangeType, NewVersion, RecordAccess};
+use crate::hooks::{Access, EffectHook, HookContext, Hooks, RuleWarning};
+use crate::input::InputOnly;
+use crate::lock::{Editability, RecordLock};
+use crate::messages::render;
+use crate::personal;
+use crate::protection::{self, Protected};
+use crate::quota::{self, QuotaRules};
+use crate::store::{self, Record, Tx};
+use crate::validate::{self, Lookups, Mode};
+
+/// A scoped creator supplied another owner (spec p2/25 R8).
+pub const OWNER_MISMATCH: &str = "OWNER_MISMATCH";
+/// A scoped caller changed or cleared a `LOOKUP` owner (spec p2/25 R9).
+pub const OWNER_IMMUTABLE: &str = "OWNER_IMMUTABLE";
+
+/// The code of an attribute the collection does not have (spec p2/08 C16).
+pub const UNKNOWN_ATTRIBUTE: &str = "unknownAttribute";
+
+/// What the pipeline needs to know about the request. Four constructors, one per kind of
+/// writer (spec p2/24 → The model): [`Request::caller`] for a record session, with its
+/// [`Admissions`]; [`Request::workflow`] for a flow's record tool acting as its run's actor (kn-dev
+/// spec p3/06 C5); [`Request::platform`] for a typed platform writer; and
+/// [`Request::platform_admin`] for tenant administration, which is not a record session.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    /// Who writes.
+    pub actor: &'a Actor,
+    /// The caller's field admission; `None` for every other writer. An `Actor::User` without
+    /// one is refused, so a forgotten path fails closed.
+    admissions: Option<&'a Admissions>,
+    /// The request id (`meta.requestId`), the events' `correlationId`.
+    pub correlation_id: Option<&'a str>,
+    /// The request's client, for the audit event of this write (spec p2/11); `None` for work with
+    /// no request.
+    pub client: Option<&'a kn_audit::Client>,
+    /// Stage 10c does not run: the cascade recomputes each surviving parent once (spec p2/27).
+    in_cascade: bool,
+    /// Stage 8a does not run: the platform keeping integrity, not an edit (spec p2/26 C6).
+    skips_rules: bool,
+    /// A record tool's write (kn-dev spec p3/06 C5, C11): set only by [`Request::workflow`].
+    workflow: Option<Workflow<'a>>,
+    /// An approval outcome's write (kn-dev spec p3/11 C9, C10): set only by
+    /// [`Request::approval_outcome`].
+    approval: Option<Approval>,
+    /// What this request's writes share (kn-dev spec p4/11 C18): one instant, one budget. A write
+    /// with none gets its own.
+    session: Option<&'a WriteSession>,
+}
+
+/// What [`Request::approval_outcome`] adds to the `APPROVALS` writer: the request it acts for and
+/// the user whose action it is, the attribution its stamp returns.
+#[derive(Clone, Copy, Debug)]
+struct Approval {
+    /// The approval request.
+    request: Uuid,
+    /// The acting user's tenant.
+    tenant: kn_db::TenantId,
+    /// The acting user: the submitter, the deciding approver or the recalling user.
+    user: Uuid,
+}
+
+/// What [`Request::workflow`] adds to a caller's write.
+#[derive(Clone, Copy, Debug)]
+struct Workflow<'a> {
+    /// The run that writes.
+    run: Uuid,
+    /// The collection the task names.
+    collection: &'a str,
+    /// The attribute names the task writes literally, where its flow's save check saw them.
+    literal: &'a std::collections::BTreeSet<String>,
+}
+
+impl<'a> Request<'a> {
+    /// Whether this request's API caller may not see `field` of `collection`.
+    pub fn hides(&self, collection: &str, field: &str) -> bool {
+        self.actor.is_api_caller()
+            && self
+                .admissions
+                .and_then(|admissions| admissions.entry(collection))
+                .is_some_and(|entry| entry.hides(field))
+    }
+
+    /// A caller's write: `actor` admitted by `admissions`. Scan-pinned to the access stage's
+    /// callers (`request_caller_is_used_only_by_the_access_stage`).
+    pub fn caller(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: Some(admissions),
+            correlation_id,
+            client,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: None,
+        }
+    }
+
+    /// A record tool's write in `collection` as the run's `actor`, admitted by `admissions` (kn-dev
+    /// spec p3/06 C5, C11): its history source is `WORKFLOW` and it names the run `run`; stage 4
+    /// takes a value of a system-maintained field of a user collection, set by the tenant and no
+    /// computed kind, whose name is in `literal`: the task's literal attribute names. Every other
+    /// stage runs as for the actor. Scan-pinned to the record entry
+    /// (`workflow_source_is_set_only_by_its_constructor`).
+    pub fn workflow(
+        actor: &'a Actor,
+        admissions: &'a Admissions,
+        correlation_id: Option<&'a str>,
+        run: Uuid,
+        collection: &'a str,
+        literal: &'a std::collections::BTreeSet<String>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: Some(admissions),
+            correlation_id,
+            client: None,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: Some(Workflow {
+                run,
+                collection,
+                literal,
+            }),
+            approval: None,
+        }
+    }
+
+    /// The run that writes, on a record tool's write (kn-dev spec p3/06 C11).
+    pub fn flow_run(&self) -> Option<Uuid> {
+        self.workflow.map(|workflow| workflow.run)
+    }
+
+    /// An approval's write for request `request`, acted by `user` of `tenant` (kn-dev spec p3/11 C9,
+    /// C10, C18): the `APPROVALS` writer, with no field admission, no Cedar gate and no owner scope,
+    /// and every storage stage, the validation rules included. Its stamp is `user` in `tenant`
+    /// alone, its history source `APPROVAL` naming the request; stage 4 takes a system-maintained
+    /// field of a user collection that the tenant set and no computed kind writes. Scan-pinned to
+    /// core-approvals (`approvals_writer_is_used_only_by_its_owner`).
+    pub fn approval_outcome(
+        request: Uuid,
+        tenant: kn_db::TenantId,
+        user: Uuid,
+        correlation_id: Option<&'a str>,
+    ) -> Self {
+        Self {
+            actor: PlatformWriter::APPROVALS.actor(),
+            admissions: None,
+            correlation_id,
+            client: None,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: Some(Approval { request, tenant, user }),
+        }
+    }
+
+    /// The approval request an approval's write acts for (kn-dev spec p3/11 C10).
+    pub fn approval_request(&self) -> Option<Uuid> {
+        self.approval.map(|approval| approval.request)
+    }
+
+    /// The user id stamped into `createdBy`, `updatedBy` and `changed_by`, and the envelope's
+    /// `userId`: the actor's ([`Actor::stamp`]), or an approval's acting user when the write's
+    /// tenant is that user's (kn-dev spec p3/11 C10). Nobody else is ever stamped.
+    pub fn stamp(&self, tenant: kn_db::TenantId) -> Option<Uuid> {
+        match self.approval {
+            Some(approval) if approval.tenant == tenant => Some(approval.user),
+            Some(_) => None,
+            None => self.actor.stamp(tenant),
+        }
+    }
+
+    /// Whether stage 4 takes a value of `field`, a system-maintained field of `collection`: a
+    /// platform writer that declares it, or a record tool whose task names it literally on a user
+    /// collection, where the tenant set it and it is no computed kind: no formula, rollup or
+    /// auto-number, whose value only the platform writes (kn-dev spec p3/06 C5).
+    fn may_maintain(&self, collection: &Collection, field: &core_model::Field) -> bool {
+        if self.actor.may_maintain(collection.name(), field.name()) {
+            return true;
+        }
+        // Kn-dev spec p3/11 C9: an approval's field updates, on a user collection.
+        let settable = || {
+            collection.origin == core_model::Origin::User
+                && !field.audit
+                && field.companion_of.is_none()
+                && !field.entry.is_platform_derived()
+                && field.spec.formula.is_none()
+                && field.spec.rollup.is_none()
+                && field.spec.auto_number.is_none()
+        };
+        if self.approval.is_some() {
+            return settable();
+        }
+        self.workflow.is_some_and(|workflow| {
+            collection.origin == core_model::Origin::User
+                && workflow.collection == collection.name()
+                && !field.audit
+                && field.companion_of.is_none()
+                && !field.entry.is_platform_derived()
+                && field.spec.formula.is_none()
+                && field.spec.rollup.is_none()
+                && field.spec.auto_number.is_none()
+                && workflow.literal.contains(field.name())
+        })
+    }
+
+    /// A record version's `change_source`: `WORKFLOW` for a record tool's write, else the actor's
+    /// (spec p2/30 C6).
+    fn data_change_source(&self) -> history::ChangeSource {
+        match (self.workflow, self.approval) {
+            (Some(_), _) => history::ChangeSource::Workflow,
+            (None, Some(_)) => history::ChangeSource::Approval,
+            (None, None) => self.actor.data_change_source(),
+        }
+    }
+
+    /// A metadata version's `change_source`: `WORKFLOW` for a record tool's write, else the
+    /// actor's.
+    fn change_source(&self) -> history::ChangeSource {
+        match self.workflow {
+            Some(_) => history::ChangeSource::Workflow,
+            None => self.actor.change_source(),
+        }
+    }
+
+    /// A typed platform writer's write.
+    pub fn platform(
+        writer: PlatformWriter,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor: writer.actor(),
+            admissions: None,
+            correlation_id,
+            client,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: None,
+        }
+    }
+
+    /// Tenant administration, provisioning included: not a record session, so no field admission
+    /// applies (Q2); system-maintained fields still bind it (Q3). An `Actor::User` here has no
+    /// admission and is refused.
+    pub fn platform_admin(
+        actor: &'a Actor,
+        correlation_id: Option<&'a str>,
+        client: Option<&'a kn_audit::Client>,
+    ) -> Self {
+        Self {
+            actor,
+            admissions: None,
+            correlation_id,
+            client,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: None,
+        }
+    }
+
+    /// The same request under `admissions`: a cascade's child write.
+    #[must_use]
+    pub fn under(self, admissions: &'a Admissions) -> Self {
+        Self {
+            admissions: Some(admissions),
+            ..self
+        }
+    }
+
+    /// The same request for a write that keeps integrity and is no edit: the delete cascade's
+    /// lookup clear, which the reference does in an `ON DELETE SET NULL` (spec p2/26 C6).
+    #[must_use]
+    pub fn keeping_integrity(self) -> Self {
+        Self {
+            skips_rules: true,
+            ..self
+        }
+    }
+
+    /// The same request for a delete of the cascade: stage 10c does not run, the cascade
+    /// recomputes each surviving parent once, after its deletes (spec p2/27).
+    #[must_use]
+    pub fn in_cascade(self) -> Self {
+        Self {
+            in_cascade: true,
+            ..self
+        }
+    }
+
+    /// The same request within `session` (kn-dev spec p4/11 C18): every write of one request
+    /// shares its instant, its budget and its call count.
+    #[must_use]
+    pub fn within(self, session: &'a WriteSession) -> Self {
+        Self {
+            session: Some(session),
+            ..self
+        }
+    }
+
+    /// The request's session, when its entry made one.
+    pub fn session(&self) -> Option<&'a WriteSession> {
+        self.session
+    }
+
+    /// The caller's admissions.
+    pub fn admissions(&self) -> Option<&'a Admissions> {
+        self.admissions
+    }
+
+    /// A test's write by any actor, its admissions open.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn testing(actor: &'a Actor, correlation_id: Option<&'a str>, client: Option<&'a kn_audit::Client>) -> Self {
+        static OPEN: std::sync::LazyLock<Admissions> = std::sync::LazyLock::new(Admissions::testing_open);
+        Self {
+            actor,
+            admissions: Some(&OPEN),
+            correlation_id,
+            client,
+            skips_rules: false,
+            session: None,
+            in_cascade: false,
+            workflow: None,
+            approval: None,
+        }
+    }
+}
+
+/// Evidence minted only after this pipeline creates the exact tenant record. It cannot be
+/// deserialized, publicly constructed or transferred to another physical transaction.
+/// ```compile_fail
+/// use core_metadata::pipeline::CreationIdentity;
+/// let forged = CreationIdentity {};
+/// ```
+/// ```compile_fail
+/// use core_metadata::pipeline::CreationIdentity;
+/// fn serialize_evidence(value: &CreationIdentity) { let _ = serde_json::to_value(value); }
+/// ```
+#[derive(Debug)]
+pub struct CreationIdentity {
+    tenant: kn_db::TenantId,
+    transaction: kn_db::TxId,
+    collection: String,
+    id: Uuid,
+}
+impl CreationIdentity {
+    /// Test exact source identity without exposing an authority/grantee bag.
+    pub fn identifies(&self, tenant: kn_db::TenantId, transaction: kn_db::TxId, collection: &str, id: Uuid) -> bool {
+        self.tenant == tenant && self.transaction == transaction && self.collection == collection && self.id == id
+    }
+}
+
+/// The outcome of a write.
+#[derive(Debug)]
+pub struct Written {
+    creation: Option<CreationIdentity>,
+    /// The stored record; the record as it was, for a delete.
+    pub record: Record,
+    /// The metadata version the write added.
+    pub version: Option<i64>,
+    /// The events enqueued; commit with them (`Outbox::commit`), then echo the receipts.
+    pub pending: Vec<PendingReceipt>,
+    /// Whether a tracked attribute changed (always on create and delete).
+    pub changed: bool,
+    /// The `WARNING` rules that were true (spec p2/26 C1).
+    pub warnings: Vec<RuleWarning>,
+}
+
+impl Written {
+    /// Actual source-generated identity, present only on a tenant record creation.
+    pub fn creation_identity(&self) -> Option<&CreationIdentity> {
+        self.creation.as_ref()
+    }
+}
+
+/// The write pipeline, shared by every write path.
+#[derive(Clone)]
+pub struct Pipeline {
+    registry: Arc<SystemCollectionRegistry>,
+    hooks: Arc<Hooks>,
+    emitter: Emitter,
+    quota: Option<Arc<dyn QuotaRules>>,
+    user_authorization: Option<Arc<dyn UserAuthorization>>,
+    personal_owner: Option<Uuid>,
+    field_keys: Option<Arc<FieldKeys>>,
+    apply: Option<Arc<ApplyContext>>,
+    input_only: Option<Arc<InputOnly>>,
+    record_lock: Option<Arc<dyn RecordLock>>,
+    judged_cycles: Option<Arc<BTreeSet<NodeId>>>,
+}
+
+impl std::fmt::Debug for Pipeline {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Pipeline")
+            .field("hooks", &self.hooks.bindings())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The `updatedAt` of an update (spec p1/08 C6; kn-dev spec p4/11 C18): the later of `now`, the
+/// request's instant, and the stored value plus one microsecond, so two updates never share an
+/// `ETag` and `updatedAt` still moves forward.
+pub(crate) fn next_updated_at(stored: Option<&Value>, now: jiff::Timestamp) -> Value {
+    let after = stored
+        .and_then(Value::as_str)
+        .and_then(|s| s.parse::<jiff::Timestamp>().ok())
+        .and_then(|t| t.checked_add(jiff::SignedDuration::from_micros(1)).ok());
+    match after {
+        Some(after) if after > now => Value::String(after.to_string()),
+        _ => Value::String(now.to_string()),
+    }
+}
+
+/// A check of the locked stored record before any stage reads the body (spec p1/08 R30, Q8):
+/// the `If-Match` of an update or delete. Its error answers.
+pub type Precondition<'a> = &'a (dyn Fn(&Record) -> Result<(), WriteError> + Send + Sync);
+
+/// The precondition that admits every record.
+fn always(_: &Record) -> Result<(), WriteError> {
+    Ok(())
+}
+
+fn is_blank(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.trim().is_empty(),
+        _ => false,
+    }
+}
+
+fn parse_id(record: &Record) -> Result<Uuid, WriteError> {
+    record
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| WriteError::Internal("a stored record without an id".into()))
+}
+
+/// The reference and unique checks against the write's transaction.
+struct DbLookups<'x, 'a, 'db> {
+    tx: &'x mut Tx<'a, 'db>,
+    registry: &'x SystemCollectionRegistry,
+}
+
+impl Lookups for DbLookups<'_, '_, '_> {
+    fn unique_taken<'a>(
+        &'a mut self,
+        collection: &'a Collection,
+        field: &'a core_model::Field,
+        value: &'a Value,
+        except: Option<Uuid>,
+    ) -> BoxFuture<'a, Result<bool, sqlx::Error>> {
+        async move {
+            store::unique_taken(self.tx, collection, field, value, except)
+                .await
+                .map_err(to_sqlx)
+        }
+        .boxed()
+    }
+
+    fn reference_exists<'a>(
+        &'a mut self,
+        target: &'a str,
+        id: Uuid,
+    ) -> BoxFuture<'a, Result<Option<bool>, sqlx::Error>> {
+        async move {
+            if let Some(collection) = self.registry.get(target) {
+                if id.is_nil() {
+                    return Ok(Some(false));
+                }
+                return store::exists(self.tx, collection, id).await.map(Some).map_err(to_sqlx);
+            }
+            // A user collection of the write's tenant (spec p1/08): its definition, read in the
+            // write's transaction, names its table.
+            let Tx::Tenant(tenant_tx) = &mut *self.tx else {
+                return Ok(None);
+            };
+            let Some(user) = core_storage::definition::load_by_name(tenant_tx, target, false)
+                .await
+                .map_err(|e| sqlx::Error::Protocol(e.to_string()))?
+                .filter(|c| c.active)
+            else {
+                return Ok(None);
+            };
+            if id.is_nil() {
+                return Ok(Some(false));
+            }
+            let collection = user
+                .resolve(self.registry)
+                .map_err(|problems| sqlx::Error::Protocol(problems.join("; ")))?;
+            store::exists(self.tx, &collection, id).await.map(Some).map_err(to_sqlx)
+        }
+        .boxed()
+    }
+}
+
+/// A direct caller that skipped the split fails closed (spec p2/21 Annex B, step 1). The message
+/// names no field: this is a defect, and its body held a value.
+fn refuse_protected(collection: &Collection, body: &Record) -> Result<(), WriteError> {
+    if protection::named_in(collection, body) {
+        return Err(WriteError::Internal(format!(
+            "a write of {} names a protected field in its body",
+            collection.name()
+        )));
+    }
+    Ok(())
+}
+
+fn to_sqlx(error: WriteError) -> sqlx::Error {
+    match error {
+        WriteError::Database(e) => e,
+        other => sqlx::Error::Protocol(other.to_string()),
+    }
+}
+
+impl Pipeline {
+    /// A pipeline over the system collections of `registry`, with `hooks`, enqueueing events
+    /// through `emitter`.
+    pub fn new(registry: Arc<SystemCollectionRegistry>, hooks: Arc<Hooks>, emitter: Emitter) -> Self {
+        Self {
+            registry,
+            hooks,
+            emitter,
+            quota: None,
+            user_authorization: None,
+            personal_owner: None,
+            field_keys: None,
+            apply: None,
+            input_only: None,
+            record_lock: None,
+            judged_cycles: None,
+        }
+    }
+
+    /// Checks every update and delete of a user collection's record against `lock` (kn-dev spec
+    /// p3/11 C11); wired once, in `main()`.
+    #[must_use]
+    pub fn with_record_lock(mut self, lock: Arc<dyn RecordLock>) -> Self {
+        self.record_lock = Some(lock);
+        self
+    }
+
+    /// The record lock (kn-dev spec p3/11 C11), run while the write holds the row lock of record
+    /// `id`: `409 RECORD_LOCKED` when it has a pending approval request, for every actor but a
+    /// platform writer, unless the request is `ADMIN_ONLY` and the caller's profile is owner-exempt
+    /// for this action. Whether the record is locked, for a delete's cancel.
+    async fn lock_check(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        access: Access,
+    ) -> Result<bool, WriteError> {
+        let Some(lock) = &self.record_lock else {
+            return Ok(false);
+        };
+        if collection.origin != core_model::Origin::User {
+            return Ok(false);
+        }
+        let Some(editability) = lock.probe(tx, collection.name(), id).await? else {
+            return Ok(false);
+        };
+        if matches!(request.actor, Actor::Platform(_)) {
+            return Ok(true);
+        }
+        let exempt = request
+            .admissions
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .is_some_and(|entry| match access {
+                Access::Delete => entry.owner().delete_exempt,
+                _ => entry.owner().edit_exempt,
+            });
+        if editability == Editability::AdminOnly && exempt {
+            return Ok(true);
+        }
+        Err(crate::lock::locked())
+    }
+
+    /// Seals protected fields with `keys` (spec p2/21 Annex A); wired once, in `main()`.
+    #[must_use]
+    pub fn with_field_keys(mut self, keys: Arc<FieldKeys>) -> Self {
+        self.field_keys = Some(keys);
+        self
+    }
+
+    /// The ring, which the read projection opens with.
+    pub fn field_keys(&self) -> Option<&Arc<FieldKeys>> {
+        self.field_keys.as_ref()
+    }
+
+    /// A request-local clone carrying immutable verified user evidence. The shared pipeline
+    /// remains unchanged; nested hooks inherit this same clone through HookContext.pipeline.
+    /// This never changes Actor::User into a trusted pipeline actor or skips ordinary guards.
+    #[must_use]
+    pub fn with_user_authorization(&self, evidence: Option<Arc<dyn UserAuthorization>>) -> Self {
+        Self {
+            user_authorization: evidence,
+            ..self.clone()
+        }
+    }
+
+    /// An apply's clone (spec p2/31 R34): every write it runs, nested ones included, is that
+    /// apply's. Set only by the coordinator, never from a request.
+    #[must_use]
+    pub fn with_apply(&self, apply: Arc<ApplyContext>) -> Self {
+        Self {
+            apply: Some(apply),
+            ..self.clone()
+        }
+    }
+
+    /// The apply this clone runs, if any.
+    pub fn apply(&self) -> Option<&ApplyContext> {
+        self.apply.as_deref()
+    }
+
+    /// A request-local clone carrying the input-only values the route took out of the body
+    /// (spec p3/05 C3). Set only by the record route, for the one write it runs.
+    #[must_use]
+    pub fn with_input_only(&self, input: Arc<InputOnly>) -> Self {
+        Self {
+            input_only: Some(input),
+            ..self.clone()
+        }
+    }
+
+    /// A batch's clone: the reset engine judged guard G5 (no cycle of required references)
+    /// once, against the graph its whole batch leaves, for the items `nodes` (spec p2/41 R21:
+    /// one admin-ui reset writes every deleted setup row in one transaction). A write of one of
+    /// them skips the guard's own G5, which reads every config item of the tenant; every other
+    /// stage and guard runs. Set only by [`crate::reset`], never from a request.
+    #[must_use]
+    pub(crate) fn with_judged_cycles(&self, nodes: Arc<BTreeSet<NodeId>>) -> Self {
+        Self {
+            judged_cycles: Some(nodes),
+            ..self.clone()
+        }
+    }
+
+    /// Whether this clone's batch judged G5 for `node` ([`Pipeline::with_judged_cycles`]).
+    pub(crate) fn judged_cycles(&self, node: &NodeId) -> bool {
+        self.judged_cycles.as_ref().is_some_and(|nodes| nodes.contains(node))
+    }
+
+    /// The input-only values of this write of `collection`, if the route sent any. A nested
+    /// write of another collection sees none.
+    pub fn input_only(&self, collection: &str) -> Option<&InputOnly> {
+        self.input_only
+            .as_deref()
+            .filter(|input| input.collection() == collection)
+    }
+
+    /// The writer's locks, unless an apply holds them: the coordinator took the whole footprint
+    /// in the universal order before its first write (spec p2/31 → Hazards).
+    async fn fence(&self, tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<(), WriteError> {
+        if self.apply.is_some() {
+            return Ok(());
+        }
+        tx.security_fence(collection).await
+    }
+
+    fn check_security_footprint(&self, collection: &Collection, id: Option<Uuid>) -> Result<(), WriteError> {
+        if (core_events::authz::compiler_input(collection.name())
+            || matches!(collection.name(), "users" | "tenants" | "profile-field-permissions"))
+            && self
+                .user_authorization
+                .as_ref()
+                .is_some_and(|e| !e.permits_security_write(collection.name(), id))
+        {
+            return Err(WriteError::Internal(
+                "security write expanded its prepared footprint".into(),
+            ));
+        }
+        Ok(())
+    }
+    /// Validate the whole prospective security state before the owner commits this request.
+    pub async fn check_security_commit(&self, tx: &mut kn_db::TenantTx<'_>) -> Result<(), WriteError> {
+        if let Some(evidence) = &self.user_authorization {
+            evidence.check_security_commit(tx).await?;
+        }
+        Ok(())
+    }
+
+    /// The same pipeline writing `owner`'s personal rows (spec p2/22 P2). The route that makes it
+    /// has checked the caller is `owner`: the row is theirs, so no collection permission applies,
+    /// and the server sets the owner. Without it a pipeline reaches shared rows only.
+    #[must_use]
+    pub fn for_owner(&self, owner: Uuid) -> Self {
+        Self {
+            personal_owner: Some(owner),
+            ..self.clone()
+        }
+    }
+
+    /// The owner of [`Pipeline::for_owner`].
+    pub fn personal_owner(&self) -> Option<Uuid> {
+        self.personal_owner
+    }
+
+    /// The same pipeline with stage 8b reading its quotas and limits from `rules` (spec p2/06).
+    #[must_use]
+    pub fn with_quota(mut self, rules: Arc<dyn QuotaRules>) -> Self {
+        self.quota = Some(rules);
+        self
+    }
+
+    /// Stage 8a (spec p2/26): the rules of `collection` over the final merged record. A warning
+    /// names a field only if the caller may see it.
+    async fn rules(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &Record,
+    ) -> Result<Vec<RuleWarning>, WriteError> {
+        // Kn-dev spec p3/11 C9: the approvals writer's field updates are edits; the rules judge them.
+        let platform = matches!(request.actor, Actor::Platform(writer) if *writer != PlatformWriter::APPROVALS);
+        if collection.rules.is_empty() || request.skips_rules || platform {
+            return Ok(Vec::new());
+        }
+        let mut after = before.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut warnings = Vec::new();
+        for (_, hook) in self.hooks.every_rules() {
+            let context = self.context(collection, request);
+            warnings.extend(hook.check(context, tx.tenant(), before.is_none(), &after).await?);
+        }
+        for warning in &mut warnings {
+            if warning
+                .field
+                .as_ref()
+                .is_some_and(|f| request.hides(collection.name(), f))
+            {
+                warning.field = None;
+            }
+        }
+        Ok(warnings)
+    }
+
+    /// The module-binding runtime and its stage call (kn-dev spec p4/11), when this write runs
+    /// bindings: a user collection that has some, a writer [`crate::extensions::runs_bindings`]
+    /// admits, and no cascade's lookup clear or configuration apply.
+    fn stage<'a>(
+        &'a self,
+        request: &'a Request<'a>,
+        collection: &'a Collection,
+        session: &'a WriteSession,
+    ) -> Option<(&'a dyn crate::extensions::Extensions, StageCall<'a>)> {
+        if collection.extensions.is_empty() || request.skips_rules || self.apply.is_some() {
+            return None;
+        }
+        let runtime = self.hooks.extensions()?;
+        let source = request.data_change_source();
+        if !crate::extensions::runs_bindings(request.actor, source) {
+            return None;
+        }
+        Some((
+            runtime.as_ref(),
+            StageCall {
+                request,
+                collection,
+                session,
+                source,
+                pipeline: self,
+            },
+        ))
+    }
+
+    /// Stage 10c (spec p2/27): the rollups watching `collection`, which no path can forget.
+    async fn rollups(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        after: Option<&Record>,
+    ) -> Result<Vec<PendingReceipt>, WriteError> {
+        if request.in_cascade || collection.rollups.is_empty() {
+            return Ok(Vec::new());
+        }
+        let parents = crate::rollups::parents_of(collection, before, after);
+        self.maintain_rollups(tx, request, collection, parents).await
+    }
+
+    /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer.
+    async fn quota(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &Record,
+    ) -> Result<(), WriteError> {
+        if matches!(request.actor, Actor::Platform(_)) {
+            return Ok(());
+        }
+        let mut after = before.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        if let Some(rules) = &self.quota {
+            quota::check(rules.as_ref(), tx, collection, before, &after).await?;
+        }
+        // Kn-dev spec p4/13 C6: member quotas count too, after spec p2/06's quotas, so a write
+        // takes its locks in one order (quotas by key, then member quotas by name).
+        quota::member::check(tx, request.actor, collection, before, &after).await
+    }
+
+    /// The system collections.
+    pub fn registry(&self) -> &SystemCollectionRegistry {
+        &self.registry
+    }
+
+    /// The system collections, shared.
+    pub fn registry_arc(&self) -> Arc<SystemCollectionRegistry> {
+        self.registry.clone()
+    }
+
+    /// The bound hooks.
+    pub fn hooks(&self) -> &Hooks {
+        &self.hooks
+    }
+
+    /// The emitter (its outbox commits the write).
+    pub fn emitter(&self) -> &Emitter {
+        &self.emitter
+    }
+
+    /// The request's verified evidence, on a request-local clone.
+    pub fn user_evidence(&self) -> Option<&dyn UserAuthorization> {
+        self.user_authorization.as_deref()
+    }
+
+    /// The pre-lock hooks of `collection` for the row `id` (spec p2/32 §9.5), before the row's
+    /// own lock.
+    async fn pre_lock(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+    ) -> Result<Vec<crate::hooks::PreLocked>, WriteError> {
+        let mut checks = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_lock {
+            if let Some(check) = hook.lock(self.context(collection, request), tx, id).await? {
+                checks.push(check);
+            }
+        }
+        Ok(checks)
+    }
+
+    fn context<'a>(&'a self, collection: &'a Collection, request: &Request<'a>) -> HookContext<'a> {
+        HookContext {
+            collection,
+            actor: request.actor,
+            user_authorization: self.user_authorization.as_deref(),
+            correlation_id: request.correlation_id,
+            client: request.client,
+            registry: &self.registry,
+            emitter: &self.emitter,
+            pipeline: self,
+            admissions: request.admissions,
+        }
+    }
+
+    /// Stage 1a: the access hooks bound to every collection, then the collection's own, in
+    /// order; the first refusal answers.
+    async fn access(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        access: Access,
+        stored: Option<&Record>,
+        body: Option<&Record>,
+    ) -> Result<(), WriteError> {
+        if self.personal_owner.is_some() {
+            if collection.spec.personal_field.is_none() {
+                return Err(WriteError::Internal(format!(
+                    "{} has no personal rows",
+                    collection.name()
+                )));
+            }
+            return Ok(());
+        }
+        let every = self.hooks.every_access().iter();
+        for (_, hook) in every.chain(self.hooks.of(collection.name()).access.iter()) {
+            let context = self.context(collection, request);
+            hook.check(context, tx, access, stored, body).await?;
+        }
+        Ok(())
+    }
+
+    /// A caller's write admission (spec p2/24 → Where admission runs): an `Actor::User` needs an
+    /// entry for `collection`, whose closure flags may close the write. The record routes answer
+    /// these first with their pointers; this is the assertion a path that skipped them meets.
+    fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
+        module_host_scope(request.actor, collection)?;
+        if !request.actor.is_api_caller() {
+            return Ok(());
+        }
+        let action = match write {
+            Some(Write::Create) => "create",
+            Some(Write::Update) => "edit",
+            None => "delete",
+        };
+        let refused = || WriteError::Forbidden(admission::forbidden_detail(action, collection.name()));
+        let entry = request
+            .admissions
+            .and_then(|admissions| admissions.entry(collection.name()))
+            .ok_or_else(refused)?;
+        let closed = write.map_or_else(|| entry.closes_delete(), |write| entry.closes(write));
+        if closed { Err(refused()) } else { Ok(()) }
+    }
+
+    /// Stage 5b (spec p2/25 → Create): a `LOOKUP` owner. A scoped creator owns what they create:
+    /// an omitted value is stamped, before validation so a required owner is satisfied, and a
+    /// different one refused. A caller with narrowed `edit` cannot change or clear it. A `createdBy`
+    /// owner has nothing to do here: stage 9 stamps it and `screen` drops a supplied value. Trusted
+    /// actors skip the stage.
+    fn owner_stage(
+        request: &Request<'_>,
+        collection: &Collection,
+        stored: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        let lookup = |name: &str| collection.field(name).is_some_and(|field| !field.audit);
+        let Some(owner) = collection.spec.owner.as_ref().filter(|owner| lookup(&owner.field)) else {
+            return Ok(());
+        };
+        let same = |value: &Value, user: Uuid| {
+            value
+                .as_str()
+                .and_then(|text| Uuid::try_parse(text).ok())
+                .is_some_and(|id| id == user)
+        };
+        let mismatch = || {
+            WriteError::Validation(vec![FieldError::new(
+                &owner.field,
+                OWNER_MISMATCH,
+                "The owner of a new record must be its creator",
+            )])
+        };
+        let (user, entry) = match request.actor {
+            Actor::User { user_id, .. } => {
+                let entry = request.admissions.and_then(|a| a.entry(collection.name()));
+                (*user_id, entry)
+            }
+            // The name pass answers first, since a `LOOKUP` to `users` is hidden from a guest.
+            Actor::Guest { .. } if body.get(&owner.field).is_some_and(|value| !value.is_null()) => {
+                return Err(mismatch());
+            }
+            Actor::Guest { .. } | Actor::PlatformAdmin { .. } | Actor::Platform(_) => return Ok(()),
+        };
+        let entry = entry.ok_or_else(|| {
+            let action = if stored.is_some() { "edit" } else { "create" };
+            WriteError::Forbidden(admission::forbidden_detail(action, collection.name()))
+        })?;
+        match stored {
+            None if entry.owner().create == CreateScope::Owned => match body.get(&owner.field) {
+                None | Some(Value::Null) => {
+                    body.insert(owner.field.clone(), Value::String(user.to_string()));
+                }
+                Some(value) if same(value, user) => {}
+                Some(_) => return Err(mismatch()),
+            },
+            Some(stored) if entry.owner().edit_narrowed && !entry.clears(&owner.field) => {
+                if let Some(sent) = body.get(&owner.field)
+                    && !stored
+                        .get(&owner.field)
+                        .and_then(Value::as_str)
+                        .and_then(|text| Uuid::try_parse(text).ok())
+                        .is_some_and(|id| same(sent, id))
+                {
+                    return Err(WriteError::Validation(vec![FieldError::new(
+                        &owner.field,
+                        OWNER_IMMUTABLE,
+                        "A caller scoped to their own records cannot change the owner",
+                    )]));
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// The backstop of the stored-value closure (spec p2/24 §1): a field error at a field the
+    /// caller may not write, which would answer from that field, is the uniform `403`.
+    fn redacted(&self, request: &Request<'_>, collection: &Collection, write: Write, error: WriteError) -> WriteError {
+        let error = Self::without_hidden_dependants(request, error);
+        let (WriteError::Validation(errors) | WriteError::Rule(errors)) = &error else {
+            return error;
+        };
+        let entry = request
+            .actor
+            .is_api_caller()
+            .then(|| request.admissions.and_then(|a| a.entry(collection.name())))
+            .flatten();
+        let Some(entry) = entry else {
+            return error;
+        };
+        let restricted = errors
+            .iter()
+            .any(|e| e.field.as_deref().is_some_and(|field| entry.hides_errors_at(field)));
+        if !restricted {
+            return error;
+        }
+        let action = if write == Write::Create { "create" } else { "edit" };
+        WriteError::Forbidden(admission::forbidden_detail(action, collection.name()))
+    }
+
+    /// §2: a reference refusal gives names and paths only, and a dependant reached through a field
+    /// hidden from the caller is left out, with the detail and the count that would show it.
+    fn without_hidden_dependants(request: &Request<'_>, error: WriteError) -> WriteError {
+        let WriteError::Conflict { code, detail, mut meta } = error else {
+            return error;
+        };
+        let hidden = |dependant: &Value| {
+            let kind = dependant.get("type").and_then(Value::as_str).unwrap_or_default();
+            let path = dependant.get("path").and_then(Value::as_str).unwrap_or_default();
+            let name = path.trim_start_matches('/').split('/').next().unwrap_or_default();
+            request.hides(kind, name)
+        };
+        let crossed = code == crate::guards::references::IN_USE
+            && meta
+                .get("dependants")
+                .and_then(Value::as_array)
+                .is_some_and(|dependants| dependants.iter().any(hidden));
+        if !crossed {
+            return WriteError::Conflict { code, detail, meta };
+        }
+        if let Some(Value::Array(dependants)) = meta.get_mut("dependants") {
+            dependants.retain(|dependant| !hidden(dependant));
+        }
+        meta.remove("dependantCount");
+        WriteError::Conflict {
+            code,
+            detail: "The record is in use; change or delete what uses it first".to_owned(),
+            meta,
+        }
+    }
+
+    /// Stages 1 to 5 shared by create and update: what remains of `body` to write.
+    fn screen(
+        &self,
+        tx: &Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        mut body: Record,
+        protected: &Protected,
+        stored: Option<&Record>,
+    ) -> Result<Record, WriteError> {
+        let api = request.actor.is_api_caller();
+        // The assertion of the name pass: it says "not restricted", not "in the writable set", so
+        // computed, unknown, maintained and server-only keys still reach their own rules below.
+        if api {
+            let write = if stored.is_some() { "edit" } else { "create" };
+            let entry = request.admissions.and_then(|a| a.entry(collection.name()));
+            let restricted = entry
+                .as_ref()
+                .is_none_or(|entry| body.keys().chain(protected.names()).any(|name| entry.restricts(name)));
+            if restricted {
+                return Err(WriteError::Forbidden(admission::forbidden_detail(
+                    write,
+                    collection.name(),
+                )));
+            }
+        }
+        let computed: Vec<FieldError> = body
+            .keys()
+            .filter(|name| collection.field(name).is_some_and(|field| field.entry.computed))
+            .map(|name| FieldError::new(name, "computed", "Computed formula attributes cannot be supplied"))
+            .collect();
+        if !computed.is_empty() {
+            return Err(WriteError::Validation(computed));
+        }
+        // 1.
+        if api && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        // 2.
+        if api {
+            for field in collection.server_only() {
+                body.remove(&field);
+            }
+        }
+        // 3. (C22)
+        let tenant = tx.tenant();
+        if collection.tenancy() == Tenancy::Tenant
+            && let Some(sent) = body.remove("tenantId")
+        {
+            let bound = tenant.map(|t| Value::String(t.as_uuid().to_string()));
+            if !sent.is_null() && Some(&sent) != bound.as_ref() {
+                return Err(WriteError::field(FieldError::new(
+                    "tenantId",
+                    "systemMaintained",
+                    render(
+                        "systemMaintained",
+                        &[("field", "tenantId"), ("collection", collection.name())],
+                    ),
+                )));
+            }
+        }
+        // An unknown attribute is refused for an API caller (spec p2/08 C16, which reverses
+        // p1/03 R17); identity and audit values are the platform's, ignored (R3, stage 5).
+        if api {
+            let mut unknown: Vec<FieldError> = body
+                .keys()
+                .filter(|name| name.as_str() != "id" && collection.field(name).is_none())
+                .map(|name| {
+                    FieldError::new(
+                        name,
+                        UNKNOWN_ATTRIBUTE,
+                        render(UNKNOWN_ATTRIBUTE, &[("field", name), ("collection", collection.name())]),
+                    )
+                })
+                .collect();
+            if !unknown.is_empty() {
+                unknown.sort_by(|a, b| a.field.cmp(&b.field));
+                return Err(WriteError::Validation(unknown));
+            }
+        }
+        body.retain(|name, _| collection.field(name).is_some_and(|f| !f.audit));
+        let normalized = |name: &str, value: &Value| -> Value {
+            collection.field(name).map_or_else(
+                || value.clone(),
+                |f| {
+                    let coerced = f.storage().coerce(&f.config(), value.clone());
+                    f.storage().normalize(&f.config(), &coerced)
+                },
+            )
+        };
+        // 4. (R6; spec p2/24 Q3): any supplied value is refused, null and equal included, so no
+        // stored comparison runs. Only a platform writer declaring the field may supply one.
+        let mut refused = Vec::new();
+        for field in collection.fields.iter().filter(|f| f.spec.system_maintained) {
+            let name = field.name();
+            if body.contains_key(name) && !request.may_maintain(collection, field) {
+                refused.push(FieldError::new(
+                    name,
+                    "systemMaintained",
+                    render(
+                        "systemMaintained",
+                        &[("field", name), ("collection", collection.name())],
+                    ),
+                ));
+            }
+        }
+        if !refused.is_empty() {
+            return Err(WriteError::Validation(refused));
+        }
+        // 5. (R7, C8): one rule for collection- and field-level immutability.
+        if let Some(stored) = stored {
+            let mut refused = Vec::new();
+            let immutable: Vec<String> = body
+                .keys()
+                .filter(|name| collection.is_immutable(name))
+                .cloned()
+                .collect();
+            for name in immutable {
+                let value = &body[&name];
+                if is_blank(value) || normalized(&name, value) == *stored.get(&name).unwrap_or(&Value::Null) {
+                    body.remove(&name);
+                } else {
+                    refused.push(FieldError::new(&name, "immutable", render("immutable", &[])));
+                }
+            }
+            if !refused.is_empty() {
+                refused.sort_by(|a, b| a.field.cmp(&b.field));
+                return Err(WriteError::Validation(refused));
+            }
+        }
+        Ok(body)
+    }
+
+    /// Stage 6's coercion, then the normalize hooks.
+    fn coerce_and_normalize(
+        &self,
+        request: &Request<'_>,
+        collection: &Collection,
+        before: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        for (name, value) in body.iter_mut() {
+            if let Some(field) = collection.field(name) {
+                *value = field.storage().coerce(&field.config(), value.take());
+            }
+        }
+        for (_, hook) in &self.hooks.of(collection.name()).normalizers {
+            hook.normalize(self.context(collection, request), before, body)?;
+        }
+        Ok(())
+    }
+
+    /// Stages 7 and 8.
+    async fn check(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: &Record,
+        mode: Mode,
+        stored: Option<&Record>,
+    ) -> Result<(), WriteError> {
+        let except = stored.map(parse_id).transpose()?;
+        let errors = {
+            let mut lookups = DbLookups {
+                tx,
+                registry: &self.registry,
+            };
+            validate::validate(collection, body, mode, except, &mut lookups).await?
+        };
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        let errors = crate::picklists::validate_record(collection, body, stored);
+        if !errors.is_empty() {
+            return Err(WriteError::Validation(errors));
+        }
+        let validators = &self.hooks.of(collection.name()).validators;
+        if validators.is_empty() {
+            return Ok(());
+        }
+        let mut after = stored.cloned().unwrap_or_default();
+        after.extend(body.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut errors: Vec<FieldError> = Vec::new();
+        for (_, hook) in validators {
+            let context = self.context(collection, request);
+            for error in hook.validate(context, tx, stored, &after).await? {
+                // Spec p2/08 G1: a reference error at a pointer another validator reported is
+                // left out, so that validator's code stays.
+                let reported = error.code() == crate::guards::references::REFERENCE
+                    && errors.iter().any(|e| e.pointer() == error.pointer());
+                if !reported {
+                    errors.push(error);
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(WriteError::Validation(errors))
+        }
+    }
+
+    /// Creates a record of `collection` from `body`.
+    pub async fn create(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+    ) -> Result<Written, WriteError> {
+        self.create_with(tx, request, collection, body, Protected::default(), &[])
+            .await
+    }
+
+    /// [`Pipeline::create`] with `effects` of this one write, run after the collection's effect
+    /// hooks and before the version and the events (stage 10b). Provisioning installs the core
+    /// package there: the new tenant's definition rows must exist before its own row's first
+    /// version is written (spec p1/06 → Create).
+    pub async fn create_with(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+        protected: Protected,
+        effects: &[&dyn EffectHook],
+    ) -> Result<Written, WriteError> {
+        self.create_inner(tx, request, collection, body, protected, effects, None)
+            .await
+    }
+
+    /// [`Pipeline::create_with`] under a given id: a bundle's seed record, whose id is derived
+    /// from its seed key so references resolve without a lookup and a repeat cannot duplicate it
+    /// (kn-dev spec p2/36 R17). Every stage runs as for any create.
+    pub async fn create_identified(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+        protected: Protected,
+        id: Uuid,
+    ) -> Result<Written, WriteError> {
+        self.create_inner(tx, request, collection, body, protected, &[], Some(id))
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_inner(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        body: Record,
+        mut protected: Protected,
+        effects: &[&dyn EffectHook],
+        fixed: Option<Uuid>,
+    ) -> Result<Written, WriteError> {
+        refuse_protected(collection, &body)?;
+        self.check_security_footprint(collection, None)?;
+        self.fence(tx, collection).await?;
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
+        // 1, 1a.
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        self.admit(request, collection, Some(Write::Create))?;
+        self.access(tx, request, collection, Access::Create, None, Some(&body))
+            .await?;
+        personal::refuse_named_owner(collection, &body)?;
+        let mut body = self.screen(tx, request, collection, body, &protected, None)?;
+        // 5b.
+        Self::owner_stage(request, collection, None, &mut body)?;
+        // 6.
+        self.coerce_and_normalize(request, collection, None, &mut body)
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        for (_, hook) in &self.hooks.of(collection.name()).defaults {
+            let context = self.context(collection, request);
+            hook.fill(context, tx, &mut body).await?;
+        }
+        for field in collection.fields.iter().filter(|f| !f.audit) {
+            if !body.contains_key(field.name())
+                && let Some(default) = &field.spec.default
+            {
+                body.insert(field.name().to_owned(), default.clone());
+            }
+        }
+        if let (Some(owner), Some(field)) = (self.personal_owner, collection.spec.personal_field.as_deref()) {
+            body.insert(field.to_owned(), Value::String(owner.to_string()));
+        }
+        // 6b.
+        let saved = match self.stage(request, collection, session) {
+            Some((runtime, call)) => runtime.before_save(call, tx, None, &mut body).await?,
+            None => Saved::default(),
+        };
+        self.check(tx, request, collection, &body, Mode::Create, None)
+            .await
+            .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8, the module validators.
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.validate(call, tx, None, &body).await?;
+        }
+        protected
+            .check(collection, Mode::Create)
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8a.
+        let warnings = self
+            .rules(tx, request, collection, None, &body)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Create, e))?;
+        // 8b.
+        self.quota(tx, request, collection, None, &body).await?;
+        // 9.
+        let tenant = tx.tenant();
+        let actor_id = tenant
+            .and_then(|t| request.stamp(t))
+            .map_or(Value::Null, |u| Value::String(u.to_string()));
+        // A self-scoped record is its tenant: its id is the transaction's tenant (spec p1/06,
+        // provisioning writes the new tenant's row in a PlatformTx for that tenant).
+        let id = match collection.tenancy() {
+            Tenancy::SelfScoped => tenant
+                .map(|t| t.as_uuid())
+                .ok_or_else(|| WriteError::Internal(format!("{} needs a tenant transaction", collection.name())))?,
+            Tenancy::Tenant => fixed.unwrap_or_else(Uuid::now_v7),
+        };
+        body.insert("id".into(), Value::String(id.to_string()));
+        if collection.field("createdAt").is_some() {
+            let now = Value::String(session.now().to_string());
+            body.insert("createdAt".into(), now.clone());
+            body.insert("updatedAt".into(), now);
+            body.insert("createdBy".into(), actor_id.clone());
+            body.insert("updatedBy".into(), actor_id);
+        }
+        crate::auto_number::assign(tx, request, collection, &mut body).await?;
+        // 10.
+        let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
+        let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
+        // 10b.
+        let own = effects;
+        let mut effects = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
+        for hook in own {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, None, &stored).await?);
+        }
+        // 10c.
+        effects.extend(self.rollups(tx, request, collection, None, Some(&stored)).await?);
+        let creation = tx.tenant().map(|tenant| CreationIdentity {
+            tenant,
+            transaction: match tx {
+                Tx::Tenant(t) => t.id(),
+                Tx::PlatformFor(t, _) | Tx::Platform(t) => t.id(),
+            },
+            collection: collection.name().to_owned(),
+            id,
+        });
+        let changed = history::created_fields(collection, &stored);
+        let written_protected: Vec<String> = protected.valued().cloned().collect();
+        self.finish(
+            tx,
+            request,
+            collection,
+            id,
+            Change::Created {
+                record: &stored,
+                written_protected: &written_protected,
+            },
+            changed,
+            &saved.changes,
+        )
+        .await
+        .map(|(version, mut pending)| {
+            pending.extend(effects);
+            Written {
+                creation,
+                record: stored,
+                version,
+                pending,
+                changed: true,
+                warnings,
+            }
+        })
+    }
+
+    /// Updates record `id` of `collection` with `body` (the fields to change).
+    pub async fn update(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        body: Record,
+    ) -> Result<Written, WriteError> {
+        self.update_if(tx, request, collection, id, body, Protected::default(), &always)
+            .await
+    }
+
+    /// The admission of an update of `id`, with no write (spec p2/24 → Where admission runs):
+    /// what [`Pipeline::update_if`] runs before its stages, the locked record, `precondition`,
+    /// the caller's admission and stage 1a, with no body. A route that writes a record's state as
+    /// an update would (a credential test, spec p3/05 C15) admits through it. The locked record.
+    pub async fn admit_update(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        precondition: Precondition<'_>,
+    ) -> Result<Record, WriteError> {
+        self.update_admission(tx, request, collection, id, precondition, None)
+            .await
+    }
+
+    /// The steps of an update before its stages: see [`Pipeline::admit_update`].
+    async fn update_admission(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        precondition: Precondition<'_>,
+        body: Option<&Record>,
+    ) -> Result<Record, WriteError> {
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        self.check_security_footprint(collection, Some(id))?;
+        self.fence(tx, collection).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
+        let before = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&before, &pre_locked)?;
+        personal::check_reach(collection, &before, self.personal_owner)?;
+        // Kn-dev spec p3/11 C11: after the owner scope's `404`, before the stale write.
+        let checked = precondition(&before);
+        if !matches!(checked, Err(WriteError::NotFound)) {
+            self.lock_check(tx, request, collection, id, Access::Update).await?;
+        }
+        checked?;
+        self.admit(request, collection, Some(Write::Update))?;
+        // 1a.
+        self.access(tx, request, collection, Access::Update, Some(&before), body)
+            .await?;
+        Ok(before)
+    }
+
+    /// [`Pipeline::update`] with `precondition` checked on the locked record before stage 1a
+    /// (spec p1/08 R30: `404`, then `409 STALE_WRITE`, then the stages).
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_if(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        body: Record,
+        mut protected: Protected,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
+        refuse_protected(collection, &body)?;
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
+        let before = self
+            .update_admission(tx, request, collection, id, precondition, Some(&body))
+            .await?;
+        personal::refuse_named_owner(collection, &body)?;
+        let mut body = self.screen(tx, request, collection, body, &protected, Some(&before))?;
+        // 5b.
+        Self::owner_stage(request, collection, Some(&before), &mut body)?;
+        // 6.
+        self.coerce_and_normalize(request, collection, Some(&before), &mut body)
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 6b.
+        let saved = match self.stage(request, collection, session) {
+            Some((runtime, call)) => runtime.before_save(call, tx, Some(&before), &mut body).await?,
+            None => Saved::default(),
+        };
+        self.check(tx, request, collection, &body, Mode::Update, Some(&before))
+            .await
+            .map_err(|e| saved.judge(e, &|field| request.hides(collection.name(), field)))
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8, the module validators.
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.validate(call, tx, Some(&before), &body).await?;
+        }
+        protected
+            .check(collection, Mode::Update)
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8a.
+        let warnings = self
+            .rules(tx, request, collection, Some(&before), &body)
+            .await
+            .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
+        // 8b.
+        self.quota(tx, request, collection, Some(&before), &body).await?;
+        // 9.
+        if collection.field("updatedAt").is_some() {
+            let tenant = tx.tenant();
+            let actor_id = tenant
+                .and_then(|t| request.stamp(t))
+                .map_or(Value::Null, |u| Value::String(u.to_string()));
+            body.insert(
+                "updatedAt".into(),
+                next_updated_at(before.get("updatedAt"), session.now()),
+            );
+            body.insert("updatedBy".into(), actor_id);
+        }
+        // 10.
+        let sealed = protected.seal(
+            self.field_keys.as_deref(),
+            tx.tenant().map(|t| t.as_uuid()),
+            collection,
+            id,
+        )?;
+        let stored = store::update_sealed(tx, collection, id, &body, &sealed)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        // 10b.
+        let mut effects = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).effects {
+            let context = self.context(collection, request);
+            effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
+        }
+        // 10c.
+        effects.extend(
+            self.rollups(tx, request, collection, Some(&before), Some(&stored))
+                .await?,
+        );
+        let changed = history::changed_fields(collection, &before, &stored);
+        // Spec p2/21 R7: a supplied protected value counts as a write, and is never compared.
+        if changed.is_empty() && protected.is_empty() {
+            // Nothing tracked changed: no version and no event (spec p1/05 R8).
+            return Ok(Written {
+                creation: None,
+                record: stored,
+                version: None,
+                pending: effects,
+                changed: false,
+                warnings,
+            });
+        }
+        let written: Vec<String> = body.keys().cloned().collect();
+        let written_protected: Vec<String> = protected.names().cloned().collect();
+        let (version, mut pending) = self
+            .finish(
+                tx,
+                request,
+                collection,
+                id,
+                Change::Updated {
+                    before: &before,
+                    after: &stored,
+                    written: &written,
+                    written_protected: &written_protected,
+                },
+                changed,
+                &saved.changes,
+            )
+            .await?;
+        pending.extend(effects);
+        Ok(Written {
+            creation: None,
+            record: stored,
+            version,
+            pending,
+            changed: true,
+            warnings,
+        })
+    }
+
+    /// Deletes record `id` of `collection`. `confirmed` is the request's `?confirmDestructive=true`.
+    pub async fn delete(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        confirmed: bool,
+    ) -> Result<Written, WriteError> {
+        self.delete_if(tx, request, collection, id, confirmed, &always).await
+    }
+
+    /// [`Pipeline::delete`] with `precondition` checked on the locked record before stage 1a
+    /// (spec p1/08 R30).
+    pub async fn delete_if(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        confirmed: bool,
+        precondition: Precondition<'_>,
+    ) -> Result<Written, WriteError> {
+        if request.actor.is_api_caller() && collection.spec.read_only {
+            return Err(WriteError::ReadOnly(collection.name().to_owned()));
+        }
+        self.check_security_footprint(collection, Some(id))?;
+        self.fence(tx, collection).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
+        let before = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&before, &pre_locked)?;
+        personal::check_reach(collection, &before, self.personal_owner)?;
+        let checked = precondition(&before);
+        let locked = match checked {
+            Err(WriteError::NotFound) => false,
+            _ => self.lock_check(tx, request, collection, id, Access::Delete).await?,
+        };
+        checked?;
+        self.admit(request, collection, None)?;
+        // 1a.
+        self.access(tx, request, collection, Access::Delete, Some(&before), None)
+            .await?;
+        let hooks = self.hooks.of(collection.name());
+        for (_, guard) in &hooks.delete_guards {
+            let context = self.context(collection, request);
+            guard
+                .check(context, tx, &before, confirmed)
+                .await
+                .map_err(|e| Self::without_hidden_dependants(request, e))?;
+        }
+        // Kn-dev spec p4/11: the module before-delete hooks, after the guards pass and before
+        // their `prepare`.
+        let own_session;
+        let session = match request.session {
+            Some(session) => session,
+            None => {
+                own_session = WriteSession::new();
+                &own_session
+            }
+        };
+        if let Some((runtime, call)) = self.stage(request, collection, session) {
+            runtime.before_delete(call, tx, &before).await?;
+        }
+        let mut prepared = Vec::new();
+        for (_, guard) in &hooks.delete_guards {
+            let context = self.context(collection, request);
+            prepared.extend(guard.prepare(context, tx, &before).await?);
+        }
+        let deleted = store::delete(tx, collection, id).await?.ok_or(WriteError::NotFound)?;
+        if let Some(apply) = &self.apply {
+            apply.removed(collection.name(), id);
+        }
+        for (_, effect) in &hooks.delete_effects {
+            let context = self.context(collection, request);
+            effect.after_delete(context, tx, &deleted).await?;
+        }
+        // Kn-dev spec p3/11 C11: a deleted record's pending request is cancelled with it.
+        if let (true, Some(lock)) = (locked, &self.record_lock) {
+            let context = self.context(collection, request);
+            prepared.extend(lock.deleted(context, tx, id).await?);
+        }
+        // 10c.
+        prepared.extend(self.rollups(tx, request, collection, Some(&deleted), None).await?);
+        let (version, pending) = self
+            .finish(
+                tx,
+                request,
+                collection,
+                id,
+                Change::Deleted { before: &deleted },
+                Vec::new(),
+                &[],
+            )
+            .await?;
+        prepared.extend(pending);
+        Ok(Written {
+            creation: None,
+            record: deleted,
+            version,
+            pending: prepared,
+            changed: true,
+            warnings: Vec::new(),
+        })
+    }
+
+    /// `POST /api/{collection}/{id}/_revert`: writes version `version`'s snapshot as an
+    /// ordinary update, as the caller. Reverting to the current state writes nothing; a
+    /// deleted record is `404` (no undelete, Q12).
+    pub async fn revert(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        version: i64,
+        access: &dyn RecordAccess,
+    ) -> Result<Written, WriteError> {
+        let target = history::get(tx, collection, id, version, access).await?;
+        let pre_locked = self.pre_lock(tx, request, collection, id).await?;
+        let current = store::find(tx, collection, id, true)
+            .await?
+            .ok_or(WriteError::NotFound)?;
+        check_pre_locked(&current, &pre_locked)?;
+        let body = history::revert_body(collection, &target.snapshot);
+        let differs = body.iter().any(|(k, v)| current.get(k) != Some(v));
+        if !differs {
+            return Ok(Written {
+                creation: None,
+                record: current,
+                version: None,
+                pending: Vec::new(),
+                changed: false,
+                warnings: Vec::new(),
+            });
+        }
+        self.update(tx, request, collection, id, body).await
+    }
+
+    /// Stages 11 and 12.
+    #[allow(clippy::too_many_arguments)]
+    async fn finish(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        collection: &Collection,
+        id: Uuid,
+        change: Change<'_>,
+        changed_fields: Vec<String>,
+        module_changes: &[history::ModuleChange],
+    ) -> Result<(Option<i64>, Vec<PendingReceipt>), WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a system collection write needs a tenant".into()))?;
+        let actor_id = request.stamp(tenant);
+        let (change_type, record, config_change) = match change {
+            Change::Created { record, .. } => (ChangeType::Created, record, ConfigChange::Created),
+            Change::Updated { after, .. } => (ChangeType::Updated, after, ConfigChange::Updated),
+            Change::Deleted { before } => (ChangeType::Deleted, before, ConfigChange::Deleted),
+        };
+        // Spec p2/22 P4: nothing caches a personal row, and it is no one else's business.
+        if personal::is_personal(collection, record) {
+            return Ok((None, Vec::new()));
+        }
+        // 11.
+        let version = if history::tracked(collection) {
+            Some(
+                history::write_version(
+                    tx,
+                    collection,
+                    NewVersion {
+                        record_id: id,
+                        change_type,
+                        record,
+                        changed_fields: changed_fields.clone(),
+                        changed_by: actor_id,
+                        source: match &self.apply {
+                            Some(_) => history::ChangeSource::Apply,
+                            None => request.change_source(),
+                        },
+                        apply_id: self.apply.as_ref().map(|a| a.id()),
+                        flow_run: request.flow_run(),
+                    },
+                )
+                .await?,
+            )
+        } else if history::data::tracked(collection) {
+            // Spec p2/30 → Write: the version's own list, not the event's.
+            let changed = match change {
+                Change::Created {
+                    record,
+                    written_protected,
+                } => history::data::created_keys(collection, record, written_protected),
+                Change::Updated {
+                    before,
+                    after,
+                    written_protected,
+                    ..
+                } => history::data::updated_keys(collection, before, after, written_protected),
+                Change::Deleted { .. } => Vec::new(),
+            };
+            if changed.is_empty() && matches!(change, Change::Updated { .. }) {
+                None
+            } else {
+                let version = history::data::NewDataVersion {
+                    record_id: id,
+                    change_type,
+                    snapshot: history::data::snapshot(collection, record),
+                    changed_fields: changed,
+                    changed_by: actor_id,
+                    source: request.data_change_source(),
+                    flow_run: request.flow_run(),
+                    approval_request: request.approval_request(),
+                    module_changes: history::data::module_keys(collection, module_changes),
+                };
+                Some(history::write_data_version(tx, collection, version).await?)
+            }
+        } else {
+            None
+        };
+        // 12.
+        let context = EventContext {
+            correlation_id: request.correlation_id.map(str::to_owned),
+            user_id: actor_id,
+        };
+        let mut pending = Vec::new();
+        if collection.kind() == Kind::Config {
+            let parents = parents(collection, record);
+            let event = ConfigChanged {
+                collection: collection.name().to_owned(),
+                record_id: id,
+                change: config_change,
+                version,
+                changed_fields: match change {
+                    Change::Updated { .. } => changed_fields,
+                    _ => Vec::new(),
+                },
+                parents,
+            };
+            pending.push(match tx {
+                Tx::Tenant(tx) => emit_config_changed(&self.emitter, tx, &context, event).await?,
+                Tx::PlatformFor(tx, tenant) => {
+                    emit_platform_config_changed(&self.emitter, tx, EventScope::Tenant(*tenant), &context, event)
+                        .await?
+                }
+                Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
+            });
+        }
+        if collection.kind() == Kind::Config {
+            let revision = match tx {
+                Tx::Tenant(tx) => core_events::authz::changed(&self.emitter, tx, &context, collection.name()).await,
+                Tx::PlatformFor(tx, tenant) => {
+                    core_events::authz::changed_platform(&self.emitter, tx, *tenant, &context, collection.name()).await
+                }
+                Tx::Platform(_) => Ok(None),
+            }
+            .map_err(|e| WriteError::Internal(e.to_string()))?;
+            pending.extend(revision);
+        }
+        pending.push(self.emit_record(tx, &context, collection, id, change, request).await?);
+        Ok((version, pending))
+    }
+
+    /// Stage 12 of a rollup write (spec p2/27): one `record.updated` naming the rollups. It makes
+    /// no record version and leaves the parent's `updatedAt` alone.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn emit_rollups(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        request: &Request<'_>,
+        parent: &Collection,
+        id: Uuid,
+        before: &Record,
+        after: &Record,
+        written: &[String],
+    ) -> Result<PendingReceipt, WriteError> {
+        let tenant = tx
+            .tenant()
+            .ok_or_else(|| WriteError::Internal("a rollup write needs a tenant".into()))?;
+        let context = EventContext {
+            correlation_id: request.correlation_id.map(str::to_owned),
+            user_id: request.stamp(tenant),
+        };
+        let change = Change::Updated {
+            before,
+            after,
+            written,
+            written_protected: &[],
+        };
+        self.emit_record(tx, &context, parent, id, change, request).await
+    }
+
+    /// The `record.*` event of `change`.
+    async fn emit_record(
+        &self,
+        tx: &mut Tx<'_, '_>,
+        context: &EventContext,
+        collection: &Collection,
+        id: Uuid,
+        change: Change<'_>,
+        request: &Request<'_>,
+    ) -> Result<PendingReceipt, WriteError> {
+        let withheld = collection.withheld();
+        let written_protected = match change {
+            Change::Updated { written_protected, .. } => written_protected,
+            _ => &[],
+        };
+        let write = RecordWrite {
+            collection: collection.name(),
+            record_id: id,
+            change: match change {
+                Change::Created { record, .. } => RecordChange::Created { record },
+                Change::Updated {
+                    before, after, written, ..
+                } => RecordChange::Updated { before, after, written },
+                Change::Deleted { before } => RecordChange::Deleted { before },
+            },
+            withheld: &withheld,
+            written_protected,
+            contains_masked_fields: false,
+            owner_scoped: collection.spec.owner.is_some(),
+            flow_run: request.flow_run(),
+            approval_request: request.approval_request(),
+        };
+        Ok(match tx {
+            Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,
+            Tx::PlatformFor(tx, tenant) => {
+                let payload = write.payload();
+                let event = Event {
+                    subject: record_subject(*tenant, collection.name())
+                        .map_err(|e| WriteError::Internal(e.to_string()))?,
+                    key: record_key(*tenant, collection.name(), id),
+                    event_type: payload.change_type.event_type(),
+                    payload,
+                };
+                self.emitter
+                    .emit_platform(tx, EventScope::Tenant(*tenant), context, event)
+                    .await?
+            }
+            Tx::Platform(_) => return Err(WriteError::Internal("a tenant event needs a tenant".into())),
+        })
+    }
+}
+
+/// The `parents` of a `ConfigChanged`: each `MASTER_DETAIL` field and the parent id it holds.
+pub(crate) fn parents(collection: &Collection, record: &Record) -> BTreeMap<String, Uuid> {
+    collection
+        .fields
+        .iter()
+        .filter(|f| f.relationship() == Some(Relationship::MasterDetail))
+        .filter_map(|f| {
+            let id = record.get(f.name())?.as_str()?;
+            Some((f.name().to_owned(), Uuid::parse_str(id).ok()?))
+        })
+        .collect()
+}
+
+/// What a write did, for stages 11 and 12.
+#[derive(Clone, Copy)]
+enum Change<'a> {
+    Created {
+        record: &'a Record,
+        /// The protected fields the create supplied with a value (spec p2/30 C8).
+        written_protected: &'a [String],
+    },
+    Updated {
+        before: &'a Record,
+        after: &'a Record,
+        written: &'a [String],
+        written_protected: &'a [String],
+    },
+    Deleted {
+        before: &'a Record,
+    },
+}
+
+/// The pre-lock checks hold on the locked row: what a hook locked first is still what the row
+/// names. A row that moved meanwhile answers a retryable `503`.
+fn check_pre_locked(row: &Record, checks: &[crate::hooks::PreLocked]) -> Result<(), WriteError> {
+    if checks
+        .iter()
+        .all(|check| row.get(check.attribute) == Some(&check.value))
+    {
+        return Ok(());
+    }
+    Err(WriteError::Unavailable {
+        code: "DATABASE_BUSY",
+        detail: "The record moved while it was locked; retry the change".into(),
+        retry_after_secs: 1,
+    })
+}
+
+/// The collections spec p4/02's service principal is written in: its `SERVICE` user, its service
+/// profile and that profile's grant rows.
+const MODULE_HOST_PRINCIPAL: [&str; 5] = [
+    "users",
+    "profiles",
+    "profile-system-permissions",
+    "profile-object-permissions",
+    "profile-field-permissions",
+];
+
+/// kn-dev spec p4/03 C7: `MODULE_HOST`'s scope is closed. It writes the rows of a `moduleWrite:
+/// host` type and the service principal's rows ([`MODULE_HOST_PRINCIPAL`]); any other write as
+/// the module host is refused, whichever path reached the pipeline.
+fn module_host_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::MODULE_HOST) {
+        return Ok(());
+    }
+    let host = collection.spec.module_write == Some(core_model::ModuleWrite::Host);
+    if host || MODULE_HOST_PRINCIPAL.contains(&collection.name()) {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The module host does not write {}",
+        collection.name()
+    )))
+}
+
+#[cfg(test)]
+mod tests;

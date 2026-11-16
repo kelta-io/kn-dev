@@ -1,0 +1,806 @@
+//! User collection definitions as storage reads them: the `collection` rows of a tenant with
+//! `system_collection` not true, and their `field` rows, active or not (storage contract). Reads
+//! run in the tenant's own [`TenantTx`] and name the tenant explicitly on top of RLS.
+//!
+//! The definition version (storage contract, item 10) is kept here too: [`bump_version`] adds 1
+//! to `current_version` once per transaction, and [`mark_created`] makes the creating
+//! transaction count as that one. `collection.definition_xact` holds the id of the last
+//! transaction that counted; it is no field of `collections`, so the API never shows it.
+
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, ValidationRules};
+use core_model::{
+    Classification, Collection, CollectionSpec, FieldSpec, FlowAccess, Kind, ModuleBinding, OwnerScope, OwnerSpec,
+    ReferenceSpec, RuleEvent, RuleSeverity, SystemCollectionRegistry, Tenancy, ValidationRule,
+};
+use kn_db::{DbError, TenantTx};
+use serde_json::{Map, Value};
+use sqlx::Row as _;
+use sqlx::postgres::PgRow;
+use uuid::Uuid;
+
+use crate::naming::is_system_column;
+
+/// The `ownerScope` of a collection that is not owner-scoped (spec p2/25 R1).
+pub const OWNER_SCOPE_NONE: &str = "NONE";
+
+/// The attributes of a field row that only the validator and the write pipeline read (spec
+/// p1/08: a user record write runs spec p1/03's pipeline on the definition).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FieldAttributes {
+    /// `displayName`.
+    pub display_name: Option<String>,
+    /// `description`.
+    pub description: Option<String>,
+    /// `defaultValue`.
+    pub default: Option<Value>,
+    /// `constraints`: the validation rules and `enumValues`.
+    pub constraints: Option<Map<String, Value>>,
+    /// Closed formula source configuration (p2/16), never a stored output.
+    pub formula: Option<core_model::FormulaSpec>,
+    /// Closed rollup configuration (p2/27).
+    pub rollup: Option<core_model::RollupSpec>,
+    /// Closed auto-number configuration (p2/27).
+    pub auto_number: Option<core_model::AutoNumberSpec>,
+    /// Resolved picklist configuration (p2/15).
+    pub picklist: Option<Value>,
+    /// `fieldTypeConfig`.
+    pub type_config: Option<Map<String, Value>>,
+    /// `immutable`.
+    pub immutable: bool,
+    /// `systemMaintained`.
+    pub system_maintained: bool,
+    /// `encrypted` (spec p2/21).
+    pub encrypted: bool,
+    /// `classification` (spec p2/21).
+    pub classification: Option<Classification>,
+    /// `searchable` (spec p2/32 §9.1).
+    pub searchable: bool,
+    /// `relationshipName`.
+    pub relationship_name: Option<String>,
+    /// `inverseName` (spec p2/03): the to-many relationship the field gives its target.
+    pub inverse_name: Option<String>,
+}
+
+/// One field of a user collection.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserField {
+    /// The `field` row.
+    pub id: Uuid,
+    /// The field name.
+    pub name: String,
+    /// `column_name`: set once on create (C6). An audit field's is its system column.
+    pub column: String,
+    /// The canonical field-type key.
+    pub type_key: String,
+    /// `uniqueConstraint`.
+    pub unique: bool,
+    /// Whether it is served (R22). An inactive field keeps its column.
+    pub active: bool,
+    /// `required`.
+    pub required: bool,
+    /// `fieldOrder`.
+    pub order: Option<i32>,
+    /// `referenceTarget`: the target collection's name.
+    pub reference_target: Option<String>,
+    /// The rest of the definition.
+    pub attributes: FieldAttributes,
+}
+
+impl UserField {
+    /// One of the four audit fields: its column is a system column of the template.
+    pub fn is_audit(&self) -> bool {
+        is_system_column(&self.column)
+    }
+
+    /// The field as a package-format definition (`constraints` split into `validation` and
+    /// `enum`). An error names a stored attribute the format cannot hold.
+    pub fn spec(&self) -> Result<FieldSpec, String> {
+        let a = &self.attributes;
+        let mut constraints = a.constraints.clone().unwrap_or_default();
+        let enum_values = match constraints.remove("enumValues") {
+            None | Some(Value::Null) => None,
+            Some(values) => Some(
+                serde_json::from_value::<Vec<String>>(values)
+                    .map_err(|e| format!("field {}: enumValues: {e}", self.name))?,
+            ),
+        };
+        let validation = if constraints.is_empty() {
+            None
+        } else {
+            Some(
+                serde_json::from_value::<ValidationRules>(Value::Object(constraints))
+                    .map_err(|e| format!("field {}: constraints: {e}", self.name))?,
+            )
+        };
+        Ok(FieldSpec {
+            column: a.formula.is_none().then(|| self.column.clone()),
+            display_name: a.display_name.clone(),
+            description: a.description.clone(),
+            required: Some(self.required),
+            unique: self.unique,
+            // Spec p2/27: `COUNT` and `SUM` of no children are `0`, also on a new parent.
+            default: match &a.rollup {
+                Some(rollup) => rollup.starts_at_zero().then(|| Value::from(0)),
+                None => a.default.clone().filter(|v| !v.is_null()),
+            },
+            enum_values,
+            picklist: a.picklist.clone(),
+            formula: a.formula.clone(),
+            rollup: a.rollup.clone(),
+            auto_number: a.auto_number.clone(),
+            validation,
+            reference: self.reference_target.as_ref().map(|target| ReferenceSpec {
+                relationship_name: a.relationship_name.clone(),
+                inverse_name: a.inverse_name.clone(),
+                ..ReferenceSpec::to_collection(target)
+            }),
+            immutable: a.immutable,
+            // Spec p2/21 R10: `serverOnly` follows the class on a tenant field, nothing else.
+            server_only: a.classification == Some(Classification::Secret),
+            encrypted: a.encrypted,
+            classification: a.classification,
+            // Spec p2/27: only the platform writes a rollup or a number.
+            system_maintained: a.system_maintained || a.rollup.is_some() || a.auto_number.is_some(),
+            type_config: a.type_config.clone(),
+            ..FieldSpec::new(&self.name, &self.type_key)
+        })
+    }
+}
+
+/// One user collection and its fields, in field order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UserCollection {
+    /// The `collection` row.
+    pub id: Uuid,
+    /// The collection name: its table and its API segment.
+    pub name: String,
+    /// Whether it is served (R22). An inactive collection keeps its table.
+    pub active: bool,
+    /// `current_version` (storage contract, item 10).
+    pub version: i32,
+    /// The fields, audit fields first, then by `fieldOrder` and name.
+    pub fields: Vec<UserField>,
+    /// `displayName`.
+    pub display_name: Option<String>,
+    /// The name of the field `displayFieldId` names (spec p1/07 C22), when it is a field of
+    /// this collection.
+    pub display_field: Option<String>,
+    /// `uniqueConstraints`: each item's field names, in index column order (spec p2/05 →
+    /// Unique constraints contract).
+    pub unique_constraints: Vec<Vec<String>>,
+    /// The tenant's own field types its fields use (spec p2/05 → Tenant field types contract),
+    /// read with the definition.
+    pub field_types: Vec<FieldTypeEntry>,
+    /// `ownerField`.
+    pub owner_field: Option<String>,
+    /// `ownerScope`, as stored.
+    pub owner_scope: Option<String>,
+    /// `ownerScopeReads`; absent is true.
+    pub owner_scope_reads: Option<bool>,
+    /// Its active validation rules, in name order (spec p2/26), read with the definition, so a
+    /// rule write's version bump makes a stale pod retry (spec p1/08 C21).
+    pub rules: Vec<ValidationRule>,
+    /// Its module bindings, in run order (kn-dev spec p4/11), read with the definition like the
+    /// rules: the rows of `module_wasm_binding` that name it or `*`.
+    pub extensions: Vec<ModuleBinding>,
+    /// `trackHistory`: record versions are written (spec p2/30).
+    pub track_history: bool,
+    /// `flowAccess` (spec p3/06 C12); absent is `write`.
+    pub flow_access: FlowAccess,
+}
+
+impl UserCollection {
+    /// Whether the row declares an owner scope (spec p2/25 R1): a scope other than `NONE` and a
+    /// field. A collection that declares one and resolves with none is closed (C17).
+    pub fn owner_declared(&self) -> bool {
+        self.owner_field.as_deref().is_some_and(|field| !field.is_empty())
+            && self
+                .owner_scope
+                .as_deref()
+                .is_some_and(|scope| scope != OWNER_SCOPE_NONE)
+    }
+
+    /// The stored owner scope, when the row declares one in a known spelling.
+    fn owner(&self) -> Option<OwnerSpec> {
+        let scope = match self.owner_scope.as_deref() {
+            Some("PORTAL") => OwnerScope::Portal,
+            Some("ALL") => OwnerScope::All,
+            _ => return None,
+        };
+        Some(OwnerSpec {
+            field: self.owner_field.clone().filter(|field| !field.is_empty())?,
+            scope,
+            scope_reads: self.owner_scope_reads.unwrap_or(true),
+            null_owner_readable: false,
+        })
+    }
+
+    /// The catalog its fields resolve against: `base` with the tenant's own entries it uses.
+    pub fn catalog(&self, base: &FieldTypeCatalog) -> FieldTypeCatalog {
+        base.with_tenant_entries(self.field_types.iter().cloned())
+    }
+
+    /// The collection resolved against `registry` and its tenant's field types, with its unique
+    /// constraints (spec p1/08; spec p2/05).
+    pub fn resolve(&self, registry: &SystemCollectionRegistry) -> Result<Collection, Vec<String>> {
+        let mut spec = self.spec().map_err(|e| vec![e])?;
+        let catalog = self.catalog(registry.catalog());
+        // A stored owner the fields cannot hold must not refuse the whole tenant: the collection
+        // resolves without one and the loader closes it (spec p2/25 C17).
+        let mut collection = match registry.resolve_user_in(&spec, &catalog) {
+            Err(_) if spec.owner.is_some() => {
+                spec.owner = None;
+                registry.resolve_user_in(&spec, &catalog)?
+            }
+            resolved => resolved?,
+        };
+        collection.unique_keys = self
+            .unique_constraints
+            .iter()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|n| collection.own_field(n).map_or_else(|| n.clone(), |f| f.column.clone()))
+                    .collect()
+            })
+            .zip(self.unique_constraints.iter().cloned())
+            .map(|(columns, fields)| core_model::UniqueKey { fields, columns })
+            .collect();
+        collection.rules = self.rules.clone();
+        collection.extensions = self.extensions.clone();
+        collection.definition_stamp = Some((self.id, self.version));
+        // Spec p2/21 Annex A: the identities a sealed value binds.
+        collection.id = Some(self.id);
+        for field in &mut collection.fields {
+            let own = field.companion_of.as_deref().unwrap_or(field.spec.name.as_str());
+            field.id = self.field(own).map(|f| f.id);
+        }
+        collection.identity = Some(core_model::CollectionIdentity {
+            id: self.id,
+            track_history: self.track_history,
+            fields: self
+                .fields
+                .iter()
+                .filter(|f| f.active)
+                .map(|f| (f.name.clone(), f.id))
+                .collect(),
+        });
+        Ok(collection)
+    }
+
+    /// The field named `name`.
+    pub fn field(&self, name: &str) -> Option<&UserField> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+
+    /// The collection as a package-format definition: its active fields but the four audit
+    /// fields, which every collection has implicitly (spec p1/03 R2), as `data` (spec p1/07: no
+    /// history, no `ConfigChanged`). Its table is its name, in the tenant's data schema.
+    pub fn spec(&self) -> Result<CollectionSpec, String> {
+        let fields = self
+            .fields
+            .iter()
+            .filter(|f| f.active && !f.is_audit())
+            .map(UserField::spec)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CollectionSpec {
+            name: self.name.clone(),
+            display_name: self.display_name.clone().unwrap_or_else(|| self.name.clone()),
+            description: None,
+            table: self.name.clone(),
+            read_only: false,
+            module_write: None,
+            writable_by: None,
+            field_grants: true,
+            tenancy: Tenancy::Tenant,
+            kind: Kind::Data,
+            display_field: self
+                .display_field
+                .clone()
+                .filter(|name| fields.iter().any(|f| f.name == *name)),
+            natural_key: None,
+            natural_key_separator: None,
+            immutable_fields: Vec::new(),
+            owner: self.owner(),
+            read_permission: None,
+            write_permission: None,
+            personal_field: None,
+            grants: false,
+            read_through: None,
+            flow_access: self.flow_access,
+            fields,
+        })
+    }
+}
+
+type CollectionRow = (
+    Uuid,
+    String,
+    bool,
+    i32,
+    Option<String>,
+    Option<Uuid>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<bool>,
+    bool,
+    String,
+);
+
+const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+
+const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
+     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
+
+/// [`COLLECTION`] by name, `FOR SHARE`: a write that rebuilds a stale definition holds it, so no
+/// definition change can commit under the write (spec p1/08 C21).
+const COLLECTION_BY_NAME_FOR_SHARE: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE FOR SHARE";
+
+/// [`COLLECTION`] by name, read in the caller's transaction (its snapshot, for a read).
+const COLLECTION_BY_NAME: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, \
+     display_field_id, unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND name = $2 AND system_collection IS NOT TRUE";
+
+/// The active rollups of the tenant reading collection `$2`, in parent and field order (p2/27).
+const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
+     JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND f.rollup ->> 'childCollection' = $2 AND f.active AND c.active \
+     ORDER BY c.name, f.name";
+
+/// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
+const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
+
+/// The columns of a field row, in [`field`]'s order. Audit fields first (their order is 0–3),
+/// then field order, then name.
+macro_rules! field_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT f.id, f.collection_id, f.name, coalesce(f.column_name, ''), f.type, \
+                coalesce(f.unique_constraint, false), coalesce(f.active, true), coalesce(f.required, false), \
+                f.field_order, f.reference_target, f.display_name, f.description, f.default_value::text, \
+                f.constraints::text, f.field_type_config::text, coalesce(f.immutable, false), \
+                coalesce(f.system_maintained, false), f.relationship_name, f.inverse_name, \
+                CASE WHEN f.picklist ? 'global' THEN (f.picklist - 'global') || \
+                  (SELECT jsonb_build_object('values', g.\"values\", 'restricted', coalesce(g.restricted,true)) \
+                   FROM global_picklist g WHERE g.tenant_id=f.tenant_id AND g.name=f.picklist->>'global') \
+                ELSE f.picklist END::text, f.formula::text, coalesce(f.encrypted, false), f.classification, \
+                f.rollup::text, f.auto_number::text, coalesce(f.searchable, false) ",
+            $from
+        )
+    };
+}
+
+const FIELDS: &str = field_select!(
+    "FROM field f JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND c.system_collection IS NOT TRUE \
+     ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
+);
+
+const COLLECTION_FIELDS: &str = field_select!(
+    "FROM field f WHERE f.tenant_id = $1 AND f.collection_id = $2 ORDER BY f.field_order NULLS LAST, f.name"
+);
+
+/// The columns of a `validation_rule` row, in [`rule`]'s order.
+macro_rules! rule_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection_id, name, error_condition_formula, error_message, error_field, evaluate_on, severity, \
+                enforce_on_client ",
+            $from
+        )
+    };
+}
+
+const RULES: &str = rule_select!("FROM validation_rule WHERE tenant_id = $1 AND active ORDER BY collection_id, name");
+
+const COLLECTION_RULES: &str =
+    rule_select!("FROM validation_rule WHERE tenant_id = $1 AND collection_id = $2 AND active ORDER BY name");
+
+/// Every rule of collection `$2`, active or not: what a field change must keep valid.
+const STORED_RULES: &str =
+    rule_select!("FROM validation_rule WHERE tenant_id = $1 AND collection_id = $2 ORDER BY name");
+
+fn rule(row: &PgRow) -> Result<(Uuid, ValidationRule), DbError> {
+    let evaluate_on: String = row.try_get(5)?;
+    let severity: String = row.try_get(6)?;
+    let rule = ValidationRule {
+        name: row.try_get(1)?,
+        expression: row.try_get(2)?,
+        message: row.try_get(3)?,
+        field: row.try_get(4)?,
+        evaluate_on: RuleEvent::parse(&evaluate_on),
+        severity: RuleSeverity::parse(&severity),
+        enforce_on_client: row.try_get(7)?,
+    };
+    Ok((row.try_get(0)?, rule))
+}
+
+/// Every validation rule of collection `id`, active or not, in name order.
+pub async fn stored_rules(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Vec<ValidationRule>, DbError> {
+    let rows = sqlx::query(STORED_RULES)
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter().map(|r| rule(r).map(|(_, rule)| rule)).collect()
+}
+
+/// The columns of a `module_wasm_binding` row, in [`binding`]'s order.
+macro_rules! binding_select {
+    ($from:literal) => {
+        concat!(
+            "SELECT collection, tenant_module_id, principal_id, module_id, version, version_id, kind, key, component, \
+                path, sha256, code_type, run_order, spec::text ",
+            $from
+        )
+    };
+}
+
+const BINDINGS: &str = binding_select!("FROM module_wasm_binding WHERE tenant_id = $1");
+
+const COLLECTION_BINDINGS: &str =
+    binding_select!("FROM module_wasm_binding WHERE tenant_id = $1 AND collection IN ($2, '*')");
+
+fn binding(row: &PgRow) -> Result<(String, ModuleBinding), DbError> {
+    let decode = |what: String| DbError::Database(sqlx::Error::Decode(what.into()));
+    let collection: String = row.try_get(0)?;
+    let kind: String = row.try_get(6)?;
+    let code_type: String = row.try_get(11)?;
+    let order: i32 = row.try_get(12)?;
+    let spec: String = row.try_get(13)?;
+    let binding = ModuleBinding {
+        install: row.try_get(1)?,
+        principal: row.try_get(2)?,
+        module: row.try_get(3)?,
+        version: row.try_get(4)?,
+        version_id: row.try_get(5)?,
+        kind: core_model::BindingKind::parse(&kind)
+            .ok_or_else(|| decode(format!("module_wasm_binding.kind: {kind}")))?,
+        key: row.try_get(7)?,
+        every: collection == core_model::module_bindings::EVERY_COLLECTION,
+        component: row.try_get(8)?,
+        path: row.try_get(9)?,
+        sha256: row.try_get(10)?,
+        javascript: code_type == "javascript",
+        order: u32::try_from(order).unwrap_or_default(),
+        spec: serde_json::from_str(&spec).map_err(|e| decode(format!("module_wasm_binding.spec: {e}")))?,
+    };
+    Ok((collection, binding))
+}
+
+/// The bindings of the collection named `name` among `rows` (its own and the `*` ones), in run
+/// order.
+fn bindings_of(rows: &[(String, ModuleBinding)], name: &str) -> Vec<ModuleBinding> {
+    core_model::module_bindings::in_run_order(
+        rows.iter()
+            .filter(|(collection, binding)| binding.every || collection == name)
+            .map(|(_, binding)| binding.clone())
+            .collect(),
+    )
+}
+
+/// The ids of the user collections a binding to `collection` (a name, or `*`) binds: what the wasm
+/// contributor bumps (kn-dev spec p4/11 → Compilation: bindings ride the definition version).
+pub async fn bound_collections(tx: &mut TenantTx<'_>, collection: &str) -> Result<Vec<Uuid>, DbError> {
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE \
+         AND ($2 = '*' OR name = $2) ORDER BY id",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(collection)
+    .fetch_all(tx.conn())
+    .await?)
+}
+
+/// A JSON column read as text: `NULL`, or the object it holds.
+fn object(text: Option<String>, name: &str) -> Result<Option<Map<String, Value>>, DbError> {
+    match json(text, name)? {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(map)) => Ok(Some(map)),
+        Some(other) => Err(DbError::Database(sqlx::Error::Decode(
+            format!("field.{name} holds {other}, not an object").into(),
+        ))),
+    }
+}
+
+fn json(text: Option<String>, name: &str) -> Result<Option<Value>, DbError> {
+    text.map(|t| serde_json::from_str(&t))
+        .transpose()
+        .map_err(|e| DbError::Database(sqlx::Error::Decode(format!("field.{name}: {e}").into())))
+}
+
+fn field(row: &PgRow) -> Result<(Uuid, UserField), DbError> {
+    let field = UserField {
+        id: row.try_get(0)?,
+        name: row.try_get(2)?,
+        column: row.try_get(3)?,
+        type_key: row.try_get(4)?,
+        unique: row.try_get(5)?,
+        active: row.try_get(6)?,
+        required: row.try_get(7)?,
+        order: row.try_get(8)?,
+        reference_target: row.try_get(9)?,
+        attributes: FieldAttributes {
+            display_name: row.try_get(10)?,
+            description: row.try_get(11)?,
+            default: json(row.try_get(12)?, "default_value")?,
+            constraints: object(row.try_get(13)?, "constraints")?,
+            type_config: object(row.try_get(14)?, "field_type_config")?,
+            immutable: row.try_get(15)?,
+            system_maintained: row.try_get(16)?,
+            relationship_name: row.try_get(17)?,
+            inverse_name: row.try_get(18)?,
+            picklist: json(row.try_get(19)?, "picklist")?,
+            formula: json(row.try_get(20)?, "formula")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field formula: {error}").into())))?,
+            encrypted: row.try_get(21)?,
+            classification: row
+                .try_get::<Option<String>, _>(22)?
+                .map(|text| {
+                    Classification::parse(&text).ok_or_else(|| {
+                        DbError::Database(sqlx::Error::Decode(format!("field.classification: {text}").into()))
+                    })
+                })
+                .transpose()?,
+            rollup: json(row.try_get(23)?, "rollup")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field rollup: {error}").into())))?,
+            auto_number: json(row.try_get(24)?, "auto_number")?
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|error| {
+                    DbError::Database(sqlx::Error::Decode(format!("field auto_number: {error}").into()))
+                })?,
+            searchable: row.try_get(25)?,
+        },
+    };
+    Ok((row.try_get(1)?, field))
+}
+
+/// `uniqueConstraints` as stored: `[{"fields": [...]}, …]`, `NULL` as none. Items the write
+/// checked; anything else reads as no item.
+fn unique_constraints(text: Option<String>) -> Result<Vec<Vec<String>>, DbError> {
+    #[derive(serde::Deserialize)]
+    struct Item {
+        fields: Vec<String>,
+    }
+    match json(text, "unique_constraints")? {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(value) => serde_json::from_value::<Vec<Item>>(value)
+            .map(|items| items.into_iter().map(|i| i.fields).collect())
+            .map_err(|e| {
+                DbError::Database(sqlx::Error::Decode(
+                    format!("collection.unique_constraints: {e}").into(),
+                ))
+            }),
+    }
+}
+
+fn collection(
+    row: CollectionRow,
+    fields: Vec<UserField>,
+    types: &[FieldTypeEntry],
+    rules: Vec<ValidationRule>,
+    bindings: &[(String, ModuleBinding)],
+) -> Result<UserCollection, DbError> {
+    let (
+        id,
+        name,
+        active,
+        version,
+        display_name,
+        display_field_id,
+        constraints,
+        owner_field,
+        owner_scope,
+        reads,
+        track_history,
+        flow_access,
+    ) = row;
+    let display_field = display_field_id.and_then(|d| fields.iter().find(|f| f.id == d).map(|f| f.name.clone()));
+    let field_types = types
+        .iter()
+        .filter(|t| fields.iter().any(|f| f.type_key == t.key))
+        .cloned()
+        .collect();
+    let extensions = bindings_of(bindings, &name);
+    Ok(UserCollection {
+        id,
+        name,
+        active,
+        version,
+        fields,
+        display_name,
+        display_field,
+        unique_constraints: unique_constraints(constraints)?,
+        field_types,
+        owner_field,
+        owner_scope,
+        owner_scope_reads: reads,
+        rules,
+        extensions,
+        track_history,
+        flow_access: FlowAccess::parse(&flow_access),
+    })
+}
+
+/// The prefix of a tenant field type's key (spec p2/05 D7).
+pub const TENANT_TYPE_PREFIX: &str = "CUSTOM_";
+
+/// A `field_type` row as its entry JSON.
+const TENANT_TYPES: &str = "SELECT jsonb_strip_nulls(jsonb_build_object('key', key, 'displayName', display_name, \
+     'description', description, 'computed', computed, 'platformDerived', platform_derived, \
+     'storageType', storage_type, 'storageConfig', storage_config, \
+     'validation', validation, 'companions', companions, 'unique', \"unique\", 'schema', schema, \
+     'renderer', renderer, 'formatter', formatter, 'search', search, 'active', active))::text \
+     FROM field_type WHERE tenant_id = $1 AND starts_with(key, 'CUSTOM_') ORDER BY key";
+
+/// The tenant's own field types (keys `CUSTOM_…`), as catalog entries.
+pub async fn tenant_field_types(tx: &mut TenantTx<'_>) -> Result<Vec<FieldTypeEntry>, DbError> {
+    let rows: Vec<String> = sqlx::query_scalar(TENANT_TYPES)
+        .bind(tx.tenant().as_uuid())
+        .fetch_all(tx.conn())
+        .await?;
+    rows.iter()
+        .map(|row| {
+            serde_json::from_str::<FieldTypeEntry>(row)
+                .map_err(|e| DbError::Database(sqlx::Error::Decode(format!("field_type: {e}").into())))
+        })
+        .collect()
+}
+
+/// Every user collection of the transaction's tenant, by name.
+pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbError> {
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<CollectionRow> = sqlx::query_as(COLLECTIONS).bind(tenant).fetch_all(tx.conn()).await?;
+    let fields = sqlx::query(FIELDS).bind(tenant).fetch_all(tx.conn()).await?;
+    let mut by_collection: std::collections::BTreeMap<Uuid, Vec<UserField>> = Default::default();
+    for row in &fields {
+        let (collection_id, field) = field(row)?;
+        by_collection.entry(collection_id).or_default().push(field);
+    }
+    let types = tenant_field_types(tx).await?;
+    let mut rules_of: std::collections::BTreeMap<Uuid, Vec<ValidationRule>> = Default::default();
+    for row in sqlx::query(RULES).bind(tenant).fetch_all(tx.conn()).await?.iter() {
+        let (collection_id, rule) = rule(row)?;
+        rules_of.entry(collection_id).or_default().push(rule);
+    }
+    let bindings = sqlx::query(BINDINGS)
+        .bind(tenant)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter()
+        .map(|row| {
+            let fields = by_collection.remove(&row.0).unwrap_or_default();
+            let rules = rules_of.remove(&row.0).unwrap_or_default();
+            collection(row, fields, &types, rules, &bindings)
+        })
+        .collect()
+}
+
+/// The user collection `id` of the transaction's tenant; `None` when there is none (or it is a
+/// system collection).
+pub async fn load_one(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<UserCollection>, DbError> {
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<CollectionRow> = sqlx::query_as(COLLECTION)
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    let Some(row) = row else { return Ok(None) };
+    with_fields(tx, row).await.map(Some)
+}
+
+async fn with_fields(tx: &mut TenantTx<'_>, row: CollectionRow) -> Result<UserCollection, DbError> {
+    let rows = sqlx::query(COLLECTION_FIELDS)
+        .bind(tx.tenant().as_uuid())
+        .bind(row.0)
+        .fetch_all(tx.conn())
+        .await?;
+    let fields = rows
+        .iter()
+        .map(|r| field(r).map(|f| f.1))
+        .collect::<Result<Vec<_>, _>>()?;
+    let types = if fields.iter().any(|f| f.type_key.starts_with(TENANT_TYPE_PREFIX)) {
+        tenant_field_types(tx).await?
+    } else {
+        Vec::new()
+    };
+    let rules = sqlx::query(COLLECTION_RULES)
+        .bind(tx.tenant().as_uuid())
+        .bind(row.0)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(|r| rule(r).map(|(_, rule)| rule))
+        .collect::<Result<Vec<_>, _>>()?;
+    let bindings = sqlx::query(COLLECTION_BINDINGS)
+        .bind(tx.tenant().as_uuid())
+        .bind(&row.1)
+        .fetch_all(tx.conn())
+        .await?
+        .iter()
+        .map(binding)
+        .collect::<Result<Vec<_>, _>>()?;
+    collection(row, fields, &types, rules, &bindings)
+}
+
+/// The user collection named `name`, read in `tx` (spec p1/08 C21: a registry miss and a stale
+/// definition read the database). `lock` reads the `collection` row `FOR SHARE`: a write that
+/// holds it sees no definition change commit under it.
+pub async fn load_by_name(tx: &mut TenantTx<'_>, name: &str, lock: bool) -> Result<Option<UserCollection>, DbError> {
+    let sql = if lock {
+        COLLECTION_BY_NAME_FOR_SHARE
+    } else {
+        COLLECTION_BY_NAME
+    };
+    let row: Option<CollectionRow> = sqlx::query_as(sql)
+        .bind(tx.tenant().as_uuid())
+        .bind(name)
+        .fetch_optional(tx.conn())
+        .await?;
+    match row {
+        Some(row) => with_fields(tx, row).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+/// The definition version of user collection `id` in `tx`; `None` when it no longer exists
+/// (spec p1/08 C21).
+pub async fn version(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<i32>, DbError> {
+    Ok(sqlx::query_scalar(VERSION)
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?)
+}
+
+/// Adds 1 to collection `id`'s `current_version`, unless this transaction already did (or
+/// created the collection). Writes no metadata version and no event, and never touches
+/// `updated_at` (storage contract, item 10).
+pub async fn rollups_reading(tx: &mut TenantTx<'_>, child: &str) -> Result<Vec<core_model::ChildRollup>, DbError> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(ROLLUPS_READING)
+        .bind(tx.tenant().as_uuid())
+        .bind(child)
+        .fetch_all(tx.conn())
+        .await?;
+    rows.into_iter()
+        .map(|(parent, field, spec)| {
+            let spec = serde_json::from_str(&spec)
+                .map_err(|error| DbError::Database(sqlx::Error::Decode(format!("field rollup: {error}").into())))?;
+            Ok(core_model::ChildRollup { parent, field, spec })
+        })
+        .collect()
+}
+
+/// Bumps `id`'s definition version once in this transaction, so a stale pod retries (spec p1/08 C21).
+pub async fn bump_version(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), DbError> {
+    sqlx::query(
+        "UPDATE collection SET current_version = current_version + 1, definition_xact = pg_current_xact_id() \
+         WHERE tenant_id = $1 AND id = $2 AND definition_xact IS DISTINCT FROM pg_current_xact_id()",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(id)
+    .execute(tx.conn())
+    .await?;
+    Ok(())
+}
+
+/// Marks collection `id` as created by this transaction: the writes of its fields in the same
+/// transaction leave `current_version` at 1.
+pub async fn mark_created(tx: &mut TenantTx<'_>, id: Uuid) -> Result<(), DbError> {
+    sqlx::query("UPDATE collection SET definition_xact = pg_current_xact_id() WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().as_uuid())
+        .bind(id)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+# A new push to a pull request cancels that pull request's older run, which would only hold
+# runners. Every push to main and every tag keeps a group of its own: each main source needs its
+# own complete run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@ec87e25d2aac8136fdb89affa30fac4654e6c45f
+    # Image builds ./Dockerfile on every push to main or a tag and pushes
+    # ghcr.io/kelta-io/kn-core:<version> and :<commit> on a v* tag (kn-dev spec p1/12, D4). A pull
+    # request pushes nothing, so it skips the build: a second full compile there only held a
+    # runner for about ten minutes. Main's run still proves every merged Dockerfile.
+    permissions:
+      contents: read
+      packages: write
+    with:
+      # Includes compilation: the expanded suite reached 715/738 passing before 20m cutoff, and
+      # 1638/1696 (p3/01 with p3/02) before the 30m one; 45 is the template's bound.
+      test-timeout-minutes: 45
+      # The static checks first (.config/nextest.toml, profile fast; scripts/precheck.sh runs the
+      # same before a push), so a stale generated file fails before the full suite starts.
+      fast-profile: fast
+      # Schema, migrate and startup tests run on sqlx::test databases (spec p1/02 §6).
+      postgres: true
+      image: ${{ github.event_name == 'push' }}
+    secrets: inherit

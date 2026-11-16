@@ -1,0 +1,70 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "data": [
+      {
+        "attributes": {
+          "amount": 100.5,
+          "createdAt": "<time>",
+          "name": "Acme",
+          "slug": "acme",
+          "updatedAt": "<time>"
+        },
+        "id": "acc-1",
+        "links": {
+          "self": "/tenant-a/api/accounts/acc-1"
+        },
+        "relationships": {
+          "createdBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          },
+          "owner": {
+            "data": null
+          },
+          "region": {
+            "data": {
+              "id": "reg-1",
+              "type": "regions"
+            }
+          },
+          "updatedBy": {
+            "data": {
+              "id": "admin",
+              "type": "users"
+            }
+          }
+        },
+        "type": "accounts"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    },
+    "links": {
+      "first": "/tenant-a/api/accounts?filter%5Bname%5D%5Beq%5D=Acme&page%5Bnumber%5D=1&page%5Bsize%5D=20",
+      "last": "/tenant-a/api/accounts?filter%5Bname%5D%5Beq%5D=Acme&page%5Bnumber%5D=1&page%5Bsize%5D=20",
+      "next": null,
+      "prev": null,
+      "self": "/tenant-a/api/accounts?filter%5Bname%5D%5Beq%5D=Acme&page%5Bnumber%5D=1&page%5Bsize%5D=20"
+    },
+    "meta": {
+      "page": {
+        "number": 1,
+        "size": 20,
+        "total": 1,
+        "totalPages": 1
+      }
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts?filter[name][eq]=Acme",
+  "status": 200
+}

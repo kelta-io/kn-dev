@@ -1,0 +1,673 @@
+//! Fresh, authenticated Core reads with bounded streaming decode. No response body enters errors.
+use std::time::Duration;
+
+use futures::StreamExt as _;
+use kn_config::Secret;
+use serde::{Deserialize, de::DeserializeOwned};
+use serde_json::Value;
+use url::Url;
+use uuid::Uuid;
+
+/// Contract ceiling for three JSON-escaped source variants, before decoding.
+pub const TEMPLATE_RESPONSE_MAX: usize = 24 * 1024 * 1024;
+const IDENTITY_RESPONSE_MAX: usize = 1024 * 1024;
+/// Ceiling of a vault capability answer or refusal (an `smtp-login` answer is under 2 KiB).
+const VAULT_RESPONSE_MAX: usize = 64 * 1024;
+/// Core's `notify.smtp` read capability (kn-protocol `openapi/internal/vault.yaml`).
+pub const SMTP_CAPABILITY: &str = "notify.smtp";
+
+/// Why the vault did not hand over the relay credential. Holds no body, name or value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VaultError {
+    /// Timeout, transport, `5xx`, another status or a malformed answer: retried with backoff.
+    Unavailable,
+    /// Core's `422` refusal: permanent.
+    Refused(Refusal),
+}
+
+/// A refusal code of `schemas/internal/vault-capability-read.v1.schema.json#/$defs/refusal`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// `CREDENTIAL_UNAVAILABLE`, also for an unknown code or an answer of another type.
+    Unavailable,
+    /// `CREDENTIAL_NEEDS_TLS`.
+    NeedsTls,
+    /// `CREDENTIAL_BINDING_MISMATCH`.
+    BindingMismatch,
+}
+impl Refusal {
+    fn of(code: &str) -> Self {
+        match code {
+            "CREDENTIAL_NEEDS_TLS" => Self::NeedsTls,
+            "CREDENTIAL_BINDING_MISMATCH" => Self::BindingMismatch,
+            _ => Self::Unavailable,
+        }
+    }
+    /// The permanent delivery failure with this refusal's code.
+    pub fn failure(self) -> crate::delivery::Failure {
+        match self {
+            Self::Unavailable => crate::delivery::Failure::CredentialUnavailable,
+            Self::NeedsTls => crate::delivery::Failure::CredentialNeedsTls,
+            Self::BindingMismatch => crate::delivery::Failure::CredentialBindingMismatch,
+        }
+    }
+}
+
+/// The capability answer. The password deserializes straight into a [`Secret`]; no Debug.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CapabilityAnswer {
+    #[serde(rename = "credential")]
+    _credential: String,
+    credential_type: String,
+    properties: LoginProperties,
+    secret: LoginSecret,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginProperties {
+    host: String,
+    username: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LoginSecret {
+    #[serde(deserialize_with = "secret")]
+    password: Secret<String>,
+}
+fn secret<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Secret<String>, D::Error> {
+    String::deserialize(value).map(Secret::new)
+}
+#[derive(Deserialize)]
+struct Refused {
+    errors: Vec<RefusedError>,
+}
+#[derive(Deserialize)]
+struct RefusedError {
+    code: String,
+}
+
+/// Categorized upstream refusal without token, URL, response content, or transport details.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// Bootstrap base URL/client configuration was invalid.
+    #[error("Invalid Core client configuration")]
+    Configuration,
+    /// The lookup arguments do not match the bounded contract.
+    #[error("Invalid Core lookup arguments")]
+    Arguments,
+    /// The call exceeded the configured wall-clock timeout.
+    #[error("Core call timed out")]
+    Timeout,
+    /// DNS, TLS, connection, or streamed body failed.
+    #[error("Core transport unavailable")]
+    Transport,
+    /// Core returned a non-success status other than the defined not-found result.
+    #[error("Core call refused")]
+    Status,
+    /// The streamed body exceeded the contract limit.
+    #[error("Core response exceeds byte limit")]
+    TooLarge,
+    /// The bounded response did not match its expected shape.
+    #[error("Core response is invalid")]
+    Response,
+}
+
+/// Fresh tenant context. No local tenant-table lookup is permitted.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tenant {
+    /// Tenant identity.
+    pub id: Uuid,
+    /// Committed routing slug.
+    pub slug: String,
+    /// Committed display name.
+    pub name: String,
+    /// Only ACTIVE tenants may enqueue mail.
+    pub status: String,
+}
+
+/// Fresh user authorization used by the public API.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Principal {
+    /// User identity, checked against the assertion.
+    pub user_id: Uuid,
+    /// Tenant identity, checked against the request.
+    pub tenant_id: Uuid,
+    /// Current user status.
+    pub status: String,
+    /// Current system permissions.
+    pub system_permissions: Vec<String>,
+}
+
+/// A template source variant. Deliberately has no Debug/Serialize implementation.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Variant {
+    /// Authored locale spelling.
+    pub locale: String,
+    /// Subject source, revalidated by Core against immutable secret classifications.
+    pub subject: String,
+    /// HTML source.
+    pub html: String,
+    /// Optional plain-text source.
+    pub text: Option<String>,
+    /// Variable schema.
+    pub variables: Value,
+    /// History version captured by the send.
+    pub version: i64,
+}
+/// The tenant's brand as core sends it (kn-dev spec p5/02 C17); the caller re-checks both
+/// values (`template::Brand::checked`) before they reach the render context.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Brand {
+    /// The active theme's light logo, or `None`.
+    pub logo_url: Option<String>,
+    /// The active theme's light primary color, or `None`.
+    pub primary_color: Option<String>,
+}
+
+/// Core's answer to a template read: the requested variants and the tenant's brand.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Templates {
+    key: String,
+    /// The 1–3 requested locale candidates core found.
+    pub variants: Vec<Variant>,
+    /// Absent from a core older than kn-dev spec p5/02: both values `None`.
+    #[serde(default)]
+    pub brand: Brand,
+}
+
+struct SchemaBytes(usize);
+impl std::io::Write for SchemaBytes {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() > (256 * 1024_usize).saturating_sub(self.0) {
+            return Err(std::io::Error::other("schema byte limit"));
+        }
+        self.0 += bytes.len();
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A reusable transport; every method performs a fresh Core request, with no result cache.
+#[derive(Clone)]
+pub struct Client {
+    base: Url,
+    token: Secret<String>,
+    http: reqwest::Client,
+    /// `KN_NOTIFY_MODULE_CALL_JWKS_URL` (kn-dev spec p4/15 C6), else core's internal route.
+    module_call_jwks: Option<Url>,
+}
+impl Client {
+    /// Builds a redirect-refusing client. The caller supplies the live per-call deadline.
+    pub fn new(base: Url, token: Secret<String>) -> Result<Self, Error> {
+        if !matches!(base.scheme(), "http" | "https")
+            || base.host_str().is_none()
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.query().is_some()
+            || base.fragment().is_some()
+        {
+            return Err(Error::Configuration);
+        }
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|_| Error::Configuration)?;
+        Ok(Self {
+            base,
+            token,
+            http,
+            module_call_jwks: None,
+        })
+    }
+    /// The same client, reading the module-call JWKS at `url` instead of core's internal route
+    /// (kn-dev spec p4/15 C6), with the same internal token, deadline, cap and redirect policy.
+    pub fn with_module_call_jwks(mut self, url: Option<Url>) -> Self {
+        self.module_call_jwks = url;
+        self
+    }
+    fn url(&self, segments: &[&str]) -> Result<Url, Error> {
+        let mut url = self.base.clone();
+        url.path_segments_mut()
+            .map_err(|()| Error::Configuration)?
+            .clear()
+            .extend(segments);
+        Ok(url)
+    }
+    async fn get<T: DeserializeOwned>(
+        &self,
+        url: Url,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<Option<T>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .get(url)
+                .bearer_auth(self.token.expose())
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            if !response.status().is_success() {
+                return Err(Error::Status);
+            }
+            if response
+                .content_length()
+                .is_some_and(|size| size > max as u64)
+            {
+                return Err(Error::TooLarge);
+            }
+            let mut bytes = Vec::new();
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|_| Error::Transport)?;
+                if chunk.len() > max.saturating_sub(bytes.len()) {
+                    return Err(Error::TooLarge);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| Error::Response)
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+    /// Reads the bounded body of an answer whose status the caller already checked.
+    async fn body(response: reqwest::Response, max: usize) -> Result<Vec<u8>, Error> {
+        if response
+            .content_length()
+            .is_some_and(|size| size > max as u64)
+        {
+            return Err(Error::TooLarge);
+        }
+        let mut bytes = Vec::new();
+        let mut stream = response.bytes_stream();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|_| Error::Transport)?;
+            if chunk.len() > max.saturating_sub(bytes.len()) {
+                return Err(Error::TooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        Ok(bytes)
+    }
+    /// Opens the relay credential through core's `notify.smtp` capability (spec p3/05 C14): one
+    /// call per delivery attempt, no cache. The request names nothing; core chooses the
+    /// credential and checks its binding. The answer's body is never logged or kept.
+    pub async fn smtp_login(&self, timeout: Duration) -> Result<crate::smtp::Login, VaultError> {
+        if timeout.is_zero() {
+            return Err(VaultError::Unavailable);
+        }
+        let url = self
+            .url(&[
+                "internal",
+                "vault",
+                "capabilities",
+                SMTP_CAPABILITY,
+                "reads",
+            ])
+            .map_err(|_| VaultError::Unavailable)?;
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body("{}")
+                .send()
+                .await
+                .map_err(|_| VaultError::Unavailable)?;
+            let status = response.status();
+            if status == reqwest::StatusCode::UNPROCESSABLE_ENTITY {
+                let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                    .await
+                    .map_err(|_| VaultError::Unavailable)?;
+                let code = serde_json::from_slice::<Refused>(&bytes)
+                    .ok()
+                    .and_then(|refused| refused.errors.into_iter().next())
+                    .map(|error| Refusal::of(&error.code))
+                    .unwrap_or(Refusal::Unavailable);
+                return Err(VaultError::Refused(code));
+            }
+            if status != reqwest::StatusCode::OK {
+                return Err(VaultError::Unavailable);
+            }
+            let bytes = Self::body(response, VAULT_RESPONSE_MAX)
+                .await
+                .map_err(|_| VaultError::Unavailable)?;
+            let answer: CapabilityAnswer =
+                serde_json::from_slice(&bytes).map_err(|_| VaultError::Unavailable)?;
+            let login = crate::smtp::Login {
+                host: answer.properties.host,
+                username: answer.properties.username,
+                password: answer.secret.password,
+            };
+            if answer.credential_type != crate::credential_types::SMTP_LOGIN
+                || !crate::credential_types::valid(&login)
+            {
+                return Err(VaultError::Refused(Refusal::Unavailable));
+            }
+            Ok(login)
+        })
+        .await
+        .map_err(|_| VaultError::Unavailable)?
+    }
+    /// Core's `module-call` ring (`GET /internal/modules/module-call-jwks`, kn-dev spec p4/07
+    /// C18): the raw JWK set, within `timeout` and [`kn_jose::jwk::MAX_JWKS_BYTES`], no redirect.
+    pub async fn module_call_jwks(&self, timeout: Duration) -> Result<Vec<u8>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        let url = match &self.module_call_jwks {
+            Some(url) => url.clone(),
+            None => self.url(&["internal", "modules", "module-call-jwks"])?,
+        };
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .get(url)
+                .bearer_auth(self.token.expose())
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status() != reqwest::StatusCode::OK {
+                return Err(Error::Status);
+            }
+            Self::body(response, kn_jose::jwk::MAX_JWKS_BYTES).await
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+    /// Reads current routability and display context.
+    pub async fn tenant(&self, tenant: Uuid, timeout: Duration) -> Result<Option<Tenant>, Error> {
+        let value: Option<Tenant> = self
+            .get(
+                self.url(&["internal", "tenants", &tenant.to_string()])?,
+                timeout,
+                IDENTITY_RESPONSE_MAX,
+            )
+            .await?;
+        if value.as_ref().is_some_and(|value| value.id != tenant) {
+            return Err(Error::Response);
+        }
+        Ok(value)
+    }
+    /// Reads current permissions after verifying the signed assertion.
+    pub async fn principal(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        timeout: Duration,
+    ) -> Result<Option<Principal>, Error> {
+        let value: Option<Principal> = self
+            .get(
+                self.url(&[
+                    "internal",
+                    "principals",
+                    &tenant.to_string(),
+                    &user.to_string(),
+                ])?,
+                timeout,
+                IDENTITY_RESPONSE_MAX,
+            )
+            .await?;
+        if value
+            .as_ref()
+            .is_some_and(|value| value.tenant_id != tenant || value.user_id != user)
+        {
+            return Err(Error::Response);
+        }
+        Ok(value)
+    }
+    /// Reads only the bounded locale candidates. No unfiltered template request exists.
+    pub async fn templates(
+        &self,
+        tenant: Uuid,
+        key: &str,
+        candidates: &[String],
+        timeout: Duration,
+    ) -> Result<Option<Templates>, Error> {
+        if key.is_empty()
+            || key.len() > 100
+            || !key.bytes().all(|byte| {
+                byte.is_ascii_lowercase()
+                    || byte.is_ascii_digit()
+                    || matches!(byte, b'.' | b'_' | b'-')
+            })
+            || candidates.is_empty()
+            || candidates.len() > 3
+            || candidates
+                .iter()
+                .any(|tag| crate::locale::normalize(tag).as_ref() != Some(tag))
+            || candidates
+                .iter()
+                .enumerate()
+                .any(|(index, tag)| candidates[..index].contains(tag))
+        {
+            return Err(Error::Arguments);
+        }
+        let mut url = self.url(&["internal", "message-templates", &tenant.to_string(), key])?;
+        url.query_pairs_mut()
+            .append_pair("locales", &candidates.join(","));
+        let value: Option<Templates> = self.get(url, timeout, TEMPLATE_RESPONSE_MAX).await?;
+        let Some(value) = value else { return Ok(None) };
+        if value.key != key
+            || value.variants.len() > 3
+            || value.variants.iter().any(|variant| {
+                variant.version < 1
+                    || serde_json::to_writer(SchemaBytes(0), &variant.variables).is_err()
+                    || variant.subject.len() > 512 * 1024
+                    || variant.html.len() > 512 * 1024
+                    || variant
+                        .text
+                        .as_ref()
+                        .is_some_and(|text| text.len() > 512 * 1024)
+                    || crate::locale::normalize(&variant.locale)
+                        .is_none_or(|tag| !candidates.contains(&tag))
+            })
+        {
+            return Err(Error::Response);
+        }
+        Ok(Some(value))
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use tokio::{
+        io::{AsyncReadExt as _, AsyncWriteExt as _},
+        net::TcpListener,
+    };
+
+    async fn server(
+        response: &'static str,
+        delay: Duration,
+    ) -> (Client, tokio::task::JoinHandle<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            let mut chunk = [0; 1024];
+            while !bytes.windows(4).any(|value| value == b"\r\n\r\n") {
+                let count = socket.read(&mut chunk).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            tokio::time::sleep(delay).await;
+            let _ = socket.write_all(response.as_bytes()).await;
+            String::from_utf8(bytes).unwrap()
+        });
+        (
+            Client::new(base, Secret::new("test-token".to_owned())).unwrap(),
+            task,
+        )
+    }
+
+    /// Kn-dev spec p4/15 C6: the override is fetched instead of core's route, with the token.
+    #[tokio::test]
+    async fn module_call_jwks_reads_the_override_when_set() {
+        let body = r#"{"keys":[]}"#;
+        let (client, request) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"keys\":[]}",
+            Duration::ZERO,
+        )
+        .await;
+        let mut kit = client.base.clone();
+        kit.set_path("/kit/module-call-jwks");
+        let client = client.with_module_call_jwks(Some(kit));
+        let bytes = client
+            .module_call_jwks(Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(bytes, body.as_bytes());
+        let request = request.await.unwrap();
+        assert!(
+            request.starts_with("GET /kit/module-call-jwks HTTP/1.1"),
+            "{request}"
+        );
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains("authorization: bearer test-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn chunked_oversize_refuses_before_json_decode() {
+        let (client, request) = server("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n8\r\nnot-json\r\n8\r\nSECRET!!\r\n0\r\n\r\n",Duration::ZERO).await;
+        let result: Result<Option<Value>, _> = client
+            .get(
+                client.url(&["internal", "test"]).unwrap(),
+                Duration::from_secs(2),
+                10,
+            )
+            .await;
+        assert_eq!(result, Err(Error::TooLarge));
+        assert!(
+            request
+                .await
+                .unwrap()
+                .contains("authorization: Bearer test-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn declared_size_and_error_bodies_are_not_decoded() {
+        let (client, task) = server(
+            "HTTP/1.1 200 OK\r\nContent-Length: 999999\r\nConnection: close\r\n\r\n",
+            Duration::ZERO,
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(client.url(&["test"]).unwrap(), Duration::from_secs(2), 10)
+            .await;
+        assert_eq!(result, Err(Error::TooLarge));
+        task.await.unwrap();
+        let (client, task) = server(
+            "HTTP/1.1 503 Unavailable\r\nContent-Length: 6\r\nConnection: close\r\n\r\nSECRET",
+            Duration::ZERO,
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(client.url(&["test"]).unwrap(), Duration::from_secs(2), 10)
+            .await;
+        assert_eq!(result, Err(Error::Status));
+        assert!(!format!("{result:?}").contains("SECRET"));
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn timeout_covers_waiting_for_response_headers() {
+        let (client, task) = server(
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",
+            Duration::from_millis(100),
+        )
+        .await;
+        let result: Result<Option<Value>, _> = client
+            .get(
+                client.url(&["test"]).unwrap(),
+                Duration::from_millis(10),
+                10,
+            )
+            .await;
+        assert_eq!(result, Err(Error::Timeout));
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn template_request_is_filtered_and_preserves_authored_locale() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en-US\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":2}]}",Duration::ZERO).await;
+        let templates = client
+            .templates(
+                Uuid::nil(),
+                "user.invite",
+                &["en-us".to_owned(), "en".to_owned()],
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(templates.variants[0].locale, "en-US");
+        // An answer without `brand` (a core older than kn-dev spec p5/02) has none.
+        assert!(templates.brand.logo_url.is_none() && templates.brand.primary_color.is_none());
+        let request = task.await.unwrap();
+        assert!(request.starts_with("GET /internal/message-templates/00000000-0000-0000-0000-000000000000/user.invite?locales=en-us%2Cen HTTP/1.1"));
+    }
+
+    #[tokio::test]
+    async fn template_answer_carries_the_brand() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"en\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{\"type\":\"object\"},\"version\":1}],\"brand\":{\"logoUrl\":\"https://cdn.example.com/logo.png\",\"primaryColor\":null}}",Duration::ZERO).await;
+        let templates = client
+            .templates(
+                Uuid::nil(),
+                "user.invite",
+                &["en".to_owned()],
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            templates.brand.logo_url.as_deref(),
+            Some("https://cdn.example.com/logo.png")
+        );
+        assert!(templates.brand.primary_color.is_none());
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn out_of_candidate_response_is_refused() {
+        let (client, task) = server("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"key\":\"user.invite\",\"variants\":[{\"locale\":\"fr\",\"subject\":\"Hi\",\"html\":\"Hi\",\"text\":null,\"variables\":{},\"version\":1}]}",Duration::ZERO).await;
+        assert!(matches!(
+            client
+                .templates(
+                    Uuid::nil(),
+                    "user.invite",
+                    &["en".to_owned()],
+                    Duration::from_secs(2)
+                )
+                .await,
+            Err(Error::Response)
+        ));
+        task.await.unwrap();
+    }
+}

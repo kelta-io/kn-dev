@@ -1,0 +1,41 @@
+{
+  "name": "@kn/ui",
+  "version": "0.11.2",
+  "license": "MIT",
+  "type": "module",
+  "description": "Kelta Next catalog v0: tokens, primitives, layout, messages and icons (spec p1/11).",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./theme.css": "./src/styles/theme.css",
+    "./descriptors": "./src/descriptors/index.ts",
+    "./catalog.json": "./catalog.json"
+  },
+  "files": [
+    "src",
+    "catalog.json"
+  ],
+  "dependencies": {
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.61.0",
+    "radix-ui": "1.8.1",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.7.0"
+  },
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@kn/sdk": "^0.11.2"
+  },
+  "devDependencies": {
+    "@kn/sdk": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@kn/sdk": {
+      "optional": true
+    }
+  }
+}

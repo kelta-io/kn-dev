@@ -1,0 +1,57 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "data": {
+      "attributes": {
+        "amount": 5.0,
+        "createdAt": "<time>",
+        "name": "Delta",
+        "slug": "delta",
+        "updatedAt": "<time>"
+      },
+      "id": "<id>",
+      "links": {
+        "self": "/tenant-a/api/accounts/<id>"
+      },
+      "relationships": {
+        "createdBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        },
+        "owner": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        },
+        "region": {
+          "data": {
+            "id": "reg-2",
+            "type": "regions"
+          }
+        },
+        "updatedBy": {
+          "data": {
+            "id": "admin",
+            "type": "users"
+          }
+        }
+      },
+      "type": "accounts"
+    },
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json",
+    "etag": "<etag>"
+  },
+  "request": "POST accounts",
+  "status": 201
+}

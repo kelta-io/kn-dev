@@ -1,0 +1,298 @@
+use serde_json::{Value, json};
+
+use super::*;
+use crate::manifest::Source;
+
+fn manifest(id: &str) -> String {
+    json!({ "formatVersion": 1, "id": id, "settingNamespaces": [] }).to_string()
+}
+
+fn document(files: &[(&str, String)]) -> Vec<u8> {
+    let files: Vec<Value> = files
+        .iter()
+        .map(|(path, content)| json!({ "path": path, "content": content }))
+        .collect();
+    serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap()
+}
+
+fn records(collection: &str) -> String {
+    json!({ "collection": collection, "records": [] }).to_string()
+}
+
+/// C8: the document parses with the loader's check 1; the edge files stay out of the metadata
+/// package and the version is the manifest's.
+#[test]
+fn parses_with_check_1() {
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("records/permissions.json", records("permissions")),
+        ("routes.json", "[]".to_owned()),
+    ]);
+    let checked = check(&bytes, "acme-example", "1.2.3", Tier::Platform, Source::Seed, 10).unwrap();
+    assert_eq!(checked.package.key(), "acme-example");
+    assert_eq!(checked.package.version, "1.2.3");
+    assert_eq!(checked.package.records.len(), 1);
+    assert_eq!(checked.edge_file("routes.json"), Some("[]"));
+    assert_eq!(checked.edge_file("route-policies.cedar"), None);
+    assert_eq!(checked.files.len(), 3);
+
+    // Check 1's problems name the tree file.
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("records/x.json", "{".to_owned()),
+    ]);
+    let problem = check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+    assert_eq!(problem.code(), "STRUCTURE");
+    assert_eq!(problem.entry(), Some("records/x.json"));
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("notes.txt", "x".to_owned()),
+    ]);
+    let problem = check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+    assert_eq!(problem.entry(), Some("notes.txt"));
+    let bytes = document(&[("records/permissions.json", records("permissions"))]);
+    let problem = check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+    assert_eq!((problem.code(), problem.entry()), ("STRUCTURE", None));
+
+    // The document itself.
+    for (raw, why) in [
+        (b"not json".to_vec(), "not JSON"),
+        (br#"{"formatVersion":2,"files":[]}"#.to_vec(), "format version"),
+        (br#"{"formatVersion":1,"files":[],"x":1}"#.to_vec(), "unknown member"),
+        (
+            br#"{"formatVersion":1,"files":[{"path":"package.json","content":{}}]}"#.to_vec(),
+            "content not a string",
+        ),
+        (
+            document(&[("../package.json", manifest("acme-example"))]),
+            "escaping path",
+        ),
+        (
+            document(&[("/package.json", manifest("acme-example"))]),
+            "absolute path",
+        ),
+        (document(&[("records//x.json", records("x"))]), "empty segment"),
+        (
+            document(&[
+                ("package.json", manifest("acme-example")),
+                ("package.json", manifest("acme-example")),
+            ]),
+            "duplicate path",
+        ),
+    ] {
+        let problem = check(&raw, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+        assert_eq!(problem.code(), "DOCUMENT", "{why}");
+    }
+}
+
+/// C8: `package.json`'s id is the manifest's.
+#[test]
+fn id_must_match() {
+    let bytes = document(&[("package.json", manifest("acme-other"))]);
+    let problem = check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+    assert_eq!(problem, Problem::IdMismatch);
+    assert!(!problem.detail().contains("acme-other"));
+}
+
+/// C8: a tenant-tier package holds no platform content; a platform one may.
+#[test]
+fn tenant_tier_has_no_platform_content() {
+    let platform_file = json!({ "resource": "setting-definitions", "rows": [] }).to_string();
+    for path in ["platform/setting-definitions.json", "route-policies.cedar"] {
+        let content = if path.ends_with(".cedar") {
+            String::new()
+        } else {
+            platform_file.clone()
+        };
+        let bytes = document(&[("package.json", manifest("acme-example")), (path, content)]);
+        let problem = check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+        assert_eq!(problem.code(), "PLATFORM_CONTENT_NOT_ALLOWED", "{path}");
+        assert_eq!(problem.entry(), Some(path));
+    }
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("route-policies.cedar", String::new()),
+    ]);
+    let checked = check(&bytes, "acme-example", "1.0.0", Tier::Platform, Source::Seed, 10).unwrap();
+    assert_eq!(checked.edge_file("route-policies.cedar"), Some(""));
+}
+
+/// C8, C19: `modules.package.max-files` caps the files (the fetch caps the document's bytes:
+/// `fetch::tests::stops_at_the_cap_without_content_length`).
+#[test]
+fn caps_files() {
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("records/a.json", records("a")),
+        ("records/b.json", records("b")),
+    ]);
+    assert_eq!(
+        check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 2).unwrap_err(),
+        Problem::TooManyFiles { limit: 2 }
+    );
+    assert!(check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 3).is_ok());
+    // A path longer than MAX_PATH is refused.
+    let long = format!("records/{}.json", "a".repeat(MAX_PATH));
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        (long.as_str(), records("a")),
+    ]);
+    assert_eq!(
+        check(&bytes, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10)
+            .unwrap_err()
+            .code(),
+        "DOCUMENT"
+    );
+}
+
+fn routes_document(routes: Value) -> Vec<u8> {
+    document(&[
+        ("package.json", manifest("acme-example")),
+        (
+            "module-routes.json",
+            json!({ "formatVersion": 1, "routes": routes }).to_string(),
+        ),
+    ])
+}
+
+/// Spec p4/06 C2: a fetched or registered version's `module-routes.json` is checked and kept
+/// aside from the metadata package; a file that fails is `ROUTES` at its pointer.
+#[test]
+fn module_routes_are_checked_and_kept_aside() {
+    let good = routes_document(json!([
+        {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+    ]));
+    for source in [Source::Fetched, Source::Registered] {
+        let checked = check(&good, "acme-example", "1.0.0", Tier::Tenant, source, 10).unwrap();
+        assert_eq!(checked.routes.as_ref().unwrap().routes[0].key, "plans");
+        assert!(checked.package.records.is_empty());
+        assert_eq!(checked.files.len(), 2);
+    }
+    let bad = routes_document(
+        json!([{"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "public",
+        "permission": "API_ACCESS"}]),
+    );
+    let problem = check(&bad, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap_err();
+    assert_eq!(problem.code(), "ROUTES");
+    assert_eq!(problem.entry(), Some("module-routes.json"));
+    assert!(problem.pointer().unwrap().starts_with("/routes/0"), "{problem:?}");
+    // A package without the file has no routes.
+    let none = document(&[("package.json", manifest("acme-example"))]);
+    let checked = check(&none, "acme-example", "1.0.0", Tier::Tenant, Source::Fetched, 10).unwrap();
+    assert!(checked.routes.is_none());
+}
+
+fn core_types() -> core_metadata::config::ConfigTypes {
+    use core_model::package::{CORE_FILES, CORE_VERSION};
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+    let registry = core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    core_metadata::config::ConfigTypes::new(std::sync::Arc::new(registry))
+}
+
+/// Kn-dev spec p4/08 C13: `components` is a host type (a read-only catalog); the four UI types
+/// are written as the consenting admin.
+#[test]
+fn ui_types_have_module_write() {
+    use core_model::ModuleWrite;
+    let types = core_types();
+    for (kind, write) in [
+        ("components", ModuleWrite::Host),
+        ("ui-views", ModuleWrite::User),
+        ("ui-routes", ModuleWrite::User),
+        ("ui-slot-assignments", ModuleWrite::User),
+        ("ui-messages", ModuleWrite::User),
+    ] {
+        assert_eq!(types.collection(kind).unwrap().spec.module_write, Some(write), "{kind}");
+    }
+    // Menus, themes and setup categories are the tenant's layout (spec p4/08 §4).
+    for kind in ["ui-menus", "ui-themes", "ui-setup-categories"] {
+        assert_eq!(types.collection(kind).unwrap().spec.module_write, None, "{kind}");
+    }
+}
+
+/// Kn-dev spec p4/08 C13: each UI row carries the module's prefix, or is `MODULE_NAME_NOT_ALLOWED`
+/// with `meta.type`, `meta.key` and `meta.file`.
+#[test]
+fn ui_names_carry_the_module_prefix() {
+    let types = core_types();
+    let file = |kind: &str, rows: Value| crate::package::TreeFile {
+        path: format!("records/{kind}.json"),
+        content: json!({"collection": kind, "records": rows}).to_string(),
+    };
+    let view = |name: &str| json!({"name": name, "area": "app", "displayName": "V", "kind": "page", "layout": {}});
+    let files = vec![
+        file(
+            "components",
+            json!([{"key": "acc-plans.card", "displayName": "Card"}, {"key": "kn.card", "displayName": "Card"}]),
+        ),
+        file("ui-views", json!([view("acc-plans.page"), view("tenant.page")])),
+        file(
+            "ui-routes",
+            json!([
+                {"name": "acc-plans.home", "path": "/m/acc-plans"},
+                {"name": "acc-plans.detail", "path": "/m/acc-plans/{id}"},
+                {"name": "acc-plans.away", "path": "/m/acc-plansx"},
+                {"name": "acc-plans.top", "path": "/plans"},
+            ]),
+        ),
+        file(
+            "ui-slot-assignments",
+            json!([{"name": "acc-plans.tab", "slot": "detail.tab"}, {"name": "acc-other.tab", "slot": "detail.tab"}]),
+        ),
+        file(
+            "ui-messages",
+            json!([
+                {"key": "module.acc-plans.title", "locale": "en", "text": "Plans"},
+                {"key": "acc-plans.title", "locale": "en", "text": "Plans"},
+                {"key": "core.title", "locale": "en", "text": "Plans"},
+            ]),
+        ),
+    ];
+    let items = crate::plan::items(&files, "acc-plans", &types);
+    let refused: Vec<(String, String, String)> = items
+        .blockers
+        .iter()
+        .map(|finding| {
+            let finding = serde_json::to_value(finding).unwrap();
+            assert_eq!(finding["code"], "MODULE_NAME_NOT_ALLOWED", "{finding}");
+            let meta = &finding["meta"];
+            assert_eq!(
+                meta["file"],
+                format!("records/{}.json", meta["type"].as_str().unwrap()),
+                "{finding}"
+            );
+            (
+                meta["type"].as_str().unwrap().to_owned(),
+                meta["key"].as_str().unwrap().to_owned(),
+                finding["detail"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let kinds: Vec<&str> = refused.iter().map(|(kind, _, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "components",
+            "ui-views",
+            "ui-routes",
+            "ui-routes",
+            "ui-slot-assignments",
+            "ui-messages",
+            "ui-messages"
+        ],
+        "{refused:?}"
+    );
+    let admitted: Vec<String> = items.items.keys().map(|node| node.kind.clone()).collect();
+    assert_eq!(admitted.len(), 6, "{admitted:?}");
+}

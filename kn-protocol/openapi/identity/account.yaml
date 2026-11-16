@@ -1,0 +1,163 @@
+# kn-identity's self-service password change (spec p1/09b → Password change (self-service); spec
+# p2/40 A22). A JSON:API route on the issuer base (spec p2/40 D1): it follows the rule of `/api/**`
+# in full (`x-kn-jsonapi: true`, checked by scripts/jsonapi-lint.mjs). The route lies under kn-identity's public issuer route (spec p1/10 → Route
+# registry: `/{slug}/**`, `auth` `public`, `forwardCredentials` true), so the edge forwards the
+# `Authorization` header and kn-identity verifies the bearer token itself, as at userinfo. Paths
+# are relative to the issuer base, as in oidc.yaml.
+openapi: 3.1.0
+info:
+  title: Kelta Next identity account
+  version: 1.0.0
+  description: |
+    A signed-in user changes their own password with an access token of the tenant issuer. The
+    caller's grant is kept; every other grant of the user is revoked and every browser session of
+    the user ends, the caller's included, so the next authorization request in any browser asks
+    for the new password. A grant holder may change their own password; no one changes another
+    user's password here. Documents are `schemas/jsonapi/document.schema.json`; codes are in
+    `errors.yaml`. CORS like userinfo
+    (`identity.cors.allowed-origins`, preflight included). The request body and the bearer token
+    are never logged or traced.
+paths:
+  /{slug}/auth/password/change:
+    post:
+      operationId: changePassword
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      x-kn-no-location: A `password-changes` resource records one change and has no read URL (spec p2/40 A22, A23).
+      description: |
+        Authentication: a bearer access token of this issuer (header `typ` `at+jwt`, RS256 with a
+        published key, `iss` = `I`, not expired) whose `jti` names a grant token of this tenant
+        and `sub`, and whose grant is not revoked. The session cookie is not a credential; an ID
+        token, a personal access token and another tenant's token are refused. The user must
+        then be `ACTIVE` (the principal, and the lookup by its email), and the grant created no
+        earlier than the user's or the tenant's `statusChangedAt`.
+
+        Checks after authentication, in order: the body (`data.type` `password-changes`, else
+        `409` `TYPE_CONFLICT`; a `data.id` is `403` `CLIENT_ID_UNSUPPORTED`); the current password (one check with
+        sign-in's equal work and equal timing: a wrong password counts toward lockout, a locked
+        account is not counted, and a wrong password, a locked account and no credential answer
+        alike); the new password differs from the current one; the password rules
+        (`identity.password.*`, with the user's email and display name).
+
+        On success, in one transaction under the user lock: the new `{argon2}` hash, written only
+        when the stored hash is still the one read (else `409`); the failure count and the lock
+        reset; `force_change` cleared; every grant of the user except the caller's revoked
+        (reason `password-change`, its access tokens refused at the edge within 1 s); every
+        browser session of the user ended. The answer is `201` with the `password-changes`
+        resource (`id` a UUIDv7, attribute `changedAt`), `Cache-Control: no-store`.
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          description: The tenant's slug (the last segment of its issuer).
+          schema: { type: string }
+      security: [{ bearer: [] }]
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: password-changes }
+                    attributes:
+                      type: object
+                      required: [currentPassword, newPassword]
+                      properties:
+                        currentPassword: { type: string, minLength: 1, description: "A secret: never logged." }
+                        newPassword: { type: string, minLength: 1, description: "A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '201':
+          description: Changed.
+          headers:
+            Cache-Control:
+              schema: { const: no-store }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - $ref: '#/components/schemas/PasswordChangeData'
+        '400':
+          description: |
+            One error per failure, nothing changed:
+            - a body that is not a JSON object with a `data` object: `INVALID_PAYLOAD`;
+            - a missing, empty or non-string attribute: the field error `required` or `type`,
+              pointer `/data/attributes/<name>`;
+            - the current password check failed (wrong, locked or no credential, alike):
+              `CURRENT_PASSWORD_INVALID`, pointer `/data/attributes/currentPassword`, detail
+              "Current password is incorrect.";
+            - `newPassword` equals `currentPassword`: `VALIDATION_FAILED`, pointer
+              `/data/attributes/newPassword`, detail "Password was recently used";
+            - a password rule fails: `VALIDATION_FAILED`, one error per failed rule, pointer
+              `/data/attributes/newPassword`, the rule's message as `detail`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/Errors' }
+        '401':
+          description: '`UNAUTHORIZED`, with `WWW-Authenticate: Bearer error="invalid_token"`: no bearer token or one that fails a check; no grant token with that `jti` for this tenant and `sub`, or a revoked grant; a principal that is missing or not `ACTIVE`, a lookup `404`, or a grant created before the user''s or the tenant''s `statusChangedAt`.'
+          headers:
+            WWW-Authenticate: { schema: { const: 'Bearer error="invalid_token"' } }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/Errors' }
+        '403':
+          description: '`CLIENT_ID_UNSUPPORTED`: the body has a `data.id`.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/Errors' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409':
+          description: '`TYPE_CONFLICT`: `data.type` is not `password-changes`. `CONFLICT`, detail "Your password changed meanwhile. Try again.": the stored hash changed after it was read (a concurrent change, claim or rehash). Nothing is changed or counted.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/Errors' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503':
+          description: '`SERVICE_UNAVAILABLE`: core unreachable or slower than `identity.core-call.timeout-ms`, or the hashing queue full (then with `Retry-After: 1`). Nothing is changed or counted.'
+          headers:
+            Retry-After: { schema: { const: '1' } }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/Errors' }
+components:
+  responses:
+    PayloadTooLarge:
+      description: 'PAYLOAD_TOO_LARGE: the body exceeds the tenant effective edge.request.max-body-bytes limit (p2/13).'
+      headers:
+        Cache-Control: { schema: { const: no-store } }
+        Connection: { schema: { const: close } }
+        X-Request-Id: { schema: { type: string } }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  schemas:
+    Errors: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    PasswordChangeData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id, attributes]
+          additionalProperties: false
+          properties:
+            type: { const: password-changes }
+            id: { type: string, format: uuid, description: A UUIDv7. }
+            attributes:
+              type: object
+              required: [changedAt]
+              additionalProperties: false
+              properties:
+                changedAt: { type: string, format: date-time }
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

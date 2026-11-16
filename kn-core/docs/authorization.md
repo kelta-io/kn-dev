@@ -1,0 +1,398 @@
+# Tenant authorization
+
+P2/14 is being implemented against the approved kn-dev specification. This first increment
+adds the publication state machine in `core-authz::snapshot`; it does not yet replace the
+Phase 1 record gate. Object-grant runtime enforcement and the full acceptance gate remain pending.
+
+`Generation` accepts only nonnegative JSON-safe durable revisions. `Snapshots` starts closed.
+The startup/config follower observes an authoritative tenant revision, marks the tenant invalid,
+then captures a build ticket. The complete compiler input must be read in one
+`Db::begin_tenant_read` transaction, and the served collection/field registry must publish the
+same revision/fingerprint before the compiled schema/entities/policies can be published.
+
+A delivered change takes the maximum revision and closes admission before asynchronous work.
+Publication checks the captured follower epoch, current readiness, invalidation watermark,
+installed revision and exact served registry pair under one lock. Failed or older work cannot
+restore admission. Request evaluation runs inside `with_current`, which checks readiness and
+the resolved metadata pair while holding the read lock for the whole decision; no usable
+snapshot handle escapes the gate. An observed disconnect or replay gap invalidates all tenants.
+Reconnect only opens compilation: every tenant still needs a complete authoritative rebuild.
+
+The lifecycle unit regressions cover old-build/revoke ordering, exact registry pairing,
+disconnect-before-revoke and obsolete epochs, duplicate/out-of-order watermarks, safe integer
+bounds and cross-tenant invalidation isolation. Repository SQL/NATS, two-replica and realtime
+integration tests are still required before P2/14 is complete. They must exercise actual health
+transitions, transactional revision/outbox behavior and every entry point named by the spec.
+No Phase 2 tag/release is created before the full phase gate passes.
+
+The revision input set also includes field-types and global-picklists, since they change the
+served field metadata pinned with the authorization bundle. A same-revision metadata rebuild
+would not order concurrent old/new builds; these dependencies therefore participate in the
+same once-per-transaction row update/outbox notification. Settings and foreign tenants remain
+outside this input set. This is the metadata dependency seam shared with P2/15.
+
+The next pure compiler increment (`core-authz::compiler`) constructs typed JSON Cedar schema,
+policies and entities; it never interpolates metadata names or values into Cedar source.
+Collection resource types use injective UTF-8 hex names. Strict validation precedes immutable
+snapshot construction. Current profile grants generate exactly the independent record actions;
+read-only collection identities enter no write grant set. Missing/foreign/inactive principals deny, and
+cached principal permission names do not participate. Effective platform-admin status is a
+separate authenticated fact. Read partial evaluation admits only constant Allow with zero
+residuals/errors; diagnostic errors also deny an apparent direct Allow.
+
+The compiler tests compare generated decisions with p2/04 `access::allowed` over all16
+object-flag combinations, all16 catalog action sets, held/missing system/global permissions,
+system/data/read-only collection variants and absent/empty/present permission lists. Additional
+fixtures cover missing/unknown/foreign/inactive principals, platform-admin separation, metadata
+name encoding/fingerprints, apparent-Allow diagnostics and residual denial. These tests still
+require successful CI execution; the compiler is not yet wired to request paths or NATS.
+
+The record compiler follows the constant-policy identity-set contract (kn-protocol #61):
+exactly four action policies consult generated Profile sets of collection UUID identities.
+Separate extra system sets require the trusted platform-admin fact; ordinary grant sets never
+infer it. Resource identity attributes are built solely by the compiler, with the UUID matching
+the entity UID. No record values enter Cedar. This keeps policy evaluation independent of the
+size of the profile/collection grant matrix while preserving every oracle case.
+
+`core-authz::loader::load` opens its own repeatable read-only tenant transaction and reads
+revision first, then all profiles/grants/catalog, collection identities, field descriptors and
+user registry definitions in that same transaction. The returned `Loaded` carries both pure
+compiler input and the exact user definitions for the registry publication barrier. No external
+transaction can silently reduce isolation to READ COMMITTED. Private repository fixture hooks
+pause after the revision read while a revoke/field change commits, proving the old input is
+complete at the old revision and a new load is complete at the new one. Another fixture checks
+that identical names in a foreign tenant do not enter the bound input. These additions still
+need full CI execution and lifecycle wiring; no request path uses a loader fallback.
+
+Runtime seams prepare atomic metadata/policy bundles: an internal revision/hash stamp follows
+each resolved Collection, and Engine can read immutable tenant metadata through a typed source.
+A request-local Pipeline/Engine clone can carry immutable verified user evidence into nested
+hooks. Actor::User and Request stay unchanged; this evidence cannot elevate an ordinary API
+actor or skip read-only/protected metadata guards. The shared pipeline retains no caller facts.
+An interleaved-user fixture asserts that each clone retains only its own identity/admin fact.
+The runtime candidates now wire these seams into production. Actual forged/missing/mismatched
+evidence, concurrent caller and read-only guard tests are implemented and await exact CI;
+full controller/realtime integration remains required before P2/14 completion.
+
+## Complete approved-spec test map
+
+This ledger covers every row in spec14 §6, including fault fixtures. `Observed pass` is scoped
+to the named test/run; it never means the unfinished runtime or public acceptance passed.
+
+| Spec rules | Repository evidence | Remaining integration / public gate |
+|---|---|---|
+| R1/R2/C4 | Compiler full action/flag oracle observed pass in Core68 required CI. | All verbs through Cedar-wired HTTP; public no-grant/independent-flags cases. |
+| R3/C3/C4 | Oracle covers all catalog action masks, system positive grants, read-only and permission-list precedence. | Actual metadata-defined global permissions/system-object/read-only requests. |
+| R4 | Same compiler decision is available for current system/object report maps. | Request-versus-me parity after sync, no-profile/admin and empty-list API cases. |
+| R5/R11 | Transactional revisions/outbox merged Core67; loader concurrency fixture observed pass in Core73's failed run. | Grant/revoke/new-collection convergence on two Core and two edge replicas. |
+| R6 | Compiler foreign/missing-profile tests and tenant-bound loader fixture observed pass. | Identical-name/resource-ID cross-tenant HTTP and edge cache-key integration. |
+| R7/C2 | Constant partial/direct oracle observed pass. Existing query scopes remain the sole SQL seam. | Cedar-bound list/get/count/aggregate/include/history/diff/version and realtime reads. |
+| R8 | Core67 transactional revision tests passed; data/log revision assertion added to pipeline fixture. | Nested/cascade/define/revert deny must preserve record/history/outbox; forged/missing evidence and protected/read-only API guards. |
+| R9/C7 | Edge18 principal epoch/profile-move and refresh-failure fixtures merged green (306 tests). Core-generated tenant document stale-name/mismatch unit observed pass in Core73. | Edge current-profile API_ACCESS + matched route permission + platform policy/PAT checks, existing-token public cases. |
+| R10/C1/C5 | Diagnostic-Allow, residual, missing entity/profile, integer-bound and state-machine fail-closed tests observed pass. | Inject invalid/rebuilding documents and follower loss through actual Core/edge request paths. |
+| R11/C1/C5 | Core67 row-lock/revision/outbox and pure old-build/watermark/tenant-isolation tests passed. | Real config-handler duplicate/order/new-tenant/gap/reconnect and two-replica delayed-build tests. |
+| R12 | No Cedar realtime acceptance claim. | Existing subscription revoke, immediate observed-loss suspension, failed/obsolete recompute and current-scope recovery. |
+| C6 | Full catalog/flag oracle compares direct and partial decisions; diagnostic/residual denials observed pass. | Production ReadScope wiring and route-level assertions. |
+
+| Mandatory fault/race row | Actual fixture / state |
+|---|---|
+| `revision_is_transactional_and_serializes_writers` | Core `authz_it::revisions`: initialization/rollback/dedup, concurrent writer serialization, exhaustion/settings exclusion and all compiler inputs; merged green67. Installer outbox counts assert matching revision notifications. API/apply/cascade path-specific revision assertions still required. |
+| `compiler_reads_one_revision_and_matching_metadata` | `core_authz::loader::tests::compiler_reads_one_revision_and_matching_metadata_during_concurrent_revoke` and tenant isolation observed pass in73 run41578775363; full loader72 gate pending. Complete-bundle atomic publication unit observed pass in the same failed73 run. |
+| `older_build_cannot_reopen_revoked_generation` | Pure snapshot delayed-build, unknown-watermark cancellation, follower-epoch and atomic metadata tests observed pass. Actual paused lifecycle builds on two Core replicas pending. |
+| `out_of_order_snapshot_replies_never_lower_watermark` | Edge tenant policy client/registry delayed-reply fixture pending. |
+| `current_grants_override_cached_permission_names` | Core-generated tenant document unit observed pass in73; actual edge platform-and-tenant evaluation with warm cached names pending. |
+| `profile_move_rejects_pre_invalidation_rpc_answer` | Edge18 fake Core pauses real principal RPC; epoch-guard rejects old profile and failed refresh. Merged all required green. |
+| `disconnect_before_revoke_denies_until_resync` | SDK33 direct observed-loss callback outage regression merged green; pure Core loss/epoch test passed. Actual two-Core/two-edge grants, requests and active realtime stream outage/reconnect/gap fixture pending. |
+
+Public cases remain the 14 executable specs in kn-dev acceptance/authz; none is claimed passing
+for P2/14 yet. No settle budget, deadline, route/body/tenant assertion or denied case is relaxed.
+No production fault/debug API is added. Final source-graph exact-commit CI and the joint04+14
+distribution gate remain mandatory; no Phase2 release/tag is created here.
+
+The integration candidate explicitly wires the production Core record Engine, access stage,
+common user-write hook, collection definition API, settings API evidence bridge, permission
+reports and internal tenant edge-document feed to one controller. The existing settings
+subscription starts as a supervised before-ready follower after its own initial-load latch;
+it invalidates synchronously on observed loss and before relevant config handlers. Recovery
+captures the local loss epoch before checking the connected transport and authoritative SQL,
+so a later disconnect cannot be undone by an old reload completion. The tenant policy feed
+checks internal-token authentication before parsing/querying and requires an unambiguous,
+bounded minGeneration plus the authoritative revision head. This candidate still needs full
+CI and the edge/realtime/two-replica integration rows above; it is not an acceptance result.
+
+## Combined runtime candidate
+
+Core76 now includes the request, metadata, current document and realtime enforcement together.
+Normal row-event builders superseded by a newer observation discard publication without
+reporting a global reload failure; the tenant remains closed until newer work publishes.
+Full reload failures and compiler diagnostics still fail closed and cannot signal readiness.
+Committed authorized write responses are built from their own committed record, with no
+post-commit authorization recheck. New requests use the current epoch.
+
+P2 startup waits for the bounded pending outbox prefix before subscribing and taking the
+initial snapshot. The strict readonly startup fixture first drains migration-produced events
+through the actual Relay/NATS while writable, then turns every new DB session readonly and
+keeps its existing readiness/clean-exit assertions. No pending row is deleted as fixture
+cleanup. Ordinary relay catch-up is the explicit P2 startup prerequisite; registry/metadata
+initialization still performs no writes.
+
+P1 anonymous/realtime control fixtures now create explicit custom profile/object grants
+through production API transactions. Built-in profiles remain fixed; absence of an object
+grant is never treated as read/create access merely to make an unrelated fixture pass.
+
+The combined-runtime follow-up preserves anonymous unknown-collection404 ordering while
+access to an existing protected collection still requires a caller. Tenant lifecycle input
+accepts the production pipeline's matching tenant-bound resource identity, as well as explicit
+platform delivery, and rejects a foreign tenant/record mismatch. This keeps a different
+tenant's lifecycle transition from spuriously closing the whole follower.
+
+Realtime queue entries now distinguish protocol controls from record notifications by type.
+Known input/principal suspension closes the same epoch immediately and drops queued records;
+resync is requested when a record was discarded, arrives while suspended, or fails its final
+send guard. Actual loss/gap always requests resync. Required403/404 controls are retained,
+including in a capacity-one queue where resync waits for the next free slot. Existing exact
+realtime error/event assertions remain unchanged, with added bounded-queue and missed-event
+regressions. Latest prior full run:666 passed,4 failed,1 existing skip; current CI pending.
+
+## Runtime fault regression candidate
+
+`authz_it::tenant_documents::tenant_policy_rpc_requires_token_minimum_and_current_authoritative_head`
+uses actual Core HTTP to check token-before-parse, minGeneration validation/ahead refusal,
+no request-side fill, authoritative revision and suspension checks, and unaffected tenant admission.
+`authz_it::runtime_faults::two_core_replicas_close_on_observed_loss_and_recover_to_committed_revoke`
+starts two production-wired Core processes on the same PostgreSQL/NATS graph, warms reads,
+stops NATS, requires unavailable reads before a durable revocation, restarts NATS and rejects
+any temporary successful read during recovery until both replicas enforce the revoked grant.
+Both are implemented candidates awaiting their exact full CI results; the combined two-edge
+and active realtime stream outage row remains pending.
+
+`authz_it::lifecycle_builds::actual_replica_dispatchers_ignore_pending_duplicates_and_discard_revoked_snapshot_builds`
+pauses two real repeatable-read loaders using a PostgreSQL relation lock after each revision
+read. It runs the actual config dispatcher handlers, verifies exact pending-duplicate events
+do not cancel their own builds, commits a revocation, observes a newer invalidation and
+requires both obsolete snapshot builds to fail publication. Both metadata sources stay
+closed until the new builds install; cached principal permission booleans cannot restore
+revoked read decisions in their report maps. This fixture is implemented, CI pending.
+
+The strengthened lifecycle-race fixture runs two actual ConfigSubscriptions and real
+committed config outbox receipts. Test-only instrumentation increments at the successful
+snapshot install point under the existing lock; it never influences admission or scheduling
+and is absent from normal production builds. After obsolete completion, both served sources
+must remain unavailable, counters must show no transient stale publication, retained stamps
+cannot authorize, and actual successful-resync callbacks must remain at zero. Releasing the
+queued genuine revision event permits exactly one new revoked-generation install per replica;
+all four actions remain denied even with cached old principal permission booleans. A genuine
+subsequent broker restart must invoke the real resync callbacks and retain that revoked
+revision/hash. These stronger assertions replace delivery-return-value coupling; exact CI
+and live combined topology acceptance are still pending.
+
+### Ordinary event bursts at one committed head
+
+Provisioning/package installs commit many config rows at one durable authorization revision.
+Normal config lifecycle still invalidates synchronously for each relevant delivery. Before
+recompiling it reads tenant status and authz_revision in one authoritative RR read transaction.
+Only an installed **complete** bundle at that exact head, with the same follower epoch and
+unchanged ticket/build epoch/watermark/served metadata, can be atomically reopened. It retains
+the identical immutable bundle, including full served user definitions; this is not a compiler
+input-hash memo or a request-side fill. Missing/invalid head, SQL errors and unroutable status
+leave admission closed. Different head performs the full SQL load and strict compilation.
+`UserCollections` follows the same head for its whole-tenant reload of `field-types` and
+`global-picklists` events (spec p2/31 R35): it reloads only when the head moved since its last
+reload. The event stays per row. Registries still change only in these handlers.
+Startup, explicit full rebuild, full reload and loss recovery always load/compile all inputs;
+a pre-loss installed bundle cannot be reused in a new follower epoch.
+
+This relies on the existing transactional writer contract: Pipeline Config writes and package
+Loader publication bump authz_revision once and enqueue its invalidation in the same SQL
+transaction. Collections/fields, profile/system/object grants, permission catalog, custom
+field types and global picklists participate; definition and cascading effects run through
+those owning writes. User profile membership/platform grants remain fresh principal facts.
+Direct SQL repair or migration is not an ordinary same-head notification contract and must
+use a full lifecycle reload/restart. No grace window, ignored event, weakened minimum revision
+or stale authorization fallback is introduced.
+
+Regression coverage includes the actual post-readiness provisioning/public policy feed with
+an authoritative SQL oracle and the running follower's full-build counter (the new tenants
+compile once per committed head, the existing tenants never, so no full reload converged it;
+the follower's wall-clock catch-up is the acceptance settle budget's, not this test's);
+committed provisioning receipt replay
+with a test-only full-build counter; real Pipeline revision/outbox commit and rollback; pure
+obsolete-ticket/higher-head/loss/partial/metadata guards; and missing-head/current-status SQL
+reads. Native PostgreSQL/NATS CI is required; formatting or metadata inspection alone is not
+runtime acceptance evidence.
+
+## Field security (spec p2/24)
+
+Field grants (`profile-field-permissions`, `VISIBLE`, `READ_ONLY`, `HIDDEN`) compile into the same
+per-tenant Cedar bundle as object grants. `core-authz::field_access` computes one `FieldAccess` per
+profile and collection in that compile; Cedar's `field.read` and `field.write` policies are fed the
+same sets, and a test compares them for every field. An absent grant is `VISIBLE`. A companion
+column follows its parent, and a computed field is hidden with any field of its static closure.
+
+- **Stored-value closure.** Every hook declares `reads()`. A declared stored field the caller
+  cannot see, or whose collection it cannot read, closes the hook's trigger for that caller: a
+  field becomes `READ_ONLY`, and `AnyCreate`, `AnyUpdate` and `Delete` close that operation with
+  the uniform `403`. `/api/me/permissions` reports derived restrictions as `READ_ONLY`, so a caller
+  without VIEW_SETUP sees `fields.picklist` as read-only. A caller with MODIFY_ALL_DATA and no
+  READ pays this cost and can add READ.
+- **Reads.** `ReadScope` carries the field set and the row conditions (and, for the run record
+  scope of kn-dev spec p3/12 C6, a field reduced to its `type`: `read_scope::run_record_scope`,
+  `docs/flows.md`). Hidden columns are not selected. Naming a hidden field in `filter`, `sort`, a group, a measure or `include` is
+  `403`, before the grammar runs; `fields[...]` intersects. `_history`, `_diff` and `_version`
+  project by field identity (`record_version.field_ids`), and write responses are projected reads,
+  or a receipt for a caller without READ. A user collection's history (`data_record_version`,
+  spec p2/30) reads the record through the scope first, then projects by field id with
+  `scope.admits_field`, a companion by its parent's name. Version author and time are field
+  values, and a platform admin's session obeys the same restrictions.
+- **Writes.** The name pass in `core-api::field_gate` refuses the whole write, one error per
+  restricted path. `Request::caller` is the one way an API write enters the pipeline, and an
+  `Actor::User` with no admission entry is refused there. `PlatformWriter` is a closed set of
+  constants; `field_access::scans` checks who uses each.
+- **Definitions.** Disclosure tiers D1 to D5: outside the governance tier (any `writePermission` of
+  `profile-field-permissions`), hidden fields leave schemas, `fields` rows and config reads. A
+  config export is refused whole while a definition is withheld.
+- **Cohesion.** Each write stamps the bundle's revision and compares it at the fence: under the
+  exclusive lock on the bumping path, otherwise before commit with `FOR SHARE`. A mismatch is `503`
+  and the retry runs under the new bundle.
+- **Copies.** A catalog entry's `copies` lists qualified fields its route serves as stored copies;
+  `HIDDEN` on one loses the permission, in `principal::read` at once and in the compile. A copying
+  permission cannot gate a collection.
+- **System-maintained fields.** Every supplied value is `400 systemMaintained`, null and equal
+  values included, from every writer but a `PlatformWriter` that holds the field.
+
+## Owner scope and the guest principal (spec p2/25)
+
+Three collection attributes narrow what a caller holding a grant may touch: `ownerField`,
+`ownerScope` (`ALL`, `PORTAL`) and `ownerScopeReads`. They compile into the tenant's bundle
+beside object and field grants, so a write of them alone moves the revision and the outbox.
+`core-metadata::owner_rules` is their validator: the owner field is `createdBy` or a `LOOKUP` to
+`users`, and it can be neither deactivated nor deleted while it is named
+(`INVALID_OWNER_FIELD`, `INVALID_OWNER_SCOPE`). Inside a config or package apply the collection is
+written before its fields, so an owner field that does not exist yet is accepted there and judged
+when its row is created (kn-dev spec p4/12 C4); a field the apply never creates leaves the
+collection closed (C17).
+
+- **The decision.** `compiler::decide` takes the `Subject` (user type, held permissions, guest)
+  and the `OwnerRule` and answers a row condition or all rows, per action. `ALL` scopes every
+  caller; `PORTAL` scopes only `PORTAL` callers and guests, and `VIEW_ALL_DATA` or
+  `MODIFY_ALL_DATA` do not lift it for them. For anyone else each permission lifts its own action.
+  The user type comes from the principal row; a value outside the closed set refuses the principal.
+- **Reads** carry the condition in `ReadScope`, so counts, includes, aggregates and realtime images
+  see only the scoped rows. A row with no owner is outside every scope.
+- **Writes.** The pipeline's owner stage stamps a `LOOKUP` owner on create (`OWNER_MISMATCH` for
+  another value) and refuses a scoped caller's change (`OWNER_IMMUTABLE`). `core_query::scope::in_scope`
+  runs before `If-Match`, so a foreign row answers the `404` of a missing row on get, update and
+  delete. A write outside the caller's read scope is a receipt: type and id, no `ETag`.
+- **Cascades.** `BundleCascadeAuthority` judges every row of a delete's cascade set. One row
+  outside the caller's delete scope, or a child collection without a delete grant, refuses the
+  whole delete with the `403` that names only the root. A foreign parent answers as a missing one.
+
+**Guests** are the built-in `Guest` profile, held by no person. A tenant has guests only while
+`Guest` holds a grant: `guest_enabled` follows the compiled bundle, and `PolicyDocument.guest`
+carries that to the edge, which forwards a `tid`-only assertion on `guest` routes. Today only the
+routes the package marks `guest` qualify: `core.api` stays `required` until spec p2/18's ledger
+carries the budgets (C23), so no production route admits a guest yet.
+
+- **Preflight.** `guest_preflight` decides from the installed bundle, before any transaction:
+  `Admit`, `Refuse` (`401`, the edge's `Missing Authorization header`, for any refusal, so a probe
+  learns nothing), or `Closed`. A head above the installed bundle is `503` at once, with no wait.
+  A guest refusal never takes the security lock.
+- **Grants.** `GuestRules` limits `Guest` to read and create on non-system collections, and refuses
+  it as a user's profile. `Portal User` and `Guest` are built-in names (`BUILT_IN_PROFILE_NAME_TAKEN`).
+- **Names.** A guest's hidden and absent names are one set: reads answer `grammar::guest_names`'
+  single pass, one `INVALID_QUERY` per parameter, sorted; writes answer `field_gate::guest_names`'
+  one sorted `unknownAttribute` list. A required field `Guest` cannot write closes the create with
+  a `400` and no pointer. Audit columns and owner fields are hidden from guests (C25).
+- **Concurrency.** Guest requests count against `GUEST_KEY`, a separate limit from the tenant's.
+
+## Collections only their module writes (kn-dev spec p4/12 C32)
+
+`collections.writableBy` (`collection.writable_by`, migration `0084`) is `module` or absent. It is
+package-only: core-metadata's `writable_by` validator refuses a write that sets, changes or clears
+it outside a module's package apply (`400 WRITABLE_BY_IMMUTABLE` at `writableBy`), so a tenant can
+neither mark a collection nor open a marked one.
+
+The loader gives each marked collection its `writers` (`CollectionInput::writers`): the profiles of
+the service principals of the installs of the module whose package created it (its
+`package_resource` row, `module:<id>`). In the compile, a profile outside that set enters none of
+the collection's create, edit or delete sets, whatever object grant, data permission
+(`MODIFY_ALL_DATA`) or platform-admin grant it holds, so such a write is `403 FORBIDDEN`. Reads
+are untouched. The writers are in the bundle's input hash. A marked collection whose module is no
+longer installed (an uninstall that kept its data) has no writer: it stays readable and nobody
+writes it until the module is installed again.
+
+## Core collections only modules write (kn-dev spec p4/13 C2, C3)
+
+`writableBy: modules` is a member of a core-package collection's definition
+(`CollectionSpec::writable_by`, `core_model::WritableBy`), not a `collections` row: a row that holds
+it is refused whoever writes it (`400 WRITABLE_BY_IMMUTABLE`, `core-metadata`'s `writable_by`
+validator), so only core's own package declares one.
+
+The loader gives such a system collection `writers` = the profiles of the service principals of
+every module install (`loader::all_module_writers`). In the compile, any other profile (a profile's
+object grant, `MODIFY_ALL_DATA`, a platform admin, so also a personal access token) is clamped to
+read, and a writer needs an **object grant** on the collection to write: no permission list or
+catalog action opens it (`grants_action`), so the consent's grant decides what each install may
+do. The service-grant rule (`Grantable::of`) keeps those write bits, where it withholds them on
+every other system collection; a plan's `SYSTEM_COLLECTION_WRITE` refusal and the consenting
+admin's own-access bound (`CONSENT_EXCEEDS_CALLER`) skip such a collection's writes
+(`CollectionFacts::writable_by_modules`).
+
+Core's cascades are not callers' writes: `BundleCascadeAuthority` answers `All` for a member of
+such a collection (`cascade_unclamped`), so deleting a user deletes their rows though no caller may.
+
+**One writer per tenant** (C3, `core_modules::contributors::permissions`). An install's consent
+may hold `create`, `edit` or `delete` on `user-entitlements` only when no other install's consent
+does, enabled or not. The plan reads every install in its own transaction (`store::all`), which is
+the apply's, under the tenant guard, so two applies cannot both pass; otherwise the blocker
+`ENTITLEMENTS_WRITER_CONFLICT` at `/permissions/objects/<n>` with `meta.writer`.
+
+**What the one writer does to the rows** (`core_modules::entitlements`, **security path**). The hook
+`Provider` is bound to `user-entitlements` (access and defaults stages): core stamps `provider`
+with the writing principal's module id on every create, so a body that names `provider` is `400
+systemMaintained`; an edit or delete is `403` unless the stored row's `provider` is the writer's own
+module, or the body moves it; anyone who is not a module's principal, and not core's own writer
+(`Actor::Platform`, the user cascade), is `403` too (the bundle already clamps every person to read,
+so this is the second lock). The `Entitlements` contributor deletes the rows `provider = <module>`
+in the apply's transaction when the module is uninstalled, or upgraded to a consent that holds no
+write on the collection; the plan counts them in `destructive` as `{type: "user-entitlements", key:
+<module id>, count}`, so the apply needs the admin's allowance. Disabling keeps the rows.
+
+## Setup grade and author limits (spec p2/41)
+
+- **Setup grade.** Every row of the permissions catalog states `setupGrade` (the package check
+  refuses a row without it). All are setup grade except `API_ACCESS`, `MANAGE_LISTVIEWS` and
+  `VIEW_CREDENTIALS` (`MANAGE_APPROVALS` is admin-grade, kn-dev spec p3/11 C17); kn-notify's `SEND_EMAIL` is not, `VIEW_EMAIL_LOG` is.
+  `core_model::registry::setup_grade_permissions` reads the set from the embedded catalog;
+  `no_ordinary_profile_holds_a_setup_grade_permission` keeps every seeded profile but the
+  administrator's off it. A setup route (`area: setup`) lists at least one permission and only
+  setup-grade ones (`routeSetupPermission`); the manifest keeps only a setup row's setup-grade
+  names and drops a row left with none, so a row opened to a member by SQL stays closed.
+  `MANAGE_TENANTS` opens only through a platform grant.
+- **Author limits** (`core-authz::author`). A write of `ui-views`, `ui-routes` or
+  `ui-slot-assignments` by an API caller is refused `403 VIEW_AUTHOR_NOT_PERMITTED` when it places
+  something the author could not do themselves: a component whose catalog row names an
+  `authorPermission` they do not hold, or a component prop marked `x-kn-writes` whose target
+  collection's write permission they lack (a bound target needs `MODIFY_ALL_DATA`). Only new or
+  changed nodes, actions and targets are checked; a view target counts the props the target view
+  binds to `$route`. Package installs and resets are trusted.
+- **Reserved names and the chrome outlet** (`core-authz::views`). An API caller cannot create or
+  rename a view to a name under `core.` or an embedded module's prefix (`viewNameReserved`). A
+  `kn.outlet` is allowed only in a setup view, at most once; `core.chrome.setup` must keep exactly
+  one, visible and outside a conditional slot (`VIEW_CHROME_OUTLET`, `core_views::chrome`).
+
+## Runs (spec p3/06)
+
+- **Run identity** (C2). A record tool presents `RecordGate::run_identity(tenant, actor)`: the
+  run's actor, never a platform admin (`principal.platform_admin` is `false`, so the Cedar
+  principal holds no `MANAGE_TENANTS`), never a guest; no `amr` (a PAT), no client, no credential,
+  no prepared slot or view ceilings. `refresh_identity` reads no grant for it, `begin_write`
+  refuses it, and `admit_view` answers `Reauthenticate`. Tests:
+  `kn_core::authz_it::run_identity::cedar_principal_is_never_platform_admin`, the scan
+  `core_authz::run_identity::only_the_record_tools_build_it`.
+- **No wait** (C3). `Gate::ready` checks convergence with a zero wait for a run: a bundle behind
+  the durable head is `503 DATABASE_BUSY` at once
+  (`…::unconverged_authorization_is_busy_without_sleeping`).
+- **Flow access** (C12) is data: `collections.flowAccess` (`…::flow_access_is_data`).
+- **Acting as another user** (C17). `MANAGE_WORKFLOWS` is admin-grade ("a flow acts as other
+  users"); kn-core's package grants it to the System Administrator only.

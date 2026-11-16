@@ -1,0 +1,124 @@
+// The checks of a module's `module-routes.json` beyond its JSON Schema, and the edge route each
+// entry compiles to (kn-dev spec p4/06 C1, C3), as kn-sdk-rust's `kn_routes::module` (`check`,
+// `compile`) runs them. validate.mjs runs them over schemas/module/examples/module-routes/;
+// kn-sdk-rust's tests run the same vectors.
+//
+// Order: the schema, each violation its own problem (`permission` on a public route is
+// `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
+// are not exactly `POST`, kn-dev spec p4/12 C19); then, on a file the schema accepts, a `key`
+// used twice (`unique`, at the second entry's `key`), a path with a dot segment (`path`, at the
+// entry's `path`; the schema's pattern catches every other malformed path), and two routes a
+// request could match with equal specificity (`ambiguous`, at the later entry). Every problem is
+// `{constraint, pointer}`: `meta.pointer` of `INVALID_PACKAGE` `ROUTES`, a JSON pointer into the
+// file.
+
+import { schemaProblem } from './module-manifest.mjs'
+
+export const FILE = 'module-routes.json'
+export const DEFAULT_TIMEOUT_MS = 30000
+export const DEFAULT_MAX_BODY_BYTES = 262144
+/** `timeouts.readMs` sits this far above the route's `timeoutMs`, so core's error wins (C3). */
+export const READ_MARGIN_MS = 5000
+/** kn-routes' largest timeout: the `idleMs` of a derived `sse` or `ws` route. */
+export const MAX_IDLE_MS = 86400000
+
+/** A kn-routes pattern: `{segments: (string | null)[], rest}` (null: `*`), or null when it has a dot segment. */
+export function parsePattern(path) {
+  if (path === '/') return { segments: [], rest: false }
+  const parts = path.slice(1).split('/')
+  const rest = parts.at(-1) === '**'
+  const segments = (rest ? parts.slice(0, -1) : parts).map((part) => (part === '*' ? null : part))
+  if (segments.some((segment) => segment === '.' || segment === '..')) return null
+  return { segments, rest }
+}
+
+const literals = (pattern) => pattern.segments.filter((segment) => segment !== null).length
+
+/** kn-routes `Pattern::overlaps`: some path matches both. */
+function overlaps(a, b) {
+  const [short, long] = a.segments.length <= b.segments.length ? [a, b] : [b, a]
+  if (short.segments.length !== long.segments.length && !short.rest) return false
+  return short.segments.every((segment, i) => segment === null || long.segments[i] === null || segment === long.segments[i])
+}
+
+/** kn-routes `validate`'s ambiguity rule for two routes of one module (same base and tenant flag). */
+function ambiguous(a, pa, b, pb) {
+  return a.methods.some((method) => b.methods.includes(method)) && literals(pa) === literals(pb) && pa.rest === pb.rest && overlaps(pa, pb)
+}
+
+/** Every problem of `file` (a parsed JSON value); `validate` is the compiled module-routes schema. */
+export function moduleRoutesProblems(file, validate) {
+  if (!validate(file)) {
+    const seen = new Set()
+    return validate.errors
+      .filter((error) => error.keyword !== 'if')
+      .map(schemaProblem)
+      // A member the entry's `auth` forbids (`permission` on a public route) is `notAllowed`.
+      .map(({ constraint, pointer }) => ({ constraint: constraint === 'false schema' ? 'notAllowed' : constraint, pointer }))
+      .filter((problem) => {
+        const key = JSON.stringify(problem)
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+  }
+  const out = []
+  const keys = new Set()
+  const patterns = file.routes.map((route) => parsePattern(route.path))
+  for (const [i, route] of file.routes.entries()) {
+    if (keys.has(route.key)) out.push({ constraint: 'unique', pointer: `/routes/${i}/key` })
+    keys.add(route.key)
+    if (patterns[i] === null) out.push({ constraint: 'path', pointer: `/routes/${i}/path` })
+  }
+  for (const [j, b] of file.routes.entries()) {
+    for (const [i, a] of file.routes.slice(0, j).entries()) {
+      if (patterns[i] && patterns[j] && ambiguous(a, patterns[i], b, patterns[j])) {
+        out.push({ constraint: 'ambiguous', pointer: `/routes/${j}` })
+        break
+      }
+    }
+  }
+  return out
+}
+
+/**
+ * C3: the derived edge routes (`edge-route.v1` `$defs/route`) of a checked file, sorted by id.
+ * A route's `answer` (kn-dev spec p4/12 C19) is not derived: the edge has no use for it, and core
+ * reads it from the installed version's file.
+ */
+export function compile(moduleId, file) {
+  return file.routes
+    .map((route) => {
+      const kind = route.kind ?? 'http'
+      const timeouts = { readMs: (route.timeoutMs ?? DEFAULT_TIMEOUT_MS) + READ_MARGIN_MS }
+      if (kind !== 'http') timeouts.idleMs = MAX_IDLE_MS
+      return {
+        id: `module.${moduleId}.${route.key}`,
+        owner: `module:${moduleId}`,
+        base: 'root',
+        tenant: true,
+        path: `/modules/${moduleId}${route.path === '/' ? '' : route.path}`,
+        methods: route.methods,
+        target: { service: 'kn-core' },
+        auth: route.auth,
+        ...(route.permission === undefined ? {} : { permission: route.permission }),
+        kind,
+        timeouts,
+        maxBodyBytes: route.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
+        cors: 'edge',
+        responseHeaders: 'module',
+      }
+    })
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+}
+
+/**
+ * The setting check `passive-media-types` (C16, C22): false for a media type essence a browser
+ * runs or renders as a document, which `modules.routes.response-media-types` may never hold.
+ */
+export function isPassiveMediaType(essence) {
+  const [, subtype = ''] = essence.split('/')
+  if (essence === 'text/html' || essence === 'text/css') return false
+  if (subtype === 'xml' || subtype.endsWith('+xml')) return false
+  return !/javascript|ecmascript/.test(subtype)
+}

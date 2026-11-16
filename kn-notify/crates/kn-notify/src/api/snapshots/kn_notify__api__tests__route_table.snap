@@ -1,0 +1,24 @@
+---
+source: crates/kn-notify/src/api/tests.rs
+expression: table
+---
+GET /actuator/health
+GET /actuator/health/liveness
+GET /actuator/health/readiness
+GET /actuator/info
+GET /{slug}/api/notify/email-messages
+POST /{slug}/api/notify/email-messages
+GET /{slug}/api/notify/email-messages/{id}
+GET /{slug}/api/notify
+POST /{slug}/api/notify
+PATCH /{slug}/api/notify
+DELETE /{slug}/api/notify
+GET /{slug}/api/notify/{*path}
+POST /{slug}/api/notify/{*path}
+PATCH /{slug}/api/notify/{*path}
+DELETE /{slug}/api/notify/{*path}
+GET /modules/kn-notify/health
+POST /modules/kn-notify/actions/email
+POST /modules/kn-notify/jobs/email-log.retention
+POST /modules/kn-notify/ports/kn-notify.send/send
+POST /modules/kn-notify/credential-tests/smtp-login

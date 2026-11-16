@@ -1,0 +1,1344 @@
+{
+  "source": "probes",
+  "description": "Divergence probes. 'expect' is the behaviour chosen for kn-formula (RESULT.md decision in 'divergence'); harness/observe-probes.mjs and the Java oracle record what each reference actually does, into out/probes-observed-*.json. Not run against the references as vectors (engines: rust).",
+  "sources": [
+    "probe"
+  ],
+  "cases": [
+    {
+      "id": "probe.d01.text_sum",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "TEXT(2 + 3)",
+      "ctx": {},
+      "expect": {
+        "value": "5"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.concat_sum",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "'total: ' + (2 + 3)",
+      "ctx": {},
+      "expect": {
+        "value": "total: 5"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.text_decimal_literal",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "TEXT(5.0)",
+      "ctx": {},
+      "expect": {
+        "value": "5"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.text_bigdecimal_field",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "TEXT(price)",
+      "ctx": {
+        "price": {
+          "$t": "BigDecimal",
+          "v": "10.50"
+        }
+      },
+      "expect": {
+        "value": "10.5"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.text_large_double",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "TEXT(amount)",
+      "ctx": {
+        "amount": {
+          "$t": "Double",
+          "v": 12345678.0
+        }
+      },
+      "expect": {
+        "value": "12345678"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.len_sum",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "LEN(2 + 3)",
+      "ctx": {},
+      "expect": {
+        "value": 1
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d01.contains_dot",
+      "divergence": "D-01",
+      "op": "eval",
+      "expr": "CONTAINS(4 / 2, '.')",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d02.if_guard",
+      "divergence": "D-02",
+      "op": "eval",
+      "expr": "IF(x = 0, 0, 10 / x)",
+      "ctx": {
+        "x": 0
+      },
+      "expect": {
+        "value": 0
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d02.and_guard",
+      "divergence": "D-02",
+      "op": "eval",
+      "expr": "x != 0 && 10 / x > 1",
+      "ctx": {
+        "x": 0
+      },
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d02.or_guard",
+      "divergence": "D-02",
+      "op": "eval",
+      "expr": "x = 0 || 10 / x > 1",
+      "ctx": {
+        "x": 0
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d02.blankvalue_lazy",
+      "divergence": "D-02",
+      "op": "eval",
+      "expr": "BLANKVALUE(name, 1 / 0)",
+      "ctx": {
+        "name": "a"
+      },
+      "expect": {
+        "value": "a"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d03.bool_plus",
+      "divergence": "D-03",
+      "op": "eval",
+      "expr": "true + 1",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d03.value_bool",
+      "divergence": "D-03",
+      "op": "eval",
+      "expr": "VALUE(active)",
+      "ctx": {
+        "active": true
+      },
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d03.bool_gt_number",
+      "divergence": "D-03",
+      "op": "eval",
+      "expr": "active > 0",
+      "ctx": {
+        "active": true
+      },
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_empty",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_hex",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('0x10')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_java_suffix",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('5d')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_nan",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('NaN')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_infinity",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('Infinity')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_exponent",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE('1e3')",
+      "ctx": {},
+      "expect": {
+        "value": 1000
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.value_padded",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "VALUE(' 42 ')",
+      "ctx": {},
+      "expect": {
+        "value": 42
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d04.minus_empty_field",
+      "divergence": "D-04",
+      "op": "eval",
+      "expr": "amount - 1",
+      "ctx": {
+        "amount": ""
+      },
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d05.int_20_digits",
+      "divergence": "D-05",
+      "op": "eval",
+      "expr": "TEXT(12345678901234567891)",
+      "ctx": {},
+      "expect": {
+        "value": "12345678901234567891"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d05.int_32_digits",
+      "divergence": "D-05",
+      "op": "eval",
+      "expr": "12345678901234567890123456789012",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d06.text_gt_number",
+      "divergence": "D-06",
+      "op": "eval",
+      "expr": "'10' > 9",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d06.text_field_gt_zero",
+      "divergence": "D-06",
+      "op": "eval",
+      "expr": "amount > 0",
+      "ctx": {
+        "amount": "5"
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d06.nonnumeric_text",
+      "divergence": "D-06",
+      "op": "eval",
+      "expr": "'abc' > 1",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d06.bool_vs_text",
+      "divergence": "D-06",
+      "op": "eval",
+      "expr": "true > 'a'",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d07.utf16_order",
+      "divergence": "D-07",
+      "op": "eval",
+      "expr": "'～' < '😀'",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d08.today_vs_text",
+      "divergence": "D-08",
+      "op": "eval",
+      "expr": "TODAY() > '2000-01-01'",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d08.text_field_vs_today",
+      "divergence": "D-08",
+      "op": "eval",
+      "expr": "due < TODAY()",
+      "ctx": {
+        "due": "2000-01-01"
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d08.instant_field_vs_today",
+      "divergence": "D-08",
+      "op": "eval",
+      "expr": "due < TODAY()",
+      "ctx": {
+        "due": {
+          "$t": "Instant",
+          "v": "2000-01-01T00:00:00Z"
+        }
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d08.date_vs_number",
+      "divergence": "D-08",
+      "op": "eval",
+      "expr": "TODAY() > 5",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d09.today_eq_text",
+      "divergence": "D-09",
+      "op": "eval",
+      "expr": "TODAY() = TEXT(TODAY())",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.point_three",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "0.1 + 0.2 = 0.3",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.money_field",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "price * 3 = 0.3",
+      "ctx": {
+        "price": {
+          "$t": "BigDecimal",
+          "v": "0.10"
+        }
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.round_1005",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "ROUND(1.005, 2)",
+      "ctx": {},
+      "expect": {
+        "value": 1.01
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.round_half",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "ROUND(2.5, 0)",
+      "ctx": {},
+      "expect": {
+        "value": 3
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.round_neg_half",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "ROUND(-2.5, 0)",
+      "ctx": {},
+      "expect": {
+        "value": -2
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d10.third_times_three",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "1 / 3 * 3 = 1",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ],
+      "note": "decimal regression: binary floating point happens to round 1/3*3 back to 1"
+    },
+    {
+      "id": "probe.d10.text_third",
+      "divergence": "D-10",
+      "op": "eval",
+      "expr": "TEXT(1 / 3)",
+      "ctx": {},
+      "expect": {
+        "value": "0.3333333333333333333333333333"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.alternation",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('abc', 'a|b')",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.backreference",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('aa', '(a)\\\\1')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.lookahead",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('ab', 'a(?=b)b')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.invalid_pattern",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('x', '[')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.unicode_digit",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('٣', '\\\\d')",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d11.inline_flag",
+      "divergence": "D-11",
+      "op": "eval",
+      "expr": "REGEX('ABC', '(?i)abc')",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d12.validate_arity",
+      "divergence": "D-12",
+      "op": "validate",
+      "expr": "IF(a)",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d12.validate_unknown_fn",
+      "divergence": "D-12",
+      "op": "validate",
+      "expr": "BOGUS(1)",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d12.extra_args_ignored",
+      "divergence": "D-12",
+      "op": "eval",
+      "expr": "LEN('ab', 'cd')",
+      "ctx": {},
+      "expect": {
+        "value": 2
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d14.isblank_nbsp",
+      "divergence": "D-14",
+      "op": "eval",
+      "expr": "ISBLANK(x)",
+      "ctx": {
+        "x": " "
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d14.trim_control_char",
+      "divergence": "D-14",
+      "op": "eval",
+      "expr": "LEN(TRIM(x))",
+      "ctx": {
+        "x": "\u0001x"
+      },
+      "expect": {
+        "value": 2
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d14.trim_em_space",
+      "divergence": "D-14",
+      "op": "eval",
+      "expr": "LEN(TRIM(x))",
+      "ctx": {
+        "x": " x"
+      },
+      "expect": {
+        "value": 1
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d14.parse_nbsp",
+      "divergence": "D-14",
+      "op": "eval",
+      "expr": "1 + 2",
+      "ctx": {},
+      "expect": {
+        "value": 3
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d15.unicode_identifier",
+      "divergence": "D-15",
+      "op": "eval",
+      "expr": "LEN(café)",
+      "ctx": {
+        "café": "x"
+      },
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d16.nesting_300",
+      "divergence": "D-16",
+      "op": "eval",
+      "exprParts": [
+        [
+          "(",
+          300
+        ],
+        [
+          "1",
+          1
+        ],
+        [
+          ")",
+          300
+        ]
+      ],
+      "ctx": {},
+      "expect": {
+        "value": 1
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d16.nesting_600",
+      "divergence": "D-16",
+      "op": "eval",
+      "exprParts": [
+        [
+          "(",
+          600
+        ],
+        [
+          "1",
+          1
+        ],
+        [
+          ")",
+          600
+        ]
+      ],
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d16.nesting_20000",
+      "divergence": "D-16",
+      "op": "eval",
+      "exprParts": [
+        [
+          "(",
+          20000
+        ],
+        [
+          "1",
+          1
+        ],
+        [
+          ")",
+          20000
+        ]
+      ],
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d16.chain_100000",
+      "divergence": "D-16",
+      "op": "eval",
+      "exprParts": [
+        [
+          "1",
+          1
+        ],
+        [
+          " + 1",
+          99999
+        ]
+      ],
+      "ctx": {},
+      "expect": {
+        "value": 100000
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d17.isblank_constructor",
+      "divergence": "D-17",
+      "op": "eval",
+      "expr": "ISBLANK(constructor)",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d17.len_tostring",
+      "divergence": "D-17",
+      "op": "eval",
+      "expr": "LEN(toString) > 0",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d18.now_text_length",
+      "divergence": "D-18",
+      "op": "eval",
+      "expr": "LEN(TEXT(NOW()))",
+      "ctx": {},
+      "expect": {
+        "value": 24
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d18.now_has_zone",
+      "divergence": "D-18",
+      "op": "eval",
+      "expr": "CONTAINS(TEXT(NOW()), 'Z')",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d19.datetime_text",
+      "divergence": "D-19",
+      "op": "eval",
+      "expr": "DATEDIFF('2026-01-10T10:00:00Z', '2026-01-01')",
+      "ctx": {},
+      "expect": {
+        "value": 9
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d19.invalid_calendar_date",
+      "divergence": "D-19",
+      "op": "eval",
+      "expr": "DATEDIFF('2026-02-30', '2026-02-01')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d19.instant_field",
+      "divergence": "D-19",
+      "op": "eval",
+      "expr": "DATEDIFF(due, '2026-01-01')",
+      "ctx": {
+        "due": {
+          "$t": "Instant",
+          "v": "2026-01-10T00:00:00Z"
+        }
+      },
+      "expect": {
+        "value": 9
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d19.null_arg",
+      "divergence": "D-19",
+      "op": "eval",
+      "expr": "DATEDIFF(missing, '2026-01-01')",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d19.across_dst",
+      "divergence": "D-19",
+      "op": "eval",
+      "expr": "DATEDIFF('2026-03-30', '2026-03-28')",
+      "ctx": {},
+      "expect": {
+        "value": 2
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d20.zero_eq_negzero",
+      "divergence": "D-20",
+      "op": "eval",
+      "expr": "0 == -0",
+      "ctx": {},
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d20.text_negzero",
+      "divergence": "D-20",
+      "op": "eval",
+      "expr": "TEXT(-0)",
+      "ctx": {},
+      "expect": {
+        "value": "0"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d22.list_concat",
+      "divergence": "D-22",
+      "op": "eval",
+      "expr": "tags + ''",
+      "ctx": {
+        "tags": {
+          "$t": "List",
+          "v": [
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "value": "[\"a\",\"b\"]"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d22.map_compare",
+      "divergence": "D-22",
+      "op": "eval",
+      "expr": "geo > 1",
+      "ctx": {
+        "geo": {
+          "$t": "Map",
+          "v": {
+            "latitude": 1.5,
+            "longitude": 2.5
+          }
+        }
+      },
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d22.isblank_empty_list",
+      "divergence": "D-22",
+      "op": "eval",
+      "expr": "ISBLANK(tags)",
+      "ctx": {
+        "tags": {
+          "$t": "List",
+          "v": []
+        }
+      },
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d23.mul_overflow",
+      "divergence": "D-23",
+      "op": "eval",
+      "expr": "99999999999999 * 99999999999999 * 99999999999999",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.null_concat",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "'x' + null",
+      "ctx": {},
+      "expect": {
+        "value": "xnull"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.null_ge_zero",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "amount >= 0",
+      "ctx": {
+        "amount": null
+      },
+      "expect": {
+        "value": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.null_gt_zero",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "amount > 0",
+      "ctx": {
+        "amount": null
+      },
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.number_eq_text",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "5 = '5'",
+      "ctx": {},
+      "expect": {
+        "value": false
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.backslash_n",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "LEN('a\\nb')",
+      "ctx": {},
+      "expect": {
+        "value": 3
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.upper_sharp_s",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "UPPER('ß')",
+      "ctx": {},
+      "expect": {
+        "value": "SS"
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.len_emoji",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "LEN('😀')",
+      "ctx": {},
+      "expect": {
+        "value": 2
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.not_paren_is_unary",
+      "divergence": "agree",
+      "op": "validate",
+      "expr": "NOT(a, b)",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.double_minus",
+      "divergence": "agree",
+      "op": "eval",
+      "expr": "2--3",
+      "ctx": {},
+      "expect": {
+        "value": 5
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.minus_minus_error",
+      "divergence": "agree",
+      "op": "validate",
+      "expr": "- -3",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.agree.comparison_non_assoc",
+      "divergence": "agree",
+      "op": "validate",
+      "expr": "1 < 2 < 3",
+      "ctx": {},
+      "expect": {
+        "throws": true
+      },
+      "engines": [
+        "rust"
+      ]
+    },
+    {
+      "id": "probe.d21.today_amsterdam_late_utc",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "TEXT(TODAY())",
+      "env": {
+        "now": "2026-01-15T23:30:00Z",
+        "tz": "Europe/Amsterdam"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": "2026-01-16"
+      }
+    },
+    {
+      "id": "probe.d21.today_los_angeles_early_utc",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "TEXT(TODAY())",
+      "env": {
+        "now": "2026-01-15T05:00:00Z",
+        "tz": "America/Los_Angeles"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": "2026-01-14"
+      }
+    },
+    {
+      "id": "probe.d21.today_fixed_offset",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "TEXT(TODAY())",
+      "env": {
+        "now": "2026-01-15T20:00:00Z",
+        "tz": "+05:30"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": "2026-01-16"
+      }
+    },
+    {
+      "id": "probe.d21.instant_field_date_in_zone",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "DATEDIFF(due, '2026-01-01')",
+      "ctx": {
+        "due": {
+          "$t": "Instant",
+          "v": "2026-01-09T23:30:00Z"
+        }
+      },
+      "env": {
+        "tz": "Europe/Amsterdam"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": 9
+      }
+    },
+    {
+      "id": "probe.d21.instant_field_date_in_utc",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "DATEDIFF(due, '2026-01-01')",
+      "ctx": {
+        "due": {
+          "$t": "Instant",
+          "v": "2026-01-09T23:30:00Z"
+        }
+      },
+      "env": {
+        "tz": "UTC"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": 8
+      }
+    },
+    {
+      "id": "probe.d21.zoneless_text_read_in_zone",
+      "divergence": "D-21",
+      "op": "eval",
+      "expr": "DATEDIFF('2026-01-10T00:30:00', '2026-01-01')",
+      "env": {
+        "tz": "America/New_York"
+      },
+      "engines": [
+        "rust"
+      ],
+      "expect": {
+        "value": 9
+      }
+    }
+  ]
+}

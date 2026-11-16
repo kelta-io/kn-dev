@@ -1,0 +1,32 @@
+// The return path after sign-in (spec p1/11 → Sign-in, Return path; R5).
+import { shellPaths } from '../boot/tenant.ts';
+
+/**
+ * Keeps `candidate` only when it resolves on `origin`, stays under `/{slug}/`, and is not the
+ * login page or the callback; anything else becomes the app home. Returns path, query and hash.
+ */
+export function resolveReturnPath(candidate: string | null | undefined, origin: string, slug: string): string {
+  const fallback = shellPaths.app(slug);
+  if (candidate === null || candidate === undefined || candidate === '') {
+    return fallback;
+  }
+  let url: URL;
+  try {
+    url = new URL(candidate, origin);
+  } catch {
+    return fallback;
+  }
+  if (url.origin !== origin) {
+    return fallback;
+  }
+  const prefix = `/${slug}/`;
+  if (!url.pathname.startsWith(prefix)) {
+    return fallback;
+  }
+  const own = [shellPaths.login(slug), shellPaths.callback(slug)];
+  const trimmed = url.pathname.replace(/\/+$/, '');
+  if (own.includes(trimmed)) {
+    return fallback;
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}

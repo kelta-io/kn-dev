@@ -1,0 +1,657 @@
+//! The core's metadata wiring, explicit and in one place (agent guide rule 6, spec p1/03 C21):
+//! the system-collection registry built from the kernel and the embedded core package, the
+//! declared platform resources, and every hook bound to a collection by name.
+//!
+//! A later slice adds its platform resources to [`platform_resources`] and its hooks to
+//! [`bind`]; nothing is discovered. Startup refuses a binding whose name is neither a
+//! collection nor a declared platform resource.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+
+use core_authz::Grants;
+use core_metadata::guards::SystemDefinitionGuard;
+use core_metadata::guards::references::ReferenceGuard;
+use core_metadata::hooks::{Hooks, HooksBuilder, is_bindable};
+use core_model::package::Package;
+use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+use core_model::{PlatformResource, SystemCollectionRegistry};
+use kn_config::Live;
+use kn_settings::Settings;
+
+/// The platform resources the core declares (spec p1/03 → Terms): slice p1/04's
+/// `setting-definitions`, `tiers` and `setting-platform-values`, and slice p1/06's
+/// `platform-admins`.
+pub fn platform_resources() -> Vec<PlatformResource> {
+    let mut resources = core_settings::resources::platform_resources();
+    resources.extend(core_tenancy::resources::platform_resources());
+    resources
+}
+
+/// The reserved collection names (spec p1/08 → Routing contract, finding 22): the first path
+/// segments under a tenant's `/{slug}/api/` of the core routes that are not collection routes,
+/// kn-protocol's contract prefixes, and the `/api/` prefixes the edge's route registry gives to
+/// another target ([`crate::edge::module_api_prefixes`], empty in Phase 1), as
+/// `core_api::routes::reserved_names` joins them. No collection may take one (package check 2,
+/// spec p1/07 C14). A route under a kernel collection's own segment (`/api/collections/_define`)
+/// is that collection's route: the name already reserves it.
+pub fn reserved_segments() -> Vec<String> {
+    let mut kernel: BTreeSet<String> = core_model::kernel::collections().into_iter().map(|c| c.name).collect();
+    // `/api/ui-views/{name}/render` is that package collection's own route, as above.
+    kernel.insert(core_authz::views::UI_VIEWS.to_owned());
+    // `/api/credential-tests` (`POST`, spec p3/05 C15) is that package collection's own route:
+    // its list and rows stay the generic record routes.
+    kernel.insert(crate::vault::credential_test::CREDENTIAL_TESTS.to_owned());
+    // `/api/config-git-pushes` (`POST`, spec p3/15 C4): the same.
+    kernel.insert(crate::config_git::CONFIG_GIT_PUSHES.to_owned());
+    // `/api/flow-runs` and its `/{id}/steps` and `/{id}/signals` (spec p3/03 C1, C18; p3/08 C13)
+    // are that package collection's.
+    kernel.insert(core_flow_runs::FLOW_RUNS.to_owned());
+    // `/api/tenant-modules/{id}` (`PATCH`) and `/api/tenant-module-applies` (`POST`, kn-dev spec
+    // p4/03 C1, C23) are those package collections' own routes: their reads stay the generic
+    // record routes.
+    kernel.insert(core_modules::installs::TYPE.to_owned());
+    kernel.insert(core_modules::installs::APPLIES.to_owned());
+    // `/api/module-tasks/{id}` (`GET`, `PATCH`, kn-dev spec p4/04 C12): the same.
+    kernel.insert(core_modules::tasks_api::TASKS.to_owned());
+    // `/api/tenant-module-dead-letters/{id}` (`DELETE`, kn-dev spec p4/05 C18): the same.
+    kernel.insert(core_modules::dead_api::DEAD_LETTERS.to_owned());
+    let table = crate::routes::route_table();
+    core_api::routes::reserved_names(
+        table.iter().map(|route| route.path),
+        &kernel,
+        crate::edge::module_api_prefixes(),
+    )
+    .into_iter()
+    .collect()
+}
+
+/// The registry of the kernel, the embedded core package and the distribution set's module
+/// packages (`core_modules::seed::distribution`: the compiled index, plus what serve loaded from
+/// the platform registry at startup, kn-dev spec p4/07 C28, D7), checked (package checks 1 to 7
+/// and 9, and spec p2/08's P10 to P15). Every problem is listed. Patterns check under the build-time backtrack limit; `serve`
+/// uses [`registry_with`] and the live setting. Built once per process and distribution set, then
+/// cloned.
+pub fn registry() -> Result<SystemCollectionRegistry, Vec<String>> {
+    static COMPILED: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
+    static LOADED: OnceLock<Result<SystemCollectionRegistry, Vec<String>>> = OnceLock::new();
+    let slot = if core_modules::seed::loaded() {
+        &LOADED
+    } else {
+        &COMPILED
+    };
+    slot.get_or_init(|| registry_with(DEFAULT_REGEX_BACKTRACK_LIMIT))
+        .clone()
+}
+
+/// [`registry`] with patterns checked under `backtrack_limit`, read at every check
+/// (`metadata.validation.regex-backtrack-limit`, spec p1/04).
+pub fn registry_with(backtrack_limit: impl Into<Live<usize>>) -> Result<SystemCollectionRegistry, Vec<String>> {
+    registry_of(core_modules::seed::metadata_packages()?, backtrack_limit)
+}
+
+/// The registry of the kernel, the embedded core package and `modules` (the module packages, in
+/// apply order): what a seeder checks a module's platform content against (kn-dev spec p4/07
+/// C27). The embedded core package is parsed once per process, and the checks run once per limit
+/// and package graph they read: their answer depends on nothing else.
+pub fn registry_of(
+    modules: Vec<Package>,
+    backtrack_limit: impl Into<Live<usize>>,
+) -> Result<SystemCollectionRegistry, Vec<String>> {
+    static CORE: OnceLock<Result<Package, Vec<String>>> = OnceLock::new();
+    let package = CORE.get_or_init(core_model::package::core).clone()?;
+    let backtrack_limit = backtrack_limit.into();
+    let limit = backtrack_limit.get();
+    let registry = SystemCollectionRegistry::build_with_modules(
+        package,
+        modules,
+        platform_resources(),
+        &reserved_segments(),
+        backtrack_limit,
+    )?;
+    static CHECKED: Mutex<BTreeMap<(usize, String), Vec<String>>> = Mutex::new(BTreeMap::new());
+    let mut checked = CHECKED.lock().unwrap_or_else(PoisonError::into_inner);
+    let problems = checked
+        .entry((limit, registry.package().hash.clone()))
+        .or_insert_with(|| problems(&registry))
+        .clone();
+    drop(checked);
+    if problems.is_empty() {
+        Ok(registry)
+    } else {
+        Err(problems)
+    }
+}
+
+/// The checks of [`registry_with`] beyond the build's own.
+fn problems(registry: &SystemCollectionRegistry) -> Vec<String> {
+    let mut problems = core_metadata::checks::package_problems(registry);
+    problems.extend(core_metadata::checks::config_type_problems(registry));
+    problems.extend(core_metadata::message_templates::locale_problems(registry));
+    let template_limit = registry
+        .get(core_metadata::message_templates::COLLECTION)
+        .and_then(|collection| collection.field("key"))
+        .map_or(DEFAULT_REGEX_BACKTRACK_LIMIT, |field| field.backtrack_limit());
+    let packaged_keys = core_metadata::message_templates::packaged_keys(registry);
+    if let Some(file) = registry
+        .package()
+        .records_of(core_metadata::message_templates::COLLECTION)
+    {
+        for record in &file.records {
+            for error in core_metadata::message_templates::errors(
+                record,
+                &packaged_keys,
+                &core_metadata::message_templates::packaged_secrets(
+                    registry,
+                    record
+                        .get("key")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default(),
+                ),
+                template_limit,
+            ) {
+                problems.push(format!("message-templates package: {}", error.message));
+            }
+        }
+    }
+    problems
+}
+
+/// Every hook binding of the core, in registration order: slice p1/08's permission hook of
+/// every collection (`readPermission` / `writePermission`, C34), slice p1/03's guards, then
+/// spec p2/08's reference delete guard of every config type (G2, G3: before any guard that asks
+/// for confirmation), slice p1/04's settings defaults and validators (C32), which read
+/// `settings`, then slice p1/06's `users` grant-holder stage (it reads `grants`) and `users`
+/// rules, then slice p2/04's profile and grant hooks, then slice p1/07's collection and field
+/// rules (they read `metadata.ddl.lock-timeout-ms` and the route segments), and last spec
+/// p2/08's reference validator of every config type (G1, K1, G4, G5), which reads setting
+/// definitions as the platform rows `setting-values.key` names.
+pub fn bind(
+    builder: HooksBuilder,
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+) -> HooksBuilder {
+    bind_authorization(builder, registry, settings, grants, None)
+}
+
+fn bind_authorization(
+    builder: HooksBuilder,
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+    authorization: Option<&Arc<core_authz::runtime::TenantAuthorization>>,
+) -> HooksBuilder {
+    let references = ReferenceGuard::new(Arc::new(core_settings::definitions::DefinitionRows::new(
+        settings.clone(),
+    )));
+    let builder = builder.access_every(
+        core_authz::records::COLLECTION_PERMISSION,
+        match authorization {
+            Some(authorization) => Arc::new(core_authz::records::CedarPermission(authorization.clone())),
+            None => Arc::new(core_authz::CollectionPermission),
+        },
+    );
+    // Spec p2/31 R49: these read the gate's evidence, as the Cedar hook does.
+    let builder = match authorization {
+        Some(_) => core_authz::hooks::bind(builder, registry, settings),
+        None => builder,
+    };
+    let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
+    let builder = core_settings::hooks::bind(builder, settings);
+    // Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for.
+    let modules: Vec<String> = core_modules::seed::distribution()
+        .map(|set| set.iter().map(|m| m.id.clone()).collect())
+        .unwrap_or_default();
+    // Kn-dev spec p3/12 C13: a flow.launch's author limit answers before the view's checks.
+    let builder = core_authz::author::flow_launch_hooks(builder);
+    let builder = core_authz::views::hooks(builder, &modules);
+    let builder = core_authz::slots::hooks(builder);
+    let builder = core_authz::routes::hooks(builder);
+    let builder = core_authz::author::hooks(builder);
+    let builder = core_authz::users::bind(builder, grants);
+    // Kn-dev spec p4/13 C3: the provider stamp of `user-entitlements`, the one-writer rule's row side.
+    let builder = core_modules::entitlements::bind(builder);
+    let builder = core_identity_data::users::bind(builder);
+    let builder = core_authz::profiles::bind(builder);
+    let builder = core_metadata::message_templates::Rules::bind(builder);
+    let builder = core_metadata::definitions::bind(
+        builder,
+        core_metadata::definitions::Config {
+            lock_timeout: crate::settings::ddl_lock_timeout(settings),
+            reserved_segments: reserved_segments().into_iter().collect(),
+        },
+    );
+    let builder = core_metadata::formulas::bind(builder, settings);
+    let builder = core_metadata::rules::bind(builder, settings);
+    // Kn-dev spec p4/13 C5: the write checks of `member-quotas`.
+    let builder = core_metadata::quota::member::bind(builder, settings);
+    let builder = core_metadata::rollups::bind(builder, crate::settings::ddl_lock_timeout(settings));
+    let builder = core_metadata::auto_number::bind(builder);
+    let builder = core_metadata::menus::Rules::bind(builder, settings);
+    // Kn-dev spec p3/12 C10: a count's collection and fields under the author's read scope.
+    let builder = match authorization {
+        Some(authorization) => core_authz::menu_counts::MenuCounts::bind(builder, authorization),
+        None => builder,
+    };
+    let builder = core_metadata::theme::Rules::bind(builder);
+    // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
+    let builder = core_metadata::auth_methods::Rules::bind(builder);
+    let builder = core_authz::list_views::Rules::bind(builder, settings);
+    let builder = core_metadata::flows::Rules::bind(builder, settings);
+    // Spec p3/06 C12: the record tools' literal names, after the definition rules.
+    let builder = crate::record_tools::literals::Literals::bind(builder, settings);
+    let builder = core_metadata::ui_messages::Rules::bind(builder);
+    let builder = core_jobs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Spec p3/03: launch, retry and cancel of flow runs; a flow's delete guard; `flow.run` jobs.
+    let builder = core_flow_runs::hooks::bind(builder, settings, core_jobs::engine::queue());
+    // Spec p3/06 C17 (c): a row that runs as another user needs the writer to hold their rights;
+    // spec p3/03 C13: so does a retry of another user's run.
+    let builder = match authorization {
+        Some(authorization) => {
+            let collections = [core_metadata::flows::FLOWS, core_jobs::catalog::SCHEDULED_JOBS];
+            let builder = core_authz::run_as::RunAsCovered::bind(builder, authorization, &collections);
+            let builder = core_authz::run_as::RetryCovered::bind(builder, authorization);
+            // Spec p3/09 C3, D3: an event flow's writer holds its entry's readPermission.
+            let builder = core_authz::trigger_permission::TriggerPermission::bind(builder, authorization);
+            // Kn-dev spec p5/02 C14: identity copy and sign-in method labels need MANAGE_USERS.
+            core_authz::identity_copy::IdentityCopy::bind(builder, authorization)
+        }
+        None => builder,
+    };
+    // Spec p3/05: the vault's hooks on `credentials`, after the permission and consent hooks.
+    let builder = crate::vault::bind(builder, settings);
+    // Spec p3/14 C3, C4: a webhook flow's secret, and the secret's own writes.
+    let builder = crate::vault::webhook::bind(builder, authorization);
+    // Kn-dev spec p3/11: submit, decide, recall and cancel, the process checks and the pins'
+    // guards. The process check goes before the reference validator.
+    let builder = match authorization {
+        Some(authorization) => {
+            let authority = core_authz::approvals::Authority::new(authorization.clone());
+            core_approvals::bind(builder, &core_approvals::Approvals::new(authority, settings.clone()))
+        }
+        None => builder,
+    };
+    references.bind_validators(builder, registry)
+}
+
+/// The core's hooks over `registry`: refused when a binding names neither a collection nor a
+/// declared platform resource (C21).
+pub fn hooks(registry: &SystemCollectionRegistry, settings: &Settings, grants: &Grants) -> Result<Hooks, Vec<String>> {
+    bind(Hooks::builder(), registry, settings, grants).build(&|name| is_bindable(registry, name))
+}
+
+/// Production hooks require the lifecycle-owned Cedar bundle for every ordinary user write.
+pub fn hooks_with_authorization(
+    registry: &SystemCollectionRegistry,
+    settings: &Settings,
+    grants: &Grants,
+    authorization: &Arc<core_authz::runtime::TenantAuthorization>,
+    extensions: Option<Arc<dyn core_metadata::extensions::Extensions>>,
+) -> Result<Hooks, Vec<String>> {
+    let builder = bind_authorization(Hooks::builder(), registry, settings, grants, Some(authorization));
+    // Kn-dev spec p4/11: the module-binding runtime, bound to every user collection that has
+    // bindings (stages 6b and 8, and before a delete).
+    let builder = match extensions {
+        Some(runtime) => builder.extensions(runtime),
+        None => builder,
+    };
+    builder.build(&|name| is_bindable(registry, name))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use core_metadata::error::{FieldError, WriteError};
+    use core_metadata::hooks::{HookContext, StoredRead, Trigger, ValidatorHook};
+    use core_metadata::store::{Record, Tx};
+    use core_model::{Collection, FieldSpec};
+    use futures::future::BoxFuture;
+
+    use super::*;
+
+    struct Nothing;
+
+    /// Settings with the embedded definitions and nothing loaded.
+    fn settings() -> Settings {
+        let source = kn_settings::testing::StaticLayers::new(kn_settings::Layers::default());
+        Settings::new(Arc::new(source), core_settings::definitions::fallback_registry())
+    }
+
+    impl ValidatorHook for Nothing {
+        fn validate<'a>(
+            &'a self,
+            _context: HookContext<'a>,
+            _tx: &'a mut Tx<'_, '_>,
+            _before: Option<&'a Record>,
+            _after: &'a Record,
+        ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+            // A test hook: it reads nothing.
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn reserved_names_come_from_the_contract_list() {
+        let reserved = reserved_segments();
+        let contract = kn_routes::ApiPrefixes::contract();
+        assert!(!contract.0.is_empty());
+        for segment in contract.0.keys() {
+            assert!(reserved.contains(segment), "{segment} must be reserved");
+        }
+        assert_eq!(
+            core_api::routes::contract_prefixes(),
+            contract.0.keys().cloned().collect()
+        );
+    }
+
+    /// Spec p1/07 R6, C14: a collection may not take the first segment of a core `/api/` route
+    /// that is not a collection route; the reserved names are read from the router.
+    #[test]
+    fn reserved_names_come_from_the_router() {
+        let reserved = reserved_segments();
+        let registry = registry().unwrap();
+        let mut tenant_routes = 0;
+        for route in crate::routes::route_table() {
+            if let Some(rest) = route.path.strip_prefix("/{slug}/api/") {
+                tenant_routes += 1;
+                let segment = rest.split('/').next().unwrap_or_default();
+                assert!(
+                    segment.starts_with('{')
+                        || reserved.iter().any(|r| r == segment)
+                        || registry.get(segment).is_some(),
+                    "{} is neither reserved nor a collection's route",
+                    route.path
+                );
+            }
+        }
+        assert!(tenant_routes > 0, "the table has tenant routes");
+        assert!(reserved.iter().any(|s| s == "admin"), "{reserved:?}");
+        assert!(
+            !reserved.iter().any(|s| s == "collections"),
+            "a collection's own routes reserve nothing more"
+        );
+        assert!(
+            reserved.iter().all(|s| !s.is_empty() && !s.starts_with('{')),
+            "{reserved:?}"
+        );
+        // Spec p1/08 finding 22: the registry's prefixes of other targets join the union.
+        for prefix in crate::edge::module_api_prefixes() {
+            assert!(reserved.contains(&prefix), "{prefix} is not reserved");
+        }
+    }
+
+    /// The embedded core package passes every check the build can run (C10).
+    #[test]
+    fn core_registry_builds() {
+        let registry = registry().unwrap();
+        assert!(registry.get("profiles").is_some());
+    }
+
+    /// Every record a package seeds (core's and every system module's) validates against the
+    /// schema its collection serves (spec p2/08 → Schema generation, p2/10 K1–K3): a seed that
+    /// breaks its own contract, such as a `runState` using a `format` the definition-schema
+    /// subset refuses (spec p1/04 Q11), fails here and not first in a client.
+    #[test]
+    fn every_seeded_record_validates_against_its_served_schema() {
+        use core_metadata::schema::{self, json};
+        let registry = registry().unwrap();
+        let mut checked = 0;
+        let mut problems = Vec::new();
+        for package in registry.content_packages() {
+            for file in &package.records {
+                let collection = registry
+                    .get(&file.collection)
+                    .unwrap_or_else(|| panic!("{}: no collection {}", package.key(), file.collection));
+                let served = if schema::is_config_type(collection) {
+                    schema::config_type_schema(collection, core_metadata::provenance::CORE_PACKAGE)
+                } else {
+                    schema::collection_schema(collection, None)
+                };
+                let base = served["$id"].as_str().unwrap_or_default();
+                let resources = json::Resources::new([&served]);
+                for (i, record) in file.records.iter().enumerate() {
+                    let record = serde_json::Value::Object(record.clone());
+                    for failure in json::validate(&resources, base, &served, &record) {
+                        problems.push(format!(
+                            "{} {}[{i}] at {} ({})",
+                            package.key(),
+                            file.collection,
+                            failure.path,
+                            failure.keyword
+                        ));
+                    }
+                    checked += 1;
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+        assert!(checked > 100, "{checked}");
+    }
+
+    /// Kn-dev spec p4/07 C27, C28: kn-notify registers its own version, so core's compiled seed
+    /// holds no kn-notify module and no row owned by it, and core's own package holds
+    /// `message-templates` (`moduleWrite: user`), whose packaged templates are kn-notify's.
+    #[test]
+    fn the_seed_names_no_kn_notify() {
+        assert!(!core_modules::seed::index().contains(&"kn-notify"));
+        let index: serde_json::Value = serde_json::from_slice(core_modules::seed::index_bytes()).unwrap();
+        assert!(
+            !index["modules"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("kn-notify"))
+        );
+        for (id, _, package) in core_modules::seed::files() {
+            assert_ne!(*id, "kn-notify");
+            let package = std::str::from_utf8(package).unwrap();
+            assert!(
+                !package.contains("module:kn-notify"),
+                "{id} ships a row owned by kn-notify"
+            );
+        }
+        let core = core_model::package::core().unwrap();
+        for (path, text) in core_model::package::CORE_FILES {
+            assert!(
+                !text.contains("module:kn-notify"),
+                "{path} has a row owned by kn-notify"
+            );
+        }
+        let registry = registry().unwrap();
+        let templates = registry.get(core_metadata::message_templates::COLLECTION).unwrap();
+        assert_eq!(templates.spec.module_write, Some(core_model::ModuleWrite::User));
+        assert!(
+            core.collections
+                .iter()
+                .any(|c| c.name == core_metadata::message_templates::COLLECTION)
+        );
+        assert!(core.records_of(core_metadata::message_templates::COLLECTION).is_none());
+    }
+
+    /// C21: every binding, as startup registers it.
+    #[tokio::test]
+    async fn bindings() {
+        let hooks = hooks(&registry().unwrap(), &settings(), &crate::testing::lazy_grants()).unwrap();
+        insta::assert_snapshot!(hooks.bindings().join("\n"));
+    }
+
+    /// Spec p2/24 §1: every collection's declarations name real fields, and the spec's examples
+    /// come out as it states them. The snapshot makes a change to any declaration a reviewed one.
+    #[tokio::test]
+    async fn every_bound_hook_declares_its_reads() {
+        let registry = registry().unwrap();
+        let hooks = hooks(&registry, &settings(), &crate::testing::lazy_grants()).unwrap();
+        let mut lines = Vec::new();
+        for collection in registry.collections() {
+            for read in hooks.reads(collection) {
+                let stored = registry
+                    .get(&read.collection)
+                    .unwrap_or_else(|| panic!("{}: no collection {}", collection.name(), read.collection));
+                assert!(
+                    stored.field(&read.field).is_some(),
+                    "{}: no field {}.{}",
+                    collection.name(),
+                    read.collection,
+                    read.field
+                );
+                let trigger = match &read.trigger {
+                    Trigger::Field(field) => {
+                        assert!(
+                            collection.field(field).is_some(),
+                            "{}: no field {field} to trigger on",
+                            collection.name()
+                        );
+                        format!("write {field}")
+                    }
+                    other => format!("{other:?}"),
+                };
+                lines.push(format!(
+                    "{} on {trigger}: {}.{}",
+                    collection.name(),
+                    read.collection,
+                    read.field
+                ));
+            }
+        }
+        let users = hooks.reads(registry.get("users").unwrap());
+        let reads = |trigger: Trigger, field: &str| users.contains(&StoredRead::new(trigger, "users", field));
+        assert!(reads(Trigger::Field("username".into()), "email"), "USERNAME_TAKEN");
+        for field in ["status", "userType"] {
+            assert!(reads(Trigger::AnyUpdate, field), "{field} closes updates");
+            assert!(!reads(Trigger::AnyCreate, field), "{field} leaves creates open");
+        }
+        insta::assert_snapshot!(lines.join("\n"));
+    }
+
+    /// C21: a name that is neither a collection nor a platform resource refuses startup.
+    #[tokio::test]
+    async fn startup_refuses_unknown_binding() {
+        let registry = registry().unwrap();
+        let problems = match bind(Hooks::builder(), &registry, &settings(), &crate::testing::lazy_grants())
+            .validator("groups", "typo", Arc::new(Nothing))
+            .build(&|name| is_bindable(&registry, name))
+        {
+            Ok(_) => panic!("an unknown binding was accepted"),
+            Err(problems) => problems,
+        };
+        assert_eq!(
+            problems,
+            ["hook bound to groups, which is neither a collection nor a platform resource"]
+        );
+    }
+
+    /// C21: a declared platform resource is a valid binding name.
+    #[tokio::test]
+    async fn binding_accepts_declared_platform_resource() {
+        let resource = PlatformResource {
+            name: "test-tiers".into(),
+            table: "test_tier".into(),
+            natural_key: vec!["code".into()],
+            fields: vec![FieldSpec::new("code", "STRING")],
+            check: None,
+            owner_field: None,
+            lookups: Vec::new(),
+        };
+        let package = core_model::package::core().unwrap();
+        let mut resources = platform_resources();
+        resources.push(resource);
+        let modules = core_modules::seed::metadata_packages().unwrap();
+        let registry = SystemCollectionRegistry::build_with_modules(
+            package,
+            modules,
+            resources,
+            &[],
+            DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        bind(Hooks::builder(), &registry, &settings(), &crate::testing::lazy_grants())
+            .validator("test-tiers", "tiers", Arc::new(Nothing))
+            .build(&|name| is_bindable(&registry, name))
+            .unwrap();
+    }
+
+    /// Kn-dev spec p4/07 C28 (D7): distribution content comes from the registry. A module outside
+    /// core's index that another seeder registered is read back (`distribution-modules-read`) with
+    /// its two files and checked, joins the distribution set after the index, and every reader
+    /// built from the set has its content: the system collection registry's content packages (the
+    /// tenant graph), the credential types, and the edge routes; its
+    /// platform content (a setting definition, its route) is in the platform tables. A process
+    /// that loaded the index alone at start then waits for a restart (D7).
+    #[sqlx::test(migrations = false)]
+    async fn distribution_content_comes_from_the_registry(
+        pool: sqlx::postgres::PgPoolOptions,
+        connect: sqlx::postgres::PgConnectOptions,
+    ) {
+        let tdb = crate::testing::migrated(pool, connect).await;
+        let db = tdb.db();
+        let extra = crate::module_seed::tests::extra("1.0.0");
+        let mut items = Vec::new();
+        crate::module_seed::seed(&db, &["kn-extra"], std::slice::from_ref(&extra), &mut items)
+            .await
+            .unwrap();
+
+        let mut tx = db
+            .begin_platform_read(core_modules::seed::DISTRIBUTION_READ)
+            .await
+            .unwrap();
+        let read = core_modules::seed::read_distribution(&mut tx).await.unwrap();
+        let definition: Option<String> =
+            sqlx::query_scalar("SELECT key FROM setting_definition WHERE key = 'extra.greeting'")
+                .fetch_optional(tx.conn())
+                .await
+                .unwrap();
+        let route: Option<String> = sqlx::query_scalar("SELECT owner FROM edge_route WHERE route_id = 'extra.api'")
+            .fetch_optional(tx.conn())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(definition.as_deref(), Some("extra.greeting"));
+        assert_eq!(route.as_deref(), Some("kn-extra"));
+        let compiled = core_modules::seed::modules().unwrap();
+        let mut expected = core_modules::seed::keys(compiled);
+        expected.push("kn-extra@1.0.0".to_owned());
+        let mut keys = core_modules::seed::keys(&read);
+        keys.sort();
+        let mut sorted = expected.clone();
+        sorted.sort();
+        assert_eq!(keys, sorted);
+        let read_extra = read.iter().find(|m| m.id == "kn-extra").unwrap();
+        assert_eq!(read_extra.files, extra.files);
+
+        let set = core_modules::seed::distribution_of(compiled, &read);
+        assert_eq!(core_modules::seed::keys(&set), expected);
+        let registry = registry_of(
+            set.iter().map(|m| m.metadata().clone()).collect(),
+            DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        assert!(registry.content_packages().iter().any(|p| p.key() == "kn-extra"));
+        assert!(
+            !super::registry()
+                .unwrap()
+                .content_packages()
+                .iter()
+                .any(|p| p.key() == "kn-extra")
+        );
+        let types = crate::vault::types_of(&set).unwrap();
+        assert!(types.get("extra-login").is_some());
+        assert!(crate::vault::embedded_types().get("extra-login").is_none());
+        // Kn-dev spec p4/07 C27: `smtp-login` is kn-notify's, which this registry holds no version of.
+        assert!(types.get("smtp-login").is_none());
+        let file = crate::edge::module_routes_file(read_extra).unwrap().unwrap();
+        assert_eq!(file.owner, "kn-extra");
+
+        let error = crate::module_seed::check_seed(&db, "kn migrate")
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("kn-extra@1.0.0") && error.contains("restart"), "{error}");
+    }
+}

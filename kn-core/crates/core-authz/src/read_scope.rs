@@ -1,0 +1,383 @@
+//! The read scope (spec p2/03 → Access contract; a security path, rule 10): what one caller may
+//! read of one collection. **This module is the only maker of a [`ReadScope`]** (D5, rule 4's
+//! pattern): the list, the get, every include level, the aggregate and the realtime socket read
+//! through the scope the access stage answered, so a read path cannot skip authorization, and
+//! slices 14, 24 and 25 (Cedar row predicates, field security, owner scope) change
+//! [`read_scope`] alone.
+//!
+//! [`ReadScope`]'s fields are private, so no other crate can write one out:
+//!
+//! ```compile_fail
+//! let scope = core_query::ReadScope { rows: None, fields: None };
+//! ```
+//!
+//! and its one constructor, `ReadScope::from_access_stage`, is called here and nowhere else
+//! (`tests::only_the_access_stage_builds_a_scope` reads every crate's sources).
+
+use core_api::{ApiError, Operation};
+use core_model::Collection;
+use core_query::ReadScope;
+use core_query::grammar::{Condition, query_field};
+
+use crate::records::{RecordCaller, admits, needed};
+
+/// What the access stage answers for a read of `collection` by `caller` (Access contract,
+/// item 1): `None` when denied, else the scope. It runs step 7's checks for the operation
+/// `read`: the anonymous rule (no record collection admits an anonymous caller yet), the
+/// permission hook (`readPermission`), and the collection's narrowing hooks (none until slices
+/// 14, 24 and 25: every admitted read sees every row and every served field), [`personal_rows`]
+/// and [`read_through`]. Without a bundle no collection's readability is known, so a
+/// `readThrough` collection reads no row.
+pub fn read_scope(caller: &RecordCaller, collection: &Collection) -> Option<ReadScope> {
+    let RecordCaller::User(principal) = caller else {
+        return None;
+    };
+    if !admits(needed(collection, Operation::Read), |name| principal.has(name)) {
+        return None;
+    }
+    let mut rows = personal_rows(collection);
+    if collection.spec.read_through.is_some() {
+        rows.get_or_insert_with(Vec::new).push(Condition::Nothing);
+    }
+    Some(ReadScope::from_access_stage(rows, None, None))
+}
+
+/// The `personal-rows` narrowing hook (spec p2/22 P1): the generic routes serve shared rows only,
+/// to every caller. `/api/me/<type>` is the one way to a personal row.
+fn personal_rows(collection: &Collection) -> Option<Vec<Condition>> {
+    let field = collection.spec.personal_field.as_deref()?;
+    let field = query_field(collection, field)?;
+    Some(vec![Condition::IsNull { field, null: true }])
+}
+
+/// The `read-through` narrowing hook (spec p2/28 C13): a row of a `readThrough` collection is
+/// read only when the caller may read the collection it names. `readable` is the bundle's answer;
+/// none readable reads no row. A field the collection does not serve denies.
+fn read_through(collection: &Collection, readable: &[uuid::Uuid]) -> Option<Condition> {
+    let field = query_field(collection, collection.spec.read_through.as_deref()?)?;
+    Some(if readable.is_empty() {
+        Condition::Nothing
+    } else {
+        Condition::In {
+            field,
+            values: readable.iter().copied().map(core_query::Typed::Uuid).collect(),
+        }
+    })
+}
+
+/// The access stage's answer to `operation` on `collection` (spec p1/08 step 7): a read's
+/// [`read_scope`], or for a write the permission rule, whose scope the write ignores. Denied is
+/// `401` for an anonymous caller, else `403 FORBIDDEN` `Insufficient permissions for <action>
+/// on <collection>` (Access contract, item 2).
+pub fn access(caller: &RecordCaller, collection: &Collection, operation: Operation) -> Result<ReadScope, ApiError> {
+    let denied = || match caller {
+        RecordCaller::Anonymous | RecordCaller::Guest { .. } => ApiError::no_credential(),
+        RecordCaller::User(_) => ApiError::forbidden(operation.action(), collection.name()),
+    };
+    match operation {
+        Operation::Read => read_scope(caller, collection).ok_or_else(denied),
+        Operation::Create | Operation::Update | Operation::Delete => match caller {
+            RecordCaller::User(principal) if admits(needed(collection, operation), |name| principal.has(name)) => {
+                Ok(ReadScope::from_access_stage(None, None, None))
+            }
+            _ => Err(denied()),
+        },
+    }
+}
+
+/// Cedar access stage for the explicitly wired production authorization bundle. The same
+/// partial constant read decision covers list/get/includes/aggregates/history/realtime.
+pub fn cedar_access(
+    authorization: &crate::runtime::TenantAuthorization,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+) -> Result<ReadScope, ApiError> {
+    let (tenant, subject) = subject(caller)?;
+    let denied = || match subject {
+        crate::compiler::Subject::User(_) => ApiError::forbidden(operation.action(), collection.name()),
+        crate::compiler::Subject::Guest => ApiError::no_credential(),
+    };
+    let stamp = collection.authorization_version.ok_or_else(denied)?;
+    let action = match operation {
+        Operation::Read => crate::access::Action::Read,
+        Operation::Create => crate::access::Action::Create,
+        Operation::Update => crate::access::Action::Edit,
+        Operation::Delete => crate::access::Action::Delete,
+    };
+    let decided = authorization
+        .subject_decision(tenant, subject, stamp, collection, action)
+        .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))?;
+    if !decided.allowed {
+        return Err(denied());
+    }
+    // Kn-dev spec p3/12 C5 (amends p3/11 C13): a guest is never among those involved, so its one
+    // way in would be the record path, which no guest takes: `403` on every path of both.
+    if decided.approvals.is_some() && matches!(subject, crate::compiler::Subject::Guest) {
+        return Err(ApiError::forbidden(operation.action(), collection.name()));
+    }
+    let personal = matches!(operation, Operation::Read)
+        .then(|| personal_rows(collection))
+        .flatten();
+    let mut rows = match (personal, removed_rows(collection, &decided.removed_rows)) {
+        (Some(mut personal), Some(removed)) => {
+            personal.extend(removed);
+            Some(personal)
+        }
+        (personal, removed) => personal.or(removed),
+    };
+    if let Some(condition) = decided.decision.condition() {
+        let owner = owner_condition(collection, condition).ok_or_else(denied)?;
+        // Kn-dev spec p3/11 C14: a read admits a record its caller is a pending approver of.
+        let row = match (operation, subject) {
+            (Operation::Read, crate::compiler::Subject::User(principal)) => {
+                crate::approvals::pending_approver(collection, tenant.as_uuid(), principal.user_id, owner)
+            }
+            _ => owner,
+        };
+        rows.get_or_insert_with(Vec::new).push(row);
+    }
+    // Kn-dev spec p3/11 C13: an approval row is read by those involved and its record's readers;
+    // a write reaches no other row either, so an outsider's write is `404`.
+    if let (Some(reach), crate::compiler::Subject::User(principal)) = (&decided.approvals, subject)
+        && let Some(condition) = crate::approvals::participants(collection, tenant.as_uuid(), principal.user_id, reach)
+    {
+        rows.get_or_insert_with(Vec::new).push(condition);
+    }
+    if matches!(operation, Operation::Read) && collection.spec.read_through.is_some() {
+        let readable = decided.readable_collections.as_deref().unwrap_or_default();
+        rows.get_or_insert_with(Vec::new)
+            .push(read_through(collection, readable).ok_or_else(denied)?);
+    }
+    Ok(
+        ReadScope::from_access_stage(rows, Some(decided.access.readable(collection)), Some(stamp))
+            .with_identities(decided.readable_identities, decided.governance),
+    )
+}
+
+/// **The record scope of flow runs** (kn-dev spec p3/12 C6): what a signed-in reader of one
+/// record, whom the access stage refused the run list, reads of that record's runs: the rows and
+/// the projection of [`crate::run_scope`], stamped with the run collection's bundle. The record
+/// path ran the record's read gate as the caller first (`through.record`); without a readable
+/// record the scope reads no row. A guest or an anonymous caller is refused as the list was.
+///
+/// # Errors
+/// The list's refusal for a caller who is no signed-in user; `500` on a database error.
+pub async fn run_record_scope(
+    caller: &RecordCaller,
+    tx: &mut kn_db::TenantTx<'_>,
+    runs: &Collection,
+    through: &core_api::record_scope::Through<'_>,
+) -> Result<ReadScope, ApiError> {
+    let denied = || ApiError::forbidden(Operation::Read.action(), runs.name());
+    match caller {
+        RecordCaller::User(_) => {}
+        RecordCaller::Guest { .. } | RecordCaller::Anonymous => return Err(ApiError::no_credential()),
+    }
+    if runs.name() != crate::run_scope::FLOW_RUNS {
+        return Err(denied());
+    }
+    let rows = match &through.record {
+        None => vec![Condition::Nothing],
+        Some(record) => {
+            let pinned = crate::run_scope::pinned(tx, record.collection.name(), record.id)
+                .await
+                .map_err(|e| ApiError::internal(&e))?;
+            let excluded: Vec<_> = pinned
+                .into_iter()
+                .filter(|pinned| crate::run_scope::reveals(pinned, record.collection, record.scope))
+                .collect();
+            crate::run_scope::rows(runs, record.collection.name(), record.id, &excluded).ok_or_else(denied)?
+        }
+    };
+    let (reduced, members) = crate::run_scope::TRIGGER;
+    Ok(
+        ReadScope::from_access_stage(Some(rows), Some(crate::run_scope::fields()), runs.authorization_version)
+            .with_reduced(reduced, &members),
+    )
+}
+
+/// The Cedar subject of `caller`. No subject is the `401` of a request with no credential.
+fn subject(caller: &RecordCaller) -> Result<(kn_db::TenantId, crate::compiler::Subject<'_>), ApiError> {
+    match caller {
+        RecordCaller::User(principal) => Ok((principal.tenant_id, crate::compiler::Subject::User(principal))),
+        RecordCaller::Guest { tenant } => Ok((*tenant, crate::compiler::Subject::Guest)),
+        RecordCaller::Anonymous => Err(ApiError::no_credential()),
+    }
+}
+
+/// A narrowed action's row condition (spec p2/25 → Owner template), built from the snapshot's typed
+/// rule, never from a residual. `None` for an owner field the collection does not serve, which the
+/// caller denies.
+pub(crate) fn owner_condition(
+    collection: &Collection,
+    condition: &crate::compiler::OwnerCondition,
+) -> Option<core_query::Condition> {
+    let field = owner_query_field(collection, &condition.field)?;
+    let mine = core_query::Condition::Compare {
+        field: field.clone(),
+        op: core_query::Operator::Eq,
+        value: core_query::Typed::Uuid(condition.owner),
+    };
+    // Kn-dev spec p4/13 C1: a row with no owner is readable by every reader of the collection.
+    Some(if condition.ownerless {
+        core_query::Condition::Any(vec![mine, core_query::Condition::IsNull { field, null: true }])
+    } else {
+        mine
+    })
+}
+
+/// The owner field, whatever the caller may see of it (spec p2/25 A2).
+fn owner_query_field(collection: &Collection, name: &str) -> Option<core_query::grammar::QueryField> {
+    core_query::grammar::query_field(collection, name)
+}
+
+/// The row predicate of D3 (spec p2/24 §6): `id` not one of the `fields` rows the bundle removed
+/// from this caller's reads. `None`, every row, when nothing was removed.
+fn removed_rows(collection: &Collection, removed: &[uuid::Uuid]) -> Option<Vec<core_query::Condition>> {
+    let field = core_query::grammar::query_field(collection, "id")?;
+    (!removed.is_empty()).then(|| {
+        removed
+            .iter()
+            .map(|id| core_query::Condition::Compare {
+                field: field.clone(),
+                op: core_query::Operator::Neq,
+                value: core_query::Typed::Uuid(*id),
+            })
+            .collect()
+    })
+}
+
+/// The write admissions of `collection` for `caller`, from the bundle its stamp names (spec
+/// p2/24 → Where admission runs).
+pub fn cedar_admissions(
+    authorization: &crate::runtime::TenantAuthorization,
+    caller: &RecordCaller,
+    collection: &Collection,
+    operation: Operation,
+) -> Result<core_metadata::Admissions, ApiError> {
+    let (tenant, subject) = subject(caller)?;
+    let stamp = collection
+        .authorization_version
+        .ok_or_else(|| ApiError::forbidden(operation.action(), collection.name()))?;
+    authorization
+        .subject_admissions(tenant, subject, stamp, collection)
+        .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::collections::BTreeMap;
+    use std::path::{Path, PathBuf};
+
+    use axum::http::StatusCode;
+    use core_identity_data::me::Principal;
+    use core_model::CollectionSpec;
+    use uuid::Uuid;
+
+    use super::*;
+
+    fn principal(permissions: &[&str]) -> RecordCaller {
+        RecordCaller::User(Box::new(Principal {
+            tenant_id: kn_db::TenantId::from_uuid(Uuid::now_v7()).unwrap(),
+            user_id: Uuid::nil(),
+            email: Some("member@example.test".into()),
+            user_type: "INTERNAL".into(),
+            status: "ACTIVE".into(),
+            status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+            retired_at: None,
+            profile_id: None,
+            profile_name: None,
+            display_name: "Member".into(),
+            system_permissions: permissions
+                .iter()
+                .map(|p| ((*p).to_owned(), true))
+                .collect::<BTreeMap<_, _>>(),
+            platform_admin: false,
+        }))
+    }
+
+    fn collection(read: Option<&[&str]>) -> Collection {
+        use core_model::package::{CORE_FILES, CORE_VERSION};
+        let files: Vec<(&str, &str)> = CORE_FILES
+            .iter()
+            .filter(|(path, _)| !path.starts_with("platform/"))
+            .copied()
+            .collect();
+        let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+        let registry = core_model::SystemCollectionRegistry::build(
+            package,
+            Vec::new(),
+            &[],
+            core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+        )
+        .unwrap();
+        let mut collection = registry.get("users").expect("users").clone();
+        collection.spec = CollectionSpec {
+            read_permission: read.map(|names| names.iter().map(|n| (*n).to_owned()).collect()),
+            ..collection.spec
+        };
+        collection
+    }
+
+    /// Access contract, item 2: denied is `401` for an anonymous caller, else `403 FORBIDDEN`;
+    /// admitted is every row and every served field until slices 14, 24 and 25.
+    #[test]
+    fn denied_maps_to_401_or_403() {
+        let guarded = collection(Some(&["VIEW_ALL_DATA"]));
+        let anonymous = access(&RecordCaller::Anonymous, &guarded, Operation::Read).unwrap_err();
+        assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+        let member = access(&principal(&[]), &guarded, Operation::Read).unwrap_err();
+        assert_eq!(member.status(), StatusCode::FORBIDDEN);
+        assert_eq!(member.code(), "FORBIDDEN");
+        assert!(read_scope(&principal(&[]), &guarded).is_none());
+        let admin = read_scope(&principal(&["VIEW_ALL_DATA"]), &guarded).unwrap();
+        assert!(admin.is_all() && admin.fields().is_none());
+        let open = collection(None);
+        assert!(read_scope(&principal(&[]), &open).is_some());
+        assert!(read_scope(&RecordCaller::Anonymous, &open).is_none());
+    }
+
+    fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources(&path, out);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                out.push(path);
+            }
+        }
+    }
+
+    /// D5: `ReadScope::from_access_stage` is called only by this module (and defined in
+    /// core-query's `scope`): every other read path gets its scope from the access stage.
+    #[test]
+    fn only_the_access_stage_builds_a_scope() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut files = Vec::new();
+        for entry in std::fs::read_dir(&crates).unwrap() {
+            let src = entry.unwrap().path().join("src");
+            if src.is_dir() {
+                sources(&src, &mut files);
+            }
+        }
+        assert!(files.len() > 50, "the crates' sources were found");
+        let allowed = ["core-authz/src/read_scope.rs", "core-query/src/scope.rs"];
+        let callers: Vec<String> = files
+            .iter()
+            .filter(|path| !allowed.iter().any(|a| path.ends_with(a)))
+            .filter(|path| {
+                std::fs::read_to_string(path)
+                    .unwrap()
+                    .contains(concat!("ReadScope::from_access", "_stage("))
+            })
+            .map(|path| path.display().to_string())
+            .collect();
+        assert!(
+            callers.is_empty(),
+            "a ReadScope made outside the access stage: {callers:?}"
+        );
+    }
+}

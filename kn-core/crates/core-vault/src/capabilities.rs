@@ -1,0 +1,249 @@
+//! Verify-only capabilities (spec p3/14 C5, amending spec p3/05 C13): a capability that takes the
+//! material to check and answers [`Verification`], never the secret. The secret is opened into a
+//! buffer zeroized when dropped ([`crate::seal`]'s `open_zeroizing`), its key decoded into
+//! another, and both are gone when the function returns: no public function of this crate
+//! returns a key (`the_key_never_leaves_the_vault`).
+//!
+//! kn-core's receiver chooses the credential (the one the flow's own `trigger.config.secret`
+//! names), checks its type, `active` and destination, and records a [`Verification::Verified`]
+//! (`lastUsedAt`, the counter, the audit window); a refusal records nothing.
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use core_flows::webhooks::signature::{self, Delivery};
+use core_protection::FieldKeys;
+use zeroize::Zeroizing;
+
+use crate::seal::{self, Slot};
+
+/// The webhook receiver's capability.
+pub const FLOWS_WEBHOOK: &str = "flows.webhook";
+/// Its consumer.
+pub const FLOWS_WEBHOOK_CONSUMER: &str = "kn-core";
+
+/// The prefix of a Standard Webhooks secret.
+const PREFIX: &str = "whsec_";
+/// The shortest and longest key a `webhook-secret` holds, in bytes (spec p3/14 C2).
+const KEY_BYTES: std::ops::RangeInclusive<usize> = 24..=64;
+
+/// What a verify-only capability answers: nothing of the secret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verification {
+    /// The material verifies under the secret.
+    Verified,
+    /// It does not.
+    Refused(Refusal),
+}
+
+/// Why a verification was refused, for the receiver's counter and its warning. It holds no value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// The secret opened, and no signature matched.
+    Signature,
+    /// The secret did not open, or is not a key this capability takes: the reason.
+    Unavailable(&'static str),
+}
+
+/// The `webhook-secret` secret's one member, borrowed from the opened plaintext (no copy).
+#[derive(serde::Deserialize)]
+struct WebhookSecret<'a> {
+    #[serde(borrow)]
+    key: &'a str,
+}
+
+/// `flows.webhook` (spec p3/14 C5, C8 d): opens `envelope` for `slot` (the flow's own bound
+/// credential of type `webhook-secret`), decodes its key and checks `delivery`'s `v1` entries
+/// against `body`. The caller checked the credential row: its type, `active`, and that its
+/// normalized `flow` is the flow's name, which `slot`'s binding digest also seals.
+pub fn flows_webhook(
+    keys: &FieldKeys,
+    slot: &Slot<'_>,
+    envelope: &[u8],
+    delivery: &Delivery,
+    body: &[u8],
+) -> Verification {
+    let plaintext = match seal::open_zeroizing(keys, slot, envelope) {
+        Ok(plaintext) => plaintext,
+        Err(failure) => return Verification::Refused(Refusal::Unavailable(failure.reason())),
+    };
+    let Ok(secret) = serde_json::from_slice::<WebhookSecret<'_>>(plaintext.expose()) else {
+        return Verification::Refused(Refusal::Unavailable("the secret is not a webhook-secret"));
+    };
+    let Some(encoded) = secret.key.strip_prefix(PREFIX) else {
+        return Verification::Refused(Refusal::Unavailable("the key is not whsec_"));
+    };
+    let mut decoded = Zeroizing::new(vec![0u8; base64::decoded_len_estimate(encoded.len())]);
+    let length = match STANDARD.decode_slice(encoded, &mut decoded[..]) {
+        Ok(length) if KEY_BYTES.contains(&length) => length,
+        _ => return Verification::Refused(Refusal::Unavailable("the key is not base64 of 24 to 64 bytes")),
+    };
+    let key = &decoded[..length];
+    if signature::verify(key, delivery, body) {
+        Verification::Verified
+    } else {
+        Verification::Refused(Refusal::Signature)
+    }
+}
+
+/// Whether `key` is a `webhook-secret` key the capability takes: `whsec_` and the strict base64
+/// of 24 to 64 bytes (spec p3/14 C2). The save checks it, so a stored secret can verify; the
+/// answer is a yes or no, never the key.
+pub fn is_webhook_key(key: &kn_config::Secret<String>) -> bool {
+    let Some(encoded) = key.expose().strip_prefix(PREFIX) else {
+        return false;
+    };
+    let mut decoded = Zeroizing::new(vec![0u8; base64::decoded_len_estimate(encoded.len())]);
+    STANDARD
+        .decode_slice(encoded, &mut decoded[..])
+        .is_ok_and(|length| KEY_BYTES.contains(&length))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::collections::BTreeMap;
+
+    use core_protection::VaultScope;
+    use kn_config::Secret;
+    use serde_json::json;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::BindingDigest;
+
+    const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+    const ID: &str = "msg_p5jXN8AQM9LWM0D4loKWxJek";
+    const TS: &str = "1614265330";
+    const BODY: &[u8] = br#"{"test": 2432232314}"#;
+    const SIGNATURE: &str = "v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=";
+
+    fn keys() -> FieldKeys {
+        FieldKeys::new([3; 32], Vec::new()).unwrap()
+    }
+
+    fn binding(flow: &str) -> BindingDigest {
+        BindingDigest::of(&BTreeMap::from([("flow".to_owned(), flow.to_owned())]))
+    }
+
+    fn slot<'a>(tenant: Uuid, credential: Uuid, kind: &'a str, flow: &str) -> Slot<'a> {
+        Slot {
+            scope: VaultScope::Tenant(tenant),
+            credential,
+            credential_type: kind,
+            binding: binding(flow),
+        }
+    }
+
+    fn delivery(signature: &str) -> Delivery {
+        signature::parse(
+            &[ID.as_bytes()],
+            &[TS.as_bytes()],
+            &[signature.as_bytes()],
+            1_614_265_330,
+            300,
+        )
+        .unwrap()
+    }
+
+    fn sealed(slot: &Slot<'_>, key: &str) -> Vec<u8> {
+        seal::seal(&keys(), slot, &Secret::new(json!({ "key": key })), 4096)
+            .unwrap()
+            .envelope
+    }
+
+    #[test]
+    fn flows_webhook_verifies_only_with_the_flows_own_bound_secret() {
+        let (tenant, credential) = (Uuid::now_v7(), Uuid::now_v7());
+        let own = slot(tenant, credential, "webhook-secret", "orders");
+        let envelope = sealed(&own, SECRET);
+        let keys = keys();
+        assert_eq!(
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+            Verification::Verified
+        );
+        // The signature of another body, or none that matches.
+        assert_eq!(
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), b"{}"),
+            Verification::Refused(Refusal::Signature)
+        );
+        // The secret bound to another flow, another credential, another type, another tenant:
+        // the envelope does not open for the flow's slot.
+        let unavailable = Verification::Refused(Refusal::Unavailable("tag"));
+        for other in [
+            slot(tenant, credential, "webhook-secret", "invoices"),
+            slot(tenant, Uuid::now_v7(), "webhook-secret", "orders"),
+            slot(tenant, credential, "github-token", "orders"),
+            slot(Uuid::now_v7(), credential, "webhook-secret", "orders"),
+        ] {
+            assert_eq!(
+                flows_webhook(&keys, &other, &envelope, &delivery(SIGNATURE), BODY),
+                unavailable
+            );
+        }
+        // A stored value that is not a webhook key never verifies.
+        for bad in ["MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "whsec_AAAA", "whsec_not base64!"] {
+            let envelope = sealed(&own, bad);
+            assert!(matches!(
+                flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+                Verification::Refused(Refusal::Unavailable(_))
+            ));
+        }
+        let envelope = seal::seal(&keys, &own, &Secret::new(json!({"token": SECRET})), 4096)
+            .unwrap()
+            .envelope;
+        assert!(matches!(
+            flows_webhook(&keys, &own, &envelope, &delivery(SIGNATURE), BODY),
+            Verification::Refused(Refusal::Unavailable(_))
+        ));
+    }
+
+    #[test]
+    fn webhook_keys_decode_to_24_to_64_bytes() {
+        let key = |bytes: usize| Secret::new(format!("whsec_{}", STANDARD.encode(vec![5u8; bytes])));
+        assert!(is_webhook_key(&Secret::new(SECRET.to_owned())));
+        assert!(is_webhook_key(&key(24)));
+        assert!(is_webhook_key(&key(32)));
+        assert!(is_webhook_key(&key(64)));
+        assert!(!is_webhook_key(&key(23)));
+        assert!(!is_webhook_key(&key(65)));
+        assert!(!is_webhook_key(&Secret::new(
+            "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaS".to_owned()
+        )));
+        assert!(!is_webhook_key(&Secret::new(STANDARD.encode([5u8; 32]))));
+    }
+
+    /// No public function of this crate returns key material: every `pub fn` of this module
+    /// answers a [`Verification`] or a `bool`, the zeroizing open is crate-private, and the
+    /// answer types hold no bytes.
+    #[test]
+    fn the_key_never_leaves_the_vault() {
+        let source = include_str!("capabilities.rs");
+        let production = source.split("#[cfg(test)]").next().unwrap();
+        let mut public = 0;
+        // A signature runs from `pub fn ` to its body's `{`, over as many lines as rustfmt
+        // wraps it to.
+        for start in production.match_indices("\npub fn ").map(|(at, _)| at + 1) {
+            public += 1;
+            let rest = &production[start..];
+            let signature = rest[..rest.find('{').expect("a body")].trim_end();
+            assert!(
+                signature.ends_with("-> Verification") || signature.ends_with("-> bool"),
+                "a public function that may return a value: {signature}"
+            );
+        }
+        assert_eq!(public, 2);
+        let seal_source = include_str!("seal.rs");
+        assert!(seal_source.contains("pub(crate) fn open_zeroizing("));
+        assert!(!seal_source.contains("pub fn open_zeroizing("));
+        // The answer types are field-free enums of static reasons.
+        assert!(
+            production
+                .contains("pub enum Verification {\n    /// The material verifies under the secret.\n    Verified,")
+        );
+        assert!(production.contains("Unavailable(&'static str),"));
+        assert!(!production.contains("Serialize"));
+        let shown = format!("{:?}", Verification::Refused(Refusal::Signature));
+        assert_eq!(shown, "Refused(Signature)");
+    }
+}

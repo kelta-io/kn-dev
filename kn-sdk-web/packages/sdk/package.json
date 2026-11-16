@@ -1,0 +1,31 @@
+{
+  "name": "@kn/sdk",
+  "version": "0.11.2",
+  "license": "MIT",
+  "type": "module",
+  "description": "Kelta Next typed record client, schema generation and optional React Query bindings.",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./codegen": "./src/codegen/index.ts",
+    "./react": "./src/react.ts"
+  },
+  "files": [
+    "src"
+  ],
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.104.0",
+    "react": "^19.2.0"
+  },
+  "scripts": {
+    "types": "node src/codegen/cli.ts"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  }
+}

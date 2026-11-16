@@ -1,0 +1,171 @@
+# The realtime socket (spec p2/02): the WebSocket clients open to receive record-change events.
+# External contract (agent guide rule 2, "realtime record-change events"): the URL, the
+# subprotocols, the messages and the close codes. Kelta Next keeps no compatibility with today's
+# gateway socket (ROADMAP → Guiding rule 1). The NATS subjects the server reads the changes from
+# are internal (asyncapi/internal.v1.yaml).
+asyncapi: 3.0.0
+info:
+  title: Kelta realtime socket
+  version: 1.0.0
+  description: |
+    One WebSocket per client (a browser tab), on the tenant's API path:
+    `wss://<api origin>/{slug}/ws/realtime`.
+
+    **Handshake** (kn-edge, the route `realtime.socket`, spec p2/02 → Edge). A GET with
+    `Upgrade: websocket` and `Sec-WebSocket-Version: 13`, offering the subprotocol
+    `kn.realtime.v1`. The credential is an OIDC access token of the URL's tenant, in exactly one
+    place: the subprotocol entry `kn.bearer.<access token>` (browsers, which can set no other
+    header on a WebSocket: `new WebSocket(url, ['kn.realtime.v1', 'kn.bearer.' + token])`), or
+    `Authorization: Bearer <access token>`. Never in the URL. The edge refuses the handshake
+    before the upgrade with the JSON:API error envelope: `401 UNAUTHORIZED` (no token, an invalid,
+    expired or revoked one, another tenant's, a personal access token, two credentials), `403
+    FORBIDDEN` (the user lacks `API_ACCESS`), `400 BAD_REQUEST` (not a valid upgrade; no
+    `kn.realtime.v1` offered), `405` (not GET). The server selects `kn.realtime.v1` in the `101`;
+    no extension (no `permessage-deflate`) is negotiated. The token never reaches kn-core.
+
+    **Messages.** JSON objects in text frames: `realtime-client-message.v1` from the client,
+    `realtime-server-message.v1` from the server. Events carry no record data: the client
+    refetches what it shows.
+
+    **Authorization.** A subscribe is answered as a list read of the collection by the same
+    caller is (`NOT_FOUND`, `FORBIDDEN`). Each change is delivered only if the caller may read
+    the record, before or after the change, under the policy in force when it is delivered. A
+    caller who loses read access to a subscribed collection gets `error` `FORBIDDEN` with the
+    collection, and the subscription ends.
+
+    **Delivery.** At least once, after commit, in commit order per record; p99 under 1 s from
+    commit. Nothing is replayed across a reconnect: after one, the client refetches each
+    collection when its `subscribed` reply arrives. `resync` asks for the same refetch without
+    a reconnect.
+
+    **Manifest (P2/33).** `manifest.changed` tells a shell to re-read `GET /api/ui/manifest`. It
+    has no id, no collection and no row, needs no subscription, and goes to every socket of the
+    tenant after a committed change to a manifest input or a principal's authorization. Bursts
+    coalesce per tenant within 250 ms. It replaces subscriptions to `ui-routes`, which a member
+    may not read.
+
+    **View watches (P2/29).** Closed `view.subscribe`/`view.unsubscribe` frames use a fresh
+    nonnil canonical UUID subscriptionId per admission attempt. A watch is provisionally
+    registered CLOSED before current fenced view admission, then acknowledged only after
+    serialized scope/follower epoch revalidation. Current OIDC socket credential authority
+    remains mandatory; a live DB subject never revives a revoked credential. Record and view
+    holds count together against existing socket subscription/byte ceilings.
+
+    `view.subscribed` binds a server-owned nonnil UUID watchGeneration and positive decimal
+    signed-i64 sequence. Sequences increase per lease without wrapping; IDs are never bearer
+    capabilities. All `view.invalidated` reasons (`refresh`, `access`, `resync`), `view.denied`,
+    `view.unavailable`, legacy `resync`, disconnect and credential loss close the rendering gate.
+    Retire the old subscription ID, abort pending work and clear the tree/state/dialogs before
+    any repaint. Ignore retired IDs and late completions. Reopening requires a fresh watch and
+    fresh fenced HTTP render; unsupported/unknown view-watch capability stays unavailable.
+    No fallback polling, collection subscription to admin metadata, request-fill grace or
+    last-good tree is permitted. Unknown/missing and stable access-denied views share only
+    `VIEW_NOT_FOUND`; unusable current authorization is `view.unavailable`. Frames never carry
+    title, definition, records, permissions, credentials or raw error details. Unsubscribe
+    retires the lease without an acknowledgment; unknown/retired IDs are harmless.
+
+    **Liveness.** The server pings every `realtime.socket.ping-interval-ms` (30 s) and drops a
+    socket that answered no ping for two intervals.
+
+    **Close codes** (sent by the server):
+
+    | Code | When | Client does |
+    |---|---|---|
+    | 1000 | the client closed | — |
+    | 1003 | a binary frame | fix the client |
+    | 1008 | over `realtime.socket.client-messages-per-minute` | reconnect after backoff |
+    | 1009 | a frame over `realtime.socket.max-message-bytes` | fix the client |
+    | 1011 | an internal error | reconnect after backoff |
+    | 1012 | the server is restarting (graceful shutdown) | reconnect at once, with jitter |
+    | 1013 | a connection limit (`realtime.socket.max-per-tenant`, `max-per-user`, `max-per-process`) | reconnect after backoff |
+    | 4001 | re-authenticate: the token expired or was revoked, the user is no longer active or lost `API_ACCESS`, or the tenant is no longer routable | get a fresh access token, then reconnect |
+
+defaultContentType: application/json
+servers:
+  api:
+    host: '{apiHost}'
+    protocol: wss
+    description: The API origin of an install (the edge's public listener).
+    variables:
+      apiHost:
+        description: The API host, with its port when not the default.
+channels:
+  realtime:
+    address: /{slug}/ws/realtime
+    description: The socket of the tenant `slug`, speaking the subprotocol `kn.realtime.v1`.
+    parameters:
+      slug:
+        description: The tenant's slug, as in every tenant route (`/{slug}/api/…`).
+    servers:
+      - $ref: '#/servers/api'
+    messages:
+      subscribe:
+        $ref: '#/components/messages/subscribe'
+      unsubscribe:
+        $ref: '#/components/messages/unsubscribe'
+      viewSubscribe:
+        $ref: '#/components/messages/viewSubscribe'
+      viewUnsubscribe:
+        $ref: '#/components/messages/viewUnsubscribe'
+      serverMessage:
+        $ref: '#/components/messages/serverMessage'
+    bindings:
+      ws:
+        method: GET
+        headers:
+          type: object
+          required:
+            - Sec-WebSocket-Protocol
+          properties:
+            Sec-WebSocket-Protocol:
+              type: string
+              description: '`kn.realtime.v1`, and for browsers `kn.bearer.<access token>` (an OIDC access token of the tenant, `typ` `at+jwt`): one bearer entry at most, never with `Authorization`. The server answers `kn.realtime.v1`.'
+            Authorization:
+              type: string
+              description: '`Bearer <access token>`, for clients that can set headers. Never with a `kn.bearer.` entry.'
+        bindingVersion: 0.1.0
+operations:
+  sendSubscribe:
+    action: send
+    channel:
+      $ref: '#/channels/realtime'
+    messages:
+      - $ref: '#/channels/realtime/messages/subscribe'
+      - $ref: '#/channels/realtime/messages/unsubscribe'
+      - $ref: '#/channels/realtime/messages/viewSubscribe'
+      - $ref: '#/channels/realtime/messages/viewUnsubscribe'
+    description: The client manages collection subscriptions and independently authorized view watches.
+  receiveServerMessage:
+    action: receive
+    channel:
+      $ref: '#/channels/realtime'
+    messages:
+      - $ref: '#/channels/realtime/messages/serverMessage'
+    description: Replies, errors, record invalidations and closed view-watch lease invalidations.
+components:
+  messages:
+    subscribe:
+      name: subscribe
+      title: subscribe
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/subscribe'
+    unsubscribe:
+      name: unsubscribe
+      title: unsubscribe
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/unsubscribe'
+    viewSubscribe:
+      name: view.subscribe
+      title: Request a current authorized view watch
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewSubscribe'
+    viewUnsubscribe:
+      name: view.unsubscribe
+      title: Retire a view watch
+      payload:
+        $ref: '../schemas/realtime/realtime-client-message.v1.schema.json#/$defs/viewUnsubscribe'
+    serverMessage:
+      name: serverMessage
+      title: Collection messages, view.subscribed, view.invalidated, view.denied, view.unavailable and manifest.changed
+      payload:
+        $ref: '../schemas/realtime/realtime-server-message.v1.schema.json'

@@ -1,0 +1,126 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "core.chrome.setup",
+      "displayName": "Setup chrome",
+      "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "frame",
+            "type": "kn.setup-frame",
+            "componentVersion": "1.0.0",
+            "props": {
+              "navigationLabel": {
+                "$message": "shell.setup.title"
+              }
+            },
+            "slots": {
+              "header": [
+                {
+                  "kind": "component",
+                  "id": "brand",
+                  "type": "kn.brand",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "back",
+                  "type": "kn.action-button",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": "Back to app",
+                    "icon": "arrow-left",
+                    "route": "core.app.home"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "breadcrumb",
+                  "type": "kn.setup-breadcrumb",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "homeRoute": "core.setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "palette",
+                  "type": "kn.command-palette",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "region": "setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "header-slot",
+                  "type": "kn.shell-slot",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "slot": "shell.header"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "user-menu",
+                  "type": "kn.user-menu",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "sidebar": [
+                {
+                  "kind": "component",
+                  "id": "menu",
+                  "type": "kn.setup-menu",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "region": "setup",
+                    "layout": "sidebar"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "main": [
+                {
+                  "kind": "component",
+                  "id": "outlet",
+                  "type": "kn.outlet",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

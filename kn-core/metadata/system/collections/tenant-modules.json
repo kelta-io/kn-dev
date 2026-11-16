@@ -1,0 +1,192 @@
+{
+  "name": "tenant-modules",
+  "displayName": "Modules",
+  "description": "The tenant's module installs (kn-dev spec p4/03 C1): one per module, with the version it runs, its service principal and its lifecycle state. Written only by the install, upgrade and uninstall applies and by PATCH /api/tenant-modules/{id} (enabled).",
+  "table": "tenant_module",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "moduleId",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The module id."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 120
+      },
+      "description": "The installed version's name."
+    },
+    {
+      "name": "version",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The installed version."
+    },
+    {
+      "name": "tier",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "The installed version's tier: tenant."
+    },
+    {
+      "name": "source",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "Where the installed version is stored: tenant (the tenant's own store) or platform (the registry)."
+    },
+    {
+      "name": "origin",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "How the installed version arrived: fetched, registered or distribution."
+    },
+    {
+      "name": "url",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2048
+      },
+      "description": "The installed version's manifest URL; null for a distribution version."
+    },
+    {
+      "name": "baseUrl",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 2048
+      },
+      "description": "The installed version's base URL; null for a module without one."
+    },
+    {
+      "name": "enabled",
+      "type": "BOOLEAN",
+      "required": true,
+      "description": "Whether the install runs; the one attribute PATCH changes."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "active, pending, failed or disabled, derived from enabled, lastError, baseUrl and acknowledgedVersion (C21)."
+    },
+    {
+      "name": "lastError",
+      "type": "JSON",
+      "description": "Why the install failed: {code, detail, at}; null otherwise."
+    },
+    {
+      "name": "acknowledgedVersion",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The last version the module acknowledged."
+    },
+    {
+      "name": "noticeSequence",
+      "type": "INTEGER",
+      "required": true,
+      "description": "The sequence of the install's last lifecycle notice."
+    },
+    {
+      "name": "deliveredSequence",
+      "type": "INTEGER",
+      "required": true,
+      "description": "The sequence of the last notice settled."
+    },
+    {
+      "name": "grants",
+      "type": "JSON",
+      "required": true,
+      "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}."
+    },
+    {
+      "name": "settings",
+      "type": "JSON",
+      "required": true,
+      "description": "The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health."
+    },
+    {
+      "name": "installedAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the install was applied."
+    },
+    {
+      "name": "upgradedAt",
+      "type": "DATETIME",
+      "description": "When the last upgrade was applied."
+    },
+    {
+      "name": "moduleVersionType",
+      "type": "STRING",
+      "column": "module_version_type",
+      "required": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "The type of the moduleVersion relationship: module-versions."
+    },
+    {
+      "name": "moduleVersion",
+      "type": "LOOKUP",
+      "column": "module_version_ref",
+      "reference": {
+        "typeField": "moduleVersionType"
+      },
+      "description": "The installed version, in the tenant's store or the registry (source says which)."
+    },
+    {
+      "name": "principal",
+      "type": "LOOKUP",
+      "column": "principal_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The install's service principal (spec p4/02 C16)."
+    },
+    {
+      "name": "installedBy",
+      "type": "LOOKUP",
+      "column": "installed_by",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user who applied the install."
+    },
+    {
+      "name": "lastApply",
+      "type": "LOOKUP",
+      "column": "last_apply_id",
+      "reference": {
+        "collection": "tenant-module-applies"
+      },
+      "description": "The install's last apply."
+    }
+  ]
+}

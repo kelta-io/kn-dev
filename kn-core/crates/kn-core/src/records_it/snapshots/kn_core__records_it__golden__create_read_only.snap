@@ -1,0 +1,28 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "READ_ONLY_COLLECTION",
+        "detail": "Collection 'permissions' is read-only",
+        "meta": {
+          "path": "/api/permissions",
+          "requestId": "<request-id>"
+        },
+        "status": "403",
+        "title": "Forbidden"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "POST permissions",
+  "status": 403
+}

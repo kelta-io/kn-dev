@@ -1,0 +1,385 @@
+//! The port `kn-notify.send` against Postgres and the core stand-in of `api::tests` (kn-dev spec
+//! p4/07 C6, C22), as core's broker calls it.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+use super::*;
+use crate::api::tests::{Native, Stack, json_response, service_caller, system_caller};
+use axum::http::{Method, StatusCode};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::sync::{Arc, Mutex, atomic::Ordering};
+
+/// A caller of the call: the signed claim and the body's `caller`.
+struct From {
+    claim: kn_jose::call::Caller,
+    module: &'static str,
+    tier: &'static str,
+    install: Option<Uuid>,
+}
+
+fn identity() -> From {
+    From {
+        claim: system_caller("kn-identity"),
+        module: "kn-identity",
+        tier: "system",
+        install: None,
+    }
+}
+
+fn shop(principal: Uuid) -> From {
+    From {
+        claim: service_caller(principal),
+        module: "acc-shop",
+        tier: "tenant",
+        install: Some(Uuid::now_v7()),
+    }
+}
+
+/// An install principal of `tenant`: a `SERVICE` user, as core's spec p4/02 principals are.
+async fn principal(stack: &Stack, tenant: Uuid) -> Uuid {
+    let id = Uuid::now_v7();
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query("INSERT INTO public.platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,NULL,'SERVICE','ACTIVE',now())")
+        .bind(id)
+        .bind(tenant)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    id
+}
+
+fn body(from: &From, call_id: Uuid, input: Value) -> Value {
+    json!({
+        "callId": call_id, "port": PORT, "version": 1, "op": OP, "input": input,
+        "caller": {"module": from.module, "tier": from.tier, "tenantModule": from.install},
+        "timeoutMs": 5000
+    })
+}
+
+fn invite() -> Value {
+    json!({"to": "ada@example.com", "templateKey": "user.invite", "locale": "en",
+        "variables": {"firstName": "Ada", "actionUrl": "https://example.com/claim#SECRET-LINK"},
+        "record": {"type": "users", "id": Uuid::now_v7()}})
+}
+
+fn case(to: &str) -> Value {
+    json!({"to": to, "templateKey": "case.opened", "variables": {"number": "SECRET-NUMBER"}})
+}
+
+/// One call in `tenant`; the answer's status and body.
+async fn send_in(
+    stack: &Stack,
+    tenant: Uuid,
+    from: &From,
+    call_id: Uuid,
+    input: Value,
+) -> (StatusCode, Value) {
+    let body = body(from, call_id, input);
+    let key = call_id.to_string();
+    let response = stack
+        .native(&Native {
+            idempotency_key: Some(&key),
+            caller: Some(from.claim.clone()),
+            ..Native::post(PATH, tenant, &body)
+        })
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+async fn send(stack: &Stack, from: &From, call_id: Uuid, input: Value) -> Value {
+    let (status, answer) = send_in(stack, stack.core.a, from, call_id, input).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    answer
+}
+
+/// (source, module, sent_by, idempotency key) of tenant a's mail, oldest first.
+async fn rows(stack: &Stack) -> Vec<(String, Option<String>, Option<Uuid>, Option<String>)> {
+    let mut admin = stack.store.tdb.admin().await;
+    sqlx::query_as("SELECT source,module,sent_by,idempotency_key FROM notify.email_message WHERE tenant_id=$1 ORDER BY created_at,id")
+        .bind(stack.core.a)
+        .fetch_all(&mut admin)
+        .await
+        .unwrap()
+}
+
+/// C22: a system caller sends as its module id (secrets allowed, no user); another module sends as
+/// `module` with its id, as its principal; the log shows both, and `filter[module]` finds one.
+#[sqlx::test(migrations = false)]
+async fn source_is_the_callers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    stack
+        .core
+        .permissions
+        .lock()
+        .unwrap()
+        .retain(|p| p == "VIEW_EMAIL_LOG");
+    let first = send(&stack, &identity(), Uuid::now_v7(), invite()).await;
+    assert_eq!(first["output"]["status"], "QUEUED");
+    assert_eq!(first["output"]["locale"], "en");
+    assert_eq!(first["output"]["replayed"], false);
+    let principal = principal(&stack, stack.core.a).await;
+    let second = send(
+        &stack,
+        &shop(principal),
+        Uuid::now_v7(),
+        case("bob@example.com"),
+    )
+    .await;
+    assert!(second["output"]["id"].is_string(), "{second}");
+    let sent = rows(&stack).await;
+    assert_eq!(sent.len(), 2);
+    assert_eq!(
+        (sent[0].0.as_str(), sent[0].1.as_deref(), sent[0].2),
+        ("kn-identity", None, None)
+    );
+    assert_eq!(
+        (sent[1].0.as_str(), sent[1].1.as_deref(), sent[1].2),
+        ("module", Some("acc-shop"), Some(principal))
+    );
+    let response = stack
+        .request(
+            Method::GET,
+            "/alpha/api/notify/email-messages?filter[module]=acc-shop",
+            stack.core.a,
+            stack.core.user_a,
+            crate::api::AUDIENCE,
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let doc = json_response(response).await;
+    assert_eq!(doc["meta"]["page"]["total"], 1);
+    assert_eq!(doc["data"][0]["attributes"]["source"], "module");
+    assert_eq!(doc["data"][0]["attributes"]["module"], "acc-shop");
+    assert_eq!(
+        doc["data"][0]["relationships"]["sentBy"]["data"]["id"],
+        principal.to_string()
+    );
+    // A tier the signed claim contradicts is refused: a module cannot send as a system module.
+    let forged = From {
+        claim: service_caller(principal),
+        ..identity()
+    };
+    let (status, _) = send_in(&stack, stack.core.a, &forged, Uuid::now_v7(), invite()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let forged = From {
+        claim: system_caller("acc-shop"),
+        ..identity()
+    };
+    let (status, _) = send_in(&stack, stack.core.a, &forged, Uuid::now_v7(), invite()).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(rows(&stack).await.len(), 2);
+    stack.stop().await;
+}
+
+/// C22, R9: a caller that is not a system module cannot send a template with a secret variable;
+/// nothing renders or queues.
+#[sqlx::test(migrations = false)]
+async fn a_tenant_caller_cannot_send_a_secret_variable(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let refused = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        Uuid::now_v7(),
+        invite(),
+    )
+    .await;
+    assert_eq!(
+        refused,
+        json!({"error": {"name": "Notify.Invalid", "cause": "secretVariable at /templateKey"}})
+    );
+    assert!(rows(&stack).await.is_empty());
+    let unknown = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        Uuid::now_v7(),
+        json!({"to": "ada@example.com", "templateKey": "missing.key"}),
+    )
+    .await;
+    assert_eq!(unknown["error"]["name"], "Notify.UnknownTemplate");
+    let invalid = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        Uuid::now_v7(),
+        json!({"to": "ada@example.com", "templateKey": "case.opened", "tenantId": stack.core.b}),
+    )
+    .await;
+    assert_eq!(invalid["error"]["name"], "Notify.Invalid");
+    assert!(!invalid.to_string().contains(&stack.core.b.to_string()));
+    stack.stop().await;
+}
+
+/// C22: the tenant's module mail (2 an hour in the stand-in), every module together, is capped;
+/// past it `Notify.LimitExceeded` with the seconds; a replay is not counted; a system caller and
+/// another tenant are not capped by it.
+#[sqlx::test(migrations = false)]
+async fn module_mail_is_capped_per_tenant_and_a_replay_is_not_counted(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    let first = Uuid::now_v7();
+    let queued = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        first,
+        case("a@example.com"),
+    )
+    .await;
+    for _ in 0..3 {
+        let replay = send(
+            &stack,
+            &shop(principal(&stack, stack.core.a).await),
+            first,
+            case("a@example.com"),
+        )
+        .await;
+        assert_eq!(replay["output"]["id"], queued["output"]["id"]);
+        assert_eq!(replay["output"]["replayed"], true);
+    }
+    let other = From {
+        module: "acc-crm",
+        ..shop(principal(&stack, stack.core.a).await)
+    };
+    assert!(
+        send(&stack, &other, Uuid::now_v7(), case("b@example.com"))
+            .await
+            .get("output")
+            .is_some()
+    );
+    let refused = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        Uuid::now_v7(),
+        case("c@example.com"),
+    )
+    .await;
+    assert_eq!(refused["error"]["name"], "Notify.LimitExceeded");
+    let seconds: u64 = refused["error"]["cause"].as_str().unwrap().parse().unwrap();
+    assert!((1..=3600).contains(&seconds));
+    let replay = send(
+        &stack,
+        &shop(principal(&stack, stack.core.a).await),
+        first,
+        case("a@example.com"),
+    )
+    .await;
+    assert_eq!(replay["output"]["replayed"], true, "a replay past the cap");
+    assert!(
+        send(&stack, &identity(), Uuid::now_v7(), invite())
+            .await
+            .get("output")
+            .is_some()
+    );
+    let (status, other_tenant) = send_in(
+        &stack,
+        stack.core.b,
+        &shop(principal(&stack, stack.core.b).await),
+        Uuid::now_v7(),
+        case("d@example.com"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        other_tenant.get("output").is_some(),
+        "another tenant has its own hour"
+    );
+    stack.stop().await;
+}
+
+/// C22, R4: a repeated `Idempotency-Key` answers the first message, renders nothing and queues
+/// nothing; another key is another mail. The key must be the body's `callId`.
+#[sqlx::test(migrations = false)]
+async fn dedupe_on_the_idempotency_key(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    let call_id = Uuid::now_v7();
+    let first = send(&stack, &identity(), call_id, invite()).await;
+    stack.core.templates.store(false, Ordering::SeqCst);
+    let reads = stack.core.template_reads.load(Ordering::SeqCst);
+    let again = send(&stack, &identity(), call_id, invite()).await;
+    assert_eq!(again["output"]["id"], first["output"]["id"]);
+    assert_eq!(again["output"]["replayed"], true);
+    assert_eq!(
+        stack.core.template_reads.load(Ordering::SeqCst),
+        reads,
+        "no render"
+    );
+    stack.core.templates.store(true, Ordering::SeqCst);
+    let mut admin = stack.store.tdb.admin().await;
+    let outbox: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.outbox")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(outbox, 1);
+    assert_eq!(rows(&stack).await[0].3, Some(call_id.to_string()));
+    // The body's callId must be the signed Idempotency-Key.
+    let body = body(&identity(), Uuid::now_v7(), invite());
+    let response = stack
+        .native(&Native {
+            idempotency_key: Some(&call_id.to_string()),
+            caller: Some(system_caller("kn-identity")),
+            ..Native::post(PATH, stack.core.a, &body)
+        })
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    stack.stop().await;
+}
+
+/// A tracing writer into one buffer.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for Captured {
+    type Writer = Self;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+/// C6: a port call's input (a secret-marked variable), output and error cause reach no log line
+/// or span at any level.
+#[sqlx::test(migrations = false)]
+async fn bodies_are_never_logged(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let captured = Captured::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_span_events(tracing_subscriber::fmt::format::FmtSpan::FULL)
+        .with_writer(captured.clone())
+        .finish();
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let stack = Stack::new(pool, connect).await;
+    let sent = send(&stack, &identity(), Uuid::now_v7(), invite()).await;
+    let refused = send(&stack, &shop(principal(&stack, stack.core.a).await), Uuid::now_v7(), json!({"to": "ada@example.com", "templateKey": "case.opened", "variables": {"number": 7, "SECRET-MEMBER": "SECRET-VALUE"}})).await;
+    assert_eq!(refused["error"]["name"], "Notify.Invalid");
+    assert!(!refused.to_string().contains("SECRET-VALUE"));
+    let id = sent["output"]["id"].as_str().unwrap().to_owned();
+    stack.stop().await;
+    let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
+    for secret in [
+        "SECRET-LINK",
+        "SECRET-VALUE",
+        "ada@example.com",
+        "Ada",
+        id.as_str(),
+    ] {
+        assert!(!text.contains(secret), "{secret} was logged");
+    }
+}

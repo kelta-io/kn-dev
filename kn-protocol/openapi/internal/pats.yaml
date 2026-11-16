@@ -1,0 +1,70 @@
+# The edge's PAT feeds on core (spec p2/01 → Internal API; amends spec p1/10 → Credentials → PATs).
+# Never routed by the edge (it answers 404 for `/internal/**`). Caller: kn-edge only.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal PAT API
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. Every read and write runs in the named tenant's `TenantTx` (rule 4), never
+    one transaction across tenants. No answer and no log line carries a hash.
+paths:
+  /internal/pats/{tenantId}/{sha256}:
+    parameters:
+      - name: tenantId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+      - name: sha256
+        in: path
+        required: true
+        schema: { $ref: '../../schemas/internal/pat-lookup.v1.schema.json#/$defs/sha256' }
+    get:
+      operationId: lookupPat
+      description: |
+        The token whose hash is `sha256` in tenant `tenantId`, if its `revoked_at` is null
+        (expired or not). The edge calls it on a cache miss with the tenant it resolved from the
+        URL, under `edge.internal-call.timeout-ms`, and caches the answer for
+        `edge.pat.cache-ttl-seconds` (a `404` for `edge.pat.negative-ttl-seconds`).
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The token.
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/pat-lookup.v1.schema.json' }
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such token in that tenant, a revoked token, an unknown or non-routable tenant, or a malformed hash. No body.
+  /internal/pats/last-used:
+    post:
+      operationId: reportPatLastUsed
+      description: |
+        The edge's batched last-use report: every `edge.pat.last-used-window-seconds` (a changed
+        value applies at once), at most `edge.pat.last-used-max-tokens` items per call. Grouped by
+        tenant, one `TenantTx` each: `last_used_at = LEAST(at, now())` for each named token that
+        is not revoked and whose stamp is older. An unknown tenant is skipped. A failed call is
+        dropped by the edge (`lastUsedAt` is informational).
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/pat-lookup.v1.schema.json#/$defs/lastUsed' }
+      responses:
+        '204':
+          description: Stored.
+        '400':
+          description: A malformed body. No body.
+        '401':
+          description: A missing or wrong internal token.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.

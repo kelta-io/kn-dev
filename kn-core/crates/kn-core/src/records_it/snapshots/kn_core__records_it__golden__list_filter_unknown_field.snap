@@ -1,0 +1,31 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "INVALID_QUERY",
+        "detail": "Filter field does not exist in collection 'accounts'",
+        "meta": {
+          "field": "nope",
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "parameter": "filter[nope][eq]"
+        },
+        "status": "400",
+        "title": "Bad Request"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts?filter[nope][eq]=x",
+  "status": 400
+}

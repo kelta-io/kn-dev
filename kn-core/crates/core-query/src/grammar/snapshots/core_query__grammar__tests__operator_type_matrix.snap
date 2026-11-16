@@ -1,0 +1,17 @@
+---
+source: crates/core-query/src/grammar/tests.rs
+expression: "lines.join(\"\\n\")"
+---
+string: eq neq gt gte lt lte isnull contains starts ends icontains istarts iends ieq in
+text: eq neq gt gte lt lte isnull contains starts ends icontains istarts iends ieq in
+integer: eq neq gt gte lt lte isnull in
+float: eq neq gt gte lt lte isnull in
+decimal: eq neq gt gte lt lte isnull in
+boolean: eq neq isnull in
+date: eq neq gt gte lt lte isnull in
+datetime: eq neq gt gte lt lte isnull in
+json: eq neq isnull contains starts ends icontains istarts iends ieq in
+uuid: eq neq isnull in
+vector: isnull
+bytes: isnull
+reference: eq neq isnull in

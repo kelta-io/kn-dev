@@ -1,0 +1,262 @@
+//! The caller of an edge-forwarded request (spec p1/06 → Caller identity contract, C22, C24).
+//! Core learns who calls only from the `Kn-Assertion` the edge signs. For every request on a
+//! `/{slug}/…` route, in order:
+//!
+//! 1. verify the assertion (signature, `iss`, `aud`, lifetime, `htm` and `htu` against the
+//!    request as forwarded): `401`;
+//! 2. resolve the URL's slug through the tenant registry: unknown or not routable is `404`
+//!    `TENANT_NOT_FOUND`;
+//! 3. require the assertion's `tid` to be that tenant: `401`;
+//! 4. on a signed-in route, read the principal by `sub` in that tenant's `TenantTx`: a user who
+//!    is missing or not `ACTIVE` is `401`.
+//!
+//! No header but the verified assertion names a caller; a missing identity is never trusted.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use core_identity_data::me::Principal;
+use core_settings::api::{PrincipalSource, Refusal, RequestHead};
+use core_settings::authz;
+use core_tenancy::{Tenant, TenantRegistry};
+use futures::future::BoxFuture;
+use kn_db::Db;
+use kn_service::assertion::{Assertion, Verifier};
+
+use crate::principal;
+
+/// The status of a user who may call.
+const ACTIVE: &str = "ACTIVE";
+
+/// A verified caller.
+#[derive(Clone, Debug)]
+pub struct Caller {
+    /// The URL's tenant (routable).
+    pub tenant: Arc<Tenant>,
+    /// The principal, on a signed-in route.
+    pub principal: Principal,
+    /// Credential origin from the verified signed assertion, never inferred from Actor.
+    pub amr: Option<kn_service::assertion::Amr>,
+    /// The request's client for an audit event: the signed address and the `User-Agent` (spec
+    /// p2/11); `None` with no address and no agent.
+    pub client: Option<kn_audit::Client>,
+}
+
+/// The audit `client` of a request: `ip` from the verified assertion, never from a header.
+pub fn audit_client(ip: Option<std::net::IpAddr>, head: &RequestHead) -> Option<kn_audit::Client> {
+    let agent = head
+        .headers
+        .get(axum::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    (ip.is_some() || agent.is_some()).then(|| kn_audit::Client::new(ip, agent))
+}
+
+/// Verifies assertions and reads principals.
+#[derive(Clone)]
+pub struct Authenticator {
+    verifier: Arc<Verifier>,
+    tenants: TenantRegistry,
+    db: Db,
+    authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    settings: Option<kn_settings::Settings>,
+}
+
+/// `api.authz-refresh-wait-ms`: how long a request waits for its tenant's authorization
+/// bundle to be rebuilt after a config change before it answers `503` (`0` answers at once).
+pub const SNAPSHOT_REFRESH_WAIT: &str = core_api::records::AUTHZ_REFRESH_WAIT;
+
+impl std::fmt::Debug for Authenticator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Authenticator").finish_non_exhaustive()
+    }
+}
+
+/// The first path segment: the slug of an edge-forwarded request.
+fn slug_of(head: &RequestHead) -> &str {
+    head.uri.path().trim_start_matches('/').split('/').next().unwrap_or("")
+}
+
+impl Authenticator {
+    /// Verifies with `verifier` (its audience is this service), resolves slugs with `tenants`
+    /// and reads principals from `db`.
+    pub fn new(verifier: Verifier, tenants: TenantRegistry, db: Db) -> Self {
+        Self {
+            verifier: Arc::new(verifier),
+            tenants,
+            db,
+            authorization: None,
+            settings: None,
+        }
+    }
+
+    /// The settings the request-time waits read (`api.authz-refresh-wait-ms`).
+    pub fn with_settings(mut self, settings: kn_settings::Settings) -> Self {
+        self.settings = Some(settings);
+        self
+    }
+
+    /// Production current-grant source and request-evidence binding for the settings API.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
+    }
+
+    /// The tenant `id`, when it answers requests (`ACTIVE`): a run's (kn-dev spec p3/06 C2).
+    pub(crate) fn routable(&self, id: kn_db::TenantId) -> Option<Arc<Tenant>> {
+        self.tenants.get(id).filter(|tenant| tenant.is_routable())
+    }
+
+    /// Steps 1 to 3: the verified assertion and the URL's routable tenant.
+    pub fn tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
+        let assertion = self
+            .verifier
+            .verify(&head.headers, &head.method, &head.uri)
+            .map_err(|error| {
+                tracing::debug!(%error, "assertion refused");
+                Refusal::Unauthorized
+            })?;
+        let slug = slug_of(head);
+        let tenant = self
+            .tenants
+            .by_slug(slug)
+            .filter(|t| t.is_routable())
+            .ok_or_else(|| Refusal::TenantNotFound(slug.to_owned()))?;
+        if tenant.id.as_uuid() != assertion.tenant {
+            return Err(Refusal::Unauthorized);
+        }
+        Ok((tenant, assertion))
+    }
+
+    /// The verified assertion and the routable tenant its `tid` names, never the URL's: a public
+    /// route whose tenant must come only from the edge's assertion (spec p3/14 C6, the webhook
+    /// receiver). A tenant this process does not know, or one that is not routable, is refused
+    /// like a bad assertion.
+    pub fn asserted_tenant(&self, head: &RequestHead) -> Result<(Arc<Tenant>, Assertion), Refusal> {
+        let assertion = self
+            .verifier
+            .verify(&head.headers, &head.method, &head.uri)
+            .map_err(|error| {
+                tracing::debug!(%error, "assertion refused");
+                Refusal::Unauthorized
+            })?;
+        let id = kn_db::TenantId::from_uuid(assertion.tenant).map_err(|_| Refusal::Unauthorized)?;
+        let tenant = self
+            .tenants
+            .get(id)
+            .filter(|t| t.is_routable())
+            .ok_or(Refusal::Unauthorized)?;
+        Ok((tenant, assertion))
+    }
+
+    /// Steps 1 to 4: a signed-in caller.
+    pub async fn signed_in(&self, head: &RequestHead) -> Result<Caller, Refusal> {
+        let request_head = head;
+        let (tenant, assertion) = self.tenant(head)?;
+        let user = assertion.subject.ok_or(Refusal::NoCredential)?;
+        if let (Some(authorization), Some(settings)) = (&self.authorization, &self.settings) {
+            let wait = settings
+                .platform()
+                .millis_or(SNAPSHOT_REFRESH_WAIT, std::time::Duration::from_millis(5000));
+            if !wait.is_zero() {
+                // Out of time is still a 503 further on: this only spares the common case.
+                authorization.settled(tenant.id, wait).await;
+            }
+        }
+        let platform_admin = principal::grant_held(&self.db, tenant.id, user)
+            .await
+            .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        let mut tx = self
+            .db
+            .begin_tenant(&tenant.scope())
+            .await
+            .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        let read = principal::read(&mut tx, user, platform_admin)
+            .await
+            .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        // The durable head, in the same transaction: a change made through another replica is
+        // already committed here, whether or not its event has reached this one.
+        let head: Option<i64> = if self.authorization.is_some() {
+            sqlx::query_scalar("SELECT revision FROM authz_revision WHERE tenant_id = $1")
+                .bind(tenant.id.as_uuid())
+                .fetch_optional(tx.conn())
+                .await
+                .map_err(|e| Refusal::Unavailable(e.to_string()))?
+        } else {
+            None
+        };
+        tx.commit().await.map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        if let (Some(head), Some(authorization), Some(settings)) = (head, &self.authorization, &self.settings) {
+            let wait = settings
+                .platform()
+                .millis_or(SNAPSHOT_REFRESH_WAIT, std::time::Duration::from_millis(5000));
+            if !authorization.at_least(tenant.id, head, wait).await {
+                return Err(Refusal::Unavailable("authorization is converging".into()));
+            }
+        }
+        match read {
+            Some(principal) if principal.status == ACTIVE => Ok(Caller {
+                tenant,
+                principal,
+                amr: assertion.amr,
+                client: audit_client(assertion.client_ip, request_head),
+            }),
+            _ => Err(Refusal::Unauthorized),
+        }
+    }
+}
+
+/// The settings API's caller (spec p1/04 → `PrincipalSource`).
+impl PrincipalSource for Authenticator {
+    fn authenticated<'a>(
+        &'a self,
+        head: &'a RequestHead,
+    ) -> BoxFuture<'a, Result<core_settings::api::Authenticated, Refusal>> {
+        Box::pin(async move {
+            let caller = self.signed_in(head).await?;
+            let (permissions, authorization) = if let Some(source) = &self.authorization {
+                let evidence = crate::records::verified_evidence(source, &caller.principal, caller.amr)
+                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+                let permissions = source
+                    .with_input(caller.tenant.id, |input| {
+                        caller
+                            .principal
+                            .profile_id
+                            .and_then(|id| input.profiles.get(&id))
+                            .map(|profile| profile.permissions.clone())
+                            .unwrap_or_default()
+                    })
+                    .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
+                (permissions, Some(evidence))
+            } else {
+                (caller.principal.granted().map(str::to_owned).collect(), None)
+            };
+            Ok(core_settings::api::Authenticated {
+                principal: authz::Principal {
+                    tenant: caller.tenant.scope(),
+                    user_id: caller.principal.user_id,
+                    profile_id: caller.principal.profile_id,
+                    permissions,
+                    platform_admin: caller.principal.platform_admin,
+                    portal: caller.principal.user_type == "PORTAL",
+                },
+                authorization,
+                amr: caller.amr,
+            })
+        })
+    }
+
+    fn principal<'a>(&'a self, head: &'a RequestHead) -> BoxFuture<'a, Result<authz::Principal, Refusal>> {
+        Box::pin(async move {
+            let caller = self.signed_in(head).await?;
+            let permissions: BTreeSet<String> = caller.principal.granted().map(str::to_owned).collect();
+            Ok(authz::Principal {
+                tenant: caller.tenant.scope(),
+                user_id: caller.principal.user_id,
+                profile_id: caller.principal.profile_id,
+                permissions,
+                platform_admin: caller.principal.platform_admin,
+                portal: caller.principal.user_type == "PORTAL",
+            })
+        })
+    }
+}

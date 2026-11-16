@@ -1,0 +1,319 @@
+//! The core router.
+//!
+//! Every route the core service serves is added in [`routes`], through `kn_service::Routes`, so
+//! the snapshot below lists the full table a core listener serves (agent guide, rule 7). Accept
+//! a deliberate change with `cargo insta review`.
+//!
+//! The edge forwards a tenant's requests under its `/{slug}` prefix; each of those handlers
+//! verifies the request's `Kn-Assertion` against that slug first (spec p1/06 C22). The
+//! `/internal/**` routes are never forwarded: they check `KN_INTERNAL_TOKEN`.
+
+use axum::extract::FromRef;
+use core_api::RecordsState;
+use core_authz::{AuthzState, InternalState, RecordGate};
+use core_search::api::SearchState;
+use core_settings::api::ApiState;
+use core_settings::internal::{LayersState, QuotaUsageState};
+
+use crate::admission::routes::AdmissionState;
+use crate::audit::AuditState;
+use crate::edge::internal::EdgeState;
+use crate::realtime::CoreRealtime;
+use crate::vault::VaultState;
+use crate::webhooks::WebhookState;
+use core_modules::api::ModulesState;
+use kn_service::{RouteEntry, Routes};
+
+/// The state core's handlers share: one part per route module.
+#[derive(Clone)]
+pub struct CoreState {
+    layers: LayersState,
+    settings: ApiState,
+    quota_usage: QuotaUsageState,
+    authz: AuthzState,
+    internal: InternalState,
+    edge: EdgeState,
+    audit: AuditState,
+    records: RecordsState<RecordGate>,
+    realtime: CoreRealtime,
+    admission: AdmissionState,
+    search: SearchState<RecordGate>,
+    vault: VaultState,
+    webhooks: WebhookState,
+    config_git: crate::config_git::ConfigGit,
+    modules: ModulesState,
+    module_signing: crate::module_signing::ModuleSigningState,
+    module_routes: crate::module_routes::ModuleRoutes,
+    module_ui: core_modules::ui_files::UiFiles,
+    isolated_ui: core_modules::isolated_ui::IsolatedUi,
+    internal_calls: crate::internal::InternalCalls,
+}
+
+impl std::fmt::Debug for CoreState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreState").finish_non_exhaustive()
+    }
+}
+
+impl CoreState {
+    /// The state of every core route: one value per route group, wired once in `service()`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        layers: LayersState,
+        settings: ApiState,
+        quota_usage: QuotaUsageState,
+        authz: AuthzState,
+        internal: InternalState,
+        edge: EdgeState,
+        audit: AuditState,
+        records: RecordsState<RecordGate>,
+        realtime: CoreRealtime,
+        admission: AdmissionState,
+        search: SearchState<RecordGate>,
+        vault: VaultState,
+        webhooks: WebhookState,
+        config_git: crate::config_git::ConfigGit,
+        modules: ModulesState,
+        module_signing: crate::module_signing::ModuleSigningState,
+        module_routes: crate::module_routes::ModuleRoutes,
+        module_ui: core_modules::ui_files::UiFiles,
+        isolated_ui: core_modules::isolated_ui::IsolatedUi,
+        internal_calls: crate::internal::InternalCalls,
+    ) -> Self {
+        Self {
+            layers,
+            settings,
+            quota_usage,
+            authz,
+            internal,
+            edge,
+            audit,
+            records,
+            realtime,
+            admission,
+            search,
+            vault,
+            webhooks,
+            config_git,
+            modules,
+            module_signing,
+            module_routes,
+            module_ui,
+            isolated_ui,
+            internal_calls,
+        }
+    }
+}
+
+impl FromRef<CoreState> for core_modules::isolated_ui::IsolatedUi {
+    fn from_ref(state: &CoreState) -> Self {
+        state.isolated_ui.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::internal::InternalCalls {
+    fn from_ref(state: &CoreState) -> Self {
+        state.internal_calls.clone()
+    }
+}
+
+impl FromRef<CoreState> for core_modules::ui_files::UiFiles {
+    fn from_ref(state: &CoreState) -> Self {
+        state.module_ui.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::module_routes::ModuleRoutes {
+    fn from_ref(state: &CoreState) -> Self {
+        state.module_routes.clone()
+    }
+}
+
+impl FromRef<CoreState> for ModulesState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.modules.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::module_signing::ModuleSigningState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.module_signing.clone()
+    }
+}
+
+impl FromRef<CoreState> for WebhookState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.webhooks.clone()
+    }
+}
+
+impl FromRef<CoreState> for crate::config_git::ConfigGit {
+    fn from_ref(state: &CoreState) -> Self {
+        state.config_git.clone()
+    }
+}
+
+impl FromRef<CoreState> for VaultState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.vault.clone()
+    }
+}
+
+impl FromRef<CoreState> for SearchState<RecordGate> {
+    fn from_ref(state: &CoreState) -> Self {
+        state.search.clone()
+    }
+}
+
+impl FromRef<CoreState> for AdmissionState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.admission.clone()
+    }
+}
+
+impl FromRef<CoreState> for AuditState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.audit.clone()
+    }
+}
+
+impl FromRef<CoreState> for LayersState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.layers.clone()
+    }
+}
+
+impl FromRef<CoreState> for ApiState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.settings.clone()
+    }
+}
+
+impl FromRef<CoreState> for QuotaUsageState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.quota_usage.clone()
+    }
+}
+
+impl FromRef<CoreState> for AuthzState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.authz.clone()
+    }
+}
+
+impl FromRef<CoreState> for InternalState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.internal.clone()
+    }
+}
+
+impl FromRef<CoreState> for EdgeState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.edge.clone()
+    }
+}
+
+impl FromRef<CoreState> for RecordsState<RecordGate> {
+    fn from_ref(state: &CoreState) -> Self {
+        state.records.clone()
+    }
+}
+
+impl FromRef<CoreState> for CoreRealtime {
+    fn from_ref(state: &CoreState) -> Self {
+        state.realtime.clone()
+    }
+}
+
+fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
+    let routes = core_settings::internal::add(routes);
+    let routes = core_settings::internal::add_quota_usage(routes);
+    let routes = crate::admission::routes::add(routes);
+    let routes = core_authz::internal::add(routes);
+    let routes = crate::edge::internal::add(routes);
+    let routes = crate::audit::add(routes);
+    let routes = core_authz::api::add(routes);
+    let routes = core_authz::pats::add(routes);
+    let routes = core_authz::personal::add(routes);
+    let routes = core_settings::api::add(routes);
+    let routes = CoreRealtime::add(routes);
+    let routes = core_search::api::add::<CoreState, RecordGate>(routes);
+    let routes = crate::vault::add(routes);
+    let routes = crate::config_git::add(routes);
+    let routes = crate::flow_runs::add(routes);
+    let routes = crate::webhooks::add(routes);
+    let routes = core_modules::api::add(routes);
+    let routes = core_modules::installs::api::add(routes);
+    let routes = core_modules::health_api::add(routes);
+    let routes = core_modules::dead_api::add(routes);
+    let routes = core_modules::publish::add(routes);
+    let routes = core_modules::ports::add(routes);
+    let routes = crate::internal::add(routes);
+    let routes = core_modules::tasks_api::add(routes);
+    let routes = crate::module_signing::add(routes);
+    let routes = crate::module_routes::add(routes);
+    let routes = core_modules::ui_files::add(routes);
+    let routes = core_modules::isolated_ui::add(routes);
+    core_api::routes::add::<CoreState, RecordGate>(routes)
+}
+
+/// The core service's routes: the internal settings layers (spec p1/04), tenancy reads (spec
+/// p1/06) and edge feeds (spec p1/10), `/api/me/**`, the platform tenant API and the settings API
+/// (spec p1/04, p1/06), and record CRUD behind core-authz's gate (spec p1/08), the realtime socket (spec p2/02) and search (spec p2/32), with core's `405`
+/// envelope (spec p1/08 R3).
+pub fn routes(state: CoreState, settings: kn_settings::Settings) -> Routes {
+    table(Routes::new())
+        .method_not_allowed_fallback(
+            move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
+                core_api::routes::method_not_allowed(settings.clone(), id, head)
+            },
+        )
+        .with_state(state)
+}
+
+/// Every route [`routes`] registers.
+pub fn route_table() -> Vec<RouteEntry> {
+    table(Routes::new()).table().to_vec()
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_service::{Process, Routes, check_api_routes_have_a_policy, check_no_wildcard_under_api};
+
+    fn listener_table() -> Vec<kn_service::RouteEntry> {
+        let mut table = Process::new(crate::BUILD).route_table();
+        table.extend(super::route_table());
+        table
+    }
+
+    #[test]
+    fn route_table() {
+        let lines: Vec<String> = listener_table().iter().map(ToString::to_string).collect();
+        insta::assert_snapshot!(lines.join("\n"));
+    }
+
+    /// Spec p2/40 rule 2: every `/api` route is negotiated by kn-jsonapi (`406`, `415`, query
+    /// admission) before its handler runs. The one exception is the module JWKS (kn-dev spec
+    /// p4/02 C6), whose shape RFC 7517 mandates.
+    #[test]
+    fn api_routes_have_a_policy() {
+        if let Err(offending) = check_api_routes_have_a_policy(&super::table(Routes::new()), &[]) {
+            let offending: Vec<_> = offending
+                .into_iter()
+                .filter(|e| e.path != crate::module_signing::JWKS_PATH)
+                .collect();
+            assert!(
+                offending.is_empty(),
+                "API routes without a JSON:API policy: {offending:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_wildcard_under_api() {
+        let allowed: &[&str] = &[];
+        if let Err(offending) = check_no_wildcard_under_api(&listener_table(), allowed) {
+            panic!("catch-all routes under /api shadow specific routes: {offending:?}");
+        }
+    }
+}

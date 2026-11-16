@@ -1,0 +1,129 @@
+# Runbook: jobs and schedules
+
+Jobs (kn-dev spec p3/01) run a `job-types` entry on a `scheduled-jobs` row's cron, in its IANA
+time zone. Every `serve` process runs two background tasks:
+
+- `job scheduler`: every `jobs.scheduler.tick-seconds` it walks the routable tenants, one
+  `TenantTx` each, takes the due active rows (`FOR UPDATE SKIP LOCKED`), writes a `job_run` and a
+  `job_queue` row per slot to run, and moves `next_run_at`. Two processes never take one row, so
+  a slot runs at most once.
+- `job workers`: kn-sdk-rust's `kn-jobs` workers on `public.job_queue`, `jobs.workers` at a time,
+  at most `jobs.max-concurrent-per-tenant` per tenant across the processes. A claim holds a lease
+  of `jobs.lease-seconds`, renewed while the job runs; a lease that ran out is reclaimed by any
+  process. The `core.job-run` handler moves a run from `QUEUED` to `RUNNING` to its final status.
+
+`job_run` is the run log (`job-runs`, a log collection); `job_queue` is the delivery; a job that
+the queue gave up on is in `job_queue_dead`. Run the queries below as `kn_platform` (or a
+superuser) on the primary; the app role sees nothing outside a transaction that binds it.
+
+## A run's statuses
+
+| Status | Means |
+|---|---|
+| `QUEUED` | the run and its queue job are written; no worker has started it |
+| `RUNNING` | a worker runs it (`attempts` counts the attempts so far) |
+| `SUCCEEDED` | done; `output` is the type's summary, capped at `jobs.run.max-output-bytes` |
+| `FAILED` | `errorCode` says why: `HANDLER_FAILED`, `TIMEOUT`, `ABANDONED`, `TARGET_MISSING`, `PARAMETERS_INVALID` |
+| `SKIPPED` | a slot not run: `reason` `OVERLAP` (a run was in progress), `MISSED` (`missedRuns: skip`) or `MODULE_NOT_ACTIVE` (the type's module install is not `active`; a run now too) |
+
+## Stuck runs
+
+A run `QUEUED` or `RUNNING` for longer than its type's timeout plus a lease:
+
+```sql
+SELECT r.tenant_id, r.id, r.job_type, r.status, r.attempts, r.queued_at, r.started_at
+FROM job_run r
+WHERE r.status IN ('QUEUED', 'RUNNING') AND r.queued_at < now() - interval '2 hours'
+ORDER BY r.queued_at LIMIT 50;
+```
+
+Then look at its queue job (`payload->>'runId'` is the run):
+
+```sql
+SELECT id, tenant_id, kind, attempts, run_at, leased_until, last_error
+FROM job_queue WHERE payload->>'runId' = '<run id>';
+```
+
+- No queue row and none in `job_queue_dead`: the queue job was lost to a manual delete. Mark
+  the run `CANCELLED` (`UPDATE job_run SET status = 'CANCELLED', finished_at = now(), updated_at
+  = now() WHERE id = …`): with `overlap: skip`, its job runs again only once no run is in progress.
+- `run_at` in the future: it waits for a retry (`last_error` says why).
+- `leased_until` in the past and nothing claims it: no `serve` process runs the `job workers`
+  task, or every worker is busy. Check readiness and `jobs.workers`.
+- Every job of one tenant waits: that tenant is at `jobs.max-concurrent-per-tenant`.
+
+## Failed runs
+
+```sql
+SELECT tenant_id, id, job_type, error_code, error_detail, attempts, finished_at
+FROM job_run WHERE status = 'FAILED' ORDER BY finished_at DESC LIMIT 50;
+```
+
+| `errorCode` | Do |
+|---|---|
+| `PARAMETERS_INVALID` | the row's `parameters` no longer pass the type's `parametersSchema` (an upgrade changed it): fix the row |
+| `TARGET_MISSING` | the type is gone from `job-types`, or this binary has no engine for it: deactivate the row or deploy the module |
+| `TIMEOUT` | the run took longer than the least of the type's, the row's and `jobs.max-timeout-seconds` |
+| `HANDLER_FAILED` | the type failed, or a transient failure used up `retry.maxAttempts`: `errorDetail` says what |
+| `ABANDONED` | a worker's lease ran out too often (a process crashed or stalled mid-run) |
+
+## Dead queue jobs
+
+A queue job the workers gave up on is moved to `job_queue_dead` with its `reason` and last error. Its run is
+already final, so replaying one is rarely right; to look:
+
+```sql
+SELECT id, tenant_id, kind, attempts, reason, last_error, dead_at FROM job_queue_dead ORDER BY dead_at DESC LIMIT 50;
+```
+
+## Retention
+
+Every growing log has its own retention job type (kn-dev spec p3/04), run once per tenant on
+the queue like any job, each seeded as an active `scheduled-jobs` row at its own time:
+
+| Type | Seeded job (UTC) | Deletes | Window, dry-run |
+|---|---|---|---|
+| `core.job-runs.retention` | `job-runs-retention`, 03:17 | final runs that ended before the window, keeping each job's newest final run | `jobs.log-retention.max-age-days` (60), `.dry-run` |
+| `core.flow-runs.retention` | `flow-runs-retention`, 03:23 | final root flow runs that ended before the window, each with its child runs, step rows and signals (spec p3/08 C13); a tree with a run still open stays | the flow's `retentionDays`, else `flows.log-retention.max-age-days` (60); `flows.log-retention.dry-run` |
+| `core.history.retention` | `history-retention`, 03:29 | config (`record_version`) and record (`data_record_version`) versions created before the window, and with `history.retention.max-versions-per-record` above `0` a record's versions beyond its newest that many; never a record's newest | `history.retention.max-age-days` (365), `.dry-run` |
+| `core.audit.retention` | `audit-retention`, 03:41 | `audit_event` rows older than the window; `audit_receipt` rows stay | `audit.retention-days` (365, at least 30), `audit.retention.dry-run` |
+| `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |
+| `core.quota-usage.retention` | `quota-usage-retention`, 03:53 | `quota_usage` periods that ended before the window, by the key's period in the quota catalog; never a current period | `quota.retention.max-age-days` (400, at least 35; platform and tier), `.dry-run` |
+| `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |
+
+- **Arming.** Every type starts dry-run: a run selects what it would delete and deletes nothing.
+  Read a dry run's `output.matched`, then turn the type's `.dry-run` off for a tenant (or for the
+  platform). A run reads its window and dry-run once, at its start; a change applies to the next
+  run. The audit and token settings are guard settings: a personal access token cannot write
+  them (spec p2/31 R49).
+- **Output.** Every type's run has the same `output`: `dryRun`, `cutoff` (the run's start less
+  the window), `matched`, `deleted`, `remaining`. The run's `dryRun` column repeats `dryRun`.
+- **The bound.** A run deletes oldest first in batches of `retention.batch-size` (1000), at most
+  `retention.max-batches` (20) per log table, each batch its own short transaction. A run that
+  hit the bound says `remaining: true`; the next run continues. Nothing counts a table, so a dry
+  run's `matched` is bounded the same way. A run stopped mid-way keeps the batches it committed.
+- **Records.** A delete publishes no event and writes no version. The metric
+  `kn_retention_rows_total{type,outcome}` (`matched`, `deleted`) counts the rows; an armed audit
+  run that deleted rows also writes one `audit.retention-applied` entry (`cutoff`, `deleted`).
+  Each audit batch lowers `audit_storage_usage` by the rows and their recorded `payload_bytes` in
+  the same transaction.
+- **Native job calls** (kn-dev spec p4/07 C14–C17, C21). A type whose module has a non-withdrawn
+  distribution version runs only natively, never in an install: a signed native call
+  `POST {native address}/jobs/{key}` (`KN_NATIVE_MODULE_URLS`, `docs/modules.md` → Native calls)
+  with the job-call body below, `settings: {}`, `Idempotency-Key` the run's id and no access
+  token. The version must declare the job `runtime: native`, else the run fails `TARGET_MISSING`;
+  no address in this process, or a tenant that is not `ACTIVE`, is transient `MODULE_UNAVAILABLE`
+  (the type's retry runs it once the module is deployed). Answers map as below; a native module
+  has no breaker.
+- **Job calls** (kn-dev spec p4/04 C17, C18). Any other module's type runs in the tenant's install
+  of the module: a signed `POST {baseUrl}/jobs/{key}` (kn-protocol
+  `job-call.v1`) with `Idempotency-Key` = the run's id, within the least of the job's `timeoutMs`
+  and the run's remaining timeout. `200 {"output": {…}}` is stored on the run. A timeout, a
+  transport failure, a `5xx` or no principal token is transient (the type's retry). A `4xx`
+  fails the run `HANDLER_FAILED` with the module's first error code, or `HTTP <status>`; `202`
+  or a malformed answer fails it `MODULE_ANSWER_INVALID`. No install of the module in the
+  tenant, or a version that no longer declares the job: `TARGET_MISSING`. An install that is
+  not `active`: `SKIPPED`, reason `MODULE_NOT_ACTIVE`. A degraded install (open breaker): the
+  transient failure `MODULE_UNAVAILABLE`, so the run retries and may run once the module
+  recovers (`docs/modules.md` → Invocation).
+- **Not swept.** `platform_audit_event` rows wait for a platform-scope schedule (spec p3/04).

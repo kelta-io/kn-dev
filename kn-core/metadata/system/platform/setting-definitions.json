@@ -1,0 +1,5882 @@
+{
+  "resource": "setting-definitions",
+  "records": [
+    {
+      "key": "db.tenant-tx.statement-timeout-ms",
+      "label": "Tenant transaction statement timeout",
+      "description": "statement_timeout of every tenant transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "db.platform-tx.statement-timeout-ms",
+      "label": "Platform transaction statement timeout",
+      "description": "statement_timeout of every platform transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 3600000
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.idle-in-transaction-timeout-ms",
+      "label": "Idle in transaction timeout",
+      "description": "idle_in_transaction_session_timeout of every transaction.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 60000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.migrate.lock-timeout-ms",
+      "label": "Migrate lock timeout",
+      "description": "lock_timeout while migrate applies migrations; read when the run starts.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "db.pool.acquire-timeout-ms",
+      "label": "Pool acquire timeout",
+      "description": "How long a transaction waits for a pooled connection.",
+      "category": "db",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 120000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.shutdown.drain-delay-ms",
+      "label": "Shutdown drain delay",
+      "description": "After SIGTERM, listeners keep serving this long while readiness answers 503.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.shutdown.deadline-ms",
+      "label": "Shutdown deadline",
+      "description": "Total time from SIGTERM to exit; keep it below the pod's termination grace period.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.health.check-timeout-ms",
+      "label": "Health check timeout",
+      "description": "A health check that takes longer reports DOWN.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 30000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.startup.backoff-initial-ms",
+      "label": "Startup backoff, first delay",
+      "description": "First retry delay of a failed startup task or a restarted background task.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.startup.backoff-max-ms",
+      "label": "Startup backoff, largest delay",
+      "description": "The retry delay doubles up to this.",
+      "category": "service",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "service.log-filter",
+      "label": "Log filter",
+      "description": "tracing EnvFilter directives; KN_LOG, when set, overrides it on that process.",
+      "category": "service",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "x-kn-check": "log-filter"
+      },
+      "default": "info",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "telemetry.traces.sample-ratio",
+      "label": "Trace sample ratio",
+      "description": "Share of new root traces that are sampled; a child follows its parent.",
+      "category": "telemetry",
+      "schema": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "default": 1.0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "cache.backstop-ttl-seconds",
+      "label": "Cache backstop",
+      "description": "Every NATS-invalidated cache entry expires and every registry reloads after this long, so a lost event is stale at most this long.",
+      "category": "cache",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.page-size.default",
+      "label": "Default page size",
+      "description": "Records per page when a list request names no page size; clamped to query.page-size.max-http.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant",
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "query.page-size.max-http",
+      "label": "Largest page size",
+      "description": "The largest page size an HTTP list request may ask for.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "query.page-size.max-internal",
+      "label": "Largest internal page size",
+      "description": "The largest page size an internal list may use.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.filter.in-max-values",
+      "label": "Largest in filter",
+      "description": "The most values an 'in' list filter may name; more answers 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.cascade.max-records",
+      "label": "Largest cascade",
+      "description": "The most records a delete may remove with its MASTER_DETAIL cascade; past it the delete answers 409 CASCADE_TOO_LARGE and deletes nothing.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.include.max-depth",
+      "label": "Deepest include path",
+      "description": "The most relationship names one include path may chain (contacts.notes is two); a deeper path answers 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.include.max-paths",
+      "label": "Most include paths",
+      "description": "The most distinct include paths one request may name, the prefixes each path adds included; more answer 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.include.max-resources",
+      "label": "Most included resources",
+      "description": "The most resources the caller may read that one request's include may return; past it the request answers 400 INCLUDE_TOO_LARGE, never a truncated included.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.max-group-by",
+      "label": "Most groupBy fields",
+      "description": "The most fields one aggregate may group by; more answer 400 INVALID_QUERY.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.max-groups",
+      "label": "Most aggregate groups",
+      "description": "The most groups one aggregate may answer; past it the request answers 400 AGGREGATE_TOO_LARGE.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "query.aggregate.avg-scale",
+      "label": "Average digits",
+      "description": "The fractional digits an aggregate's average is rounded to, half to even.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 12
+      },
+      "default": 6,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "history.audit.default-range-seconds",
+      "label": "Setup audit default range",
+      "description": "Seconds of history the setup audit trail shows when a request names no start; at most history.audit.max-range-seconds.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2678400
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "history.audit.max-range-seconds",
+      "label": "Setup audit largest range",
+      "description": "The longest range in seconds one setup audit trail request may ask for.",
+      "category": "query",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 31622400
+      },
+      "default": 2678400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.request-timeout-seconds",
+      "label": "Request deadline",
+      "description": "How long a record request may run; past it the transaction rolls back and the answer is 503 QUERY_TIMEOUT. Below the 30 s shutdown deadline.",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 29
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.authz-refresh-wait-ms",
+      "label": "Authorization refresh wait",
+      "description": "How long a request waits for its tenant's authorization bundle to be rebuilt after a config change before it answers 503 DATABASE_BUSY. 0 answers at once.",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 10000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "api.retry-after-seconds",
+      "label": "Retry-After",
+      "description": "The Retry-After of a 503 DATABASE_BUSY answer.",
+      "category": "api",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "settings.value-max-bytes",
+      "label": "Largest setting value",
+      "description": "A setting value is at most this many bytes as compact JSON.",
+      "category": "settings",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "settings.cache.max-tenants",
+      "label": "Settings cache size",
+      "description": "Tenant snapshots each process keeps; a change empties the cache.",
+      "category": "settings",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "tenancy.default-tier",
+      "label": "Default tier",
+      "description": "The tier of a new tenant, and of a tenant whose edition is blank or unknown. A tier code.",
+      "category": "tenancy",
+      "schema": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+        "maxLength": 64,
+        "x-kn-check": "tier-code"
+      },
+      "default": "PROFESSIONAL",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "tenancy.reserved-slugs",
+      "label": "Reserved tenant slugs",
+      "description": "Slugs no new tenant may take, in addition to every top-level path segment the edge serves (spec p1/06 C6). Operator additions only, for example brand words; the edge's own segments are never listed here.",
+      "category": "tenancy",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{1,61}[a-z0-9]$",
+          "maxLength": 63
+        },
+        "uniqueItems": true,
+        "maxItems": 1000
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "tenancy.admin-profile",
+      "label": "First admin's profile",
+      "description": "The profile of the first admin user a new tenant gets (spec p1/06 C8). The name of a profile the core package installs.",
+      "category": "tenancy",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "x-kn-check": "core-profile"
+      },
+      "default": "System Administrator",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "platform.ui-base-url",
+      "label": "Web UI base URL",
+      "description": "The web UI base URL: http or https, no userinfo, query or fragment; a trailing slash is ignored. Claim-page links use this URL, or platform.public-base-url when blank (p2/13).",
+      "category": "platform",
+      "schema": {
+        "type": "string",
+        "maxLength": 2048,
+        "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$"
+      },
+      "default": "",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "platform.public-base-url",
+      "label": "Platform public base URL",
+      "description": "The public origin and base path for service links. Blank means no public base URL; claim links fall back here when platform.ui-base-url is blank (p2/13). It is the module issuer too (p4/02 C8), so a PAT or a service token cannot change it.",
+      "category": "platform",
+      "schema": {
+        "type": "string",
+        "maxLength": 2048,
+        "pattern": "^$|^https?://[^\\s/?#@]+(/[^\\s?#]*)?$"
+      },
+      "default": "",
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.signing.rotation-days",
+      "label": "Module signing rotation period",
+      "description": "P4/02 C3: the background task rotates a module signing ring whose current key became current more than this many days ago.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.signing.min-rotation-interval-seconds",
+      "label": "Module signing minimum rotation interval",
+      "description": "P4/02 C3: a non-emergency rotation less than this many seconds after the ring's last rotation answers 409 ROTATION_TOO_SOON.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.assertion.lifetime-seconds",
+      "label": "Module call assertion lifetime",
+      "description": "P4/02 C12: exp minus iat of a module call's signed assertion.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.jwks.max-age-seconds",
+      "label": "Module JWKS max age",
+      "description": "P4/02 C6: the Cache-Control max-age of GET /api/modules/.well-known/jwks.json.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.principal-token.timeout-ms",
+      "label": "Module principal token timeout",
+      "description": "P4/02 C22: the deadline of core's grant request to kn-identity for an install's service token.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.timeout-ms",
+      "label": "Module notice timeout",
+      "description": "P4/03 C22: the deadline of one lifecycle notice call (POST {baseUrl}/lifecycle); past it the call is retried.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.max-attempts",
+      "label": "Module notice attempts",
+      "description": "P4/03 C22: the most attempts of one lifecycle notice; the last failed attempt settles it as undelivered.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 12
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.notices.backoff-seconds",
+      "label": "Module notice backoff",
+      "description": "P4/03 C22: the wait before a lifecycle notice's second attempt, doubling per attempt.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.calls.connect-timeout-ms",
+      "label": "Module call connect timeout",
+      "description": "P4/04 C4: the connection deadline of a call to a module (an action, a job, a health check).",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.actions.max-response-bytes",
+      "label": "Module action answer size",
+      "description": "P4/04 C4, C12: the most bytes of an action's answer and of a task completion's output.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.tasks.max-duration-seconds",
+      "label": "Module task duration",
+      "description": "P4/04 C10: the longest a module task may wait, whatever its action declares.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.tasks.max-pending-per-install",
+      "label": "Pending module tasks per install",
+      "description": "P4/04 C10: the most pending tasks one install may hold; past it an async action raises Module.Unavailable.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.settings.max-bytes",
+      "label": "Module settings size",
+      "description": "P4/04 C19: the most bytes of a module's serialized setting defaults.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 262144
+      },
+      "default": 16384,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.credential-reads.max-per-minute",
+      "label": "Module credential reads per minute",
+      "description": "P4/04 C24: the most credential reads one install may make in a minute.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 6000
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.ports.max-calls-per-minute",
+      "label": "Port calls per minute",
+      "description": "P4/07 C8, C13: how many port calls one install may make in a minute through POST /api/port-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.ports.max-payload-bytes",
+      "label": "Port call payload limit",
+      "description": "P4/07 C8, C12, C13: the most bytes a port call's input and its provider's answer may each have; a larger input is 400 maxBytes, a larger answer 502 PORT_ANSWER_INVALID.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.health.timeout-ms",
+      "label": "Module health check timeout",
+      "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.health.checks-per-minute",
+      "label": "Module health checks per minute",
+      "description": "P4/04 C32: the most health checks on demand for one install in a minute.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 12,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.failure-threshold",
+      "label": "Module breaker threshold",
+      "description": "P4/04 C28: the consecutive counted failures that open an install's breaker.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.open-seconds",
+      "label": "Module breaker first wait",
+      "description": "P4/04 C28, C30: how long an opened breaker waits before its first health probe; each failed probe doubles the wait, up to modules.breaker.max-open-seconds.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 3600,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-open-seconds",
+          "atLeast": 5
+        }
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.breaker.max-open-seconds",
+      "label": "Module breaker longest wait",
+      "description": "P4/04 C30: the longest wait between an open breaker's health probes.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-body-bytes",
+      "label": "Module route body cap",
+      "description": "P4/06 C13: the largest request body of a module route call; a route's own maxBodyBytes applies when smaller. A declared Content-Length over the cap is 413 before a byte is read.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-response-bytes",
+      "label": "Module route answer cap",
+      "description": "P4/06 C16: the largest body of an http module route's answer. A Content-Length over it is 502 MODULE_RESPONSE_INVALID (TOO_LARGE); a body that passes it while streaming is cut.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 67108864
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.response-media-types",
+      "label": "Module route answer media types",
+      "description": "P4/06 C16: the media type essences (type/subtype, lower case, no parameters) a module route's answer may have; `type/*+suffix` allows a structured suffix. A body of any other type is 502 MODULE_RESPONSE_INVALID (CONTENT_TYPE). Types a browser runs or renders as a document are refused here (the check `passive-media-types`): text/html, application/xhtml+xml, image/svg+xml, every xml type, every javascript type and text/css. text/event-stream is used only by sse routes.",
+      "category": "modules",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 127,
+          "pattern": "^[a-z0-9][a-z0-9!#$&^_.-]*/(?:\\*\\+[a-z0-9][a-z0-9.-]*|[a-z0-9][a-z0-9!#$&^_.+-]*)$"
+        },
+        "uniqueItems": true,
+        "maxItems": 64,
+        "x-kn-check": "passive-media-types"
+      },
+      "default": [
+        "application/json",
+        "application/*+json",
+        "text/event-stream",
+        "text/plain",
+        "text/csv",
+        "application/pdf",
+        "application/octet-stream",
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.stream-idle-timeout-ms",
+      "label": "Module stream idle timeout",
+      "description": "P4/06 C18, C19: an sse stream without a byte from the module, or a socket without a message either way, ends after this long.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 3600000
+      },
+      "default": 300000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.stream-max-seconds",
+      "label": "Module stream lifetime",
+      "description": "P4/06 C18, C19: an sse stream or a socket ends this long after it opened.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.ws-max-message-bytes",
+      "label": "Module socket message cap",
+      "description": "P4/06 C19: a WebSocket message over this size closes both legs with 1009.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 16777216
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-in-flight",
+      "label": "Module route calls per replica",
+      "description": "P4/06 C17: the route calls one core replica holds open at once; one more is 503 MODULE_BUSY with Retry-After: 1.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536
+      },
+      "default": 512,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-in-flight-per-tenant",
+      "label": "Module route calls per tenant",
+      "description": "P4/06 C17: the route calls one core replica holds open for one tenant.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-in-flight-public-per-tenant",
+      "label": "Public module route calls per tenant",
+      "description": "P4/06 C17: the public route calls one core replica holds open for one tenant, inside the tenant's cap, so anonymous traffic cannot take its other route calls.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-streams",
+      "label": "Module streams per replica",
+      "description": "P4/06 C17: the open sse streams and sockets of module routes on one core replica.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536
+      },
+      "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-streams-per-tenant",
+      "label": "Module streams per tenant",
+      "description": "P4/06 C17: the open sse streams and sockets of one tenant's module routes on one core replica.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65536
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.routes.max-buffered-bytes",
+      "label": "Module route body buffer",
+      "description": "P4/06 C13, C17: the bytes one core replica reserves for the request bodies of route calls being read and held; a call whose cap does not fit is 503 MODULE_BUSY.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4194304,
+        "maximum": 17179869184
+      },
+      "default": 268435456,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.backoff-seconds",
+      "label": "Module event retry delays",
+      "description": "P4/05 C13: the delay before each retry of a module delivery, in seconds; a delivery is tried once more than the list is long, then dead-lettered.",
+      "category": "modules",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 86400
+        }
+      },
+      "default": [
+        5,
+        30,
+        120,
+        600,
+        3600
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.max-in-flight",
+      "label": "Module deliveries in flight per install",
+      "description": "P4/05 C10, C14: the deliveries of one install the broker hands out at once, across every replica; 1 delivers in order.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 256
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.max-payload-bytes",
+      "label": "Largest published module event",
+      "description": "P4/05 C22: the largest serialized payload POST /api/module-events takes; a larger one is 400 maxBytes. A set events.max-payload-bytes lowers it.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.events.publish-max-per-minute",
+      "label": "Module event publishes per install per minute",
+      "description": "P4/05 C22: the events one install may publish in a minute; one more is 429.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "ui.http.timeout-ms",
+      "label": "Shell request timeout",
+      "description": "How long the shell waits for an API or issuer answer before it shows a retry (spec p1/11). Until the shell has read the settings it uses the default.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 120000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.manifest.recheck-seconds",
+      "label": "Manifest recheck interval",
+      "description": "How often, in seconds, an open shell re-reads its manifest while the socket is down or the setup host is mounted (spec p2/33 R27).",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 3600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.menus.max-items",
+      "label": "Items in a menu",
+      "description": "Links and groups one shared menu may hold (spec p2/22).",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.menus.max-counts",
+      "label": "Count badges per menu",
+      "description": "The most count badges (a link's `count`) one menu may hold, and the most the shell renders across the menus on screen (spec p3/12 C10). A lowered value refuses no saved menu.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.realtime.min-refetch-ms",
+      "label": "Least time between event refetches",
+      "description": "How long, in milliseconds, the shell waits between two reads it makes because a realtime frame that names no changed row arrived: a menu count, a record page with nothing pending (spec p3/12 C4, C10). The first frame reads at once when the last read is older; later ones fold into one at the interval's end.",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.favorites.max",
+      "label": "Favorites per user",
+      "description": "Items one user's personal menu may hold (spec p2/22).",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.nav.menu",
+      "label": "First app menu",
+      "description": "The app menu a user opens first (spec p2/22). A value that names no visible menu falls back to the first one.",
+      "category": "ui",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.list.page-sizes",
+      "label": "List page sizes",
+      "description": "The page sizes a list's pager offers, ascending (spec p2/28). A list view's pageSize may be 1 to the largest one.",
+      "category": "ui",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "default": [
+        10,
+        25,
+        50,
+        100
+      ],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.list-views.max-personal-per-collection",
+      "label": "Saved views per collection",
+      "description": "The personal list views one user may save for one collection (spec p2/28).",
+      "category": "ui",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "ui.list.mode-choices",
+      "label": "List modes",
+      "description": "The mode a user switched each list view to (spec p2/28): a view id to table, kanban, calendar or gallery. It wins over the view's own mode on that user's next visit; the view does not change. Its size is bounded by settings.value-max-bytes.",
+      "category": "ui",
+      "schema": {
+        "type": "object",
+        "additionalProperties": {
+          "enum": [
+            "table",
+            "kanban",
+            "calendar",
+            "gallery"
+          ]
+        }
+      },
+      "default": {},
+      "allowedScopes": [
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.theme.active",
+      "label": "Theme",
+      "description": "The ui-themes row a tenant or profile uses (spec p2/23). Null is the built-in theme. A theme this names cannot be deleted.",
+      "category": "ui.theme",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$",
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "ui-themes"
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant",
+        "profile"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.theme.mode",
+      "label": "Color mode",
+      "description": "Light, dark or system, which follows the browser's prefers-color-scheme (spec p2/23). Null is the theme's defaultMode.",
+      "category": "ui.theme",
+      "schema": {
+        "enum": [
+          "light",
+          "dark",
+          "system",
+          null
+        ]
+      },
+      "default": null,
+      "allowedScopes": [
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.density",
+      "label": "Density",
+      "description": "Compact, normal or comfortable controls and tables (spec p2/23). Null is the theme's density.",
+      "category": "ui.theme",
+      "schema": {
+        "enum": [
+          "compact",
+          "normal",
+          "comfortable",
+          null
+        ]
+      },
+      "default": null,
+      "allowedScopes": [
+        "profile",
+        "user"
+      ],
+      "exposure": "client",
+      "userEditable": true
+    },
+    {
+      "key": "ui.map.image-url",
+      "label": "Map image URL",
+      "description": "The static map image a geolocation field shows on a record's detail (spec p2/05): an https:// URL template with the placeholders {lat}, {lng}, {zoom}, {width}, {height}, {style} and {token}, each filled URL-encoded. Unset: no map image. Add its origin to edge.image-origins.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048,
+        "x-kn-check": "map-image-url"
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.style",
+      "label": "Map style",
+      "description": "The map provider's style id, filled into {style} of ui.map.image-url.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 200
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.access-token",
+      "label": "Map access token",
+      "description": "The map provider's browser token, filled into {token} of ui.map.image-url: a public token every browser sees, never a secret key.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 2048
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "ui.map.zoom",
+      "label": "Map zoom",
+      "description": "The zoom level filled into {zoom} of ui.map.image-url; unset means 14.",
+      "category": "ui.map",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 22
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "users.locale.default",
+      "label": "Default locale",
+      "description": "The locale of a new user who names none.",
+      "category": "users",
+      "schema": {
+        "type": "string",
+        "maxLength": 35,
+        "pattern": "^[a-z]{2,3}(_[A-Z]{2})?$"
+      },
+      "default": "en_US",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "users.timezone.default",
+      "label": "Default time zone",
+      "description": "The time zone of a new user who names none. An IANA time zone name.",
+      "category": "users",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64,
+        "x-kn-check": "time-zone"
+      },
+      "default": "UTC",
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "metadata.validation-rules.max-per-collection",
+      "label": "Validation rules per collection",
+      "description": "How many validation rules one collection can hold. Every write runs every active rule of its collection.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "metadata.ddl.lock-timeout-ms",
+      "label": "DDL lock timeout",
+      "description": "How long a collection or field change waits for the tenant's DDL lock and its table locks before it answers 503 SCHEMA_BUSY.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "metadata.validation.regex-backtrack-limit",
+      "label": "Pattern backtrack limit",
+      "description": "Backtracking steps a field pattern with look-around or back-references may take.",
+      "category": "metadata",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 100000000
+      },
+      "default": 1000000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.max-payload-bytes",
+      "label": "Largest event payload",
+      "description": "Events larger than this are slimmed; 0 = the server's max_payload minus 65536 bytes.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 67108864
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.tasks",
+      "label": "Relay drain tasks",
+      "description": "Outbox drain tasks per process.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.batch-size",
+      "label": "Relay batch size",
+      "description": "Outbox rows per drain iteration.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.poll-ms",
+      "label": "Relay poll interval",
+      "description": "How long an idle drain task waits before it looks again.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 60000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.ack-timeout-ms",
+      "label": "Relay ack timeout",
+      "description": "The limit on each publish and each ack.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.relay.idle-in-transaction-timeout-ms",
+      "label": "Relay transaction guard",
+      "description": "idle_in_transaction_session_timeout of a relay transaction.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.outbox.stats-interval-ms",
+      "label": "Outbox stats interval",
+      "description": "How often the outbox depth and oldest-age gauges are read.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 600000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.broadcast.idle-heartbeat-ms",
+      "label": "Broadcast idle heartbeat",
+      "description": "Two missed heartbeats recreate a broadcast consumer.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.subscribe.retry-ms",
+      "label": "Subscribe retry",
+      "description": "Wait between subscribe attempts while a stream or the server is missing.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stale-filter.max-records",
+      "label": "Stale filter size",
+      "description": "Records the stale-event filter remembers.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-records.max-age-ms",
+      "label": "Stream kelta-records: max age",
+      "description": "How long the kelta-records stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-records.duplicate-window-ms",
+      "label": "Stream kelta-records: duplicate window",
+      "description": "The kelta-records stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-events.max-age-ms",
+      "label": "Stream kelta-events: max age",
+      "description": "How long the kelta-events stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kelta-events.duplicate-window-ms",
+      "label": "Stream kelta-events: duplicate window",
+      "description": "The kelta-events stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-module-deliveries.max-age-ms",
+      "label": "Stream kn-module-deliveries: max age",
+      "description": "How long the kn-module-deliveries stream keeps a delivery no consumer took (P4/05 C9); applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 604800000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-module-deliveries.duplicate-window-ms",
+      "label": "Stream kn-module-deliveries: duplicate window",
+      "description": "The kn-module-deliveries stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-config.max-age-ms",
+      "label": "Stream kn-config: max age",
+      "description": "How long the kn-config stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 86400000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-config.duplicate-window-ms",
+      "label": "Stream kn-config: duplicate window",
+      "description": "The kn-config stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-inval.max-age-ms",
+      "label": "Stream kn-inval: max age",
+      "description": "How long the kn-inval stream keeps a message; applied by migrate and streams sync.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 60000,
+        "maximum": 31536000000
+      },
+      "default": 300000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-inval.duplicate-window-ms",
+      "label": "Stream kn-inval: duplicate window",
+      "description": "The kn-inval stream's duplicate window: at least 2 minutes, or the max age when that is shorter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "max-age-ms",
+          "atLeast": 120000
+        }
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.max-per-tenant",
+      "label": "Realtime sockets per tenant",
+      "description": "Open realtime sockets one tenant may hold on one core replica; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-per-user",
+      "label": "Realtime sockets per user",
+      "description": "Open realtime sockets one user may hold on one core replica; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-per-process",
+      "label": "Realtime sockets per replica",
+      "description": "Open realtime sockets one core replica holds; one over answers 101, then close 1013.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.max-subscriptions",
+      "label": "Realtime subscriptions per socket",
+      "description": "Collections one realtime socket may subscribe to; one more answers the error SUBSCRIPTION_LIMIT.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "realtime.socket.max-message-bytes",
+      "label": "Realtime message size",
+      "description": "Largest client message, in bytes; a larger one closes the socket with 1009.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.client-messages-per-minute",
+      "label": "Realtime client message rate",
+      "description": "Client messages one socket may send per minute; one more closes the socket with 1008.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.send-queue-messages",
+      "label": "Realtime send queue",
+      "description": "Messages queued for one socket; a full queue is replaced by one resync.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 16,
+        "maximum": 65536
+      },
+      "default": 256,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.socket.ping-interval-ms",
+      "label": "Realtime ping interval",
+      "description": "Interval of the server's pings; a socket silent for two intervals is dropped. Keep it below half of edge.upstream.ws-idle-timeout-ms.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 5000,
+        "maximum": 300000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "realtime.delivery.max-concurrent-reads",
+      "label": "Realtime re-reads in flight",
+      "description": "Re-reads of events the per-event check cannot decide, in flight on one core replica.",
+      "category": "realtime",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "pat.max-live-per-user",
+      "label": "Personal access tokens per user",
+      "description": "The most live (not revoked, not expired) personal access tokens one user may hold; a mint over it answers 409 TOO_MANY_TOKENS (spec p2/01).",
+      "category": "security",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "pat.max-lifetime-days",
+      "label": "Personal access token lifetime",
+      "description": "The longest a personal access token may live, in days: a mint's expiresAt is at most this many days from now (spec p2/01).",
+      "category": "security",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "pat.self-service-enabled",
+      "label": "Self-service personal access tokens",
+      "description": "Whether users may mint their own personal access tokens. Off, only an admin with MANAGE_USERS mints them; listing and revoking always work (spec p2/01 D5).",
+      "category": "security",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant",
+        "profile"
+      ],
+      "exposure": "client",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "quota.max-users",
+      "label": "Users",
+      "description": "Staff seats: INTERNAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "users",
+        "where": {
+          "userType": [
+            "INTERNAL"
+          ],
+          "status": [
+            "ACTIVE",
+            "LOCKED",
+            "PENDING_ACTIVATION"
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.max-portal-users",
+      "label": "Portal users",
+      "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "users",
+        "where": {
+          "userType": [
+            "PORTAL"
+          ],
+          "status": [
+            "ACTIVE",
+            "LOCKED",
+            "PENDING_ACTIVATION"
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.max-collections",
+      "label": "Collections",
+      "description": "Active collections the tenant defines (system collections do not count). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "collections",
+        "where": {
+          "systemCollection": [
+            false
+          ],
+          "active": [
+            true
+          ]
+        }
+      }
+    },
+    {
+      "key": "quota.ui-slot-assignments",
+      "label": "UI slot assignments",
+      "description": "Slot assignments the tenant keeps (spec p2/34 R24). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "ui-slot-assignments"
+      }
+    },
+    {
+      "key": "quota.ui-messages",
+      "label": "UI messages",
+      "description": "Message rows the tenant keeps, seeded copy included (spec p2/41 → Copy). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "ui-messages"
+      }
+    },
+    {
+      "key": "quota.ui-routes",
+      "label": "UI routes",
+      "description": "Route rows the tenant keeps, seeded rows included (spec p2/33 R22): the manifest is not paged. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "ui-routes"
+      }
+    },
+    {
+      "key": "quota.max-fields-per-collection",
+      "label": "Fields per collection",
+      "description": "Active fields of one collection, its audit fields included. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "fields",
+        "where": {
+          "active": [
+            true
+          ]
+        },
+        "per": "collectionId"
+      }
+    },
+    {
+      "key": "quota.api-calls-per-day",
+      "label": "API calls per day",
+      "description": "A rate envelope: a value of D allows D / 86400 calls a second with a burst of about D x edge.rate-limit.burst-seconds / 86400, so D = 100000 is about 1.16 a second and a burst of 12, which a page's startup fan-out can exceed. It is not a strict daily cap; usage is advisory. 0 refuses every authenticated API call. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "period",
+        "period": "day"
+      }
+    },
+    {
+      "key": "quota.guest-api-calls-per-day",
+      "label": "Guest API calls per day",
+      "description": "Anonymous API calls per UTC day, counted by the edge apart from quota.api-calls-per-day. Empty (null) keeps guests out: it is never no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quota.guest-records-per-day",
+      "label": "Guest records per day",
+      "description": "Anonymous create attempts per UTC day, counted by the edge; a failed attempt spends it. Empty (null) keeps guests out: it is never no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quota.guest-max-concurrent",
+      "label": "Guest requests in flight",
+      "description": "How many anonymous requests of one tenant one process serves at once, counted in the edge and again in core.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 4,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "quotas.member.max-per-collection",
+      "label": "Member quotas per collection",
+      "description": "How many active member quotas (kn-dev spec p4/13 C5) one collection may carry. Every write of the collection reads and counts for each of them.",
+      "category": "quota",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "tenancy.request-concurrency",
+      "label": "Requests in flight per tenant",
+      "description": "How many API requests of one tenant one core process serves at once; one more answers 503 TENANT_CONCURRENCY_LIMIT with Retry-After: 1.",
+      "category": "tenancy",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true
+    },
+    {
+      "key": "formula.max-expression-bytes",
+      "label": "Formula expression byte limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-nesting",
+      "label": "Formula nesting limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 512
+      },
+      "default": 512,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-evaluation-steps",
+      "label": "Formula evaluation work limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000000
+      },
+      "default": 1000000,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.max-output-bytes",
+      "label": "Formula output byte limit",
+      "description": "Effective tenant formula budget, bounded by the shared native/WASM engine hard maximum.",
+      "category": "formula",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 1048576,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "formula.time-zone",
+      "label": "Formula time zone",
+      "description": "UTC, a fixed offset or an IANA name from the shared formula engine pinned timezone database.",
+      "category": "formula",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 255,
+        "x-kn-check": "formula-time-zone"
+      },
+      "default": "UTC",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": false
+    },
+    {
+      "key": "audit.retention-days",
+      "label": "Audit retention",
+      "description": "Audit entries older than this are deleted by core.audit.retention, at least 30 days (spec p3/04 C10). A guard setting: a personal access token cannot shorten it.",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
+      "key": "audit.queue.max-bytes",
+      "label": "Audit stream size",
+      "description": "The KN_AUDIT stream's byte bound; applied by migrate and streams sync. A full stream refuses publication.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 268435456,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.stream.kn-audit.duplicate-window-ms",
+      "label": "Stream kn-audit: duplicate window",
+      "description": "The KN_AUDIT stream's duplicate window.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 31536000000
+      },
+      "default": 120000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.max-bytes",
+      "label": "Ordinary audit lane",
+      "description": "The ordinary lane's limit, per tenant and source.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.containment-bytes",
+      "label": "Containment audit lane",
+      "description": "The containment lane's limit, per tenant and source; also its margin past the storage watermark.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1073741824
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.intake.max-pending-bytes",
+      "label": "Intake audit lane",
+      "description": "The intake lane's limit, per tenant.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 1073741824
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.storage.max-bytes",
+      "label": "Audit storage watermark",
+      "description": "Per-tenant stored audit bytes at which ordinary closes.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1073741824,
+        "maximum": 1099511627776
+      },
+      "default": 10737418240,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.member.max-per-minute",
+      "label": "Member audit limit",
+      "description": "A member's own audited events a minute, per tenant, source and process.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.storage.intake-close-percent",
+      "label": "Intake close percent",
+      "description": "Stored bytes, as a percent of the watermark, at which intake closes.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "audit.capacity.refresh-ms",
+      "label": "Audit pass interval",
+      "description": "How often the pending pass runs; the window closer's longest sleep.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.pending.republish-seconds",
+      "label": "Audit republish interval",
+      "description": "Least time between a pending record's publication attempts.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "audit.event.charge-bytes",
+      "label": "Audit charge",
+      "description": "Charge per observation.",
+      "category": "audit",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 1024,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.handler-timeout-ms",
+      "label": "Work consumer handler timeout",
+      "description": "How long a work consumer's handler may run; below the ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 600000
+      },
+      "default": 25000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.ack-wait-ms",
+      "label": "Work consumer ack wait",
+      "description": "The work consumer's ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 3600000
+      },
+      "default": 30000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.kn-module-deliveries.ack-wait-ms",
+      "label": "Module delivery ack wait",
+      "description": "P4/05 C10: the ack wait of each install's delivery consumer; above the handler timeout.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 31000,
+        "maximum": 3600000
+      },
+      "default": 45000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "events.consumer.kn-module-deliveries.handler-timeout-ms",
+      "label": "Module delivery handler timeout",
+      "description": "P4/05 C10: how long one delivery may run; above the largest subscription timeoutMs and at most the ack wait.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 30001,
+        "maximum": 3600000,
+        "x-kn-check": {
+          "name": "window-of",
+          "sibling": "ack-wait-ms"
+        }
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "events.consumer.max-deliver",
+      "label": "Work consumer max deliver",
+      "description": "Deliveries before a message moves to the dead letter.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "events.consumer.nak-delay-ms",
+      "label": "Work consumer nak delay",
+      "description": "The delay of a redelivery.",
+      "category": "events",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-items",
+      "label": "Export max items",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-files",
+      "label": "Export max files",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 400000
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-content-bytes",
+      "label": "Export max content bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 134217728
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-response-bytes",
+      "label": "Export max response bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-graph-edges",
+      "label": "Export max graph edges",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-schema-nodes",
+      "label": "Export max schema nodes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-schema-depth",
+      "label": "Export max schema depth",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 128
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "export.max-platform-definition-bytes",
+      "label": "Export max platform definition bytes",
+      "description": "P2/20 bounded export work control; exceeding it refuses whole export without truncation. No authority or tenant override.",
+      "category": "export",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "ui.views.max-bytes",
+      "label": "Largest view definition",
+      "description": "The most bytes of canonical JSON a view definition may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-nodes",
+      "label": "Most nodes in a view",
+      "description": "The most nodes one view may hold, every slot included. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-depth",
+      "label": "Deepest view tree",
+      "description": "How deeply a view's nodes, and state schemas, may nest. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 128
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-sources",
+      "label": "Most sources in a view",
+      "description": "The most sources one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 12,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-actions",
+      "label": "Most actions in a view",
+      "description": "The most actions one view may declare. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-source-concurrency",
+      "label": "Concurrent view sources",
+      "description": "How many sources of one view may read at once. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-source-page-size",
+      "label": "Largest view source page",
+      "description": "The largest page a view's query source may ask for. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-binding-segments",
+      "label": "Longest binding path",
+      "description": "The most segments a source binding's path may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.source-timeout-ms",
+      "label": "View source timeout",
+      "description": "How long a view's source read may take, in milliseconds. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 5000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.max-actions-per-event",
+      "label": "Most actions per event",
+      "description": "How many actions one component event may run. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.catalog-max-components",
+      "label": "Most catalog components",
+      "description": "The most components a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "ui.views.catalog-max-bytes",
+      "label": "Largest view catalog",
+      "description": "The most bytes a tenant's view catalog may hold. A platform value is the ceiling; a tenant value can only lower it (spec p2/29).",
+      "category": "ui.views",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "config.apply.max-request-bytes",
+      "label": "Apply request bytes",
+      "description": "P2/31 body cap of plan, apply and approval requests; over it answers 413.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.lock-timeout-ms",
+      "label": "Apply lock budget",
+      "description": "P2/31 wait for the apply's guards, apart from its deadline; past it answers 503 SCHEMA_BUSY.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.deadline-seconds",
+      "label": "Apply deadline",
+      "description": "P2/31 deadline of a plan or an apply.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.admin-deadline-seconds",
+      "label": "Apply deadline on the administrator lock",
+      "description": "P2/31 deadline of an apply that holds the platform-wide administrator lock.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.public-ddl-lock-timeout-ms",
+      "label": "Apply public DDL lock timeout",
+      "description": "P2/31 wait for DDL that touches a shared public table; past it the apply rolls back with 503 SCHEMA_BUSY.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.max-files",
+      "label": "Apply max files",
+      "description": "P2/31 file count of a tree; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.max-steps",
+      "label": "Apply max steps",
+      "description": "P2/31 step count of a plan; over it answers 422 APPLY_LIMIT_EXCEEDED.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.approval-ttl-seconds",
+      "label": "Approval lifetime",
+      "description": "P2/31 how long a person's approval of one plan digest lasts.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.apply.destructive-by-pat",
+      "label": "Destructive apply by PAT",
+      "description": "P2/31 R32: whether a personal access token may run a destructive config change. A step on a guard setting still needs a session or an approval.",
+      "category": "config",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
+      "key": "config.managed-by-git",
+      "label": "Configuration managed by git",
+      "description": "P2/37: off, warn or block direct configuration writes. Under block a user's config write and any bundle are 403 CONFIG_MANAGED_BY_GIT; apply and platform administrators pass. A guard setting: a PAT writes it only through an approved plan.",
+      "category": "config",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "off",
+          "warn",
+          "block"
+        ]
+      },
+      "default": "off",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "client",
+      "guard": true,
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "config.git.credential",
+      "label": "Git credential",
+      "description": "P3/15 C1: the name of the tenant's `github-token` credential (`/api/credentials`) that saves to git and drift use; its binding properties `apiBaseUrl` and `repository` are the destination. Null: not connected. Choosing it is a vault decision (`MANAGE_CREDENTIALS`), and the credential cannot be deleted while this names it (`409 IN_USE`). Local and a guard setting: never in a tree, and a personal access token cannot change it.",
+      "category": "config.git",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$",
+        "x-kn-ref": {
+          "type": "credentials",
+          "by": "key",
+          "scope": "tenant",
+          "onDelete": "restrict",
+          "credentialTypes": [
+            "github-token"
+          ]
+        }
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_CREDENTIALS",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.branch",
+      "label": "Git base branch",
+      "description": "P3/15 C1: the branch pull requests target and drift compares with; empty for the repository's default branch. 1 to 10 parts joined by `/`; a part is letters, digits, `_`, `-` and inner single dots, and never ends in `.lock`. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 200,
+        "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*(/[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*){0,9})?$",
+        "x-kn-check": "git-ref-name"
+      },
+      "default": "",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.path",
+      "label": "Git tree path",
+      "description": "P3/15 C1: the directory in the repository that holds the tree, the value `kn config pull --path` takes: `.` for the repository's root, else a relative path by the tree's path rules (spec p2/20). Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1024,
+        "pattern": "^(\\.|([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+)(/([A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.[A-Za-z0-9_%~-][A-Za-z0-9_%~.-]*|\\.\\.[A-Za-z0-9_%~.-]+))*)$"
+      },
+      "default": ".",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.environment",
+      "label": "Git environment",
+      "description": "P3/15 C1: this environment's overlay label: a save writes `environments/e~<label>.json` and keeps every other overlay; the save branch ends in it. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "default": "default",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.branch-prefix",
+      "label": "Git save branch prefix",
+      "description": "P3/15 C1, C7: the save branch is this prefix and the environment label. 1 to 5 parts, each followed by `/`; a part never ends in `.lock`. Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "string",
+        "maxLength": 100,
+        "pattern": "^([A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*/){1,5}$",
+        "x-kn-check": "git-ref-name"
+      },
+      "default": "kelta/save/",
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.allow-public-repository",
+      "label": "Allow a public git repository",
+      "description": "P3/15 C5: a save to a repository GitHub reports as public fails `GIT_REPOSITORY_PUBLIC` unless this is true, since it would publish the tenant's whole configuration. A vault decision (`MANAGE_CREDENTIALS`). Local and a guard setting.",
+      "category": "config.git",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": false,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_CREDENTIALS",
+      "guard": true,
+      "local": true
+    },
+    {
+      "key": "config.git.call-timeout-ms",
+      "label": "Git call timeout",
+      "description": "P3/15 C13: the bound on one GitHub call (connect and answer); past it the call is `TIMEOUT`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.deadline-seconds",
+      "label": "Git attempt deadline",
+      "description": "P3/15 C8, C9: the bound on one push attempt (`DEADLINE_EXCEEDED`) and on a drift run, with the run's own timeout.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 900
+      },
+      "default": 180,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-response-bytes",
+      "label": "Git answer size limit",
+      "description": "P3/15 C5, C13: the most bytes one GitHub answer may have; a larger tree listing is `GIT_TREE_TOO_LARGE`, any other answer `UNEXPECTED_ANSWER`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 268435456
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-request-bytes",
+      "label": "Git request size limit",
+      "description": "P3/15 C6: the most bytes one tree call carries; a larger change set is sent as several tree calls, each based on the previous tree.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 67108864
+      },
+      "default": 16777216,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.max-tree-entries",
+      "label": "Git tree entry limit",
+      "description": "P3/15 C5: the most entries the listing under the tree path may have; more is `GIT_TREE_TOO_LARGE`.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.push.max-attempts",
+      "label": "Git push attempts",
+      "description": "P3/15 C8: the attempts of one push's queue job; only `UNREACHABLE`, `TIMEOUT` and `GIT_SERVER_ERROR` are retried.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.push.backoff-seconds",
+      "label": "Git push backoff",
+      "description": "P3/15 C8: the wait before a push's second attempt, doubled for each later one.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "config.git.pushes.keep",
+      "label": "Git pushes kept",
+      "description": "P3/15 C3: the newest `config-git-pushes` rows a tenant keeps; older ones are deleted when a push is requested.",
+      "category": "config.git",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.text-config",
+      "label": "Search text configuration",
+      "description": "The PostgreSQL text-search configuration that stems fulltext fields for search; a change reindexes within one coverage interval.",
+      "category": "search",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "simple",
+          "arabic",
+          "armenian",
+          "basque",
+          "catalan",
+          "danish",
+          "dutch",
+          "english",
+          "finnish",
+          "french",
+          "german",
+          "greek",
+          "hindi",
+          "hungarian",
+          "indonesian",
+          "irish",
+          "italian",
+          "lithuanian",
+          "nepali",
+          "norwegian",
+          "portuguese",
+          "romanian",
+          "russian",
+          "serbian",
+          "spanish",
+          "swedish",
+          "tamil",
+          "turkish",
+          "yiddish"
+        ]
+      },
+      "default": "english",
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.query.min-length",
+      "label": "Search minimum query length",
+      "description": "Trimmed query text shorter than this answers no hits with no search.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 64
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.query.min-prefix-length",
+      "label": "Search minimum prefix length",
+      "description": "The last query term matches as a prefix only when it has at least this many characters.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 64
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.page.default-size",
+      "label": "Search default page size",
+      "description": "Hits per search when the request names no page size; clamped to search.page.max-size.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.page.max-size",
+      "label": "Search maximum page size",
+      "description": "The largest page a search answers.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.label.max-length",
+      "label": "Search label length",
+      "description": "The longest label of a search hit, in characters.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 500
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "search.page.overfetch",
+      "label": "Search overfetch",
+      "description": "Candidates read per page slot, so hits dropped by the final read still fill the page.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.query.max-length",
+      "label": "Search maximum query length",
+      "description": "Query text longer than this answers 400 INVALID_QUERY.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 4096
+      },
+      "default": 256,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.query.max-terms",
+      "label": "Search maximum terms",
+      "description": "Terms kept from one query.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.index.max-field-bytes",
+      "label": "Search field size",
+      "description": "A field value longer than this is cut, on a character boundary, before it is indexed.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1000000
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.batch-size",
+      "label": "Search reindex batch size",
+      "description": "Records a reindex or coverage pass handles per transaction, and retries claimed per poll.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.poll-seconds",
+      "label": "Search reindex poll interval",
+      "description": "How often the search task looks for reindex jobs, due retries and due coverage checks.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3600
+      },
+      "default": 15,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.max-attempts",
+      "label": "Search reindex attempts",
+      "description": "Failed batches after which a reindex job is FAILED.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.reindex.lease-seconds",
+      "label": "Search reindex lease",
+      "description": "How long a pod holds a reindex job or a coverage check; each batch renews it, so it must exceed one batch.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 86400
+      },
+      "default": 120,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.base-delay-seconds",
+      "label": "Search retry delay",
+      "description": "The first delay of a failed record's retry, doubled per attempt.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 86400
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.max-attempts",
+      "label": "Search retry attempts",
+      "description": "Attempts after which a failed record is capped and only a reindex clears it.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.retry.max-delay-seconds",
+      "label": "Search retry maximum delay",
+      "description": "The longest delay between retries of a failed record.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.coverage.interval-seconds",
+      "label": "Search coverage interval",
+      "description": "How often each collection's index is compared with its records.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "search.coverage.grace-seconds",
+      "label": "Search coverage grace",
+      "description": "Records written more recently than this are not counted by the coverage check.",
+      "category": "search",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "bundle.max-unpacked-bytes",
+      "label": "Bundle unpacked size limit",
+      "description": "P2/36 R4: the most bytes a client unpacks from one bundle before it stops. The server bounds the request again with config.apply.max-request-bytes.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "default": 33554432,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "bundle.max-files",
+      "label": "Bundle file limit",
+      "description": "P2/36 R4: the most entries a client unpacks from one bundle before it stops.",
+      "category": "config",
+      "schema": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "default": 40000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "client"
+    },
+    {
+      "key": "jobs.scheduler.tick-seconds",
+      "label": "Scheduler tick",
+      "description": "How often the scheduler looks for due slots of scheduled jobs (spec p3/01).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.workers",
+      "label": "Job workers",
+      "description": "Queue jobs one core process runs at once.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.lease-seconds",
+      "label": "Job lease",
+      "description": "How long a claimed queue job is held; renewed every third of it while it runs. A job whose process died is claimed again after it.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 15,
+        "maximum": 600
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.queue.poll-ms",
+      "label": "Job queue poll",
+      "description": "How often an idle process looks for due queue jobs; a job enqueued in the same process wakes it at once.",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 60000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.max-concurrent-per-tenant",
+      "label": "Jobs per tenant",
+      "description": "Queue jobs of one tenant running at once in one service, so one tenant's backlog cannot starve the others (spec p3/01 C14).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 64
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.max-timeout-seconds",
+      "label": "Job timeout ceiling",
+      "description": "The longest a run may take, whatever its type or row says (spec p3/01 C11).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.run.max-output-bytes",
+      "label": "Run output limit",
+      "description": "The largest output a run keeps, as compact JSON; a larger one is replaced by a note (spec p3/01 C13).",
+      "category": "jobs",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 4096,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "jobs.log-retention.max-age-days",
+      "label": "Job run retention",
+      "description": "Final job runs older than this are deleted by core.job-runs.retention; each scheduled job keeps its newest (spec p3/04 C8).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "jobs.log-retention.dry-run",
+      "label": "Job run retention dry run",
+      "description": "core.job-runs.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.log-retention.max-age-days",
+      "label": "Flow run retention",
+      "description": "Final root flow runs older than this are deleted by core.flow-runs.retention with their child runs and steps; a flow's retentionDays replaces it (spec p3/04 C9).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.log-retention.dry-run",
+      "label": "Flow run retention dry run",
+      "description": "core.flow-runs.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "retention.batch-size",
+      "label": "Retention batch size",
+      "description": "Rows one retention batch deletes, each batch its own short transaction (spec p3/04 C4).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "retention.max-batches",
+      "label": "Retention batches per run",
+      "description": "Batches one retention run takes per log table; more rows are left for the next run (spec p3/04 C4).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "history.retention.max-age-days",
+      "label": "History retention",
+      "description": "Config and record versions created longer ago than this are deleted by core.history.retention; a record's newest version is always kept (spec p3/04 C11).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "history.retention.max-versions-per-record",
+      "label": "Versions kept per record",
+      "description": "When above 0, core.history.retention also deletes a record's versions beyond its newest this many; 0 is no cap (spec p3/04 C11).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "history.retention.dry-run",
+      "label": "History retention dry run",
+      "description": "core.history.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "audit.retention.dry-run",
+      "label": "Audit retention dry run",
+      "description": "core.audit.retention counts what it would delete and deletes nothing. A guard setting: a personal access token cannot arm it (spec p3/04 C10).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true
+    },
+    {
+      "key": "pat.retention.max-age-days",
+      "label": "Ended token retention",
+      "description": "Personal access tokens that were revoked or expired longer ago than this are deleted by core.pats.retention; a live token never is (spec p3/04 C12).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 90,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "pat.retention.dry-run",
+      "label": "Ended token retention dry run",
+      "description": "core.pats.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "quota.retention.max-age-days",
+      "label": "Quota usage retention",
+      "description": "Quota usage periods that ended longer ago than this are deleted by core.quota-usage.retention; a key's current period never is (spec p3/04 C13).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 35,
+        "maximum": 3650
+      },
+      "default": 400,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "quota.retention.dry-run",
+      "label": "Quota usage retention dry run",
+      "description": "core.quota-usage.retention counts what it would delete and deletes nothing.",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-states",
+      "label": "Flow states",
+      "description": "The most states one flow definition may hold, counting every parallel branch and map iterator (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-bytes",
+      "label": "Flow definition size",
+      "description": "The largest flow definition, in bytes of compact JSON (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-depth",
+      "label": "Flow nesting depth",
+      "description": "How deep parallel branches and map iterators may nest in one flow definition (spec p3/02 C12).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.definition.max-retry",
+      "label": "Flow retries",
+      "description": "The largest maxRetries a flow's retrier may set (spec p3/02 C12, C15).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.default-timeout-seconds",
+      "label": "Flow run timeout",
+      "description": "A run's deadline when its flow sets no timeoutSeconds; time spent WAITING counts (spec p3/03 C8).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-timeout-seconds",
+      "label": "Flow run timeout ceiling",
+      "description": "The longest deadline a run gets, whatever its flow says (spec p3/03 C8).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-steps",
+      "label": "Flow run steps",
+      "description": "The most states one run tree executes, attempts and child runs included; past it the run fails Flow.StepLimitExceeded (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-depth",
+      "label": "Subflow depth",
+      "description": "How deep subflows may call subflows; past it the task fails Flow.DepthExceeded (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.trigger.max-chain-depth",
+      "label": "Event chain depth",
+      "description": "How many runs may lead to a run through the events they cause; a run past it is created FAILED with Flow.ChainDepthExceeded and no input (kn-dev spec p3/09 C10). A platform or tier value is the ceiling; a tenant value can only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 50
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.run.max-state-bytes",
+      "label": "Flow run state size",
+      "description": "The largest run state, in bytes of compact JSON; a larger one fails the state States.ResultTooLarge (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.record-query.page-size",
+      "label": "Record query page size",
+      "description": "The page record.query reads when its task names no pageSize; at most query.page-size.max-internal (spec p3/06 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.map.max-items",
+      "label": "Map items",
+      "description": "The most items one map state runs; more fail it States.ParametersInvalid (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.map.max-concurrency",
+      "label": "Map concurrency",
+      "description": "The most items of one map state that run at once, whatever its maxConcurrency (spec p3/03 C9).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.max-steps",
+      "label": "Approval steps",
+      "description": "The most steps one approval process may hold (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.max-approvers-per-step",
+      "label": "Approvers per step",
+      "description": "The most approver entries one step of an approval process may hold (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.max-field-updates",
+      "label": "Approval field updates",
+      "description": "The most field updates one approval process may hold, across its four outcomes (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 500
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "approvals.comment-max-length",
+      "label": "Approval comment length",
+      "description": "The longest submit, decision, recall or cancel comment, in characters (kn-dev spec p3/11 C1).",
+      "category": "approvals",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.step-log.max-snapshot-bytes",
+      "label": "Step snapshot size",
+      "description": "The largest input or output snapshot a step keeps; a larger one is replaced by its size and marked truncated (spec p3/03 R6).",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4194304
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.max-body-bytes",
+      "label": "Webhook body size",
+      "description": "The largest webhook delivery body, in bytes; the receiver also keeps it under flows.run.max-state-bytes less 4096, and answers a larger one 413 (spec p3/14 C7). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 1048576,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 131072,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.tolerance-seconds",
+      "label": "Webhook timestamp tolerance",
+      "description": "How far a delivery's webhook-timestamp may be from now, either way, in seconds; outside it the delivery is 401 (spec p3/14 C8). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 30,
+        "maximum": 600,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.max-concurrent-verifications",
+      "label": "Webhook verifications in flight",
+      "description": "How many of a tenant's webhook deliveries each core replica reads and verifies at once, counted from before the body is read; over it a delivery is 503 with Retry-After 1, before any lookup (spec p3/14 C8). The limit is per replica: N replicas admit up to N times it. A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 256,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 16,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.webhook.max-queued-runs",
+      "label": "Webhook queued runs",
+      "description": "How many QUEUED runs a webhook flow may have; past it a delivery is 503 and starts nothing (spec p3/14 C9). A tenant may only lower it.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.wait.max-seconds",
+      "label": "Longest wait",
+      "description": "The longest a wait waits: a wait's seconds, a due time from now, and a signal wait's timeoutSeconds (spec p3/08 C1, C3). A literal over it is refused on save; a value read from the run state over it raises States.WaitInvalid.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 315360000
+      },
+      "default": 31536000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.signal.max-payload-bytes",
+      "label": "Signal payload size",
+      "description": "The largest signal payload, as compact JSON (spec p3/08 C8): a larger one is 400 maxBytes.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "flows.signal.max-pending-per-run",
+      "label": "Pending signals per run",
+      "description": "The most PENDING signals one run tree holds (spec p3/08 C8): another that no wait takes is 409 FLOW_SIGNAL_BUFFER_FULL.",
+      "category": "flows",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "vault.secret.max-bytes",
+      "label": "Credential secret size",
+      "description": "The largest secret a credential holds, in bytes of its RFC 8785 form; a larger one is refused at /data/attributes/secret (spec p3/05 C22).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 65536
+      },
+      "default": 16384,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "quota.credentials",
+      "label": "Credentials",
+      "description": "Credentials the tenant keeps (spec p3/05 C22). Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "credentials"
+      }
+    },
+    {
+      "key": "quota.module-versions",
+      "label": "Module versions",
+      "description": "P4/01 C16, P2/06: the most module versions a tenant keeps in its own store (registry versions do not count). Past it a fetch is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules, not by the write engine: module versions are not a collection.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "module-versions"
+      }
+    },
+    {
+      "key": "quota.module-installs",
+      "label": "Module installs",
+      "description": "P4/03 C20, P2/06: the most module installs a tenant has. Past it an install plan has the blocker QUOTA_EXCEEDED and its apply is 409 QUOTA_EXCEEDED. Empty (null) is unlimited. Counted by core-modules: one per tenant-modules row.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0,
+        "maximum": 1000
+      },
+      "default": 25,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "tenant-modules"
+      }
+    },
+    {
+      "key": "vault.test.timeout-ms",
+      "label": "Credential test timeout",
+      "description": "How long one credential test may take, connection included, before it fails TIMEOUT (spec p3/05 C17, C22).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.test.min-interval-seconds",
+      "label": "Credential test interval",
+      "description": "The least time between two tests of one credential; a test sooner answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.test.max-per-minute",
+      "label": "Credential tests per minute",
+      "description": "The most credential tests one tenant runs per minute; past it a test answers 429 CREDENTIAL_TEST_TOO_SOON (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.tests.keep-per-credential",
+      "label": "Credential tests kept",
+      "description": "How many of a credential's latest tests are kept; an older one is removed when a test is recorded (spec p3/05 C15).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "vault.read-audit-window-seconds",
+      "label": "Credential read audit window",
+      "description": "How long reads of one credential by one capability and principal fold into one audit entry; the window closes with an entry carrying repeats (spec p3/05 C19).",
+      "category": "vault",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "net.egress.allowed-ports",
+      "label": "Outbound ports",
+      "description": "The ports a call to a destination a tenant chose may use (kn-egress, spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "minItems": 1,
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [
+        443
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "net.egress.allowed-hosts",
+      "label": "Outbound allowed hosts",
+      "description": "Exact host:port destinations that skip the port and address checks of kn-egress, such as a test stack's stand-ins (spec p3/05 C18). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 260,
+          "pattern": "^[^\\s/@?#]+:[0-9]{1,5}$"
+        },
+        "maxItems": 100,
+        "uniqueItems": true
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "net.egress.denied-cidrs",
+      "label": "Outbound denied ranges",
+      "description": "The address ranges kn-egress refuses for a destination a tenant chose, each resolved address checked as itself and as the IPv4 address an IPv6 one embeds (spec p3/05 C18, C22). A guard setting: a personal access token cannot change it.",
+      "category": "net",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "format": "cidr"
+        },
+        "maxItems": 1000,
+        "uniqueItems": true
+      },
+      "default": [
+        "0.0.0.0/8",
+        "10.0.0.0/8",
+        "100.64.0.0/10",
+        "127.0.0.0/8",
+        "169.254.0.0/16",
+        "172.16.0.0/12",
+        "192.0.0.0/24",
+        "192.0.2.0/24",
+        "192.168.0.0/16",
+        "198.18.0.0/15",
+        "198.51.100.0/24",
+        "203.0.113.0/24",
+        "224.0.0.0/4",
+        "240.0.0.0/4",
+        "::/128",
+        "::1/128",
+        "100::/64",
+        "2001:db8::/32",
+        "fc00::/7",
+        "fe80::/10",
+        "ff00::/8"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.fetch.connect-timeout-ms",
+      "label": "Module fetch connect timeout",
+      "description": "P4/01 C12: the connect timeout of one module file request through kn-egress; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.timeout-ms",
+      "label": "Module fetch request timeout",
+      "description": "P4/01 C12: the total timeout of one module file request, the whole answer included; past it the fetch fails MODULE_FETCH_FAILED TIMEOUT.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 60000
+      },
+      "default": 15000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.deadline-ms",
+      "label": "Module fetch deadline",
+      "description": "P4/01 C12: the deadline over all files of one module version; past it the fetch fails MODULE_FETCH_FAILED DEADLINE and nothing is stored.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 5000,
+        "maximum": 120000
+      },
+      "default": 60000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.max-concurrent",
+      "label": "Module fetch slots",
+      "description": "P4/01 C12: concurrent module version fetches per process; a fetch while every slot is busy is 503 SERVICE_UNAVAILABLE with Retry-After.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "default": 4,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.fetch.max-per-minute",
+      "label": "Module fetches per minute",
+      "description": "P4/01 C12: a tenant's module version fetches per minute; every admitted fetch counts, failed ones too. Past it: 429 MODULE_FETCH_TOO_SOON with Retry-After. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "modules.manifest.max-bytes",
+      "label": "Module manifest max bytes",
+      "description": "P4/01 C12: the byte cap of a module manifest (kn-module.json); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 1048576
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.package.max-bytes",
+      "label": "Module package max bytes",
+      "description": "P4/01 C12: the byte cap of a module's package document; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 33554432
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.package.max-files",
+      "label": "Module package max files",
+      "description": "P4/01 C8: the most files a module's package document may hold; past it INVALID_PACKAGE TOO_MANY_FILES.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 40000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-file-bytes",
+      "label": "Module UI file max bytes",
+      "description": "P4/01 C12: the byte cap of one UI bundle file (ui-manifest.json or an asset); past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 16777216
+      },
+      "default": 5242880,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-bytes",
+      "label": "Module UI max bytes",
+      "description": "P4/01 C6: the byte cap of a UI bundle, all assets plus ui-manifest.json; past it INVALID_UI_BUNDLE TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 104857600
+      },
+      "default": 20971520,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.max-files",
+      "label": "Module UI max files",
+      "description": "P4/01 C6: the most assets a UI bundle's ui-manifest.json may list; past it INVALID_UI_BUNDLE TOO_MANY_FILES.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.ui.cache-bytes",
+      "label": "Module UI cache bytes",
+      "description": "P4/08 C6, C25: the bytes of module UI files each core process keeps in memory, by digest, least recently used out first; 0 turns the cache off.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1073741824
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.wasm.max-component-bytes",
+      "label": "Module wasm component max bytes",
+      "description": "P4/01 C12, P4/11 install checks: the byte cap of one wasm component a module version pins; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 67108864
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "modules.version.max-bytes",
+      "label": "Module version max bytes",
+      "description": "P4/01 C12: the byte cap of all files of one module version together; past it the fetch fails MODULE_FETCH_FAILED TOO_LARGE.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 268435456
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.registry.max-versions",
+      "label": "Module registry max versions",
+      "description": "P4/01 C16: the most versions the platform registry holds; a registration past it is 409 QUOTA_EXCEEDED.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "modules.tenant.max-stored-bytes",
+      "label": "Tenant module storage max bytes",
+      "description": "P4/01 C12: the bytes a tenant's own module versions may store; a fetch at or past it is 409 MODULE_STORAGE_FULL. Only the platform admin sets a tenant's value.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 17179869184
+      },
+      "default": 268435456,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "wasm.write.fuel",
+      "label": "Wasm fuel per call",
+      "description": "P4/11 limits: Fuel one wasm capability call may burn, host calls included. An endless loop ends here: 422 MODULE_FAILED fuel.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 10000000000
+      },
+      "default": 500000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.memory-mib",
+      "label": "Wasm memory per call (MiB)",
+      "description": "P4/11 limits: Linear memory of one wasm call; past it the call fails 422 MODULE_FAILED memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 512
+      },
+      "default": 64,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.deadline-ms",
+      "label": "Wasm call deadline",
+      "description": "P4/11 limits: Wall clock of one wasm call; the write's budget left bounds it too. Past it: 503 MODULE_UNAVAILABLE deadline.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 5000
+      },
+      "default": 2000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.budget-ms",
+      "label": "Wasm budget per write",
+      "description": "P4/11 limits: Wall clock of every wasm call of one write. It must stay at most api.request-timeout-seconds and below db.idle-in-transaction-timeout-ms.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 20000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-calls",
+      "label": "Wasm calls per write",
+      "description": "P4/11 limits: Wasm calls in one write, every record and cascade child included; past it: 422 MODULE_FAILED call-limit.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 1000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-host-calls",
+      "label": "Wasm host calls per call",
+      "description": "P4/11 limits: Host calls of one wasm call: log, records and every WASI call; past it: 422 MODULE_FAILED call-limit.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-input-bytes",
+      "label": "Wasm input max bytes",
+      "description": "P4/11 limits: The size of the write record a capability is given; over it the call does not start (input-too-large).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 16777216
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-output-bytes",
+      "label": "Wasm output max bytes",
+      "description": "P4/11 limits: The size of a verdict, checked before it is parsed (output-too-large), and the bytes all reads of one call return.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 4194304
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-reads",
+      "label": "Wasm record reads per call",
+      "description": "P4/11 limits: records.get and records.find calls of one wasm call.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-read-records",
+      "label": "Wasm records per find",
+      "description": "P4/11 limits: Records one records.find returns; its limit is clamped.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 200
+      },
+      "default": 50,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.write.max-capabilities-per-collection",
+      "label": "Wasm capabilities per collection",
+      "description": "P4/11 limits: Module hooks and validators bound to one collection, checked at install (WASM_CAPABILITY_LIMIT): every write runs each one.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.max-concurrent-per-tenant",
+      "label": "Wasm calls at once per tenant",
+      "description": "P4/11 limits: Wasm calls of one tenant running at once in one process, at most three quarters of the pool; past it a call waits, then is busy.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1024
+      },
+      "default": 8,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.fuel-per-second-per-tenant",
+      "label": "Wasm fuel per second per tenant",
+      "description": "P4/11 limits: The refill of a tenant's fuel bucket in one process. A call takes its whole fuel before it starts and returns what it did not use.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 100000000,
+        "maximum": 100000000000
+      },
+      "default": 5000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.max-memory-mib-per-tenant",
+      "label": "Wasm memory per tenant (MiB)",
+      "description": "P4/11 limits: A tenant's share of the process's guest memory: the memory of its wasm stores running at once.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 64,
+        "maximum": 65536
+      },
+      "default": 512,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin"
+    },
+    {
+      "key": "wasm.slot-wait-ms",
+      "label": "Wasm slot wait",
+      "description": "P4/11 limits: How long a wasm call waits for a pool slot, a tenant slot and its fuel before 503 MODULE_UNAVAILABLE busy.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile-wait-ms",
+      "label": "Wasm compile wait",
+      "description": "P4/11 limits: How long a write waits, before its transaction, for code that is compiling before 503 MODULE_UNAVAILABLE compiling.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 30000
+      },
+      "default": 3000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.cache.max-compiled-bytes",
+      "label": "Wasm compiled cache max bytes",
+      "description": "P4/11 limits: The compiled code one process keeps in memory.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 16777216,
+        "maximum": 8589934592
+      },
+      "default": 536870912,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.cache.max-compiled-bytes-per-tenant",
+      "label": "Wasm compiled cache per tenant",
+      "description": "P4/11 limits: One tenant's share of a process's compiled cache; eviction takes from the tenant furthest over its share first.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 8589934592
+      },
+      "default": 134217728,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-code-bytes",
+      "label": "Wasm code section max bytes",
+      "description": "P4/11 limits: The code sections of one wasm component, checked before it is compiled (WASM_COMPONENT_INVALID).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 16777216
+      },
+      "default": 4194304,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-functions",
+      "label": "Wasm functions per component",
+      "description": "P4/11 limits: Functions in one wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      },
+      "default": 20000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-function-bytes",
+      "label": "Wasm function max bytes",
+      "description": "P4/11 limits: One function body of a wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1024,
+        "maximum": 2097152
+      },
+      "default": 524288,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-locals",
+      "label": "Wasm locals per function",
+      "description": "P4/11 limits: Locals in one function of a wasm component, checked before it is compiled.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.fuel",
+      "label": "Wasm bundle compile fuel",
+      "description": "P4/11 limits: The JavaScript engine's fuel to compile one bundle.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000000,
+        "maximum": 10000000000
+      },
+      "default": 2000000000,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-bytecode-bytes",
+      "label": "Wasm bundle bytecode max bytes",
+      "description": "P4/11 limits: The compiled bytecode of one JavaScript bundle.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 65536,
+        "maximum": 67108864
+      },
+      "default": 8388608,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.compile.max-per-hour-per-tenant",
+      "label": "Wasm compiles per hour per tenant",
+      "description": "P4/11 limits: Compiles of one tenant's code in one process in a rolling hour; past it a write that needs code answers compiling.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-lines",
+      "label": "Wasm log lines per call",
+      "description": "P4/11 limits: Guest log lines kept of one wasm call; the rest is dropped and counted.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 20,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-bytes",
+      "label": "Wasm log bytes per call",
+      "description": "P4/11 limits: Guest log bytes kept of one wasm call.",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 65536
+      },
+      "default": 8192,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "wasm.log.max-lines-per-minute-per-tenant",
+      "label": "Wasm log lines per minute per tenant",
+      "description": "P4/11 limits: Guest log lines one tenant writes in one process per minute; the rest is dropped and counted (kn.wasm.log.dropped).",
+      "category": "wasm",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "platform"
+    }
+  ]
+}

@@ -1,0 +1,111 @@
+{
+  "name": "validation-rules",
+  "displayName": "Validation rules",
+  "description": "Rules a write of a user collection must pass (spec p2/26). A rule is a boolean formula that is true when the record is invalid. Rules belong to their collection's definition and go with it.",
+  "table": "validation_rule",
+  "naturalKey": [
+    "collectionId",
+    "name"
+  ],
+  "naturalKeySeparator": ":",
+  "displayField": "name",
+  "immutableFields": [
+    "collectionId"
+  ],
+  "readPermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "fields": [
+    {
+      "name": "collectionId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "collections",
+        "relationshipName": "Validation Rules",
+        "inverseName": "validationRules"
+      },
+      "description": "The user collection the rule belongs to. Immutable."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "Unique in the collection."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      }
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "An inactive rule is skipped everywhere."
+    },
+    {
+      "name": "errorConditionFormula",
+      "type": "TEXT",
+      "widget": "formula.boolean",
+      "required": true,
+      "description": "A boolean formula that is true when the record is invalid."
+    },
+    {
+      "name": "errorMessage",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "Served as written, with no interpolation."
+    },
+    {
+      "name": "errorField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The active, served field the failure points at. Blank points at the record."
+    },
+    {
+      "name": "evaluateOn",
+      "type": "STRING",
+      "required": true,
+      "default": "CREATE_AND_UPDATE",
+      "enum": [
+        "CREATE",
+        "UPDATE",
+        "CREATE_AND_UPDATE"
+      ],
+      "description": "Which writes run the rule."
+    },
+    {
+      "name": "severity",
+      "type": "STRING",
+      "required": true,
+      "default": "ERROR",
+      "enum": [
+        "ERROR",
+        "WARNING"
+      ],
+      "description": "ERROR refuses the write. WARNING reports the rule and stores the record."
+    },
+    {
+      "name": "enforceOnClient",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "The rule reaches forms through the collection definition."
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+---
+source: crates/core-query/src/grammar/tests.rs
+expression: "lines.join(\"\\n\")"
+---
+[("filter[nope][eq]", "1")]
+  detail: Filter field does not exist in collection 'gadgets'
+  parameter: filter[nope][eq]
+  field: nope
+[("filter[name][like]", "a")]
+  detail: unknown filter operator 'like'; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll
+  parameter: filter[name][like]
+  field: -
+[("filter[name][]", "a")]
+  detail: filter operator is required; accepted: eq, neq, gt, lt, gte, lte, isnull, contains, starts, ends, icontains, istarts, iends, ieq, in, containsAny, containsAll
+  parameter: filter[name][]
+  field: -
+[("filter[name][eq][x]", "a")]
+  detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
+  parameter: filter[name][eq][x]
+  field: -
+[("filter", "a")]
+  detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
+  parameter: filter
+  field: -
+[("filter[]", "a")]
+  detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
+  parameter: filter[]
+  field: -
+[("filter[name]x", "a")]
+  detail: malformed filter parameter; expected filter[field][op]=value | filter[field]=value
+  parameter: filter[name]x
+  field: -
+[("filter[name][in]", "")]
+  detail: 'in' filter requires at least one value
+  parameter: filter[name][in]
+  field: name
+[("filter[name][in]", " , ")]
+  detail: 'in' filter requires at least one non-blank value
+  parameter: filter[name][in]
+  field: name
+[("sort", "name,-nope")]
+  detail: Sort field does not exist in collection 'gadgets'
+  parameter: sort
+  field: nope
+[("fields[gadgets]", "name,nope")]
+  detail: Requested field does not exist in collection 'gadgets'
+  parameter: fields[gadgets]
+  field: nope
+[("fields[gadgets]", "token")]
+  detail: Requested field does not exist in collection 'gadgets'
+  parameter: fields[gadgets]
+  field: token
+[("filter[size][eq]", "ten")]
+  detail: filter value for field 'size' must be an integer
+  parameter: filter[size][eq]
+  field: size
+[("filter[ratio][gt]", "x")]
+  detail: filter value for field 'ratio' must be a number
+  parameter: filter[ratio][gt]
+  field: ratio
+[("filter[active]", "yes")]
+  detail: filter value for field 'active' must be true or false
+  parameter: filter[active]
+  field: active
+[("filter[born][lt]", "01/02/2026")]
+  detail: filter value for field 'born' must be a date (YYYY-MM-DD)
+  parameter: filter[born][lt]
+  field: born
+[("filter[seen][gte]", "yesterday")]
+  detail: filter value for field 'seen' must be a date-time (RFC 3339) or a date
+  parameter: filter[seen][gte]
+  field: seen
+[("filter[name][isnull]", "yes")]
+  detail: isnull takes true, false, 1 or 0
+  parameter: filter[name][isnull]
+  field: name
+[("filter[data][gt]", "1")]
+  detail: operator 'gt' does not apply to field 'data' of type JSON
+  parameter: filter[data][gt]
+  field: data
+201 in values
+  detail: 'in' filter accepts at most 200 values, got 201

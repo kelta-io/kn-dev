@@ -1,0 +1,871 @@
+//! Access tokens (spec p1/10 → Access tokens; pipeline step 10).
+//!
+//! Every check must pass; every failure answers `401 Invalid or expired JWT token`, so a caller
+//! cannot probe which check failed. The reason is logged (`auth.refused`) and counted. The one
+//! exception is an unknown `kid` while the last key refresh failed: `503`, so a client retries
+//! instead of signing in again. RS256 verifies with `aws-lc-rs` only.
+
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::jwks::{Jwks, KeyLookup};
+
+/// The longest access-token lifetime spec 09a allows (check 8a).
+pub const MAX_LIFETIME_SECS: i64 = 86_400;
+/// Longer tokens are refused before any decoding.
+pub const MAX_TOKEN_BYTES: usize = 16 * 1024;
+/// The `auth_method` of a kn-identity sign-in, which the assertion carries as `amr` `oidc`.
+pub const AUTH_METHOD_INTERNAL: &str = "internal";
+/// The `auth_method` of a module's service principal token (kn-dev spec p4/02 C21), which the
+/// assertion carries as `amr` `service`.
+pub const AUTH_METHOD_SERVICE: &str = "service";
+
+/// How kn-identity issued an access token: its `auth_method` (kn-dev spec p4/02 C23). Any other
+/// value is refused (check 10), so an unknown method fails closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AuthMethod {
+    /// A sign-in: `amr` `oidc`.
+    Internal,
+    /// A module's service principal: `amr` `service`.
+    Service,
+}
+
+impl AuthMethod {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            AUTH_METHOD_INTERNAL => Some(Self::Internal),
+            AUTH_METHOD_SERVICE => Some(Self::Service),
+            _ => None,
+        }
+    }
+
+    /// The `amr` the route check reads and the assertion carries: taken from the token, never
+    /// assumed.
+    pub fn amr(self) -> &'static str {
+        match self {
+            Self::Internal => crate::assertion::AMR_OIDC,
+            Self::Service => crate::assertion::AMR_SERVICE,
+        }
+    }
+
+    /// Whether a principal of `user_type` may hold a token of this method: `service` needs
+    /// `SERVICE`, `internal` needs `INTERNAL` or `PORTAL`. A mismatch is `401`.
+    pub fn admits(self, user_type: &str) -> bool {
+        match self {
+            Self::Internal => matches!(user_type, "INTERNAL" | "PORTAL"),
+            Self::Service => user_type == "SERVICE",
+        }
+    }
+}
+
+/// Why a token was refused. Only [`Refusal::KeysUnavailable`] is not a `401`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// Check 1: not a compact JWS of base64url JSON.
+    Malformed,
+    /// Check 2: `typ` is not `at+jwt`.
+    Typ,
+    /// Check 3: `alg` is not `RS256`.
+    Alg,
+    /// Check 3a: `crit` is present.
+    Crit,
+    /// Check 4: no such `kid` after a refresh.
+    UnknownKid,
+    /// Check 4: no such `kid` while the last key refresh failed (`503`).
+    KeysUnavailable,
+    /// Check 5.
+    Signature,
+    /// Check 6: `iss` is not the tenant's issuer.
+    Issuer,
+    /// Check 6a: `aud` does not name the tenant API.
+    Audience,
+    /// Check 7.
+    TenantId,
+    /// Check 8: `exp` passed.
+    Expired,
+    /// Check 8: `nbf` in the future.
+    NotYetValid,
+    /// Check 8: `iat` missing.
+    MissingIat,
+    /// Check 8: `iat` in the future.
+    IatInFuture,
+    /// Check 8a: `exp` − `iat` over a day.
+    Lifetime,
+    /// Check 9: `sub` is not a UUID.
+    Subject,
+    /// Check 10: a refresh token.
+    RefreshToken,
+    /// `auth_method` missing or unknown.
+    AuthMethod,
+    /// Check 11: `jti` missing or not a key id.
+    Jti,
+    /// Check 11: a revocation marker, or issued before a status change (spec 09b X19).
+    Revoked,
+}
+
+impl Refusal {
+    /// The reason logged and counted (`kn_edge_auth_refused_total{reason}`).
+    pub fn reason(self) -> &'static str {
+        match self {
+            Refusal::Malformed => "malformed",
+            Refusal::Typ => "typ",
+            Refusal::Alg => "alg",
+            Refusal::Crit => "crit",
+            Refusal::UnknownKid => "unknown-kid",
+            Refusal::KeysUnavailable => "keys-unavailable",
+            Refusal::Signature => "signature",
+            Refusal::Issuer => "iss",
+            Refusal::Audience => "aud",
+            Refusal::TenantId => "tenant-id",
+            Refusal::Expired => "exp",
+            Refusal::NotYetValid => "nbf",
+            Refusal::MissingIat => "iat-missing",
+            Refusal::IatInFuture => "iat-future",
+            Refusal::Lifetime => "lifetime",
+            Refusal::Subject => "sub",
+            Refusal::RefreshToken => "refresh-token",
+            Refusal::AuthMethod => "auth-method",
+            Refusal::Jti => "jti",
+            Refusal::Revoked => "revoked",
+        }
+    }
+}
+
+/// What a token must match for this request.
+#[derive(Clone, Copy, Debug)]
+pub struct Expected<'a> {
+    /// `{issuer base}/{slug}`.
+    pub issuer: &'a str,
+    /// `{issuer base}/{slug}/api`.
+    pub audience: &'a str,
+    /// The resolved tenant.
+    pub tenant: Uuid,
+    /// Now, Unix seconds.
+    pub now: i64,
+    /// `edge.jwt.clock-skew-seconds`.
+    pub skew: i64,
+    /// `edge.jwks.min-refresh-interval-seconds`.
+    pub min_refresh: Duration,
+}
+
+/// A verified access token.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccessToken {
+    /// `sub`: the user.
+    pub user: Uuid,
+    /// `jti`.
+    pub jti: String,
+    /// `iat`, Unix seconds.
+    pub issued_at: i64,
+    /// `exp`, Unix seconds.
+    pub expires_at: i64,
+    /// `auth_method`.
+    pub auth_method: AuthMethod,
+}
+
+fn decode_json(part: &str) -> Result<Map<String, Value>, Refusal> {
+    let bytes = URL_SAFE_NO_PAD.decode(part).map_err(|_| Refusal::Malformed)?;
+    match serde_json::from_slice(&bytes) {
+        Ok(Value::Object(map)) => Ok(map),
+        _ => Err(Refusal::Malformed),
+    }
+}
+
+/// A NumericDate: an integer, or a number whose integer part counts.
+fn numeric_date(claims: &Map<String, Value>, name: &str) -> Result<Option<i64>, Refusal> {
+    match claims.get(name) {
+        None => Ok(None),
+        Some(value) => value
+            .as_i64()
+            .or_else(|| value.as_f64().filter(|f| f.is_finite()).map(|f| f.floor() as i64))
+            .map(Some)
+            .ok_or(Refusal::Malformed),
+    }
+}
+
+fn is_typ_at_jwt(typ: &str) -> bool {
+    typ.eq_ignore_ascii_case("at+jwt") || typ.eq_ignore_ascii_case("application/at+jwt")
+}
+
+/// Verifies `token` (checks 1–11). `revoked` answers whether a `jti` has a marker.
+pub async fn verify(
+    token: &str,
+    jwks: &Jwks,
+    expected: &Expected<'_>,
+    revoked: impl Fn(&str) -> bool,
+) -> Result<AccessToken, Refusal> {
+    // 1. Compact JWS with three parts and base64url JSON.
+    if token.len() > MAX_TOKEN_BYTES {
+        return Err(Refusal::Malformed);
+    }
+    let mut parts = token.split('.');
+    let (Some(header_part), Some(claims_part), Some(signature_part), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(Refusal::Malformed);
+    };
+    let header = decode_json(header_part)?;
+    let claims = decode_json(claims_part)?;
+    let signature = URL_SAFE_NO_PAD.decode(signature_part).map_err(|_| Refusal::Malformed)?;
+
+    // 2. typ. 3. alg. 3a. crit; jku, jwk, x5u and x5c are never read.
+    if !header.get("typ").and_then(Value::as_str).is_some_and(is_typ_at_jwt) {
+        return Err(Refusal::Typ);
+    }
+    if header.get("alg").and_then(Value::as_str) != Some("RS256") {
+        return Err(Refusal::Alg);
+    }
+    if header.contains_key("crit") {
+        return Err(Refusal::Crit);
+    }
+
+    // 4. kid. 5. Signature.
+    let kid = header
+        .get("kid")
+        .and_then(Value::as_str)
+        .filter(|k| !k.is_empty())
+        .ok_or(Refusal::UnknownKid)?;
+    let key = match jwks.key(kid, expected.min_refresh).await {
+        KeyLookup::Found(key) => key,
+        KeyLookup::Unknown => return Err(Refusal::UnknownKid),
+        KeyLookup::Unavailable => return Err(Refusal::KeysUnavailable),
+    };
+    let signing_input = &token[..header_part.len() + 1 + claims_part.len()];
+    if !key.verify(signing_input.as_bytes(), &signature) {
+        return Err(Refusal::Signature);
+    }
+
+    // 6. iss. 6a. aud.
+    if claims.get("iss").and_then(Value::as_str) != Some(expected.issuer) {
+        return Err(Refusal::Issuer);
+    }
+    let audience_ok = match claims.get("aud") {
+        Some(Value::String(aud)) => aud == expected.audience,
+        Some(Value::Array(list)) => list.iter().any(|a| a.as_str() == Some(expected.audience)),
+        _ => false,
+    };
+    if !audience_ok {
+        return Err(Refusal::Audience);
+    }
+
+    // 7. tenant_id.
+    let tenant = claims
+        .get("tenant_id")
+        .and_then(Value::as_str)
+        .and_then(|t| Uuid::try_parse(t).ok());
+    if tenant != Some(expected.tenant) {
+        return Err(Refusal::TenantId);
+    }
+
+    // 8. exp, nbf, iat with skew. 8a. Lifetime.
+    let exp = numeric_date(&claims, "exp")?.ok_or(Refusal::Expired)?;
+    if exp.saturating_add(expected.skew) <= expected.now {
+        return Err(Refusal::Expired);
+    }
+    if let Some(nbf) = numeric_date(&claims, "nbf")?
+        && nbf > expected.now.saturating_add(expected.skew)
+    {
+        return Err(Refusal::NotYetValid);
+    }
+    let iat = numeric_date(&claims, "iat")?.ok_or(Refusal::MissingIat)?;
+    if iat > expected.now.saturating_add(expected.skew) {
+        return Err(Refusal::IatInFuture);
+    }
+    if exp.saturating_sub(iat) > MAX_LIFETIME_SECS {
+        return Err(Refusal::Lifetime);
+    }
+
+    // 9. sub. 10. Not a refresh token.
+    let user = claims
+        .get("sub")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::try_parse(s).ok())
+        .ok_or(Refusal::Subject)?;
+    if claims.get("token_type").and_then(Value::as_str) == Some("refresh") {
+        return Err(Refusal::RefreshToken);
+    }
+    let auth_method = claims
+        .get("auth_method")
+        .and_then(Value::as_str)
+        .and_then(AuthMethod::parse)
+        .ok_or(Refusal::AuthMethod)?;
+
+    // 11. jti, not revoked. A jti that cannot be a marker key could never be revoked.
+    let jti = claims
+        .get("jti")
+        .and_then(Value::as_str)
+        .filter(|j| kn_revocation::is_key_id(j))
+        .ok_or(Refusal::Jti)?;
+    if revoked(jti) {
+        return Err(Refusal::Revoked);
+    }
+    Ok(AccessToken {
+        user,
+        jti: jti.to_owned(),
+        issued_at: iat,
+        expires_at: exp,
+        auth_method,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use std::sync::Arc;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::errors::{EdgeError, render};
+    use crate::pipeline::{Decision, Phase};
+    use crate::testing::{self, FakeKeys, TestIssuer};
+
+    const ISSUER: &str = "https://auth.example.test/acme";
+    const AUDIENCE: &str = "https://auth.example.test/acme/api";
+    const NOW: i64 = 1_800_000_000;
+
+    struct Setup {
+        issuer: TestIssuer,
+        keys: Arc<FakeKeys>,
+        jwks: Jwks,
+        tenant: Uuid,
+    }
+
+    async fn setup() -> Setup {
+        let issuer = TestIssuer::new();
+        let keys = Arc::new(FakeKeys::new(issuer.jwks()));
+        let jwks = Jwks::new(keys.clone());
+        jwks.refresh().await.unwrap();
+        Setup {
+            issuer,
+            keys,
+            jwks,
+            tenant: Uuid::now_v7(),
+        }
+    }
+
+    fn expected(tenant: Uuid) -> Expected<'static> {
+        Expected {
+            issuer: ISSUER,
+            audience: AUDIENCE,
+            tenant,
+            now: NOW,
+            skew: 30,
+            min_refresh: Duration::from_secs(10),
+        }
+    }
+
+    fn claims(tenant: Uuid) -> Value {
+        json!({
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "tenant_id": tenant.to_string(),
+            "sub": Uuid::now_v7().to_string(),
+            "iat": NOW - 10,
+            "exp": NOW + 600,
+            "jti": Uuid::now_v7().to_string(),
+            "auth_method": "internal",
+            "client_id": "spa",
+        })
+    }
+
+    async fn check(s: &Setup, header: Value, claims: Value) -> Result<AccessToken, Refusal> {
+        let token = s.issuer.sign(&header, &claims);
+        verify(&token, &s.jwks, &expected(s.tenant), |_| false).await
+    }
+
+    async fn with_claims(s: &Setup, change: impl FnOnce(&mut Value)) -> Result<AccessToken, Refusal> {
+        let mut c = claims(s.tenant);
+        change(&mut c);
+        check(s, s.issuer.header(), c).await
+    }
+
+    async fn with_header(s: &Setup, change: impl FnOnce(&mut Value)) -> Result<AccessToken, Refusal> {
+        let mut h = s.issuer.header();
+        change(&mut h);
+        check(s, h, claims(s.tenant)).await
+    }
+
+    #[tokio::test]
+    async fn valid_token_passes() {
+        let s = setup().await;
+        let c = claims(s.tenant);
+        let token = check(&s, s.issuer.header(), c.clone()).await.unwrap();
+        assert_eq!(token.user.to_string(), c["sub"]);
+        assert_eq!(token.issued_at, NOW - 10);
+    }
+
+    #[tokio::test]
+    async fn requires_typ_at_jwt() {
+        let s = setup().await;
+        for typ in ["JWT", "id+jwt", "at+jwt+x", ""] {
+            assert_eq!(
+                with_header(&s, |h| h["typ"] = json!(typ)).await,
+                Err(Refusal::Typ),
+                "{typ}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_typ_is_refused() {
+        let s = setup().await;
+        let refused = with_header(&s, |h| {
+            h.as_object_mut().unwrap().remove("typ");
+        })
+        .await;
+        assert_eq!(refused, Err(Refusal::Typ));
+    }
+
+    #[tokio::test]
+    async fn typ_media_type_form_is_accepted() {
+        let s = setup().await;
+        for typ in ["application/at+jwt", "AT+JWT", "Application/At+Jwt"] {
+            assert!(with_header(&s, |h| h["typ"] = json!(typ)).await.is_ok(), "{typ}");
+        }
+    }
+
+    #[tokio::test]
+    async fn crit_is_refused() {
+        let s = setup().await;
+        assert_eq!(
+            with_header(&s, |h| h["crit"] = json!(["exp"])).await,
+            Err(Refusal::Crit)
+        );
+    }
+
+    #[tokio::test]
+    async fn jku_jwk_x5u_x5c_are_ignored() {
+        let s = setup().await;
+        let attacker = TestIssuer::new();
+        // Header fields that would name the attacker's key change nothing: the token is signed
+        // with the real key and passes; signed with the attacker's key it fails.
+        let header = |issuer: &TestIssuer| {
+            let mut h = issuer.header();
+            h["kid"] = json!(s.issuer.kid());
+            h["jku"] = json!("https://evil.example.test/jwks");
+            h["jwk"] = attacker.jwks()["keys"][0].clone();
+            h["x5u"] = json!("https://evil.example.test/cert");
+            h["x5c"] = json!(["AAAA"]);
+            h
+        };
+        assert!(check(&s, header(&s.issuer), claims(s.tenant)).await.is_ok());
+        let forged = attacker.sign(&header(&attacker), &claims(s.tenant));
+        assert_eq!(
+            verify(&forged, &s.jwks, &expected(s.tenant), |_| false).await,
+            Err(Refusal::Signature)
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_alg_none() {
+        let s = setup().await;
+        let header = URL_SAFE_NO_PAD.encode(json!({"typ": "at+jwt", "alg": "none", "kid": s.issuer.kid()}).to_string());
+        let body = URL_SAFE_NO_PAD.encode(claims(s.tenant).to_string());
+        for token in [format!("{header}.{body}."), format!("{header}.{body}")] {
+            let refused = verify(&token, &s.jwks, &expected(s.tenant), |_| false).await;
+            assert!(matches!(refused, Err(Refusal::Alg | Refusal::Malformed)), "{refused:?}");
+        }
+        assert_eq!(s.keys.calls(), 1, "no key lookup for alg none");
+    }
+
+    #[tokio::test]
+    async fn refuses_hs256() {
+        let s = setup().await;
+        // HS256 "signed" with the public modulus as the secret.
+        let header = json!({"typ": "at+jwt", "alg": "HS256", "kid": s.issuer.kid()});
+        let token = s.issuer.sign(&header, &claims(s.tenant));
+        assert_eq!(
+            verify(&token, &s.jwks, &expected(s.tenant), |_| false).await,
+            Err(Refusal::Alg)
+        );
+    }
+
+    #[tokio::test]
+    async fn refuses_es256_and_ps256() {
+        let s = setup().await;
+        for alg in ["ES256", "PS256", "RS512", "rs256"] {
+            assert_eq!(
+                with_header(&s, |h| h["alg"] = json!(alg)).await,
+                Err(Refusal::Alg),
+                "{alg}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_kid_refreshes_once_then_401() {
+        let s = setup().await;
+        assert_eq!(s.keys.calls(), 1);
+        let refused = with_header(&s, |h| h["kid"] = json!("rotated-away")).await;
+        assert_eq!(refused, Err(Refusal::UnknownKid));
+        assert_eq!(s.keys.calls(), 2);
+        // Inside the min-refresh interval no new fetch starts.
+        let refused = with_header(&s, |h| h["kid"] = json!("another")).await;
+        assert_eq!(refused, Err(Refusal::UnknownKid));
+        assert_eq!(s.keys.calls(), 2);
+        // A key added at kn-identity becomes usable through the unknown-kid refresh.
+        let next = TestIssuer::new();
+        let s2 = setup().await;
+        let mut both = s2.issuer.jwks();
+        both["keys"]
+            .as_array_mut()
+            .unwrap()
+            .push(next.jwks()["keys"][0].clone());
+        s2.keys.set(both);
+        let token = next.sign(&next.header(), &claims(s2.tenant));
+        let fresh = Expected {
+            min_refresh: Duration::ZERO,
+            ..expected(s2.tenant)
+        };
+        assert!(verify(&token, &s2.jwks, &fresh, |_| false).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn unknown_kid_after_failed_refresh_is_503() {
+        let s = setup().await;
+        s.keys.fail(true);
+        let refused = with_header(&s, |h| h["kid"] = json!("rotated-away")).await;
+        assert_eq!(refused, Err(Refusal::KeysUnavailable));
+        // Inside the min-refresh interval: no new attempt, still 503.
+        let refused = with_header(&s, |h| h["kid"] = json!("another")).await;
+        assert_eq!(refused, Err(Refusal::KeysUnavailable));
+        assert_eq!(s.keys.calls(), 2);
+        // The pipeline answers 503 for it, 401 for the others.
+        assert_eq!(
+            EdgeError::from_refusal(Refusal::KeysUnavailable),
+            EdgeError::UNAVAILABLE
+        );
+        assert_eq!(EdgeError::from_refusal(Refusal::UnknownKid), EdgeError::InvalidJwt);
+    }
+
+    #[tokio::test]
+    async fn failed_fetch_keeps_keys() {
+        let s = setup().await;
+        s.keys.fail(true);
+        assert!(s.jwks.refresh().await.is_err());
+        s.keys.fail(false);
+        s.keys.set(json!({"keys": []}));
+        assert!(s.jwks.refresh().await.is_err());
+        assert!(check(&s, s.issuer.header(), claims(s.tenant)).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn concurrent_unknown_kids_one_fetch() {
+        let s = Arc::new(setup().await);
+        s.keys.delay(Duration::from_millis(100));
+        let mut joins = Vec::new();
+        for i in 0..20 {
+            let s = s.clone();
+            joins.push(tokio::spawn(async move {
+                with_header(&s, |h| h["kid"] = json!(format!("unknown-{i}"))).await
+            }));
+        }
+        for join in joins {
+            assert_eq!(join.await.unwrap(), Err(Refusal::UnknownKid));
+        }
+        assert_eq!(s.keys.calls(), 2);
+    }
+
+    #[tokio::test]
+    async fn iss_must_be_the_tenant_issuer() {
+        let s = setup().await;
+        for iss in [
+            "https://auth.example.test/other",
+            "https://auth.example.test/acme/",
+            "https://auth.example.test",
+        ] {
+            assert_eq!(
+                with_claims(&s, |c| c["iss"] = json!(iss)).await,
+                Err(Refusal::Issuer),
+                "{iss}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn aud_must_name_the_tenant_api() {
+        let s = setup().await;
+        assert!(with_claims(&s, |c| c["aud"] = json!(["spa", AUDIENCE])).await.is_ok());
+        for aud in [
+            json!("spa"),
+            json!(["spa"]),
+            json!(null),
+            json!("https://auth.example.test/other/api"),
+        ] {
+            assert_eq!(
+                with_claims(&s, |c| c["aud"] = aud.clone()).await,
+                Err(Refusal::Audience),
+                "{aud}"
+            );
+        }
+        assert_eq!(
+            with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove("aud");
+            })
+            .await,
+            Err(Refusal::Audience)
+        );
+    }
+
+    #[tokio::test]
+    async fn tenant_id_must_match() {
+        let s = setup().await;
+        assert_eq!(
+            with_claims(&s, |c| c["tenant_id"] = json!(Uuid::now_v7().to_string())).await,
+            Err(Refusal::TenantId)
+        );
+        assert_eq!(
+            with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove("tenant_id");
+            })
+            .await,
+            Err(Refusal::TenantId)
+        );
+    }
+
+    #[tokio::test]
+    async fn exp_and_nbf_with_skew() {
+        let s = setup().await;
+        // Expired 20 s ago, 30 s of skew: accepted. 40 s ago: refused.
+        assert!(with_claims(&s, |c| c["exp"] = json!(NOW - 20)).await.is_ok());
+        assert_eq!(
+            with_claims(&s, |c| c["exp"] = json!(NOW - 40)).await,
+            Err(Refusal::Expired)
+        );
+        assert_eq!(
+            with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove("exp");
+            })
+            .await,
+            Err(Refusal::Expired)
+        );
+        assert!(with_claims(&s, |c| c["nbf"] = json!(NOW + 20)).await.is_ok());
+        assert_eq!(
+            with_claims(&s, |c| c["nbf"] = json!(NOW + 40)).await,
+            Err(Refusal::NotYetValid)
+        );
+    }
+
+    #[tokio::test]
+    async fn iat_in_the_future_is_refused() {
+        let s = setup().await;
+        assert!(with_claims(&s, |c| c["iat"] = json!(NOW + 20)).await.is_ok());
+        assert_eq!(
+            with_claims(&s, |c| c["iat"] = json!(NOW + 40)).await,
+            Err(Refusal::IatInFuture)
+        );
+    }
+
+    #[tokio::test]
+    async fn lifetime_over_one_day_is_refused() {
+        let s = setup().await;
+        assert!(
+            with_claims(&s, |c| {
+                c["iat"] = json!(NOW - 100);
+                c["exp"] = json!(NOW - 100 + MAX_LIFETIME_SECS);
+            })
+            .await
+            .is_ok()
+        );
+        assert_eq!(
+            with_claims(&s, |c| {
+                c["iat"] = json!(NOW - 100);
+                c["exp"] = json!(NOW - 100 + MAX_LIFETIME_SECS + 1);
+            })
+            .await,
+            Err(Refusal::Lifetime)
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_iat_is_refused() {
+        let s = setup().await;
+        assert_eq!(
+            with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove("iat");
+            })
+            .await,
+            Err(Refusal::MissingIat)
+        );
+    }
+
+    #[tokio::test]
+    async fn refresh_token_is_refused() {
+        let s = setup().await;
+        assert_eq!(
+            with_claims(&s, |c| c["token_type"] = json!("refresh")).await,
+            Err(Refusal::RefreshToken)
+        );
+        assert!(with_claims(&s, |c| c["token_type"] = json!("access")).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn sub_must_be_a_uuid() {
+        let s = setup().await;
+        for sub in [json!("admin"), json!(42), json!(null)] {
+            assert_eq!(
+                with_claims(&s, |c| c["sub"] = sub.clone()).await,
+                Err(Refusal::Subject),
+                "{sub}"
+            );
+        }
+    }
+
+    /// kn-dev spec p4/02 C23: a service principal's token verifies, carries `amr` `service`, and
+    /// only a `SERVICE` principal may hold it.
+    #[tokio::test]
+    async fn auth_method_service_needs_a_service_principal() {
+        let s = setup().await;
+        let token = with_claims(&s, |c| {
+            c["auth_method"] = json!("service");
+            c["client_id"] = json!("kn-module-host");
+            c["user_type"] = json!("SERVICE");
+            c["scope"] = json!([]);
+        })
+        .await
+        .unwrap();
+        assert_eq!(token.auth_method, AuthMethod::Service);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_SERVICE);
+        assert!(AuthMethod::Service.admits("SERVICE"));
+        for user_type in ["INTERNAL", "PORTAL", "GUEST", "service", ""] {
+            assert!(!AuthMethod::Service.admits(user_type), "{user_type}");
+        }
+    }
+
+    /// The other direction: a sign-in token never authenticates a `SERVICE` principal.
+    #[tokio::test]
+    async fn auth_method_internal_refuses_a_service_principal() {
+        let s = setup().await;
+        let token = check(&s, s.issuer.header(), claims(s.tenant)).await.unwrap();
+        assert_eq!(token.auth_method, AuthMethod::Internal);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_OIDC);
+        assert!(AuthMethod::Internal.admits("INTERNAL"));
+        assert!(AuthMethod::Internal.admits("PORTAL"));
+        assert!(!AuthMethod::Internal.admits("SERVICE"));
+        // `Service` in another case is not a method: unknown fails closed.
+        assert_eq!(
+            with_claims(&s, |c| c["auth_method"] = json!("Service")).await,
+            Err(Refusal::AuthMethod)
+        );
+    }
+
+    #[tokio::test]
+    async fn missing_auth_method_is_refused() {
+        let s = setup().await;
+        assert_eq!(
+            with_claims(&s, |c| {
+                c.as_object_mut().unwrap().remove("auth_method");
+            })
+            .await,
+            Err(Refusal::AuthMethod)
+        );
+        assert_eq!(
+            with_claims(&s, |c| c["auth_method"] = json!("password")).await,
+            Err(Refusal::AuthMethod)
+        );
+    }
+
+    #[tokio::test]
+    async fn jti_marker_is_checked_last() {
+        let s = setup().await;
+        let c = claims(s.tenant);
+        let jti = c["jti"].as_str().unwrap().to_owned();
+        let token = s.issuer.sign(&s.issuer.header(), &c);
+        let refused = verify(&token, &s.jwks, &expected(s.tenant), |j| j == jti).await;
+        assert_eq!(refused, Err(Refusal::Revoked));
+        assert_eq!(with_claims(&s, |c| c["jti"] = json!("a.b")).await, Err(Refusal::Jti));
+    }
+
+    /// Every refusal but a key outage renders the same 401 body and header.
+    #[tokio::test]
+    async fn one_detail_for_every_failure() {
+        let all = [
+            Refusal::Malformed,
+            Refusal::Typ,
+            Refusal::Alg,
+            Refusal::Crit,
+            Refusal::UnknownKid,
+            Refusal::Signature,
+            Refusal::Issuer,
+            Refusal::Audience,
+            Refusal::TenantId,
+            Refusal::Expired,
+            Refusal::NotYetValid,
+            Refusal::MissingIat,
+            Refusal::IatInFuture,
+            Refusal::Lifetime,
+            Refusal::Subject,
+            Refusal::RefreshToken,
+            Refusal::AuthMethod,
+            Refusal::Jti,
+            Refusal::Revoked,
+        ];
+        let first = render(&EdgeError::from_refusal(all[0]), "rid", "/api", false);
+        for refusal in all {
+            let reply = render(&EdgeError::from_refusal(refusal), "rid", "/api", false);
+            assert_eq!(reply.status, first.status, "{refusal:?}");
+            assert_eq!(reply.body, first.body, "{refusal:?}");
+            assert_eq!(reply.headers, first.headers, "{refusal:?}");
+        }
+        // And through the pipeline: an expired and a forged token answer the same.
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let mut bodies = Vec::new();
+        for token in [
+            builder.token_with(|c| c["exp"] = json!(0)),
+            TestIssuer::new().sign(&builder.issuer.header(), &builder.claims()),
+            "not.a.jwt".to_owned(),
+        ] {
+            let head = testing::head(
+                "GET",
+                "/acme/api/users",
+                &[("authorization", &format!("Bearer {token}"))],
+            );
+            let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+                panic!("forwarded");
+            };
+            assert_eq!(reply.status, 401);
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            bodies.push(body["errors"][0]["detail"].clone());
+        }
+        assert!(bodies.iter().all(|b| b == "Invalid or expired JWT token"), "{bodies:?}");
+    }
+
+    #[tokio::test]
+    async fn token_issued_before_status_change_is_401() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let now = jiff::Timestamp::now().as_second();
+        // The principal's status changed 100 s ago; a token issued 200 s ago is refused, one
+        // issued in the same second is left to its markers.
+        builder.core.set_principal_status_changed(builder.user, now - 100);
+        let old = builder.token_with(|c| c["iat"] = json!(now - 200));
+        let same = builder.token_with(|c| c["iat"] = json!(now - 100));
+        let decide = |token: String| {
+            let edge = edge.clone();
+            async move {
+                let head = testing::head(
+                    "GET",
+                    "/acme/api/users",
+                    &[("authorization", &format!("Bearer {token}"))],
+                );
+                edge.decide(&head, Phase::Ready).await
+            }
+        };
+        assert!(matches!(decide(old).await, Decision::Reply(ref r) if r.status == 401));
+        assert!(matches!(decide(same).await, Decision::Forward(_)));
+        // The tenant's statusChangedAt counts the same way.
+        let builder = testing::EdgeBuilder::new();
+        builder.core.set_tenant_status_changed(builder.tenant, now - 100);
+        let edge = builder.build_loaded().await;
+        let old = builder.token_with(|c| c["iat"] = json!(now - 200));
+        let head = testing::head("GET", "/acme/api/users", &[("authorization", &format!("Bearer {old}"))]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Reply(ref r) if r.status == 401));
+    }
+}

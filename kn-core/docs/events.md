@@ -1,0 +1,133 @@
+# Events
+
+Every event Kelta Next publishes leaves through the transactional outbox: it is written in the
+write's transaction and relayed to NATS JetStream after commit, so an event exists if and only
+if its write committed. Contract: `kn-dev/specs/p1/05-outbox-events.md`; schemas in
+`kn-protocol/schemas/events/` and `kn-protocol/asyncapi/internal.v1.yaml`. Every subject below is
+internal: the external contract is the realtime record-change events kn-edge forwards to
+clients.
+
+## Families
+
+| Family | Subject | Stream | Body | Partition key | Emitted by |
+|---|---|---|---|---|---|
+| record | `kelta.record.changed.<tenantId>.<collectionName>` | `KELTA_RECORDS` | `PlatformEvent<RecordChanged>` | (tenant, collection, recordId) | `core_outbox::Emitter::emit_record_changed`, from the write pipeline only (slice p1/08) |
+| config | `kn.config.<collection>.changed.<tenantId>` (tenant) or `kn.config.<resource>.changed` (platform) | `KN_CONFIG` | `PlatformEvent<ConfigChanged>` | (tenant, collection, recordId) or (resource, recordId) | `core_events::emit_config_changed`, `emit_platform_config_changed` (slices p1/03, p1/04) |
+| config reload | `kn.config.reload` (tenant or platform) | `KN_CONFIG` | `PlatformEvent<ConfigReload>` `{collection, tenantId}` (`tenantId` null: every tenant) | (tenant, collection) | `kn-core config refresh` (kn-sdk-rust `enqueue_reload`, `enqueue_platform_reload`; spec p2/41). Handlers get it as a `reloaded` delivery of that collection only. `KN_CONFIG`'s `kn.config.>` already holds the subject: no `streams sync` is needed |
+| inval | `kn.inval.<cache>.<key>` | `KN_INVAL` | `PlatformEvent<CacheInvalidated>` | (cache, key) | slices p1/09b, p1/10 |
+| kv | `$KV.<bucket>.<key>` | the bucket's stream | the value, no envelope | (bucket, key) | slice p1/09b |
+
+The envelope (`kn_nats::PlatformEvent`) has, in order: `eventId` (UUIDv7, also `Nats-Msg-Id`),
+`eventType`, `tenantId` (`null` only on a platform event), `correlationId` (the writing request's
+id), `userId` (the acting principal, `null` when none acts), `timestamp` (RFC 3339 UTC),
+`payload`.
+
+**Record payload**: `collectionName`, `recordId`, `changeType` (`CREATED`, `UPDATED`,
+`DELETED`), `data`, `previousData`, `changedFields`, `containsMaskedFields`, `ownerScoped`, and
+`payloadOmitted` only when `true`. Server-only fields never appear. An event over
+`events.max-payload-bytes` (`0`: the server's `max_payload` minus 64 KiB) is stored slim:
+`data` and `previousData` removed, `payloadOmitted: true`; consumers re-read the record. Any
+other event over the limit, or a slim one still over it, fails the write (`500 INTERNAL_ERROR`).
+
+A rollup write (spec p2/27) emits `record.updated` for the parent, in the child's transaction, and
+only when the value changed. It makes no record version, and `updatedAt` stays.
+
+## Headers
+
+| Header | Value | On |
+|---|---|---|
+| `Nats-Msg-Id` | the `eventId` | every message |
+| `X-Tenant-Id` | the outbox row's tenant | tenant events; absent on platform events |
+| `Kelta-Outbox-Seq` | the outbox row's `seq` | every message; consumers drop a stale event per record with `kn_nats::StaleFilter` |
+| `traceparent`, `tracestate` | the writing request's trace context | when a trace is active |
+
+## Streams
+
+Declared in `kn_nats::streams` and provisioned by `kn-core migrate` (`provision-streams`) or
+`kn-core streams sync` (`kn migrate`, `kn streams sync` in the all-in-one binary); `serve` only
+checks them and stays not ready until they exist. The same step and command then provision the
+KV buckets of `kn_nats::buckets::CORE_BUCKETS` (`KN_REVOCATIONS`, spec p1/10: max age, history
+and per-key TTL fixed in code, not settings). The max age and duplicate window are the
+seeded defaults of the settings named in the last column (compiled defaults until slice p1/04
+serves them). A duplicate window below 2 minutes (or the
+max age, when shorter) is refused.
+
+<!-- generated: streams (crates/kn-core/tests/events_doc.rs) -->
+| Stream | Subjects | Tenancy per pattern | Max age | Duplicate window | Settings |
+|---|---|---|---|---|---|
+| `KELTA_RECORDS` | `kelta.record.changed.>` | `kelta.record.changed.>`: tenant | 24 h | 2 min | `events.stream.kelta-records.max-age-ms`, `events.stream.kelta-records.duplicate-window-ms` |
+| `KN_CONFIG` | `kn.config.>` | `kn.config.*.changed.*`: tenant; `kn.config.*.changed`: platform; `kn.config.reload`: tenant or platform | 24 h | 2 min | `events.stream.kn-config.max-age-ms`, `events.stream.kn-config.duplicate-window-ms` |
+| `KN_INVAL` | `kn.inval.>` | `kn.inval.>`: tenant or platform | 5 min | 2 min | `events.stream.kn-inval.max-age-ms`, `events.stream.kn-inval.duplicate-window-ms` |
+| `KELTA_EVENTS` | `kelta.event.>` | `kelta.event.>`: tenant | 24 h | 2 min | `events.stream.kelta-events.max-age-ms`, `events.stream.kelta-events.duplicate-window-ms` |
+<!-- end generated: streams -->
+
+## Guarantees
+
+- **Exactly once in the stream.** A crash between the ack and the delete re-publishes inside the
+  duplicate window, and the server drops the copy (`Nats-Msg-Id`).
+- **Per-record order.** Messages with one partition key reach their stream in commit order: one
+  drainer per partition, publish in `seq` order. Nothing is promised across keys.
+- **At least once to a consumer.** Consumers de-duplicate by `eventId`; state-applying ones also
+  drop stale events with `Kelta-Outbox-Seq`.
+- **Writes never depend on NATS.** While NATS is down, writes succeed and their events wait in
+  the outbox; the process stays ready, `/actuator/health` reports the outage.
+- **Tenant check.** Consumers discard (ack, count) a message whose `X-Tenant-Id` and envelope
+  `tenantId` differ, or whose tenancy does not match its pattern above.
+
+A record event carries no value of an encrypted field (spec p2/21 R7): `data` and `previousData`
+leave it out, and on `UPDATED` `changedFields` names every supplied encrypted field without
+comparing it, so an update of only such fields still emits, and a resend is no equality oracle.
+Consumers re-read.
+
+## Consuming
+
+- **Config** (every process): register a handler per collection or platform resource on a
+  `core_events::ConfigDispatcher`, subscribe before the registry's initial load, run the
+  subscription as a critical background task. Registries change only through
+  `ConfigRegistry::apply` with a `ConfigDelivery`; a `reloaded` delivery means "rebuild from the
+  database". The writing process applies its own write with `ConfigDispatcher::echo(&receipt)`
+  after commit; the broadcast copy has the same `eventId` and is skipped.
+- **Broadcast** (every process): `kn_nats::Broadcast`, an ordered consumer starting at "new",
+  recreated after a reconnect, two missed heartbeats or a sequence skip.
+- **Work** (one process per group, redelivery, dead letters): `kn_nats::work` (spec p1/05). Its
+  first user is search (spec p2/32): the durable `kn-core-search-indexer` on `KELTA_RECORDS`
+  (`kelta.record.changed.>`, start "new"), created by `migrate`'s `provision`; `serve` runs it as
+  the critical task `search indexer`. A message only names a record, so slim events, replays
+  and reordering end on the latest row. Exhausted deliveries become `search_retry` rows of ids
+  and an error class; a message with no usable tenant is counted and acked.
+
+## Audit (spec p2/11)
+
+`KN_AUDIT` is a stream apart: `WorkQueue` retention, no max age, `DiscardNew` at
+`audit.queue.max-bytes`, one durable consumer, `kn-core-audit-writer`, that stores from the first
+message. Nothing else reads it. Events reach it only through the audit queue (schema `audit_queue`
+in core, `identity_audit_queue` in kn-identity) and that queue's own relay, so a full `KN_AUDIT`
+stalls audit delivery alone: `KN_CONFIG`, `KN_INVAL` and kn-identity's revocation markers keep
+flowing.
+
+- **Catalog.** `event-types` (a read-only system collection, kn-protocol
+  `schemas/events/event-types.v1.yaml`) lists every event; the `audit: true` entries add `severity`,
+  `lane` and `detailsSchema`. `core_catalogs::event_types` checks the package records against
+  `kn_audit::catalog`, the closed list the writer accepts.
+- **Producers.** An action commits its audit event with it: `kn_audit::enqueue` writes the pending
+  record and the queue row in the action's transaction, or the action does not commit. Edge reports
+  come through `POST /internal/audit-events` (`audit::intake`).
+- **Writer** (`audit_writer`). It checks the entry, the producer, the tenant, the schema version and
+  the details; files anything it refuses as a dead letter (`event_dead_letter`, or
+  `platform_event_dead_letter` when the tenant cannot be trusted), never acks one away. It writes the
+  platform row of a platform admin's action first, then the tenant row and the receipt: a receipt
+  therefore implies both rows.
+- **Pending pass** (`audit::pending`). Reads receipts through `POST /internal/audit-receipts/lookup`,
+  deletes a pending record only on `STORED`, republishes after `audit.pending.republish-seconds`,
+  and refreshes each tenant's lanes from its own `TenantTx`. It republishes nothing while a queue
+  head is old or its probe fails.
+
+Runbook: [`runbooks/audit-capacity.md`](runbooks/audit-capacity.md).
+
+## Operating
+
+The relay runs in every `serve` process (`events.outbox.relay.*`). Runbook:
+[`runbooks/outbox.md`](runbooks/outbox.md). Metrics: `kn.outbox.depth`,
+`kn.outbox.oldest_age_seconds`, `kn.outbox.lag_seconds`, `kn.outbox.published`,
+`kn.outbox.duplicates`, `kn.outbox.transient_errors`, `kn.outbox.dead_letters`,
+`kn.outbox.dead_rows`, and the `kn.events.consumer.*` instruments.

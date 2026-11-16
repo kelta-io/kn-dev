@@ -1,0 +1,265 @@
+# The inbound webhook receiver (kn-dev spec p3/14 §7). Not JSON:API (agent guide rule 2): a
+# delivery follows Standard Webhooks (https://www.standardwebhooks.com/, v1, symmetric), and every
+# answer but `202` is an RFC 9457 problem document. The path is outside `/api/**`, so
+# `scripts/jsonapi-lint.mjs` does not lint it.
+openapi: 3.1.0
+info:
+  title: Kelta Next inbound webhooks
+  version: 1.0.0
+  description: |-
+    An outside system (the sender) starts a tenant's webhook flow, a `flows` row whose `trigger.type` is `webhook`, by signing a JSON object and posting it to `POST /{slug}/hooks/{flow}`, `{flow}` being the flow's `name` (kn-dev spec p3/14). The edge serves it from core's route `flows.webhook` (`schemas/internal/edge-route.v1.schema.json`: base `root`, `tenant: true`, path `/hooks/*`, `POST` only, `auth: public`, `maxBodyBytes` 1048576, `cors: edge`, response headers `api`). The route reads no credential: a client's `Authorization` and `Cookie` never reach core, and core takes the tenant only from the edge assertion's `tid`, never from the path. `hooks` is a reserved first segment after a slug (`errors.yaml` → `routePathReserved`). Senders are servers and send no `Origin`; a request with an origin outside `edge.cors.allowed-origin-patterns` gets the edge's `403`, a preflight the edge's `405`.
+
+    **The secret.** The flow's `trigger.config.secret` names a tenant credential (`openapi/core/credentials.yaml`) of type `webhook-secret`: `properties.flow` the flow's name (a binding property), `secret.key` `whsec_` and the base64 of 24 to 64 random bytes. The key is the base64-decoded part after `whsec_`. It never leaves core's vault: the verify-only capability `flows.webhook` compares the signature inside it and answers verified or refused; only a verified delivery sets the credential's `lastUsedAt` and audits the use (kn-dev spec p3/05 C13 as amended by p3/14 C5).
+
+    **Checks, in order** (the first that fails answers):
+    1. the request alone, before any flow or secret is read (C7): a body over the cap is `413`, the cap being the smaller of `flows.webhook.max-body-bytes` (default 131072, 1024–1048576) and `flows.run.max-state-bytes` less 4096; a `Content-Type` other than `application/json` or `application/*+json` (parameters ignored), or a `Content-Encoding` other than none or `identity`, is `415`. There is no decompression: the signature covers the octets as received;
+    2. the headers (C8 a): `webhook-id`, `webhook-timestamp` and `webhook-signature` each exactly once (a repeated or comma-joined field fails), each in its grammar below, and the timestamp within `flows.webhook.tolerance-seconds` (default 300, 30–600) of the server's clock in either direction;
+    3. the tenant's deliveries in flight past step 2 are fewer than `flows.webhook.max-concurrent-verifications` (default 16, 1–256), else `503` with `Retry-After: 1`, before any lookup (C8 b);
+    4. the flow (C8 c): `{flow}` names an active webhook flow of the tenant, found in memory; an unknown name reads no database;
+    5. the signature (C8 d): some `v1` entry of `webhook-signature`, strict standard base64 of exactly 32 bytes, equals in constant time the HMAC-SHA256 under the key of the octets `<webhook-id>.<webhook-timestamp>.<body>`, as received. Entries of other versions are ignored; several `v1` entries let a sender rotate its secret. A failure in step 2, 4 or 5 answers the same `401`, and nothing is written;
+    6. the body (C9): not an I-JSON object (RFC 7493: UTF-8 without a byte-order mark, no duplicate member names) is `400` with one error at the pointer `""` and the code `type`; outside the flow's `inputSchema` is `400` with one error per problem, at its RFC 6901 pointer into the body, with its constraint code (`errors.yaml` → `constraints`);
+    7. the run (C9): a run-as user who is not active, or a flow with `flows.webhook.max-queued-runs` (default 1000, 1–100000) runs already `QUEUED`, answers `503` with `Retry-After` half of `flows.webhook.tolerance-seconds`, rounded down, and starts nothing;
+    8. one run per delivery (C10): a `webhook-id` that already started a run of this flow answers `202` and starts nothing. Otherwise one run starts, `QUEUED`, on the flow's current version, acting as the flow's `runAs` (`actorSource` `RUN_AS`), and the receiver answers `202` with no body once the run and its first step are committed.
+
+    **The run** (C12, `openapi/core/flow-runs.yaml`): `$.input` is the body, `$.trigger` is `{"type": "webhook", "webhookId", "sentAt", "receivedAt"}` (`schemas/flows/flow-run-trigger.v1.schema.json`), and the run's `triggerDelivery` is the `webhook-id`. No header and no query string reaches the run: the signature covers neither.
+
+    **Answers** (C11). Every answer but `202` is `application/problem+json` with `type: about:blank`, `status` and `title` (the reason phrase); a `400` adds `errors`. Apart from a `400`'s `errors`, the status, the headers (except `Date` and `X-Request-Id`) and the body are the same for every answer with that status: no answer names the flow, the secret, the run or why a delivery was not authenticated. The time to answer may differ (D1). The edge's own answers (`404` for an unknown slug, `413` over the route's 1048576, `429` from admission, `403` for a refused origin) keep their JSON:API error form. The receiver logs and traces the outcome, never the body, the signature, the key or the query (C13).
+
+    **The URL** (C14). A `flows` resource on the record routes carries the computed, read-only attribute `webhookUrl` (`#/components/schemas/FlowWebhookUrl`): `<platform.public-base-url>/<slug>/hooks/<name>` for a webhook flow, else `null`, and `null` while `platform.public-base-url` is blank. Like a credential's computed attributes it lives outside the config item (`schemas/config/types/flows.v1.schema.json`): it is never in a tree, a plan or a write, and a write that sends it is `400 unknownAttribute`. There is no `GET /api/flows/{id}/webhook-url`.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security: []
+paths:
+  /hooks/{flow}:
+    post:
+      operationId: deliverWebhook
+      summary: Starts a webhook flow with a signed delivery (Standard Webhooks).
+      description: The signature is the authentication; the route takes no credential. See the document's description for the order of the checks.
+      parameters:
+      - name: flow
+        in: path
+        required: true
+        description: The flow's `name`. Not a secret.
+        schema:
+          type: string
+          pattern: ^[a-z][a-z0-9-]{0,62}$
+      - name: webhook-id
+        in: header
+        required: true
+        description: The delivery's id. A sender's retry keeps it; a second delivery with the same id starts no second run.
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,256}$
+        example: msg_2KWPBgLlAfxdpx2AI54pPJ85f4W
+      - name: webhook-timestamp
+        in: header
+        required: true
+        description: Seconds since the Unix epoch when the sender signed. Within `flows.webhook.tolerance-seconds` of now, compared with checked arithmetic.
+        schema:
+          type: string
+          pattern: ^[0-9]{1,12}$
+        example: '1794225600'
+      - name: webhook-signature
+        in: header
+        required: true
+        description: At most 16 space-separated entries `<version>,<base64>`. A `v1` entry is the standard base64 of the 32-byte HMAC-SHA256 of `<webhook-id>.<webhook-timestamp>.<body>`.
+        schema:
+          type: string
+          pattern: ^[^ ,]+,[A-Za-z0-9+/=]+( [^ ,]+,[A-Za-z0-9+/=]+){0,15}$
+        example: v1,<base64 of the 32-byte HMAC-SHA256>
+      requestBody:
+        required: true
+        description: One I-JSON object, at most the cap of check 1; `application/*+json` is accepted as `application/json`. It becomes the run's `$.input` and is checked against the flow's `inputSchema` when it has one.
+        content:
+          application/json:
+            schema:
+              type: object
+            example:
+              orderId: A-1001
+              status: paid
+      responses:
+        '202':
+          description: Accepted. One run started for this `webhook-id`, now or by an earlier delivery with the same id. No body.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          description: The authenticated body is not an I-JSON object, or is outside the flow's `inputSchema`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ValidationProblem'
+              example:
+                type: about:blank
+                status: 400
+                title: Bad Request
+                errors:
+                - pointer: /orderId
+                  code: required
+        '401':
+          description: Not authenticated, whatever the reason (a header missing, repeated or outside its grammar, a timestamp outside the tolerance, an unknown or inactive flow, a flow that is not a webhook flow, a credential that cannot verify, a signature that does not match). Always the same answer.
+          headers:
+            WWW-Authenticate:
+              required: true
+              schema:
+                const: StandardWebhooks
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Problem'
+                - properties:
+                    status:
+                      const: 401
+                    title:
+                      const: Unauthorized
+        '403':
+          description: The edge's refusal of an origin outside `edge.cors.allowed-origin-patterns` (JSON:API, `errors.yaml`).
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/error-document.schema.json
+        '404':
+          description: The edge's `TENANT_NOT_FOUND` for an unknown slug (JSON:API, `errors.yaml`). An unknown flow is `401`, never `404`.
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/error-document.schema.json
+        '413':
+          description: The body is over the receiver's cap (`application/problem+json`), or over the route's 1048576 bytes at the edge (JSON:API).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Problem'
+                - properties:
+                    status:
+                      const: 413
+                    title:
+                      const: Content Too Large
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/error-document.schema.json
+        '415':
+          description: A `Content-Type` other than `application/json` or `application/*+json`, or a `Content-Encoding` other than none or `identity`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Problem'
+                - properties:
+                    status:
+                      const: 415
+                    title:
+                      const: Unsupported Media Type
+        '429':
+          description: The edge's pre-authentication admission (kn-dev spec p2/18; JSON:API `RATE_LIMIT_EXCEEDED`).
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: ../../schemas/jsonapi/error-document.schema.json
+        '503':
+          description: 'Try again later; nothing was written. `Retry-After: 1` when the tenant''s verifications in flight are at `flows.webhook.max-concurrent-verifications`; half of `flows.webhook.tolerance-seconds`, rounded down, when the run-as user is not active or the flow has `flows.webhook.max-queued-runs` runs `QUEUED`, so a retry that re-sends the first attempt''s timestamp still lands inside the tolerance.'
+          headers:
+            Retry-After:
+              required: true
+              schema:
+                type: string
+                pattern: ^[1-9][0-9]*$
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Problem'
+                - properties:
+                    status:
+                      const: 503
+                    title:
+                      const: Service Unavailable
+components:
+  headers:
+    X-Request-Id:
+      description: The request id, on every answer (the edge's `X-Request-Id` when it is 1–64 characters of `[A-Za-z0-9._-]`, else a UUIDv7).
+      required: true
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._-]{1,64}$
+  schemas:
+    Problem:
+      type: object
+      description: An RFC 9457 problem document with no member beyond `type`, `status` and `title`.
+      required:
+      - type
+      - status
+      - title
+      additionalProperties: false
+      properties:
+        type:
+          const: about:blank
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        title:
+          type: string
+          description: The status's reason phrase (RFC 9110).
+    ValidationProblem:
+      type: object
+      description: A `400` problem document with the body's problems.
+      required:
+      - type
+      - status
+      - title
+      - errors
+      additionalProperties: false
+      properties:
+        type:
+          const: about:blank
+        status:
+          const: 400
+        title:
+          const: Bad Request
+        errors:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required:
+            - pointer
+            - code
+            additionalProperties: false
+            properties:
+              pointer:
+                type: string
+                pattern: ^(/([^~/]|~[01])*)*$
+                description: An RFC 6901 pointer into the body; `""` is the whole body.
+              code:
+                type: string
+                pattern: ^[a-z][A-Za-z0-9]*$
+                description: A constraint code of `errors.yaml` → `constraints`. Never a value.
+    FlowWebhookUrl:
+      type:
+      - string
+      - 'null'
+      format: uri
+      readOnly: true
+      description: 'The computed `webhookUrl` attribute of a `flows` resource (C14): `<platform.public-base-url>/<slug>/hooks/<name>` for a webhook flow; `null` for any other flow and while `platform.public-base-url` is blank. Not a config item field, not a query field, never written.'
+      examples:
+      - https://app.example.com/acme/hooks/order-paid
+      - null

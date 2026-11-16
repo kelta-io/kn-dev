@@ -1,0 +1,242 @@
+//! Prospective formula validation runs under the definition pipeline's existing tenant DDL
+//! lock, before any metadata/history/outbox write; failed source changes roll back atomically.
+use super::{CollectionFormulas, FormulaOptions};
+use crate::definitions::{flag, tenant_tx, text, uuid};
+use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
+use crate::store::{Record, Tx};
+use crate::{FieldError, WriteError};
+use core_formula::Diagnostic;
+use core_model::{Collection, FormulaSpec};
+use core_storage::definition::{self, FieldAttributes, UserField};
+use futures::{FutureExt as _, future::BoxFuture};
+use kn_settings::Settings;
+use serde_json::{Value, json};
+use std::sync::Arc;
+
+const NAME: &str = "formulas";
+/// Install after the ordinary field rules and before generic reference guards.
+pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
+    let rules = Arc::new(Rules(settings.clone()));
+    builder
+        .normalize("fields", NAME, rules.clone())
+        .validator("fields", NAME, rules)
+}
+struct Rules(Settings);
+
+fn invalid(diagnostics: Vec<Diagnostic>) -> FieldError {
+    FieldError::new("formula", "FORMULA_INVALID", "Formula definition is invalid").with_meta(
+        serde_json::Map::from_iter([("diagnostics".to_owned(), json!(diagnostics))]),
+    )
+}
+fn structural(message: impl Into<String>) -> FieldError {
+    invalid(vec![Diagnostic {
+        code: "TYPE".to_owned(),
+        message: message.into(),
+        position: None,
+    }])
+}
+fn formula(record: &Record) -> Result<Option<FormulaSpec>, Box<FieldError>> {
+    record
+        .get("formula")
+        .filter(|value| !value.is_null())
+        .map(|value| serde_json::from_value(value.clone()))
+        .transpose()
+        .map_err(|_| Box::new(structural("Formula requires only an expression and a valid returnType")))
+        .and_then(|formula: Option<FormulaSpec>| {
+            if let Some(formula) = &formula {
+                let diagnostic = if formula.expression.trim().is_empty() {
+                    Some(("SYNTAX", "Formula expression must be nonblank"))
+                } else if formula.expression.len() > 1_048_576 {
+                    Some(("LIMIT", "Formula expression exceeds the engine hard byte limit"))
+                } else {
+                    None
+                };
+                if let Some((code, message)) = diagnostic {
+                    return Err(Box::new(invalid(vec![Diagnostic {
+                        code: code.to_owned(),
+                        message: message.to_owned(),
+                        position: None,
+                    }])));
+                }
+            }
+            Ok(formula)
+        })
+}
+
+fn prospective(record: &Record, formula: Option<FormulaSpec>) -> Result<UserField, WriteError> {
+    let string = |key| text(record, key).map(str::to_owned);
+    Ok(UserField {
+        // Creates receive their persisted identity after validation; this private placeholder
+        // exists only in the prospective definition and is never stored or returned.
+        id: uuid(record, "id").unwrap_or_else(uuid::Uuid::nil),
+        name: string("name").unwrap_or_default(),
+        column: string("columnName").unwrap_or_default(),
+        type_key: string("fieldType").unwrap_or_default(),
+        unique: flag(record, "uniqueConstraint"),
+        active: record.get("active").and_then(Value::as_bool) != Some(false),
+        required: flag(record, "required"),
+        order: record
+            .get("fieldOrder")
+            .and_then(Value::as_i64)
+            .and_then(|value| i32::try_from(value).ok()),
+        reference_target: string("referenceTarget"),
+        attributes: FieldAttributes {
+            display_name: string("displayName"),
+            description: string("description"),
+            default: record.get("defaultValue").filter(|value| !value.is_null()).cloned(),
+            constraints: record.get("constraints").and_then(Value::as_object).cloned(),
+            picklist: record.get("picklist").filter(|value| !value.is_null()).cloned(),
+            formula,
+            rollup: crate::rollups::attribute(record),
+            auto_number: crate::auto_number::attribute(record),
+            type_config: record.get("fieldTypeConfig").and_then(Value::as_object).cloned(),
+            immutable: flag(record, "immutable"),
+            system_maintained: flag(record, "systemMaintained"),
+            encrypted: flag(record, "encrypted"),
+            classification: string("classification")
+                .as_deref()
+                .and_then(core_model::Classification::parse),
+            searchable: flag(record, "searchable"),
+            relationship_name: string("relationshipName"),
+            inverse_name: string("inverseName"),
+        },
+    })
+}
+fn flag_active(record: &Record) -> bool {
+    record.get("active").and_then(Value::as_bool) != Some(false)
+}
+
+impl NormalizeHook for Rules {
+    fn normalize(
+        &self,
+        _context: HookContext<'_>,
+        _before: Option<&Record>,
+        body: &mut Record,
+    ) -> Result<(), WriteError> {
+        if body.contains_key("formula") {
+            formula(body).map_err(|error| WriteError::field(*error))?;
+        }
+        Ok(())
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Parses the sent formula only.
+        Vec::new()
+    }
+}
+impl ValidatorHook for Rules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let Some(parent) = uuid(after, "collectionId") else {
+                return Ok(Vec::new());
+            };
+            let parsed = match formula(after) {
+                Ok(formula) => formula,
+                Err(error) => return Ok(vec![*error]),
+            };
+            if let Some(old) = before.and_then(|record| formula(record).ok()).flatten()
+                && parsed.as_ref().is_some_and(|new| new.return_type != old.return_type)
+            {
+                return Ok(vec![FieldError::new(
+                    "formula",
+                    "FORMULA_RETURN_TYPE_IMMUTABLE",
+                    "Formula returnType cannot change after creation",
+                )]);
+            }
+            let Some(mut user) = definition::load_one(tenant_tx(tx)?, parent).await? else {
+                return Ok(Vec::new());
+            };
+            let stored_rules = definition::stored_rules(tenant_tx(tx)?, parent).await?;
+            if parsed.is_none()
+                && !user.fields.iter().any(|field| field.attributes.formula.is_some())
+                && text(after, "fieldType") != Some("FORMULA")
+                && stored_rules.is_empty()
+            {
+                return Ok(Vec::new());
+            }
+            let field = prospective(after, parsed)?;
+            let check_inactive = field.attributes.formula.is_some() && !field.active;
+            let edited = field.id;
+            user.fields.retain(|old| old.id != field.id);
+            user.fields.push(field);
+            let catalog = crate::fields::tenant_catalog(context.registry, tx).await?;
+            user.field_types = catalog.entries().cloned().collect();
+            let options = FormulaOptions::resolve(&self.0, tx.tenant()).await?;
+            // Validate the actual prospective active graph first: deactivating a computed
+            // source must not leave an active dependant referring to an absent field.
+            let checked = CollectionFormulas::compile_user(&user, context.registry, options.limits).and_then(|plan| {
+                // Spec p2/26 C4: the change must leave every rule of the collection valid.
+                let diagnostics = crate::rules::broken(&plan, &stored_rules, options.limits);
+                if !diagnostics.is_empty() {
+                    return Ok(Err(diagnostics));
+                }
+                if check_inactive {
+                    // Also validate an inactive formula's submitted source without changing
+                    // the persisted active graph or making any other inactive source visible.
+                    if let Some(field) = user.fields.iter_mut().find(|field| field.id == edited) {
+                        field.active = true;
+                    }
+                    CollectionFormulas::compile_user(&user, context.registry, options.limits).map(Ok)
+                } else {
+                    Ok(Ok(plan))
+                }
+            });
+            match checked {
+                Ok(Ok(_)) => Ok(Vec::new()),
+                Ok(Err(diagnostics)) => {
+                    let attribute = if flag_active(after) { "fieldType" } else { "active" };
+                    Ok(vec![crate::rules::invalid(
+                        attribute,
+                        "The change breaks a validation rule of the collection",
+                        &diagnostics,
+                    )])
+                }
+                Err(problems) => Ok(vec![invalid(
+                    problems.into_iter().map(|problem| problem.diagnostic).collect(),
+                )]),
+            }
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // Every write of a field compiles the collection's prospective definition: its fields and
+        // their formulas, whose diagnostics reach the caller. An update does so from the merged row.
+        // Stored rules are checked too, but the answer carries only `rules::broken`'s fixed
+        // diagnostics, no rule text, so a field writer needs no READ on `validation-rules`.
+        let mut reads: Vec<StoredRead> = [Trigger::AnyCreate, Trigger::AnyUpdate]
+            .iter()
+            .flat_map(|trigger| {
+                let mut reads = StoredRead::each(
+                    trigger,
+                    "fields",
+                    &[
+                        "name",
+                        "columnName",
+                        "fieldType",
+                        "fieldTypeConfig",
+                        "active",
+                        "required",
+                        "formula",
+                        "referenceTarget",
+                    ],
+                );
+                reads.extend(StoredRead::each(
+                    trigger,
+                    "field-types",
+                    &["key", "computed", "storageType", "companions"],
+                ));
+                reads.push(StoredRead::new(trigger.clone(), "collections", "name"));
+                reads
+            })
+            .collect();
+        reads.push(StoredRead::new(Trigger::AnyUpdate, "fields", "collectionId"));
+        reads
+    }
+}

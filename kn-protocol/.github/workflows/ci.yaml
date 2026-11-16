@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  validate:
+    name: Validate schemas and examples
+    # Self-hosted only: kn-* repos never run on GitHub-hosted runners.
+    runs-on: kelta-small
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # validate.mjs compares each changed module with main's (kn-dev spec p4/01 C21).
+      - run: git fetch --no-tags --depth=1 origin +refs/heads/main:refs/remotes/origin/main
+        timeout-minutes: 2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        timeout-minutes: 5
+      - run: npm run check
+        timeout-minutes: 5

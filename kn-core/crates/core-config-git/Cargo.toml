@@ -1,0 +1,32 @@
+[package]
+name = "core-config-git"
+description = "The git connector's pure core (spec p3/15): the GitHub client, the comparison, the push procedure and drift."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# The in-memory GitHub (`testing::FakeGitHub`) and scripted transport, for kn-core's tests.
+testing = []
+
+[dependencies]
+aws-lc-rs.workspace = true
+bytes.workspace = true
+core-config-tree.workspace = true
+futures.workspace = true
+http.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["time"] }
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

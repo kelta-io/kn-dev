@@ -1,0 +1,405 @@
+# Approval requests and assignments (kn-dev spec p3/11 §7, spec p3/12 C5). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`; the resources are
+# `schemas/approvals/approval-request.v1.schema.json` and `approval-assignment.v1.schema.json`.
+openapi: 3.1.0
+info:
+  title: Kelta Next approvals
+  version: 1.0.0
+  description: 'Approvals (kn-dev spec p3/11). `approval-processes` is a config type on the generic record routes,
+    written with `MANAGE_APPROVALS` and read by approvals admins and by every definer of collections
+    (`CUSTOMIZE_APPLICATION`, `MODIFY_ALL_DATA`), whose fields and collections a process names (B15)
+    (`schemas/approvals/approval-process.v1.schema.json`). `approval-requests` (one
+    per submission) and `approval-assignments` (one per approver of a started step) are runtime system collections served
+    by the generic record routes (`openapi/core/records.yaml`): list grammar, sparse fieldsets and `include` as for any
+    collection. Submit is a create of a request; recall and cancel are updates of it; approve and reject are updates of
+    the approver''s own assignment (C3, C6, C8). Neither takes `DELETE`, and assignments take no `POST` (`405`).
+
+
+    Both are read through their own scope (C13): a request by its submitter, its approvers and approvals admins
+    (`MANAGE_APPROVALS`); an assignment by its approver, its request''s submitter and approvals admins. A record''s readers
+    read its requests, or their assignments, with `filter[collection][eq]=<name>&filter[record][eq]=<id>`: each filter needs
+    the other (`400 required` alone), the pair runs the record''s read gate as the caller first and answers an empty page
+    when it refuses. No guest reads either collection, the record path included (spec p3/12 C5): Guest is never granted
+    a system collection, so a guest gets the guest''s one refusal (`401`). Anything outside the scope is `404`. The same scope
+    serves get, list, aggregate, realtime and `include`; `include=record` authorizes the record as its own collection
+    does, and `include=process` needs the read of `approval-processes`.
+
+
+    While a record has a `PENDING` request, its updates and deletes are `409 RECORD_LOCKED` for every actor but a platform
+    writer, unless the pinned process is `ADMIN_ONLY` and the writer''s profile is owner-exempt for the action (C11). Each
+    action runs in one transaction that locks the record first, then the request (C7); an outcome''s field updates go
+    through the write pipeline as the acting user (`changeSource` `APPROVAL`, C9, C10).'
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/approval-requests:
+    get:
+      operationId: listApprovalRequests
+      x-kn-caller: member
+      summary: The requests the caller may read.
+      description: 'The caller''s scope (C13). With `filter[collection][eq]` and `filter[record][eq]` together, the record''s
+        requests when the caller reads the record.'
+      parameters:
+      - name: filter[collection]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[process]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[submittedBy]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of requests.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createApprovalRequest
+      x-kn-caller: member
+      summary: Submits a record for approval.
+      description: 'C3: the record''s gate as the caller (an unknown collection or unreadable record `404`, one the caller
+        cannot update `403`), then `409 APPROVAL_PENDING`, then the process (`400 reference` at `/data/relationships/process`,
+        `409 APPROVAL_NOT_APPLICABLE`), then the first step''s approvers (`409 APPROVER_UNAVAILABLE`, `meta.step`). The
+        `submit` field updates apply in the same transaction (`409 APPROVAL_OUTCOME_REFUSED`). Spends the caller''s rate
+        admission like any write.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/approvals/approval-request.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The request, PENDING (or APPROVED when every step was skipped).
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/approval-requests/{id}:
+    get:
+      operationId: getApprovalRequest
+      x-kn-caller: member
+      summary: One request; `404` outside the caller's scope.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The request.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateApprovalRequest
+      x-kn-caller: member
+      summary: Recalls or cancels a pending request.
+      description: 'C8: `RECALLED` (the submitter when the pinned process allows recall, or an approvals admin) applies the
+        `recall` field updates; `CANCELLED` (an approvals admin only) applies none. Anyone else who reads the request gets
+        `403`; a final request is `409 APPROVAL_NOT_PENDING`; any other attribute is `400 immutable`.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/approvals/approval-request.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The request, final.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/approval-assignments:
+    get:
+      operationId: listApprovalAssignments
+      x-kn-caller: member
+      summary: The assignments the caller may read.
+      description: 'The caller''s scope (C13). `filter[approver]`, `filter[status]` and `filter[request]` serve the inbox
+        (spec p3/12); `filter[collection][eq]` with `filter[record][eq]`, the record''s assignments when the caller reads
+        the record. `sort` admits `createdAt` and `decidedAt`.'
+      parameters:
+      - name: filter[request]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[approver]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[status]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[collection]
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: filter[record]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      - $ref: ../common/jsonapi.yaml#/components/parameters/sort
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of assignments.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/approval-assignments/{id}:
+    get:
+      operationId: getApprovalAssignment
+      x-kn-caller: member
+      summary: One assignment; `404` outside the caller's scope.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
+      responses:
+        '200':
+          description: The assignment.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: decideApprovalAssignment
+      x-kn-caller: member
+      summary: Approves or rejects, as the assignment's approver.
+      description: 'C6, C7: only the approver, while still available, decides; anyone else who reads it gets `403`. A
+        decided or cancelled assignment, or a final request, is `409 APPROVAL_NOT_PENDING`; any other attribute is `400
+        immutable`. Starting the next step can answer `409 APPROVER_UNAVAILABLE`, and an outcome the record refuses `409
+        APPROVAL_OUTCOME_REFUSED`; nothing is written then.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/approvals/approval-assignment.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The assignment, decided.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resource
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

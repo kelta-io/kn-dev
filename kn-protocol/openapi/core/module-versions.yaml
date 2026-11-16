@@ -1,0 +1,342 @@
+# Module versions (kn-dev spec p4/01 C14–C18, Annex C): a tenant's own store and the platform registry.
+openapi: 3.1.0
+info:
+  title: Kelta Next module versions
+  version: 1.0.0
+  description: 'A module version is a manifest (`schemas/module/manifest.v2.schema.json`) and the files it pins,
+    fetched by URL and kept immutable (kn-dev spec p4/01). One type, `module-versions` (`schemas/module/module-version.v1.schema.json`),
+    in two stores. `/api/module-versions` is the tenant''s view: its own versions (`source: tenant`, rows in a `TenantTx`)
+    and the platform registry''s versions that are not withdrawn (`source: platform`). A tenant admin with `MANAGE_MODULES`
+    fetches into and deletes from its own store; `VIEW_SETUP` reads. A personal access token may fetch: a fetch changes
+    nothing until an install (slice p4/03). `/api/admin/module-versions` is the platform registry, written in a `PlatformTx`:
+    every route is tagged `session-only` (the edge''s policy `pat-no-session-only` refuses a personal access token, a guest
+    and a missing `amr`, and core refuses them again, `403`) and needs `MANAGE_TENANTS` through the platform-admin grant.
+    A fetch goes through `kn-egress` (`422 DESTINATION_BLOCKED`) and is bounded by the `modules.*` settings; its errors
+    about the fetched document point into it with `meta.pointer`, never `source` (`errors.yaml`). Lists merge their
+    sources in memory, sort by `moduleId`, then by semantic version descending (or `sort=createdAt` / `-createdAt`), and
+    leave `manifest` out unless `fields[module-versions]` names it. Distribution versions (`origin: distribution`, seeded
+    by `kn migrate`) refuse `PATCH` and `DELETE` (`409 MODULE_VERSION_READ_ONLY`).'
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-versions:
+    get:
+      operationId: listModuleVersions
+      x-kn-caller: admin
+      summary: The tenant's own module versions and the platform registry's, not withdrawn.
+      description: Needs `VIEW_SETUP`. Bounded by `quota.module-versions` and `modules.registry.max-versions`.
+      parameters:
+      - { name: 'filter[moduleId]', in: query, required: false, schema: { type: string }, description: 'One module id or a comma-separated list.' }
+      - { name: 'filter[source]', in: query, required: false, schema: { enum: [tenant, platform] } }
+      - { name: 'filter[tier]', in: query, required: false, schema: { enum: [system, platform, tenant] } }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named. An unknown name is `400 INVALID_QUERY`. `package` is served by id only: naming it here is `400 INVALID_QUERY` at `fields[module-versions]` (kn-dev spec p4/09 C14).' }
+      - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default: by `moduleId`, then semantic version descending.' }
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of module versions.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+    post:
+      operationId: fetchModuleVersion
+      x-kn-caller: admin
+      summary: Fetches a module version by its manifest's URL into the tenant's own store.
+      description: 'Needs `MANAGE_MODULES`. `url` is the manifest''s own `https` URL (no userinfo, query or fragment, at most
+        2048 characters; else `400 format` at `/data/attributes/url`). `sha256` pins the manifest the caller reviewed (a
+        different digest is `422 MODULE_DIGEST_MISMATCH` at `/data/attributes/sha256`). The manifest accepts `tier: tenant`
+        only, no `native` capability, and no `kn-` or registry id. `201` with `Location` when stored; `200` with the
+        stored resource when the same version with the same digests is already there (`409 MODULE_VERSION_EXISTS` with
+        other digests). `409 QUOTA_EXCEEDED` past `quota.module-versions`, `409 MODULE_STORAGE_FULL` past
+        `modules.tenant.max-stored-bytes`, `429 MODULE_FETCH_TOO_SOON` past `modules.fetch.max-per-minute`, `503
+        SERVICE_UNAVAILABLE` (with `Retry-After`) while every fetch slot is busy. Every outcome writes an audit event:
+        `module-version.fetched` or `module-version.fetch-failed`.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: ../../schemas/module/module-version.v1.schema.json#/$defs/create }
+      responses:
+        '200':
+          description: The same version and bytes were already stored.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '201':
+          description: The stored version.
+          headers:
+            Location: { $ref: ../common/jsonapi.yaml#/components/headers/Location }
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '409': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '413': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '415': { $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType }
+        '422': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '429': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '502': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+  /api/module-versions/{id}:
+    get:
+      operationId: getModuleVersion
+      x-kn-caller: admin
+      summary: One module version the tenant can see; a withdrawn registry version is still readable.
+      description: Needs `VIEW_SETUP`. Another tenant's version is `404`.
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
+      responses:
+        '200':
+          description: The version.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '404': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+    delete:
+      operationId: deleteModuleVersion
+      x-kn-caller: admin
+      summary: Deletes one of the tenant's own versions and the blobs no other version references.
+      description: Needs `MANAGE_MODULES`. A registry version is `409 MODULE_VERSION_READ_ONLY`. A version an install uses is `409 MODULE_VERSION_IN_USE` with `meta.tenantModule` (kn-dev spec p4/03 C26). Writes `module-version.deleted`.
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { $ref: ../common/jsonapi.yaml#/components/responses/Deleted }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '404': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '409': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+  /api/admin/module-versions:
+    get:
+      operationId: listPlatformModuleVersions
+      x-kn-caller: platform
+      summary: The platform registry's module versions, withdrawn ones included.
+      parameters:
+      - { name: 'filter[moduleId]', in: query, required: false, schema: { type: string }, description: 'One module id or a comma-separated list.' }
+      - { name: 'filter[source]', in: query, required: false, schema: { enum: [platform] }, description: 'Every registry version is `platform`.' }
+      - { name: 'filter[tier]', in: query, required: false, schema: { enum: [system, platform, tenant] } }
+      - { name: 'filter[withdrawn]', in: query, required: false, schema: { enum: ['true', 'false'] } }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; `manifest` is left out unless it is named. `package` is served by id only: naming it here is `400 INVALID_QUERY` at `fields[module-versions]` (kn-dev spec p4/09 C14).' }
+      - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default: by `moduleId`, then semantic version descending.' }
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of registry versions.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+    post:
+      operationId: registerModuleVersion
+      x-kn-caller: platform
+      summary: Registers a module version by its manifest's URL in the platform registry.
+      description: 'Same request, fetch and errors as the tenant''s `POST /api/module-versions`, except: the manifest may be
+        `tier: platform` or `tenant` and may use a `kn-` id (no `system` tier, no `native` capability); `409
+        QUOTA_EXCEEDED` is past `modules.registry.max-versions`; there is no per-tenant rate or storage cap. Writes
+        `platform-module-version.registered`. (kn-dev spec p4/08 C2) A version with a `ui` answers `meta.disclosure`: its UI
+        runs on the app origin as whoever opens it, for every tenant that installs it.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: ../../schemas/module/module-version.v1.schema.json#/$defs/create }
+      responses:
+        '200':
+          description: The same version and bytes were already registered.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+                    meta:
+                      type: object
+                      description: (kn-dev spec p4/08 C2) Present only for a version with a `ui`.
+                      properties:
+                        disclosure:
+                          const: This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.
+                          description: What the version's same-origin UI can reach. Registration is the platform-wide trust decision for its UI; the install plan's `consent.ui.disclosure` holds the same sentence.
+        '201':
+          description: The registered version.
+          headers:
+            Location: { $ref: ../common/jsonapi.yaml#/components/headers/Location }
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+                    meta:
+                      type: object
+                      description: (kn-dev spec p4/08 C2) Present only for a version with a `ui`.
+                      properties:
+                        disclosure:
+                          const: This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.
+                          description: What the version's same-origin UI can reach. Registration is the platform-wide trust decision for its UI; the install plan's `consent.ui.disclosure` holds the same sentence.
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '409': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '413': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '415': { $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType }
+        '422': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '502': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+  /api/admin/module-versions/{id}:
+    get:
+      operationId: getPlatformModuleVersion
+      x-kn-caller: platform
+      summary: One registry version.
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: 'fields[module-versions]', in: query, required: false, schema: { type: string }, description: 'A sparse fieldset; without it the resource carries `manifest`. `package` (the stored package document, kn-dev spec p4/09 C14) is left out unless it is named, and is read under the same admission as the version.' }
+      responses:
+        '200':
+          description: The version.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '404': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+    patch:
+      operationId: updatePlatformModuleVersion
+      x-kn-caller: platform
+      summary: Withdraws a registry version, or puts it back.
+      description: '`withdrawn` is the one writable attribute: any other is `400 immutable` at its pointer. A withdrawn version
+        leaves the tenants'' lists and stays readable by id; it keeps serving the installs that use it, and a new install of it or an upgrade to it is `409 MODULE_VERSION_WITHDRAWN` (kn-dev spec p4/03 C26). A distribution version is `409 MODULE_VERSION_READ_ONLY`.
+        Writes `platform-module-version.updated`.'
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: ../../schemas/module/module-version.v1.schema.json#/$defs/update }
+      responses:
+        '200':
+          description: The version.
+          headers:
+            X-Request-Id: { $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data: { $ref: ../../schemas/module/module-version.v1.schema.json }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '404': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '409': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '415': { $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+    delete:
+      operationId: deletePlatformModuleVersion
+      x-kn-caller: platform
+      summary: Deletes a registered version and the blobs no other registry version references.
+      description: 'A distribution version is `409 MODULE_VERSION_READ_ONLY`. A version any tenant''s install uses is `409 MODULE_VERSION_IN_USE`
+        with no `meta`: the foreign key decides, so no read crosses tenants (kn-dev spec p4/03 C26). Writes `platform-module-version.deleted`.'
+      parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { $ref: ../common/jsonapi.yaml#/components/responses/Deleted }
+        '400': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '401': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '403': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '404': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '406': { $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable }
+        '409': { $ref: ../common/jsonapi.yaml#/components/responses/Error }
+        '503': { $ref: ../common/jsonapi.yaml#/components/responses/Unavailable }
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: An OIDC access token or a personal access token, verified by the edge.

@@ -1,0 +1,262 @@
+//! The rules of `auth-methods` (kn-dev spec p5/02): how a tenant's users sign in.
+//!
+//! The hook `auth-method-rules` checks both `JSON` fields against their kn-protocol schemas (the
+//! pipeline does not, spec p2/23 §9), refuses a value no release serves (C2), a provider on a kind
+//! that names none, and a second row of one kind (and provider) (C3). It sorts `mfa.profiles` on
+//! write. The lockout guard (C3) is not a per-write hook: [`lockout`] runs once per transaction
+//! that wrote a row, before it commits, on every writing path, so a `replace` (delete, then create)
+//! passes when its end state does. A config plan runs [`locks_out`] on its planned end state.
+//! Migration 0091's deferred constraint trigger is the database's backstop for the same rule.
+
+use std::sync::Arc;
+
+use core_model::Collection;
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::error::{FieldError, WriteError};
+use crate::hooks::{HookContext, HooksBuilder, NormalizeHook, StoredRead, Trigger, ValidatorHook};
+use crate::store::{Record, Tx, on_conn};
+
+/// The collection.
+pub const COLLECTION: &str = "auth-methods";
+
+/// The hook name in the binding snapshot.
+pub const NAME: &str = "auth-method-rules";
+
+/// The `$id` of the `userTypes` schema.
+pub const USER_TYPES_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-user-types.v1.schema.json";
+
+/// The `$id` of the `mfa` schema.
+pub const MFA_SCHEMA_ID: &str = "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json";
+
+/// A user type, a kind or an MFA rule no code of this release serves (`400`).
+pub const NOT_SERVED: &str = "AUTH_METHOD_NOT_SERVED";
+
+/// A provider on a kind that names none (`400`).
+pub const PROVIDER_UNEXPECTED: &str = "AUTH_METHOD_PROVIDER_UNEXPECTED";
+
+/// A second row of one kind (and provider) (`409`).
+pub const DUPLICATE: &str = "AUTH_METHOD_DUPLICATE";
+
+/// The write would leave no enabled `INTERNAL` method (`409`).
+pub const LOCKOUT: &str = "AUTH_METHODS_LOCKOUT";
+
+/// The user type every tenant keeps a method for.
+pub const INTERNAL: &str = "INTERNAL";
+
+/// The user types this release serves: the `password` kind signs in both (Craig, 2026-11-15:
+/// "Serve PORTAL now").
+pub const SERVED_USER_TYPES: &[&str] = &[INTERNAL, "PORTAL"];
+
+/// The `mfa.required` values this release serves (slice 05 serves `always` and `profiles`).
+pub const SERVED_MFA: &[&str] = &["never"];
+
+/// The kinds that name a provider row (slice 06 adds `oidc`).
+pub const PROVIDER_KINDS: &[&str] = &[];
+
+/// The detail of [`LOCKOUT`].
+const LOCKOUT_DETAIL: &str = "The tenant must keep at least one enabled sign-in method for INTERNAL users";
+
+/// One error per failing keyword of a `JSON` field against its schema, then the served values and
+/// the provider rule. Nothing reads the store.
+pub fn problems(record: &Record) -> Vec<FieldError> {
+    let null = Value::Null;
+    let mut errors = Vec::new();
+    let user_types = record.get("userTypes").unwrap_or(&null);
+    let types_shape = crate::theme::shape("userTypes", USER_TYPES_SCHEMA_ID, user_types);
+    if types_shape.is_empty() {
+        for (i, user_type) in user_types.as_array().into_iter().flatten().enumerate() {
+            let user_type = user_type.as_str().unwrap_or_default();
+            if !SERVED_USER_TYPES.contains(&user_type) {
+                errors.push(FieldError::new(
+                    &format!("userTypes/{i}"),
+                    NOT_SERVED,
+                    format!("No sign-in method serves the user type {user_type} in this release"),
+                ));
+            }
+        }
+    }
+    errors.extend(types_shape);
+    let mfa = record.get("mfa").unwrap_or(&null);
+    let mfa_shape = crate::theme::shape("mfa", MFA_SCHEMA_ID, mfa);
+    if mfa_shape.is_empty() {
+        let required = mfa.get("required").and_then(Value::as_str).unwrap_or_default();
+        if !SERVED_MFA.contains(&required) {
+            errors.push(FieldError::new(
+                "mfa/required",
+                NOT_SERVED,
+                format!("The MFA rule '{required}' is not served in this release"),
+            ));
+        }
+    }
+    errors.extend(mfa_shape);
+    let kind = record.get("kind").and_then(Value::as_str).unwrap_or_default();
+    let provider = record.get("provider").filter(|p| !p.is_null());
+    if provider.is_some() && !PROVIDER_KINDS.contains(&kind) {
+        errors.push(FieldError::new(
+            "provider",
+            PROVIDER_UNEXPECTED,
+            format!("A {kind} method names no provider"),
+        ));
+    }
+    errors
+}
+
+/// Whether `rows` (the tenant's `auth-methods` rows as they would stand) leave no enabled method
+/// whose `userTypes` holds `INTERNAL`: the lockout guard over a planned end state. An absent
+/// attribute is its default (`enabled` true, `userTypes` `["INTERNAL"]`), as a tree file may omit it.
+pub fn locks_out<'a>(rows: impl IntoIterator<Item = &'a Map<String, Value>>) -> bool {
+    !rows.into_iter().any(|row| {
+        row.get("enabled").and_then(Value::as_bool).unwrap_or(true)
+            && match row.get("userTypes") {
+                None => true,
+                Some(types) => types
+                    .as_array()
+                    .is_some_and(|types| types.iter().any(|t| t.as_str() == Some(INTERNAL))),
+            }
+    })
+}
+
+/// The `409` the lockout guard answers.
+pub fn lockout_error() -> WriteError {
+    WriteError::Conflict {
+        code: LOCKOUT,
+        detail: LOCKOUT_DETAIL.into(),
+        meta: Map::from_iter([("userType".to_owned(), json!(INTERNAL))]),
+    }
+}
+
+/// The lockout guard (C3), run once per transaction that wrote an `auth-methods` row, after its
+/// last write and before it commits: the tenant keeps at least one enabled `INTERNAL` method. The
+/// writer holds the tenant's metadata fence (taken before its row locks), so two concurrent
+/// writes cannot each disable the other's last method.
+pub async fn lockout(tx: &mut Tx<'_, '_>) -> Result<(), WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Err(WriteError::Internal("auth-methods are a tenant's rows".into()));
+    };
+    let kept: bool = on_conn!(tx, |conn| {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM auth_method WHERE tenant_id = $1 AND enabled \
+             AND user_types @> '[\"INTERNAL\"]'::jsonb)",
+        )
+        .bind(tenant.as_uuid())
+        .fetch_one(conn)
+        .await?
+    });
+    if kept { Ok(()) } else { Err(lockout_error()) }
+}
+
+/// [`lockout`] in a tenant's own transaction.
+pub async fn lockout_in(tx: &mut kn_db::TenantTx<'_>) -> Result<(), WriteError> {
+    lockout(&mut Tx::Tenant(tx)).await
+}
+
+/// The other row of `after`'s kind (and provider), if any.
+async fn existing(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Option<String>, WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(None);
+    };
+    let kind = after.get("kind").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let provider = after.get("provider").and_then(Value::as_str).map(str::to_owned);
+    let own = after
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| Uuid::parse_str(id).ok());
+    let name: Option<String> = on_conn!(tx, |conn| {
+        sqlx::query_scalar(
+            "SELECT name FROM auth_method WHERE tenant_id = $1 AND kind = $2 \
+             AND provider IS NOT DISTINCT FROM $3 AND ($4::uuid IS NULL OR id <> $4) ORDER BY name LIMIT 1",
+        )
+        .bind(tenant.as_uuid())
+        .bind(kind)
+        .bind(provider)
+        .bind(own)
+        .fetch_optional(conn)
+        .await?
+    });
+    Ok(name)
+}
+
+/// The `auth-methods` validator and normalizer.
+#[derive(Debug, Default)]
+pub struct Rules;
+
+impl Rules {
+    /// Binds the rules on `auth-methods`.
+    pub fn bind(builder: HooksBuilder) -> HooksBuilder {
+        builder
+            .normalize(COLLECTION, NAME, Arc::new(Self))
+            .validator(COLLECTION, NAME, Arc::new(Self))
+    }
+}
+
+impl NormalizeHook for Rules {
+    fn normalize<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        _before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> Result<(), WriteError> {
+        // `mfa.profiles` is a set: sorted on write, so a plan and the tree see one form.
+        if let Some(profiles) = body
+            .get_mut("mfa")
+            .and_then(|mfa| mfa.get_mut("profiles"))
+            .and_then(Value::as_array_mut)
+            && profiles.iter().all(Value::is_string)
+        {
+            profiles.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
+        Ok(())
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // It rewrites the value sent and reads nothing stored.
+        Vec::new()
+    }
+}
+
+impl ValidatorHook for Rules {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let errors = problems(after);
+            if !errors.is_empty() {
+                return Ok(errors);
+            }
+            // `kind` is immutable: only a create or a provider change can make a duplicate, so an
+            // edit of a row that already shares its kind (a state only a later kind can reach)
+            // is not refused for it.
+            let keyed = before.is_none_or(|b| b.get("provider") != after.get("provider"));
+            if keyed && let Some(name) = existing(tx, after).await? {
+                return Err(WriteError::Conflict {
+                    code: DUPLICATE,
+                    detail: format!("The sign-in method '{name}' is already of this kind"),
+                    meta: Map::from_iter([("existing".to_owned(), json!(name))]),
+                });
+            }
+            Ok(errors)
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        // An update checks the merged row: the kind, provider and both JSON fields as stored.
+        StoredRead::each(
+            &Trigger::AnyUpdate,
+            COLLECTION,
+            &["kind", "provider", "userTypes", "mfa"],
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;
