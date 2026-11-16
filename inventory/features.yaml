@@ -4037,7 +4037,7 @@
     - "kn-dev:acceptance/auth/tests/sign-in-pages.spec.ts"
   notes: |
     Kelta Next must verify today's `{bcrypt}` hashes (spike g). Kelta Next table: `identity.password_credential` (was `user_credential`).
-    Spec p5/02 (reviewed, 2026-11-14): the page is drawn from the tenant's `auth-methods`, theme and `ui-messages` (area `identity`); 09a's form ids and texts stay the defaults.
+    Spec p5/02 (reviewed, 2026-11-14; building 2026-11-15): the page is drawn from the tenant's `auth-methods`, theme and `ui-messages` (area `identity`); 09a's form ids and texts stay the defaults. Its black-box cases are `acceptance/auth/tests/sign-in-methods.spec.ts` and `sign-in-pages.spec.ts` (`forSlice('p5/02')`).
     Slice p1/09a built 2026-11-01, in PRs (kelta-io/kn-identity#1 merged as v0.1.0; kn-dev#54 wiring merged): the sign-in form (one argon2id and one bcrypt verification for every outcome, the failure floor and jitter, lockout under the user lock, bcrypt to argon2id rehash), the password rules (length, common passwords, personal data). The row stays open until the identity/ sign-in suite passes (follow-up).
 
 - id: identity.direct-login

@@ -1,10 +1,10 @@
 # P5.02 — Sign-in methods and tenant sign-in pages (security)
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
+> **Status:** 🔵 Building (2026-11-15: code PRs are open in kn-protocol, kn-core, kn-identity and kn-notify; none
+> is merged, released or pinned yet). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1 and Q2 decided as recommended, §5). Security slice. The reviewer bot reviewed it (kn-dev#569, 22 findings, all accepted and fixed: §9).
 > Its code PRs need Craig's review and never auto-merge (README → Q5).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-notify (C17 only, Q1), kn-dev ·
-> **Extractor session:** p5/02 extraction, 2026-11-14 · **Implementer session:** separate session
-> required
+> **Extractor session:** p5/02 extraction, 2026-11-14 · **Implementer session:** the p5/02 implementer session, 2026-11-15
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
 
@@ -58,7 +58,7 @@ p2/19, p2/31).
 | `label` | `STRING` | optional, 1–100, plain text. The method's visible name on the page. Null: the kind's packaged copy (`module.kn-identity.sign-in.method.<kind>`). A `ui-messages` row `label.auth-methods.<name>.label` translates it (spec p2/41 → In rows). |
 | `position` | `INTEGER` | required, 0–999, default `100`. The page lists methods by `position`, then `name`. |
 | `enabled` | `BOOLEAN` | required, default `true`. A disabled row keeps its place and settings but is not offered. |
-| `userTypes` | `JSON`, schema `auth-method-user-types.v1` | required, default `["INTERNAL"]`: 1–8 unique user types this method signs in, each served. This slice serves `INTERNAL`; slice 10 adds `PORTAL`. |
+| `userTypes` | `JSON`, schema `auth-method-user-types.v1` | required, default `["INTERNAL"]`: 1–8 unique user types this method signs in, each served. This slice serves `INTERNAL` and `PORTAL` (Q3); slice 10 adds the portal's page. |
 | `provider` | `STRING` | optional, ≤ 100. The natural key (`name`) of the provider row a kind that needs one names. No kind of this slice needs one, so it must be null (C3). It stays a `STRING` holding that name, in the store and in the tree: slice 06 requires it for `oidc` and adds `x-kn-ref` `{type: <its provider type>, by: key, onDelete: restrict}` to it, with no change of type. (review finding 8) |
 | `mfa` | `JSON`, schema `auth-method-mfa.v1` | required, default `{"required":"never"}`. The MFA rule (C5). |
 
@@ -110,7 +110,7 @@ consent lists it, as for grants. `label` and `position` are not access attribute
 **Seed.** Core's package seeds one row in every tenant (`metadata/system/records/auth-methods.json`,
 packaged, so `kn migrate`'s `load-core-metadata-package` installs it in existing tenants and
 provisioning in new ones): `{name: "password", kind: "password", position: 100, enabled: true,
-userTypes: ["INTERNAL"], mfa: {required: "never"}}`, `label` null. A tenant may edit it like any
+userTypes: ["INTERNAL", "PORTAL"], mfa: {required: "never"}}`, `label` null (Q3). A tenant may edit it like any
 packaged row; the lockout guard keeps it from being disabled or deleted while it is the only
 `INTERNAL` method. (review finding 22) Provisioning writes the row in the transaction that creates
 the tenant, so no tenant is ever routable without it. A tenant with **no** `auth-methods` rows at
@@ -136,7 +136,7 @@ no-store`. kn-identity is the only caller (spec p1/09a → Topology 6 gains it).
   "tenantId": "019a…",
   "methods": [
     {"name": "password", "kind": "password", "label": null, "position": 100,
-     "userTypes": ["INTERNAL"], "provider": null, "mfa": {"required": "never"}}
+     "userTypes": ["INTERNAL", "PORTAL"], "provider": null, "mfa": {"required": "never"}}
   ],
   "theme": null,
   "locale": "en",
@@ -277,7 +277,7 @@ The packaged keys (the `sign-in.*` group is this slice's; the others name the ex
   `INTERNAL`): `POST I/login` re-renders the page (status `200`, no form, `#no-method` unless
   another section shows), checks no password, counts no failure and records `sign-in.failed` with
   `reason` `method-not-offered` and `user` `null`; direct login answers its failure (`401`
-  `invalid_grant`) the same way. A disabled method cannot be brute-forced, so nothing is counted.
+  `invalid_credentials`, as for a wrong password) the same way. A disabled method cannot be brute-forced, so nothing is counted.
 - **The user's type is not offered** (the login names a user whose `userType` is not in the
   password row's `userTypes`): (review finding 4) the type check runs right after the user lookup,
   before the lockout, expiry, unclaimed and forced-change branches. The attempt then runs 09a's
@@ -297,7 +297,7 @@ A successful sign-in's `sign-in.succeeded` gains `authMethod`, the row's `name` 
 | 03 Password recovery | the password section's "Forgot password?" link and its pages and copy keys (`module.kn-identity.reset.*`); its mail templates | the row; the password kind |
 | 05 MFA | serves `mfa.required` `always` and `profiles`; the profile check of `mfa.profiles` (each name exists; deleting a named profile is `409` `IN_USE`); the step after a method succeeds; direct login's `mfa_required`; the profile picker | the `mfa` member's shape |
 | 06 OIDC federation | kind `oidc` (requires `provider`, a reference to its provider type, `onDelete: restrict`); its section (a button); `idp_hint` naming a method's `name` | `provider`'s type and place; the page order |
-| 10 Portal sign-in | kind `magic-link`; user type `PORTAL`; the portal's page, which lists the methods whose `userTypes` holds `PORTAL` | `userTypes`' shape |
+| 10 Portal sign-in | kind `magic-link`; the portal's page, which lists the methods whose `userTypes` holds `PORTAL` | `userTypes`' shape |
 | later (SAML, passkeys) | their kinds | the row |
 
 **The MFA rule 05 serves.** For a user who signs in with method `m` and has profile `p`, a second
@@ -380,6 +380,14 @@ token).
   enabled `password` row in every tenant, forever.
   **Decided: yes, from slice 06, with the break-glass rule above (Craig, 2026-11-14: "i will accept your recommendations").**
 
+- **Q3. Existing `PORTAL` users with a password** (raised while building, 2026-11-15). As first
+  specced, the seeded password row signed in `INTERNAL` only, so p2/17's portal users who have a
+  password would lose the form until slice 10. **Decided: serve `PORTAL` for the password kind now
+  (Craig, 2026-11-15: "Serve PORTAL now").** The served user types are `INTERNAL` and `PORTAL`, and
+  the seed's `userTypes` is `["INTERNAL", "PORTAL"]`. The sign-in page still lists its sections by
+  `INTERNAL` and the lockout guard still requires an enabled `INTERNAL` method; slice 10 adds the
+  portal's page.
+
 ### Design calls (recommended; no decision needed unless Craig disagrees)
 
 - **D1. Read per render rather than cache** (C7). One internal call per tenant page render and
@@ -421,23 +429,23 @@ token).
 | R6 | `pages › the page lists the tenant's methods with today's form`; acceptance/identity `sign-in.spec.ts` (unchanged, still green) | black-box |
 | R7 | acceptance/identity `sign-in.spec.ts › P2.13 tenant display name › …` (unchanged) | black-box |
 | R8, C8 | `pages › the theme's style is hashed in the CSP and nothing is unsafe-inline`; `pages › a real browser renders the themed page with no CSP violation` | black-box; browser |
-| R9, C12 | `kn_identity::it::sign_in_methods::a_type_not_offered_fails_like_a_wrong_password` (with a wrong and with the correct password: dummy hashes, same bytes and timing floor, no rehash write, no reset, counted); `::no_password_method_checks_nothing_and_counts_nothing`. (review finding 17) Neither path can be reached black-box in this slice: the lockout guard keeps the password row enabled and `INTERNAL` is the only served type. Slice 06 adds the black-box case (`acceptance/auth` › a disabled password method is refused at the post) once an `oidc` row can stand in | kn-identity integration |
+| R9, C12 | `kn_identity::it::sign_in_methods::a_type_not_offered_fails_like_a_wrong_password` (with a wrong and with the correct password: dummy hashes, same bytes and timing floor, no rehash write, no reset, counted); `::no_password_method_checks_nothing_and_counts_nothing`. (review finding 17) Neither path can be reached black-box in this slice: the lockout guard keeps the password row enabled for `INTERNAL`, and the type case needs a `PORTAL` user with a password, which no black-box fixture creates before slice 10. Slice 06 adds the black-box case (`acceptance/auth` › a disabled password method is refused at the post) once an `oidc` row can stand in | kn-identity integration |
 | C1 | `methods › the config type is served with its schema`; `methods › malformed rows are refused`; `kn_core::authz_it::auth_methods::crud_and_history` | black-box; kn-core |
 | C1 | `methods › the type round-trips through the config tree`; `methods › every change is in the config history` | black-box |
 | C2 | `methods › a kind no code serves is refused`; `methods › an MFA rule no code serves is refused` | black-box |
-| C3 | `methods › the last internal method cannot be disabled or deleted`; `methods › a second password row is a duplicate`; `methods › a plan that disables the last method is blocked`; `kn_core::authz_it::auth_methods::concurrent_disables_keep_one_method`; `::an_apply_is_judged_on_its_end_state` (a `replace` of the password row passes); `::package_load_and_reset_run_the_guard`; `::provisioning_seeds_in_the_creating_transaction`; `kn_core::internal::sign_in::tests::no_rows_is_unseeded_and_logged` | black-box; kn-core |
+| C3 | `methods › the last internal method cannot be disabled or deleted`; `methods › a second password row is a duplicate`; `methods › a plan that disables the last method is blocked`; `kn_core::authz_it::auth_methods::concurrent_disables_keep_one_method`; `::an_apply_is_judged_on_its_end_state` (a `replace` of the password row passes); `::package_load_and_reset_run_the_guard`; `::provisioning_seeds_in_the_creating_transaction`; `kn_core::authz_it::sign_in::no_rows_is_unseeded_and_logged` | black-box; kn-core |
 | Access attributes | `methods › changing an access attribute is an access step`; `kn_core::authz_it::auth_methods::a_pat_needs_destructive_by_pat_to_disable` | black-box; kn-core |
-| C7 | `pages › an unreadable locale list still renders the page`; `kn_identity::pages::tests::locales_are_normalized_before_core`; `kn_identity::it::sign_in_methods::core_outage_fails_the_form_closed_and_other_pages_open` (direct login's JSON `503` too); `::a_missing_route_is_logged_apart_from_an_inactive_tenant`; `kn_core::internal::sign_in::tests::answers_enabled_methods_in_order`, `::a_tenant_that_is_not_active_is_404`; route-table snapshots of both | kn-identity, kn-core |
+| C7 | `pages › an unreadable locale list still renders the page`; `kn_identity::pages::tests::locales_are_normalized_before_core`; `kn_identity::it::sign_in_methods::core_outage_fails_the_form_closed_and_other_pages_open` (direct login's JSON `503` too); `::a_missing_route_is_logged_apart_from_an_inactive_tenant`; `kn_core::authz_it::sign_in::answers_enabled_methods_in_order`, `::a_tenant_that_is_not_active_is_404`; route-table snapshots of both | kn-identity, kn-core |
 | C8 | `pages › the tenant theme colors every tenant page`; `pages › a logo shows only from an allowed image origin`; `kn_identity::pages::tests::an_invalid_token_writes_no_theme_style`, `::an_unknown_token_name_is_skipped`, `::system_mode_writes_both_maps`, `::img_src_is_the_logo_origins_or_none`, `::the_serialized_logo_url_is_written`, `::dark_mode_uses_the_dark_logo` | black-box; kn-identity unit |
-| C9 | `pages › copy is tenant data`; `pages › ui_locales picks a locale variant and falls back to en`; `pages › identity copy needs MANAGE_USERS`; `kn_core::internal::sign_in::tests::locales_fall_back_per_key_to_en`, `::only_packaged_and_label_keys_are_sent`, `::the_answer_is_capped`; `core_api::ui_messages::tests::area_identity_needs_a_packaged_key`; `kn_identity::pages::tests::a_missing_key_takes_the_embedded_copy`, `::a_plural_map_renders_other`; `core_api::ui_messages::tests::area_identity_is_never_delivered_to_the_shell`; `kn_identity::pages::tests::packaged_copy_equals_the_package` | black-box; kn-core, kn-identity unit |
+| C9 | `pages › copy is tenant data`; `pages › ui_locales picks a locale variant and falls back to en`; `pages › identity copy needs MANAGE_USERS`; `core_authz::internal::sign_in::tests::locales_fall_back_per_key_to_en`, `::only_packaged_and_label_keys_are_sent`, `::the_answer_is_capped`; `core_metadata::ui_messages::tests::area_identity_needs_a_packaged_key`; `kn_identity::pages::tests::a_missing_key_takes_the_embedded_copy`, `::a_plural_map_renders_other`; `core_metadata::ui_messages::tests::area_identity_is_never_delivered_to_the_shell`; `kn_identity::pages::tests::packaged_copy_equals_the_package` | black-box; kn-core, kn-identity unit |
 | C10 | `kn_identity::pages::tests::sections_follow_position_then_name`, `::no_section_shows_the_no_method_notice` | kn-identity unit |
 | C11 | `pages › a sign-in records its method in the audit entry`; `kn_identity::it::sign_in_methods::method_not_offered_is_audited` | black-box; kn-identity |
 | C12 | as R9 | kn-identity |
 | C13 | `methods › an admin's manifest lists the setup page and a member's does not` | black-box |
 | C14 | `methods › a member cannot read or write sign-in methods`; `methods › another tenant's method is not found` | black-box |
 | C15 | `pages › a label row translates the method's label`; `kn_core::authz_it::auth_methods::a_label_row_translates_the_label` | black-box; kn-core |
-| C16 | `pages › a tenant-scope theme is used even when a profile has its own`; `kn_core::internal::sign_in::tests::a_profile_theme_is_not_used` | black-box; kn-core |
-| C17 | `kn_notify::render::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`; `kn_core::internal::template_variants::tests::brand_follows_the_active_theme_and_image_origins`; kn-dev `kn/tests/notify.rs › identity_mail_goes_through_core_to_notify` (asserts the logo in the invite) | kn-notify, kn-core, kn |
+| C16 | `pages › a tenant-scope theme is used even when a profile has its own`; `kn_core::authz_it::sign_in::a_profile_theme_is_not_used` | black-box; kn-core |
+| C17 | `kn_notify::template::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`; `core_authz::internal::template_variants::tests::brand_follows_the_active_theme_and_image_origins`; kn-dev `kn/tests/notify.rs › identity_mail_goes_through_core_to_notify` (asserts the logo in the invite) | kn-notify, kn-core, kn |
 
 kn-identity's `docs/asvs.json`: V3.2.1 gains `kn-identity::pages::tests::an_invalid_token_writes_no_theme_style` and
 `::copy_is_escaped`; its "Unscheduled" note for the theme sink goes.

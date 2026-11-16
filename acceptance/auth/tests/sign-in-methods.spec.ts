@@ -18,10 +18,19 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
   test.beforeEach(() => { test.skip(process.env.ALLOW_MUTATION !== '1', 'the cases change tenant A\'s sign-in methods, theme and copy: set ALLOW_MUTATION=1'); });
   test.afterEach(async () => { await undo.run(); });
 
+  /** An unmodified packaged row is not in the tree (spec p2/31 inTree): label it first, with undo. */
+  async function inTree(request: Parameters<typeof passwordMethod>[0]): Promise<void> {
+    const row = await passwordMethod(request);
+    const id = String(row.id);
+    const changed = await patchRow(request, TYPE, id, { label: `Acceptance ${unique('tree')}` });
+    expect(changed.status, show(changed)).toBe(200);
+    undo.add(async () => { expect((await patchRow(request, TYPE, id, { label: attrs(row).label ?? null })).status).toBe(200); });
+  }
+
   test('a tenant starts with the seeded password method', async ({ request }) => {
     const row = attrs(await passwordMethod(request));
     expect(row).toMatchObject({
-      name: 'password', kind: 'password', position: 100, enabled: true, userTypes: ['INTERNAL'], mfa: { required: 'never' },
+      name: 'password', kind: 'password', position: 100, enabled: true, userTypes: ['INTERNAL', 'PORTAL'], mfa: { required: 'never' },
     });
     expect(row.label ?? null).toBeNull();
     expect(row.provider ?? null).toBeNull();
@@ -78,7 +87,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
     }
     const name = await api(request, 'POST', `/api/${TYPE}`, jsonapi(TYPE, { name: 'Not A Name', kind: 'password', position: 10 }));
     expectRefused(name, 400, undefined, '/data/attributes/name');
-    expect(attrs(await passwordMethod(request))).toMatchObject({ position: 100, userTypes: ['INTERNAL'], mfa: { required: 'never' } });
+    expect(attrs(await passwordMethod(request))).toMatchObject({ position: 100, userTypes: ['INTERNAL', 'PORTAL'], mfa: { required: 'never' } });
   });
 
   test('the last internal method cannot be disabled or deleted', async ({ request }) => {
@@ -114,16 +123,18 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
   });
 
   test('the type round-trips through the config tree', async ({ request }) => {
+    await inTree(request);
     const files = await exportedTree(request);
     const item = files.find((file) => file.path.startsWith(`${TYPE}/`) && file.path.includes('password'));
     expect(item, 'the tree holds the password method').toBeDefined();
-    expect(JSON.parse(item?.content ?? '{}')).toMatchObject({ kind: 'password', userTypes: ['INTERNAL'] });
+    expect(JSON.parse(item?.content ?? '{}')).toMatchObject({ kind: 'password', userTypes: ['INTERNAL', 'PORTAL'] });
     const planned = await planTree(request, files);
     expect(planned.status, show(planned)).toBe(200);
     expect(attrs(planned.body.data as Json).empty).toBe(true);
   });
 
   test('a plan that disables the last method is blocked', async ({ request }) => {
+    await inTree(request);
     const planned = await planTree(request, withPasswordFile(await exportedTree(request), (item) => ({ ...item, enabled: false })));
     expect(planned.status, show(planned)).toBe(200);
     const steps = (Array.isArray(attrs(planned.body.data as Json).steps) ? attrs(planned.body.data as Json).steps as unknown[] : []).filter(isRecord);
@@ -135,6 +146,7 @@ test.describe('P5.02 sign-in methods', forSlice('p5/02'), () => {
   });
 
   test('changing an access attribute is an access step', async ({ request }) => {
+    await inTree(request);
     const files = await exportedTree(request);
     const accessOf = (planned: Awaited<ReturnType<typeof planTree>>) => {
       const value = attrs(planned.body.data as Json).access;

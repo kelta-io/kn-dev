@@ -164,7 +164,9 @@ has landed in `kn serve`: the suites run through the real edge, and the test edg
    2026-11-01, finding 3) the user check before a session gets a code),
    `/internal/users/lookup` and `/internal/users/{userId}/logins`, plus spec 04's
    `/internal/settings/layers` (spec 04 C21). It reads and writes no core table. Core never
-   calls kn-identity in this slice.
+   calls kn-identity in this slice. Spec p5/02 adds `GET /internal/identity/sign-in/{tenantId}`
+   (the tenant's sign-in methods, theme and identity copy, read per page render; kn-protocol
+   `openapi/internal/identity-sign-in.yaml`).
 
 ### OIDC contract (external; ROADMAP Guiding rule 1)
 
@@ -1323,6 +1325,8 @@ fixes, with the choices recorded where each is applied.
   `minijinja` template held as data in kn-identity's package, with today's markup and texts as
   the default. Per-tenant templates arrive with themed identity templates (Phase 5). The
   acceptance suites and the OIDF plan config rely only on the ids and texts in R8.
+  Phase 5: spec p5/02 replaced the per-tenant template idea: the markup stays code, and the
+  words are `ui-messages` rows of area `identity` with the tenant's theme (p5/02 D3).
 - **Q11. Code lifetime.** *Recommendation:* 300 s, a protocol constant, not a setting
   (Spring's default today). No tenant or operator needs another value, and a longer one only
   weakens the code.
