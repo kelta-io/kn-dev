@@ -1,0 +1,28 @@
+# The security paths of Kelta Next (CLAUDE.md rule 10; spec ops/monorepo D11): the one list.
+# scripts/codeowners.py generates .github/CODEOWNERS from it, and CI fails when CODEOWNERS differs,
+# when GitHub reports a CODEOWNERS error, or when an entry matches no file.
+#
+# Format (read by codeowners.py without a YAML library; keep to it): a top-level `owners:` line,
+# then `paths:` with one `- path:` item per entry and its `spec:` and `reason:` lines, each a
+# plain or double-quoted string on one line. Paths are CODEOWNERS patterns: a leading `/`
+# anchors at the repo root, a trailing `/` is a whole directory.
+#
+# codeowners.py always adds /.github/, /.github/CODEOWNERS, /.github/security-paths.yaml and
+# /monorepo/: who controls CI and this list controls every other rule.
+owners: "@cklinker"
+paths:
+  - path: /kn/src/identity_commands.rs
+    spec: p1/09a
+    reason: "kn bootstrap and kn identity-client-secret: owned like kn-identity"
+  - path: /kn/src/serve.rs
+    spec: p1/10
+    reason: "kn serve's edge wiring: the edge's signing key is the key core and identity trust, and their loopback listener is the edge's upstream"
+  - path: /github-stand-in/certs/
+    spec: p3/15
+    reason: "the Phase 3 test stacks' kn-core trusts this CA, so it decides what their outbound TLS accepts"
+  - path: /compose/test-ca-bundle.test-only.pem
+    spec: p4/15
+    reason: "core's CA bundle in the Phase 4 test stacks decides what their outbound TLS accepts"
+  - path: /acceptance/modules/support/certs/
+    spec: p4/15
+    reason: "the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts"
