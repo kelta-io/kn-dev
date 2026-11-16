@@ -903,6 +903,15 @@ jobs:
           TAG: ${{ steps.smoke.outputs.tag }}
         run: docker rmi -f "$TAG" > /dev/null 2>&1 || true
 
+  sdk-mirror:
+    name: SDK mirror
+    needs: changes
+    if: needs.changes.outputs.sdk == 'true'
+    uses: ./.github/workflows/sdk-mirror-check.yml
+    with:
+      rust: true
+      web: ${{ needs.changes.outputs.pnpm == 'true' }}
+
   acceptance:
     name: acceptance
     needs: changes
@@ -1025,6 +1034,7 @@ jobs:
       - rust-build
       - rust-doc
       - rust-tests
+      - sdk-mirror
       - sdk-semver
       - typescript
       - protocol

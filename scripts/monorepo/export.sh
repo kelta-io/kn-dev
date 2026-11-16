@@ -47,18 +47,45 @@ git show "$commit:$mirror/CODEOWNERS" > "$tree/.github/CODEOWNERS"
 git show "$commit:$mirror/gitignore" > "$tree/.gitignore"
 [ -f "$tree/LICENSE" ] || { echo "export: $area has no LICENSE" >&2; exit 1; }
 
+# A throwaway git repository in <dir>: the latest SDK release's tree (sdk-web/v*, else the imported
+# kn-sdk-web/v*) committed and tagged v<version>, then <dir> itself committed on top.
+baseline_git() {
+  local dir=$1 tag base
+  tag=$(git tag --list 'sdk-web/v*' --sort=-v:refname | head -1)
+  [ -n "$tag" ] || tag=$(git tag --list 'kn-sdk-web/v*' --sort=-v:refname | head -1)
+  git -C "$dir" init -q
+  git -C "$dir" config user.name "kn export"
+  git -C "$dir" config user.email ""
+  if [ -n "$tag" ]; then
+    base="$work/baseline"
+    mkdir -p "$base"
+    git archive "$tag" kn-sdk-web | tar -x -C "$base" --strip-components=1
+    git -C "$dir" --work-tree="$base" add -A
+    git -C "$dir" commit -q -m "baseline: $tag"
+    git -C "$dir" tag "v${tag##*/v}"
+  fi
+  git -C "$dir" add -A
+  git -C "$dir" commit -q -m "mirror: kn-dev@$commit"
+}
+
 case "$area" in
   kn-sdk-rust)
     "${export_py[@]}" cargo-manifest "$commit" "$area" > "$tree/Cargo.toml"
     git show "$commit:rust-toolchain.toml" > "$tree/rust-toolchain.toml"
     git show "$commit:Cargo.lock" > "$tree/Cargo.lock"
+    mkdir -p "$tree/.config"
+    git show "$commit:$mirror/nextest.toml" > "$tree/.config/nextest.toml"
+    # trybuild's expected output names the workspace's paths: the SDK's crates sit at the mirror's root.
+    find "$tree" -name '*.stderr' -path '*/tests/*' -exec sed -i 's#\$WORKSPACE/kn-sdk-rust/#$WORKSPACE/#g' {} +
     # A build outside the tree: the target dir is never part of a mirror commit.
     export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$work/target}"
     # Trims the root lock to the SDK's packages without moving a version.
     (cd "$tree" && cargo metadata --format-version 1 > /dev/null)
     (cd "$tree" && cargo metadata --format-version 1 --locked > /dev/null)
     case "$test_mode" in
-      full) (cd "$tree" && cargo test --workspace --locked --no-fail-fast) ;;
+      # As the monorepo's CI: nextest (a process per test), then the doc tests.
+      full) (cd "$tree" && cargo nextest run --workspace --locked --no-fail-fast --no-tests=pass \
+              && cargo test --doc --workspace --locked) ;;
       check) (cd "$tree" && cargo check --workspace --all-targets --locked) ;;
       none) ;;
     esac
@@ -71,10 +98,14 @@ case "$area" in
     (cd "$tree" && pnpm install --lockfile-only --ignore-scripts)
     case "$test_mode" in
       full|check)
+        # The mirror is a git repository whose release tags are v<version>: the tests that read
+        # history (catalog versions, the packed SDK's commit) run against the same shape, the
+        # latest SDK release's tree tagged under it, then this tree.
+        baseline_git "$tree"
         (cd "$tree" && pnpm install --frozen-lockfile)
         (cd "$tree" && pnpm run typecheck)
         if [ "$test_mode" = full ]; then (cd "$tree" && pnpm run test); fi
-        rm -rf "$tree/node_modules" "$tree"/packages/*/node_modules "$tree/coverage"
+        rm -rf "$tree/.git" "$tree/node_modules" "$tree"/packages/*/node_modules "$tree/coverage"
         ;;
       none) ;;
     esac

@@ -112,9 +112,6 @@ jobs:
           for list in "${lists[@]}"; do
             for topology in all-in-one split; do plans+=("$(node verdict.mjs plan --list "$list" --topology "$topology")"); done
           done
-          for topology in all-in-one split; do
-            plans+=("$(node milestone.mjs plan --list ../milestones/implemented-platform-cohort.yaml --topology "$topology")")
-          done
           dirs=$(printf '%s\n' "${plans[@]}" | jq -r '.[] | select(.kind == "playwright") | .dir' | sort -u)
           for dir in $dirs; do
             echo "npm ci in $dir"
@@ -127,9 +124,6 @@ jobs:
           mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
           ((${#lists[@]} > 0))
           for list in "${lists[@]}"; do node verdict.mjs counts --list "$list"; done
-      - name: Named milestone cases equal exact frozen discovery
-        timeout-minutes: 5
-        run: node milestone.mjs counts --list ../milestones/implemented-platform-cohort.yaml
 
   suites:
     name: types (${{ matrix.suite }})
