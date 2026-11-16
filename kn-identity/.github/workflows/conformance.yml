@@ -28,7 +28,7 @@ env:
 jobs:
   conformance:
     name: Basic, RP-Initiated Logout and Config OP plans
-    runs-on: kn-runner
+    runs-on: kelta-medium
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v7
