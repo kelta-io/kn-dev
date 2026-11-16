@@ -874,8 +874,25 @@ mod tests {
         assert_eq!(
             owners,
             // Kn-dev spec p4/07 C27: kn-notify writes its own routes when it registers.
-            BTreeSet::from(["core", "kn-edge", "kn-identity", "kn-shell"])
+            BTreeSet::from(["core", "kn-cli", "kn-edge", "kn-identity", "kn-shell"])
         );
+        // Kn-dev spec p5/19 C25: the CLI's files, `/cli/**` on the Kelta origin, public, `GET` and
+        // `HEAD`, under the `static` header profile so kn-cli's own `Cache-Control` stands.
+        let cli: Vec<&Route> = routes.iter().filter(|r| r.owner == "kn-cli").collect();
+        assert_eq!(cli.len(), 1, "{cli:?}");
+        let files = cli[0];
+        assert_eq!(files.id, "cli.files");
+        assert_eq!(
+            (files.base, files.tenant, files.path.as_str()),
+            (Base::Root, false, "/cli/**")
+        );
+        assert_eq!(
+            files.methods,
+            Some(vec![kn_routes::Method::Get, kn_routes::Method::Head])
+        );
+        assert_eq!(files.target, Target::Service(Service::Cli));
+        assert_eq!(files.auth, Auth::Public);
+        assert_eq!(files.response_headers, "static");
         // Spec p1/11 → Serving: the shell's routes, public, with the `shell` headers (spec p2/09a
         // adds `shell.setup`, the setup bundle); its tenant catch-all `/{slug}/**` sits next to
         // core's `/{slug}/api/**`.
@@ -910,10 +927,11 @@ mod tests {
     }
 
     /// Spec p1/06 C6: the edge's segments, `api` and `robots.txt` included; spec p1/11: the
-    /// shell's `ui` (`/ui/shell/**`); spec p1/10 Q7: the issuer base path's first segment.
+    /// shell's `ui` (`/ui/shell/**`); spec p1/10 Q7: the issuer base path's first segment; kn-dev
+    /// spec p5/19 C25: the CLI's `cli` (`/cli/**`).
     #[test]
     fn top_level_segments_are_the_edge_routes() {
-        let routes = BTreeSet::from(["actuator", "api", "internal", "robots.txt", "ui"].map(str::to_owned));
+        let routes = BTreeSet::from(["actuator", "api", "cli", "internal", "robots.txt", "ui"].map(str::to_owned));
         assert_eq!(top_level_segments(None), routes);
         let mut with_issuer = routes.clone();
         with_issuer.insert("login-base".to_owned());

@@ -103,13 +103,13 @@ fn package_json(id: &str, namespaces: &[&str]) -> String {
 /// Spec p1/04 Q5, p4/01 C22: each seeded package passes checks 9 and 7 against core's platform
 /// resources, owns its namespace (core does not), and its definitions are owned by `module:<id>`
 /// (kn-edge: `edge`; kn-identity: `identity`, spec p1/09a §9 item 2). kn-shell ships routes and no
-/// settings (spec p1/11: its knobs are core's `ui.*`).
+/// settings (spec p1/11: its knobs are core's `ui.*`); so does kn-cli (kn-dev spec p5/19 C25).
 #[test]
 fn packages_pass_their_checks() {
     let registry = crate::wiring::registry().unwrap();
     let packages = seed::packages(&registry).unwrap();
     let ids: Vec<&str> = packages.iter().map(Package::key).collect();
-    assert_eq!(ids, ["kn-edge", "kn-identity", "kn-shell"]);
+    assert_eq!(ids, ["kn-cli", "kn-edge", "kn-identity", "kn-shell"]);
     // A module's tenant content must be the checked graph's: kn-notify's (the index's modules ship
     // none), against the registry of a set that holds it.
     let mut set = seed::modules().unwrap().to_vec();
@@ -128,9 +128,16 @@ fn packages_pass_their_checks() {
             .iter()
             .any(|problem| problem.contains("checked compiled registry package"))
     );
-    assert!(packages[2].manifest.setting_namespaces.is_empty());
-    assert!(core_settings::definitions::of_package(&packages[2]).is_empty());
-    for (package, namespace) in packages.iter().zip(["edge", "identity"]) {
+    // kn-cli (kn-dev spec p5/19 C25) and kn-shell ship routes and no settings.
+    for package in packages.iter().filter(|p| matches!(p.key(), "kn-cli" | "kn-shell")) {
+        assert!(package.manifest.setting_namespaces.is_empty(), "{}", package.key());
+        assert!(
+            core_settings::definitions::of_package(package).is_empty(),
+            "{}",
+            package.key()
+        );
+    }
+    for (package, namespace) in packages[1..].iter().zip(["edge", "identity"]) {
         assert_eq!(package.manifest.setting_namespaces, [namespace]);
         let definitions = core_settings::definitions::of_package(package);
         assert!(!definitions.is_empty());

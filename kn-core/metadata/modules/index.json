@@ -1,6 +1,7 @@
 {
   "formatVersion": 1,
   "modules": [
+    "kn-cli",
     "kn-edge",
     "kn-identity",
     "kn-shell"

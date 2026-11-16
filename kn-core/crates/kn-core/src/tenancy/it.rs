@@ -634,10 +634,24 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let on = tenants_on_segments(&f.db, &CoreSegments::new(None).segments())
+    // Kn-dev spec p5/19 C25: kn-cli's `/cli/**` reserves `cli`.
+    let cli_id = TenantId::from_uuid(Uuid::parse_str("00000000-0000-7000-8000-0000000000c8").unwrap()).unwrap();
+    let mut tx = crate::testing::security_fixture_tx(&f.db, &[cli_id]).await;
+    sqlx::query(
+        "INSERT INTO tenant(id,slug,name,edition,status,updated_at) VALUES($1,$2,$3,'PROFESSIONAL','ACTIVE',now())",
+    )
+    .bind(cli_id.as_uuid())
+    .bind("cli")
+    .bind("Before the CLI")
+    .execute(tx.conn())
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut on = tenants_on_segments(&f.db, &CoreSegments::new(None).segments())
         .await
         .unwrap();
-    assert_eq!(on, ["internal"]);
+    on.sort();
+    assert_eq!(on, ["cli", "internal"]);
     let sets = [crate::schema::migrations()];
     let step = warn_edge_segments(CoreSegments::new(None));
     let report = kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &Default::default()).await;
@@ -657,8 +671,9 @@ async fn warns_about_a_tenant_on_an_edge_segment(pool: PgPoolOptions, connect: P
     .unwrap();
     tx.commit().await.unwrap();
     let with_issuer = CoreSegments::new(Some("/login-base"));
-    let on = tenants_on_segments(&f.db, &with_issuer.segments()).await.unwrap();
-    assert_eq!(on, ["internal", "login-base"]);
+    let mut on = tenants_on_segments(&f.db, &with_issuer.segments()).await.unwrap();
+    on.sort();
+    assert_eq!(on, ["cli", "internal", "login-base"]);
     let step = warn_edge_segments(with_issuer);
     let report = kn_db::migrate::run(&f.tdb.database(), &sets, &[step], &Default::default()).await;
     assert!(report.is_ok(), "a warning, not a failure");
