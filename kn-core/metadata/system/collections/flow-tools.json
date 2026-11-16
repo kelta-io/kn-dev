@@ -1,0 +1,169 @@
+{
+  "name": "flow-tools",
+  "displayName": "Flow tools",
+  "description": "What a flow's task state can call (spec p3/02 C10, C11): core tools, module ports and module actions (kind module, kn-dev spec p4/04 C1) from packages, and a tenant's subflow tools (kind flow), the only rows a tenant writes.",
+  "table": "flow_tool",
+  "moduleWrite": "host",
+  "naturalKey": [
+    "key"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "key",
+    "kind"
+  ],
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "description": "The natural key a task's tool names. A tenant's key starts tenant. (toolKeyReserved). Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The label the designer shows."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "What the tool does."
+    },
+    {
+      "name": "category",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The group the designer shows it under."
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "core",
+        "flow",
+        "module",
+        "api-operation",
+        "script"
+      ],
+      "description": "How it runs: core, a kn-core handler; flow, a tenant subflow; module, a module's action (kn-dev spec p4/04 C1, p4/07 C20). api-operation and script are reserved. A tenant writes only flow rows. Immutable."
+    },
+    {
+      "name": "owner",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^(core|module:[a-z][a-z0-9-]*)$"
+      },
+      "description": "Who runs it (kn-dev spec p3/10 C2, p4/04 C1): core for a core tool; module:<id> for a module action, which the engine calls through the module protocol. A flow row has none."
+    },
+    {
+      "name": "inputSchema",
+      "type": "JSON",
+      "description": "The JSON Schema (spec p1/04's subset) of a task's parameters. Not on a flow row: the flow's is the tool's.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/inputSchema"
+    },
+    {
+      "name": "outputSchema",
+      "type": "JSON",
+      "description": "The JSON Schema of the tool's result. Not on a flow row.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/outputSchema"
+    },
+    {
+      "name": "errors",
+      "type": "JSON",
+      "description": "The error names the tool raises, which a task's catch and retry may name.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/errors"
+    },
+    {
+      "name": "triggerTypes",
+      "type": "JSON",
+      "description": "The trigger types of the flows that may use it; empty: every flow.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/triggerTypes"
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "A task's timeout when it sets none."
+    },
+    {
+      "name": "maxTimeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "The largest timeoutSeconds a task may set."
+    },
+    {
+      "name": "retry",
+      "type": "JSON",
+      "description": "The retry policy a task gets when it has none.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/catalogs/flow-tools.v1.schema.json#/properties/retry"
+    },
+    {
+      "name": "idempotent",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "Whether a repeated call with the step's idempotency key has no further effect."
+    },
+    {
+      "name": "configEditor",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$"
+      },
+      "reference": {
+        "collection": "components"
+      },
+      "description": "The components key of the designer's parameter form; empty: the generic JSON Schema form."
+    },
+    {
+      "name": "flow",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "reference": {
+        "collection": "flows"
+      },
+      "description": "Kind flow only: the flow it runs, which must have an inputSchema. The flow cannot be deleted while a tool names it."
+    },
+    {
+      "name": "since",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 20,
+        "pattern": "^p[0-9]+/[0-9a-z]+$"
+      },
+      "description": "The slice that added it (package entries)."
+    }
+  ]
+}

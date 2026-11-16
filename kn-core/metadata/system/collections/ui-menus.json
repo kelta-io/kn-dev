@@ -1,0 +1,102 @@
+{
+  "name": "ui-menus",
+  "displayName": "UI menus",
+  "description": "A menu and its whole tree (spec p2/22): shared rows drive the chrome's regions, and a row with an owner is that user's favorites. Members read menus only through the manifest, filtered for them; this collection is the authors' surface.",
+  "table": "ui_menu",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "personalField": "ownerId",
+  "readPermission": [
+    "VIEW_SETUP",
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The natural key among shared rows, and what ui.nav.menu names. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The app switcher's label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the menu is for."
+    },
+    {
+      "name": "icon",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "A name of the catalog's icon set."
+    },
+    {
+      "name": "region",
+      "type": "STRING",
+      "enum": [
+        "app",
+        "setup",
+        "user"
+      ],
+      "default": "app",
+      "description": "The chrome region a shared row drives; null on a personal row."
+    },
+    {
+      "name": "items",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "description": "The whole tree (kn-protocol ui-menu-items.v1). A hook checks it, so each error names its item.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-menu-items.v1.schema.json"
+    },
+    {
+      "name": "enabled",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False hides the menu."
+    },
+    {
+      "name": "sortOrder",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "The app switcher's order, then name."
+    },
+    {
+      "name": "ownerId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user of a personal menu; null on a shared menu. The server sets it."
+    }
+  ]
+}

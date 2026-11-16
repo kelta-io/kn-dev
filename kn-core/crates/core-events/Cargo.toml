@@ -1,0 +1,31 @@
+[package]
+name = "core-events"
+description = "Config broadcast wiring for the core: emit_config_changed and the kn_nats::config re-exports (spec p1/05)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+core-outbox.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+
+sqlx.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+kn-db = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tokio-util.workspace = true
+uuid.workspace = true

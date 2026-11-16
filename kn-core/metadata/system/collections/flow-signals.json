@@ -1,0 +1,91 @@
+{
+  "name": "flow-signals",
+  "displayName": "Flow signals",
+  "description": "A signal sent to a root flow run (spec p3/08 C8, C13): POST names the run, the signal's name, an optional key and payload. It ends the wait in the run tree that started waiting first for that name and key (DELIVERED), else waits for one (PENDING); when the run ends first it is DISCARDED. Never updated or deleted by a client; readable and sent with MANAGE_WORKFLOWS only.",
+  "table": "flow_signal",
+  "kind": "log",
+  "immutableFields": [
+    "run",
+    "name",
+    "key",
+    "payload"
+  ],
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "run",
+      "type": "LOOKUP",
+      "column": "run_id",
+      "required": true,
+      "reference": {
+        "collection": "flow-runs"
+      },
+      "description": "The root run it is sent to; a run another run started is refused (FLOW_RUN_NOT_ROOT)."
+    },
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "A signal the run's flow version declares in its signals (FLOW_SIGNAL_UNDECLARED otherwise)."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "validation": {
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "description": "Tells apart waits for the same signal in one run tree; empty matches only a wait without a key."
+    },
+    {
+      "name": "payload",
+      "type": "JSON",
+      "description": "The wait's result at its resultPath; checked against the declaration's payloadSchema and flows.signal.max-payload-bytes."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(PENDING|DELIVERED|DISCARDED)$"
+      },
+      "systemMaintained": true,
+      "description": "PENDING, DELIVERED or DISCARDED."
+    },
+    {
+      "name": "deliveredTo",
+      "type": "LOOKUP",
+      "column": "delivered_to_id",
+      "reference": {
+        "collection": "flow-run-steps"
+      },
+      "systemMaintained": true,
+      "description": "The wait's step that took it."
+    },
+    {
+      "name": "deliveredAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When a wait took it."
+    },
+    {
+      "name": "sentBy",
+      "type": "LOOKUP",
+      "column": "sent_by_id",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The user who sent it. The resumed run still acts as its own actor."
+    }
+  ]
+}

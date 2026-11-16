@@ -1,0 +1,2010 @@
+//! `POST /api/admin/config/plans`, `…/applies`, `…/approvals` and the apply log (spec p2/31;
+//! kn-protocol `openapi/core/config-plans.yaml`): the routes and the one apply coordinator.
+//!
+//! A plan reads under p2/20's snapshot program and writes nothing. An apply is one connection, one
+//! physical transaction and one deadline, in the universal lock order: catalog guard `SHARE`,
+//! tenant guard `ACCESS EXCLUSIVE`, the UI fence, the metadata fence exclusive, then the
+//! administrator lock only when the plan touches that footprint. It admits the caller under those
+//! locks, narrows keeping DDL, recomputes the plan, and runs it through the pipeline as the caller.
+//! `core_config` holds the engine; this module holds who may run it and in what transaction.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+use std::time::Duration;
+
+use crate::records::UserWritePlan;
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::Response;
+use core_api::body::{Target, resource_object};
+use core_config::bundle::{self, Bundle, BundleError, Installed, SeedAction};
+use core_config::plan::{AccessEntry, Action, Inputs, Packaged, Packages, Plan, PlanError, Step, compute};
+use core_config::run::{self, RunError};
+use core_config::tree::{self, Desired, Mode, Received, TreeLimits};
+use core_config_tree::{TreeFile, path};
+use core_metadata::apply::ApplyContext;
+use core_metadata::config::{ConfigTypes, Snapshot};
+use core_metadata::error::WriteError;
+use core_metadata::graph::NodeId;
+use core_metadata::natural_key::natural_key;
+use core_metadata::pipeline::Request;
+use core_metadata::store::{self, Tx};
+use core_metadata::{Actor, export, fields, loader};
+use core_model::SystemCollectionRegistry;
+use core_settings::api::RequestHead;
+use core_settings::authz::VIEW_SETUP;
+use kn_db::{DbError, TenantTx};
+use kn_jsonapi::{LinkBuilder, Policy, QueryParams, page_meta};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+use sqlx::Row as _;
+use uuid::Uuid;
+
+use crate::access::{self, Inputs as AccessInputs};
+use crate::api::AuthzState;
+use crate::caller::Caller;
+use crate::config_export::{EXPORT_INCOMPLETE_VISIBILITY, Frozen, check_packages, read_facts, sees_all};
+use crate::error::{ApiError, created, document, meta};
+use crate::principal;
+use crate::profiles::{FIELD_GRANTS, OBJECT_GRANTS, SYSTEM_GRANTS};
+use core_identity_data::me::Principal;
+
+/// The plan's resource type.
+pub const CONFIG_PLANS: &str = "config-plans";
+/// The log's resource type.
+pub const CONFIG_APPLIES: &str = "config-applies";
+/// The approval's resource type.
+pub const CONFIG_APPROVALS: &str = "config-approvals";
+
+/// `config.apply.max-steps`.
+pub(crate) const MAX_STEPS: &str = "config.apply.max-steps";
+/// `config.apply.max-files`.
+pub(crate) const MAX_FILES: &str = "config.apply.max-files";
+/// `config.apply.public-ddl-lock-timeout-ms`.
+pub(crate) const PUBLIC_DDL_LOCK_TIMEOUT: &str = "config.apply.public-ddl-lock-timeout-ms";
+/// `config.apply.admin-deadline-seconds`.
+pub(crate) const ADMIN_DEADLINE: &str = "config.apply.admin-deadline-seconds";
+/// `config.apply.approval-ttl-seconds`.
+pub(crate) const APPROVAL_TTL: &str = "config.apply.approval-ttl-seconds";
+const LOCK_TIMEOUT: &str = "config.apply.lock-timeout-ms";
+pub(crate) const DEADLINE: &str = "config.apply.deadline-seconds";
+const DESTRUCTIVE_BY_PAT: &str = "config.apply.destructive-by-pat";
+const DDL_LOCK_TIMEOUT: &str = "metadata.ddl.lock-timeout-ms";
+
+const DEFAULT_ENVIRONMENT: &str = "default";
+const CUSTOMIZE_APPLICATION: &str = "CUSTOMIZE_APPLICATION";
+const API_ACCESS: &str = "API_ACCESS";
+const SYSTEM_PERMISSIONS: &str = "profile-system-permissions";
+const PROFILES: &str = "profiles";
+const RETRY_AFTER_SECS: u32 = 2;
+
+/// The plan and apply routes take no query parameter.
+pub(crate) const POLICY: Policy = Policy::NONE;
+/// The log is paged.
+pub(crate) const LOG_POLICY: Policy = Policy::new().page();
+
+const REQUIRED: &str = "Planning the config needs the VIEW_SETUP permission";
+const APPLY_REQUIRED: &str = "Applying the config needs the VIEW_SETUP and CUSTOMIZE_APPLICATION permissions";
+
+pub(crate) const INSTALLS: &str =
+    "SELECT package_key, version, package_hash FROM package_install WHERE tenant_id = $1 ORDER BY package_key";
+const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.status FROM platform_user u \
+     JOIN authz_revision a ON a.tenant_id = u.tenant_id JOIN tenant t ON t.id = u.tenant_id \
+     WHERE u.tenant_id = $1 AND u.id = $2";
+const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
+     base_digest, outcome, error_code, counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
+     started_at, finished_at, bundle_name, bundle_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
+     $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18)";
+const READ_ONE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
+     to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
+     WHERE tenant_id = $1 AND id = $2";
+const READ_PAGE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
+     to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
+     WHERE tenant_id = $1 ORDER BY config_apply.started_at DESC, id DESC LIMIT $2 OFFSET $3";
+const COUNT: &str = "SELECT count(*) FROM config_apply WHERE tenant_id = $1";
+const LIVE_APPROVAL: &str = "SELECT id, approver_id FROM config_plan_approval WHERE tenant_id = $1 \
+     AND plan_digest = $2 AND consumed_at IS NULL AND expires_at > now() FOR UPDATE";
+const CONSUME_APPROVAL: &str = "UPDATE config_plan_approval SET consumed_at = now() WHERE tenant_id = $1 AND id = $2";
+const INSERT_APPROVAL: &str = "INSERT INTO config_plan_approval (id, tenant_id, plan_digest, approver_id, expires_at) \
+     VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5)) \
+     ON CONFLICT (tenant_id, plan_digest) WHERE consumed_at IS NULL \
+     DO UPDATE SET approver_id = EXCLUDED.approver_id, expires_at = EXCLUDED.expires_at RETURNING id, to_json(expires_at) #>> '{}' AS expires_at";
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileAttribute {
+    path: String,
+    content: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Attributes {
+    environment: Option<String>,
+    mode: Option<Mode>,
+    files: Vec<FileAttribute>,
+    plan_digest: Option<String>,
+    allow_destructive: Option<bool>,
+    touches_administrators: Option<bool>,
+    bundle: Option<Value>,
+}
+
+/// A request that passed the checks that need no data.
+#[derive(Debug)]
+struct TreeRequest {
+    received: Received,
+    environment: String,
+    mode: Option<Mode>,
+    plan_digest: Option<String>,
+    allow_destructive: bool,
+    touches_administrators: bool,
+    /// A bundle's manifest and seed records (kn-dev spec p2/36 R6).
+    bundle: Option<Bundle>,
+}
+
+/// `config.managed-by-git`.
+use crate::hooks::{CONFIG_MANAGED_BY_GIT, MANAGED_BY_GIT};
+/// A seed record's provenance `resource_type` is this and its collection (R17).
+pub(crate) const SEED_TYPE_PREFIX: &str = "seed:";
+pub(crate) const BUNDLE_PROVENANCE: &str = "SELECT resource_type, natural_key, resource_id, ownership, content_hash \
+     FROM package_resource WHERE tenant_id = $1 AND package_key = $2";
+const MARK_PARTIAL: &str =
+    "UPDATE config_apply SET outcome = 'partial', error_code = $3 WHERE tenant_id = $1 AND id = $2";
+
+fn bundle_error(error: BundleError) -> ApiError {
+    let detail = error.to_string();
+    match error {
+        BundleError::Payload(detail) => ApiError::invalid(detail),
+        BundleError::Invalid(problems) => problem("BUNDLE_INVALID", problems.first().cloned().unwrap_or(detail))
+            .with_meta(meta(&[("problems", json!(problems))])),
+        BundleError::Unmet(requirement) => problem("BUNDLE_REQUIREMENT_UNMET", requirement.clone())
+            .with_meta(meta(&[("requirement", json!(requirement))])),
+    }
+}
+
+fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
+    let document: Value = serde_json::from_slice(bytes).map_err(|_| ApiError::invalid("The body is not JSON"))?;
+    if document
+        .as_object()
+        .is_some_and(|d| d.keys().any(|k| k != "data" && k != "jsonapi"))
+    {
+        return Err(ApiError::invalid("The document has an unknown member"));
+    }
+    let mut data = resource_object(bytes, Target::Create(kind))?;
+    if data.keys().any(|k| k != "type" && k != "attributes") {
+        return Err(ApiError::invalid("The resource has an unknown member"));
+    }
+    let attributes = data
+        .remove("attributes")
+        .ok_or_else(|| ApiError::invalid("The resource has no attributes"))?;
+    let attributes: Attributes =
+        serde_json::from_value(attributes).map_err(|_| ApiError::invalid("The attributes are not a tree request"))?;
+    let environment = attributes.environment.unwrap_or_else(|| DEFAULT_ENVIRONMENT.to_owned());
+    path::environment(&environment).map_err(|_| ApiError::invalid("The environment is not a label"))?;
+    if kind != CONFIG_PLANS && attributes.plan_digest.is_none() {
+        return Err(ApiError::invalid("The request needs a planDigest"));
+    }
+    let bundle = attributes.bundle.map(bundle::parse).transpose().map_err(bundle_error)?;
+    // R5: a bundle never deletes what it does not name.
+    if bundle.is_some() && attributes.mode.is_some_and(|m| m != Mode::Merge) {
+        return Err(ApiError::invalid("A bundle's request is always merge"));
+    }
+    let received = tree::receive(
+        attributes
+            .files
+            .into_iter()
+            .map(|f| TreeFile {
+                path: f.path,
+                content: f.content,
+            })
+            .collect(),
+    )
+    .map_err(ApiError::from)?;
+    if bundle.is_some() && !received.sealed() {
+        return Err(problem("TREE_INVALID", "A bundle's tree must be sealed"));
+    }
+    Ok(TreeRequest {
+        received,
+        environment,
+        mode: attributes.mode,
+        plan_digest: attributes.plan_digest,
+        allow_destructive: attributes.allow_destructive.unwrap_or(false),
+        touches_administrators: attributes.touches_administrators.unwrap_or(false),
+        bundle,
+    })
+}
+
+fn problem(code: &str, detail: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, code, detail)
+}
+
+pub(crate) fn conflict(code: &str, detail: impl Into<String>) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, code, detail)
+}
+
+fn node_json(node: &NodeId) -> Value {
+    json!({"type": node.kind, "key": node.key})
+}
+
+fn nodes_json<'n>(nodes: impl IntoIterator<Item = &'n NodeId>) -> Value {
+    Value::Array(nodes.into_iter().map(node_json).collect())
+}
+
+impl From<PlanError> for ApiError {
+    fn from(error: PlanError) -> Self {
+        let detail = error.to_string();
+        match error {
+            PlanError::Payload(detail) => ApiError::invalid(detail),
+            PlanError::TreeInvalid(problems) => {
+                let pointer = format!("/data/attributes/files/{}", problems.first().map_or(0, |(i, _)| *i));
+                let listed: Vec<Value> = problems
+                    .iter()
+                    .map(|(i, what)| json!({"pointer": format!("/data/attributes/files/{i}"), "detail": what}))
+                    .collect();
+                let first = problems
+                    .first()
+                    .map_or_else(|| detail.clone(), |(_, what)| what.clone());
+                ApiError::at(StatusCode::UNPROCESSABLE_ENTITY, "TREE_INVALID", first, &pointer)
+                    .with_meta(meta(&[("problems", Value::Array(listed))]))
+            }
+            PlanError::TreeEmpty => problem("TREE_EMPTY", detail),
+            PlanError::OverlayMismatch { node, pointer } => problem("OVERLAY_MISMATCH", detail).with_meta(meta(&[
+                ("type", json!(node.kind)),
+                ("key", json!(node.key)),
+                ("pointer", json!(pointer)),
+            ])),
+            PlanError::EnvValueInBase { node, pointer } => problem("ENV_VALUE_IN_BASE", detail).with_meta(meta(&[
+                ("type", json!(node.kind)),
+                ("key", json!(node.key)),
+                ("pointer", json!(pointer)),
+            ])),
+            PlanError::NotWritable(items) => {
+                problem("ITEM_NOT_WRITABLE", detail).with_meta(meta(&[("items", nodes_json(&items))]))
+            }
+            PlanError::Unresolved(pairs) => {
+                let listed: Vec<Value> = pairs
+                    .iter()
+                    .map(|(from, to)| json!({"from": node_json(from), "to": node_json(to)}))
+                    .collect();
+                problem("REFERENCE_UNRESOLVED", detail).with_meta(meta(&[("references", Value::Array(listed))]))
+            }
+            PlanError::Cycle(cycles) => {
+                let listed: Vec<Value> = cycles.iter().map(nodes_json).collect();
+                problem("REFERENCE_CYCLE", detail).with_meta(meta(&[("cycles", Value::Array(listed))]))
+            }
+            PlanError::InUse { node, dependants } => conflict("IN_USE", detail).with_meta(meta(&[
+                ("item", node_json(&node)),
+                ("dependants", nodes_json(&dependants)),
+            ])),
+            PlanError::ReplacePublic(node) => {
+                conflict("REPLACE_PUBLIC_REFERENCE", detail).with_meta(meta(&[("item", node_json(&node))]))
+            }
+            PlanError::Limit(limit) => limit_error(limit),
+        }
+    }
+}
+
+fn limit_error(limit: &str) -> ApiError {
+    problem(
+        "APPLY_LIMIT_EXCEEDED",
+        format!("The tree passes {limit}; nothing was changed"),
+    )
+    .with_meta(meta(&[("limit", json!(limit))]))
+}
+
+pub(crate) fn schema_busy() -> ApiError {
+    ApiError::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        core_metadata::definitions::SCHEMA_BUSY,
+        "Another configuration change holds this tenant; retry",
+    )
+    .with_retry_after(RETRY_AFTER_SECS)
+}
+
+pub(crate) fn lock_error(error: DbError) -> ApiError {
+    match error {
+        DbError::LockTimeout => schema_busy(),
+        other => ApiError::busy(&other),
+    }
+}
+
+/// The packaged content of a row: the embedded package, by natural key.
+pub(crate) struct Embedded<'a>(pub(crate) &'a SystemCollectionRegistry);
+
+impl Packages for Embedded<'_> {
+    fn content(&self, package: &str, node: &NodeId) -> Option<Packaged> {
+        let registry = self.0;
+        let collection = registry.get(&node.kind)?;
+        let packages = std::iter::once(registry.package()).chain(registry.content_packages());
+        let found = packages
+            .into_iter()
+            .find(|p| core_metadata::config::package_provenance(p.key()) == package)?;
+        let record = found.records_of(&node.kind)?.records.iter().find(|record| {
+            natural_key(collection, record, &mut |_, value| value.as_str().map(str::to_owned)).as_deref()
+                == Some(node.key.as_str())
+        })?;
+        Some(Packaged {
+            form: loader::packaged_form(collection, record),
+            package: found.key().to_owned(),
+            version: found.version.clone(),
+        })
+    }
+}
+
+/// R11: the caller may read every item the plan compares, or the whole plan is refused. A hidden
+/// row must never read as a delete.
+pub(crate) fn check_visibility(
+    inputs: &AccessInputs,
+    types: &ConfigTypes,
+    snapshot: &Snapshot,
+    desired: &Desired,
+) -> Result<(), ApiError> {
+    let compared = snapshot
+        .items
+        .values()
+        .filter(|item| item.in_tree)
+        .map(|item| item.node.kind.as_str())
+        .chain(desired.items.keys().map(|node| node.kind.as_str()));
+    let mut seen = std::collections::BTreeSet::new();
+    for kind in compared {
+        if seen.insert(kind) && !sees_all(inputs, types, kind) {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                EXPORT_INCOMPLETE_VISIBILITY,
+                format!("The caller cannot read all of {kind}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// What a plan's caller-dependent fields say (R22, R24, R49), outside the digest.
+#[derive(Debug, Default)]
+struct ForCaller {
+    self_lockout: bool,
+    unwritable: Vec<NodeId>,
+}
+
+/// R22: the permissions admission rests on, read from the grant types' definitions.
+fn admission_permissions(types: &ConfigTypes) -> Vec<String> {
+    let mut needed = vec![
+        API_ACCESS.to_owned(),
+        VIEW_SETUP.to_owned(),
+        CUSTOMIZE_APPLICATION.to_owned(),
+    ];
+    for t in types.iter() {
+        if let Some(collection) = types.collection(&t.name).filter(|c| c.spec.grants) {
+            needed.extend(collection.spec.read_permission.iter().flatten().cloned());
+            needed.extend(collection.spec.write_permission.iter().flatten().cloned());
+        }
+    }
+    needed
+}
+
+fn for_caller(
+    plan: &Plan,
+    snapshot: &Snapshot,
+    types: &ConfigTypes,
+    principal: &Principal,
+    frozen: &Frozen,
+) -> ForCaller {
+    let needed = admission_permissions(types);
+    let own_profile = principal
+        .profile_id
+        .and_then(|id| snapshot.key_of(PROFILES, &id.to_string()).map(str::to_owned));
+    let removes_own = |node: &NodeId| {
+        node.kind == SYSTEM_PERMISSIONS
+            && snapshot.items.get(node).is_some_and(|item| {
+                item.content.get("profileId").and_then(Value::as_str) == own_profile.as_deref()
+                    && item
+                        .content
+                        .get("permissionName")
+                        .and_then(Value::as_str)
+                        .is_some_and(|p| needed.iter().any(|n| n == p))
+            })
+    };
+    let self_lockout = plan
+        .steps
+        .iter()
+        .any(|step| (step.action == Action::Delete && removes_own(&step.node)) || step.cascade.iter().any(removes_own));
+    let unwritable = plan
+        .steps
+        .iter()
+        .filter(|step| step.node.kind == kn_settings::SETTING_VALUES)
+        .filter(|step| {
+            let record = desired_or_stored(plan, snapshot, &step.node);
+            record.and_then(|r| frozen.definition_of(&r)).is_some_and(|definition| {
+                !principal.has(&definition.write_permission) || (definition.protected && !principal.platform_admin)
+            })
+        })
+        .map(|step| step.node.clone());
+    // Kn-dev spec p4/02 C15: a grant of a platform-owned profile (a module's service profile) is
+    // the platform's, like the profile itself, so no plan adds, edits or removes one.
+    let platform_profile = |record: &Map<String, Value>| {
+        record.get("profileId").and_then(Value::as_str).is_some_and(|profile| {
+            snapshot
+                .items
+                .get(&NodeId::new(PROFILES, profile))
+                .is_some_and(|item| item.provenance == core_metadata::config::PLATFORM)
+        })
+    };
+    let platform_grants = plan
+        .steps
+        .iter()
+        .filter(|step| [SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS].contains(&step.node.kind.as_str()))
+        .filter(|step| {
+            desired_or_stored(plan, snapshot, &step.node).is_some_and(|record| platform_profile(&record))
+                || snapshot
+                    .items
+                    .get(&step.node)
+                    .is_some_and(|item| platform_profile(&item.content))
+        })
+        .map(|step| step.node.clone());
+    let unwritable = unwritable.chain(platform_grants).collect();
+    ForCaller {
+        self_lockout,
+        unwritable,
+    }
+}
+
+fn desired_or_stored(plan: &Plan, snapshot: &Snapshot, node: &NodeId) -> Option<Map<String, Value>> {
+    plan.expected
+        .get(node)
+        .cloned()
+        .flatten()
+        .or_else(|| snapshot.items.get(node).map(|item| item.content.clone()))
+}
+
+/// What a plan was computed from, besides the request.
+struct Computed {
+    plan: Plan,
+    snapshot: Snapshot,
+    desired: Desired,
+    installed: Option<Installed>,
+}
+
+/// R16 of p2/37: under `block`, a bundle is refused like any other config write outside a tree.
+async fn check_not_managed(state: &AuthzState, tx: &TenantTx<'_>) -> Result<(), ApiError> {
+    let mode = state
+        .settings
+        .tenant(tx.tenant())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .get_or(MANAGED_BY_GIT, "off".to_owned());
+    if mode == "block" {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            CONFIG_MANAGED_BY_GIT,
+            "This tenant's configuration is managed by git; a bundle is installed through the repository",
+        ));
+    }
+    Ok(())
+}
+
+/// What a bundle plan reads (p2/36 R8, R10, R14, R17): the requirement against the installs,
+/// the bundle's provenance rows and the seed records that already exist.
+async fn read_installed(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    types: &ConfigTypes,
+    snapshot: &Snapshot,
+    desired: &Desired,
+    bundle: &Bundle,
+    installs: &[(String, String, String)],
+) -> Result<Installed, ApiError> {
+    check_not_managed(state, tx).await?;
+    let key = bundle::package_key(&bundle.manifest.name);
+    let versions: BTreeMap<String, String> = installs.iter().map(|(k, v, _)| (k.clone(), v.clone())).collect();
+    bundle::check_requires(
+        &bundle.manifest,
+        &state.pipeline.registry().package().version,
+        &versions,
+    )
+    .map_err(bundle_error)?;
+    let collection_named = |name: &str| NodeId::new("collections", name);
+    let mut problems = Vec::new();
+    for record in &bundle.seed {
+        let node = collection_named(&record.collection);
+        if !snapshot.items.contains_key(&node) && !desired.items.contains_key(&node) {
+            problems.push(format!(
+                "{} is no collection of this tenant or the tree",
+                record.collection
+            ));
+        }
+    }
+    if !problems.is_empty() {
+        return Err(bundle_error(BundleError::Invalid(problems)));
+    }
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<(String, String, Uuid, String, Option<String>)> = sqlx::query_as(BUNDLE_PROVENANCE)
+        .bind(tenant)
+        .bind(&key)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut provenance = BTreeMap::new();
+    let mut recorded = std::collections::BTreeSet::new();
+    for (kind, natural, id, ownership, hash) in rows {
+        if kind.starts_with(SEED_TYPE_PREFIX) {
+            recorded.insert(id);
+        } else if types.collection(&kind).is_some()
+            && let Some(ownership) = core_metadata::config::Ownership::parse(&ownership)
+        {
+            provenance.insert(NodeId::new(&kind, &natural), bundle::ProvenanceRow { ownership, hash });
+        }
+    }
+    let order = bundle::insert_order(&bundle.seed).map_err(bundle_error)?;
+    let mut by_collection: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
+    for record in &bundle.seed {
+        // A collection the tree creates holds no row yet.
+        if snapshot.items.contains_key(&collection_named(&record.collection)) {
+            by_collection
+                .entry(record.collection.as_str())
+                .or_default()
+                .push(bundle::seed_id(&bundle.manifest.name, &record.collection, &record.key));
+        }
+    }
+    let mut present = std::collections::BTreeSet::new();
+    for (collection, ids) in by_collection {
+        present.extend(core_storage::engine::existing_ids(tx, collection, &ids).await?);
+    }
+    let seed = bundle::decide_seed(&bundle.manifest.name, &bundle.seed, &order, &present, &recorded);
+    let install = installs
+        .iter()
+        .find(|(k, _, _)| *k == key)
+        .map(|(_, version, hash)| (version.clone(), hash.clone()));
+    Ok(Installed {
+        key,
+        bundle: bundle.clone(),
+        install,
+        provenance,
+        seed,
+        keep: std::collections::BTreeSet::new(),
+        host_types: std::collections::BTreeSet::new(),
+        grants_follow: false,
+    })
+}
+
+/// Hydration, then the comparison, in `tx` under whichever guards its program took.
+async fn compute_plan(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    frozen: &Frozen,
+    types: &ConfigTypes,
+    request: &TreeRequest,
+) -> Result<Computed, ApiError> {
+    request.received.check(&TreeLimits {
+        apply_files: frozen.limit(MAX_FILES)?,
+        export_files: frozen.limit(crate::config_export::MAX_FILES)?,
+        export_content_bytes: frozen.limit(crate::config_export::MAX_CONTENT_BYTES)?,
+    })?;
+    check_packages(state, tx, frozen).await?;
+    let snapshot = export::load(
+        &mut Tx::Tenant(tx),
+        types,
+        state.pipeline.hooks(),
+        frozen,
+        frozen.bounds()?,
+    )
+    .await?;
+    let mut desired = tree::hydrate(
+        &request.received,
+        &request.environment,
+        request.mode,
+        types,
+        frozen,
+        &snapshot,
+    )?;
+    if request.bundle.is_some() {
+        // R5: whatever the sealed selection derives, a bundle merges.
+        desired.mode = Mode::Merge;
+    }
+    let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
+    let tenant = tx.tenant().as_uuid();
+    let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
+    let installed = match &request.bundle {
+        Some(bundle) => Some(read_installed(state, tx, types, &snapshot, &desired, bundle, &rows).await?),
+        None => None,
+    };
+    let installs = rows
+        .into_iter()
+        .map(|(key, version, hash)| json!({"key": key, "version": version, "hash": hash}))
+        .collect();
+    let plan = compute(&Inputs {
+        tenant,
+        types,
+        catalog: &catalog,
+        platform: frozen,
+        snapshot: &snapshot,
+        desired: &desired,
+        packages: &Embedded(state.pipeline.registry()),
+        installs,
+        max_steps: frozen.limit(MAX_STEPS)?,
+        bundle: installed.as_ref(),
+    })?;
+    Ok(Computed {
+        plan,
+        snapshot,
+        desired,
+        installed,
+    })
+}
+
+/// The record counts of a plan's drops, for information only (R18).
+pub(crate) async fn annotate_counts(tx: &mut TenantTx<'_>, plan: &mut Plan) -> Result<(), ApiError> {
+    for step in &mut plan.steps {
+        for line in &mut step.ddl {
+            let Some(table) = line.table.clone() else { continue };
+            let columns: Vec<String> = match (line.op.as_str(), &line.column) {
+                ("DropTable", _) => Vec::new(),
+                ("DropColumn", Some(column)) => vec![column.clone()],
+                _ => continue,
+            };
+            line.count = core_storage::engine::count(tx, &table, &columns).await.ok();
+        }
+    }
+    Ok(())
+}
+
+fn step_json(step: &Step) -> Value {
+    let ddl: Vec<Value> = step
+        .ddl
+        .iter()
+        .map(|line| {
+            let mut value = Map::new();
+            value.insert("op".into(), json!(line.op));
+            if let Some(table) = &line.table {
+                value.insert("table".into(), json!(table));
+            }
+            if let Some(column) = &line.column {
+                value.insert("column".into(), json!(column));
+            }
+            if let Some(count) = line.count {
+                value.insert("count".into(), json!(count));
+            }
+            Value::Object(value)
+        })
+        .collect();
+    let changes: Vec<Value> = step
+        .changes
+        .iter()
+        .map(|change| {
+            let mut value = Map::new();
+            value.insert("pointer".into(), json!(change.pointer));
+            if let Some(before) = &change.before {
+                value.insert("before".into(), before.clone());
+            }
+            if let Some(after) = &change.after {
+                value.insert("after".into(), after.clone());
+            }
+            Value::Object(value)
+        })
+        .collect();
+    let mut value = json!({
+        "action": step.action.as_str(),
+        "type": step.node.kind,
+        "key": step.node.key,
+        "phase": step.phase,
+        "destructive": step.destructive,
+        "blocked": step.blocked,
+        "sharedLock": step.shared_lock,
+        "ddl": ddl,
+        "cascade": nodes_json(&step.cascade),
+        "changes": changes,
+    });
+    // Kn-dev spec p5/02 C3: the code a blocked step's apply would answer.
+    if let (Some(code), Value::Object(object)) = (step.blocked_by, &mut value) {
+        object.insert("blockedBy".into(), json!(code));
+    }
+    value
+}
+
+fn access_json(entry: &AccessEntry) -> Value {
+    json!({
+        "change": entry.change,
+        "type": entry.node.kind,
+        "key": entry.node.key,
+        "widens": entry.widens,
+        "attributes": entry.attributes,
+    })
+}
+
+fn bundle_json(installed: &Installed) -> Value {
+    let manifest = &installed.bundle.manifest;
+    let seed = &installed.seed;
+    json!({
+        "name": manifest.name,
+        "version": manifest.version,
+        "installedVersion": installed.install.as_ref().map(|(version, _)| version),
+        "digest": installed.bundle.digest,
+        "install": installed.install_changes(),
+        "seed": {
+            "create": seed.count(SeedAction::Create),
+            "keep": seed.count(SeedAction::Keep),
+            "keepDeleted": seed.count(SeedAction::KeepDeleted),
+            "record": seed.count(SeedAction::Record),
+        },
+    })
+}
+
+fn plan_document(plan: &Plan, caller: &ForCaller, installed: Option<&Installed>) -> Value {
+    let mut document = json!({"data": {
+        "type": CONFIG_PLANS,
+        "id": plan.digest,
+        "attributes": {
+            "digest": plan.digest,
+            "treeDigest": plan.tree_digest,
+            "baseDigest": plan.base_digest,
+            "environment": plan.environment,
+            "mode": plan.mode.as_str(),
+            "empty": plan.is_empty(),
+            "destructive": plan.destructive() || caller.self_lockout,
+            "touchesAdministrators": plan.touches_administrators,
+            "selfLockout": caller.self_lockout,
+            "steps": plan.steps.iter().map(step_json).collect::<Vec<_>>(),
+            "access": plan.access.iter().map(access_json).collect::<Vec<_>>(),
+            "blocked": nodes_json(plan.blocked()),
+            "unwritable": nodes_json(&caller.unwritable),
+        },
+    }});
+    if let Some(installed) = installed {
+        document["data"]["attributes"]["bundle"] = bundle_json(installed);
+    }
+    document
+}
+
+fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    response
+}
+
+pub(crate) async fn active_principal(
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    platform_admin: bool,
+) -> Result<Principal, ApiError> {
+    principal::read(tx, caller.principal.user_id, platform_admin)
+        .await?
+        .filter(|p| p.status == "ACTIVE")
+        .ok_or_else(ApiError::unauthorized)
+}
+
+pub(crate) fn bounds(state: &AuthzState) -> Result<(Duration, Duration), ApiError> {
+    let platform = state.settings.platform();
+    let lock = platform.get::<u64>(LOCK_TIMEOUT).map_err(|e| ApiError::busy(&e))?;
+    let deadline = platform.get::<u64>(DEADLINE).map_err(|e| ApiError::busy(&e))?;
+    Ok((Duration::from_millis(lock), Duration::from_secs(deadline)))
+}
+
+/// `POST /api/admin/config/plans`.
+pub(crate) async fn plan(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(_slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    let request = parse(&bytes, CONFIG_PLANS)?;
+    let (authority, _) = state
+        .export
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
+    let (lock_budget, budget) = bounds(&state)?;
+    let deadline = tokio::time::Instant::now() + budget;
+    let scope = caller.tenant.scope();
+    let types = state.config_types.get(&state);
+    let mut prepared = authority
+        .begin_budgeted(&scope, lock_budget, deadline)
+        .await
+        .map_err(lock_error)?;
+    let tenant = scope.id().as_uuid();
+    let user = caller.principal.user_id;
+    let frozen: Frozen = plan_facts(&mut prepared, tenant, user).await?;
+    prepared.security_metadata_shared().await.map_err(lock_error)?;
+    let mut tx = prepared.narrow().await?;
+    let done = planned(&state, &mut tx, &caller, &frozen, &types, &request).await;
+    let body = match done {
+        Ok(body) => body,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
+    tx.commit().await?;
+    Ok(no_store(document(StatusCode::OK, body)))
+}
+
+pub(crate) async fn plan_facts(
+    prepared: &mut kn_db::ExportPreparingRead<'_>,
+    tenant: Uuid,
+    user: Uuid,
+) -> Result<Frozen, ApiError> {
+    read_facts!(prepared, tenant, user)
+}
+
+async fn planned(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    frozen: &Frozen,
+    types: &ConfigTypes,
+    request: &TreeRequest,
+) -> Result<Value, ApiError> {
+    let principal = active_principal(tx, caller, frozen.platform_admin).await?;
+    if principal.user_type == "PORTAL" || !principal.has(VIEW_SETUP) {
+        return Err(ApiError::forbidden(REQUIRED));
+    }
+    let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
+    let Computed {
+        mut plan,
+        snapshot,
+        desired,
+        installed,
+    } = compute_plan(state, tx, frozen, types, request).await?;
+    check_visibility(&inputs, types, &snapshot, &desired)?;
+    annotate_counts(tx, &mut plan).await?;
+    let for_this = for_caller(&plan, &snapshot, types, &principal, frozen);
+    Ok(plan_document(&plan, &for_this, installed.as_ref()))
+}
+
+// ---- Apply --------------------------------------------------------------------------------
+
+/// R30: a true flag must name a footprint type before it may hold the platform-wide lock. A
+/// `full` tree can remove footprint items it does not name, so only `merge` is decided here;
+/// R31 refuses the rest.
+fn may_touch_administrators(request: &TreeRequest) -> bool {
+    (request.mode != Some(Mode::Merge) && request.bundle.is_none())
+        || request
+            .received
+            .paths()
+            .any(|file| path::parse_item(file).is_ok_and(|(kind, _)| store::administrator_footprint(&kind)))
+}
+
+struct Admitted<'a> {
+    state: &'a AuthzState,
+    caller: &'a Caller,
+    frozen: &'a Frozen,
+    types: &'a ConfigTypes,
+    request: &'a TreeRequest,
+    principal: Principal,
+    platform_admins: Vec<Uuid>,
+    admissions: core_metadata::Admissions,
+    evidence: Arc<dyn core_metadata::UserAuthorization>,
+    definitions: Arc<FrozenApply>,
+    request_id: Option<String>,
+}
+
+/// The definitions an apply froze: the export's facts, and the registry `setting-access` and the
+/// value validator read (R30).
+#[derive(Debug)]
+pub(crate) struct FrozenApply {
+    facts: Arc<Frozen>,
+    registry: Arc<kn_settings::Registry>,
+}
+
+impl core_metadata::config::PlatformRows for FrozenApply {
+    fn row(&self, resource: &str, key: &str) -> Option<Value> {
+        self.facts.row(resource, key)
+    }
+
+    fn platform_managed(&self, kind: &str, record: &core_metadata::store::Record) -> bool {
+        self.facts.platform_managed(kind, record)
+    }
+
+    fn guard_setting(&self, kind: &str, record: &core_metadata::store::Record) -> bool {
+        self.facts.guard_setting(kind, record)
+    }
+}
+
+impl core_metadata::apply::FrozenDefinitions for FrozenApply {
+    fn registry(&self) -> Arc<kn_settings::Registry> {
+        self.registry.clone()
+    }
+}
+
+/// What a refused apply records (R39).
+struct Started {
+    apply_id: Uuid,
+    started: jiff::Timestamp,
+    plan: Option<Plan>,
+    self_lockout: bool,
+    approver: Option<Uuid>,
+    /// A bundle's install as the apply's plan read it (p2/36).
+    installed: Option<Installed>,
+}
+
+/// Whether the caller is not on a signed-in session: a PAT, a service principal's token (spec
+/// p4/02 C18) or a caller whose method is unknown.
+pub(crate) fn is_pat(caller: &Caller) -> bool {
+    !matches!(caller.amr, Some(kn_service::assertion::Amr::Oidc))
+}
+
+/// R32 and R50: the consent of a destructive plan on this credential. Returns the approval spent.
+async fn consent(
+    tx: &mut TenantTx<'_>,
+    admitted: &Admitted<'_>,
+    plan: &Plan,
+    snapshot: &Snapshot,
+    desired: &Desired,
+    guards: bool,
+    self_lockout: bool,
+) -> Result<Option<(Uuid, Uuid)>, ApiError> {
+    let destructive = plan.destructive() || self_lockout;
+    if !destructive {
+        return Ok(None);
+    }
+    if !admitted.request.allow_destructive {
+        let steps: Vec<&NodeId> = plan.steps.iter().filter(|s| s.destructive).map(|s| &s.node).collect();
+        return Err(conflict(
+            "DESTRUCTIVE_NOT_ALLOWED",
+            "The plan has destructive steps and allowDestructive is not set",
+        )
+        .with_meta(meta(&[("steps", nodes_json(steps))])));
+    }
+    if !is_pat(admitted.caller) {
+        return Ok(None);
+    }
+    let tenant = tx.tenant().as_uuid();
+    let approval: Option<(Uuid, Uuid)> = sqlx::query_as(LIVE_APPROVAL)
+        .bind(tenant)
+        .bind(&plan.digest)
+        .fetch_optional(tx.conn())
+        .await?;
+    if let Some((id, approver)) = approval {
+        // R50: the approver is rechecked at consumption.
+        let platform_admin = admitted.platform_admins.contains(&approver);
+        let current = principal::read(tx, approver, platform_admin).await?.filter(|p| {
+            p.status == "ACTIVE" && p.user_type != "PORTAL" && p.has(VIEW_SETUP) && p.has(CUSTOMIZE_APPLICATION)
+        });
+        if let Some(current) = current {
+            let state = admitted.state;
+            let inputs = access::load(tx, state.pipeline.registry(), &current).await?;
+            if check_visibility(&inputs, admitted.types, snapshot, desired).is_ok() {
+                let unwritable = for_caller(plan, snapshot, admitted.types, &current, admitted.frozen).unwritable;
+                if !unwritable.is_empty() {
+                    return Err(PlanError::NotWritable(unwritable).into());
+                }
+                return Ok(Some((id, approver)));
+            }
+        }
+    }
+    let by_pat = admitted
+        .state
+        .settings
+        .tenant(tx.tenant())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .get_or(DESTRUCTIVE_BY_PAT, false);
+    // The tenant's opt-in is for PATs: it never extends to a service principal's token (spec
+    // p4/02 C18).
+    if by_pat && !guards && admitted.caller.amr == Some(kn_service::assertion::Amr::Pat) {
+        return Ok(None);
+    }
+    Err(ApiError::new(
+        StatusCode::FORBIDDEN,
+        "DESTRUCTIVE_NEEDS_SESSION",
+        "A destructive plan needs a signed-in session or an approval of this digest",
+    ))
+}
+
+fn counts(plan: &Plan) -> Value {
+    let mut counts: BTreeMap<&str, u64> = BTreeMap::new();
+    for step in &plan.steps {
+        *counts.entry(step.action.as_str()).or_default() += 1;
+    }
+    json!(counts)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn record(
+    tx: &mut TenantTx<'_>,
+    tenant: Uuid,
+    started: &Started,
+    request: &TreeRequest,
+    actor: Uuid,
+    request_id: Option<&str>,
+    outcome: &str,
+    error_code: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    let plan = started.plan.as_ref();
+    let destructive = plan.map_or(0, |p| p.steps.iter().filter(|s| s.destructive).count());
+    sqlx::query(INSERT_APPLY)
+        .bind(started.apply_id)
+        .bind(tenant)
+        .bind(&request.environment)
+        .bind(plan.map_or_else(|| request.mode.map_or("merge", Mode::as_str), |p| p.mode.as_str()))
+        .bind(&request.received.digest)
+        .bind(plan.map_or_else(|| request.plan_digest.clone().unwrap_or_default(), |p| p.digest.clone()))
+        .bind(plan.map_or("", |p| p.base_digest.as_str()))
+        .bind(outcome)
+        .bind(error_code)
+        .bind(plan.map_or_else(|| json!({}), counts))
+        .bind(i32::try_from(destructive).unwrap_or(i32::MAX))
+        .bind(started.self_lockout)
+        .bind(actor)
+        .bind(started.approver)
+        .bind(request_id)
+        .bind(started.started.to_string())
+        .bind(request.bundle.as_ref().map(|b| b.manifest.name.as_str()))
+        .bind(request.bundle.as_ref().map(|b| b.manifest.version.as_str()))
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
+pub(crate) fn write_error(error: WriteError) -> ApiError {
+    error.into()
+}
+
+/// Everything from the recomputation to just before commit. `started` keeps what a failure
+/// records.
+async fn apply_in(
+    admitted: &Admitted<'_>,
+    tx: &mut TenantTx<'_>,
+    started: &mut Started,
+) -> Result<Option<Vec<kn_outbox::PendingReceipt>>, ApiError> {
+    let (state, frozen, types, request) = (admitted.state, admitted.frozen, admitted.types, admitted.request);
+    let principal = &admitted.principal;
+    let inputs = access::load(tx, state.pipeline.registry(), principal).await?;
+    let Computed {
+        plan,
+        snapshot,
+        desired,
+        installed,
+    } = compute_plan(state, tx, frozen, types, request).await?;
+    check_visibility(&inputs, types, &snapshot, &desired)?;
+    started.installed = installed;
+    if request.plan_digest.as_deref() != Some(plan.digest.as_str())
+        || request.touches_administrators != plan.touches_administrators
+    {
+        return Err(
+            conflict("PLAN_STALE", "The tenant changed since the plan was made; plan again")
+                .with_meta(meta(&[("currentPlanDigest", json!(plan.digest))])),
+        );
+    }
+    started.plan = Some(plan.clone());
+    if plan.is_empty() {
+        return Ok(None);
+    }
+    // Kn-dev spec p5/02 C3: a plan whose end state locks every user out is refused with the
+    // lockout guard's own code, before any write.
+    if plan
+        .steps
+        .iter()
+        .any(|s| s.blocked_by == Some(core_metadata::auth_methods::LOCKOUT))
+    {
+        return Err(ApiError::from(core_metadata::auth_methods::lockout_error()));
+    }
+    if !plan.blocked().is_empty() {
+        return Err(conflict(
+            "PLAN_BLOCKED",
+            "A reset in the plan cannot run; keep the item in the tree",
+        )
+        .with_meta(meta(&[("items", nodes_json(plan.blocked()))])));
+    }
+    let for_this = for_caller(&plan, &snapshot, types, principal, frozen);
+    started.self_lockout = for_this.self_lockout;
+    if !for_this.unwritable.is_empty() {
+        return Err(PlanError::NotWritable(for_this.unwritable).into());
+    }
+    let guards = plan.steps.iter().any(|step| {
+        desired_or_stored(&plan, &snapshot, &step.node)
+            .is_some_and(|r| core_metadata::config::PlatformRows::guard_setting(frozen, &step.node.kind, &r))
+    });
+    let approval = consent(tx, admitted, &plan, &snapshot, &desired, guards, for_this.self_lockout).await?;
+    started.approver = approval.map(|(_, approver)| approver);
+    let ids = snapshot.items.values().map(|item| (item.node.clone(), item.id));
+    let apply = Arc::new(
+        ApplyContext::new(
+            started.apply_id,
+            ids.collect::<HashMap<_, _>>(),
+            plan.cascades.clone(),
+            plan.public.clone(),
+        )
+        .with_definitions(admitted.definitions.clone()),
+    );
+    let actor = Actor::User {
+        tenant_id: admitted.caller.tenant.id,
+        user_id: admitted.caller.principal.user_id,
+    };
+    let pipeline = state
+        .pipeline
+        .with_user_authorization(Some(admitted.evidence.clone()))
+        .with_apply(apply.clone());
+    let write_request = Request::caller(
+        &actor,
+        &admitted.admissions,
+        admitted.request_id.as_deref(),
+        admitted.caller.client.as_ref(),
+    );
+    let pending = run::writes(&pipeline, &mut Tx::Tenant(tx), &write_request, types, &plan, &apply)
+        .await
+        .map_err(write_error)?;
+    let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
+    run::converge(&mut Tx::Tenant(tx), types, &pipeline, frozen, &catalog, &plan.expected)
+        .await
+        .map_err(|error| match error {
+            RunError::Write(error) => write_error(error),
+            RunError::NotConverged(node) => ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "APPLY_NOT_CONVERGED",
+                format!("{node} did not converge; nothing was changed"),
+            ),
+        })?;
+    if let (Some(writes), Some(installed)) = (&plan.bundle, &started.installed) {
+        bundle_writes(state, tx, types, frozen, writes, installed).await?;
+    }
+    // Kn-dev spec p5/02 C3: the lockout guard, once, on the apply's end state.
+    if plan.steps.iter().any(|s| {
+        s.node.kind == core_metadata::auth_methods::COLLECTION
+            || s.cascade
+                .iter()
+                .any(|m| m.kind == core_metadata::auth_methods::COLLECTION)
+    }) {
+        core_metadata::auth_methods::lockout_in(tx).await.map_err(write_error)?;
+    }
+    pipeline.check_security_commit(tx).await.map_err(write_error)?;
+    let public = apply.take_public();
+    let timeout = Duration::from_millis(frozen.limit(PUBLIC_DDL_LOCK_TIMEOUT)? as u64);
+    core_storage::engine::apply_public(tx, timeout, &public)
+        .await
+        .map_err(|error| match error {
+            core_storage::StorageError::Db(DbError::LockTimeout) => schema_busy(),
+            other => ApiError::internal(&other),
+        })?;
+    if let Some((id, _)) = approval {
+        sqlx::query(CONSUME_APPROVAL)
+            .bind(tx.tenant().as_uuid())
+            .bind(id)
+            .execute(tx.conn())
+            .await?;
+    }
+    let tenant = tx.tenant().as_uuid();
+    record(
+        tx,
+        tenant,
+        started,
+        request,
+        admitted.caller.principal.user_id,
+        admitted.request_id.as_deref(),
+        "applied",
+        None,
+    )
+    .await?;
+    Ok(Some(pending))
+}
+
+/// p2/36 R7, R8, R9: after convergence, the bundle's provenance rows and its install, in the
+/// apply's transaction. A stamp hashes the row as it now stands.
+async fn bundle_writes(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    types: &ConfigTypes,
+    frozen: &Frozen,
+    writes: &core_config::plan::BundleWrites,
+    installed: &Installed,
+) -> Result<(), ApiError> {
+    let manifest = &installed.bundle.manifest;
+    let key = bundle::package_key(&manifest.name);
+    let mut ctx = Tx::Tenant(tx);
+    if !writes.stamps.is_empty() {
+        let now = export::load(&mut ctx, types, state.pipeline.hooks(), frozen, frozen.bounds()?).await?;
+        for (node, ownership) in &writes.stamps {
+            let (Some(item), Some(collection)) = (now.items.get(node), types.collection(&node.kind)) else {
+                return Err(ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "APPLY_NOT_CONVERGED",
+                    format!("{node} did not converge; nothing was changed"),
+                ));
+            };
+            let hash = core_metadata::provenance::content_hash(collection, &item.record);
+            core_metadata::provenance::stamp(
+                &mut ctx,
+                &key,
+                &manifest.version,
+                &node.kind,
+                &node.key,
+                item.id,
+                *ownership,
+                Some(&hash),
+            )
+            .await
+            .map_err(write_error)?;
+        }
+    }
+    for node in writes.orphans.iter().chain(&writes.stale) {
+        core_metadata::provenance::drop_package_row(&mut ctx, &key, &node.kind, &node.key)
+            .await
+            .map_err(write_error)?;
+    }
+    if writes.install {
+        core_metadata::provenance::record_install(&mut ctx, &key, &manifest.version, &installed.bundle.digest)
+            .await
+            .map_err(write_error)?;
+    }
+    Ok(())
+}
+
+/// What the seed step did (p2/36 R15, R17, R18).
+enum Seeded {
+    None,
+    Done { created: usize, recorded: usize },
+    Failed { code: String, detail: String },
+}
+
+/// The seed records after the config commit: inserted through the record engine as the caller,
+/// then their provenance rows in a transaction of their own. A failure leaves the config applied
+/// and the apply `partial`; the next apply of the same bundle resumes (R18).
+async fn seed(
+    state: &AuthzState,
+    head: &RequestHead,
+    scope: &kn_db::TenantScope,
+    installed: &Installed,
+    deadline: tokio::time::Instant,
+) -> Seeded {
+    let bundle = &installed.bundle;
+    let name = &bundle.manifest.name;
+    let pick = |action: SeedAction| {
+        installed
+            .seed
+            .decisions
+            .iter()
+            .filter(move |(_, _, a)| *a == action)
+            .filter_map(|(i, id, _)| bundle.seed.get(*i).map(|record| (record, *id)))
+    };
+    let writes: Vec<core_api::records::SeedWrite> = pick(SeedAction::Create)
+        .map(|(record, id)| core_api::records::SeedWrite {
+            collection: record.collection.clone(),
+            id,
+            body: bundle::seed_body(name, record),
+        })
+        .collect();
+    let recorded = pick(SeedAction::Record).count();
+    if writes.is_empty() && recorded == 0 {
+        return Seeded::None;
+    }
+    if !writes.is_empty() {
+        let Some(records) = state.records.as_ref() else {
+            return Seeded::Failed {
+                code: "SERVICE_UNAVAILABLE".into(),
+                detail: "The record engine is unavailable".into(),
+            };
+        };
+        if let Err(error) = core_api::records::seed(records, head, &writes, deadline).await {
+            let detail = error
+                .errors()
+                .first()
+                .and_then(|e| e.get("detail"))
+                .and_then(Value::as_str)
+                .unwrap_or("A seed record was refused")
+                .to_owned();
+            return Seeded::Failed {
+                code: error.code().to_owned(),
+                detail,
+            };
+        }
+    }
+    let stamped: Result<(), ApiError> = async {
+        let key = bundle::package_key(name);
+        let mut tx = state.db.begin_tenant(scope).await?;
+        let mut ctx = Tx::Tenant(&mut tx);
+        for (record, id) in pick(SeedAction::Create).chain(pick(SeedAction::Record)) {
+            core_metadata::provenance::stamp(
+                &mut ctx,
+                &key,
+                &bundle.manifest.version,
+                &format!("{SEED_TYPE_PREFIX}{}", record.collection),
+                &record.key,
+                id,
+                core_metadata::config::Ownership::Created,
+                None,
+            )
+            .await
+            .map_err(write_error)?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    match stamped {
+        Ok(()) => Seeded::Done {
+            created: writes.len(),
+            recorded,
+        },
+        Err(error) => Seeded::Failed {
+            code: error.code().to_owned(),
+            detail: "The seed records' provenance was not written".into(),
+        },
+    }
+}
+
+/// `POST /api/admin/config/applies`.
+/// What an apply's admission holds (R30): the narrowed transaction, under every lock of the apply
+/// program, and the caller's facts and evidence read under them.
+pub(crate) struct Admission<'db> {
+    pub(crate) tx: TenantTx<'db>,
+    pub(crate) frozen: Arc<Frozen>,
+    pub(crate) platform_admins: Vec<Uuid>,
+    pub(crate) definitions: Arc<FrozenApply>,
+    pub(crate) principal: Principal,
+    pub(crate) evidence: Arc<dyn core_metadata::UserAuthorization>,
+    pub(crate) admissions: core_metadata::Admissions,
+}
+
+/// Why an admission did not admit.
+pub(crate) enum Refusal {
+    /// The tenant's served bundle is not the one at the authorization revision read under the
+    /// locks (`head`), or is being rebuilt: an apply that just committed changed it.
+    Behind(i64),
+    /// Any other refusal, as answered.
+    Api(ApiError),
+}
+
+impl From<ApiError> for Refusal {
+    fn from(error: ApiError) -> Self {
+        Self::Api(error)
+    }
+}
+
+impl From<DbError> for Refusal {
+    fn from(error: DbError) -> Self {
+        Self::Api(error.into())
+    }
+}
+
+impl From<sqlx::Error> for Refusal {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Api(error.into())
+    }
+}
+
+/// R30's admission, shared by the config apply and the module apply (kn-dev spec p4/03 C14): the
+/// apply transaction in the universal lock order, the caller read again under those locks
+/// (active, internal, its tenant active, its authorization revision current, then `admitted`),
+/// the transaction narrowed keeping DDL, the DDL lock, and the caller's write evidence for
+/// `written`, every type the apply may write. A bundle behind the revision is `503`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn admit<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: impl IntoIterator<Item = String>,
+    waits: (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, ApiError> {
+    let written: Vec<String> = written.into_iter().collect();
+    match admit_once(state, caller, types, &written, waits, touches, &admitted, refusal).await {
+        Ok(admission) => Ok(admission),
+        Err(Refusal::Behind(_)) => Err(ApiError::busy(&"authorization revision changed")),
+        Err(Refusal::Api(error)) => Err(error),
+    }
+}
+
+/// [`admit`] that waits out a bundle behind the revision (kn-dev spec p4/03 C30): it rolls the
+/// attempt back, waits for the tenant's bundle to reach the revision it read (spec p2/14 →
+/// Read-your-writes across replicas) and admits again, until `deadline`. So the second of two
+/// applies that serialized on the tenant guard recomputes against the first's result, as C30
+/// says, rather than answering `503` while the first's `ConfigChanged` compiles.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn admit_converged<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: impl IntoIterator<Item = String>,
+    (lock_budget, deadline): (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, ApiError> {
+    let written: Vec<String> = written.into_iter().collect();
+    let tenant = caller.tenant.scope().id();
+    loop {
+        let head = match admit_once(
+            state,
+            caller,
+            types,
+            &written,
+            (lock_budget, deadline),
+            touches,
+            &admitted,
+            refusal,
+        )
+        .await
+        {
+            Ok(admission) => return Ok(admission),
+            Err(Refusal::Api(error)) => return Err(error),
+            Err(Refusal::Behind(head)) => head,
+        };
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let authorization = state
+            .authorization
+            .as_ref()
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        if left.is_zero() || !authorization.at_least(tenant, head, left).await {
+            return Err(ApiError::busy(&"authorization revision changed"));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn admit_once<'db>(
+    state: &'db AuthzState,
+    caller: &Caller,
+    types: &ConfigTypes,
+    written: &[String],
+    (lock_budget, deadline): (Duration, tokio::time::Instant),
+    touches: bool,
+    admitted: &impl Fn(&Principal) -> bool,
+    refusal: &'static str,
+) -> Result<Admission<'db>, Refusal> {
+    let authority = state
+        .preparation
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
+    let scope = caller.tenant.scope();
+    let tenant = scope.id();
+    let user = caller.principal.user_id;
+    let mut preparing = authority
+        .begin_apply(&scope, lock_budget, deadline)
+        .await
+        .map_err(lock_error)?;
+    {
+        let platform = preparing.platform();
+        platform.security_metadata_exclusive(tenant).await.map_err(lock_error)?;
+    }
+    let mixed = UserWritePlan::for_apply(&mut preparing, tenant, written.iter().cloned(), touches)
+        .await
+        .map_err(|error| {
+            if error.is_busy() {
+                schema_busy()
+            } else {
+                write_error(error)
+            }
+        })?;
+    let actor: Option<(String, String, Option<Uuid>, i64, String)> = sqlx::query_as(ACTOR)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .fetch_optional(preparing.conn())
+        .await?;
+    let Some((status, kind, Some(profile), head_revision, tenant_status)) = actor else {
+        return Err(ApiError::unauthorized().into());
+    };
+    if status != "ACTIVE" || kind != "INTERNAL" || tenant_status != "ACTIVE" {
+        return Err(ApiError::unauthorized().into());
+    }
+    let frozen: Frozen = apply_facts(&mut preparing, tenant.as_uuid(), user).await?;
+    // Read here: the narrowed transaction cannot see the grant, and R50 rechecks an approver.
+    let platform_admins: Vec<Uuid> = sqlx::query_scalar(crate::records::GRANTEES)
+        .bind(tenant.as_uuid())
+        .fetch_all(preparing.conn())
+        .await?;
+    let view_ceilings = crate::views::apply_ceilings(preparing.conn()).await?;
+    let frozen = Arc::new(frozen);
+    let layers = core_settings::layers::read_platform(preparing.platform())
+        .await
+        .map_err(|e| ApiError::busy(&e))?;
+    let definitions = Arc::new(FrozenApply {
+        facts: frozen.clone(),
+        registry: Arc::new(kn_settings::Registry::from_layers(layers)),
+    });
+    let authorization = state
+        .authorization
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+    let Some((version, _)) = authorization.identity_security_write(tenant, profile, PROFILES) else {
+        return Err(Refusal::Behind(head_revision));
+    };
+    if i64::try_from(version.generation).ok() != Some(head_revision) {
+        return Err(Refusal::Behind(head_revision));
+    }
+    let mut tx = preparing.narrow_for_apply().await?;
+    let principal = active_principal(&mut tx, caller, frozen.platform_admin).await?;
+    if principal.user_type == "PORTAL" || !admitted(&principal) {
+        tx.rollback().await?;
+        return Err(ApiError::forbidden(refusal).into());
+    }
+    let lock = state.settings.platform().millis_or(DDL_LOCK_TIMEOUT, lock_budget);
+    core_storage::engine::lock(&mut tx, lock)
+        .await
+        .map_err(|_| schema_busy())?;
+    let evidence = crate::records::apply_evidence(&principal, version, caller.amr, mixed, Some(view_ceilings));
+    let collections: Vec<&core_model::Collection> = written.iter().filter_map(|name| types.collection(name)).collect();
+    let Some(admissions) = authorization.admissions_of(&principal, version, &collections) else {
+        return Err(Refusal::Behind(head_revision));
+    };
+    Ok(Admission {
+        tx,
+        frozen,
+        platform_admins,
+        definitions,
+        principal,
+        evidence,
+        admissions,
+    })
+}
+
+pub(crate) async fn apply(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    let principal_now = &caller.principal;
+    if !principal_now.has(VIEW_SETUP) || !principal_now.has(CUSTOMIZE_APPLICATION) {
+        return Err(ApiError::forbidden(APPLY_REQUIRED));
+    }
+    let request = parse(&bytes, CONFIG_APPLIES)?;
+    let (lock_budget, budget) = bounds(&state)?;
+    let touches = request.touches_administrators && may_touch_administrators(&request);
+    if request.touches_administrators && !touches {
+        return Err(conflict(
+            "PLAN_STALE",
+            "The tree names no administrator item; plan again",
+        ));
+    }
+    let budget = if touches {
+        let admin = state
+            .settings
+            .platform()
+            .get::<u64>(ADMIN_DEADLINE)
+            .map_err(|e| ApiError::busy(&e))?;
+        budget.min(Duration::from_secs(admin))
+    } else {
+        budget
+    };
+    let deadline = tokio::time::Instant::now() + budget;
+    let scope = caller.tenant.scope();
+    let user = caller.principal.user_id;
+    let types = state.config_types.get(&state);
+    let admission = admit(
+        &state,
+        &caller,
+        &types,
+        types.names().map(str::to_owned),
+        (lock_budget, deadline),
+        touches,
+        |principal| principal.has(VIEW_SETUP) && principal.has(CUSTOMIZE_APPLICATION),
+        APPLY_REQUIRED,
+    )
+    .await?;
+    let Admission {
+        mut tx,
+        frozen,
+        platform_admins,
+        definitions,
+        principal,
+        evidence,
+        admissions,
+    } = admission;
+    let admitted = Admitted {
+        platform_admins,
+        admissions,
+        state: &state,
+        caller: &caller,
+        frozen: &frozen,
+        types: &types,
+        request: &request,
+        principal,
+        evidence,
+        definitions,
+        request_id: Some(core_settings::api::request_id(&head.headers)),
+    };
+    let mut started = Started {
+        apply_id: Uuid::now_v7(),
+        started: jiff::Timestamp::now(),
+        plan: None,
+        self_lockout: false,
+        approver: None,
+        installed: None,
+    };
+    match apply_in(&admitted, &mut tx, &mut started).await {
+        Ok(None) => {
+            tx.rollback().await?;
+            Ok(document(
+                StatusCode::OK,
+                json!({"data": null, "meta": {"outcome": "no-changes"}}),
+            ))
+        }
+        Ok(Some(pending)) => {
+            let receipts = state
+                .pipeline
+                .emitter()
+                .outbox()
+                .commit(tx, pending)
+                .await
+                .map_err(|e| past_deadline(ApiError::internal(&e), deadline))?;
+            state.echo(&receipts).await;
+            let Some(installed) = started.installed.as_ref() else {
+                let resource = read_one(&state, &scope, started.apply_id, &LinkBuilder::new(&slug)).await?;
+                return Ok(created(json!({"data": resource})));
+            };
+            let seeded = seed(&state, &head, &scope, installed, tokio::time::Instant::now() + budget).await;
+            let meta = match seeded {
+                Seeded::None => json!({"outcome": "applied", "seed": {"created": 0, "recorded": 0}}),
+                Seeded::Done { created, recorded } => {
+                    json!({"outcome": "applied", "seed": {"created": created, "recorded": recorded}})
+                }
+                Seeded::Failed { code, detail } => {
+                    mark_partial(&state, &scope, started.apply_id, &code).await;
+                    json!({
+                        "outcome": "seed-failed",
+                        "seed": {"created": 0, "recorded": 0},
+                        "error": {"code": code, "detail": detail},
+                    })
+                }
+            };
+            let resource = read_one(&state, &scope, started.apply_id, &LinkBuilder::new(&slug)).await?;
+            Ok(created(json!({"data": resource, "meta": meta})))
+        }
+        Err(error) => {
+            let error = past_deadline(error, deadline);
+            tx.rollback().await?;
+            let request_id = core_settings::api::request_id(&head.headers);
+            record_failure(&state, &scope, &started, &request, user, Some(&request_id), &error).await;
+            Err(error)
+        }
+    }
+}
+
+/// R30: past its deadline a transaction refuses every statement, so what failed last says nothing
+/// of why. The apply has rolled back: the answer is the deadline's, and a retry may pass.
+fn past_deadline(error: ApiError, deadline: tokio::time::Instant) -> ApiError {
+    if tokio::time::Instant::now() >= deadline {
+        ApiError::busy(&"the apply passed its deadline")
+    } else {
+        error
+    }
+}
+
+pub(crate) async fn apply_facts(
+    preparing: &mut kn_db::SecurityPreparingTx<'_>,
+    tenant: Uuid,
+    user: Uuid,
+) -> Result<Frozen, ApiError> {
+    read_facts!(preparing, tenant, user)
+}
+
+/// p2/36 R18: the config is applied, its seed records are not. Best effort: the response says so
+/// either way.
+async fn mark_partial(state: &AuthzState, scope: &kn_db::TenantScope, id: Uuid, code: &str) {
+    let result: Result<(), ApiError> = async {
+        let mut tx = state.db.begin_tenant(scope).await?;
+        sqlx::query(MARK_PARTIAL)
+            .bind(scope.id().as_uuid())
+            .bind(id)
+            .bind(code)
+            .execute(tx.conn())
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(failure) = result {
+        tracing::warn!(code = failure.code(), "a partial apply was not marked");
+    }
+}
+
+/// R39: an admitted caller's refused apply, in a new transaction, best effort.
+async fn record_failure(
+    state: &AuthzState,
+    scope: &kn_db::TenantScope,
+    started: &Started,
+    request: &TreeRequest,
+    actor: Uuid,
+    request_id: Option<&str>,
+    error: &ApiError,
+) {
+    let result: Result<(), ApiError> = async {
+        let mut tx = state.db.begin_tenant(scope).await?;
+        record(
+            &mut tx,
+            scope.id().as_uuid(),
+            started,
+            request,
+            actor,
+            request_id,
+            "failed",
+            Some(error.code()),
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+    .await;
+    if let Err(failure) = result {
+        tracing::warn!(code = failure.code(), "a refused apply was not recorded");
+    }
+}
+
+// ---- The log (R40) ------------------------------------------------------------------------
+
+fn resource(row: &sqlx::postgres::PgRow, links: &LinkBuilder) -> Result<Value, sqlx::Error> {
+    let id: Uuid = row.try_get("id")?;
+    let text = |name: &str| row.try_get::<Option<String>, _>(name);
+    let uuid = |name: &str| row.try_get::<Option<Uuid>, _>(name);
+    Ok(json!({
+        "type": CONFIG_APPLIES,
+        "id": id,
+        "links": {"self": links.path(&["admin", "config", "applies", id.to_string().as_str()])},
+        "attributes": {
+            "environment": text("environment")?,
+            "mode": text("mode")?,
+            "treeDigest": text("tree_digest")?,
+            "planDigest": text("plan_digest")?,
+            "baseDigest": text("base_digest")?,
+            "outcome": text("outcome")?,
+            "errorCode": text("error_code")?,
+            "counts": row.try_get::<Value, _>("counts")?,
+            "destructiveCount": row.try_get::<i32, _>("destructive_count")?,
+            "selfLockout": row.try_get::<bool, _>("self_lockout")?,
+            "actorId": uuid("actor_id")?,
+            "approverId": uuid("approver_id")?,
+            "bundle": match (text("bundle_name")?, text("bundle_version")?) {
+                (Some(name), Some(version)) => json!({"name": name, "version": version}),
+                _ => Value::Null,
+            },
+            "requestId": text("request_id")?,
+            "startedAt": text("started_at")?,
+            "finishedAt": text("finished_at")?,
+        },
+    }))
+}
+
+async fn read_one(
+    state: &AuthzState,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+    links: &LinkBuilder,
+) -> Result<Value, ApiError> {
+    let mut tx = state.db.begin_tenant(scope).await?;
+    let row = sqlx::query(READ_ONE)
+        .bind(scope.id().as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    tx.commit().await?;
+    let row = row.ok_or_else(|| ApiError::not_found("No such apply"))?;
+    Ok(resource(&row, links)?)
+}
+
+async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Caller, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
+    if !caller.principal.has(VIEW_SETUP) {
+        return Err(ApiError::forbidden(REQUIRED));
+    }
+    Ok(caller)
+}
+
+/// `GET /api/admin/config/applies`, newest first.
+pub(crate) async fn list_applies(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    query: QueryParams,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let number = crate::config_api::page_number(&query)?;
+    let (size, requested) = crate::config_api::page_size(&query)?;
+    let scope = caller.tenant.scope();
+    let mut tx = state.db.begin_tenant(&scope).await?;
+    let total: i64 = sqlx::query_scalar(COUNT)
+        .bind(scope.id().as_uuid())
+        .fetch_one(tx.conn())
+        .await?;
+    let rows = sqlx::query(READ_PAGE)
+        .bind(scope.id().as_uuid())
+        .bind(i64::try_from(size).unwrap_or(i64::MAX))
+        .bind(i64::try_from(size.saturating_mul(number.saturating_sub(1))).unwrap_or(i64::MAX))
+        .fetch_all(tx.conn())
+        .await?;
+    tx.commit().await?;
+    let links = LinkBuilder::new(&slug);
+    let data = rows
+        .iter()
+        .map(|row| resource(row, &links))
+        .collect::<Result<Vec<_>, _>>()?;
+    let total = u64::try_from(total).unwrap_or(0);
+    let pages = total.div_ceil(size);
+    let path = links.path(&["admin", "config", "applies"]);
+    Ok(document(
+        StatusCode::OK,
+        json!({
+            "data": data,
+            "meta": {"page": page_meta(number, size, total, pages, requested)},
+            "links": LinkBuilder::page_links(&path, query.pairs(), number, size, pages),
+        }),
+    ))
+}
+
+/// `GET /api/admin/config/applies/{id}`.
+pub(crate) async fn one_apply(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let id = Uuid::parse_str(&id).map_err(|_| ApiError::not_found("No such apply"))?;
+    let resource = read_one(&state, &caller.tenant.scope(), id, &LinkBuilder::new(&slug)).await?;
+    Ok(document(StatusCode::OK, json!({"data": resource})))
+}
+
+// ---- State (p2/37 R19, R20) -----------------------------------------------------------------
+
+/// The state's resource type.
+pub const CONFIG_STATES: &str = "config-states";
+const LAST_APPLY: &str = "WITH last AS (SELECT id, plan_digest, finished_at FROM config_apply \
+     WHERE tenant_id = $1 AND outcome = 'applied' ORDER BY finished_at DESC, id DESC LIMIT 1) \
+     SELECT last.id, last.plan_digest, to_json(last.finished_at) #>> '{}' AS finished_at, \
+     (SELECT count(*) FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
+      WHERE v.tenant_id = $1 AND v.change_source <> 'APPLY' AND c.name = ANY($2) AND v.created_at > last.finished_at) \
+     AS changes FROM last";
+
+/// `GET /api/admin/config/state`: the mode, the last apply, and the config writes since that
+/// were not an apply's. `warn` shows these as the drift, without computing a tree.
+pub(crate) async fn state(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = reader(&state, &head).await?;
+    let scope = caller.tenant.scope();
+    let mode: String = state
+        .settings
+        .tenant(scope.id())
+        .await
+        .map_err(|e| ApiError::busy(&e))?
+        .get_or(MANAGED_BY_GIT, "off".to_owned());
+    let types = state.config_types.get(&state);
+    let names: Vec<String> = types.names().map(str::to_owned).collect();
+    let tenant = scope.id().as_uuid();
+    let mut tx = state.db.begin_tenant(&scope).await?;
+    let last = sqlx::query(LAST_APPLY)
+        .bind(tenant)
+        .bind(&names)
+        .fetch_optional(tx.conn())
+        .await?;
+    let (last_apply, changes) = match last {
+        Some(row) => {
+            let id: Uuid = row.try_get("id")?;
+            let last = json!({
+                "id": id,
+                "finishedAt": row.try_get::<Option<String>, _>("finished_at")?,
+                "planDigest": row.try_get::<Option<String>, _>("plan_digest")?,
+            });
+            (last, json!(row.try_get::<i64, _>("changes")?))
+        }
+        // R20: no apply yet.
+        None => (Value::Null, Value::Null),
+    };
+    tx.commit().await?;
+    Ok(no_store(document(
+        StatusCode::OK,
+        json!({"data": {
+            "type": CONFIG_STATES,
+            "id": "current",
+            "links": {"self": LinkBuilder::new(&slug).path(&["admin", "config", "state"])},
+            "attributes": {"mode": mode, "lastApply": last_apply, "changesSinceApply": changes},
+        }}),
+    )))
+}
+
+// ---- Approvals (R50) ----------------------------------------------------------------------
+
+/// `POST /api/admin/config/approvals`: a person approves one plan digest, on a session only.
+pub(crate) async fn approve(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(_slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    if is_pat(&caller) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "DESTRUCTIVE_NEEDS_SESSION",
+            "An approval needs a signed-in session",
+        ));
+    }
+    let request = parse(&bytes, CONFIG_APPROVALS)?;
+    let (authority, _) = state
+        .export
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
+    let (lock_budget, budget) = bounds(&state)?;
+    let deadline = tokio::time::Instant::now() + budget;
+    let scope = caller.tenant.scope();
+    let tenant = scope.id().as_uuid();
+    let user = caller.principal.user_id;
+    let types = state.config_types.get(&state);
+    let mut prepared = authority
+        .begin_budgeted(&scope, lock_budget, deadline)
+        .await
+        .map_err(lock_error)?;
+    let frozen = plan_facts(&mut prepared, tenant, user).await?;
+    prepared.security_metadata_shared().await.map_err(lock_error)?;
+    let mut tx = prepared.narrow().await?;
+    let checked = approved_plan(&state, &mut tx, &caller, &frozen, &types, &request).await;
+    tx.rollback().await?;
+    let digest = checked?;
+    let ttl = frozen.limit(APPROVAL_TTL)?;
+    let mut tx = state.db.begin_tenant(&scope).await?;
+    let row = sqlx::query(INSERT_APPROVAL)
+        .bind(Uuid::now_v7())
+        .bind(tenant)
+        .bind(&digest)
+        .bind(user)
+        .bind(ttl as f64)
+        .fetch_one(tx.conn())
+        .await?;
+    tx.commit().await?;
+    let id: Uuid = row.try_get("id")?;
+    let expires: String = row.try_get("expires_at")?;
+    Ok(created(json!({"data": {
+        "type": CONFIG_APPROVALS,
+        "id": id,
+        "attributes": {"planDigest": digest, "approver": user, "expiresAt": expires},
+    }})))
+}
+
+async fn approved_plan(
+    state: &AuthzState,
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    frozen: &Frozen,
+    types: &ConfigTypes,
+    request: &TreeRequest,
+) -> Result<String, ApiError> {
+    let principal = active_principal(tx, caller, frozen.platform_admin).await?;
+    if principal.user_type == "PORTAL" || !principal.has(VIEW_SETUP) || !principal.has(CUSTOMIZE_APPLICATION) {
+        return Err(ApiError::forbidden(APPLY_REQUIRED));
+    }
+    let inputs = access::load(tx, state.pipeline.registry(), &principal).await?;
+    let Computed {
+        plan,
+        snapshot,
+        desired,
+        ..
+    } = compute_plan(state, tx, frozen, types, request).await?;
+    check_visibility(&inputs, types, &snapshot, &desired)?;
+    if request.plan_digest.as_deref() != Some(plan.digest.as_str()) {
+        return Err(
+            conflict("PLAN_STALE", "The tenant changed since the plan was made; plan again")
+                .with_meta(meta(&[("currentPlanDigest", json!(plan.digest))])),
+        );
+    }
+    let for_this = for_caller(&plan, &snapshot, types, &principal, frozen);
+    if !for_this.unwritable.is_empty() {
+        return Err(PlanError::NotWritable(for_this.unwritable).into());
+    }
+    Ok(plan.digest)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse as _;
+
+    use super::*;
+
+    #[test]
+    fn past_the_deadline_the_answer_is_busy() {
+        let refused = || ApiError::internal(&"a statement of the failed transaction");
+        let now = tokio::time::Instant::now();
+        let status = |error: ApiError| error.into_response().status();
+        assert_eq!(status(past_deadline(refused(), now)), StatusCode::SERVICE_UNAVAILABLE);
+        let later = now + Duration::from_secs(3600);
+        assert_eq!(
+            status(past_deadline(refused(), later)),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+    }
+}

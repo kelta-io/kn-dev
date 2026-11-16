@@ -1,0 +1,1601 @@
+{
+  "collection": "ui-routes",
+  "records": [
+    {
+      "name": "core.root",
+      "path": "/",
+      "area": "app",
+      "chrome": "none",
+      "target": {
+        "kind": "redirect",
+        "ref": "core.app.home"
+      },
+      "title": "Home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app",
+      "path": "/app",
+      "area": "app",
+      "chrome": "none",
+      "target": {
+        "kind": "redirect",
+        "ref": "core.app.home"
+      },
+      "title": "Home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.views",
+      "path": "/app/views/:view",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.view",
+        "params": {
+          "name": {
+            "$route": "view"
+          }
+        }
+      },
+      "title": "View",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.home",
+      "path": "/app/home",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.app-home"
+      },
+      "title": "Home",
+      "icon": "home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.approvals",
+      "path": "/app/approvals",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.inbox"
+      },
+      "title": "Approvals",
+      "icon": "inbox",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.records",
+      "path": "/app/o/:collection",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-list",
+        "params": {
+          "collection": {
+            "$route": "collection"
+          },
+          "routes": {
+            "list": "core.app.records",
+            "detail": "core.app.record",
+            "new": "core.app.record-new",
+            "edit": "core.app.record-edit"
+          },
+          "rowActions": [
+            "edit",
+            "delete"
+          ],
+          "slots": true,
+          "views": true
+        }
+      },
+      "title": "Records",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.record-new",
+      "path": "/app/o/:collection/new",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-form",
+        "params": {
+          "collection": {
+            "$route": "collection"
+          },
+          "routes": {
+            "list": "core.app.records",
+            "detail": "core.app.record",
+            "new": "core.app.record-new",
+            "edit": "core.app.record-edit"
+          },
+          "slots": true
+        }
+      },
+      "title": "New record",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.record",
+      "path": "/app/o/:collection/:id",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-detail",
+        "params": {
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
+          "routes": {
+            "list": "core.app.records",
+            "detail": "core.app.record",
+            "new": "core.app.record-new",
+            "edit": "core.app.record-edit"
+          },
+          "slots": true,
+          "actions": [
+            "core.approvals.submit",
+            "core.approvals.approve",
+            "core.approvals.reject",
+            "core.approvals.recall",
+            "core.approvals.cancel"
+          ]
+        }
+      },
+      "title": "Record",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.search",
+      "path": "/app/search",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.search-results"
+      },
+      "title": "Search",
+      "icon": "search",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.app.record-edit",
+      "path": "/app/o/:collection/:id/edit",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "kn.record-form",
+        "params": {
+          "collection": {
+            "$route": "collection"
+          },
+          "id": {
+            "$route": "id"
+          },
+          "routes": {
+            "list": "core.app.records",
+            "detail": "core.app.record",
+            "new": "core.app.record-new",
+            "edit": "core.app.record-edit"
+          },
+          "slots": true
+        }
+      },
+      "title": "Edit record",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.unauthorized",
+      "path": "/unauthorized",
+      "area": "app",
+      "chrome": "none",
+      "target": {
+        "kind": "component",
+        "ref": "shell.access-denied"
+      },
+      "title": "Access denied",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.account.password",
+      "path": "/account/password",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.change-password"
+      },
+      "title": "Change password",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.account.tokens",
+      "path": "/account/tokens",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.api-tokens"
+      },
+      "title": "API tokens",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.setup",
+      "path": "/setup",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.setup"
+      },
+      "title": "Setup",
+      "icon": "settings",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections",
+      "path": "/collections",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Collections",
+      "description": "Define collections, their fields and how records are shown",
+      "icon": "database",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 10
+    },
+    {
+      "name": "core.collections.new",
+      "path": "/collections/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.new"
+      },
+      "title": "New collection",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections.detail",
+      "path": "/collections/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.detail"
+      },
+      "title": "Collection",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections.record-page",
+      "path": "/collections/:id/record-page",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.record-page"
+      },
+      "title": "Record page",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections.record-form",
+      "path": "/collections/:id/record-form",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.record-form"
+      },
+      "title": "Record form",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.collections.edit",
+      "path": "/collections/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.collections.edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit collection",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.resources",
+      "path": "/resources",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.resources"
+      },
+      "title": "Resource browser",
+      "description": "Browse and edit the records of every collection, system ones included",
+      "icon": "folder-open",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 20
+    },
+    {
+      "name": "core.search-settings",
+      "path": "/setup/search",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.search-settings"
+      },
+      "title": "Search",
+      "description": "What the search index holds for each collection, and reindexing",
+      "icon": "search",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 30
+    },
+    {
+      "name": "core.packages",
+      "path": "/setup/packages",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.packages"
+      },
+      "title": "Packages",
+      "description": "Install a bundle, export one, and see past applies",
+      "icon": "box",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
+      "name": "core.config-git",
+      "path": "/config-git",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-git"
+      },
+      "title": "Git",
+      "description": "Connect a repository, save the configuration to git and see drift",
+      "icon": "history",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "dataModel",
+      "enabled": true,
+      "sortOrder": 45
+    },
+    {
+      "name": "core.resources.records",
+      "path": "/resources/:collection",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.resources.records",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Records",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.resources.record-new",
+      "path": "/resources/:collection/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.resources.record-new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New record",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.resources.record",
+      "path": "/resources/:collection/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.resources.record",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Record",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.resources.record-edit",
+      "path": "/resources/:collection/:id/edit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.resources.record-edit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Edit record",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.users",
+      "path": "/users",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.users",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Users",
+      "description": "Add people, choose their profile and send a first-password invitation",
+      "icon": "users",
+      "permissions": [
+        "MANAGE_USERS",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 10
+    },
+    {
+      "name": "core.users.new",
+      "path": "/users/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.users.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New user",
+      "permissions": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.users.detail",
+      "path": "/users/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.users.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "User",
+      "permissions": [
+        "MANAGE_USERS",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.credentials",
+      "path": "/credentials",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Credentials",
+      "description": "Stored credentials for integrations; secrets are write-only",
+      "icon": "key",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
+      "name": "core.credentials.new",
+      "path": "/credentials/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New credential",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.credentials.detail",
+      "path": "/credentials/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.credentials.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Credential",
+      "permissions": [
+        "MANAGE_CREDENTIALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.profiles",
+      "path": "/profiles",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.profiles",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Profiles",
+      "description": "Decide what each profile may see and do",
+      "icon": "shield",
+      "permissions": [
+        "MANAGE_USERS",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 20
+    },
+    {
+      "name": "core.profiles.new",
+      "path": "/profiles/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.profiles.new",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New profile",
+      "permissions": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.profiles.detail",
+      "path": "/profiles/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.profiles.detail"
+      },
+      "title": "Profile",
+      "permissions": [
+        "MANAGE_USERS",
+        "VIEW_ALL_DATA",
+        "MODIFY_ALL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.components",
+      "path": "/components",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.components",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Components",
+      "description": "Every component a page or record action can use, with its props, events and test ids",
+      "icon": "blocks",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 40
+    },
+    {
+      "name": "core.components.detail",
+      "path": "/components/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.components.detail"
+      },
+      "title": "Component",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.slot-assignments",
+      "path": "/slot-assignments",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.slot-assignments",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Slot assignments",
+      "description": "Which view or component renders in each slot, per collection and profile.",
+      "icon": "blocks",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "enabled": true,
+      "sortOrder": 41
+    },
+    {
+      "name": "core.security-audit",
+      "path": "/security-audit",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.security-audit",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Security audit log",
+      "description": "Who did what, when and from where",
+      "icon": "shield",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 50
+    },
+    {
+      "name": "core.login-history",
+      "path": "/login-history",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.login-history",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Sign-in history",
+      "description": "Every sign-in and failed attempt",
+      "icon": "shield",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 60
+    },
+    {
+      "name": "core.auth-methods",
+      "path": "/auth-methods",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods"
+      },
+      "title": "Sign-in methods",
+      "description": "How people sign in, and in what order the sign-in page offers each way",
+      "icon": "key",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 30
+    },
+    {
+      "name": "core.auth-methods.new",
+      "path": "/auth-methods/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods.new"
+      },
+      "title": "New sign-in method",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.auth-methods.edit",
+      "path": "/auth-methods/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.auth-methods.edit"
+      },
+      "title": "Sign-in method",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.security-audit.event",
+      "path": "/security-audit/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.security-audit.event",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Audit event",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.views",
+      "path": "/views",
+      "target": {
+        "kind": "view",
+        "ref": "core.views"
+      },
+      "title": "Views",
+      "description": "Build and edit views, admin screens included",
+      "icon": "layout-grid",
+      "setupCategory": "userInterface",
+      "sortOrder": 10,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.views.new",
+      "path": "/views/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.views.new"
+      },
+      "title": "New view",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.views.edit",
+      "path": "/views/:name/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.views.edit"
+      },
+      "title": "View builder",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.routes",
+      "path": "/routes",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes"
+      },
+      "title": "Routes & Navigation",
+      "sortOrder": 20,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true,
+      "description": "Add, change and disable routes, and edit the menus",
+      "icon": "route",
+      "setupCategory": "userInterface"
+    },
+    {
+      "name": "core.routes.new",
+      "path": "/routes/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes.new"
+      },
+      "title": "New route",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.routes.edit",
+      "path": "/routes/:id/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.routes.edit"
+      },
+      "title": "Edit route",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.menus.edit",
+      "path": "/menus/:id/edit",
+      "target": {
+        "kind": "view",
+        "ref": "core.menus.edit"
+      },
+      "title": "Edit menu",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config",
+      "path": "/config/:collection",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor"
+      },
+      "title": "Config",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config.new",
+      "path": "/config/:collection/new",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor",
+        "params": {
+          "mode": "new"
+        }
+      },
+      "title": "New config item",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config.record",
+      "path": "/config/:collection/:id",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-editor"
+      },
+      "title": "Config item",
+      "sortOrder": 0,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.config-dictionary",
+      "path": "/config-dictionary",
+      "target": {
+        "kind": "view",
+        "ref": "core.config-dictionary"
+      },
+      "title": "Data dictionary",
+      "description": "Config types, and what each item depends on",
+      "icon": "book",
+      "setupCategory": "dataModel",
+      "sortOrder": 30,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.setup-audit",
+      "path": "/setup-audit",
+      "target": {
+        "kind": "view",
+        "ref": "core.setup-audit"
+      },
+      "title": "Setup audit trail",
+      "description": "Every change to the configuration",
+      "icon": "history",
+      "setupCategory": "administration",
+      "sortOrder": 40,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.settings",
+      "path": "/settings",
+      "target": {
+        "kind": "view",
+        "ref": "core.settings"
+      },
+      "title": "Settings",
+      "description": "Settings in effect and this workspace's values",
+      "icon": "sliders",
+      "setupCategory": "administration",
+      "sortOrder": 50,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.quotas",
+      "path": "/quotas",
+      "target": {
+        "kind": "view",
+        "ref": "core.quotas"
+      },
+      "title": "Quotas",
+      "description": "Usage against each limit",
+      "icon": "gauge",
+      "setupCategory": "administration",
+      "sortOrder": 60,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.tenants",
+      "path": "/tenants",
+      "target": {
+        "kind": "view",
+        "ref": "core.tenants"
+      },
+      "title": "Tenants",
+      "description": "Every tenant of the platform",
+      "icon": "building",
+      "setupCategory": "administration",
+      "sortOrder": 70,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.platform-credentials",
+      "path": "/platform-credentials",
+      "target": {
+        "kind": "view",
+        "ref": "core.platform-credentials"
+      },
+      "title": "Platform credentials",
+      "description": "The platform's credentials, such as the mail relay's login",
+      "icon": "key",
+      "setupCategory": "administration",
+      "sortOrder": 75,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.recovery",
+      "path": "/recovery",
+      "area": "setup",
+      "chrome": "setup",
+      "enabled": true,
+      "target": {
+        "kind": "view",
+        "ref": "core.recovery"
+      },
+      "title": "Recovery",
+      "description": "Reset setup screens, routes, menus and copy to their packaged content",
+      "icon": "rotate-ccw",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "sortOrder": 90
+    },
+    {
+      "name": "core.themes",
+      "path": "/themes",
+      "area": "setup",
+      "chrome": "setup",
+      "enabled": true,
+      "target": {
+        "kind": "view",
+        "ref": "core.themes"
+      },
+      "title": "Themes",
+      "description": "The colors of the app and the setup area",
+      "icon": "palette",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "setupCategory": "userInterface",
+      "sortOrder": 30
+    },
+    {
+      "name": "core.themes.new",
+      "path": "/themes/new",
+      "area": "setup",
+      "chrome": "setup",
+      "enabled": true,
+      "target": {
+        "kind": "view",
+        "ref": "core.themes.new",
+        "params": {
+          "mode": "new"
+        }
+      },
+      "title": "New theme",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "sortOrder": 0
+    },
+    {
+      "name": "core.themes.edit",
+      "path": "/themes/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "enabled": true,
+      "target": {
+        "kind": "view",
+        "ref": "core.themes.edit"
+      },
+      "title": "Theme",
+      "permissions": [
+        "CUSTOMIZE_APPLICATION"
+      ],
+      "sortOrder": 0
+    },
+    {
+      "name": "core.flows",
+      "path": "/flows",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows"
+      },
+      "title": "Flows",
+      "description": "Automations: what starts each one and the steps it runs",
+      "icon": "layers",
+      "setupCategory": "automation",
+      "sortOrder": 10,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.flows.new",
+      "path": "/flows/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows.new"
+      },
+      "title": "New flow",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.flows.detail",
+      "path": "/flows/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flows.detail"
+      },
+      "title": "Flow",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.flow-runs",
+      "path": "/flow-runs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flow-runs"
+      },
+      "title": "Flow runs",
+      "description": "Every run of every flow, live and test, with its steps",
+      "icon": "list",
+      "setupCategory": "automation",
+      "sortOrder": 20,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.flow-runs.detail",
+      "path": "/flow-runs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.flow-runs.detail"
+      },
+      "title": "Flow run",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.scheduled-jobs",
+      "path": "/scheduled-jobs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs"
+      },
+      "title": "Scheduled jobs",
+      "description": "Jobs that run on a schedule, and their runs",
+      "icon": "clock",
+      "setupCategory": "automation",
+      "sortOrder": 30,
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.scheduled-jobs.new",
+      "path": "/scheduled-jobs/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs.new"
+      },
+      "title": "New scheduled job",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.scheduled-jobs.detail",
+      "path": "/scheduled-jobs/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.scheduled-jobs.detail"
+      },
+      "title": "Scheduled job",
+      "permissions": [
+        "MANAGE_WORKFLOWS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.approvals",
+      "path": "/approvals",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals"
+      },
+      "title": "Approval processes",
+      "description": "Who approves which records, in what steps, and what each outcome writes",
+      "icon": "check",
+      "setupCategory": "automation",
+      "sortOrder": 40,
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true
+    },
+    {
+      "name": "core.approvals.new",
+      "path": "/approvals/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.new"
+      },
+      "title": "New approval process",
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.approvals.detail",
+      "path": "/approvals/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.approvals.detail"
+      },
+      "title": "Approval process",
+      "permissions": [
+        "MANAGE_APPROVALS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules",
+      "path": "/setup/modules",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Modules",
+      "description": "Install, upgrade and remove modules, and see what each one adds",
+      "icon": "puzzle",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "extensions",
+      "enabled": true,
+      "sortOrder": 10
+    },
+    {
+      "name": "core.modules.install",
+      "path": "/setup/modules/install/:version",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "install"
+        }
+      },
+      "title": "Install a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.upgrade",
+      "path": "/setup/modules/:id/upgrade/:version",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "upgrade"
+        }
+      },
+      "title": "Upgrade a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.uninstall",
+      "path": "/setup/modules/:id/uninstall",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.plan",
+        "params": {
+          "operation": "uninstall"
+        }
+      },
+      "title": "Uninstall a module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.detail",
+      "path": "/setup/modules/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.detail",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Module",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.apply",
+      "path": "/setup/modules/applies/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.apply"
+      },
+      "title": "Module change",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.modules.dead-letter",
+      "path": "/setup/modules/:id/dead-letters/:letter",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.modules.dead-letter"
+      },
+      "title": "Dead letter",
+      "permissions": [
+        "MANAGE_MODULES",
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.module-registry",
+      "path": "/module-registry",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.module-registry"
+      },
+      "title": "Module registry",
+      "description": "The module versions every tenant may install",
+      "icon": "package",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "setupCategory": "extensions",
+      "enabled": true,
+      "sortOrder": 20
+    },
+    {
+      "name": "core.module-registry.version",
+      "path": "/module-registry/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.module-registry.version"
+      },
+      "title": "Registry version",
+      "permissions": [
+        "MANAGE_TENANTS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    }
+  ]
+}

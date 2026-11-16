@@ -1,0 +1,77 @@
+{
+  "name": "setting-values",
+  "displayName": "Setting values",
+  "description": "A value of one setting at the tenant, a profile or one user (spec p1/04, p2/23). A user value is a personal row: `/api/me/setting-values` is the one way to it.",
+  "table": "setting_value",
+  "fieldGrants": false,
+  "naturalKey": [
+    "scope",
+    "profileId",
+    "key"
+  ],
+  "immutableFields": [
+    "scope",
+    "profileId",
+    "userId",
+    "key"
+  ],
+  "personalField": "userId",
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "VIEW_SETUP"
+  ],
+  "fields": [
+    {
+      "name": "scope",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "tenant",
+        "profile",
+        "user"
+      ],
+      "description": "Where the value applies. `user` values are written only through `/api/me/setting-values`."
+    },
+    {
+      "name": "profileId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "profiles",
+        "onDelete": "cascade"
+      },
+      "description": "The profile of a `profile` value; empty otherwise."
+    },
+    {
+      "name": "userId",
+      "type": "LOOKUP",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user of a `user` value; empty otherwise. The server sets it."
+    },
+    {
+      "name": "key",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 128
+      },
+      "description": "The setting key: a defined key whose allowedScopes holds scope.",
+      "reference": {
+        "resource": "setting-definitions"
+      }
+    },
+    {
+      "name": "value",
+      "type": "JSON",
+      "required": true,
+      "description": "The value; it passes the definition's schema and is at most settings.value-max-bytes as compact JSON.",
+      "schemaFrom": {
+        "field": "key",
+        "pointer": "/schema"
+      }
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+name: PostgreSQL diagnostic artifacts
+
+# Diagnostic only: required CI continues checking committed artifacts without update flags.
+on:
+  workflow_dispatch:
+    inputs:
+      source_commit:
+        description: Exact kn-core source commit to test
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+  POSTGRES_IMAGE: postgres:15@sha256:baa22e6286bf832cb147b8bb5aa9d8bc999846d69c21d11bf63f58fbeed1fa48
+  NATS_IMAGE: nats:2.11.9-alpine@sha256:777787bbb4c7c4083ec2213b0b8b14151617610a3e0d85776bd995cd46599c73
+  PGBOUNCER_IMAGE: edoburu/pgbouncer@sha256:8638aa563607256d3c7440437534195f1066a92b68015d89ae9d6b935b444a6d
+
+jobs:
+  diagnostics:
+    runs-on: kelta-medium
+    timeout-minutes: 45
+    steps:
+      - name: Validate source identity
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+        with:
+          ref: ${{ inputs.source_commit }}
+          fetch-depth: 0
+      - name: Verify checked out commit
+        timeout-minutes: 1
+        env:
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+        run: '[ "$(git rev-parse HEAD)" = "$SOURCE_COMMIT" ]'
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+            echo "Deploy key configured for kelta-io/${repo}"
+          done
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+          "$HOME/.cargo/bin/rustc" --version
+      - name: Install nextest
+        timeout-minutes: 5
+        uses: taiki-e/install-action@68a389c788b2cd04016ce8c80ee23b80d2ab3d68 # v2.88.1
+        with:
+          tool: cargo-nextest
+      - name: Prepare isolated NATS fixture dependency
+        timeout-minutes: 5
+        run: |
+          # kn-nats::testing::NatsServer starts its own pinned container per fixture;
+          # it does not use a host binary or a shared NATS_URL singleton.
+          docker version
+          docker pull "$NATS_IMAGE"
+      - id: postgres
+        name: Start PostgreSQL and PgBouncer
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          # The runner shares its node's Docker daemon, so the containers run on the node, outside
+          # this pod. They publish on their network's gateway address, which the pod reaches and
+          # the LAN does not. A per-job id keeps concurrent jobs apart.
+          id="kn-ci-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+          echo "::add-mask::$password"
+          docker network create "$id" > /dev/null
+          gateway=$(docker network inspect "$id" -f '{{(index .IPAM.Config 0).Gateway}}')
+          # Leak guard: `timeout` ends the server after 2 h even if this job dies without its
+          # cleanup step, and --rm then removes the container. initdb uses collation and ctype
+          # C (spec p1/08 X10), so every sqlx::test database, created from template1, matches
+          # the database contract that `migrate` checks.
+          docker run -d --rm --name "$id-pg" --network "$id" --network-alias postgres \
+            -p "$gateway::5432" -e POSTGRES_PASSWORD="$password" \
+            -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
+            --tmpfs /var/lib/postgresql/data --entrypoint timeout "$POSTGRES_IMAGE" \
+            -s INT -k 60 7200 docker-entrypoint.sh postgres \
+            -c max_connections=300 -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            > /dev/null
+          # The image restarts the server once after initdb: wait for the final server.
+          ready=0
+          for _ in $(seq 1 120); do
+            if docker logs "$id-pg" 2>&1 | grep -q "PostgreSQL init process complete" \
+               && docker exec "$id-pg" pg_isready -U postgres -h 127.0.0.1 -q 2>/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$ready" = 1 ] || { docker logs "$id-pg" >&2; echo "::error::PostgreSQL did not start"; exit 1; }
+          # The cluster half of the role contract (spec p1/02, Database and role contract).
+          # kn_db::testing provisions each sqlx::test database: owner kn_platform, its own
+          # NOINHERIT app role.
+          docker exec -i "$id-pg" psql -v ON_ERROR_STOP=1 -U postgres -h 127.0.0.1 -q <<'SQL'
+          CREATE ROLE kn_platform NOLOGIN NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB;
+          CREATE DATABASE kn_test OWNER kn_platform;
+          SQL
+          # PgBouncer in transaction mode in front of every database, any role: auth_query
+          # reads each role's SCRAM secret, so roles the tests create log in too.
+          conf=$(mktemp -d)
+          cat > "$conf/pgbouncer.ini" <<'INI'
+          [databases]
+          * = host=postgres port=5432
+          [pgbouncer]
+          listen_addr = 0.0.0.0
+          listen_port = 6432
+          auth_type = scram-sha-256
+          auth_file = /etc/pgbouncer/userlist.txt
+          auth_user = postgres
+          auth_query = SELECT usename, passwd FROM pg_shadow WHERE usename = $1
+          pool_mode = transaction
+          default_pool_size = 2
+          max_client_conn = 1000
+          max_prepared_statements = 200
+          ignore_startup_parameters = extra_float_digits
+          INI
+          printf '"postgres" "%s"\n' "$password" > "$conf/userlist.txt"
+          docker create --name "$id-pgb" --network "$id" -p "$gateway::6432" \
+            --entrypoint pgbouncer "$PGBOUNCER_IMAGE" /etc/pgbouncer/pgbouncer.ini > /dev/null
+          # No bind mounts: the daemon cannot see this pod's files.
+          docker cp "$conf/pgbouncer.ini" "$id-pgb:/etc/pgbouncer/pgbouncer.ini"
+          docker cp "$conf/userlist.txt" "$id-pgb:/etc/pgbouncer/userlist.txt"
+          rm -rf "$conf"
+          docker start "$id-pgb" > /dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$id-pg" psql "postgres://postgres:$password@$id-pgb:6432/kn_test" -tAc 'SELECT 1' > /dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          [ "$ready" = 1 ] || { docker logs "$id-pgb" >&2; echo "::error::PgBouncer did not start"; exit 1; }
+          pg_port=$(docker port "$id-pg" 5432/tcp | head -1 | sed 's/.*://')
+          pgb_port=$(docker port "$id-pgb" 6432/tcp | head -1 | sed 's/.*://')
+          # Both must be reachable from this pod, not only from the node.
+          for port in "$pg_port" "$pgb_port"; do
+            timeout 5 bash -c "exec 3<> /dev/tcp/$gateway/$port" \
+              || { echo "::error::$gateway:$port is not reachable from the runner"; exit 1; }
+          done
+          {
+            echo "DATABASE_URL=postgres://postgres:$password@$gateway:$pg_port/kn_test"
+            echo "PGBOUNCER_URL=postgres://$gateway:$pgb_port"
+            echo "SQLX_OFFLINE=true"
+          } >> "$GITHUB_ENV"
+          echo "PostgreSQL on $gateway:$pg_port, PgBouncer on $gateway:$pgb_port"
+      - name: Run all tests without stopping after the first failure
+        timeout-minutes: 20
+        env:
+          CI: "true"
+        run: |
+          set -o pipefail
+          mkdir -p diagnostic-artifacts
+          cargo nextest run --workspace --locked --no-tests=pass --run-ignored default --no-fail-fast 2>&1 | tee diagnostic-artifacts/tests.log
+      - id: postgres-stop
+        name: Stop PostgreSQL and PgBouncer
+        if: always() && steps.postgres.outputs.id != ''
+        timeout-minutes: 2
+        env:
+          ID: ${{ steps.postgres.outputs.id }}
+        run: |
+          docker rm -f "$ID-pgb" "$ID-pg" > /dev/null 2>&1 || true
+          docker network rm "$ID" > /dev/null 2>&1 || true
+          echo "Removed $ID."
+      - name: Collect reviewable patch
+        timeout-minutes: 2
+        if: always()
+        run: |
+          mkdir -p diagnostic-artifacts
+          git diff --binary -- schemas docs crates > diagnostic-artifacts/generated.patch
+          git status --short > diagnostic-artifacts/status.txt
+          git rev-parse HEAD > diagnostic-artifacts/source-commit.txt
+          # New generated schemas are not in git diff; include them without staging anything.
+          cp -R schemas diagnostic-artifacts/schemas
+          find crates -type f \( -name '*.snap' -o -name '*.snap.new' \) -print0 |
+            while IFS= read -r -d '' snapshot; do
+              mkdir -p "diagnostic-artifacts/$(dirname "$snapshot")"
+              cp "$snapshot" "diagnostic-artifacts/$snapshot"
+            done
+      - uses: actions/upload-artifact@v7
+        timeout-minutes: 5
+        if: always()
+        with:
+          name: postgres-diagnostics-${{ inputs.source_commit }}
+          path: diagnostic-artifacts/
+          retention-days: 7

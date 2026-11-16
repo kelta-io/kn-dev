@@ -1,0 +1,414 @@
+# Record queries
+
+The record API's list grammar, how it becomes SQL, its limits and the delete cascade
+(spec p1/08 R8–R18, C9–C22); `include`, the read scope and `_aggregate` (spec p2/03); search
+(spec p2/32, below). Code: `crates/core-query` (grammar, SQL, engine, cascade),
+`crates/core-api` (the routes, the documents) and `crates/core-search` (search). Errors are in [`errors.md`](errors.md).
+
+## Routes
+
+One route shape serves every collection, system or user (no per-collection routes):
+
+| Method | Path | Does |
+|---|---|---|
+| `GET` | `/{slug}/api/{collection}` | list (the grammar below) |
+| `POST` | `/{slug}/api/{collection}` | create (`201`, `ETag`) |
+| `GET` | `/{slug}/api/{collection}/_aggregate` | counts and measures per group (below) |
+| `GET` | `/{slug}/api/{collection}/{id}` | get by id, or by the display field when it is unique and required (R6) |
+| `PUT`, `PATCH` | `/{slug}/api/{collection}/{id}` | the same partial update (R4, R21) |
+| `DELETE` | `/{slug}/api/{collection}/{id}` | delete (`204`), with the cascade below |
+| `GET` | `/{slug}/api/{collection}/_history` | a user collection's versions across records, newest first (an all-row read, spec p2/30 C15) |
+| `GET` | `/{slug}/api/{collection}/{id}/_history` | the record's versions, newest first and paged (a read) |
+| `GET` | `/{slug}/api/{collection}/{id}/_history/{version}` | one version (a read) |
+| `GET` | `/{slug}/api/{collection}/{id}/_diff?from={n}&to={n\|current}` | the tracked attributes that differ (a read) |
+| `POST` | `/{slug}/api/{collection}/{id}/_revert` | writes a version's snapshot as an update (an update) |
+
+A static route wins over the parameter at the same segment, so `/api/me/…` never reaches a
+record handler, and a collection whose name is also a static route's first segment
+(`collections`, with `/api/collections/_define`) needs no extra route: the router falls back to
+`{collection}` when the static branch has no match. A name that a static `/api/` segment, a
+kn-protocol `public-api/api-prefixes.yaml` segment or a module prefix reserves cannot be a
+collection: `_define` refuses it, and `migrate`'s `check-reserved-collection-names` step fails
+on an existing one. A path no route serves is `404 NOT_FOUND` (`No handler for <METHOD>
+<path>`); a method its path does not serve is `405 METHOD_NOT_ALLOWED`.
+
+`GET /{slug}/api/tenants` and `GET /{slug}/api/tenants/{id}` are not record routes: core-authz
+serves a static view of the URL's tenant (`name`, `slug`) to any caller the edge vouches for,
+signed in or not (a `tid`-only assertion is enough; no assertion is `401`), so a login page can
+show it. Another id is `404`; query parameters are ignored. `tenants` is read-only through
+this API (spec p1/06 C2, X5): `POST /{slug}/api/tenants` and `PUT`, `PATCH` or `DELETE
+/{slug}/api/tenants/{id}` answer `403 READ_ONLY_COLLECTION` to every signed-in caller, platform
+admins included, before the body is read. Tenants change through `/{slug}/api/admin/tenants`.
+
+## Who may call
+
+`serve` mounts the routes with `core_authz::RecordGate`. A caller without `sub` is `401` on
+every record collection. A signed-in caller whose user is missing or not `ACTIVE` is `401`. The
+gate reads the caller's platform-admin grant in its own `PlatformTx` before the request's
+transaction opens, so a record request holds one pooled connection at a time: with the grant
+read inside it, as many concurrent requests as the pool has connections each waited for a
+second one until the acquire timeout (`503 DATABASE_BUSY`). A
+collection's `readPermission` (list, get) or `writePermission` (create, update, delete), when
+set, needs one of the listed system permissions of the caller's profile, else `403 FORBIDDEN`.
+Every write path checks `writePermission` again in the pipeline (the stage 1a hook
+`collection-permission`), so nested writes and `_define` keep the rule.
+
+## Request order
+
+Every record request runs these steps in order; the first that fails answers:
+
+1. route (`404` / `405`);
+2. the assertion and the URL's tenant (`401`, `404 TENANT_NOT_FOUND`), by the gate;
+3. the tenant's settings view;
+4. the transaction: `TenantTx` for a write, `REPEATABLE READ READ ONLY` for a read; the caller
+   is read in it;
+5. the collection: a system collection, else an active user collection from the registry, or
+   the database when the registry has not caught up (`404` otherwise);
+6. read-only (`READ_ONLY_COLLECTION`, writes only);
+7. the access stage of the gate (`403 FORBIDDEN`), before anything in the request is parsed;
+   then the name scan of spec p2/24: a hidden field in `filter`, `sort`, a group, a measure or
+   `include` is `403`, one error per parameter, ahead of the grammar's `400` (`docs/authorization.md`);
+8. the content type of a write (`415`);
+9. the body or the query parameters (`400`);
+10. the operation (for an update or delete: the record, then `If-Match`, then validation);
+11. the definition version check, the commit with the outbox, and the local echo.
+
+The whole request runs under `api.request-timeout-seconds`: past it, the answer is `503
+QUERY_TIMEOUT` and nothing commits.
+
+### Definitions that change under a request (C21)
+
+A user collection carries the definition version it was resolved with. After the operation the
+engine reads the stored version in the same transaction; a different version (or a `42703` /
+`42P01` from the table) makes the attempt stale, and the handler retries once, reading the
+definition from the database (with `FOR UPDATE` for a write). A `400` of a user collection is
+checked the same way before it is answered, so a field added a moment ago on another pod is
+not refused. A second stale attempt is `503 DATABASE_BUSY`. The metrics
+`kn.records.attempts` and `kn.records.retries` count both.
+
+## The list grammar
+
+| Parameter | Form | Notes |
+|---|---|---|
+| `filter[<field>][<op>]` | `filter[name][eq]=Acme` | ANDed; the last value of a repeated key wins |
+| `filter[<field>]` | `filter[name]=Acme` | shorthand for `eq` |
+| `sort` | `sort=-name,createdAt` | `-` is descending; default order `createdAt`, then `id` |
+| `fields[<collection>]` | `fields[accounts]=name,slug` | sparse fieldset; without `include` a bracket for another type is ignored |
+| `page[number]`, `page[size]` | `page[number]=2&page[size]=50` | unparsable is the default; see clamps |
+| `include` | `include=region,contacts.notes` | relationship paths (below); also on a get; `400` on every other route |
+
+Filterable and sortable fields are the collection's served fields plus `id`; a server-only
+field is unknown (C15). Every list sorts by `id` last, so pages are stable (C9).
+
+### Operators
+
+| Operator | Aliases | Applies to (storage type) | SQL |
+|---|---|---|---|
+| `eq`, `neq` | `equals`, `not_equals` | every type but vector and bytes | `=`, `<>` (`neq` never matches null) |
+| `in` | `any` | as `eq` | `IN (…)`; values split on commas and repeats, trimmed, deduplicated, at most `query.filter.in-max-values` |
+| `isnull` | | every type | `IS NULL` / `IS NOT NULL`; takes `true`, `false`, `1`, `0` in any case |
+| `gt`, `gte`, `lt`, `lte` | `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal` | integer, float, decimal, date, date-time, string, text | `>`, `>=`, `<`, `<=` |
+| `contains`, `starts`, `ends` | `starts_with`, `ends_with` | string, text, JSON (as text) | `LIKE` with `%` and `_` escaped (C10) |
+| `icontains`, `istarts`, `iends`, `ieq` | | as `contains` | `LOWER(col) LIKE LOWER($n)` (C11) |
+
+An operator that does not fit the field's type is `400` (R14a); `id` is a UUID. Native many-string
+columns use the p2/15 matrix below. A value is coerced to the field's type before the query (`400` with
+the expected form otherwise, C12); a non-UUID value for `id` or a reference matches nothing
+(C17). Every value is a bound parameter: no request byte reaches the SQL string (C19a; the
+`clippy.toml` `disallowed-methods` entry for `Expr::cust*` keeps it so).
+
+### Clamps (settings)
+
+| Setting | Default | Does |
+|---|---|---|
+| `query.page-size.default` | 20 | the page size when none is named (clamped to the maximum) |
+| `query.page-size.max-http` | 200 | the largest page over HTTP; above it the size is clamped and `meta.requestedPageSize` / `meta.pageSizeClamped` say so |
+| `query.page-size.max-internal` | 1000 | the largest page for an internal caller |
+| `query.filter.in-max-values` | 200 | the most values one `in` filter may name |
+| `query.cascade.max-records` | 10000 | the largest delete cascade |
+| `query.include.max-depth` | 3 | the most segments of one include path (platform) |
+| `query.include.max-paths` | 10 | the most include paths, prefixes counted (platform) |
+| `query.include.max-resources` | 5000 | the most resources `included` may hold (`400 INCLUDE_TOO_LARGE` past it) |
+| `query.aggregate.max-group-by` | 3 | the most `groupBy` fields (platform) |
+| `query.aggregate.max-groups` | 1000 | the most groups (`400 AGGREGATE_TOO_LARGE` past it) |
+| `query.aggregate.avg-scale` | 6 | the digits an average is rounded to (half-even) |
+| `api.request-timeout-seconds` | 25 | the request deadline |
+| `api.retry-after-seconds` | 1 | `Retry-After` on every `503` |
+
+A page past the last answers an empty `data` without running the page query (R9).
+
+### Reading in one snapshot (C30)
+
+A list runs its count and its page in one `REPEATABLE READ READ ONLY` transaction, so the total
+and the page agree.
+
+### Collation (X10)
+
+Every database runs collation and ctype `C` (`kn_db::migrate` refuses another): text sorts and
+compares by byte, upper case before lower case, accented letters after ASCII.
+
+## Documents
+
+A record is a JSON:API resource (`core_metadata::resource`, spec p2/40): every served field but
+a reference is an attribute; a reference is a relationship only (`{"data": {"type", "id"}}` or
+`null`, D6), `createdBy` / `updatedBy` included (to `users`); `links.self` is
+`/{slug}/api/<collection>/<id>`. Times are RFC 3339 UTC with microseconds (C32). A list adds
+`meta.page` (`number`, `size`, `total`, `totalPages`; `requestedSize` and `clamped` when the
+size was over the maximum, D5) and `links` (`self`, `first`, `last`, `prev`, `next`) that keep
+the request's parameters, percent-encoded (rule 10, D8). Links are path-absolute with the tenant
+slug (`/{slug}/api/…`, kn-jsonapi `LinkBuilder`). Every answer is `application/vnd.api+json`
+with `jsonapi: {"version": "1.1"}`; kn-jsonapi's negotiation answers `406` and `415` and refuses
+a query parameter the route does not admit (`400`) before the handler runs.
+
+A write takes a JSON:API document only (`core_api::body`): `data.type` must be the collection
+(`409 TYPE_CONFLICT`), a create sends no `data.id` (`403 CLIENT_ID_UNSUPPORTED`), a `PATCH`
+sends the URL's id (`409 ID_CONFLICT`, `400` without one); a reference is written only as
+`data.relationships.<f>.data` (an attribute is `400` at `/data/attributes/<f>`). A create
+answers `201` with `Location` equal to `links.self`; a delete `204`. Audit fields come from the
+caller.
+
+## Protected fields (spec p2/21)
+
+An `encrypted` field is served after it opens in the response projection, never earlier: no filter,
+sort, group, aggregate or lookup reads it (`Field '<name>' is encrypted and cannot be queried`), and
+its `x-kn-operators` is empty. A `secret` field is write-only: no read serves it, and to the query
+grammar it is an unknown field. On a write, a supplied value leaves the body before any clone or
+hook; omitted, the stored bytes stay; `null` clears it unless required. A value that does not open
+is left out and named in the resource's `meta.unavailableFields`, on get, list, include and a write
+response; one altered row does not fail a page. History snapshots hold no protected field, and a
+revert leaves them as they are.
+
+## The read scope (spec p2/03 → Access contract)
+
+The access stage answers a read with a `core_query::ReadScope`: the rows (`AND`ed conditions;
+none until slices 14 and 25) and the field set (every served field until slice 24) the caller
+may read. Only `core_authz::read_scope` makes one (`ReadScope::from_access_stage`; a test reads
+every crate's sources for another caller), and every read path builds its SQL from it: the
+list, the get, each include level, the aggregate and the realtime socket. Denied is `401` for an
+anonymous caller, else `403 FORBIDDEN`, on a primary read; on an include level it drops that
+level (below). Test gates build scopes with the `testing` feature's constructors.
+
+A scope may serve a `JSON` field **reduced** to some of its members (`ReadScope::with_reduced`,
+kn-dev spec p3/12 C6: a run's `trigger` as `{"type"}`): the projection keeps only those members,
+and naming the field in `filter`, `sort`, `groupBy` or a measure is the hidden-name `403`. A scope
+that admits a polymorphic reference keeps its type field selected, so the linkage names its type,
+and serves the type field as an attribute only when its field set admits it.
+
+**The record scope** (kn-dev spec p3/12 C6): when the access stage refuses a list or an aggregate
+and the gate names a record pair for the collection (`Gate::record_scope_of`: `flow-runs`'
+`collection` and `record`), a request naming one record by exactly one `eq` value of each is read
+through `Gate::record_scope` instead (`core_api::record_scope`): another operator, a repeat or a
+list is `400 INVALID_QUERY` at the parameter; the record's read gate runs first; the two filters
+leave the parsed parameters (the scope holds them) and stay in the page links and the aggregate's
+`links.self`. See `docs/flows.md`.
+
+## Including related resources (`include`)
+
+`include` names relationship paths of the primary collection, comma-separated, each a
+dot-separated chain of relationship names (JSON:API 1.1 → Inclusion of Related Resources):
+
+- **To-one**: a reference field (`region`, `createdBy`) by its field name. A reference by key
+  (a `STRING` field naming a platform resource) is not a relationship.
+- **To-many**: a reference field's `inverseName` on its target (below): `contacts` on
+  `accounts` when `contacts.account` has `"inverseName": "contacts"`.
+
+`core_query::include` runs the contract's steps: parse (prefixes added, duplicates once, an
+empty segment `400`), the limits (`query.include.max-paths`, `max-depth`), the plan (each
+segment resolved on its collection; an unknown name, a collection name, a relationship outside
+the read scope's field set: `400 INVALID_QUERY` on `include`), the fieldsets, then one
+statement per level. Each level calls the access stage for its target collection; denied drops
+the level and every level under it, runs no query, gives the to-many relationship no `data`,
+and never fails the request. An admitted level's statement is `… WHERE <tenant> AND <column> =
+ANY($ids) AND <the read scope's conditions>`, the ids one bound array (to-one ordered by `id`,
+to-many by the child column, then `createdAt`, `id`), in the request's read snapshot.
+
+- `included` is present whenever `include` was sent (`[]` when nothing is related); each
+  `(type, id)` appears once across `data` and `included`.
+- Each resource reached through a to-many relationship gets `relationships.<name>.data`, in the
+  child list's order; every record also has `links.related` for each to-many relationship
+  (`/{slug}/api/<child>?filter[<field>][eq]=<id>`), with no `data` unless included.
+- `fields[<type>]` applies to resources in `data` and `included`; with `include`, a bracket for
+  a type not in the document is `400`. An included resource is limited to its read scope's
+  field set too.
+- Past `query.include.max-resources` new resources the request is `400 INCLUDE_TOO_LARGE`; a
+  to-many level fetches at most the room left plus the rows of its type already held, plus one,
+  so it never reads an unbounded set. Nothing is truncated.
+- A level's statement that fails fails the request (no answer without its included
+  resources).
+
+There are no sub-resource routes: `/{slug}/api/{parent}/{id}/{child}` is `404`; the related
+link is a list query.
+
+### Inverse names
+
+`fields.inverseName` (column `inverse_name`; `reference.inverseName` in a package or `_define`)
+names the to-many relationship a reference field gives its target. It is a relationship name
+(the field-name rules, `links` reserved), only on a reference field, unique on the target
+against its field names and the other inverse names, and not allowed on a tenant field whose
+target is a system collection (a package field may). It can be set, changed or cleared at any
+time (no DDL). The registries derive each collection's to-many list: system collections when
+the package registry is built, user collections from the `UserCollections` snapshot at resolve
+time, which only the `ConfigChanged` handler replaces (rule 3). Core's package seeds
+`collections.fields` and the three `profiles` permission lists.
+
+## Aggregates (`_aggregate`)
+
+`GET /{slug}/api/{collection}/_aggregate` answers a `record-aggregates` resource
+(`core_query::aggregate`, `core_api::jsonapi::aggregate`):
+
+| Parameter | Form | Notes |
+|---|---|---|
+| `filter[…]` | as the list | the list's grammar and the read scope's conditions |
+| `groupBy` | `groupBy=status,region` | optional (one group over every matching row without it); at most `query.aggregate.max-group-by` |
+| `sumOf`, `avgOf` | `sumOf=amount` | number fields |
+| `minOf`, `maxOf` | `minOf=name` | fields `gt` applies to |
+
+One `SELECT … GROUP BY` per request, every value bound: each group is one `jsonb` object
+(`count`, the keys, the measures). Groups order by count descending, then the keys ascending
+(text by byte, `NULL` last); `NULL` is a group. More than `query.aggregate.max-groups` groups is
+`400 AGGREGATE_TOO_LARGE`. An average is computed as `numeric` and rounded half-even to
+`query.aggregate.avg-scale` digits. A reference key is the target's id. The resource's
+`links.self` is the canonical request (parameters sorted by name, field lists as sent); its id
+is the first 16 bytes of the SHA-256 of that link, in hex; `relationships.collection` names the
+`collections` record. A repeated field in a list counts once.
+
+## Optimistic locking (R29, R30, C5–C7)
+
+The `ETag` of a record is `"` + base64url (no padding) of its served `updatedAt` + `"`. Every
+`GET` of one record and every write answer carry it. `If-Match` on `PATCH` and `DELETE`:
+a missing record is `404` first, then a tag other than the current one is `409 STALE_WRITE`
+(before the body is validated), then the body is validated; `*` and a blank value skip the
+check. The record is locked (`FOR UPDATE`) before the tag is compared, so two writes with the
+same tag cannot both commit. `updatedAt` strictly increases on every write (microseconds).
+
+## History (spec p1/03 → History contract)
+
+`config` collections keep versions in `record_version` (spec p1/03 C11), and user collections
+with `trackHistory` on keep them in `data_record_version` (below); a system collection's other
+records' `_history` is `404`. The history routes run the same request order: `_history`, `_history/{version}` and
+`_diff` as a read of the collection, `_revert` as an update. Versions stay readable after the
+record is deleted. A version that does not exist (or a version segment that is not a number from
+1) is `404` `Version '<n>' of record '<id>' not found in collection '<name>'`. `_diff` needs
+`from` (a version) and `to` (a version or `current`); a missing or malformed one is
+`400 INVALID_QUERY` naming the parameter. Its resource is `metadata-diffs` with id
+`<recordId>:<from>:<to>`. `_revert` takes `{"data": {"type": "metadata-reverts", "attributes":
+{"version": n}}}`, writes the snapshot through the pipeline as the caller (leaving out audit,
+server-only, system-maintained and immutable fields, and fields the collection no longer has),
+and answers the record with its new `ETag`; a revert to the current state writes nothing; a
+deleted record is `404`. A platform-set attribute (`collections.path`, `currentVersion`) is
+system-maintained, so a revert never resends it.
+
+### Data history (spec p2/30)
+
+Tracking is `collections.trackHistory`, read from the served definition; a request on an older
+definition retries from the database. Each create, update and delete of a tracked record writes
+one version in the record's transaction (`core_metadata::history::data`), so a version that
+cannot be written fails the write. A no-op update writes none, and neither does a change to a
+platform-derived field alone (`field-types.platformDerived`). Stored keys are field ids, and a
+companion's is `<parent id>#<suffix>`, so a rename keeps its history and a new field reusing a
+name matches nothing. Deleting a field removes its keys from every version; deleting a collection
+removes its versions, after the drop's lock, so a writer in flight loses them too.
+No snapshot holds the value of a server-only (so every tenant `secret`) or encrypted field, or of
+its companion (C8). An encrypted field is in `changedFields` when the write supplied it, compared
+with nothing (a resend of the same value writes a version; a supplied `null` on create does not
+count); a secret never is, so an update of secrets alone writes no version.
+
+A read runs in this order: the gate (no read is `403`), the record through the caller's scope,
+then the versions, so a narrowed miss never reaches them. A live record of an untracked
+collection answers an empty list. A deleted record has versions only for an all-row reader; for
+a narrowed one it is the missing record's `404`. A malformed version is reported after the record
+check, so it names no record the caller may not read. Projection (`history::data::project`) drops
+hidden, inactive, unknown and ambiguous keys from `snapshot` and `changedFields` separately, and
+applies C10: `createdAt` and `changedBy` follow `updatedAt` and `updatedBy` (`createdAt` and
+`createdBy` on version 1), and are absent, not null, when hidden. `_diff` compares the projected
+sides; a key one side lacks is no change. `_revert` of a data record is `404` before the body is
+read. `GET /api/{collection}/_history` takes only `filter[recordId][eq]` and
+`filter[changeType][eq]`; with `updatedAt` hidden it orders by record and version.
+
+## Rollups (spec p2/27)
+
+A rollup is a stored field of the parent. Stage 10c of a child's create, update or delete locks the
+affected parents in id order (`FOR NO KEY UPDATE`), then aggregates in a **later statement**: writes
+run in `READ COMMITTED`, and a statement that waited for the lock keeps the snapshot it began with.
+The value is recomputed from the child rows, never by a delta, and an unchanged value writes nothing.
+A rollup write changes neither `updatedAt` nor the `ETag`, makes no record version and emits one
+`record.updated`. The delete cascade recomputes each surviving parent once and no deleted parent.
+A filter takes the list grammar's operators on stored single-valued child fields. A reader sees a
+rollup only with READ on the child and on every field it reads; the check is static, so the stored
+value still counts rows an owner scope would hide from that reader.
+
+## Relationship pointers (spec p1/07 C22)
+
+An error about an attribute the body sent under `data.relationships` points at
+`/data/relationships/<f>`; the same attribute sent under `data.attributes` or flat points at
+`/data/attributes/<f>`.
+
+## The delete cascade (C22)
+
+Deleting a record first collects, breadth first over every active user collection that
+references the deleted collection: `MASTER_DETAIL` children are deleted (recursively, each
+once), and `LOOKUP`s that point at a deleted record are cleared. Past
+`query.cascade.max-records` the delete is `409 CASCADE_TOO_LARGE` with `meta.counts` and
+nothing is deleted. Then it locks every collected record in `(collection, id)` order, clears the
+lookups (each a `record.updated` stamped with the caller), deletes the children deepest first
+(each a `record.deleted`), and deletes the record, all in the request's transaction. System
+tables that reference a user record keep their own delete guards; a foreign key that still
+refuses is `409 REFERENCED_RECORD`.
+
+## Native many-string filters (p2/15)
+
+`MULTI_PICKLIST` stores ordered `text[]`, and is never sortable. Its generated field
+`operators` metadata (also `schema.properties.<field>.x-kn-operators`) comes from the same
+`core_catalogs::filter` matrix as the grammar. `PICKLIST` retains scalar string operators and
+lexical sorting over machine values.
+
+| Operator | Operand | Behavior |
+|---|---|---|
+| `isnull` | boolean grammar | Null/non-null |
+| `contains` | one exact string | Exact element membership |
+| `containsAny` | JSON string array | Array overlap; `[]` matches none |
+| `containsAll` | JSON string array | Every operand is present; `[]` matches every non-null array |
+| `eq`, `neq` | JSON string array | Ordered array equality/inequality |
+
+Null matches no comparison, including `neq`. Membership operands may repeat with no extra
+effect. No CSV splitting occurs in these operands, so machine values containing commas remain
+exact strings. Invalid JSON/nonstring items, other operators and explicit array sort return
+`400 INVALID_QUERY` with the request's `source.parameter`. SQL binds native arrays; memory
+evaluation uses the same order/null semantics. The PostgreSQL integration matrix checks both
+empty operands and null, as well as ordered equality and exact invalid-operand pointers.
+
+## Search (spec p2/32)
+
+| Method | Path | Does |
+|---|---|---|
+| `GET` | `/{slug}/api/_search?filter[text]=…&page[size]=n` | ranked hits across every readable user collection |
+| `GET` | `/{slug}/api/admin/search-indexes` | coverage, failed counts and active jobs per collection (`CUSTOMIZE_APPLICATION`) |
+| `POST` | `/{slug}/api/admin/search-reindexes` | enqueue a job for one collection, or all (`202`, `Content-Location`) |
+| `GET` | `/{slug}/api/admin/search-reindexes/{id}` | one job |
+
+`_search` takes `filter[text]` once and `page[size]`; any other parameter is `400
+INVALID_QUERY`, and the response is `Cache-Control: no-store`. A query longer than
+`search.query.max-length` is `400`; one with no token, or shorter than `search.query.min-length`,
+answers an empty page.
+
+**What is indexed** (`core_model::search::indexable`, the one decision the indexer, the purge
+and the query share): an active field of an active user collection, when it is the display field
+or has `searchable: true`, its type stores `STRING` or `TEXT` (not computed), and its catalog
+entry's `search` is `fulltext` or `exact`. A server-only, encrypted, `SENSITIVE` or `SECRET` field
+is never indexed, whatever the setting. Each value becomes one row: tokens cut at
+`search.index.max-field-bytes` (counted in `kn.search.truncated`), lowercased NFC; `fulltext`
+under the tenant's `search.text-config`, `exact` under `simple` plus the value's alphanumerics as
+one lexeme. A renderer `rich_text` value is indexed as its text.
+
+**Admission.** One read transaction: each collection is admitted through the same gate as a
+list (`read_decision_in`), a 403 or 404 drops it silently, and its branch searches only the
+fields the read scope admits, with the scope's row conditions inside the statement
+(`record_id IN (<the filtered list>)`). Rank sums `ts_rank` over admitted rows only, ties by
+collection then id. Labels come from the display field through `Engine::labels`, cut at
+`search.label.max-length`. A database error is `503`, never an empty page.
+
+**Query.** The text is tokenized like the index; terms are ORed, the last term is a prefix (from
+`search.query.min-prefix-length`), and the terms joined form one more term. The query text is
+bound, never logged and never a span field.
+
+Operations: [`runbooks/search.md`](runbooks/search.md).

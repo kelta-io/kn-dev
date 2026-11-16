@@ -1,0 +1,15 @@
+---
+source: crates/core-metadata/src/validate/tests.rs
+expression: "lines.join(\"\\n\")"
+---
+/data/attributes/name nullable | Field is required | {}
+/data/attributes/size type | Invalid type, expected INTEGER | {}
+/data/attributes/size minValue | Value must be >= 0.0 | {}
+/data/attributes/ratio maxValue | Value must be <= 1.0E7 | {}
+/data/attributes/size maxValue | Value must be <= 10.0 | {}
+/data/attributes/code minLength | Length must be >= 2 | {}
+/data/attributes/code maxLength | Length must be <= 5 | {}
+/data/attributes/colour enum | Value must be one of: RED, BLUE | {}
+/data/attributes/code unique | Value must be unique | {}
+/data/attributes/owner reference | Referenced record '0190b4f0-0000-7000-8000-000000000001' does not exist in collection 'users' (field owner) | {"field":"owner","targetCollection":"users","value":"0190b4f0-0000-7000-8000-000000000001"}
+/data/attributes/elsewhere reference | Referenced collection does not exist: nowhere | {"field":"elsewhere","targetCollection":"nowhere"}

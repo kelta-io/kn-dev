@@ -1,0 +1,52 @@
+[package]
+name = "core-metadata"
+description = "The generic metadata framework: validator, write pipeline, history, provenance and the package loader (spec p1/03)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# `Request::testing`, `Admissions::testing_open` and `PlatformWriter::TESTING` for other crates' tests.
+testing = []
+
+[dependencies]
+base64.workspace = true
+kn-audit.workspace = true
+core-catalogs.workspace = true
+core-flows.workspace = true
+core-events.workspace = true
+core-formula.workspace = true
+core-config-tree.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+core-protection.workspace = true
+core-storage.workspace = true
+core-vault.workspace = true
+fancy-regex.workspace = true
+futures.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+kn-db.workspace = true
+kn-jsonapi.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-settings.workspace = true
+kn-template.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

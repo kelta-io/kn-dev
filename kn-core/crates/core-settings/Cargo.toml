@@ -1,0 +1,47 @@
+[package]
+name = "core-settings"
+description = "Core's settings service: definition checks, value validation, the database layer source, the write paths and the settings API (spec p1/04)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+core-catalogs.workspace = true
+core-events.workspace = true
+core-formula.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+fancy-regex.workspace = true
+futures.workspace = true
+http.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+kn-rate.workspace = true
+kn-db.workspace = true
+kn-jsonapi.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }
+tower.workspace = true

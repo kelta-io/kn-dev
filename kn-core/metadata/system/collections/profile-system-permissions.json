@@ -1,0 +1,51 @@
+{
+  "name": "profile-system-permissions",
+  "displayName": "Profile system permissions",
+  "description": "A system permission a profile holds (spec p2/04 → Grants): the row is the grant; a revoke deletes it. A built-in profile's rows are its package's.",
+  "grants": true,
+  "table": "profile_system_permission",
+  "fieldGrants": false,
+  "naturalKey": [
+    "profileId",
+    "permissionName"
+  ],
+  "immutableFields": [
+    "profileId",
+    "permissionName"
+  ],
+  "readPermission": [
+    "VIEW_ALL_DATA",
+    "MODIFY_ALL_DATA",
+    "MANAGE_USERS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "profileId",
+      "type": "MASTER_DETAIL",
+      "required": true,
+      "reference": {
+        "collection": "profiles",
+        "relationshipName": "System Permissions",
+        "inverseName": "systemPermissions"
+      },
+      "description": "The profile that holds the permission."
+    },
+    {
+      "name": "permissionName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "description": "A permissions entry that is not platformOnly, e.g. API_ACCESS. A reference by name (spec p2/08 x-kn-ref): an entry a grant names cannot be deleted.",
+      "reference": {
+        "collection": "permissions"
+      }
+    }
+  ]
+}

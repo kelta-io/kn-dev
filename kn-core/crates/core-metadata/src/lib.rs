@@ -1,0 +1,72 @@
+//! The generic metadata framework of spec p1/03: the validator, the write pipeline, metadata
+//! history, provenance and the core package loader. Every system collection, kernel or package,
+//! goes through the same code; nothing here names a collection except the kernel's own tables.
+//! Spec p1/07 adds the rules of the collections a tenant defines ([`definitions`]).
+
+pub mod actor;
+pub mod admission;
+pub mod apply;
+pub mod audit;
+pub mod auth_methods;
+pub mod auto_number;
+pub mod checks;
+pub mod collection_schema;
+pub mod collections;
+pub mod config;
+pub mod define;
+pub mod definitions;
+pub mod entitlements;
+pub mod error;
+pub mod export;
+pub mod extensions;
+pub mod field_types;
+pub mod fields;
+pub mod flows;
+pub mod formulas;
+pub mod graph;
+pub mod guards;
+pub mod history;
+pub mod hooks;
+pub mod input;
+pub mod loader;
+pub mod lock;
+pub mod menus;
+pub mod message_templates;
+pub mod messages;
+pub mod natural_key;
+pub mod owner_rules;
+pub mod packaged;
+pub mod personal;
+pub mod pipeline;
+pub mod protection;
+pub mod provenance;
+pub mod quota;
+pub mod record_triggers;
+pub mod reset;
+pub mod resource;
+pub mod rollups;
+pub mod rules;
+pub mod schema;
+pub(crate) mod search_index;
+pub mod store;
+pub mod theme;
+pub mod ui_messages;
+pub mod unique_constraints;
+pub mod validate;
+pub mod writable_by;
+
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+
+pub use actor::{Actor, Amr, AuthSubject, PlatformWriter, UserAuthorization, ViewCeilings};
+pub use admission::{AdmissionFacts, AdmissionSource, Admissions, CreateScope, OwnerAdmission, WriteAdmission};
+pub use error::{FieldError, WriteError};
+pub use hooks::{HookContext, Hooks, HooksBuilder};
+pub use input::InputOnly;
+pub use pipeline::{Pipeline, Precondition, Request, Written};
+pub use store::{Record, Tx};
+
+/// Picklist metadata and record rules (p2/15).
+pub mod picklists;

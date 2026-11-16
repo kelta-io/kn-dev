@@ -1,0 +1,91 @@
+name: Engine provenance
+
+# kn-dev spec p4/11 → JavaScript, provenance: `crates/core-wasm/engine/kn-js-engine.wasm` is a
+# binary kn-core vendors and runs. This workflow rebuilds it from the kn-sdk-rust tag that
+# `engine/SOURCE` names, with that tag's pinned build inputs (kn-sdk-rust
+# `crates/kn-js-engine/BUILD.md`), and fails unless the rebuilt file's sha256 is the vendored
+# file's and the pinned digest. So a swapped binary cannot pass review as a binary diff.
+on:
+  pull_request:
+    paths:
+      - "crates/core-wasm/engine/**"
+      - ".github/workflows/engine-provenance.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/core-wasm/engine/**"
+      - ".github/workflows/engine-provenance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-provenance-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  engine-provenance:
+    name: Engine provenance
+    runs-on: kelta-large
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: The vendored file is the pinned one
+        run: |
+          set -euo pipefail
+          cd crates/core-wasm/engine
+          pinned=$(tr -d '[:space:]' < kn-js-engine.wasm.sha256)
+          actual=$(sha256sum kn-js-engine.wasm | cut -c1-64)
+          [ "$pinned" = "$actual" ] || { echo "kn-js-engine.wasm is $actual, not its pinned $pinned"; exit 1; }
+          tag=$(sed -n 's/^tag: //p' SOURCE)
+          case "$tag" in
+            v[0-9]*.[0-9]*.[0-9]*) echo "KN_ENGINE_TAG=$tag" >> "$GITHUB_ENV" ;;
+            *) echo "engine/SOURCE names no release tag: '$tag'"; exit 1 ;;
+          esac
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys: kn-sdk-rust cannot be read."; exit 1; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+          done
+      - name: Check out the engine's source at its tag
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch "$KN_ENGINE_TAG" https://github.com/kelta-io/kn-sdk-rust "$RUNNER_TEMP/kn-sdk-rust"
+      - name: Install Rust
+        timeout-minutes: 10
+        working-directory: ${{ runner.temp }}/kn-sdk-rust
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+      - name: Rebuild the engine
+        timeout-minutes: 25
+        working-directory: ${{ runner.temp }}/kn-sdk-rust
+        run: scripts/build-wasm-guests.sh engine --out "$RUNNER_TEMP/engine"
+      - name: The rebuilt engine is the vendored one
+        run: |
+          set -euo pipefail
+          rebuilt=$(sha256sum "$RUNNER_TEMP/engine/kn-js-engine.wasm" | cut -c1-64)
+          pinned=$(tr -d '[:space:]' < crates/core-wasm/engine/kn-js-engine.wasm.sha256)
+          echo "rebuilt from $KN_ENGINE_TAG: $rebuilt"
+          echo "vendored:              $pinned"
+          [ "$rebuilt" = "$pinned" ] || { echo "the vendored engine is not what $KN_ENGINE_TAG builds"; exit 1; }

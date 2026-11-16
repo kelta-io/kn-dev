@@ -1,0 +1,141 @@
+{
+  "name": "flows",
+  "displayName": "Flows",
+  "description": "A tenant's automations (spec p3/02): a trigger, a state machine in the flow language and how it runs. Every save is checked completely and kept in the metadata history; a run pins the version it started with.",
+  "table": "flow",
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]{0,62}$"
+      },
+      "description": "The natural key: unique per tenant, what a subflow tool and a scheduled job name. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The label the designer and the run history show."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "What the flow is for."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "description": "True lets its trigger start it. Activation needs a runnable flow: a run-as user when the trigger type needs one, and no state type or tool that has not landed (FLOW_NOT_RUNNABLE)."
+    },
+    {
+      "name": "trigger",
+      "type": "JSON",
+      "required": true,
+      "description": "What starts it (kn-protocol flow-trigger.v1): a trigger-types key and its config, checked against that type's configSchema. An access attribute only when the old or the new value has type webhook: a webhook flow is reachable from the internet and its runs act as runAs.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-trigger.v1.schema.json",
+      "access": {
+        "when": {
+          "pointer": "/type",
+          "in": [
+            "webhook"
+          ]
+        }
+      }
+    },
+    {
+      "name": "inputSchema",
+      "type": "JSON",
+      "description": "The JSON Schema (spec p1/04's subset) of a launch's input; a subflow tool's parameters.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
+    },
+    {
+      "name": "outputSchema",
+      "type": "JSON",
+      "description": "The JSON Schema of the flow's result; a subflow tool's output.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
+    },
+    {
+      "name": "signals",
+      "type": "JSON",
+      "description": "The signals its waits may wait for (kn-protocol flow-signals.v1, spec p3/08 C7): each member a signal name, with an optional description and payloadSchema (spec p1/04's subset). A signal wait naming no member is 422 FLOW_SIGNAL_UNDECLARED.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-signals.v1.schema.json"
+    },
+    {
+      "name": "definition",
+      "type": "JSON",
+      "required": true,
+      "description": "The state machine (kn-protocol flow-definition.v1): startAt and states. Each problem is a 422 FLOW_* error at its member.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-definition.v1.schema.json"
+    },
+    {
+      "name": "runAs",
+      "type": "STRING",
+      "access": true,
+      "validation": {
+        "maxLength": 320
+      },
+      "description": "The email of the user a run acts as: it must name a user of the tenant, and an active flow whose trigger type requiresRunAs needs an ACTIVE one. An access attribute: a run acts with this user's permissions."
+    },
+    {
+      "name": "stepLogging",
+      "type": "STRING",
+      "required": true,
+      "default": "full",
+      "enum": [
+        "full",
+        "errors",
+        "none"
+      ],
+      "description": "What a run records per step: every step, failed steps only, or none."
+    },
+    {
+      "name": "timeoutSeconds",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0
+      },
+      "description": "A run's deadline; empty uses the platform's."
+    },
+    {
+      "name": "retentionDays",
+      "type": "INTEGER",
+      "validation": {
+        "minValue": 1.0,
+        "maxValue": 3650.0
+      },
+      "description": "How long finished runs are kept, 1 to 3650 days; empty uses the platform's."
+    },
+    {
+      "name": "layout",
+      "type": "JSON",
+      "description": "The designer's canvas positions (kn-protocol flow-layout.v1, spec p3/13 C5): each state's x and y keyed by its pointer in definition. The engine never reads it.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/flows/flow-layout.v1.schema.json"
+    }
+  ]
+}

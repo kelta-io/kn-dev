@@ -1,0 +1,12 @@
+---
+source: crates/core-metadata/src/checks.rs
+expression: "package_problems(&registry).join(\"\\n\")"
+---
+collection gadgets: field size: the default 99 fails its own validation: Value must be <= 10.0
+collection gadgets: field colour: the default "PINK" fails its own validation: Value must be one of: RED
+records/gadgets.json record 0: size: Value must be <= 10.0
+records/gadgets.json record 0: colour: Value must be one of: RED
+records/gadgets.json record 1: size: Invalid type, expected INTEGER
+records/gadgets.json record 1: colour: Value must be one of: RED
+records/gadgets.json record 2: size: Value must be <= 10.0
+records/gadgets.json record 2: colour: Value must be one of: RED

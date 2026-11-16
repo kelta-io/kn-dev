@@ -1,0 +1,105 @@
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use serde_json::json;
+
+use super::*;
+use crate::testing::registry_with;
+
+fn types() -> ConfigTypes {
+    ConfigTypes::new(Arc::new(registry_with(&[], Vec::new())))
+}
+
+/// The config types are the kernel's and the core package's config-kind tenant collections.
+#[test]
+fn phase1_types() {
+    let types = types();
+    let names: Vec<&str> = types.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "activity-sources",
+            "approval-processes",
+            "auth-methods",
+            "collections",
+            "components",
+            "credential-types",
+            "credentials",
+            "event-types",
+            "field-types",
+            "fields",
+            "flow-tools",
+            "flows",
+            "global-picklists",
+            "job-types",
+            "list-views",
+            "member-quotas",
+            "message-templates",
+            "permissions",
+            "profile-field-permissions",
+            "profile-object-permissions",
+            "profile-system-permissions",
+            "profiles",
+            "scheduled-jobs",
+            "setting-values",
+            "trigger-types",
+            "ui-menus",
+            "ui-messages",
+            "ui-routes",
+            "ui-setup-categories",
+            "ui-slot-assignments",
+            "ui-themes",
+            "ui-views",
+            "validation-rules"
+        ]
+    );
+    let fields = types.get("fields").unwrap();
+    assert_eq!(fields.schema_id, schema::config_type_id("fields"));
+    assert_eq!(fields.schema_hash, schema::schema_hash(&fields.schema));
+    assert_eq!(fields.package, "core");
+}
+
+/// F1–F6: attributes only; no audit, system-maintained, derived or null attribute; a by-id
+/// reference as its target's key; explicit values kept.
+#[test]
+fn item_form_rules() {
+    let types = types();
+    let fields = types.collection("fields").unwrap();
+    let record: Record = json!({
+        "id": "0190a0b0-0000-7000-8000-000000000001",
+        "collectionId": "0190a0b0-0000-7000-8000-000000000002",
+        "name": "title",
+        "fieldType": "STRING",
+        "columnName": "title",
+        "referenceTarget": null,
+        "indexed": false,
+        "description": null,
+        "required": false,
+        "createdAt": "2026-01-01T00:00:00Z",
+        "fieldTypeConfig": {"a": null}
+    })
+    .as_object()
+    .cloned()
+    .unwrap();
+    let form = item_form(fields, &record, &mut |target, _| {
+        (target == "collections").then(|| "orders".to_owned())
+    });
+    assert_eq!(
+        Value::Object(form),
+        json!({"collectionId": "orders", "name": "title", "fieldType": "STRING", "required": false,
+               "fieldTypeConfig": {"a": null}})
+    );
+}
+
+/// G5 runs only for a type on a cycle of the types its required properties may reference:
+/// `ui-routes` (a redirect names a route), not `fields` (a collection's display field is
+/// optional).
+#[test]
+fn required_cycles_by_type() {
+    let types = types();
+    assert!(types.may_close_required_cycle("ui-routes"));
+    for name in ["fields", "collections", "setting-values", "profile-system-permissions"] {
+        assert!(!types.may_close_required_cycle(name), "{name}");
+    }
+}

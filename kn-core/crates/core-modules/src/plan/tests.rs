@@ -1,0 +1,1006 @@
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use super::*;
+
+const VECTORS: &str = include_str!("../../../../schemas/modules/module-plan-vectors.json");
+
+fn vectors() -> Value {
+    serde_json::from_str(VECTORS).unwrap()
+}
+
+#[test]
+fn digest_vectors() {
+    let file = vectors();
+    assert_eq!(file["domain"].as_str().unwrap().as_bytes(), DOMAIN);
+    for item in file["items"].as_array().unwrap() {
+        let form = item["item"].as_object().unwrap();
+        assert_eq!(item_hash(form), item["itemHash"], "{}", item["name"]);
+    }
+    for grant in file["grants"].as_array().unwrap() {
+        assert_eq!(
+            grants::grants_digest(&grant["grants"]),
+            grant["digest"],
+            "{}",
+            grant["name"]
+        );
+    }
+    let mut by_name = std::collections::BTreeMap::new();
+    for plan in file["plans"].as_array().unwrap() {
+        let computed = digest(&plan["input"]);
+        assert_eq!(computed, plan["digest"], "{}", plan["name"]);
+        by_name.insert(plan["name"].as_str().unwrap().to_owned(), computed);
+    }
+    for pair in file["differ"].as_array().unwrap() {
+        let (a, b) = (pair[0].as_str().unwrap(), pair[1].as_str().unwrap());
+        assert_ne!(by_name[a], by_name[b], "{a} and {b}");
+    }
+}
+
+fn shown(step: &Value) -> ShownStep {
+    let action = match step["action"].as_str().unwrap() {
+        "create" => "create",
+        "update" => "update",
+        "replace" => "replace",
+        "adopt" => "adopt",
+        "keep" => "keep",
+        "keep-modified" => "keep-modified",
+        "keep-deleted" => "keep-deleted",
+        "delete" => "delete",
+        "orphan" => "orphan",
+        other => panic!("{other}"),
+    };
+    let decision = match step["decision"].as_str().unwrap() {
+        "create" => "create",
+        "update" => "update",
+        "adopt" => "adopt",
+        "keep" => "keep",
+        "keep-modified" => "keep-modified",
+        "keep-deleted" => "keep-deleted",
+        "delete" => "delete",
+        "orphan" => "orphan",
+        other => panic!("{other}"),
+    };
+    ShownStep {
+        action,
+        node: NodeId::new(step["type"].as_str().unwrap(), step["key"].as_str().unwrap()),
+        decision,
+        item_hash: step["itemHash"].as_str().unwrap().to_owned(),
+        destructive: false,
+        cascade: Vec::new(),
+        records: None,
+    }
+}
+
+fn assembly_of(input: &Value) -> Assembly<'static> {
+    let destructive: Vec<(String, String)> = input["destructive"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["type"].as_str().unwrap().to_owned(),
+                d["key"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let steps = input["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            let mut step = shown(s);
+            step.destructive = destructive.contains(&(step.node.kind.clone(), step.node.key.clone()));
+            step
+        })
+        .collect();
+    let operation = Operation::parse(input["operation"].as_str().unwrap()).unwrap();
+    let version = input["version"].as_object().map(|v| VersionRef {
+        id: v["id"].as_str().unwrap().parse().unwrap(),
+        manifest_sha256: v["manifestSha256"].as_str().unwrap().to_owned(),
+        package_sha256: v["packageSha256"].as_str().unwrap().to_owned(),
+    });
+    let grants_file = vectors();
+    let install = input["install"].as_object().map(|i| {
+        let stored = grants_file["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["digest"] == i["grantsDigest"])
+            .unwrap()["grants"]
+            .clone();
+        InstallRef {
+            id: i["id"].as_str().unwrap().parse().unwrap(),
+            version: i["version"].as_str().unwrap().to_owned(),
+            enabled: i["enabled"].as_bool().unwrap(),
+            grants: stored,
+        }
+    });
+    let blockers = input["blockers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| {
+            let code: &'static str = Box::leak(b["code"].as_str().unwrap().to_owned().into_boxed_str());
+            let mut finding = Finding::new(code, b["detail"].as_str().unwrap());
+            finding.pointer = b["pointer"].as_str().map(str::to_owned);
+            finding.meta = b.get("meta").cloned();
+            finding
+        })
+        .collect();
+    Assembly {
+        tenant_id: input["tenantId"].as_str().unwrap().parse().unwrap(),
+        operation,
+        module_id: "acc-example",
+        from_version: None,
+        to_version: None,
+        version,
+        install,
+        remove_data: input["removeData"].as_bool().unwrap(),
+        consent: input["consent"].clone(),
+        steps,
+        access: input["access"].as_array().unwrap().clone(),
+        adopted: Vec::new(),
+        kept: Vec::new(),
+        data_stays: Value::Null,
+        blockers,
+        warnings: Vec::new(),
+        empty: false,
+        settings: Vec::new(),
+        dead_letters: 0,
+        entitlement_rows: 0,
+    }
+}
+
+#[test]
+fn the_assembly_builds_each_vectors_input() {
+    for plan in vectors()["plans"].as_array().unwrap() {
+        let assembly = assembly_of(&plan["input"]);
+        assert_eq!(assembly.digest_input(), plan["input"], "{}", plan["name"]);
+        assert_eq!(assembly.finish().digest, plan["digest"], "{}", plan["name"]);
+    }
+}
+
+/// Kn-dev spec p4/05 C19: an uninstall lists the install's dead letters as destructive, with their
+/// count; the digest holds the entry, not the count, which moves while the plan waits.
+#[test]
+fn an_uninstall_lists_the_dead_letters_it_deletes() {
+    let file = vectors();
+    let Some(plan) = file["plans"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["input"]["operation"] == "uninstall")
+    else {
+        panic!("a vector uninstalls");
+    };
+    let mut assembly = assembly_of(&plan["input"]);
+    assert!(!assembly.destructive().iter().any(|d| d["type"] == DEAD_LETTERS));
+    assembly.dead_letters = 3;
+    let install = assembly.install.as_ref().unwrap().id;
+    let listed = assembly.destructive();
+    assert!(
+        listed.contains(&json!({"type": DEAD_LETTERS, "key": install, "count": 3})),
+        "{listed:?}"
+    );
+    let digest = assembly.finish().digest;
+    assembly.dead_letters = 7;
+    assert_eq!(assembly.finish().digest, digest);
+}
+
+#[test]
+fn counts_and_warnings_are_not_in_the_digest() {
+    let file = vectors();
+    let plan = &file["plans"][0];
+    let mut assembly = assembly_of(&plan["input"]);
+    assembly.warnings.push(Finding::at(
+        "CREDENTIAL_MISSING",
+        "No credential named relay yet",
+        "/credentials/0",
+    ));
+    assembly.blockers.push(
+        Finding::at(
+            installs::CONSENT_EXCEEDS_CALLER,
+            "You do not hold ACC_EXAMPLE__SYNC",
+            "/permissions/system/0",
+        )
+        .with_meta(json!({"grant": "ACC_EXAMPLE__SYNC"})),
+    );
+    for step in &mut assembly.steps {
+        step.records = Some(Some(42));
+    }
+    let document = assembly.finish();
+    assert_eq!(document.digest, plan["digest"]);
+    assert_eq!(document.attributes["warnings"][0]["code"], "CREDENTIAL_MISSING");
+    assert_eq!(
+        document.attributes["blockers"][0]["code"],
+        installs::CONSENT_EXCEEDS_CALLER
+    );
+    assert_eq!(document.attributes["package"]["steps"][0]["records"], 42);
+}
+
+fn side<'a>(manifest: &'a Value, base_url: Option<&'a str>, source: &'a str) -> Side<'a> {
+    Side {
+        manifest,
+        base_url,
+        ui_sha256: None,
+        source,
+    }
+}
+
+#[test]
+fn widening_table() {
+    let before = json!({
+        "permissions": {
+            "system": ["ACC_EXAMPLE__SYNC"],
+            "objects": [{"collection": "invoices", "actions": ["read"]}],
+            "fields": [{"collection": "invoices", "field": "total", "visibility": "HIDDEN"}],
+        },
+        "egress": {"hosts": ["api.example.com:443"]},
+        "credentials": [{"key": "relay", "type": "smtp-login"}],
+        "requires": [],
+    });
+    let after = json!({
+        "permissions": {
+            "system": ["ACC_EXAMPLE__SYNC", "VIEW_SETUP"],
+            "objects": [{"collection": "invoices", "actions": ["read", "create"]}],
+            "fields": [{"collection": "invoices", "field": "total", "visibility": "READ_ONLY"}],
+        },
+        "egress": {"hosts": ["api.example.com:443", "files.example.com:443"]},
+        "credentials": [{"key": "relay", "type": "smtp-login"}, {"key": "api", "type": "bearer"}],
+        "requires": [{"port": "mail.send", "version": 1}],
+        "jobs": [{"key": "sync", "schedule": "0 * * * *"}],
+    });
+    let mut old = side(&before, Some("https://modules.example.com/acc"), "tenant");
+    let mut new = side(&after, Some("https://modules.example.com/acc/v2"), "tenant");
+    old.ui_sha256 = None;
+    new.ui_sha256 = None;
+    let found = widened(&old, &new);
+    let kinds: Vec<(&str, &str)> = found
+        .iter()
+        .map(|w| (w["kind"].as_str().unwrap(), w["pointer"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("system", "/permissions/system/1"),
+            ("object", "/permissions/objects/0/actions"),
+            ("field", "/permissions/fields/0"),
+            ("capability", "/jobs/0"),
+            ("egress", "/egress/hosts/1"),
+            ("credential", "/credentials/1"),
+            ("requires", "/requires/0"),
+        ]
+    );
+    assert!(widened(&old, &old).is_empty(), "the same version widens nothing");
+    let narrowed = widened(&new, &old);
+    assert!(
+        narrowed.iter().all(|w| w["kind"] != "system" && w["kind"] != "egress"),
+        "a narrower version is no widening: {narrowed:?}"
+    );
+}
+
+#[test]
+fn ui_widens_when_its_bundle_changes() {
+    let manifest = json!({"ui": {"manifest": {"url": "https://modules.example.com/ui.json"}}});
+    let mut old = side(&manifest, None, "tenant");
+    old.ui_sha256 = Some("aa");
+    let mut new = side(&manifest, None, "tenant");
+    new.ui_sha256 = Some("bb");
+    let found = widened(&old, &new);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["kind"], "ui");
+    assert_eq!(found[0]["pointer"], "/ui");
+}
+
+#[test]
+fn source_change_widens() {
+    let manifest = json!({});
+    let found = widened(&side(&manifest, None, "tenant"), &side(&manifest, None, "platform"));
+    assert_eq!(
+        found,
+        [json!({"kind": "source", "pointer": "", "before": "tenant", "after": "platform"})]
+    );
+}
+
+#[test]
+fn base_url_origin_change_widens() {
+    let manifest = json!({});
+    let same_origin = widened(
+        &side(&manifest, Some("https://modules.example.com/a"), "tenant"),
+        &side(&manifest, Some("https://modules.example.com/b"), "tenant"),
+    );
+    assert!(
+        same_origin.is_empty(),
+        "a path change keeps the origin: {same_origin:?}"
+    );
+    for (before, after) in [
+        (Some("https://modules.example.com"), Some("https://other.example.com")),
+        (
+            Some("https://modules.example.com"),
+            Some("https://modules.example.com:8443"),
+        ),
+        (Some("https://modules.example.com"), Some("http://modules.example.com")),
+        (None, Some("https://modules.example.com")),
+        (Some("https://modules.example.com"), None),
+    ] {
+        let found = widened(&side(&manifest, before, "tenant"), &side(&manifest, after, "tenant"));
+        assert_eq!(found.len(), 1, "{before:?} to {after:?}");
+        assert_eq!(found[0]["kind"], "baseUrl");
+    }
+}
+
+fn provided(module: &str, port: &str, version: u64, description: Option<&str>) -> Provided {
+    Provided {
+        module: module.to_owned(),
+        port: port.to_owned(),
+        version,
+        description: description.map(str::to_owned),
+    }
+}
+
+/// Spec p4/03 C12, kn-dev spec p4/07 C3: a required port is met by its namespace's module at the
+/// version or later, an enabled install's or a distribution version's; the consent names the
+/// provider and its description.
+#[test]
+fn required_port_needs_an_enabled_or_distribution_provider() {
+    let manifest = json!({"requires": [
+        {"port": "kn-notify.send", "version": 1},
+        {"port": "acc-search.index", "version": 2, "optional": true},
+        {"port": "acc-files.store", "version": 3},
+    ]});
+    let providers = vec![
+        // The distribution's kn-notify.
+        provided("kn-notify", "kn-notify.send", 1, Some("Sends one templated mail.")),
+        // An enabled install below the version.
+        provided("acc-search", "acc-search.index", 1, None),
+        // A later version meets an earlier requirement.
+        provided("acc-files", "acc-files.store", 4, Some("Stores files.")),
+    ];
+    let (shown, blockers, warnings) = requires(&manifest, &providers);
+    assert_eq!(
+        shown[0],
+        json!({"port": "kn-notify.send", "version": 1, "optional": false, "provider": "kn-notify",
+            "description": "Sends one templated mail."})
+    );
+    assert_eq!(
+        shown[1],
+        json!({"port": "acc-search.index", "version": 2, "optional": true, "provider": null,
+            "description": null})
+    );
+    assert_eq!(shown[2]["provider"], "acc-files");
+    assert_eq!(shown[2]["description"], "Stores files.");
+    assert!(blockers.is_empty());
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].code, "PORT_UNAVAILABLE");
+    assert_eq!(warnings[0].pointer.as_deref(), Some("/requires/1"));
+
+    // No provider: the blocker at the entry.
+    let (shown, blockers, _) = requires(&manifest, &providers[1..]);
+    assert_eq!(shown[0]["provider"], Value::Null);
+    assert_eq!(blockers.len(), 1);
+    assert_eq!(blockers[0].code, "PORT_UNAVAILABLE");
+    assert_eq!(blockers[0].pointer.as_deref(), Some("/requires/0"));
+
+    // Only the port's namespace provides it: another module's entry for the name (a version
+    // stored before C1) is no provider.
+    let foreign = vec![provided("acc-other", "kn-notify.send", 1, None)];
+    let (_, blockers, _) = requires(
+        &json!({"requires": [{"port": "kn-notify.send", "version": 1}]}),
+        &foreign,
+    );
+    assert_eq!(blockers.len(), 1);
+
+    // `provides` reads the description.
+    let found = provides(
+        "acc-files",
+        &json!({"provides": [{"port": "acc-files.store", "version": 4, "description": "Stores files.",
+            "operations": [{"op": "put"}]}]}),
+    );
+    assert_eq!(
+        found,
+        [provided("acc-files", "acc-files.store", 4, Some("Stores files."))]
+    );
+}
+
+fn provider_manifest(ports: &[(&str, u64)]) -> Value {
+    json!({"provides": ports.iter().map(|(port, version)| json!({
+        "port": port, "version": version, "operations": [{"op": "send"}]
+    })).collect::<Vec<_>>()})
+}
+
+fn dependant(install: u128, module: &str, port: &str, version: u64, optional: bool) -> Vec<Required> {
+    required(
+        Uuid::from_u128(install),
+        module,
+        &json!({"requires": [{"port": port, "version": version, "optional": optional}]}),
+    )
+}
+
+/// Kn-dev spec p4/07 C5: an uninstall of a provider an enabled install requires is in use, and
+/// names the dependants.
+#[test]
+fn uninstall_of_a_required_provider_is_in_use() {
+    let before = provider_manifest(&[("acc-mail.send", 2), ("acc-mail.lists", 1)]);
+    let mut dependants = dependant(1, "acc-crm", "acc-mail.send", 1, false);
+    dependants.extend(dependant(2, "acc-shop", "acc-other.thing", 1, false));
+    let finding = in_use("acc-mail", &before, None, &dependants).expect("in use");
+    assert_eq!(finding.code, "MODULE_PORT_IN_USE");
+    assert_eq!(
+        finding.meta,
+        Some(json!({"dependants": [{
+            "tenantModule": Uuid::from_u128(1).to_string(),
+            "moduleId": "acc-crm",
+            "port": "acc-mail.send",
+            "version": 1,
+        }]}))
+    );
+    // Nothing requires its ports: no blocker.
+    assert_eq!(in_use("acc-mail", &before, None, &dependants[1..]), None);
+    assert_eq!(in_use("acc-mail", &before, None, &[]), None);
+}
+
+/// Kn-dev spec p4/07 C5: an upgrade that drops a required port, or serves it below a dependant's
+/// version, is in use; one that keeps it at the version or later is not.
+#[test]
+fn an_upgrade_that_drops_a_required_port_is_in_use() {
+    let before = provider_manifest(&[("acc-mail.send", 2), ("acc-mail.lists", 1)]);
+    let mut dependants = dependant(1, "acc-crm", "acc-mail.send", 2, false);
+    dependants.extend(dependant(2, "acc-shop", "acc-mail.lists", 1, false));
+
+    let dropped = provider_manifest(&[("acc-mail.send", 2)]);
+    let finding = in_use("acc-mail", &before, Some(&dropped), &dependants).expect("dropped");
+    let listed = &finding.meta.as_ref().unwrap()["dependants"];
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["moduleId"], "acc-shop");
+    assert_eq!(listed[0]["port"], "acc-mail.lists");
+
+    let lowered = provider_manifest(&[("acc-mail.send", 1), ("acc-mail.lists", 1)]);
+    let finding = in_use("acc-mail", &before, Some(&lowered), &dependants).expect("lowered");
+    let listed = &finding.meta.as_ref().unwrap()["dependants"];
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["moduleId"], "acc-crm");
+    assert_eq!(listed[0]["version"], 2);
+
+    let kept = provider_manifest(&[("acc-mail.send", 3), ("acc-mail.lists", 1), ("acc-mail.extra", 1)]);
+    assert_eq!(in_use("acc-mail", &before, Some(&kept), &dependants), None);
+    // Enable plans the installed version against itself: nothing is dropped.
+    assert_eq!(in_use("acc-mail", &before, Some(&before), &dependants), None);
+}
+
+/// Kn-dev spec p4/07 C5: an optional dependant blocks neither an uninstall nor an upgrade.
+#[test]
+fn an_optional_dependant_does_not_block() {
+    let before = provider_manifest(&[("acc-mail.send", 2)]);
+    let dependants = dependant(1, "acc-crm", "acc-mail.send", 2, true);
+    assert_eq!(in_use("acc-mail", &before, None, &dependants), None);
+    let dropped = provider_manifest(&[]);
+    assert_eq!(in_use("acc-mail", &before, Some(&dropped), &dependants), None);
+}
+
+#[test]
+fn egress_lists_the_base_url_host_first_once() {
+    let manifest = json!({"egress": {"hosts": ["api.example.com:443", "modules.example.com:443"]}});
+    assert_eq!(
+        egress(&manifest, Some("https://modules.example.com/acc")),
+        ["modules.example.com:443", "api.example.com:443"]
+    );
+}
+
+#[test]
+fn credentials_missing_are_warnings() {
+    let manifest = json!({"credentials": [{"key": "relay", "type": "smtp-login"}, {"key": "api", "type": "bearer"}]});
+    let present = ["api".to_owned()].into_iter().collect();
+    let (shown, warnings) = credentials(&manifest, &present);
+    assert_eq!(
+        shown[0],
+        json!({"key": "relay", "type": "smtp-login", "present": false})
+    );
+    assert_eq!(shown[1]["present"], true);
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].pointer.as_deref(), Some("/credentials/0"));
+}
+
+#[test]
+fn ui_runs_same_origin_only_for_platform_source() {
+    let manifest = json!({"ui": {}});
+    let none = Items::default();
+    assert_eq!(ui(&manifest, Some("cc"), true, &none)["runs"], "same-origin");
+    assert_eq!(
+        ui(&manifest, Some("cc"), false, &none),
+        json!({"sha256": "cc", "runs": "isolated", "components": [], "disclosure": ISOLATED_DISCLOSURE})
+    );
+    assert_eq!(ui(&json!({}), None, false, &none), Value::Null);
+}
+
+/// Kn-dev spec p4/08 C2: a registered version's `consent.ui` lists its components in key order and
+/// says, word for word, what same-origin code can reach; the plan schema accepts it.
+#[test]
+fn ui_consent_has_the_disclosure() {
+    let mut items = Items::default();
+    for (key, name, placements) in [
+        ("acc-plans.renew", "Renew", json!(["record-action"])),
+        ("acc-plans.card", "Plan card", json!(["view", "slot"])),
+    ] {
+        let row = json!({"key": key, "displayName": name, "placements": placements, "propsSchema": {}});
+        items
+            .items
+            .insert(NodeId::new("components", key), row.as_object().unwrap().clone());
+    }
+    let row = json!({"name": "acc-plans.page"});
+    items.items.insert(
+        NodeId::new("ui-views", "acc-plans.page"),
+        row.as_object().unwrap().clone(),
+    );
+    let sha = "a".repeat(64);
+    let consent = ui(
+        &json!({"ui": {"manifest": "ui/ui-manifest.json"}}),
+        Some(&sha),
+        true,
+        &items,
+    );
+    assert_eq!(
+        consent,
+        json!({
+            "sha256": sha,
+            "runs": "same-origin",
+            "components": [
+                {"key": "acc-plans.card", "displayName": "Plan card", "placements": ["view", "slot"]},
+                {"key": "acc-plans.renew", "displayName": "Renew", "placements": ["record-action"]},
+            ],
+            "disclosure": "This module's screens run inside Kelta with the full access of whoever opens them, in every workspace that person is signed in to, platform administration included.",
+        })
+    );
+    let schema: Value = serde_json::from_str(include_str!(
+        "../../../../schemas/modules/tenant-module-plan.v1.schema.json"
+    ))
+    .unwrap();
+    // `#/$defs/ui` and the one definition it refers to (the plan schema's other definitions
+    // refer to the manifest schema, which this test does not need).
+    let defs = json!({"ui": schema["$defs"]["ui"], "sha256": schema["$defs"]["sha256"]});
+    let validator = jsonschema::draft202012::options()
+        .build(&json!({"$defs": defs, "$ref": "#/$defs/ui"}))
+        .unwrap();
+    let errors: Vec<String> = validator.iter_errors(&consent).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+fn body(attributes: Value, relationships: Value, kind: &str) -> Vec<u8> {
+    serde_json::to_vec(&json!({"data": {"type": kind, "attributes": attributes, "relationships": relationships}}))
+        .unwrap()
+}
+
+fn rel(kind: &str) -> Value {
+    json!({"data": {"type": kind, "id": Uuid::nil()}})
+}
+
+fn pointer_of(error: &core_authz::error::ApiError) -> Option<&str> {
+    error.errors().first()?.pointer("/source/pointer")?.as_str()
+}
+
+#[test]
+fn requests_name_what_their_operation_needs() {
+    let version = json!({"moduleVersion": rel("module-versions")});
+    let both = json!({"moduleVersion": rel("module-versions"), "tenantModule": rel("tenant-modules")});
+    let install = json!({"tenantModule": rel("tenant-modules")});
+
+    let ok = parse(
+        &body(json!({"operation": "install"}), version.clone(), installs::PLANS),
+        false,
+    )
+    .unwrap();
+    assert_eq!(ok.operation, Operation::Install);
+    assert!(ok.version.is_some() && ok.install.is_none());
+    parse(
+        &body(json!({"operation": "upgrade"}), both.clone(), installs::PLANS),
+        false,
+    )
+    .unwrap();
+    let removal = parse(
+        &body(
+            json!({"operation": "uninstall", "removeData": true}),
+            install.clone(),
+            installs::PLANS,
+        ),
+        false,
+    )
+    .unwrap();
+    assert!(removal.remove_data);
+
+    for (attributes, relationships, pointer) in [
+        (
+            json!({"operation": "install"}),
+            both.clone(),
+            "/data/relationships/tenantModule",
+        ),
+        (
+            json!({"operation": "upgrade"}),
+            version.clone(),
+            "/data/relationships/tenantModule",
+        ),
+        (
+            json!({"operation": "uninstall"}),
+            both,
+            "/data/relationships/moduleVersion",
+        ),
+        (
+            json!({"operation": "install", "removeData": false}),
+            version.clone(),
+            "/data/attributes/removeData",
+        ),
+        (
+            json!({"operation": "reinstall"}),
+            version.clone(),
+            "/data/attributes/operation",
+        ),
+        (
+            json!({"operation": "install", "planDigest": "x"}),
+            version.clone(),
+            "/data/attributes/planDigest",
+        ),
+    ] {
+        let error = parse(&body(attributes, relationships, installs::PLANS), false).unwrap_err();
+        assert_eq!(error.status(), axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(pointer_of(&error), Some(pointer));
+    }
+
+    let error = parse(
+        &body(json!({"operation": "install"}), version.clone(), installs::APPLIES),
+        true,
+    )
+    .unwrap_err();
+    assert_eq!(pointer_of(&error), Some("/data/attributes/planDigest"));
+    let apply = parse(
+        &body(
+            json!({"operation": "install", "planDigest": "ab", "allowDestructive": true}),
+            version,
+            installs::APPLIES,
+        ),
+        true,
+    )
+    .unwrap();
+    assert_eq!(apply.plan_digest.as_deref(), Some("ab"));
+    assert!(apply.allow_destructive);
+}
+
+#[test]
+fn module_permission_names_carry_the_module_prefix() {
+    assert_eq!(permission_prefix("acc-example"), "ACC_EXAMPLE__");
+    let row = |extra: Value| -> serde_json::Map<String, Value> {
+        let mut row = json!({"name": "ACC_EXAMPLE__SYNC"});
+        row.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        row.as_object().unwrap().clone()
+    };
+    let prefix = permission_prefix("acc-example");
+    assert_eq!(
+        module_permission_problem(&prefix, "ACC_EXAMPLE__SYNC", &row(json!({}))),
+        None
+    );
+    assert!(module_permission_problem(&prefix, "SYNC", &row(json!({}))).is_some());
+    assert!(module_permission_problem(&prefix, "OTHER__SYNC", &row(json!({}))).is_some());
+    assert!(module_permission_problem(&prefix, "ACC_EXAMPLE__", &row(json!({}))).is_some());
+}
+
+#[test]
+fn module_permissions_have_no_data_actions_or_copies() {
+    let prefix = permission_prefix("acc-example");
+    for extra in [
+        json!({"dataActions": ["read"]}),
+        json!({"copies": ["VIEW_SETUP"]}),
+        json!({"platformOnly": true}),
+        json!({"serviceGrantable": false}),
+    ] {
+        let mut row = json!({"name": "ACC_EXAMPLE__SYNC"});
+        row.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        assert!(
+            module_permission_problem(&prefix, "ACC_EXAMPLE__SYNC", row.as_object().unwrap()).is_some(),
+            "{extra}"
+        );
+    }
+    let empty = json!({"name": "ACC_EXAMPLE__SYNC", "dataActions": [], "copies": [], "platformOnly": false});
+    assert_eq!(
+        module_permission_problem(&prefix, "ACC_EXAMPLE__SYNC", empty.as_object().unwrap()),
+        None
+    );
+}
+
+#[test]
+fn decisions_name_the_engine_actions() {
+    use core_config::plan::Action;
+    for (action, decision) in [
+        (Action::Create, "create"),
+        (Action::Update, "update"),
+        (Action::Replace, "update"),
+        (Action::Delete, "delete"),
+        (Action::Adopt, "adopt"),
+        (Action::KeepModified, "keep-modified"),
+        (Action::KeepDeleted, "keep-deleted"),
+        (Action::Orphan, "orphan"),
+    ] {
+        assert_eq!(super::decision(action), decision, "{action:?}");
+    }
+}
+
+#[test]
+fn apply_counts_group_kept_rows() {
+    let step = |decision: &'static str| ShownStep {
+        action: decision,
+        node: NodeId::new("fields", "a.b"),
+        decision,
+        item_hash: String::new(),
+        destructive: false,
+        cascade: Vec::new(),
+        records: None,
+    };
+    let counted = counts(&[
+        step("create"),
+        step("create"),
+        step("keep-modified"),
+        step("keep"),
+        step("orphan"),
+    ]);
+    assert_eq!(
+        counted,
+        json!({"create": 2, "update": 0, "adopt": 0, "delete": 0, "keep": 2, "orphan": 1})
+    );
+}
+
+/// C7, C29: the module host writes the catalog's `moduleWrite: host` types, whatever a version's
+/// files hold, so an uninstall (no files) removes a permission as the writer that created it.
+#[test]
+fn host_types_are_the_catalogs() {
+    use core_model::package::{CORE_FILES, CORE_VERSION};
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    let package = core_model::Package::parse(&files, &core_model::kernel::collections(), CORE_VERSION).unwrap();
+    let registry = core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let types = core_metadata::config::ConfigTypes::new(std::sync::Arc::new(registry));
+    let hosted = crate::plan::host_types(&types);
+    assert!(hosted.contains("permissions"), "{hosted:?}");
+    assert!(
+        !hosted.contains("collections") && !hosted.contains("fields"),
+        "{hosted:?}"
+    );
+    for name in &hosted {
+        assert_eq!(
+            types.collection(name).unwrap().spec.module_write,
+            Some(core_model::ModuleWrite::Host)
+        );
+    }
+}
+
+fn routes_file(routes: Value) -> kn_routes::module::ModuleRoutesFile {
+    kn_routes::module::check_value(&json!({"formatVersion": 1, "routes": routes})).unwrap()
+}
+
+/// Spec p4/06 C6: each kind of change to `module-routes.json` that widens consent, and each that
+/// does not.
+#[test]
+fn route_widening_table() {
+    let base = json!({"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required",
+        "permission": "API_ACCESS"});
+    let with = |change: Value| {
+        let mut route = base.clone();
+        for (name, value) in change.as_object().unwrap() {
+            if value.is_null() {
+                route.as_object_mut().unwrap().remove(name);
+            } else {
+                route[name] = value.clone();
+            }
+        }
+        route
+    };
+    let old = routes_file(json!([base]));
+    let widened = |after: Value| route_widening(Some(&old), Some(&routes_file(after)));
+
+    // Each change that widens: (the new file, the pointer, before, after).
+    for (name, after, pointer, was, now) in [
+        (
+            "an added route",
+            json!([base, {"key": "me", "path": "/me", "methods": ["GET"], "auth": "required",
+                "permission": "API_ACCESS"}]),
+            "/routes/1",
+            Value::Null,
+            json!({"key": "me", "path": "/me", "methods": ["GET"], "kind": "http", "auth": "required",
+                "permission": "API_ACCESS"}),
+        ),
+        (
+            "a route that becomes public",
+            json!([with(json!({"auth": "public", "permission": null}))]),
+            "/routes/0",
+            json!({"auth": "required", "permission": "API_ACCESS"}),
+            json!({"auth": "public", "permission": null}),
+        ),
+        (
+            "a changed permission",
+            json!([with(json!({"permission": "ACC_BILLING__VIEW"}))]),
+            "/routes/0",
+            json!({"auth": "required", "permission": "API_ACCESS"}),
+            json!({"auth": "required", "permission": "ACC_BILLING__VIEW"}),
+        ),
+        (
+            "an added method",
+            json!([with(json!({"methods": ["GET", "POST"]}))]),
+            "/routes/0",
+            json!({"methods": ["GET"]}),
+            json!({"methods": ["GET", "POST"]}),
+        ),
+        (
+            "a changed kind",
+            json!([with(json!({"kind": "sse"}))]),
+            "/routes/0",
+            json!({"kind": "http"}),
+            json!({"kind": "sse"}),
+        ),
+        (
+            "a changed path",
+            json!([with(json!({"path": "/plans/*"}))]),
+            "/routes/0",
+            json!({"path": "/plans"}),
+            json!({"path": "/plans/*"}),
+        ),
+    ] {
+        assert_eq!(
+            widened(after),
+            vec![
+                json!({"kind": "capability", "file": "module-routes.json", "pointer": pointer,
+                "before": was, "after": now})
+            ],
+            "{name}"
+        );
+    }
+
+    // Each change that does not.
+    let wide = routes_file(json!([
+        with(json!({"methods": ["GET", "POST"]})),
+        {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"},
+    ]));
+    for (name, after) in [
+        ("the same file", json!([base])),
+        ("a removed method", json!([with(json!({"methods": ["GET"]}))])),
+        ("a removed route", json!([with(json!({"methods": ["GET", "POST"]}))])),
+        (
+            "a changed timeoutMs",
+            json!([with(json!({"methods": ["GET", "POST"], "timeoutMs": 60000})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"}]),
+        ),
+        (
+            "a changed maxBodyBytes",
+            json!([with(json!({"methods": ["GET", "POST"], "maxBodyBytes": 1024})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "public"}]),
+        ),
+        (
+            "a public route that needs a permission",
+            json!([with(json!({"methods": ["GET", "POST"]})), {"key": "hook", "path": "/hook", "methods": ["POST"], "auth": "required", "permission": "API_ACCESS"}]),
+        ),
+    ] {
+        assert_eq!(
+            route_widening(Some(&wide), Some(&routes_file(after))),
+            Vec::<Value>::new(),
+            "{name}"
+        );
+    }
+    // A version that drops the file widens nothing; a first file widens with every route.
+    assert!(route_widening(Some(&old), None).is_empty());
+    assert_eq!(route_widening(None, Some(&old)).len(), 1);
+    // Several members of one route are one widening.
+    let both = widened(json!([with(
+        json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
+    )]));
+    assert_eq!(both.len(), 1);
+    assert_eq!(
+        both[0]["after"],
+        json!({"auth": "public", "permission": null, "methods": ["GET", "POST"]})
+    );
+}
+
+/// Kn-dev spec p4/08 C17: kn-protocol's `component-compat-vectors.json`, which kn-sdk-web's K8
+/// test passes too: the changed members, the breaking sentences and the module verdict.
+#[test]
+fn component_compat_vectors() {
+    let vectors: Value =
+        serde_json::from_str(include_str!("../../../../schemas/ui/component-compat-vectors.json")).unwrap();
+    let vectors = vectors["vectors"].as_array().unwrap();
+    assert!(vectors.len() >= 15);
+    for vector in vectors {
+        let name = vector["name"].as_str().unwrap();
+        let before = vector["before"].as_object().unwrap();
+        let after = vector["after"].as_object().unwrap();
+        let compat = component_compat(before, after);
+        let verdict = &vector["verdict"];
+        assert_eq!(json!(compat.changed), verdict["changed"], "{name}");
+        assert_eq!(json!(compat.breaking), verdict["breaking"], "{name}");
+        let module = if compat.blocked(before, after) { "blocked" } else { "ok" };
+        assert_eq!(module, verdict["module"], "{name}");
+        // An upgrade's plan: the blocker with the key and the changes.
+        let items = |row: &Map<String, Value>| {
+            let mut items = Items::default();
+            items
+                .items
+                .insert(NodeId::new("components", row["key"].as_str().unwrap()), row.clone());
+            items
+        };
+        let found = component_breaking(&items(before), &items(after));
+        assert_eq!(found.len(), usize::from(module == "blocked"), "{name}");
+        if let Some(finding) = found.first() {
+            assert_eq!(finding.code, "MODULE_COMPONENT_BREAKING");
+            let meta = finding.meta.as_ref().unwrap();
+            assert_eq!(meta["key"], before["key"]);
+            assert!(!meta["changes"].as_array().unwrap().is_empty(), "{name}");
+        }
+    }
+}
+
+/// Kn-dev spec p4/12 C19: a new redirect answer and an added host widen, at the answer's own
+/// pointer; a removed host or answer does not, and a new route carries its answer.
+#[test]
+fn redirect_host_widens() {
+    let route = |answer: Option<Value>| {
+        let mut route = json!({"key": "checkout", "path": "/checkout", "methods": ["POST"], "auth": "required",
+            "permission": "API_ACCESS"});
+        if let Some(answer) = answer {
+            route["answer"] = answer;
+        }
+        route
+    };
+    let redirect = |hosts: &[&str]| json!({"kind": "redirect", "hosts": hosts});
+    let file = |answer: Option<Value>| routes_file(json!([route(answer)]));
+    let widened = |before: Option<Value>, after: Option<Value>| route_widening(Some(&file(before)), Some(&file(after)));
+
+    let one = redirect(&["checkout.example.com"]);
+    let two = redirect(&["checkout.example.com", "pay.example.com"]);
+    for (name, before, after) in [
+        ("a new redirect answer", None, Some(one.clone())),
+        ("an added host", Some(one.clone()), Some(two.clone())),
+    ] {
+        let found = widened(before.clone(), after.clone());
+        assert_eq!(found.len(), 1, "{name}: {found:?}");
+        assert_eq!(found[0]["kind"], "capability", "{name}");
+        assert_eq!(found[0]["file"], "module-routes.json", "{name}");
+        assert_eq!(found[0]["pointer"], "/routes/0/answer", "{name}");
+        assert_eq!(found[0]["before"], json!(before), "{name}");
+        assert_eq!(found[0]["after"], json!(after), "{name}");
+    }
+    for (name, before, after) in [
+        ("a removed host", Some(two.clone()), Some(one.clone())),
+        ("a removed answer", Some(one.clone()), None),
+        ("the same hosts", Some(two.clone()), Some(two.clone())),
+    ] {
+        assert!(widened(before, after).is_empty(), "{name}");
+    }
+    // A new route with a redirect answer widens once, as a route, and shows its hosts.
+    let found = route_widening(None, Some(&file(Some(one.clone()))));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["pointer"], "/routes/0");
+    assert_eq!(found[0]["after"]["answer"], one);
+}
+
+#[test]
+fn an_invalid_tree_is_one_row_blocker_per_problem() {
+    let first = NodeId::new("fields", "orders.amount");
+    let second = NodeId::new("collections", "orders");
+    let mut items = Items::default();
+    for (node, path) in [(&first, "records/fields.json"), (&second, "records/collections.json")] {
+        items.items.insert(node.clone(), serde_json::Map::new());
+        items.files.insert(node.clone(), path.to_owned());
+    }
+    let error = PlanError::TreeInvalid(vec![(1, "bad name".to_owned()), (0, "bad type".to_owned())]);
+    let findings = refusal(&error, &items, &BTreeSet::new());
+    let by_order: Vec<&NodeId> = items.items.keys().collect();
+    assert_eq!(findings.len(), 2);
+    for (finding, (index, detail)) in findings.iter().zip([(1usize, "bad name"), (0, "bad type")]) {
+        let node = by_order[index];
+        assert_eq!(finding.code, "PACKAGE_ROW_INVALID");
+        assert_eq!(
+            finding.meta,
+            Some(json!({"type": node.kind, "key": node.key, "file": items.files[node], "detail": detail}))
+        );
+    }
+}

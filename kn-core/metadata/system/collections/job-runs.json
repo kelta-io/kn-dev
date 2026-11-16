@@ -1,0 +1,139 @@
+{
+  "name": "job-runs",
+  "displayName": "Job runs",
+  "description": "One run of a scheduled job: a due slot or a run now (spec p3/01 C8, C10). Its one write is run now (POST naming scheduledJob); edits and deletes are refused.",
+  "table": "job_run",
+  "kind": "log",
+  "readPermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "writePermission": [
+    "MANAGE_WORKFLOWS"
+  ],
+  "fields": [
+    {
+      "name": "scheduledJob",
+      "type": "LOOKUP",
+      "column": "scheduled_job_id",
+      "required": true,
+      "reference": {
+        "collection": "scheduled-jobs"
+      },
+      "description": "The scheduled job it runs."
+    },
+    {
+      "name": "jobType",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The job type it ran.",
+      "systemMaintained": true
+    },
+    {
+      "name": "trigger",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(SCHEDULE|MANUAL)$"
+      },
+      "description": "SCHEDULE (a slot) or MANUAL (run now).",
+      "systemMaintained": true
+    },
+    {
+      "name": "dueAt",
+      "type": "DATETIME",
+      "description": "The slot; the request time of a manual run.",
+      "systemMaintained": true
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 10,
+        "pattern": "^(QUEUED|RUNNING|SUCCEEDED|FAILED|SKIPPED|CANCELLED)$"
+      },
+      "description": "QUEUED, RUNNING, SUCCEEDED, FAILED, SKIPPED or CANCELLED.",
+      "systemMaintained": true
+    },
+    {
+      "name": "reason",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "Why a run was SKIPPED: OVERLAP or MISSED.",
+      "systemMaintained": true
+    },
+    {
+      "name": "errorCode",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 30
+      },
+      "description": "Why a run FAILED: TIMEOUT, TARGET_MISSING, TARGET_INACTIVE, PARAMETERS_INVALID, HANDLER_FAILED or ABANDONED.",
+      "systemMaintained": true
+    },
+    {
+      "name": "errorDetail",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "The failure, in a sentence.",
+      "systemMaintained": true
+    },
+    {
+      "name": "attempts",
+      "type": "INTEGER",
+      "description": "Attempts made.",
+      "systemMaintained": true
+    },
+    {
+      "name": "queuedAt",
+      "type": "DATETIME",
+      "description": "When the run was queued.",
+      "systemMaintained": true
+    },
+    {
+      "name": "startedAt",
+      "type": "DATETIME",
+      "description": "When it started.",
+      "systemMaintained": true
+    },
+    {
+      "name": "finishedAt",
+      "type": "DATETIME",
+      "description": "When it ended.",
+      "systemMaintained": true
+    },
+    {
+      "name": "durationMs",
+      "type": "INTEGER",
+      "description": "How long it ran.",
+      "systemMaintained": true
+    },
+    {
+      "name": "dryRun",
+      "type": "BOOLEAN",
+      "description": "The run changed nothing.",
+      "systemMaintained": true
+    },
+    {
+      "name": "output",
+      "type": "JSON",
+      "description": "The type's summary of the run, per its outputSchema.",
+      "systemMaintained": true
+    },
+    {
+      "name": "requestedBy",
+      "type": "LOOKUP",
+      "column": "requested_by_id",
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The user who ran it now.",
+      "systemMaintained": true
+    }
+  ]
+}

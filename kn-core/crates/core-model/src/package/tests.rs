@@ -1,0 +1,1114 @@
+//! The package format and its checks (C9, C10).
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::FlowAccess;
+use crate::registry::{DEFAULT_REGEX_BACKTRACK_LIMIT, SystemCollectionRegistry};
+use crate::schema;
+use crate::testing::dump;
+
+fn repo_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// `KN_UPDATE_DOCS=1` rewrites a generated file; otherwise a stale one fails.
+fn check_generated(relative: &str, generated: &str) {
+    let path = repo_root().join(relative);
+    if std::env::var_os("KN_UPDATE_DOCS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, generated).unwrap();
+        return;
+    }
+    let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        on_disk == generated,
+        "{relative} differs from the generated schema: run KN_UPDATE_DOCS=1 cargo test -p core-model, copy it to \
+         kn-protocol, then run scripts/vendor-protocol-schemas.sh"
+    );
+}
+
+/// The embedded list is exactly `metadata/system/`, but the edge's files (kn-core reads those).
+#[test]
+fn core_files_are_the_directory() {
+    let root = repo_root().join("metadata/system");
+    let mut on_disk = BTreeSet::new();
+    let mut stack = vec![root.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                on_disk.insert(path.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    on_disk.retain(|path| !EDGE_FILES.contains(&path.as_str()));
+    let embedded: BTreeSet<String> = CORE_FILES.iter().map(|(p, _)| (*p).to_owned()).collect();
+    assert_eq!(embedded, on_disk, "CORE_FILES lists every file of metadata/system/");
+}
+
+/// C10, check 1: every core file is one of the four documents, with no unknown key, and the
+/// published schemas are the generated ones (kn-protocol validates the same files, its
+/// `examples`, with a JSON Schema validator).
+#[test]
+fn files_match_schema() {
+    for (path, contents) in CORE_FILES {
+        let value: Value = serde_json::from_str(contents).unwrap();
+        let document: PackageDocument = serde_json::from_value(value.clone()).unwrap();
+        let expected = match *path {
+            "package.json" => matches!(document, PackageDocument::Manifest(_)),
+            p if p.starts_with("records/") => matches!(document, PackageDocument::Records(_)),
+            p if p.starts_with("platform/") => matches!(document, PackageDocument::Platform(_)),
+            p if p.starts_with("collections/") => matches!(document, PackageDocument::Collection(_)),
+            _ => false,
+        };
+        assert!(expected, "{path} parsed as {document:?}");
+        assert_eq!(serde_json::to_value(&document).unwrap(), value, "{path} round-trips");
+    }
+    check_generated(
+        &format!("schemas/metadata/{}", schema::PACKAGE_SCHEMA),
+        &schema::package_schema(),
+    );
+    check_generated(
+        &format!("schemas/metadata/{}", schema::FIELD_TYPE_SCHEMA),
+        &schema::field_type_schema(),
+    );
+    let package: Value = serde_json::from_str(&schema::package_schema()).unwrap();
+    assert_eq!(package["$id"], format!("{}{}", schema::ID_BASE, schema::PACKAGE_SCHEMA));
+    assert!(package["anyOf"].as_array().is_some_and(|a| a.len() == 4), "{package}");
+}
+
+/// Check 1: an unknown key, a document of the wrong kind, a file outside the layout.
+#[test]
+fn malformed_files_are_listed() {
+    let files = [
+        ("package.json", r#"{"formatVersion": 2, "id": "core"}"#),
+        (
+            "collections/things.json",
+            r#"{"name": "other", "displayName": "X", "table": "x", "fields": [{"name": "a", "type": "STRING"}]}"#,
+        ),
+        (
+            "records/profiles.json",
+            r#"{"collection": "profiles", "records": [], "extra": 1}"#,
+        ),
+        ("readme.md", "{}"),
+    ];
+    let problems = Package::parse(&files, &[], "0.0.0").unwrap_err();
+    assert_eq!(
+        problems,
+        [
+            "collections/things.json: declares collection other, not things",
+            "records/profiles.json: unknown field `extra`, expected `collection` or `records`",
+            "readme.md: not a package file (package.json, collections/, records/ or platform/)",
+            "package.json: formatVersion 2 is not 1",
+        ]
+    );
+}
+
+fn with_core(extra: &[(&str, &str)]) -> Result<SystemCollectionRegistry, Vec<String>> {
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .copied()
+        .collect();
+    files.extend_from_slice(extra);
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0")?;
+    SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+}
+
+/// C9: a pattern that does not compile is refused when the package is loaded.
+#[test]
+fn invalid_pattern_refused() {
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "[a-z"}}]}"#;
+    let problems = with_core(&[("collections/widgets.json", file)]).unwrap_err();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0].starts_with("collection widgets: field name: pattern does not compile:"),
+        "{problems:?}"
+    );
+    // Look-around and back-references compile (Q16).
+    let file = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING", "validation": {"pattern": "(?=.*[0-9])(a)\\1.*"}}]}"#;
+    let registry = with_core(&[("collections/widgets.json", file)]).unwrap();
+    let pattern = registry
+        .get("widgets")
+        .unwrap()
+        .field("name")
+        .unwrap()
+        .pattern
+        .clone()
+        .unwrap();
+    assert!(pattern.matches("aa1"));
+    assert!(!pattern.matches("ab1"));
+    assert!(!pattern.matches("xaa1"), "the whole value must match");
+}
+
+/// A pattern that backtracks past the cap fails the value instead of hanging (Q16).
+#[test]
+fn backtrack_cap_fails_the_value() {
+    let pattern = crate::registry::Pattern::compile(r"(a|a)*\1b", 1_000).unwrap();
+    assert!(!pattern.matches(&"a".repeat(64)));
+}
+
+/// C10: one run lists every problem of checks 2 to 6 and 9.
+#[test]
+fn semantic_checks_report_every_problem() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "tenancy": "self",
+        "displayField": "label", "immutableFields": ["ghost"],
+        "owner": {"field": "maker", "scope": "ALL"},
+        "fields": [
+          {"name": "name", "type": "STRING"},
+          {"name": "name", "type": "STRING"},
+          {"name": "type", "type": "STRING"},
+          {"name": "size", "type": "SIZE"},
+          {"name": "parent", "type": "MASTER_DETAIL", "reference": {"collection": "tenants"}},
+          {"name": "maker", "type": "LOOKUP", "reference": {"collection": "profiles"}},
+          {"name": "other", "type": "LOOKUP", "reference": {"collection": "nowhere"}},
+          {"name": "plain", "type": "INTEGER", "reference": {"collection": "users"}},
+          {"name": "bare", "type": "LOOKUP"}
+        ]}"#;
+    let me = r#"{"name": "me", "displayName": "Me", "table": "gadget", "naturalKey": ["nope"],
+        "fields": [{"name": "label", "type": "STRING"}]}"#;
+    let records =
+        r#"{"collection": "gadgets", "records": [{"name": "a", "colour": "red"}, {"name": "a"}, {"createdAt": "x"}]}"#;
+    let platform = r#"{"resource": "tiers", "records": []}"#;
+    let manifest = r#"{"formatVersion": 1, "id": "core", "settingNamespaces": ["ui", "ui", "Bad_ns"]}"#;
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| *p != "package.json" && !p.starts_with("platform/"))
+        .copied()
+        .collect();
+    files.extend([
+        ("package.json", manifest),
+        ("collections/gadgets.json", gadgets),
+        ("collections/me.json", me),
+        ("records/gadgets.json", records),
+        ("platform/tiers.json", platform),
+    ]);
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+            .unwrap_err();
+    insta::assert_snapshot!(problems.join("\n"));
+}
+
+/// C10: the format represents all 95 reference definitions. Each converts to a collection
+/// document, round-trips through it, and converts back to the same definition (without the
+/// keys kn names differently: table tenancy flags, audit fields, implied reference details).
+#[test]
+fn format_covers_reference_definitions() {
+    let mut converted = 0;
+    for reference in dump() {
+        let document = to_document(reference);
+        let spec: CollectionSpec = serde_json::from_value(document.clone())
+            .unwrap_or_else(|e| panic!("{}: {e}\n{document:#}", reference["name"]));
+        assert_eq!(
+            serde_json::to_value(&spec).unwrap(),
+            document,
+            "{} round-trips",
+            reference["name"]
+        );
+        let back = from_document(&spec);
+        assert!(
+            back == comparable(reference),
+            "{}\nback:\n{back:#}\nreference:\n{:#}",
+            reference["name"],
+            comparable(reference)
+        );
+        converted += 1;
+    }
+    assert_eq!(converted, 95);
+}
+
+const AUDIT: [&str; 4] = ["createdAt", "createdBy", "updatedAt", "updatedBy"];
+
+fn to_document(reference: &Value) -> Value {
+    let mut out = Map::new();
+    out.insert("name".into(), reference["name"].clone());
+    out.insert("displayName".into(), reference["displayName"].clone());
+    if !reference["description"].is_null() {
+        out.insert("description".into(), reference["description"].clone());
+    }
+    out.insert("table".into(), reference["tableName"].clone());
+    if reference["readOnly"] == true {
+        out.insert("readOnly".into(), json!(true));
+    }
+    if reference["selfScoped"] == true {
+        out.insert("tenancy".into(), json!("self"));
+    }
+    if !reference["displayFieldName"].is_null() {
+        out.insert("displayField".into(), reference["displayFieldName"].clone());
+    }
+    if reference["immutableFields"].as_array().is_some_and(|a| !a.is_empty()) {
+        out.insert("immutableFields".into(), reference["immutableFields"].clone());
+    }
+    if !reference["ownerField"].is_null() {
+        let mut owner = Map::new();
+        owner.insert("field".into(), reference["ownerField"].clone());
+        owner.insert("scope".into(), reference["ownerScope"].clone());
+        if reference["ownerScopeReads"] == false {
+            owner.insert("scopeReads".into(), json!(false));
+        }
+        out.insert("owner".into(), Value::Object(owner));
+    }
+    let fields: Vec<Value> = reference["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| !AUDIT.contains(&f["name"].as_str().unwrap()))
+        .map(|f| {
+            let mut field = Map::new();
+            field.insert("name".into(), f["name"].clone());
+            field.insert("type".into(), f["type"].clone());
+            if !f["columnName"].is_null() {
+                field.insert("column".into(), f["columnName"].clone());
+            }
+            if !f["description"].is_null() {
+                field.insert("description".into(), f["description"].clone());
+            }
+            let required = f["nullable"] == false;
+            if required != (f["type"] == "MASTER_DETAIL") {
+                field.insert("required".into(), json!(required));
+            }
+            if f["unique"] == true {
+                field.insert("unique".into(), json!(true));
+            }
+            if !f["defaultValue"].is_null() {
+                field.insert("default".into(), f["defaultValue"].clone());
+            }
+            if !f["enumValues"].is_null() {
+                field.insert("enum".into(), f["enumValues"].clone());
+            }
+            if let Some(rules) = f["validationRules"].as_object() {
+                let set: Map<String, Value> = rules
+                    .iter()
+                    .filter(|(_, v)| !v.is_null())
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect();
+                if !set.is_empty() {
+                    field.insert("validation".into(), Value::Object(set));
+                }
+            }
+            if let Some(reference) = f["reference"].as_object() {
+                let mut r = Map::new();
+                r.insert("collection".into(), reference["targetCollection"].clone());
+                if !reference["relationshipName"].is_null() {
+                    r.insert("relationshipName".into(), reference["relationshipName"].clone());
+                }
+                field.insert("reference".into(), Value::Object(r));
+            }
+            for (key, name) in [
+                ("immutable", "immutable"),
+                ("serverOnly", "serverOnly"),
+                ("systemMaintained", "systemMaintained"),
+            ] {
+                if f[key] == true {
+                    field.insert(name.into(), json!(true));
+                }
+            }
+            if !f["fieldTypeConfig"].is_null() {
+                field.insert("typeConfig".into(), f["fieldTypeConfig"].clone());
+            }
+            Value::Object(field)
+        })
+        .collect();
+    out.insert("fields".into(), Value::Array(fields));
+    Value::Object(out)
+}
+
+/// The reference definition without what the format makes implicit.
+fn comparable(reference: &Value) -> Value {
+    let mut out = reference.clone();
+    let map = out.as_object_mut().unwrap();
+    map.remove("tenantScoped");
+    map.remove("sharesSystemRows");
+    let fields = map["fields"].as_array_mut().unwrap();
+    fields.retain(|f| !AUDIT.contains(&f["name"].as_str().unwrap()));
+    for field in fields {
+        let f = field.as_object_mut().unwrap();
+        // trackHistory is false on every system field; the reference's other parts follow
+        // from the type (targetField id, relationshipType, cascadeDelete).
+        f.remove("trackHistory");
+        if let Some(r) = f.get_mut("reference").and_then(Value::as_object_mut) {
+            r.remove("targetField");
+            r.remove("relationshipType");
+            r.remove("cascadeDelete");
+        }
+        // A rules object with every rule null says nothing.
+        if f["validationRules"]
+            .as_object()
+            .is_some_and(|r| r.values().all(Value::is_null))
+        {
+            f.insert("validationRules".into(), Value::Null);
+        }
+    }
+    out
+}
+
+fn from_document(spec: &CollectionSpec) -> Value {
+    let mut immutable = spec.immutable_fields.clone();
+    immutable.sort();
+    let fields: Vec<Value> = spec
+        .fields
+        .iter()
+        .map(|f| {
+            let rules = f.validation.as_ref().map(|r| {
+                json!({"minValue": r.min_value, "maxValue": r.max_value, "minLength": r.min_length,
+                       "maxLength": r.max_length, "pattern": r.pattern})
+            });
+            json!({
+                "name": f.name,
+                "type": f.type_key,
+                "nullable": !f.required.unwrap_or(f.type_key == "MASTER_DETAIL"),
+                "immutable": f.immutable,
+                "unique": f.unique,
+                "defaultValue": f.default,
+                "validationRules": rules,
+                "enumValues": f.enum_values,
+                "reference": f.reference.as_ref().map(|r| json!({"targetCollection": r.target(), "relationshipName": r.relationship_name})),
+                "fieldTypeConfig": f.type_config,
+                "columnName": f.column,
+                "description": f.description,
+                "serverOnly": f.server_only,
+                "systemMaintained": f.system_maintained,
+            })
+        })
+        .collect();
+    json!({
+        "name": spec.name,
+        "displayName": spec.display_name,
+        "description": spec.description,
+        "tableName": spec.table,
+        "readOnly": spec.read_only,
+        "selfScoped": spec.tenancy == crate::spec::Tenancy::SelfScoped,
+        "immutableFields": immutable,
+        "displayFieldName": spec.display_field,
+        "ownerField": spec.owner.as_ref().map(|o| &o.field),
+        "ownerScope": spec.owner.as_ref().map_or(json!("NONE"), |o| serde_json::to_value(o.scope).unwrap()),
+        "ownerScopeReads": spec.owner.as_ref().is_none_or(|o| o.scope_reads),
+        "fields": fields,
+    })
+}
+
+/// Spec p1/08 Q9 (check 10): each `readPermission` and `writePermission` name is a system
+/// permission the package knows (its `permissions` records, spec p2/04 C1); an empty list, a
+/// repeated name and a malformed name are refused too.
+/// N20: a permission that serves stored copies cannot also gate a collection.
+#[test]
+fn a_copying_permission_cannot_gate_a_collection() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
+        "readPermission": ["VIEW_ALL_DATA"],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let catalog = CORE_FILES
+        .iter()
+        .find(|(path, _)| *path == "records/permissions.json")
+        .unwrap()
+        .1
+        .replacen(
+            r#"{"name": "VIEW_ALL_DATA","#,
+            r#"{"name": "VIEW_ALL_DATA", "copies": ["users.email"],"#,
+            1,
+        );
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/") && *path != "records/permissions.json")
+        .copied()
+        .collect();
+    files.push(("records/permissions.json", &catalog));
+    files.push(("collections/gadgets.json", gadgets));
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    assert!(
+        problems.iter().any(|p| p.contains("VIEW_ALL_DATA lists copies")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn unknown_permission_name_is_refused() {
+    let gadgets = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget",
+        "readPermission": ["VIEW_ALL_DATA", "MANAGE_GADGETS"],
+        "writePermission": ["MODIFY_ALL_DATA", "MODIFY_ALL_DATA", "lower_case"],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let widgets = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget", "readPermission": [],
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let problems = with_core(&[
+        ("collections/gadgets.json", gadgets),
+        ("collections/widgets.json", widgets),
+    ])
+    .unwrap_err();
+    assert_eq!(
+        problems,
+        [
+            "collection gadgets: readPermission MANAGE_GADGETS is not a known system permission",
+            "collection gadgets: writePermission lists MODIFY_ALL_DATA twice",
+            "collection gadgets: writePermission lower_case must match ^[A-Z][A-Z0-9_]*$",
+            "collection widgets: readPermission is empty",
+        ]
+    );
+    let known = crate::registry::known_permissions(&crate::package::core().unwrap());
+    assert!(known.contains("VIEW_SETUP") && known.contains("MANAGE_USERS") && known.contains("MANAGE_TENANTS"));
+    assert_eq!(
+        known.len(),
+        17,
+        "core's catalog: 16 grantable entries and MANAGE_TENANTS"
+    );
+}
+
+/// Spec p2/04 C1, C14: a system grant names a catalog entry that is not platform-only, and an
+/// entry's `dataActions` are distinct record actions.
+#[test]
+fn grant_records_name_grantable_catalog_entries() {
+    let core_catalog = CORE_FILES
+        .iter()
+        .find(|(p, _)| *p == "records/permissions.json")
+        .unwrap()
+        .1;
+    let mut catalog: serde_json::Value = serde_json::from_str(core_catalog).unwrap();
+    let records = catalog["records"].as_array_mut().unwrap();
+    records.push(
+        serde_json::json!({"name": "MANAGE_GADGETS", "displayName": "Manage Gadgets", "category": "Gadgets",
+        "dataActions": ["read", "read"]}),
+    );
+    records.push(
+        serde_json::json!({"name": "RUN_GADGETS", "displayName": "Run Gadgets", "category": "Gadgets",
+        "dataActions": ["fly"]}),
+    );
+    let catalog = catalog.to_string();
+    let catalog = catalog.as_str();
+    let grants = r#"{"collection": "profile-system-permissions", "records": [
+        {"profileId": "Standard User", "permissionName": "MANAGE_TENANTS"},
+        {"profileId": "Standard User", "permissionName": "NO_SUCH_PERMISSION"}]}"#;
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .map(|&(path, content)| match path {
+            "records/permissions.json" => (path, catalog),
+            "records/profile-system-permissions.json" => (path, grants),
+            _ => (path, content),
+        })
+        .collect();
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    for expected in [
+        "records/permissions.json: MANAGE_GADGETS: dataActions must be distinct values of read, create, edit, delete",
+        "records/permissions.json: RUN_GADGETS: dataActions must be distinct values of read, create, edit, delete",
+        "records/profile-system-permissions.json: MANAGE_TENANTS is held only through the platform-admin grant",
+        "records/profile-system-permissions.json: NO_SUCH_PERMISSION is not a known system permission",
+    ] {
+        assert!(problems.iter().any(|p| p == expected), "{expected} not in {problems:?}");
+    }
+}
+
+/// Spec p2/41 R6, C7: every catalog entry states `setupGrade`, the seeded catalog marks all but
+/// the three ordinary-member permissions, and no ordinary member's profile holds a setup-grade
+/// one. `MANAGE_APPROVALS` is admin-grade (kn-dev spec p3/11 C17).
+#[test]
+fn no_ordinary_profile_holds_a_setup_grade_permission() {
+    let core = crate::package::core().unwrap();
+    let grade = crate::registry::setup_grade_permissions(&core);
+    let known = crate::registry::known_permissions(&core);
+    let ordinary: BTreeSet<String> = ["API_ACCESS", "MANAGE_LISTVIEWS", "VIEW_CREDENTIALS"]
+        .map(str::to_owned)
+        .into();
+    assert_eq!(
+        grade,
+        &known - &ordinary,
+        "every catalog entry but the three is setup-grade"
+    );
+    assert!(crate::registry::no_ordinary_profile_holds_a_setup_grade_permission(&core).is_empty());
+
+    let core_catalog = CORE_FILES
+        .iter()
+        .find(|(p, _)| *p == "records/permissions.json")
+        .unwrap()
+        .1;
+    let mut catalog: serde_json::Value = serde_json::from_str(core_catalog).unwrap();
+    let records = catalog["records"].as_array_mut().unwrap();
+    for record in records.iter_mut() {
+        if record["name"] == "MANAGE_SHARING" {
+            record.as_object_mut().unwrap().remove("setupGrade");
+        }
+    }
+    let catalog = catalog.to_string();
+    let grants = r#"{"collection": "profile-system-permissions", "records": [
+        {"profileId": "Standard User", "permissionName": "API_ACCESS"},
+        {"profileId": "Standard User", "permissionName": "MANAGE_USERS"},
+        {"profileId": "Solution Manager", "permissionName": "API_ACCESS"},
+        {"profileId": "Solution Manager", "permissionName": "VIEW_SETUP"},
+        {"profileId": "Solution Manager", "permissionName": "MANAGE_USERS"},
+        {"profileId": "Read Only", "permissionName": "VIEW_ALL_DATA"}]}"#;
+    let files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/"))
+        .map(|&(path, content)| match path {
+            "records/permissions.json" => (path, catalog.as_str()),
+            "records/profile-system-permissions.json" => (path, grants),
+            _ => (path, content),
+        })
+        .collect();
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0").unwrap();
+    let problems =
+        SystemCollectionRegistry::build(package, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    let ours: Vec<&String> = problems
+        .iter()
+        .filter(|p| p.contains("setup-grade") || p.contains("setupGrade"))
+        .collect();
+    assert_eq!(
+        ours,
+        [
+            "records/permissions.json: MANAGE_SHARING: setupGrade must be stated, true or false",
+            "records/profile-system-permissions.json: profile Standard User is an ordinary member's (API_ACCESS without VIEW_SETUP) and holds the setup-grade MANAGE_USERS",
+        ]
+    );
+}
+
+/// Spec p1/11 X6: every Phase 1 field type names the shell control that renders it (spec p1/11
+/// → Field controls); the keys are catalog data, so a module's type can name its own.
+#[test]
+fn every_phase1_field_type_has_a_catalog_renderer() {
+    let expected = [
+        ("FORMULA", "formula"),
+        ("ROLLUP_SUMMARY", "number"),
+        ("ROLLUP_SUMMARY_DATE", "date"),
+        ("ROLLUP_SUMMARY_DATETIME", "datetime"),
+        ("AUTO_NUMBER", "text"),
+        ("PICKLIST", "picklist"),
+        ("MULTI_PICKLIST", "multi_picklist"),
+        ("STRING", "text"),
+        ("TEXT", "textarea"),
+        ("INTEGER", "integer"),
+        ("LONG", "integer"),
+        ("DOUBLE", "number"),
+        ("BOOLEAN", "checkbox"),
+        ("DATE", "date"),
+        ("DATETIME", "datetime"),
+        ("JSON", "json"),
+        ("LOOKUP", "reference"),
+        ("MASTER_DETAIL", "reference"),
+        // Spec p2/05 D12.
+        ("CURRENCY", "currency"),
+        ("PERCENT", "percent"),
+        ("PHONE", "phone"),
+        ("EMAIL", "email"),
+        ("URL", "url"),
+        ("RICH_TEXT", "rich_text"),
+        ("EXTERNAL_ID", "text"),
+        ("ARRAY", "json"),
+        // Kn-dev spec p4/13 C4.
+        ("ENTITLEMENTS", "json"),
+        ("GEOLOCATION", "geolocation"),
+    ];
+    let package = core().unwrap();
+    let records = &package.records_of("field-types").unwrap().records;
+    let renderers: Vec<(&str, &str)> = records
+        .iter()
+        .map(|r| {
+            (
+                r["key"].as_str().unwrap(),
+                r.get("renderer").and_then(Value::as_str).unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(renderers, expected);
+}
+
+/// Spec p2/03 → Inverse name contract, items 2–5: a package's inverse names are relationship
+/// names, only on reference fields, unique on their target against its fields and the other
+/// inverse names; the registry derives each target's to-many relationships (item 7).
+#[test]
+fn inverse_names_unique_per_target() {
+    let parent = r#"{"name": "widgets", "displayName": "Widgets", "table": "widget",
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let child = |name: &str, inverse: &str| {
+        format!(
+            r#"{{"name": "{name}", "displayName": "X", "table": "{table}",
+            "fields": [{{"name": "name", "type": "STRING"}},
+                       {{"name": "widget", "type": "MASTER_DETAIL",
+                        "reference": {{"collection": "widgets", "inverseName": "{inverse}"}}}},
+                       {{"name": "label", "type": "STRING", "reference": {{"collection": "widgets", "inverseName": "labels"}}}}]}}"#,
+            table = name.replace('-', "_"),
+        )
+    };
+    let parts = child("widget-parts", "parts");
+    let clash = child("widget-bits", "parts");
+    let field = child("widget-names", "name");
+    let reserved = child("widget-links", "links");
+    let problems = with_core(&[
+        ("collections/widgets.json", parent),
+        ("collections/widget-parts.json", &parts),
+        ("collections/widget-bits.json", &clash),
+        ("collections/widget-names.json", &field),
+        ("collections/widget-links.json", &reserved),
+    ])
+    .unwrap_err();
+    let has = |needle: &str| problems.iter().any(|p| p.contains(needle));
+    assert!(
+        has("'parts' is already a field or relationship of 'widgets'"),
+        "{problems:?}"
+    );
+    assert!(
+        has("'name' is already a field or relationship of 'widgets'"),
+        "{problems:?}"
+    );
+    assert!(
+        has("inverseName links is not a valid relationship name"),
+        "{problems:?}"
+    );
+    assert!(
+        has("field label: inverseName applies only to a reference field"),
+        "{problems:?}"
+    );
+
+    let parts = r#"{"name": "widget-parts", "displayName": "Parts", "table": "widget_part",
+        "fields": [{"name": "name", "type": "STRING"},
+                   {"name": "widget", "type": "MASTER_DETAIL",
+                    "reference": {"collection": "widgets", "inverseName": "parts"}}]}"#;
+    let registry = with_core(&[
+        ("collections/widgets.json", parent),
+        ("collections/widget-parts.json", parts),
+    ])
+    .unwrap();
+    let widgets = registry.get("widgets").unwrap();
+    let to_many = widgets.to_many("parts").unwrap();
+    assert_eq!(
+        (to_many.child.as_str(), to_many.field.as_str()),
+        ("widget-parts", "widget")
+    );
+    // Core's seeds (the table of the inverse name contract).
+    let profiles = registry.get("profiles").unwrap();
+    for (name, child) in [
+        ("systemPermissions", "profile-system-permissions"),
+        ("objectPermissions", "profile-object-permissions"),
+        ("fieldPermissions", "profile-field-permissions"),
+    ] {
+        assert_eq!(profiles.to_many(name).unwrap().child, child);
+    }
+    assert_eq!(
+        registry.get("collections").unwrap().to_many("fields").unwrap().child,
+        "fields"
+    );
+}
+
+/// The `ui-messages` records `scripts/vendor-ui-messages.sh` writes from `copy` (area `setup`)
+/// and `app` (area `app`, kn-dev spec p3/12): one row per key, in key order, locale `en`, each on
+/// its own line (spec p2/41 → Copy).
+fn vendored_ui_messages(copy: &str, app: &str) -> String {
+    let setup: Map<String, Value> = serde_json::from_str(copy).unwrap();
+    let app: Map<String, Value> = serde_json::from_str(app).unwrap();
+    let duplicated: Vec<&String> = app.keys().filter(|key| setup.contains_key(*key)).collect();
+    assert!(duplicated.is_empty(), "keys in both copies: {duplicated:?}");
+    let mut messages: Vec<(&String, &str, &Value)> = setup
+        .iter()
+        .map(|(key, text)| (key, "setup", text))
+        .chain(app.iter().map(|(key, text)| (key, "app", text)))
+        .collect();
+    messages.sort_by(|a, b| a.0.cmp(b.0));
+    let rows: Vec<String> = messages
+        .iter()
+        .map(|(key, area, text)| {
+            format!(
+                "    {{\"key\":{},\"locale\":\"en\",\"area\":\"{area}\",\"text\":{}}}",
+                serde_json::to_string(key).unwrap(),
+                serde_json::to_string(text).unwrap()
+            )
+        })
+        .collect();
+    format!(
+        "{{\n  \"collection\": \"ui-messages\",\n  \"records\": [\n{}\n  ]\n}}\n",
+        rows.join(",\n")
+    )
+}
+
+/// Spec p2/41 → Source of the seed: the seed is exactly what the vendor script makes from the
+/// committed copy of kn-shell's `en.json` and kn-core's own app copy, and both are in the
+/// canonical form (sorted keys, two-space indent, final newline) kn-dev's byte-for-byte
+/// comparison relies on.
+#[test]
+fn ui_messages_seed_is_the_vendored_copy() {
+    let copy = include_str!("../../../../metadata/ui-messages.en.json");
+    let app = include_str!("../../../../metadata/ui-messages.app.en.json");
+    let records = include_str!("../../../../metadata/system/records/ui-messages.json");
+    assert_eq!(
+        records,
+        vendored_ui_messages(copy, app),
+        "run scripts/vendor-ui-messages.sh"
+    );
+    for (name, text) in [("ui-messages.en.json", copy), ("ui-messages.app.en.json", app)] {
+        let parsed: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            format!("{}\n", serde_json::to_string_pretty(&parsed).unwrap()),
+            text,
+            "metadata/{name} is not in canonical form"
+        );
+    }
+    let in_package = CORE_FILES
+        .iter()
+        .find(|(path, _)| *path == "records/ui-messages.json")
+        .map(|(_, text)| *text);
+    assert_eq!(in_package, Some(records));
+}
+
+/// The records of the core package file `path`.
+fn core_records(path: &str) -> Vec<Value> {
+    let (_, text) = CORE_FILES.iter().find(|(p, _)| *p == path).unwrap();
+    let file: Value = serde_json::from_str(text).unwrap();
+    file["records"].as_array().unwrap().clone()
+}
+
+/// Spec p3/06 C17 (b): no seeded profile but System Administrator authors flows, since a flow
+/// acts as other users.
+#[test]
+fn solution_manager_has_no_manage_workflows() {
+    let holders: BTreeSet<String> = core_records("records/profile-system-permissions.json")
+        .iter()
+        .filter(|grant| grant["permissionName"] == "MANAGE_WORKFLOWS")
+        .map(|grant| grant["profileId"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(holders, BTreeSet::from(["System Administrator".to_owned()]));
+}
+
+/// Spec p3/06 C17 (a): the catalog says `MANAGE_WORKFLOWS` is admin-grade.
+#[test]
+fn manage_workflows_description_says_admin_grade() {
+    let permissions = core_records("records/permissions.json");
+    let manage = permissions
+        .iter()
+        .find(|permission| permission["name"] == "MANAGE_WORKFLOWS")
+        .unwrap();
+    assert_eq!(
+        manage["description"],
+        "Create and modify flows and scheduled jobs. Admin-grade: a flow acts as other users."
+    );
+    assert_eq!(manage["setupGrade"], true);
+}
+
+/// Spec p3/06 C12: a package collection has no flow access unless its package sets it; kn-core's
+/// sets `users` to `read`, and a user collection's `flowAccess` defaults to `write`.
+#[test]
+fn flow_access_defaults() {
+    let opted = r#"{"name": "gadgets", "displayName": "Gadgets", "table": "gadget", "flowAccess": "read",
+        "fields": [{"name": "name", "type": "STRING"}]}"#;
+    let registry = with_core(&[("collections/gadgets.json", opted)]).unwrap();
+    assert_eq!(registry.get("users").unwrap().spec.flow_access, FlowAccess::Read);
+    assert_eq!(registry.get("gadgets").unwrap().spec.flow_access, FlowAccess::Read);
+    for name in [
+        "tenants",
+        "profiles",
+        "collections",
+        "fields",
+        "flows",
+        "flow-tools",
+        "scheduled-jobs",
+    ] {
+        assert_eq!(registry.get(name).unwrap().spec.flow_access, FlowAccess::None, "{name}");
+    }
+    let collections = registry.get("collections").unwrap();
+    let field = collections.field("flowAccess").unwrap();
+    assert_eq!(field.spec.default, Some(json!("write")));
+    assert!(
+        field.spec.access.is_declared(),
+        "raising it lets flows write: a plan asks consent"
+    );
+    assert_eq!(FlowAccess::parse("write"), FlowAccess::Write);
+    assert_eq!(FlowAccess::parse("bogus"), FlowAccess::None);
+}
+
+/// Kn-dev spec p3/11 C17: `MANAGE_APPROVALS` is setup-grade and says what it grants.
+#[test]
+fn manage_approvals_is_setup_grade() {
+    let core = crate::package::core().unwrap();
+    assert!(crate::registry::setup_grade_permissions(&core).contains("MANAGE_APPROVALS"));
+    let catalog: serde_json::Value = serde_json::from_str(
+        CORE_FILES
+            .iter()
+            .find(|(p, _)| *p == "records/permissions.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let entry = catalog["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "MANAGE_APPROVALS")
+        .unwrap();
+    assert!(entry["description"].as_str().unwrap().contains("Admin-grade"));
+}
+
+/// Kn-dev spec p3/11 C17 (b): the package no longer grants `MANAGE_APPROVALS` to Contract Manager.
+#[test]
+fn contract_manager_has_no_manage_approvals() {
+    let grants: serde_json::Value = serde_json::from_str(
+        CORE_FILES
+            .iter()
+            .find(|(p, _)| *p == "records/profile-system-permissions.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    let held: Vec<&str> = grants["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["permissionName"] == "MANAGE_APPROVALS")
+        .filter_map(|r| r["profileId"].as_str())
+        .collect();
+    assert_eq!(held, ["System Administrator"]);
+}
+
+/// The core package with `path` replaced by `text`.
+fn with_core_file(path: &str, text: &str) -> Result<SystemCollectionRegistry, Vec<String>> {
+    let mut files: Vec<(&str, &str)> = CORE_FILES
+        .iter()
+        .filter(|(p, _)| !p.starts_with("platform/") && *p != path)
+        .copied()
+        .collect();
+    files.push((path, text));
+    let package = Package::parse(&files, &crate::kernel::collections(), "0.0.0")?;
+    SystemCollectionRegistry::build(package, Vec::new(), &["me".to_owned()], DEFAULT_REGEX_BACKTRACK_LIMIT)
+}
+
+/// Kn-dev spec p3/12 C9: the timeline's approval and run sources are four `entries` rows of the
+/// package, after record history, each titled by a message and loaded by the package checks.
+#[test]
+fn activity_sources_rows_load() {
+    with_core(&[]).unwrap();
+    let rows = core_records("records/activity-sources.json");
+    let names: Vec<&str> = rows.iter().map(|row| row["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "record-versions",
+            "approval-submissions",
+            "approval-decisions",
+            "approval-endings",
+            "flow-runs"
+        ]
+    );
+    let row = |name: &str| rows.iter().find(|row| row["name"] == name).unwrap().clone();
+    let pair = json!({"filter[collection][eq]": "{collection}", "filter[record][eq]": "{id}"});
+    for (name, path, time, actor, title, variant, detail) in [
+        (
+            "approval-submissions",
+            "/api/approval-requests",
+            "submittedAt",
+            "submittedBy",
+            "core.activity.approvalSubmitted",
+            None,
+            Some("comment"),
+        ),
+        (
+            "approval-decisions",
+            "/api/approval-assignments",
+            "decidedAt",
+            "approver",
+            "core.activity.approvalDecision",
+            Some("status"),
+            Some("comment"),
+        ),
+        (
+            "approval-endings",
+            "/api/approval-requests",
+            "completedAt",
+            "completedBy",
+            "core.activity.approvalEnded",
+            Some("status"),
+            Some("completionComment"),
+        ),
+        (
+            "flow-runs",
+            "/api/flow-runs",
+            "queuedAt",
+            "actor",
+            "core.activity.flowRun",
+            Some("status"),
+            None,
+        ),
+    ] {
+        let row = row(name);
+        assert_eq!(
+            (
+                &row["kind"],
+                &row["path"],
+                &row["timeField"],
+                &row["actorField"],
+                &row["titleMessage"]
+            ),
+            (
+                &json!("entries"),
+                &json!(path),
+                &json!(time),
+                &json!(actor),
+                &json!(title)
+            ),
+            "{name}"
+        );
+        assert_eq!(row.get("titleVariant"), variant.map(|v| json!(v)).as_ref(), "{name}");
+        assert_eq!(row.get("detailField"), detail.map(|v| json!(v)).as_ref(), "{name}");
+        assert!(row.get("titleField").is_none(), "{name}");
+        if name != "flow-runs" {
+            for (key, value) in pair.as_object().unwrap() {
+                assert_eq!(&row["params"][key], value, "{name}");
+            }
+        }
+    }
+    assert_eq!(
+        row("approval-decisions")["params"]["filter[status][in]"],
+        "APPROVED,REJECTED"
+    );
+    assert_eq!(
+        row("approval-endings")["params"]["filter[status][in]"],
+        "RECALLED,CANCELLED"
+    );
+    assert_eq!(
+        row("flow-runs")["params"],
+        json!({"filter[collection]": "{collection}", "filter[record]": "{id}", "sort": "-queuedAt"}),
+        "the run record scope takes the plain filters (C6)"
+    );
+}
+
+/// Kn-dev spec p3/12 C9: every source's title has its `app` message and one per value its
+/// variant can serve, with the spec's `en` copy; a missing variant message fails the load.
+#[test]
+fn every_activity_message_has_its_variants() {
+    let app: Map<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
+    for (key, text) in [
+        ("core.activity.approvalSubmitted", "Submitted for approval"),
+        ("core.activity.approvalDecision.APPROVED", "Approved at {step}"),
+        ("core.activity.approvalDecision.REJECTED", "Rejected at {step}"),
+        ("core.activity.approvalEnded.RECALLED", "Recalled"),
+        ("core.activity.approvalEnded.CANCELLED", "Approval cancelled"),
+        ("core.activity.flowRun.QUEUED", "{flowDisplayName} queued"),
+        ("core.activity.flowRun.RUNNING", "{flowDisplayName} running"),
+        ("core.activity.flowRun.WAITING", "{flowDisplayName} waiting"),
+        ("core.activity.flowRun.SUCCEEDED", "{flowDisplayName} succeeded"),
+        ("core.activity.flowRun.FAILED", "{flowDisplayName} failed"),
+        ("core.activity.flowRun.CANCELLED", "{flowDisplayName} cancelled"),
+    ] {
+        assert_eq!(app.get(key), Some(&json!(text)), "{key}");
+    }
+    let seeded = core_records("records/ui-messages.json");
+    for key in app.keys() {
+        assert!(
+            seeded.iter().any(|row| row["key"] == *key && row["area"] == "app"),
+            "{key} is an app message of the seed"
+        );
+    }
+
+    // Drop one variant's message: the package no longer loads, naming the row.
+    let without: Vec<Value> = seeded
+        .iter()
+        .filter(|row| row["key"] != "core.activity.flowRun.WAITING")
+        .cloned()
+        .collect();
+    let text = serde_json::to_string(&json!({"collection": "ui-messages", "records": without})).unwrap();
+    let problems = with_core_file("records/ui-messages.json", &text).unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("flow-runs") && p.contains("core.activity.flowRun.WAITING")),
+        "{problems:?}"
+    );
+}
+
+/// Kn-dev spec p3/12 C12: the inbox view, its route and the default menu's counted link.
+#[test]
+fn approvals_inbox_view_route_and_link() {
+    let views = core_records("records/ui-views.json");
+    let view = views.iter().find(|v| v["name"] == "core.approvals.inbox").unwrap();
+    assert_eq!(
+        (&view["area"], &view["active"], &view["published"]),
+        (&json!("app"), &json!(true), &json!(true)),
+        "{view}"
+    );
+    let definition = &view["definition"];
+    let text = definition.to_string();
+    for needle in [
+        "\"kn.page-header\"",
+        "\"core.approvals.inbox.title\"",
+        "\"core.approvals.inbox.waiting\"",
+        "\"core.approvals.inbox.submitted\"",
+        "\"approval-assignments\"",
+        "\"approval-requests\"",
+    ] {
+        assert!(text.contains(needle), "{needle} in {text}");
+    }
+    let routes = core_records("records/ui-routes.json");
+    let route = routes.iter().find(|r| r["name"] == "core.app.approvals").unwrap();
+    assert_eq!(
+        (&route["path"], &route["area"], &route["chrome"], &route["target"]),
+        (
+            &json!("/app/approvals"),
+            &json!("app"),
+            &json!("app"),
+            &json!({"kind": "view", "ref": "core.approvals.inbox"})
+        ),
+        "{route}"
+    );
+    assert!(
+        route
+            .get("permissions")
+            .is_none_or(|p| p.as_array().is_some_and(Vec::is_empty)),
+        "{route}"
+    );
+    let menus = core_records("records/ui-menus.json");
+    let default = menus.iter().find(|m| m["name"] == "default").unwrap();
+    let link = default["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["key"] == "approvals")
+        .unwrap();
+    assert_eq!(
+        link,
+        &json!({"key": "approvals", "route": "core.app.approvals", "icon": "inbox", "count": {
+            "collection": "approval-assignments",
+            "filters": [
+                {"field": "approver", "op": "eq", "value": {"$user": "id"}},
+                {"field": "status", "op": "eq", "value": "PENDING"},
+            ],
+        }})
+    );
+}
+
+/// Kn-dev spec p3/12 C2, C3: the record route lists the five approval actions, and each is a
+/// catalog entry of placement `record-action` with no bundle.
+#[test]
+fn record_route_lists_the_approval_actions() {
+    let keys = [
+        "core.approvals.submit",
+        "core.approvals.approve",
+        "core.approvals.reject",
+        "core.approvals.recall",
+        "core.approvals.cancel",
+    ];
+    let routes = core_records("records/ui-routes.json");
+    let route = routes.iter().find(|r| r["name"] == "core.app.record").unwrap();
+    let actions: Vec<&str> = route["target"]["params"]["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    for key in keys {
+        assert!(actions.contains(&key), "{key} in {actions:?}");
+    }
+    let components = core_records("records/components.json");
+    for key in keys {
+        let entry = components.iter().find(|c| c["key"] == key).unwrap();
+        assert_eq!(entry["placements"], json!(["record-action"]), "{key}");
+        assert!(entry.get("bundle").is_none_or(Value::is_null), "{key}");
+    }
+}

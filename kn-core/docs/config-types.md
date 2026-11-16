@@ -1,0 +1,365 @@
+# Config types
+
+Spec: kn-dev `specs/p2/08-config-schemas-graph.md`. Contracts: kn-protocol
+`schemas/config/` (the meta-schema `config-type-schema.v1`, `config-graph.v1`, the canonical
+vectors, the published `types/<type>.v1.schema.json`) and `openapi/core/config.yaml`.
+
+## What a config type is
+
+A system collection with `kind: config` and `tenancy: tenant` is a config type
+(`core_metadata::config::ConfigTypes`). Every one gets a generated JSON Schema
+(`core_metadata::schema::config_type_schema`), a node per row in the tenant's config graph, and
+the reference guards. The read-only `components` catalog is also a config type (p2/09); route targets reference it
+by key, and its package rows stay outside tenant exports. JSON field schemas may name a
+JSON-pointer fragment of an embedded contract, such as `component.v1#/properties/placements`.
+The published config schema embeds the full resource, including definitions needed by that fragment.
+
+Adding one needs no code here: declare its references (below), run
+`KN_UPDATE_DOCS=1 cargo nextest run -p kn-core published_config_schemas_are_generated`, accept
+the `core_metadata::schema` snapshot, copy `schemas/config/types/<type>.v1.schema.json` to
+kn-protocol and land it there, then run `scripts/vendor-protocol-schemas.sh`. The files under
+`schemas/config/types/` are kn-protocol's published copies: the test fails while a generated
+schema differs from its copy, so any change to a config type's schema (a field, a description,
+an embedded kn-protocol schema) goes to kn-protocol first. The acceptance suite
+(`acceptance/metadata-contract/`) needs a builder for it.
+
+## The item form
+
+What a schema describes and the graph reads (`config::item_form`): the row without `id`,
+`tenantId`, audit, `systemMaintained`, `derived` and `serverOnly` fields; nulls left out; a
+by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
+
+## Declaring references
+
+- A field's `reference` becomes `x-kn-ref`: `LOOKUP` and `MASTER_DETAIL` store the target's id
+  (`by: id`); a `STRING` field with a `reference` stores its natural key (`by: key`). `onDelete`
+  is `cascade` for `MASTER_DETAIL`, else `restrict`, unless `reference.onDelete` says otherwise.
+  `reference.resource` names a platform resource (`scope: platform`). `reference.within: "self"`:
+  the value is the last part of the target's key, the referencing item the rest.
+  `reference.credentialTypes` (spec p3/05 C12, only on a reference to `credentials` or
+  `platform-credentials`) becomes the `x-kn-ref`'s `credentialTypes`: G1 refuses a target of
+  another `credentialType` (`400 reference`); G2's `409 IN_USE` keeps the referenced credential.
+- A property marked `x-kn-secret-binding: true` (a credential type's `propertiesSchema`) is the
+  walker's `Annotation::SecretBinding`: a plan that changes its normalized value is
+  `destructive` (spec p3/05 C7), since the write clears the secret.
+- A `JSON` field with `schema` (the `$id` of a kn-protocol schema vendored under `schemas/` and
+  embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
+  (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
+  (`unique-constraints.v1`: each `fields[]` name, `within: "self"`). Refresh the copies with
+  `scripts/vendor-protocol-schemas.sh`.
+- A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference
+  names (`setting-values.value` against the setting definition's `schema`).
+- `checks::config_type_problems` (P10–P15, run where `wiring` builds the registry) refuses a
+  config type with a `serverOnly` field, a reference to an unknown target, a `schemaFrom`
+  without a reference sibling, a `personalField` that is not a user lookup, a schema the
+  meta-schema refuses, a cycle of required references between types, and a bad `within`.
+
+## Provenance and tree membership
+
+`core`, `module:<id>` (a `package_resource` row), `platform` (a row an `ownership` hook claims:
+a user collection's audit field rows), else `tenant`. `modified`: the recorded hash is not the
+row's. `inTree` = not personal and (tenant, or a modified package item).
+
+## Personal rows (`core_metadata::personal`, `core_authz::personal`)
+
+A type whose collection names a `personalField` holds shared rows (the field is null) and personal
+rows (the field names a user), spec p2/22 P1–P8. The generic routes, the config tree, exports and
+the `find_by` lookups see shared rows only: `core_authz::read_scope` narrows reads, and
+`store::list_shared` serves the rest. A personal row is written only through `/api/me/<type>`, by a
+`Pipeline::for_owner` pipeline: the server sets the owner, a request naming one is refused, another
+user's row answers `404`, the type's hooks do not run, and the write leaves no history and no event.
+A reference guard ignores a personal row, so it never blocks a delete. Anonymizing a user removes
+their rows (binding `personal-rows`).
+
+## Guards (`guards::references::ReferenceGuard`, hook name `reference-guard`)
+
+Bound by `kn_core::wiring::bind` to every config type: the delete guard right after
+`SystemDefinitionGuard`, the validator last.
+
+- **G1**: a by-key or platform reference names an existing target (`reference` at its pointer;
+  a pointer an earlier check reported is skipped). By-id references are p1/03 R16's.
+- **K1**: a composed natural key that collides with another item's (`409 UNIQUE_VIOLATION`).
+- **G2**: a delete whose cascade set has a `restrict` dependant outside it is `409 IN_USE`
+  (`meta.dependants` (first 50), `meta.dependantCount`); `?confirmDestructive=true` does not
+  override it. It is the only "in use" check of every config type: field types and unique
+  constraints have none of their own.
+- **G3**: the cascade set's other items are deleted as `Actor::Definitions`, each with its
+  history.
+- **G4**: a rename of a by-key target is refused while by-key references name it.
+- **G5**: a write that closes a cycle of required references is refused (only for a type on a
+  cycle of required types, `ConfigTypes::may_close_required_cycle`). It reads the whole tenant's
+  graph per write, so a batch of writes (a reset) judges it once instead (below).
+
+Package installs (the loader) do not run the pipeline's hooks; package content is checked by
+P10–P15 and the package checks.
+
+## The export (`core_authz::config_export`, `core_metadata::export`, `core-config-tree`)
+
+`POST /{slug}/api/admin/config/exports` (spec p2/20, its annex, kn-protocol
+`openapi/core/config-exports.yaml`) answers one complete file set or refuses. One read-only
+transaction runs the annex's program: both SHARE guards, the frozen platform facts (tenant,
+guard identities, `export.*` values, `setting_definition`, `package_state`, the platform-admin
+fact), the shared metadata fence, the narrowing, then admission (`API_ACCESS`, `VIEW_SETUP`,
+`CUSTOMIZE_APPLICATION`, not a portal user), the package check and the reads.
+
+- Reads are strict where `config::load` is lenient: a row without a unique natural key or a
+  reference without a target refuses (`EXPORT_REFERENCE_UNRESOLVED`); nothing falls back to a
+  UUID. `export.max-items` bounds every config row read, tree or not.
+- Selection (`export::select`): omitted roots are the tree, `roots: []` nothing. Closures walk the
+  tree's items only; `dependants-with-dependencies` freezes the reverse closure first. Excludes
+  come off last. Targets outside the selection, platform rows included, become
+  `externalRequirements`.
+- A type the caller cannot read or a hidden field of a selected type refuses the whole export
+  (`EXPORT_INCOMPLETE_VISIBILITY`). `protected` and platform-exposure setting values are in no tree
+  for any caller (spec p2/31 C14): `PlatformRows::platform_managed`, so `inTree` is `false` on the
+  read API too. As a root, one is `ROOT_NOT_EXPORTABLE`, or `404` where the read API hides it.
+- `core-config-tree` is the codec: paths, sidecars, overlays, digest, `verify`. It has no database
+  or HTTP dependency, so `kn config export` verifies with the same code.
+- A field's `sidecar: {extension}` publishes `x-kn-sidecar`: the string leaves the item file for
+  an exact-bytes sidecar. The manifest records it; hydrate puts it back.
+
+## Plan and apply (`core_authz::config_plan`, `core_config`)
+
+Spec p2/31. `core_config` is the pure half: `tree` reads a request's files into items, overlays
+and sidecars (`Received`, checked against `TreeLimits` while reading), and `plan` compares them
+with the tenant's rows and orders the steps. It has no database. `core_authz::config_plan` is the
+coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`:
+
+- A plan holds no write lock, reads under the export guards, and leaves no row, history, event or
+  cache change. It is not stored: its id is its digest, and the client sends the tree back.
+- An apply is one connection, one physical transaction, one deadline. It takes the universal lock
+  order of p2/20 (catalog guard `SHARE`, tenant guard, the UI fence, the metadata fence, then
+  `core_authz::grant::LOCK_KEY` when the plan's `touchesAdministrators` says so), admits the caller
+  under those locks with `authz_revision` equal to the stamp, narrows with `narrow_for_apply`,
+  takes the tenant's DDL lock, recomputes the plan and compares digests (`PLAN_STALE`).
+- Writes run through `Pipeline` as `Actor::User` with the apply's `ApplyContext`: every hook runs,
+  on the principal pinned at admission, so a consented lockout commits with its later steps.
+- Before commit `run::converge` reads every affected item back; a difference rolls back with
+  `APPLY_NOT_CONVERGED`. `check_security_commit` then judges the last administrator on the whole
+  result, and public DDL runs last, under `config.apply.public-ddl-lock-timeout-ms`.
+- A lock wait that ends is `503 SCHEMA_BUSY`, at the administrator lock too. Lock waits have their
+  own budget, `config.apply.lock-timeout-ms`, apart from the deadline.
+- Which caller may write a setting is outside the digest (`unwritable` on the plan; `422
+  ITEM_NOT_WRITABLE` at apply). A protected setting is refused for every caller, at the plan.
+- `core.config.approvals` carries the `credential-issuance` tag, so the edge refuses a PAT, and
+  core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
+  after rechecking that the approver is active, admitted, sees the tree and can write each step.
+
+### Bundles (spec p2/36)
+
+A request's `bundle` member (`core_config::bundle`: the manifest, the seed records, the bundle
+digest, the seed ids) makes a plan a bundle plan: always `merge`, a sealed tree, the manifest's
+`requires` checked against the Core package version and `package_install`. Each item is decided by
+the bundle's provenance (`bundle:<name>` in `package_resource`): `create` and `update` stamp a
+`CREATED` row, an existing row without the bundle's provenance is `adopt` (only an `ADOPTED` row is
+written), a tenant edit is `keep-modified`, a tenant delete `keep-deleted`; an item an upgrade drops
+is a destructive `delete` when unedited and an `orphan` (its provenance row dropped) otherwise. The
+`keep-*` steps write nothing and never make a plan non-empty. Apply writes the stamps after
+convergence, hashing the row as it stands, and `package_install` with the bundle digest, in the
+apply's transaction.
+
+Seed records are inserted after the config commit and echo, in their own transaction, through
+`core_api::records::seed` as the caller (every admission, hook and event of `POST /{collection}`),
+with the derived id `bundle::seed_id`; references become the ids of the records they name, and
+records insert after what they reference. Their provenance rows (`seed:<collection>`, no hash) are
+written in a later transaction. A seed failure leaves the config applied: the answer is `201` with
+`meta.outcome: "seed-failed"`, the log row is `partial`, and the next apply of the same bundle
+resumes. A record present with provenance is kept, one deleted by the tenant is never recreated.
+
+### Managed by git (spec p2/37)
+
+`core_authz::hooks::ManagedByGit` is a stage 1a hook of every config type: under the tenant's
+`config.managed-by-git` at `block`, an `Actor::User` create, update or delete outside an apply is
+`403 CONFIG_MANAGED_BY_GIT`. Platform writers, platform admins and personal rows pass. A bundle is
+refused at plan and apply. `GET /{slug}/api/admin/config/state` (`VIEW_SETUP`) answers the mode, the
+last `applied` row and the count of config `record_version` rows since it that were not an apply's
+(`null` both before any apply). The UI manifest carries the mode as `managedByGit`.
+
+## The read API (`core_authz::config_api`)
+
+`/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`
+(`filter[key]`, `filter[provenance]`, `filter[inTree]`, paged 100/1000), `…/graph`
+(`filter[type]`), `…/types/{type}/items/{key}/dependants` and `…/dependencies` (`maxDepth`).
+`VIEW_SETUP` (`403`), never a portal user; `404 NOT_FOUND` for an unknown type; `400
+INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin does not see
+values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
+items list filtered to its key (there is no single-item route).
+
+Each item carries `packageUpdate` (spec p2/41 R25): true when the row is `CREATED` by a package,
+modified, and the embedded package now ships content whose stored hash differs from the hash the
+row was installed from. `…/types/{type}/items/{key}/packaged` answers the embedded item form
+(`packaged-config-items`, id `<type>/<key>`, attributes `configType`, `key`, `item`) under the
+same `VIEW_SETUP` and type read; a deleted package row still has one, an `ADOPTED`, bundle or
+tenant row is `404`. Fields the caller's field grants hide are left out. Each item also carries
+`deleted`: the items list keeps a package row the tenant deleted (`KEEP_DELETED`) that this binary
+can re-create, with `deleted: true`, its packaged item form as `content`, `modified` true and
+`inTree` false.
+
+## Reset (`core_metadata::reset`, `core_authz::config_reset`, p2/41)
+
+`POST /{slug}/api/admin/config/item-resets` (one row by `configType` and `key`, or
+`scope: "admin-ui"`) and the platform admin's
+`POST /{slug}/api/admin/tenants/{tenantId}/config/item-resets` put package rows back to the
+embedded content through `Pipeline`, one transaction, the tenant fence first. One engine serves
+these routes, `kn-core ui reset` and p2/31's apply `reset` step; `provenance::record_reset`
+cleans an updated row's provenance and `provenance::record_recreated` records a re-created row
+`CREATED` with its new id (D7). The engine orders its writes dependencies first in the graph the
+reset leaves and judges G5 there once (`reset::in_order`, `references::required_cycle`); each of
+those writes runs on a `Pipeline::with_judged_cycles` clone, whose reference guard skips its own
+G5 for exactly those items and runs every other check. Rules, answers and collisions:
+[`runbooks/admin-recovery.md`](runbooks/admin-recovery.md).
+
+## Setup audit and config history (p2/19)
+
+`GET /{slug}/api/admin/config/audit` (`core_authz::config_audit`, kn-protocol
+`openapi/core/config-audit.yaml`) is the setup audit trail: a read of `record_version` across the
+config types the caller has Cedar READ on for every row, newest first by (`created_at`, `id`).
+Personal types (`personalField`, such as `ui-menus`) are left out. Filters:
+`filter[configType][eq]`, `filter[recordUUID][eq]`, `filter[actorUUID][eq]`, `filter[since]`,
+`filter[until]` (RFC 3339; the range defaults to the last `history.audit.default-range-seconds`
+and may not exceed `history.audit.max-range-seconds`). Pages are a live keyset: `next` carries
+`filter[before]` (the entries just older than the last one served) and `prev` carries
+`filter[after]` (the entries just newer than the first one served, still newest first), opaque
+positions bound to the filters and the resolved range (a tampered or moved one is `400`, both at
+once is `400`); `page[number]` is `400`. The links are the JSON:API set (spec p2/40 rule 10):
+`first` the newest page, `last` the oldest page of the resolved range (`filter[after]` the
+range's start), `prev`/`next` `null` when no entry lies that way; `meta.page` has `size` only
+(kn-protocol's `keysetPageMeta`, no count). The extra row of each page answers its own
+direction, and one single-row probe the other. `changedFields` lists only tracked fields the
+caller's field security does not hide. `Cache-Control: private, no-store`.
+
+Every entry's `links.self` (spec p2/40 rule 4) is `GET /{slug}/api/admin/config/audit/{id}`, the
+id `<configType>/<recordUUID>/<historyUUID>` percent-encoded as one segment (`%2F`; the edge's
+`/api/admin/**` route keeps it in one segment). It runs the list's caller check and readable
+types and serves the entry with the list's projection; a malformed or unknown id, a type the
+caller cannot audit now, another record's version or another tenant's entry is `404 NOT_FOUND`.
+The range settings do not apply to it.
+
+History routes of a config type (`/api/{type}/{id}/_history`, `…/_history/{n}`, `…/_diff`,
+`/api/{type}/_history`) need `VIEW_SETUP` from a non-portal user besides the type's READ (spec
+p2/19 annex §5, option A): otherwise `403 FORBIDDEN`, detail "Reading the config needs the
+VIEW_SETUP permission". Config edits go through the generic record API, which validates,
+authorizes and versions every write.
+
+## Validation rules (p2/26)
+
+`validation-rules` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>`. Its graph edges name the fields `errorConditionFormula` reads and
+`errorField`, so a used field cannot be deleted. A rule write takes the tenant's DDL lock, which
+serializes the limit count, and bumps the collection's definition version: rules change a pod's
+view through `ConfigChanged` only, and a stale write finds the new version after its statement. The
+collection is also an authorization compiler input: a rule that reads a field hidden from a caller
+closes that caller's write by `evaluateOn` (spec p2/24 §1). Stage 8a runs for every caller but a
+platform writer and the delete cascade's lookup clear.
+
+## Themes (p2/23)
+
+`ui-themes` is a config type keyed by `name` (`docs/ui-routes.md` → Themes). A setting value can
+reference a config item: `ui.theme.active`'s definition schema carries an `x-kn-ref` to
+`ui-themes` by key with `onDelete: restrict`, and `setting-values.value` takes its schema from the
+definition (`x-kn-schema-from`), so the walker finds the reference in a tenant or profile value.
+G1 refuses a value that names no theme, and G2 keeps the theme a value names.
+
+## List views (p2/28)
+
+`list-views` is a config type of `MASTER_DETAIL` rows under a user collection, keyed
+`<collection>:<name>`, with personal rows (`ownerId`, spec p2/22). Every field name it holds
+(`columns`, `filters[].field`, `sort[].field`, `groupBy`, the `modeConfig` fields) is an `x-kn-ref`
+to `fields` `within: {attribute: "collectionId"}`, so G1 refuses an unknown name and a shared view
+keeps its fields (G2, `409 IN_USE`); a personal view is no graph node and restricts nothing (P5).
+The hook `list-view-rules` (`core_authz::list_views`) checks the rest against the collection's
+served definition: each filter through `core_query::grammar::filters`, the sort and group fields
+sortable, the mode fields' types (`laneField` `PICKLIST`, `dateField` `DATE`/`DATETIME`,
+`imageField` `URL`), `pageSize` up to the largest `ui.list.page-sizes`, one default per collection
+and owner (`409 DEFAULT_VIEW_EXISTS`, `meta.existing`), and `ui.list-views.max-personal-per-collection`
+(`400` at `/data/attributes/_record`). `readThrough: "collectionId"` narrows every read to views of
+collections the caller may read (C13).
+
+## Flows (p3/02)
+
+`flows`, `flow-tools` and `trigger-types` are config types keyed by `name`, `key` and `key`
+([`flows.md`](flows.md)). A flow's references are in its JSON: `trigger.type` is an `x-kn-ref` to
+`trigger-types` and every task's `tool`, at any depth of `definition` (parallel branches, map
+iterators), an `x-kn-ref` to `flow-tools`, both by key with `onDelete: restrict`. A subflow tool's
+`flow` is a `STRING` reference to `flows`, so G2 refuses deleting a flow a tool names (`409
+IN_USE`). The definition's own checks are `422` from the hook `flow-rules`, which short-circuits
+the reference guards: an unknown tool is `FLOW_TOOL_UNKNOWN`, not `400 reference`.
+
+## Messages (p2/41)
+
+`ui-messages` is a config type keyed by `key` and `locale` (both immutable), with history,
+provenance and `ConfigChanged`; reads need `VIEW_SETUP`, writes `CUSTOMIZE_APPLICATION` or
+`MODIFY_ALL_DATA`, and `quota.ui-messages` (default 5000) counts the rows, seeded ones included.
+The hook `ui-message-rules` (`core_metadata::ui_messages`) answers `400` field errors:
+
+- `text` is a string, or a plural map (`zero`, `one`, `two`, `few`, `many`, `other`) that holds
+  `other`; each text at most 2000 characters. It is plain text: markup is stored as written and
+  the shell renders it as text.
+- `messageKeyReserved` (at `key`): a create whose key the core package does not ship must start
+  `tenant.` or `label.`. A locale variant of a packaged key is allowed.
+- `messagePlaceholders` (at `text`): a write to a packaged key keeps exactly the `{name}`
+  placeholders of the packaged text, the union over its packaged forms and locales: every form
+  uses only those, and the row uses all of them. The packaged text is read from the embedded
+  package, so the rule binds at the write and an upgrade never rewrites an edited row.
+
+Every write takes the tenant fence (UI input shared, then the tenant's metadata exclusive) before
+its row locks (`Tx::security_fence`, R27). The catalog's delivery and the label overlay are in
+`docs/ui-routes.md` → Messages.
+
+Area `identity` (spec p5/02 C9) holds kn-identity's copy: only a packaged `module.kn-identity.*`
+key may carry it (`messageAreaReserved`, `400` at `area`), a locale variant of a packaged key takes
+the packaged row's area, and `GET /api/ui/messages` never delivers it. Writing an `identity` row
+or a `label.auth-methods.*` row needs `MANAGE_USERS` (`identity-copy-permission`, `403
+FORBIDDEN`).
+
+## Sign-in methods (p5/02)
+
+`auth-methods` is a config type keyed by `name` (`name` and `kind` immutable), with history,
+provenance and `ConfigChanged`; reads need `VIEW_SETUP` or `MANAGE_USERS`, writes
+`MANAGE_USERS`. `kind`, `enabled`, `userTypes`, `provider` and `mfa` are access attributes
+(`x-kn-access`): a plan lists their change under `access`, and a PAT changes them only with
+`config.apply.destructive-by-pat`. Each tenant is provisioned with the seeded `password` row (`userTypes` `["INTERNAL", "PORTAL"]`), in
+the transaction that creates it. The hook `auth-method-rules` (`core_metadata::auth_methods`):
+
+- checks `userTypes` and `mfa` against `auth-method-user-types.v1` and `auth-method-mfa.v1`;
+- `400 AUTH_METHOD_NOT_SERVED` at `userTypes/<i>` or `mfa/required` for a value this release
+  does not serve (user types `INTERNAL` and `PORTAL`, MFA rule `never` today); `400 AUTH_METHOD_PROVIDER_UNEXPECTED` for a
+  `provider` on a kind that names none;
+- `409 AUTH_METHOD_DUPLICATE` (`meta.existing`) for a second row of one kind and provider;
+- sorts `mfa.profiles` on write.
+
+The lockout guard (`auth_methods::lockout`) is not a per-write hook: every path that writes a row
+(the record routes and seed batches, config apply, module package apply, the package loader and
+provisioning, reset) runs it once, after its last write and before its commit, under the tenant's
+metadata fence (`security_metadata_exclusive`, taken before the row locks). A transaction that
+leaves no enabled method whose `userTypes` holds `INTERNAL` is `409 AUTH_METHODS_LOCKOUT`
+(`meta.userType: "INTERNAL"`), so a delete-then-create passes when its end state does. A config
+plan judges its planned end state (`core_config::plan`): it marks every `auth-methods` step
+`blocked` with `blockedBy: AUTH_METHODS_LOCKOUT`, and its apply is that `409`. Migration `0091`'s
+deferred constraint trigger is the database's backstop.
+
+kn-identity reads the enabled rows through `GET /internal/identity/sign-in/{tenantId}`
+(`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data). A tenant with no row at all
+answers `seeded: false` and logs `ERROR` `auth-methods.unseeded`.
+
+## Picklists (p2/15)
+
+`fields.picklist` contains ordered local values or a tenant natural-key `global` source.
+`global-picklists` uses the generic config pipeline, permissions, history, outbox and graph;
+its deletion is restricted while a field refers to it. Options validate exact unique machine
+values, Unicode scalar lengths and presentation colors. Defaults are `fields.defaultValue`
+(`default` in collection definitions), validated against active options. Config edits validate
+controllers, acyclic chains and all mapping references without scanning tenant records.
+
+Controller references use `within: {attribute: "collectionId"}`. Graph traversal composes the
+resolved owning collection key with the controller field name, never splitting keys. Global
+ConfigChanged deliveries reload the tenant's immutable user-definition snapshot, including
+resolved options. Every record write sees one source snapshot; metadata never mutates that
+registry outside ConfigChanged handlers.
+
+The pipeline validates exact membership and retirement against the locked record. Updates
+may retain their own inactive selections. Dependencies check the final merged pair when either
+value changes, so a controller-only invalid change fails before storage/history/outbox. Unrelated
+PATCH leaves historical invalid pairs alone. Multi values use native text arrays and preserve
+order; no JSON/semicolon serialization. Query operators share `core_catalogs::filter` with
+generated field metadata and support exact element, any/all membership and ordered equality.

@@ -1,0 +1,89 @@
+{
+  "name": "ui-themes",
+  "displayName": "UI themes",
+  "description": "A tenant's colors, logo and density per mode (spec p2/23). The caller's effective ui.theme.active names the row the manifest serves; members get a theme only through the manifest.",
+  "table": "ui_theme",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION",
+    "MODIFY_ALL_DATA"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The natural key, and what ui.theme.active names. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The editor's label."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "What the theme is for."
+    },
+    {
+      "name": "tokens",
+      "type": "JSON",
+      "required": true,
+      "description": "Complete light and dark color maps (kn-protocol ui-theme-tokens.v1). Every contrast pair must reach its minimum in each mode; a hook checks it, one error per pair.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-tokens.v1.schema.json"
+    },
+    {
+      "name": "logo",
+      "type": "JSON",
+      "description": "Optional https:// logo URLs per mode (kn-protocol ui-theme-logo.v1); dark defaults to light. Its origin must be in edge.image-origins, or the shell shows the product mark.",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/ui/ui-theme-logo.v1.schema.json"
+    },
+    {
+      "name": "density",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "compact",
+        "normal",
+        "comfortable"
+      ],
+      "default": "compact",
+      "description": "The density when the caller's ui.density is null."
+    },
+    {
+      "name": "defaultMode",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "light",
+        "dark",
+        "system"
+      ],
+      "default": "system",
+      "description": "The mode when the caller's ui.theme.mode is null."
+    }
+  ]
+}

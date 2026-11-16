@@ -1,0 +1,101 @@
+[package]
+name = "kn-core"
+description = "Kelta Next core service and its split-topology binary."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "kn-core"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+async-nats.workspace = true
+core-catalogs.workspace = true
+jiff.workspace = true
+thiserror.workspace = true
+kn-audit.workspace = true
+axum = { workspace = true, features = ["ws"] }
+base64.workspace = true
+clap.workspace = true
+core-api.workspace = true
+core-authz.workspace = true
+core-config-git.workspace = true
+core-events.workspace = true
+core-metadata.workspace = true
+core-modules.workspace = true
+core-wasm.workspace = true
+kn-jose.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+core-query.workspace = true
+core-realtime.workspace = true
+core-search.workspace = true
+core-identity-data.workspace = true
+core-approvals.workspace = true
+core-flow-runs.workspace = true
+core-flows.workspace = true
+core-formula.workspace = true
+core-jobs.workspace = true
+core-settings.workspace = true
+core-protection.workspace = true
+core-storage.workspace = true
+core-tenancy.workspace = true
+core-vault.workspace = true
+futures.workspace = true
+http.workspace = true
+http-body.workspace = true
+opentelemetry.workspace = true
+kn-config.workspace = true
+kn-db.workspace = true
+kn-egress.workspace = true
+kn-jobs.workspace = true
+kn-jsonapi.workspace = true
+kn-routes.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+bytes.workspace = true
+kn-rate.workspace = true
+kn-revocation.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+kn-telemetry.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+core-config-git = { workspace = true, features = ["testing"] }
+bytes.workspace = true
+core-config-tree.workspace = true
+core-metadata = { workspace = true, features = ["testing"] }
+core-authz = { workspace = true, features = ["testing"] }
+core-config.workspace = true
+core-flows = { workspace = true, features = ["testing"] }
+core-query = { workspace = true, features = ["testing"] }
+insta.workspace = true
+jiff.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+kn-jobs = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+tower.workspace = true
+rustls.workspace = true
+rustls-pki-types.workspace = true
+tokio-rustls.workspace = true
+tracing-subscriber.workspace = true

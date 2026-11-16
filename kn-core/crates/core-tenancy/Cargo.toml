@@ -1,0 +1,39 @@
+[package]
+name = "core-tenancy"
+description = "Tenants (spec p1/06): the tenant registry and the TenantScope it gives, the lifecycle rules, provisioning and the tenant reads of the internal API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kn-audit.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+core-settings.workspace = true
+futures.workspace = true
+jiff.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
+kn-db = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

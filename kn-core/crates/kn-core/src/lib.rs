@@ -1,0 +1,941 @@
+//! The Kelta Next core service.
+//!
+//! [`service`] is the one value the binaries wire: `kn-core` runs it alone (split topology) and
+//! kn-dev's `kn` runs it beside identity and edge (all-in-one). It checks the schema, loads the
+//! outbox partitions and checks the streams at startup, runs the outbox relay once ready, and
+//! drains NATS before it closes the pool (slices p1/02, p1/05). It builds the system-collection
+//! registry, the hook bindings and the write pipeline before it starts, and stays not ready until
+//! `migrate` has installed the embedded core package (slice p1/03) and the tenant and settings
+//! registries have loaded (slices p1/04, p1/06). Later slices add the core's other startup
+//! tasks, background tasks and health checks here, and nowhere else.
+
+pub mod admission;
+pub mod audit;
+pub mod audit_writer;
+pub mod cli;
+pub mod collections;
+mod concurrency;
+pub mod config;
+pub mod config_git;
+pub mod edge;
+pub mod extensions;
+pub mod flow_events;
+pub mod flow_records;
+pub mod flow_runs;
+pub mod internal;
+mod lifecycle;
+pub mod migrate;
+pub mod module_deliveries;
+pub mod module_fanout;
+pub mod module_routes;
+pub mod module_seed;
+pub mod module_signing;
+pub mod protection;
+pub mod quota;
+pub mod realtime;
+pub mod record_tools;
+pub mod routes;
+pub mod schema;
+pub mod settings;
+mod startup;
+pub mod streams;
+pub mod tenancy;
+pub mod ui_reset;
+pub mod vault;
+pub mod webhooks;
+pub mod wiring;
+
+#[cfg(test)]
+mod authz_it;
+#[cfg(test)]
+mod modules_it;
+#[cfg(test)]
+mod records_it;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use core_api::RecordsState;
+use core_authz::{Authenticator, AuthzParts, AuthzState, Grants, InternalState, RecordGate};
+use core_metadata::Pipeline;
+use core_metadata::loader::Loader;
+use core_model::SystemCollectionRegistry;
+use core_query::Engine;
+use core_settings::SettingsService;
+use core_settings::api::ApiState;
+use core_settings::internal::{LayersState, QuotaUsageState};
+use core_settings::quota::{OwnedCounts, QuotaMeter, Quotas};
+use core_tenancy::{Provisioner, TenantRegistry};
+use kn_config::{Bootstrap, Secret};
+use kn_db::{Db, DbOptions};
+use kn_nats::{Nats, NatsOptions};
+use kn_outbox::{Outbox, Relay};
+use kn_service::assertion::{AssertionKeys, Verifier};
+use kn_service::{BackgroundTask, BoxError, BuildInfo, Service};
+use kn_settings::Settings;
+
+/// Name of the core service.
+pub const SERVICE_NAME: &str = "core";
+
+/// Services the `kn-core` binary runs. The all-in-one binary runs the union of every split
+/// binary's list (spec p1/01, C17).
+pub const SERVICE_NAMES: &[&str] = &[SERVICE_NAME];
+
+/// Name and version of the `kn-core` binary.
+pub const BUILD: BuildInfo = BuildInfo {
+    name: "kn-core",
+    version: env!("CARGO_PKG_VERSION"),
+};
+
+/// Name of the outbox relay background task.
+pub const OUTBOX_RELAY: &str = "outbox relay";
+
+/// The `aud` of the assertions core accepts (spec p1/06 → Caller identity contract): the edge
+/// names the target service, whichever binary runs it.
+pub const AUDIENCE: &str = "kn-core";
+
+/// The core service. `segments` are the top-level path segments no tenant slug may take
+/// ([`tenancy::CoreSegments`], built from the issuer base `main()` read: spec p1/06 C6, spec
+/// p1/10 Q7); the segment the issuer base adds is logged once here. `field_keys` is the ring
+/// `main()` built ([`config::field_keys_from_env`], spec p2/21 Annex C). `outbound` holds the
+/// roots of core's outbound TLS `main()` read once from `KN_TLS_EXTRA_CA_FILE`
+/// ([`config::egress_roots_from_env`], spec p3/05 C22) and the native modules' addresses
+/// (`KN_NATIVE_MODULE_URLS`, or the all-in-one binary's loopback listener; kn-dev spec p4/07 C16).
+/// `binary` names the NATS
+/// connection (spec p1/05 C23: `kn-core`, or `kn` in the all-in-one binary). `migrate_command` is
+/// the command that migrates this binary's schema and streams, which the startup checks name
+/// while either is behind: [`schema::MIGRATE_COMMAND`] for `kn-core`, `kn migrate` in the
+/// all-in-one binary.
+///
+/// The pool and the NATS client connect in the background, so call it inside a tokio runtime
+/// (`kn_service::serve` does). It refuses to start on a bad `DATABASE_URL`, an unreadable
+/// `NATS_CREDS_FILE`, a `KN_ASSERTION_PUBLIC_KEYS` entry that is not a P-256 public key, an
+/// embedded package that fails its checks, or a hook bound to a name that is neither a collection
+/// nor a platform resource (spec p1/03 C21). Every runtime knob is a live setting (spec p1/04):
+/// the pool's timeouts, the relay, the broadcast, the shutdown and startup timings, the log
+/// filter, the sample ratio and the pattern backtrack limit.
+pub fn service(
+    bootstrap: &Bootstrap,
+    segments: tenancy::CoreSegments,
+    field_keys: Arc<core_protection::FieldKeys>,
+    outbound: config::Outbound,
+    binary: &'static str,
+    migrate_command: &'static str,
+) -> Result<Service, BoxError> {
+    match segments.issuer_segment() {
+        Some(segment) => tracing::info!(%segment, "the issuer base's first path segment is reserved as a tenant slug"),
+        None => tracing::info!("no issuer base path (KELTA_AUTH_ISSUER_URI): no issuer segment is reserved"),
+    }
+    // Kn-dev spec p4/07 C28, D7: the distribution set, read once before the registry is built.
+    module_seed::load_distribution(&bootstrap.database)?;
+    let (db, settings, tenants, preparation) = settings::connect_security(&bootstrap.database, DbOptions::default())?;
+    let registry =
+        wiring::registry_with(settings::regex_backtrack_limit(&settings)).map_err(|problems| problems.join("; "))?;
+    let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
+    let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
+    let (preparation, export) = preparation.with_export_snapshot();
+    // Kn-dev spec p4/11 → Bootstrap: the sandbox's `KN_WASM_*` values, fixed when its engine and
+    // threads are built. A value out of range refuses to start.
+    let wasm = config::wasm_bootstrap_from_env()?;
+    service_on(
+        Wiring {
+            preparation: Arc::new(preparation),
+            export: Arc::new(export),
+            db,
+            nats,
+            settings,
+            tenants,
+            registry: Arc::new(registry),
+            verifier: Verifier::new(keys, AUDIENCE),
+            internal_token: bootstrap.internal_token.clone(),
+            segments,
+            field_keys,
+            outbound,
+            module_lookup: core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup)),
+            wasm,
+        },
+        migrate_command,
+    )
+}
+
+/// What [`service_on`] wires the core service from.
+pub(crate) struct Wiring {
+    pub(crate) preparation: Arc<kn_db::SecurityPreparationAuthority>,
+    /// The configuration export's read-only snapshot authority (spec p2/20).
+    pub(crate) export: Arc<kn_db::ExportSnapshotAuthority>,
+    /// The pool.
+    pub(crate) db: Db,
+    /// The NATS connection.
+    pub(crate) nats: Nats,
+    /// The settings over `db` and `tenants`.
+    pub(crate) settings: Settings,
+    /// The tenant registry.
+    pub(crate) tenants: TenantRegistry,
+    /// The system-collection registry of the embedded core package.
+    pub(crate) registry: Arc<SystemCollectionRegistry>,
+    /// The `Kn-Assertion` verifier (audience [`AUDIENCE`]).
+    pub(crate) verifier: Verifier,
+    /// `KN_INTERNAL_TOKEN`.
+    pub(crate) internal_token: Secret<String>,
+    /// The segments no tenant slug may take.
+    pub(crate) segments: tenancy::CoreSegments,
+    /// The ring that seals and opens protected fields (spec p2/21 Annex A).
+    pub(crate) field_keys: Arc<core_protection::FieldKeys>,
+    /// The roots of core's outbound TLS: webpki plus `KN_TLS_EXTRA_CA_FILE` (spec p3/05 C22).
+    pub(crate) outbound: config::Outbound,
+    /// The resolver of module calls, always behind `NeverLocal` (kn-dev spec p4/02 C11): the
+    /// system's; a test names a local non-loopback address.
+    pub(crate) module_lookup: core_modules::call::SharedLookup,
+    /// The wasm sandbox's bootstrap values (kn-dev spec p4/11): `KN_WASM_*`.
+    pub(crate) wasm: core_wasm::Bootstrap,
+}
+
+/// The core service on a given pool, NATS connection and settings: not ready until the schema
+/// is at head (spec p1/02 C16), the embedded core package is installed (spec p1/03 C2), the
+/// outbox partitions are loaded, the streams exist (spec p1/05 C15) and the tenant, settings and
+/// user-collection registries have loaded (spec p1/04, p1/06, p1/07); then it relays the outbox
+/// and applies config events. It builds the write pipeline with core's hooks, the provisioner, the grant and the
+/// caller check, and serves every route of [`routes`]. Shutdown drains NATS, then closes the
+/// pool (R20).
+pub(crate) fn service_on(wiring: Wiring, migrate_command: &'static str) -> Result<Service, BoxError> {
+    service_observed(wiring, migrate_command).map(|(service, _)| service)
+}
+
+/// What a test observes of a running core service, and never drives.
+#[allow(dead_code, reason = "read by tests only")]
+pub(crate) struct Observed {
+    /// The record and metadata authorization follower (its full builds).
+    pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// The module route proxy, for its budgets (`modules.routes.max-buffered-bytes`).
+    pub(crate) module_routes: module_routes::ModuleRoutes,
+}
+
+/// [`service_on`], and what a test observes of the running service.
+pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) -> Result<(Service, Observed), BoxError> {
+    let Wiring {
+        preparation,
+        export,
+        db,
+        nats,
+        settings,
+        tenants,
+        registry,
+        verifier,
+        internal_token,
+        segments,
+        field_keys,
+        outbound,
+        module_lookup,
+        wasm,
+    } = wiring;
+    // Kn-dev spec p4/14 C2: the issuer base, which the isolated origin may not share.
+    let issuer_base: Option<String> = outbound.principal_tokens.as_ref().map(|p| p.issuer_base.clone());
+    let authorization = Arc::new(core_authz::runtime::TenantAuthorization::new(
+        db.clone(),
+        (*registry).clone(),
+        nats.clone(),
+    ));
+    let outbox = Outbox::new();
+    // Spec p2/11: audit rows have their own queue and relay.
+    let audit_outbox = audit::outbox();
+    let audit_queue = audit::queue(audit_outbox.clone());
+    let audit_metrics = audit::AuditMetrics::new();
+    let audit_details = audit::DetailsSchemas::load()?;
+    let emitter = settings::emitter(outbox.clone(), &nats, &settings).with_audit(audit_queue.clone());
+    let vault_emitter = emitter.clone();
+    let grants = Grants::new(db.clone(), tenants.clone(), emitter.clone());
+    // Kn-dev spec p4/11: the one sandbox of the process and the module-binding runtime on it.
+    // Its code is read from slice 01's store; it reads records through the record entry, bound
+    // below once that exists.
+    let sandbox = core_wasm::Sandbox::start(&wasm)?;
+    let module_bindings = extensions::Runtime::new(
+        sandbox,
+        Arc::new(extensions::code::StoredComponents::new(
+            db.clone(),
+            Arc::new(core_modules::store::PgBlobs),
+            tenants.clone(),
+        )),
+        settings.clone(),
+    );
+    let hooks = wiring::hooks_with_authorization(
+        &registry,
+        &settings,
+        &grants,
+        &authorization,
+        Some(module_bindings.clone()),
+    )
+    .map_err(|problems| problems.join("; "))?;
+    // Spec p2/06: the quota catalog feeds the write pipeline's quota stage (8b).
+    let quotas = Quotas::new(db.clone(), settings.clone()).with_owned(OwnedCounts::default().with(
+        core_modules::api::OwnVersions::RESOURCE,
+        Arc::new(core_modules::api::OwnVersions),
+    ));
+    let hooks = Arc::new(hooks);
+    authorization.bind_hooks(hooks.clone());
+    let pipeline = Pipeline::new(registry.clone(), hooks, emitter.clone())
+        .with_quota(Arc::new(quotas.clone()))
+        .with_field_keys(field_keys.clone())
+        .with_record_lock(core_approvals::record_lock());
+    let provisioner = Provisioner::new(
+        pipeline.clone(),
+        Loader::new(registry.clone(), emitter),
+        settings.clone(),
+        Arc::new(segments),
+    );
+    let relay = Arc::new(Relay::new(
+        &db,
+        outbox.clone(),
+        Arc::new(nats.clone()),
+        settings::relay(&settings),
+    ));
+    let audit_relay = Arc::new(Relay::new(
+        &db,
+        audit_outbox.clone(),
+        Arc::new(nats.clone()),
+        settings::relay(&settings),
+    ));
+    let audit_pass = audit::pending::Source::new(db.clone(), settings.clone(), tenants.clone(), audit_metrics.clone());
+    let audit_writer = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        audit_writer::SUBSCRIPTION,
+        audit_writer::handler(audit_writer::AuditWriter::new(
+            db.clone(),
+            tenants.clone(),
+            audit_metrics.clone(),
+            audit_details.clone(),
+            outbox.clone(),
+        )),
+        settings::work(&settings),
+    ));
+    // Spec p2/32: the search index, its consumer and its background task.
+    let search_indexer =
+        core_search::indexer::Indexer::new(registry.catalog().clone(), core_search::metrics::Metrics::global());
+    let search_tenants: Arc<dyn core_storage::TenantSource> = Arc::new(collections::Scopes(tenants.clone()));
+    let search_consumer = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        core_search::consumer::SUBSCRIPTION,
+        core_search::consumer::handler(core_search::consumer::SearchIndexer::new(
+            db.clone(),
+            search_tenants.clone(),
+            settings.clone(),
+            search_indexer.clone(),
+        )),
+        settings::work(&settings),
+    ));
+    let search_jobs =
+        core_search::jobs::Jobs::new(db.clone(), search_tenants, settings.clone(), search_indexer.clone());
+    // Spec p3/01: the scheduler and the job workers; spec p3/04: the retention types, and the job
+    // port to kn-notify's internal listener when this install runs one. Spec p3/03: the workers
+    // also run the flow engine's step jobs and the `flow.run` job type, on the workers' own queue
+    // so a step that enqueues the next wakes them.
+    let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
+    let job_queue = core_jobs::engine::queue();
+    let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
+    let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
+        .with_authorization(authorization.clone())
+        .with_settings(settings.clone());
+    let engine = Engine::new(pipeline.clone(), collections.clone())
+        .with_metadata_source(authorization.clone())
+        .with_cascade_authority(Arc::new(core_authz::records::BundleCascadeAuthority(
+            authorization.clone(),
+        )));
+    let realtime = realtime::service(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        engine.clone(),
+        db.clone(),
+        settings.clone(),
+        tenants.clone(),
+    );
+    // Spec p3/14 C8 (c): the webhook flows, changed only by `ConfigChanged` on `flows`.
+    let webhook_registry = webhooks::WebhookRegistry::new(db.clone(), tenants.clone());
+    // Kn-dev spec p4/08 C6: the registry versions' UI files, loaded by the startup task `module ui
+    // index` and changed only by `ConfigChanged` on `module-versions`.
+    let module_ui =
+        core_modules::ui_files::UiFiles::of(db.clone(), Arc::new(core_modules::store::PgBlobs), settings.clone());
+    // Kn-dev spec p4/14 C7, C9: the tenant versions' isolated UI, loaded by the startup task `module
+    // isolated ui index` and changed only by `ConfigChanged` on `tenant-modules` and `tenants`. Its
+    // handlers only queue their work for the index's own worker, so no store read holds back the
+    // dispatcher's later handlers (authorization's among them); registering them here puts its
+    // `ui-isolated-modules` name among those the hub follows.
+    let isolated_ui = core_modules::isolated_ui::IsolatedUi::of(
+        db.clone(),
+        Arc::new(core_modules::store::PgBlobs),
+        tenants.clone(),
+        module_ui.clone(),
+        settings.clone(),
+        issuer_base.clone(),
+        outbox.clone(),
+        auth.clone(),
+    );
+    let dispatcher = realtime::follow(
+        isolated_ui.follow(settings::follow_authorization(
+            settings::follow_quotas(
+                settings::authorization_dispatcher(&settings, &tenants, &collections, &authorization, &realtime),
+                &quotas,
+            ),
+            &authorization,
+        )),
+        &registry,
+        &realtime,
+    );
+    let dispatcher = webhook_registry.follow(dispatcher);
+    // Kn-dev spec p4/11 → Warm-up: after the user-collection registry applied a `tenant-modules`
+    // change, the tenant's enabled bindings' code is compiled in the background.
+    let dispatcher = extensions::follow(dispatcher, &module_bindings, &collections);
+    // Kn-dev spec p4/02 C4: the module signing rings, loaded by the startup task and changed only
+    // by `ConfigChanged` on `module-signing-keys`.
+    let module_rings = core_modules::signing::Rings::new(db.clone(), field_keys.clone());
+    let dispatcher = module_rings.follow(dispatcher);
+    let dispatcher = module_ui.follow(dispatcher);
+    // Kn-dev spec p4/06 C20: this replica's open module route streams, checked again after every
+    // other handler applied a change (rule 3), with the realtime socket's revocation view.
+    let module_streams = module_routes::streams::Streams::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        db.clone(),
+        tenants.clone(),
+        realtime.revocations().clone(),
+    );
+    let dispatcher = module_routes::streams::follow(dispatcher, &registry, &module_streams);
+    // Kn-dev spec p4/05 C10: the per-install delivery consumers, changed only by `ConfigChanged`
+    // on `tenant-modules` (and updated in place on a settings change).
+    let module_deliveries = module_deliveries::Supervisor::new(db.clone(), tenants.clone(), nats.clone(), &settings);
+    let dispatcher = module_deliveries.follow(dispatcher);
+    // Kn-dev spec p4/02 C11, C22: the module call client and its principal-token cache.
+    let (module_calls, module_token_invalidations) = match module_signing::calls::client(
+        &module_rings,
+        &settings,
+        &outbound,
+        module_lookup,
+        &internal_token,
+        &nats,
+        settings::broadcast(&settings),
+    )? {
+        Some((calls, task)) => (Some(calls), Some(task)),
+        None => (None, None),
+    };
+    let native_addresses = outbound.native_modules.clone();
+    // Kn-dev spec p4/07 C15, C16: the native call client, when this process reaches any native
+    // module.
+    let native_calls = (!outbound.native_modules.is_empty()).then(|| {
+        core_modules::native::NativeClient::new(
+            outbound.native_modules.clone(),
+            module_rings.clone(),
+            settings.clone(),
+            core_modules::token::Metrics::global(),
+        )
+    });
+    let admission_token = internal_token.clone();
+    let records = RecordsState::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        engine.clone(),
+        db.clone(),
+        settings.clone(),
+        dispatcher.clone(),
+    )
+    // Spec p3/05 C3, C5: the secret leaves a credential write's body; answers carry the
+    // computed attributes.
+    .with_extension(vault::CREDENTIALS, Arc::new(vault::Extension))
+    // Spec p3/14 C14: a flow's computed `webhookUrl`.
+    .with_extension(
+        webhooks::FLOWS,
+        Arc::new(webhooks::UrlExtension::new(settings.clone(), tenants.clone())),
+    )
+    // Kn-dev spec p4/04 C20, C31: an install's computed `resolvedSettings` and `health`; p4/05 C17:
+    // its `deadLetters`.
+    .with_extension(
+        core_modules::health_api::EXTENDED,
+        Arc::new(core_modules::health_api::InstallAttributes),
+    )
+    // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
+    .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
+    // Kn-dev spec p4/11 → Host functions: a capability's record reads go through this entry, as
+    // its install's principal.
+    module_bindings.bind(records.clone());
+    // Kn-dev spec p3/06: the record tools run in their step's transaction, through the record
+    // entry the API uses, as the run's actor.
+    // Kn-dev spec p4/04 C3: the module host calls installed modules' actions. It is built below,
+    // from parts made after the engine, and put in this slot there.
+    let module_actions = core_flow_runs::ModuleSlot::new();
+    let flow_engine = core_flow_runs::Engine::new(
+        db.clone(),
+        settings.clone(),
+        job_queue.clone(),
+        outbox.clone(),
+        record_tools::tools(records.clone()).with_modules(module_actions.clone()),
+    );
+    // Spec p3/09 C6: events of triggerable entries start event flows on the same queue.
+    let flow_events = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        flow_events::SUBSCRIPTION,
+        flow_events::handler(flow_events::FlowEvents::new(
+            db.clone(),
+            tenants.clone(),
+            settings.clone(),
+            core_flow_runs::events::EventRuns::new(job_queue.clone()),
+        )),
+        settings::work(&settings),
+    ));
+    // Spec p3/07 C3: record changes start record flows on the same queue, their state projected
+    // through the record entry as each run's actor.
+    let flow_records = Arc::new(kn_nats::work::Work::new(
+        &nats,
+        flow_records::SUBSCRIPTION,
+        flow_records::handler(flow_records::FlowRecords::new(
+            db.clone(),
+            tenants.clone(),
+            settings.clone(),
+            records.clone(),
+            core_flow_runs::records::RecordRuns::new(job_queue.clone()),
+        )),
+        settings::work(&settings),
+    ));
+    // Kn-dev spec p4/05 C6: the module fan-out copies subscribed events to `KN_MODULE_DELIVERIES`.
+    let fanout = |source| {
+        Arc::new(kn_nats::work::Work::new(
+            &nats,
+            module_fanout::Source::subscription(source),
+            module_fanout::handler(module_fanout::ModuleFanout::new(
+                db.clone(),
+                tenants.clone(),
+                settings.clone(),
+                nats.clone(),
+                source,
+            )),
+            settings::work(&settings),
+        ))
+    };
+    let fanout_records = fanout(module_fanout::Source::Records);
+    let fanout_events = fanout(module_fanout::Source::Events);
+    let flow_run_job = core_flow_runs::FlowRunJob::new(db.clone(), settings.clone(), job_queue.clone());
+    let vault_closer = (db.clone(), vault_emitter.clone(), settings.clone());
+    let authz_state = AuthzState::new(AuthzParts {
+        auth: auth.clone(),
+        grants,
+        provisioner,
+        pipeline: pipeline.clone(),
+        db: db.clone(),
+        tenants: tenants.clone(),
+        settings: settings.clone(),
+        dispatcher: dispatcher.clone(),
+    })
+    .with_authorization(authorization.clone())
+    .with_security_preparation(preparation.clone())
+    .with_export_snapshot(export.clone(), settings::request_deadline(&settings))
+    .with_records(records.clone())
+    // Kn-dev spec p4/08 C7: the manifest's module bundles, each UI from the index.
+    .with_module_bundles(Arc::new(module_ui.clone()))
+    // Kn-dev spec p4/14 C9: the manifest's isolated modules, each version from the isolated index.
+    .with_isolated_modules(Arc::new(isolated_ui.clone()));
+    // Spec p3/14: the webhook receiver, its verify-only capability and its run start.
+    let webhook_state = webhooks::WebhookState::new(
+        auth.clone(),
+        settings.clone(),
+        webhook_registry,
+        vault::webhook::Capability::new(db.clone(), settings.clone(), vault_emitter.clone(), field_keys.clone()),
+        core_flow_runs::WebhookStart::new(db.clone(), settings.clone(), core_jobs::engine::queue()),
+    );
+    // Spec p3/15: the git connector, its queue kind and its drift job type.
+    let config_git = config_git::ConfigGit::new(config_git::ConfigGitParts {
+        db: db.clone(),
+        settings: settings.clone(),
+        emitter: vault_emitter.clone(),
+        authz: authz_state.clone(),
+        records: records.clone(),
+        capability: vault::config_git::Capability::new(
+            db.clone(),
+            vault_emitter.clone(),
+            settings.clone(),
+            field_keys.clone(),
+        ),
+        transport: Arc::new(config_git::transport::EgressTransport::new(
+            Arc::new(
+                kn_egress::Egress::new(&outbound.egress_roots)
+                    .map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+            ),
+            settings.clone(),
+        )),
+        clock: Arc::new(core_config_git::client::SystemClock),
+    });
+    // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
+    let module_egress = Arc::new(
+        kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+    );
+    let module_policy: core_modules::fetch::PolicySource = {
+        let settings = settings.clone();
+        Arc::new(move || vault::credential_test::policy(&settings.platform()))
+    };
+    let modules_state = core_modules::api::ModulesState::new(
+        records.clone(),
+        authz_state.clone(),
+        vault_emitter.clone(),
+        Arc::new(core_modules::fetch::Fetcher::new(module_egress, module_policy)),
+        Arc::new(core_modules::store::PgBlobs),
+    )
+    // Kn-dev spec p4/14 C2: the "off" decision compares the isolated origin with the issuer's.
+    .with_issuer(issuer_base.clone())
+    // Kn-dev spec p4/03: the install routes and the lifecycle notices, on the workers' queue so an
+    // apply that enqueues a notice wakes them.
+    .with_installs(core_modules::installs::api::InstallParts::new(
+        pipeline.clone(),
+        job_queue.clone(),
+    ))
+    // Kn-dev spec p4/04: what a call to a module needs: the signed client and a tenant's slug.
+    .with_invocation(core_modules::api::Invocation {
+        calls: module_calls.clone(),
+        native: native_calls.clone(),
+        tenants: tenants.clone(),
+    })
+    // Kn-dev spec p4/11 → Install checks: a JavaScript bundle's check is the engine's compile.
+    .with_bundle_check(module_bindings.clone());
+    // Kn-dev spec p4/07 C9: the port broker's route for system modules, verifying kn-identity's
+    // system calls with its own JWKS.
+    let internal_calls = internal::InternalCalls::new(
+        modules_state.clone(),
+        settings.clone(),
+        tenants.clone(),
+        internal_token.clone(),
+        outbound
+            .principal_tokens
+            .as_ref()
+            .map(|tokens| internal::Identity {
+                internal_url: tokens.identity_internal_url.clone(),
+                issuer_base: tokens.issuer_base.clone(),
+            })
+            .as_ref(),
+    );
+    // Kn-dev spec p4/05 C11: the delivery handler of every install's consumer.
+    module_deliveries.set_handler(module_deliveries::DeliveryHandler::new(
+        db.clone(),
+        tenants.clone(),
+        settings.clone(),
+        records.clone(),
+        core_modules::deliveries::Deliveries::new(modules_state.clone()),
+    ));
+    // Kn-dev spec p4/04 C30: the probe of an open breaker, one queue job per open breaker.
+    let module_probes = core_modules::health::ProbeHandler(core_modules::health::Monitor::new(modules_state.clone()));
+    // Kn-dev spec p4/04 C3: the flow engine's `module` tools run through the module host.
+    module_actions.set(Arc::new(core_modules::actions::ActionCalls::new(modules_state.clone())));
+    let module_notices =
+        core_modules::installs::notices::NoticeHandler::new(modules_state.clone(), module_calls.clone());
+    let job_workers = core_jobs::engine::workers_with(
+        db.clone(),
+        tenants.clone(),
+        settings.clone(),
+        job_queue,
+        core_jobs::engine::Engines {
+            audit_queue: audit_queue.clone(),
+            monthly_quotas: core_settings::quota::monthly_keys(),
+            module_jobs: Some(Arc::new(core_modules::jobs::JobCalls::new(modules_state.clone()))),
+            types: vec![
+                (core_flow_runs::JOB_TYPE, Arc::new(flow_run_job)),
+                (config_git::DRIFT_TYPE, config_git.drift_handler()),
+            ],
+            handlers: vec![
+                (core_flow_runs::STEP_KIND, Arc::new(flow_engine)),
+                (config_git::PUSH_KIND, config_git.push_handler()),
+                (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
+                (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
+            ],
+        },
+    );
+    let git_windows = (db.clone(), vault_emitter.clone(), tenants.clone());
+    let module_signing = module_signing::state(
+        module_rings.clone(),
+        authz_state.clone(),
+        db.clone(),
+        vault_emitter.clone(),
+        settings.clone(),
+        internal_token.clone(),
+    )
+    .with_calls(module_calls.clone());
+    let module_rotation = module_signing::rotation_task(
+        module_rings.clone(),
+        vault_emitter.clone(),
+        settings.clone(),
+        module_signing::Metrics::global(),
+    );
+    // Spec p3/05 stage C: tests, platform credentials and the read capability.
+    let vault_state = vault::VaultState::new(vault::VaultParts {
+        records: records.clone(),
+        authz: authz_state.clone(),
+        db: db.clone(),
+        settings: settings.clone(),
+        emitter: vault_emitter,
+        keys: field_keys,
+        outbound,
+        token: internal_token.clone(),
+        native: native_calls.clone(),
+        tenants: tenants.clone(),
+    })?;
+    // Kn-dev spec p4/06 C13: the module route proxy.
+    let module_route_proxy = module_routes::ModuleRoutes::new(
+        RecordGate::new(auth.clone(), db.clone())
+            .with_authorization(authorization.clone(), settings.clone())
+            .with_security_preparation(preparation.clone()),
+        db.clone(),
+        settings.clone(),
+        module_calls,
+        module_streams.clone(),
+    )
+    .with_admission(modules_state.clone());
+    let observed_routes = module_route_proxy.clone();
+    let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
+    let state = routes::CoreState::new(
+        LayersState::new(
+            settings::layers(&db, &tenants),
+            settings::request_deadline(&settings),
+            internal_token.clone(),
+        ),
+        ApiState::new(
+            // Kn-dev spec p4/14 C2: the isolated origin may not share the issuer's.
+            SettingsService::new(db.clone(), settings.clone(), pipeline.clone(), dispatcher.clone())
+                .with_issuer(issuer_base.clone()),
+            Arc::new(auth.clone()),
+        )
+        .with_quotas(quotas.clone())
+        .with_tenants(Arc::new(tenants.clone())),
+        QuotaUsageState::new(
+            db.clone(),
+            QuotaMeter::new(quotas.clone()),
+            Arc::new(tenants.clone()),
+            settings::request_deadline(&settings),
+            internal_token.clone(),
+        ),
+        authz_state,
+        InternalState::new(db.clone(), internal_token.clone())
+            .with_templates(registry.clone())
+            .with_authorization(authorization.clone())
+            .with_settings(settings.clone()),
+        edge::internal::EdgeState::new(db.clone(), internal_token.clone()).with_authorization(authorization.clone()),
+        audit::AuditState {
+            db: db.clone(),
+            token: internal_token.clone(),
+            settings: settings.clone(),
+            tenants: tenants.clone(),
+            queue: audit_queue.clone(),
+            metrics: audit_metrics,
+            details: audit_details,
+        },
+        records,
+        realtime.clone(),
+        admission::routes::AdmissionState::new(db.clone(), Arc::new(tenants.clone()), admission_token),
+        core_search::api::SearchState::new(
+            RecordGate::new(auth.clone(), db.clone())
+                .with_authorization(authorization.clone(), settings.clone())
+                .with_security_preparation(preparation.clone()),
+            engine.clone(),
+            db.clone(),
+            settings.clone(),
+            search_indexer,
+        ),
+        vault_state,
+        webhook_state,
+        config_git,
+        modules_state,
+        module_signing,
+        module_route_proxy,
+        module_ui.clone(),
+        isolated_ui.clone(),
+        internal_calls,
+    );
+    let package_hash = registry.package().hash.clone();
+    let body_limit = settings::body_limit(&settings, &tenants);
+    let (settings_load, settings_events) = settings::tasks_with_authorization(
+        nats.clone(),
+        settings.clone(),
+        tenants,
+        collections,
+        quotas,
+        dispatcher,
+        Some(settings::AuthorizationStartup {
+            authorization: authorization.clone(),
+            relay: relay.clone(),
+            realtime: realtime.clone(),
+        }),
+    );
+    let (realtime_startup, realtime_background) = realtime.tasks(nats.clone(), settings::broadcast(&settings));
+    let fallback_settings = settings.clone();
+    let too_large_settings = settings.clone();
+    let routes = routes::routes(state, settings.clone()).route_layer(axum::middleware::from_fn_with_state(
+        concurrency::Concurrency::new(auth, settings.clone()),
+        concurrency::limit,
+    ));
+    let mut service = Service::new(SERVICE_NAME, routes)
+        .fallback(
+            move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
+                core_api::routes::not_found(fallback_settings.clone(), id, head)
+            },
+        )
+        .body_limit(body_limit)
+        .payload_too_large(
+            move |id: kn_service::RequestId,
+                  head: core_settings::api::RequestHead,
+                  too_large: kn_service::PayloadTooLarge| {
+                let settings = too_large_settings.clone();
+                async move {
+                    // Spec p3/14 C11: the receiver answers its own problem document.
+                    if webhooks::is_hook_path(head.uri.path()) {
+                        return webhooks::too_large();
+                    }
+                    core_api::routes::payload_too_large(settings, id, head, too_large).await
+                }
+            },
+        )
+        .timings(settings::timings(&settings))
+        .startup_task(startup::schema_check(db.clone(), migrate_command))
+        .startup_task(startup::package_check(db.clone(), package_hash, migrate_command))
+        .startup_task(module_seed::seed_check(db.clone(), migrate_command, native_addresses))
+        .startup_task(startup::outbox_partitions(db.clone(), outbox))
+        .startup_task(startup::audit_outbox_partitions(db.clone(), audit_outbox))
+        .startup_task(startup::stream_check(nats.clone(), migrate_command))
+        .startup_task(startup::delivery_stream_check(nats.clone(), migrate_command))
+        .startup_task(module_deliveries.startup())
+        .startup_task(startup::audit_stream_check(nats.clone(), migrate_command))
+        .startup_task(settings_load)
+        .startup_task(module_signing::startup(module_rings))
+        .startup_task(module_ui.startup())
+        .startup_task(isolated_ui.startup())
+        .background_task(module_rotation)
+        .background_task(BackgroundTask::critical(OUTBOX_RELAY, move |cancel| {
+            let relay = relay.clone();
+            async move { relay.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::restartable(admission::recovery::LABEL, {
+            let db = db.clone();
+            move |cancel| {
+                let db = db.clone();
+                async move {
+                    admission::recovery::run(db, cancel).await;
+                    Ok(())
+                }
+            }
+        }))
+        .background_task(BackgroundTask::critical(audit::AUDIT_RELAY, {
+            let relay = audit_relay.clone();
+            move |cancel| {
+                let relay = relay.clone();
+                async move { relay.run(cancel).await.map_err(BoxError::from) }
+            }
+        }))
+        .background_task(BackgroundTask::critical(audit::AUDIT_WRITER, move |cancel| {
+            let writer = audit_writer.clone();
+            async move { writer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(flow_events::LABEL, move |cancel| {
+            let consumer = flow_events.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(flow_records::LABEL, move |cancel| {
+            let consumer = flow_records.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_fanout::RECORDS_LABEL, move |cancel| {
+            let consumer = fanout_records.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_fanout::EVENTS_LABEL, move |cancel| {
+            let consumer = fanout_events.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::critical(module_deliveries::LABEL, move |cancel| {
+            let supervisor = module_deliveries.clone();
+            async move { supervisor.run(cancel).await }
+        }))
+        .background_task(BackgroundTask::critical(core_search::consumer::LABEL, move |cancel| {
+            let consumer = search_consumer.clone();
+            async move { consumer.run(cancel).await.map_err(BoxError::from) }
+        }))
+        .background_task(BackgroundTask::restartable(core_search::jobs::LABEL, move |cancel| {
+            let jobs = search_jobs.clone();
+            async move {
+                jobs.run(cancel).await;
+                Ok(())
+            }
+        }))
+        .startup_task(startup::search_database_settings(db.clone()))
+        .background_task(BackgroundTask::restartable(
+            core_jobs::engine::SCHEDULER_LABEL,
+            move |cancel| {
+                let scheduler = job_scheduler.clone();
+                async move {
+                    scheduler.run(cancel).await;
+                    Ok(())
+                }
+            },
+        ))
+        .background_task(BackgroundTask::restartable(
+            core_jobs::engine::WORKERS_LABEL,
+            move |cancel| {
+                let workers = job_workers.clone();
+                async move {
+                    workers.run(cancel).await;
+                    Ok(())
+                }
+            },
+        ))
+        // Spec p3/05 C19: closes the capability reads' audit windows past their deadline.
+        .background_task(BackgroundTask::restartable(vault::capability::CLOSER, move |cancel| {
+            let (db, emitter, settings) = vault_closer.clone();
+            async move {
+                vault::capability::close_windows(db, emitter, settings, cancel).await;
+                Ok(())
+            }
+        }))
+        // Spec p3/15 C12: the same for the tenant credentials `config.git` reads.
+        .background_task(BackgroundTask::restartable(vault::config_git::CLOSER, move |cancel| {
+            let (db, emitter, tenants) = git_windows.clone();
+            async move {
+                vault::config_git::close_windows(db, emitter, tenants, cancel).await;
+                Ok(())
+            }
+        }))
+        .background_task(BackgroundTask::critical(audit::PENDING_PASS, {
+            let db = db.clone();
+            let probe_nats = nats.clone();
+            let probe_settings = settings::relay(&settings);
+            move |cancel| {
+                let (db, queue, source) = (db.clone(), audit_queue.clone(), audit_pass.clone());
+                let probe = Relay::new(
+                    &db,
+                    queue.outbox().clone(),
+                    Arc::new(probe_nats.clone()),
+                    probe_settings.clone(),
+                );
+                async move {
+                    audit::pending::run(db, queue, probe, source, cancel).await;
+                    Ok(())
+                }
+            }
+        }))
+        .before_ready_task(settings_events)
+        .health_check(lifecycle::nats_health(nats.clone()));
+    for task in realtime_startup {
+        service = service.startup_task(task);
+    }
+    for task in realtime_background {
+        service = service.background_task(task);
+    }
+    if let Some(task) = module_token_invalidations {
+        service = service.background_task(task);
+    }
+    service = service.background_task(module_streams_task);
+    for step in lifecycle::shutdown_steps(db, nats) {
+        service = service.shutdown_step(step);
+    }
+    Ok((
+        service,
+        Observed {
+            authorization,
+            module_routes: observed_routes,
+        },
+    ))
+}

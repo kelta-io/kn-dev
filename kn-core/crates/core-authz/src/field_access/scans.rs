@@ -1,0 +1,472 @@
+//! Source scans of spec p2/24 N8 and N11: who owns each writer, and every direct read of stored
+//! rows outside the read scope. A failure here is a review prompt: add a new consumer to the
+//! contract's §2 first, then to these lists.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            walk(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn is_test(relative: &str) -> bool {
+    let name = relative.rsplit('/').next().unwrap_or_default();
+    ["tests.rs", "it.rs", "testing.rs", "scans.rs"].contains(&name)
+        || name.ends_with("_it.rs")
+        || relative.contains("_it/")
+        || relative.contains("/it/")
+        || relative.contains("/tests/")
+}
+
+/// The production sources as `<crate>/src/<path>` and their text, without a unit test module.
+fn sources() -> Vec<(String, String)> {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").canonicalize().unwrap();
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&crates).unwrap() {
+        let src = entry.unwrap().path().join("src");
+        if src.is_dir() {
+            walk(&src, &mut found);
+        }
+    }
+    found
+        .into_iter()
+        .map(|path| {
+            let relative = path.strip_prefix(&crates).unwrap().display().to_string();
+            let text = std::fs::read_to_string(&path).unwrap();
+            let text = text
+                .split("#[cfg(test)]\nmod tests {")
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            (relative, text)
+        })
+        .filter(|(relative, _)| !is_test(relative))
+        .collect()
+}
+
+pub(crate) fn users_of(needles: &[&str]) -> BTreeSet<String> {
+    sources()
+        .into_iter()
+        .filter(|(_, text)| needles.iter().any(|needle| text.contains(needle)))
+        .map(|(relative, _)| relative)
+        .collect()
+}
+
+pub(crate) fn set(files: &[&str]) -> BTreeSet<String> {
+    files.iter().map(|file| (*file).to_owned()).collect()
+}
+
+/// Kn-dev spec p3/06 C5: only a record tool's call builds a workflow request, and only the
+/// pipeline names the source it records.
+#[test]
+fn workflow_source_is_set_only_by_its_constructor() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "workflow(")]),
+        set(&["core-api/src/records.rs"])
+    );
+    // `history.rs` only names it as its column value.
+    assert_eq!(
+        users_of(&[concat!("ChangeSource::", "Workflow")]),
+        // `extensions.rs` only classifies it: which change sources run module bindings (kn-dev
+        // spec p4/11 C16).
+        set(&[
+            "core-metadata/src/extensions.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/pipeline.rs",
+        ])
+    );
+}
+
+#[test]
+fn platform_writers_are_used_only_by_their_owners() {
+    for (writer, owners) in [
+        (
+            concat!("PlatformWriter::", "DEFINITIONS"),
+            &[
+                "core-metadata/src/collections.rs",
+                "core-metadata/src/definitions.rs",
+                "core-metadata/src/guards/references.rs",
+            ][..],
+        ),
+        (
+            concat!("PlatformWriter::", "GRANT_CLEANUP"),
+            &["core-authz/src/profiles.rs"],
+        ),
+        (concat!("PlatformWriter::", "BOOTSTRAP"), &["core-authz/src/grant.rs"]),
+        (concat!("PlatformWriter::", "MIGRATE"), &["core-metadata/src/actor.rs"]),
+        (
+            concat!("PlatformWriter::", "PACKAGE_INSTALL"),
+            &["core-metadata/src/actor.rs"],
+        ),
+        (
+            concat!("PlatformWriter::", "CONVERTER"),
+            &["core-metadata/src/actor.rs"],
+        ),
+        (concat!("PlatformWriter::", "UI_RESET"), &["core-metadata/src/reset.rs"]),
+        // Kn-dev spec p3/11 C9: the approvals engine's outcome writes; the pipeline names it for
+        // the maintained fields it may set.
+        (
+            concat!("PlatformWriter::", "APPROVALS"),
+            &["core-approvals/src/lib.rs", "core-metadata/src/pipeline.rs"],
+        ),
+        // Kn-dev spec p4/02 C14, C15: the service principals' lifecycle, and the two guards that
+        // admit only it on a SERVICE user and a service profile. Kn-dev spec p4/03 C7, C22: a
+        // package's `moduleWrite: host` rows, the pipeline's guard that closes its scope, and the
+        // lifecycle notices' audit actor. Kn-dev spec p4/04 C31: the breaker's audit actor
+        // (`tenant-module.degraded`, `.recovered`).
+        (
+            concat!("PlatformWriter::", "MODULE_HOST"),
+            &[
+                "core-authz/src/package_apply.rs",
+                "core-authz/src/profiles.rs",
+                "core-identity-data/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "core-modules/src/health.rs",
+                "core-modules/src/installs/notices.rs",
+                "core-modules/src/principals.rs",
+            ],
+        ),
+    ] {
+        assert_eq!(users_of(&[writer]), set(owners), "{writer}");
+    }
+}
+
+/// A writer is never read from a request: no `Deserialize` on the type or its purpose.
+#[test]
+fn a_platform_writer_has_no_deserialize() {
+    let (_, actor) = sources()
+        .into_iter()
+        .find(|(relative, _)| relative == "core-metadata/src/actor.rs")
+        .unwrap();
+    let code = actor.lines().filter(|line| !line.trim_start().starts_with("//"));
+    assert!(!code.into_iter().any(|line| line.contains("Deserialize")));
+}
+
+/// Kn-dev spec p3/11 C9: only the approvals engine builds an outcome write.
+#[test]
+fn approvals_writer_is_used_only_by_its_owner() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "approval_outcome(")]),
+        set(&["core-approvals/src/lib.rs"])
+    );
+}
+
+#[test]
+fn request_caller_is_used_only_by_the_access_stage() {
+    assert_eq!(
+        users_of(&[concat!("Request::", "caller(")]),
+        set(&[
+            "core-api/src/records.rs",
+            "core-authz/src/collections.rs",
+            "core-authz/src/config_plan.rs",
+            "core-authz/src/config_reset.rs",
+            // Kn-dev spec p4/03 C7: a module package's `user` rows are written as the consenting
+            // admin with the admin's request evidence, as a config apply's are.
+            "core-authz/src/package_apply.rs",
+            "core-authz/src/personal.rs",
+            "core-settings/src/service.rs",
+        ])
+    );
+}
+
+#[test]
+fn closed_routes_and_cascades_have_one_owner_each() {
+    assert_eq!(
+        users_of(&[concat!("Admissions::", "closed_route(")]),
+        set(&["core-authz/src/personal.rs", "core-settings/src/service.rs"])
+    );
+    assert_eq!(
+        users_of(&[concat!(".with_", "cascade(")]),
+        set(&["core-query/src/cascade.rs"])
+    );
+}
+
+/// N11: every production file that reads stored rows with `store::`, each named by the contract's
+/// §2 as a scoped, closed or definition path.
+#[test]
+fn direct_store_reads_are_the_checked_list() {
+    let reads = [
+        concat!("store::", "find("),
+        concat!("store::", "find_by("),
+        concat!("store::", "list("),
+    ];
+    assert_eq!(
+        users_of(&reads),
+        set(&[
+            "core-api/src/formula_checks.rs",
+            // Kn-dev spec p3/11: the approvals engine reads the record it locks and decides on,
+            // its process's users and the references a pin holds; it serves none of them (§2).
+            "core-approvals/src/decide.rs",
+            "core-approvals/src/process.rs",
+            "core-approvals/src/steps.rs",
+            "core-approvals/src/submit.rs",
+            "core-authz/src/api.rs",
+            // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
+            "core-authz/src/approvals.rs",
+            "core-authz/src/author.rs",
+            "core-authz/src/collections.rs",
+            "core-authz/src/profiles.rs",
+            "core-authz/src/records.rs",
+            "core-authz/src/routes.rs",
+            "core-authz/src/run_as.rs",
+            "core-authz/src/safe_mode.rs",
+            "core-authz/src/slots.rs",
+            // Spec p3/09 C3: the trigger type, the row it names and the writer's profile, read to
+            // check a flow's trigger; nothing is served.
+            "core-authz/src/trigger_permission.rs",
+            "core-config/src/run.rs",
+            // Spec p3/01: run now reads its scheduled job (C17).
+            "core-jobs/src/hooks.rs",
+            "core-metadata/src/collection_schema.rs",
+            "core-metadata/src/collections.rs",
+            "core-metadata/src/config.rs",
+            "core-metadata/src/define.rs",
+            "core-metadata/src/definitions.rs",
+            "core-metadata/src/fields.rs",
+            "core-metadata/src/flows.rs",
+            "core-metadata/src/guards.rs",
+            "core-metadata/src/guards/references.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/loader.rs",
+            "core-metadata/src/menus.rs",
+            "core-metadata/src/picklists.rs",
+            "core-metadata/src/pipeline.rs",
+            // Kn-dev spec p4/02 C16: a principal's profile, user and grants, and the catalog names
+            // its grants resolve; nothing is served.
+            "core-modules/src/principals.rs",
+            "core-query/src/cascade.rs",
+            "core-query/src/engine.rs",
+            "core-settings/src/service.rs",
+            "core-tenancy/src/provision.rs",
+            // Kn-dev spec p3/06 C12: a flow's save reads the literal collection's definition rows.
+            "kn-core/src/record_tools/literals.rs",
+            // Spec p3/07 C4: a slim record event's record, read again to match a record trigger's
+            // condition over the whole stored record; a run's state holds only what its actor
+            // reads (C6), projected by `core_api::records::tool_projection`.
+            "kn-core/src/flow_records.rs",
+            // Kn-dev spec p4/05 C12: a record event's record, read again for a module delivery
+            // and projected as the install's principal reads it now
+            // (`record_tools::principal_projection`).
+            "kn-core/src/module_deliveries.rs",
+        ])
+    );
+}
+
+/// N11: every production file with raw SQL. None of them serves a field through `/api` outside
+/// the rows of §2; a new file is a new consumer to review.
+#[test]
+fn raw_sql_reads_are_the_checked_list() {
+    let raw = [
+        concat!("sqlx::", "query"),
+        concat!("query_", "as("),
+        concat!("query_", "scalar("),
+    ];
+    assert_eq!(
+        users_of(&raw),
+        set(&[
+            // Kn-dev spec p3/11: the pending request of a record, a request's assignments and a
+            // process's pending count; `/api` serves the rows only through the three collections.
+            "core-approvals/src/store.rs",
+            // Kn-dev spec p3/12 C1: a record read's `meta.approval` serves the pending request's
+            // id, submitter and step (which the record's readers read anyway, p3/11 C13) and the
+            // caller's own assignment id; nothing else of either row.
+            "core-approvals/src/meta.rs",
+            "core-authz/src/access.rs",
+            "core-authz/src/api.rs",
+            "core-authz/src/audit_log.rs",
+            "core-authz/src/author.rs",
+            "core-authz/src/caller.rs",
+            "core-authz/src/config_export.rs",
+            "core-authz/src/config_plan.rs",
+            "core-authz/src/grant.rs",
+            "core-authz/src/identity_policy.rs",
+            "core-authz/src/identity_security.rs",
+            // Kn-dev spec p5/02 C7, C16, C17: the internal sign-in data and the mail brand read
+            // `auth-methods`, `ui-messages` and `ui-themes` rows for kn-identity and kn-notify;
+            // `/api` never serves them.
+            "core-authz/src/internal/sign_in.rs",
+            "core-authz/src/internal/template_variants.rs",
+            "core-authz/src/list_views.rs",
+            "core-authz/src/loader.rs",
+            // Kn-dev spec p4/03 C14: an install apply's tenant and installs guards and the record
+            // counts of its delete steps; nothing is served.
+            "core-authz/src/package_apply.rs",
+            "core-authz/src/pats.rs",
+            "core-authz/src/principal.rs",
+            "core-authz/src/profiles.rs",
+            "core-authz/src/records.rs",
+            // Kn-dev spec p3/12 C6: the flow versions a record's runs pinned, whose triggers decide
+            // which runs its reader may see; it serves no field.
+            "core-authz/src/run_scope.rs",
+            "core-authz/src/runtime.rs",
+            // Spec p2/41: the message catalog, served whole to the caller its area admits.
+            "core-authz/src/ui_messages.rs",
+            "core-authz/src/users.rs",
+            "core-authz/src/views.rs",
+            "core-events/src/authz.rs",
+            "core-events/src/invitations.rs",
+            // Spec p3/03: the flow engine's run state and step log; `/api` serves the rows only
+            // through the `flow-runs` and `flow-run-steps` collections (`MANAGE_WORKFLOWS`, C15).
+            // Spec p3/09 C6: an event's entry and flows, read to start its runs; nothing is served.
+            "core-flow-runs/src/events.rs",
+            // Kn-dev spec p4/04 C10: the module task rows; `/api` serves a task as the `module-tasks`
+            // resource, which holds the module's output and no record field.
+            "core-flow-runs/src/module_tasks.rs",
+            // Spec p3/07 C3: a collection's record flows, read to start their runs; nothing is
+            // served.
+            "core-flow-runs/src/records.rs",
+            "core-flow-runs/src/store.rs",
+            "core-identity-data/src/pats.rs",
+            "core-identity-data/src/security.rs",
+            "core-identity-data/src/signin.rs",
+            "core-identity-data/src/users.rs",
+            // Spec p3/01: the scheduler, the run log and its retention; no field reaches `/api`.
+            "core-jobs/src/catalog.rs",
+            "core-jobs/src/hooks.rs",
+            "core-jobs/src/retention/mod.rs",
+            "core-jobs/src/run.rs",
+            "core-jobs/src/scheduler.rs",
+            // Kn-dev spec p5/02 C3: the lockout guard's count and the duplicate check's name.
+            "core-metadata/src/auth_methods.rs",
+            "core-metadata/src/auto_number.rs",
+            "core-metadata/src/checks.rs",
+            "core-metadata/src/config.rs",
+            "core-metadata/src/definitions.rs",
+            "core-metadata/src/field_types.rs",
+            "core-metadata/src/fields.rs",
+            "core-metadata/src/history.rs",
+            "core-metadata/src/history/data.rs",
+            "core-metadata/src/loader.rs",
+            "core-metadata/src/menus.rs",
+            "core-metadata/src/message_templates.rs",
+            "core-metadata/src/owner_rules.rs",
+            "core-metadata/src/provenance.rs",
+            // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
+            // row and its active quotas; they serve no field.
+            "core-metadata/src/quota/member.rs",
+            "core-metadata/src/reset.rs",
+            "core-metadata/src/rollups.rs",
+            "core-metadata/src/search_index.rs",
+            "core-metadata/src/store.rs",
+            "core-metadata/src/unique_constraints.rs",
+            // Spec p4/02 C2: the module signing key rows, a platform table no `/api` route serves.
+            // Kn-dev spec p4/03 C1, C22: the installs, applies and notices; `/api` serves them only
+            // through the `tenant-modules` and `tenant-module-applies` collections' generic
+            // reads.
+            // Kn-dev spec p4/04 C28, C31: the breaker's rows, and the computed `health` and
+            // `resolvedSettings` of `tenant-modules`: the install's own state, no record field.
+            // Kn-dev spec p4/04 C3, C7: the run's actor type, profile and source for an action call.
+            "core-modules/src/actions.rs",
+            // Kn-dev spec p4/05 C3, C20: an install's subscription rows and a package's own
+            // `event-types` rows' owners and triggers; `/api` serves no field of a record here.
+            "core-modules/src/contributors/event_types.rs",
+            "core-modules/src/contributors/subscriptions.rs",
+            // Kn-dev spec p4/05 C16–C18, C22: a dead letter's install, key and stored message
+            // (`/api` serves the rows only through `tenant-module-dead-letters`), the deliveries'
+            // admission row, and a publish's catalog entry and named run.
+            "core-modules/src/dead.rs",
+            "core-modules/src/deliveries.rs",
+            // Kn-dev spec p4/13 C1 and C3: the writer's module by its principal, and the count and
+            // delete of a provider's `user-entitlements` rows at uninstall; nothing is served.
+            "core-modules/src/entitlements.rs",
+            "core-modules/src/publish.rs",
+            "core-modules/src/health.rs",
+            "core-modules/src/health_api.rs",
+            "core-modules/src/installs/store.rs",
+            // Kn-dev spec p4/14 C7, C9: a tenant's runnable installs, their versions' UI digests
+            // and stored UI manifests, read for the isolated index and the manifest's member;
+            // never a field of a record.
+            "core-modules/src/isolated_ui.rs",
+            "core-modules/src/keys.rs",
+            // Spec p4/01 C15: the module stores; `/api` serves a version only as the
+            // `module-versions` resource, which holds no tenant record field.
+            // Kn-dev spec p4/06 C7: an install's derived routes, never a field of a record.
+            "core-modules/src/routes.rs",
+            "core-modules/src/store.rs",
+            // Kn-dev spec p4/08 C6: the platform registry's UI manifests and file blobs, in one
+            // labelled platform read; never a tenant record.
+            "core-modules/src/ui_files.rs",
+            // Kn-dev spec p4/03 C27: whether a delete step's collection holds records or history;
+            // a yes or no, never a row.
+            "core-modules/src/uninstall.rs",
+            "core-query/src/engine.rs",
+            "core-search/src/api.rs",
+            "core-search/src/backend.rs",
+            "core-search/src/consumer.rs",
+            "core-search/src/database.rs",
+            "core-search/src/indexer.rs",
+            "core-search/src/jobs.rs",
+            "core-settings/src/hooks.rs",
+            "core-settings/src/layers.rs",
+            "core-settings/src/quota.rs",
+            "core-settings/src/service.rs",
+            "core-settings/src/tiers.rs",
+            "core-storage/src/definition.rs",
+            "core-storage/src/engine.rs",
+            "core-storage/src/registry.rs",
+            "core-storage/src/search.rs",
+            "core-tenancy/src/provision.rs",
+            "core-tenancy/src/registry.rs",
+            "kn-core/src/admission/ledger.rs",
+            "kn-core/src/admission/operator.rs",
+            "kn-core/src/admission/recovery.rs",
+            "kn-core/src/audit/capacity.rs",
+            "kn-core/src/audit/intake.rs",
+            "kn-core/src/audit/receipts.rs",
+            "kn-core/src/audit_writer.rs",
+            "kn-core/src/audit_writer/dead.rs",
+            "kn-core/src/cli.rs",
+            // Spec p3/15: the git connector's push rows, save-branch ownership, the PAT re-admission
+            // and the commit texts; `config-git-pushes` is served by the generic record routes.
+            "kn-core/src/config_git.rs",
+            "kn-core/src/config_git/connection.rs",
+            "kn-core/src/config_git/push.rs",
+            "kn-core/src/config_git/store.rs",
+            "kn-core/src/edge.rs",
+            "kn-core/src/edge/internal.rs",
+            // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
+            // installs the supervisor keeps durables for and a delivery's dead-letter insert;
+            // none serves a record field.
+            "kn-core/src/module_deliveries.rs",
+            "kn-core/src/module_fanout.rs",
+            // Spec p4/02 C3, C4: the key list and the rotation lock; neither serves a record field.
+            "kn-core/src/module_signing.rs",
+            "kn-core/src/protection.rs",
+            "kn-core/src/quota.rs",
+            // Kn-dev spec p3/11 C15: `approval.submit` resolves a process name to its id; the
+            // answer is only the id the request names.
+            "kn-core/src/record_tools.rs",
+            "kn-core/src/startup.rs",
+            // Kn-dev spec p4/06 C9: migrate's warning reads each `ui-routes` row's name and path.
+            "kn-core/src/tenancy.rs",
+            // Spec p3/15 C1: the `vault-connected` delete guard reads the tenant's setting values.
+            "kn-core/src/vault.rs",
+            // Spec p3/05: the vault's side tables, which no collection maps and no `/api` read serves.
+            // The capability reads `platform_credential` (no tenant field); `platform` is the
+            // platform admin's own CRUD over the platform tables (C11), which hold no tenant field.
+            "kn-core/src/vault/capability.rs",
+            // Spec p3/15 C12: the `config.git` capability and its read windows.
+            "kn-core/src/vault/config_git.rs",
+            // Kn-dev spec p4/04 C24: the credential a module's consent lists, opened for its install.
+            "kn-core/src/vault/module_read.rs",
+            "kn-core/src/vault/platform.rs",
+            "kn-core/src/vault/store.rs",
+            // Spec p3/14: the receiver's registry reads each active webhook flow's name and
+            // trigger into memory to route deliveries; it answers no field to anyone.
+            "kn-core/src/webhooks.rs",
+            // Kn-dev spec p4/11: the wasm contributor's `module_wasm_binding` rows and the ids of
+            // the collections they bind; the runtime's read of an install's principal status and
+            // its probe of the write's transaction after a failed read. Nothing is served.
+            "core-modules/src/contributors/wasm.rs",
+            "kn-core/src/extensions.rs",
+            "kn-core/src/extensions/reads.rs",
+        ])
+    );
+}

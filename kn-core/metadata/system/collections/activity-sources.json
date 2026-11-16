@@ -1,0 +1,107 @@
+{
+  "name": "activity-sources",
+  "displayName": "Activity sources",
+  "description": "What a record's activity timeline reads (spec p2/30 → Activity sources). Only packages write it.",
+  "table": "activity_source",
+  "fieldGrants": false,
+  "readOnly": true,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "name",
+  "immutableFields": [
+    "name"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 100,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The natural key."
+    },
+    {
+      "name": "order",
+      "type": "INTEGER",
+      "required": true,
+      "default": 0,
+      "description": "The tie-break for entries with equal times."
+    },
+    {
+      "name": "kind",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "versions",
+        "entries"
+      ],
+      "description": "`versions` renders record versions; `entries` renders generic results through the attribute names below."
+    },
+    {
+      "name": "path",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The API read, under `/api/`. Its only placeholders are `{collection}` and `{id}`."
+    },
+    {
+      "name": "params",
+      "type": "JSON",
+      "description": "Query parameters by name. A value may use the same two placeholders."
+    },
+    {
+      "name": "timeField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The attribute of a result that holds its time (`entries`)."
+    },
+    {
+      "name": "actorField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The attribute of a result that holds its author (`entries`)."
+    },
+    {
+      "name": "titleField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The attribute of a result that holds its title (`entries`)."
+    },
+    {
+      "name": "titleMessage",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "A `ui-messages` key of area `app` that titles an entry (`entries`): `<titleMessage>.<titleVariant's value>` when that message exists, else `<titleMessage>`; its `{name}` placeholders take the result's attribute values."
+    },
+    {
+      "name": "titleVariant",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "An enum attribute of the result whose value picks the message `<titleMessage>.<value>`; needs `titleMessage`."
+    },
+    {
+      "name": "detailField",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The attribute of a result shown as a second line of text (`entries`)."
+    }
+  ]
+}

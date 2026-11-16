@@ -1,0 +1,789 @@
+//! Test support: migrated test databases and the core process on a loopback port.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use core_authz::Grants;
+use core_outbox::Emitter;
+use kn_outbox::Outbox;
+use kn_service::assertion::Verifier;
+use kn_service::assertion::testing::TestSigner;
+use uuid::Uuid;
+
+use crate::streams::STREAMS;
+use kn_config::Nats as NatsConfig;
+use kn_db::testing::TestDatabase;
+use kn_db::{Db, DbOptions};
+use kn_nats::testing::{NatsServer, SharedNats};
+use kn_nats::{Nats, NatsOptions, StreamDecl};
+use kn_service::{Exit, Process, Readiness, SignalSender, Signals, Timings};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+/// Runs core's migrate job (`kn-core migrate` without the process around it, and without the
+/// NATS step) on `tdb`.
+pub(crate) async fn migrate(tdb: &TestDatabase) {
+    let sets = [crate::schema::migrations()];
+    let steps = crate::migrate::database_steps(crate::tenancy::CoreSegments::new(None));
+    if let Err(e) = kn_db::migrate::run(&tdb.database(), &sets, &steps, &DbOptions::default()).await {
+        panic!("migrate: {}", e.lines().join("\n"));
+    }
+}
+
+/// A `sqlx::test` database with the role contract, migrated to head: a copy of one template
+/// per Postgres server, migrated once by the first test (kn-sdk-rust `kn_db::testing`).
+pub(crate) async fn migrated(pool: PgPoolOptions, connect: PgConnectOptions) -> TestDatabase {
+    let sets = [crate::schema::migrations()];
+    let fingerprint = kn_db::testing::migrations_fingerprint(&sets, env!("CARGO_PKG_VERSION"));
+    TestDatabase::provision_from_template(pool, connect, &fingerprint, async |tdb| migrate(tdb).await).await
+}
+
+/// The NATS server behind a test: a leased account of the per-host shared server, or a container
+/// of the test's own. Only a private one can be stopped, killed or restarted, and only a private
+/// one's monitor answers for this test alone.
+pub(crate) enum NatsHost {
+    Shared(SharedNats),
+    Private(NatsServer),
+}
+
+impl NatsHost {
+    pub(crate) fn config(&self) -> NatsConfig {
+        match self {
+            Self::Shared(shared) => shared.config(),
+            Self::Private(server) => server.config(),
+        }
+    }
+
+    pub(crate) fn url(&self) -> String {
+        match self {
+            Self::Shared(shared) => shared.url(),
+            Self::Private(server) => server.url(),
+        }
+    }
+
+    /// The private server, for a test that stops, kills or restarts it, or reads its monitor.
+    pub(crate) fn private(&self) -> &NatsServer {
+        match self {
+            Self::Private(server) => server,
+            Self::Shared(_) => panic!("this test needs a private NATS server (`private_nats`)"),
+        }
+    }
+}
+
+/// A NATS account with the core streams and buckets provisioned (as `migrate` leaves it), and a
+/// connection. The account is emptied at the lease, so nothing leaks between tests.
+pub(crate) async fn nats() -> (NatsHost, Nats) {
+    let (server, nats) = bare_nats().await;
+    provision_core(&nats).await;
+    (server, nats)
+}
+
+/// Like [`nats`], on a server of the test's own, for a test that stops, kills or restarts it, or
+/// that reads the server-wide monitor.
+pub(crate) async fn private_nats() -> (NatsHost, Nats) {
+    let (server, nats) = private_bare_nats().await;
+    provision_core(&nats).await;
+    (server, nats)
+}
+
+async fn provision_core(nats: &Nats) {
+    if let Err(e) = kn_nats::streams::provision(nats, &STREAMS, StreamDecl::defaults).await {
+        panic!("provision the core streams: {e}");
+    }
+    if let Err(e) = kn_nats::buckets::provision(nats, &kn_nats::buckets::CORE_BUCKETS).await {
+        panic!("provision the core buckets: {e}");
+    }
+    if let Err(e) = kn_nats::streams::audit::provision(nats, 64 << 20, Duration::from_secs(120)).await {
+        panic!("provision KN_AUDIT: {e}");
+    }
+    // Kn-dev spec p4/05 C9: the module delivery stream.
+    if let Err(e) =
+        kn_nats::streams::deliveries::provision(nats, kn_nats::streams::KN_MODULE_DELIVERIES.defaults()).await
+    {
+        panic!("provision KN_MODULE_DELIVERIES: {e}");
+    }
+}
+
+/// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
+pub(crate) async fn emitter_on(db: &Db) -> Emitter {
+    Emitter::new(Outbox::connect(db).await.unwrap(), || None).with_audit(audit_queue_on(db).await)
+}
+
+/// Core's audit queue on `db`, its partitions loaded.
+pub(crate) async fn audit_queue_on(db: &Db) -> kn_audit::AuditQueue {
+    let outbox = crate::audit::outbox();
+    if let Err(e) = outbox.load(db).await {
+        panic!("load the audit partitions: {e}");
+    }
+    crate::audit::queue(outbox)
+}
+
+/// A NATS account without streams, and a connection named after the binary.
+pub(crate) async fn bare_nats() -> (NatsHost, Nats) {
+    let shared = SharedNats::acquire().await;
+    let nats = connect(&shared.config()).await;
+    (NatsHost::Shared(shared), nats)
+}
+
+/// Like [`bare_nats`], on a server of the test's own.
+pub(crate) async fn private_bare_nats() -> (NatsHost, Nats) {
+    let server = NatsServer::start();
+    let nats = connect(&server.config()).await;
+    (NatsHost::Private(server), nats)
+}
+
+async fn connect(config: &NatsConfig) -> Nats {
+    let nats = match Nats::connect(config, crate::BUILD.name, NatsOptions::default()) {
+        Ok(nats) => nats,
+        Err(e) => panic!("connect to NATS: {e}"),
+    };
+    if let Err(e) = nats.wait_connected(Duration::from_secs(10)).await {
+        panic!("connect to NATS: {e}");
+    }
+    nats
+}
+
+/// kn-notify's version, from kn-protocol's files in `tests/fixtures/modules/kn-notify/`: kn-notify
+/// registers its own version (kn-dev spec p4/07 C27), so core's seed has none.
+pub(crate) fn kn_notify() -> core_modules::seed::SeedModule {
+    core_modules::seed::check(
+        "kn-notify",
+        bytes::Bytes::from_static(include_bytes!(
+            "../../../tests/fixtures/modules/kn-notify/kn-module.json"
+        )),
+        bytes::Bytes::from_static(include_bytes!(
+            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
+        )),
+    )
+    .unwrap_or_else(|problems| panic!("kn-notify's fixture: {problems:?}"))
+}
+
+/// A stack with kn-notify: its migrate step registers [`kn_notify`] (`seed-notify-module`, through
+/// [`crate::module_seed::seed`]: its platform content, its version, and the set installed into every
+/// tenant), and this process then loads the distribution set as serve does. Call it before
+/// anything reads distribution content (the registry, the credential types, the edge routes).
+pub(crate) async fn with_kn_notify(db: &Db) {
+    load_kn_notify();
+    register_kn_notify(db).await;
+}
+
+/// The database half of [`with_kn_notify`]: kn-notify's migrate step.
+pub(crate) async fn register_kn_notify(db: &Db) {
+    let module = kn_notify();
+    let mut items = Vec::new();
+    if let Err(problems) = crate::module_seed::seed(db, &["kn-notify"], std::slice::from_ref(&module), &mut items).await
+    {
+        panic!("register kn-notify: {problems:?}");
+    }
+}
+
+/// The process half of [`with_kn_notify`]: this process's distribution set is core's index and
+/// [`kn_notify`], as serve loads it once kn-notify registered. Before anything reads the set.
+pub(crate) fn load_kn_notify() {
+    if let Err(problems) = core_modules::seed::load(&[kn_notify()]) {
+        panic!("load the distribution set: {problems:?}");
+    }
+}
+
+/// The checked compiled package graph's readiness hash, including module tenant content.
+pub(crate) fn core_hash() -> String {
+    crate::wiring::registry()
+        .unwrap_or_else(|problems| panic!("the system registry: {problems:?}"))
+        .package()
+        .hash
+        .clone()
+}
+
+/// The SQLSTATE of a database error, or "" for any other error.
+pub(crate) fn sqlstate(error: &sqlx::Error) -> String {
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .map(|c| c.into_owned())
+        .unwrap_or_default()
+}
+
+/// The `users` access stages' grant reads on a pool that never connects (for tests that only
+/// build the hooks). Call it inside a tokio runtime.
+pub(crate) fn lazy_grants() -> Grants {
+    let database = match kn_config::DatabaseBootstrap::from_vars([("DATABASE_URL", "postgres://kn@127.0.0.1:9/kn")]) {
+        Ok(bootstrap) => bootstrap.database,
+        Err(e) => panic!("a lazy database: {e}"),
+    };
+    let db = match Db::connect(&database, DbOptions::default()) {
+        Ok(db) => db,
+        Err(e) => panic!("a lazy pool: {e}"),
+    };
+    grants_on(&db)
+}
+
+/// The grant reads and writes on `db`, with an outbox whose partitions are not loaded.
+pub(crate) fn grants_on(db: &Db) -> Grants {
+    Grants::new(
+        db.clone(),
+        core_tenancy::TenantRegistry::new(db.clone()),
+        Emitter::new(Outbox::new(), || None),
+    )
+}
+
+/// The core process (as `serve` wires it) on `db` and a loopback port, retrying startup quickly.
+/// It accepts the assertions of [`Running::signer`] (spec p1/06: tests before slice p1/10).
+pub(crate) struct Running {
+    pub(crate) readiness: Readiness,
+    /// The loopback address it listens on.
+    pub(crate) addr: SocketAddr,
+    /// Signs the assertions it accepts.
+    pub(crate) signer: TestSigner,
+    /// Its record and metadata authorization follower, to observe (full builds), never to drive.
+    /// One exception: its build seam ([`core_authz::runtime::TenantAuthorization::on_build`])
+    /// may overtake a build, as a newer event would, to close the bundle at a chosen point.
+    pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
+    /// Its module route proxy, to observe its budgets, never to drive.
+    pub(crate) module_routes: crate::module_routes::ModuleRoutes,
+    stop: SignalSender,
+    task: JoinHandle<Exit>,
+    _stop_on_drop: StopOnDrop,
+}
+
+/// Starts the process's graceful shutdown when its [`Running`] is dropped without
+/// [`Running::stop`]. Shutdown closes the pool, every clone's connections included, while
+/// `#[sqlx::test]` drops the test database: open connections would hold that `DROP DATABASE`
+/// for Postgres' 5 s wait, then fail it and leave the database behind.
+struct StopOnDrop(SignalSender);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.send();
+    }
+}
+
+/// The internal token of test processes.
+/// The key the test stack seals with.
+pub(crate) const FIELD_KEY: [u8; 32] = [7; 32];
+
+/// The ring of [`FIELD_KEY`].
+pub(crate) fn test_field_keys() -> Arc<core_protection::FieldKeys> {
+    match core_protection::FieldKeys::new(FIELD_KEY, Vec::new()) {
+        Ok(keys) => Arc::new(keys),
+        Err(e) => panic!("the test ring: {e}"),
+    }
+}
+
+/// The test-only CA of `tests/fixtures/ca.test-only.pem`: it issued
+/// `localhost.test-only.pem`, which [`https_server`] serves.
+pub(crate) const TEST_CA: &[u8] = include_bytes!("../tests/fixtures/ca.test-only.pem");
+
+/// Core's outbound wiring in tests: webpki plus [`TEST_CA`], and `native` as the native modules'
+/// addresses (kn-dev spec p4/07 C16).
+pub(crate) fn outbound(native: core_modules::native::NativeAddresses) -> crate::config::Outbound {
+    match kn_egress::Roots::with_extra_pem(TEST_CA) {
+        Ok(roots) => crate::config::Outbound {
+            egress_roots: Arc::new(roots),
+            native_modules: native,
+            principal_tokens: None,
+        },
+        Err(e) => panic!("the test CA: {e}"),
+    }
+}
+
+/// A TLS acceptor with the test-only `localhost` certificate (kn-egress's approach).
+pub(crate) fn localhost_acceptor() -> tokio_rustls::TlsAcceptor {
+    use rustls_pki_types::pem::PemObject;
+    let certs: Vec<rustls_pki_types::CertificateDer<'static>> =
+        rustls_pki_types::CertificateDer::pem_slice_iter(include_bytes!("../tests/fixtures/localhost.test-only.pem"))
+            .collect::<Result<_, _>>()
+            .unwrap_or_else(|e| panic!("the test certificate: {e}"));
+    let key = rustls_pki_types::PrivateKeyDer::from_pem_slice(include_bytes!(
+        "../tests/fixtures/localhost-key.test-only.pem"
+    ))
+    .unwrap_or_else(|e| panic!("the test key: {e}"));
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap_or_else(|e| panic!("the TLS versions: {e}"))
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .unwrap_or_else(|e| panic!("the server config: {e}"));
+    tokio_rustls::TlsAcceptor::from(Arc::new(config))
+}
+
+/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate (kn-egress's
+/// approach): every connection gets `answer`, a whole HTTP/1.1 answer. Returns its port and the
+/// request heads it read.
+pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let heads = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = heads.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, answer, seen) = (acceptor.clone(), answer.clone(), seen.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                if let Ok(mut heads) = seen.lock() {
+                    heads.push(String::from_utf8_lossy(&head).into_owned());
+                }
+                let _ = tls.write_all(answer.as_bytes()).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, heads)
+}
+
+/// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
+/// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
+/// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec
+/// p4/06 C7) is keyed by its install and its route key. Every other id is a uuid.
+pub(crate) fn module_store_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    [
+        "module_blob",
+        "tenant_module_blob",
+        "module_version_file",
+        "tenant_module_version_file",
+    ]
+    .into_iter()
+    .map(|table| {
+        Exception::new(
+            table,
+            Convention::Ids,
+            "content-addressed: blobs are keyed by their SHA-256, file rows by (version, ordinal) (spec p4/01 C15)",
+        )
+    })
+    // Kn-dev spec p4/06 C7: an install's route is keyed by (install, route key).
+    .chain([Exception::new(
+        "tenant_module_route",
+        Convention::Ids,
+        "keyed by (tenant_module_id, route_key): the key a module's routes file declares",
+    )])
+    // Kn-dev spec p4/11: a binding row is keyed by (install, kind, capability key, collection).
+    .chain([Exception::new(
+        "module_wasm_binding",
+        Convention::Ids,
+        "keyed by (install, kind, capability key, collection): the manifest's own keys",
+    )])
+    // Kn-dev spec p4/05 C4: a subscription row is keyed by what the fan-out matches on.
+    .chain([Exception::new(
+        "tenant_module_subscription",
+        Convention::Ids,
+        "keyed by (install, subscription key, event type, collection): the manifest's own keys",
+    )])
+    .collect()
+}
+
+/// One answer of [`https_routes`]: the status, the `Content-Type`, the body and a delay before
+/// the answer.
+#[derive(Clone, Debug)]
+pub(crate) struct Served {
+    pub(crate) status: u16,
+    pub(crate) content_type: &'static str,
+    pub(crate) body: Vec<u8>,
+    pub(crate) delay: Duration,
+}
+
+impl Served {
+    /// `200` with `body` as `application/json`.
+    pub(crate) fn json(body: Vec<u8>) -> Self {
+        Self {
+            status: 200,
+            content_type: "application/json",
+            body,
+            delay: Duration::ZERO,
+        }
+    }
+}
+
+/// The routes of [`https_routes`], by path; changed while it serves.
+pub(crate) type ServedRoutes = Arc<std::sync::Mutex<std::collections::HashMap<String, Served>>>;
+
+/// A local HTTPS server on `127.0.0.1` with the test-only `localhost` certificate that answers
+/// each request by its path from `routes` (`404` for any other), one request per connection
+/// (spec p4/01's module host stand-in). Returns its port and the paths it was asked for.
+pub(crate) async fn https_routes(routes: ServedRoutes) -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, routes, seen) = (acceptor.clone(), routes.clone(), seen.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut head = Vec::new();
+                let mut buf = [0u8; 1024];
+                while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => head.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let head = String::from_utf8_lossy(&head).into_owned();
+                let path = head.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                let served = routes.lock().ok().and_then(|routes| routes.get(&path).cloned());
+                if let Ok(mut seen) = seen.lock() {
+                    seen.push(path);
+                }
+                let served = served.unwrap_or(Served {
+                    status: 404,
+                    content_type: "application/json",
+                    body: b"{}".to_vec(),
+                    delay: Duration::ZERO,
+                });
+                tokio::time::sleep(served.delay).await;
+                let answer = format!(
+                    "HTTP/1.1 {} X\r\ncontent-type: {}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    served.status,
+                    served.content_type,
+                    served.body.len()
+                );
+                let _ = tls.write_all(answer.as_bytes()).await;
+                let _ = tls.write_all(&served.body).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, asked)
+}
+
+/// The in-memory GitHub of `core_config_git::testing` behind a local HTTPS server (the test-only
+/// `localhost` certificate), so a push goes through core's real egress (spec p3/15 §6: "a local
+/// stand-in"). One request per connection, answered with `connection: close`. Returns its port
+/// and the fake, whose API base is `https://localhost:<port>`.
+pub(crate) async fn https_github() -> (u16, Arc<core_config_git::testing::FakeGitHub>) {
+    use core_config_git::transport::{HttpRequest, Transport as _};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let acceptor = localhost_acceptor();
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .unwrap_or_else(|e| panic!("bind: {e}"));
+    let port = listener.local_addr().unwrap_or_else(|e| panic!("addr: {e}")).port();
+    let base = url::Url::parse(&format!("https://localhost:{port}")).unwrap_or_else(|e| panic!("the base: {e}"));
+    let fake = core_config_git::testing::FakeGitHub::new(&base, Arc::new(core_config_git::client::SystemClock));
+    let serving = fake.clone();
+    tokio::spawn(async move {
+        loop {
+            let Ok((tcp, _)) = listener.accept().await else {
+                return;
+            };
+            let (acceptor, fake, base) = (acceptor.clone(), serving.clone(), base.clone());
+            tokio::spawn(async move {
+                let Ok(mut tls) = acceptor.accept(tcp).await else {
+                    return;
+                };
+                let mut read = Vec::new();
+                let mut buf = [0u8; 16 * 1024];
+                let end = loop {
+                    if let Some(at) = read.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break at + 4;
+                    }
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => read.extend_from_slice(&buf[..n]),
+                    }
+                };
+                let head = String::from_utf8_lossy(&read[..end]).into_owned();
+                let mut lines = head.split("\r\n");
+                let mut start = lines.next().unwrap_or_default().split(' ');
+                let (Some(method), Some(target)) = (start.next(), start.next()) else {
+                    return;
+                };
+                let mut headers = http::HeaderMap::new();
+                for line in lines.filter(|line| !line.is_empty()) {
+                    if let Some((name, value)) = line.split_once(':')
+                        && let (Ok(name), Ok(value)) = (
+                            http::HeaderName::from_bytes(name.trim().as_bytes()),
+                            http::HeaderValue::from_str(value.trim()),
+                        )
+                    {
+                        headers.append(name, value);
+                    }
+                }
+                let length = headers
+                    .get(http::header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<usize>().ok())
+                    .unwrap_or(0);
+                let mut body = read[end..].to_vec();
+                while body.len() < length {
+                    match tls.read(&mut buf).await {
+                        Ok(0) | Err(_) => return,
+                        Ok(n) => body.extend_from_slice(&buf[..n]),
+                    }
+                }
+                let (Ok(method), Ok(url)) = (http::Method::from_bytes(method.as_bytes()), base.join(target)) else {
+                    return;
+                };
+                let request = HttpRequest {
+                    method,
+                    url,
+                    headers,
+                    body: (length > 0).then(|| bytes::Bytes::from(body)),
+                };
+                let Ok(answer) = fake.send(request, usize::MAX, Duration::from_secs(60)).await else {
+                    return;
+                };
+                let mut out = format!(
+                    "HTTP/1.1 {} {}\r\n",
+                    answer.status.as_u16(),
+                    answer.status.canonical_reason().unwrap_or("")
+                );
+                for (name, value) in &answer.headers {
+                    if name != http::header::CONTENT_LENGTH && name != http::header::CONNECTION {
+                        out.push_str(&format!("{}: {}\r\n", name, value.to_str().unwrap_or("")));
+                    }
+                }
+                out.push_str(&format!(
+                    "content-length: {}\r\nconnection: close\r\n\r\n",
+                    answer.body.len()
+                ));
+                let _ = tls.write_all(out.as_bytes()).await;
+                let _ = tls.write_all(&answer.body).await;
+                let _ = tls.shutdown().await;
+            });
+        }
+    });
+    (port, fake)
+}
+
+pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
+
+impl Running {
+    /// The core process on `db`, with settings loaded from it.
+    pub(crate) async fn start(db: Db, nats: Nats) -> Self {
+        let tenants = core_tenancy::TenantRegistry::new(db.clone());
+        let settings = crate::settings::over(&db, &tenants);
+        Self::start_on(db, nats, settings, tenants).await
+    }
+
+    /// The core process on `db` with `settings`.
+    pub(crate) async fn start_with(db: Db, nats: Nats, settings: kn_settings::Settings) -> Self {
+        let tenants = core_tenancy::TenantRegistry::new(db.clone());
+        Self::start_on(db, nats, settings, tenants).await
+    }
+
+    /// The core process on `db` with `settings` and `tenants`.
+    pub(crate) async fn start_on(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+    ) -> Self {
+        Self::start_outbound(
+            db,
+            nats,
+            settings,
+            tenants,
+            outbound(core_modules::native::NativeAddresses::none()),
+        )
+        .await
+    }
+
+    /// The core process on `db` with `settings`, `tenants` and `outbound` (the test CA, and
+    /// kn-notify's stand-in, spec p3/05 C17).
+    pub(crate) async fn start_outbound(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+        outbound: crate::config::Outbound,
+    ) -> Self {
+        Self::start_with_lookup(db, nats, settings, tenants, outbound, None).await
+    }
+
+    /// [`Self::start_outbound`] with `module_lookup` as the module calls' resolver (still behind
+    /// `NeverLocal`; kn-dev spec p4/03's lifecycle notices to a module on a local address).
+    pub(crate) async fn start_with_lookup(
+        db: Db,
+        nats: Nats,
+        settings: kn_settings::Settings,
+        tenants: core_tenancy::TenantRegistry,
+        outbound: crate::config::Outbound,
+        module_lookup: Option<core_modules::call::SharedLookup>,
+    ) -> Self {
+        let timings = Timings {
+            drain_delay: Duration::ZERO,
+            backoff_initial: Duration::from_millis(100),
+            backoff_max: Duration::from_millis(200),
+            ..Timings::default()
+        };
+        let signer = TestSigner::new();
+        let registry = match crate::wiring::registry() {
+            Ok(registry) => Arc::new(registry),
+            Err(problems) => panic!("the core registry: {problems:?}"),
+        };
+        let (preparation, export) = db.security_preparation_for_testing().with_export_snapshot();
+        let service = crate::service_observed(
+            crate::Wiring {
+                preparation: Arc::new(preparation),
+                export: Arc::new(export),
+                db,
+                nats,
+                settings,
+                tenants,
+                registry,
+                verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
+                internal_token: kn_config::Secret::new(INTERNAL_TOKEN.to_owned()),
+                segments: crate::tenancy::CoreSegments::new(None),
+                field_keys: test_field_keys(),
+                outbound,
+                wasm: test_wasm_bootstrap(),
+                module_lookup: module_lookup
+                    .unwrap_or_else(|| core_modules::call::SharedLookup(Arc::new(kn_egress::SystemLookup))),
+            },
+            crate::schema::MIGRATE_COMMAND,
+        );
+        let (service, observed) = match service {
+            Ok(wired) => wired,
+            Err(e) => panic!("wire the core service: {e}"),
+        };
+        let process = Process::new(crate::BUILD).timings(timings).service(service);
+        let readiness = process.readiness();
+        let listener = match TcpListener::bind("127.0.0.1:0").await {
+            Ok(listener) => listener,
+            Err(e) => panic!("bind a loopback port: {e}"),
+        };
+        let addr = match listener.local_addr() {
+            Ok(addr) => addr,
+            Err(e) => panic!("the loopback address: {e}"),
+        };
+        let (stop, signals) = Signals::channel();
+        let task = tokio::spawn(process.run(vec![listener], signals));
+        Self {
+            readiness,
+            addr,
+            signer,
+            authorization: observed.authorization,
+            module_routes: observed.module_routes,
+            _stop_on_drop: StopOnDrop(stop.clone()),
+            stop,
+            task,
+        }
+    }
+
+    /// Waits (30 s at most) until the module route proxy holds exactly `bytes` of request bodies
+    /// in its buffered-bytes budget. A request that holds its reservation is past every check
+    /// before its body read, so what a test sends next meets a budget that is spent, whatever the
+    /// load: the budget is an atomic, and the wait is for the first request to reach it.
+    pub(crate) async fn wait_buffered(&self, bytes: u64) {
+        let reached = tokio::time::timeout(Duration::from_secs(30), async {
+            while self.module_routes.buffered_bytes() != bytes {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            reached.is_ok(),
+            "the buffered-bytes budget holds {} bytes, not {bytes}",
+            self.module_routes.buffered_bytes()
+        );
+    }
+
+    /// The `Kn-Assertion` of one request to `path_and_query` (`/<slug>/…`), for `tenant` and,
+    /// when signed in, `user`.
+    pub(crate) fn assertion(&self, tenant: Uuid, user: Option<Uuid>, method: &str, path_and_query: &str) -> String {
+        self.signer
+            .for_request(crate::AUDIENCE, tenant, user, method, path_and_query)
+    }
+
+    /// `http://<addr><path>`.
+    pub(crate) fn url(&self, path: &str) -> String {
+        format!("http://{}{path}", self.addr)
+    }
+
+    /// Waits up to 10 s for readiness.
+    pub(crate) async fn wait_ready(&self) {
+        let ready = tokio::time::timeout(Duration::from_secs(10), async {
+            while !self.readiness.is_ready() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        assert!(ready.is_ok(), "not ready after 10 s");
+    }
+
+    /// Shuts down and returns how the process ended.
+    pub(crate) async fn stop(self) -> Exit {
+        self.stop.send();
+        match self.task.await {
+            Ok(exit) => exit,
+            Err(e) => panic!("the process task failed: {e}"),
+        }
+    }
+}
+
+/// Trusted fixture mutation with its complete declared tenant footprint, ordered before rows.
+/// This preserves runtime trigger enforcement; it is not a request/authorization seam.
+pub(crate) async fn security_fixture_tx<'a>(db: &'a Db, tenants: &[kn_db::TenantId]) -> kn_db::PlatformTx<'a> {
+    let mut tx = db.begin_platform("test: declared security fixture").await.unwrap();
+    let mut footprint = tenants.to_vec();
+    footprint.sort();
+    footprint.dedup();
+    for tenant in footprint {
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+    }
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .execute(tx.conn())
+        .await
+        .unwrap();
+    tx
+}
+
+/// The rate admission's test clock provider (kn-dev spec p2/18 §6): a plpgsql
+/// `kn_infra.rate_clock_sample_v1()` over a table a test moves by hand, so time is exact.
+pub(crate) async fn clock_provider(tdb: &TestDatabase) {
+    let mut admin = tdb.admin().await;
+    for statement in [
+        "CREATE SCHEMA kn_infra",
+        "CREATE TABLE kn_infra.test_clock (boot_id text NOT NULL, term bigint NOT NULL, tick bigint NOT NULL, healthy boolean NOT NULL)",
+        "INSERT INTO kn_infra.test_clock VALUES ('boot-1', 1, 1000000000000, true)",
+        "CREATE FUNCTION kn_infra.rate_clock_sample_v1() RETURNS TABLE (abi_version integer, source_fingerprint text, \
+         domain_id text, boot_id text, authority_term bigint, tick_ns bigint, resolution_ns bigint, drift_ppm bigint, \
+         supported boolean, healthy boolean) LANGUAGE sql VOLATILE AS \
+         $$ SELECT 1, 'test', 'domain-1', c.boot_id, c.term, c.tick, 1::bigint, 1000::bigint, true, c.healthy FROM kn_infra.test_clock c $$",
+        "GRANT USAGE ON SCHEMA kn_infra TO PUBLIC",
+        "GRANT SELECT ON kn_infra.test_clock TO PUBLIC",
+    ] {
+        sqlx::query(statement).execute(&mut admin).await.unwrap();
+    }
+}
+
+/// A small sandbox for a test service: few slots and little memory, so many test services fit
+/// in one process's address space.
+pub(crate) fn test_wasm_bootstrap() -> core_wasm::Bootstrap {
+    core_wasm::Bootstrap {
+        pool_slots: 4,
+        threads: 1,
+        compile_threads: 1,
+        memory_mib: 256,
+    }
+}

@@ -1,0 +1,50 @@
+# Bound Docker-backed core fixtures independently of CPU-only tests. Most tests lease an account
+# of one shared NATS container and copy a once-migrated template database, so they start no
+# container; the few that stop, kill or restart NATS (or read its server-wide monitor) start a
+# private one. Unrestricted parallel startup can leave a container without a running server
+# during the 30 s readiness budget.
+[test-groups]
+docker-fixtures = { max-threads = 8 }
+
+# Run the catalog-sensitive DDL budget first for quick regression feedback. It still reserves
+# the entire test pool, uses the original assertion, and is followed by the complete suite.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & test(=collections::it::a_drop_does_not_wait_for_another_tenants_write)'
+priority = 100
+threads-required = "num-test-threads"
+
+# Schema, startup and wiring assertions follow the DDL budget before longer fixtures.
+[[profile.default.overrides]]
+filter = 'package(kn-core) & (test(schema::tests::) | test(startup::tests::) | test(wiring::tests::) | test(=metadata_docs_are_current))'
+priority = 90
+
+# Timing tests measure the code, not the runner: each runs with no other test beside it.
+[[profile.default.overrides]]
+filter = 'package(core-events) & test(=config_propagation_p99_under_one_second)'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-core) & (test(=settings::it::cold_load_p99) | test(=settings::it::two_instances_see_write_within_budget))'
+threads-required = "num-test-threads"
+
+[[profile.default.overrides]]
+filter = 'package(kn-core) & not test(concurrency::it::)'
+test-group = 'docker-fixtures'
+
+# The fast pass (scripts/precheck.sh, and CI's first Tests pass): the static checks that guard
+# generated files, snapshots and the source scans. They need no database, NATS or Docker and run
+# in seconds, so a stale schema, snapshot or allow-list fails here, not after the full suite.
+# The full suite runs them again. `wiring::tests::distribution_content_comes_from_the_registry`
+# (kn-dev spec p4/07 C28) needs the database, so only the full suite runs it.
+[profile.fast]
+fail-fast = true
+default-filter = '''
+  (package(core-authz) & test(field_access::scans::))
+  | (package(core-model) & (test(package::tests::) | test(schema::)))
+  | (package(core-metadata) & (test(schema::tests::) | test(checks::)))
+  | (package(kn-core) & ((test(wiring::tests::) & !test(=wiring::tests::distribution_content_comes_from_the_registry))
+      | test(routes::tests::)
+      | test(=tests::published_config_schemas_are_generated)
+      | binary(metadata_docs) | binary(events_doc)))
+  | (package(core-settings) & test(seed::tests::))
+'''

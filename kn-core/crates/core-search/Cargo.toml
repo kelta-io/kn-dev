@@ -1,0 +1,47 @@
+[package]
+name = "core-search"
+description = "Search (spec p2/32): the tokenizer, the per-field tsvector index behind the search-backend trait, the indexer and its work consumer, failed-record retries, durable reindex jobs, coverage checks, GET /{slug}/api/_search and the search-indexes and search-reindexes resources."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+bytes.workspace = true
+core-api.workspace = true
+core-catalogs.workspace = true
+core-model.workspace = true
+core-query.workspace = true
+core-settings.workspace = true
+core-storage.workspace = true
+futures.workspace = true
+http.workspace = true
+jiff.workspace = true
+kn-config.workspace = true
+kn-db.workspace = true
+kn-jsonapi.workspace = true
+kn-nats.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+opentelemetry.workspace = true
+sea-query.workspace = true
+sea-query-sqlx.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+unicode-general-category = "1.1"
+unicode-normalization = "0.1.26"
+uuid.workspace = true
+
+[dev-dependencies]
+core-query = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["macros", "rt", "test-util"] }

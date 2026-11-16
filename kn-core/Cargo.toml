@@ -1,0 +1,138 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.59.0"
+edition = "2024"
+rust-version = "1.99"
+repository = "https://github.com/kelta-io/kn-core"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+
+[workspace.dependencies]
+kn-audit = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-config = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-db = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-egress = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jobs = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jsonapi = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-revocation = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-nats = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-outbox = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-routes = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-service = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-settings = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-telemetry = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-template = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-rate = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+kn-jose = { git = "https://github.com/kelta-io/kn-sdk-rust", tag = "v0.39.0" }
+
+core-api = { path = "crates/core-api" }
+core-config = { path = "crates/core-config" }
+core-formula = { path = "crates/core-formula" }
+core-views = { path = "crates/core-views" }
+core-flows = { path = "crates/core-flows" }
+core-approvals = { path = "crates/core-approvals" }
+core-flow-runs = { path = "crates/core-flow-runs" }
+core-catalogs = { path = "crates/core-catalogs" }
+core-events = { path = "crates/core-events" }
+core-metadata = { path = "crates/core-metadata" }
+core-config-tree = { path = "crates/core-config-tree" }
+core-config-git = { path = "crates/core-config-git" }
+core-model = { path = "crates/core-model" }
+core-modules = { path = "crates/core-modules" }
+core-wasm = { path = "crates/core-wasm" }
+core-outbox = { path = "crates/core-outbox" }
+core-protection = { path = "crates/core-protection" }
+core-query = { path = "crates/core-query" }
+core-realtime = { path = "crates/core-realtime" }
+core-search = { path = "crates/core-search" }
+core-settings = { path = "crates/core-settings" }
+core-authz = { path = "crates/core-authz" }
+core-storage = { path = "crates/core-storage" }
+core-identity-data = { path = "crates/core-identity-data" }
+core-jobs = { path = "crates/core-jobs" }
+core-tenancy = { path = "crates/core-tenancy" }
+core-vault = { path = "crates/core-vault" }
+
+cedar-policy = { version = "4.14", default-features = false, features = ["partial-eval"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "matched-path", "query", "tokio"] }
+# Field protection's AEAD and key derivation, as kn-identity (spec p2/21).
+aws-lc-rs = "1.19"
+# The `ETag` (spec p1/08 R29): base64url of the served `updatedAt`.
+base64 = "0.22"
+bytes = "1"
+
+# Field patterns: plain patterns run on regex's linear engine; look-around and back-references
+# backtrack under a limit (spec p1/03 Q16).
+fancy-regex = "0.20"
+# Money and `decimal` values (ROADMAP library pick; spec p2/05 D9).
+rust_decimal = { version = "1", default-features = false, features = ["std"] }
+http-body = "1"
+futures = "0.3"
+# The PAT generator's CSPRNG (spec p2/01 → Token).
+getrandom = "0.3"
+http = "1"
+jiff = "0.2"
+# Full Draft2020-12 contract validation in tests (not the settings-schema subset).
+jsonschema = { version = "0.60.2", default-features = false }
+# The package format's JSON Schema is generated from the Rust types (spec p1/03).
+schemars = "1.2"
+# Dynamic collection SQL (spec p1/08 C19a): built with sea-query from the definition, run
+# through sqlx's `QueryBuilder` with the bound values (no `AssertSqlSafe` outside kn-db).
+sea-query = { version = "1.0.2", default-features = false, features = ["backend-postgres", "with-uuid", "postgres-array"] }
+sea-query-sqlx = { version = "0.9.1", default-features = false, features = ["sqlx-postgres", "with-uuid", "postgres-array"] }
+semver = "1"
+sha2 = "0.11"
+# Standard Webhooks signatures (spec p3/14 C8): HMAC-SHA256, compared in constant time, the key
+# zeroized after use.
+hmac = { version = "0.13", features = ["zeroize"] }
+subtle = "2.6"
+zeroize = { version = "1.8", features = ["std"] }
+clap = { version = "4.6", default-features = false, features = ["derive", "error-context", "help", "std", "usage"] }
+# Same version and features as kn-db's: `sqlx::migrate!` embeds the migrations at build time.
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"] }
+opentelemetry = "0.33"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tokio = { version = "1.48", features = ["macros", "rt", "time"] }
+tokio-util = "0.7"
+tracing = "0.1.44"
+tracing-opentelemetry = "0.34"
+url = "2.5"
+uuid = { version = "1.18", features = ["v5", "v7"] }
+
+# Tests only.
+tower = { version = "0.5", default-features = false, features = ["util"] }
+reqwest = { version = "0.13", default-features = false }
+# The local HTTPS stand-in of kn-core's credential tests (spec p3/05 C17); kn-egress's versions.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types = { version = "1.12", features = ["std"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# The realtime tests' WebSocket client (axum's own `ws` uses the same version).
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "handshake"] }
+async-nats = { version = "0.51", default-features = false, features = ["jetstream", "ring"] }
+insta = "1.49"
+proptest = { version = "1.7", default-features = false, features = ["std"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+
+# Dependencies (not workspace crates) build optimized and without debug info in dev and test:
+# the test suite spends most of its time in them (package parsing, JSON Schema, Cedar, sqlx),
+# and a clean build is faster without their debug info.
+[profile.dev.package."*"]
+opt-level = 1
+debug = false

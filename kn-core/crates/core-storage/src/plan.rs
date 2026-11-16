@@ -1,0 +1,240 @@
+//! The DDL of a definition change (DDL engine contract), as `kn-db` [`DdlOp`]s. Pure: the
+//! engine applies them, reconcile compares them with the catalog.
+//!
+//! | Change | DDL |
+//! |---|---|
+//! | collection created | schema if missing; the table with the system columns; RLS; policy |
+//! | field created | its column and its companions' columns (spec p2/05); for a reference, its foreign key and index; for `uniqueConstraint` or an entry's `unique`, its unique index |
+//! | `uniqueConstraint` on / off | the unique index created / dropped |
+//! | field deleted | its column and its companions' columns dropped (its key and indexes go with them) |
+//! | collection deleted | its table dropped |
+//!
+//! The column type comes from the field's storage type (storage contract, item 5), never its
+//! field-type key: `FieldTypeEntry::column_type` names it and `kn-db`'s closed [`ColumnType`]
+//! must know it (`vector` and `bytes` have no column here).
+
+use core_catalogs::{FieldTypeCatalog, FieldTypeEntry, Relationship};
+use core_model::{Origin, SystemCollectionRegistry, Tenancy};
+use kn_db::{ColumnType, DdlOp, OnDelete, ReferenceTarget};
+
+use crate::definition::UserField;
+
+/// What a field's column needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColumnPlan {
+    /// The column.
+    pub column: String,
+    /// Its type.
+    pub column_type: ColumnType,
+    /// For a reference: the target table and the delete rule.
+    pub reference: Option<(ReferenceTarget, OnDelete)>,
+    /// `uniqueConstraint` or the entry's `unique`: a unique index.
+    pub unique: bool,
+}
+
+/// Why a field has no column plan.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum PlanError {
+    /// The type is not in the catalog, or its storage type has no column in Phase 1.
+    #[error("Invalid field type: '{0}'")]
+    UnknownType(String),
+    /// A reference field without a target.
+    #[error("field '{0}' is a reference without a target")]
+    NoTarget(String),
+    /// The target has no `(tenant_id, id)` to compose a key with (Q8, C18).
+    #[error("Collection '{0}' cannot be a reference target")]
+    NotATarget(String),
+}
+
+/// The column type of a field of `entry`, if Phase 1 stores it. `bytea` is no field type's: a
+/// column gets it only from its field's `encrypted` (spec p2/21 Annex A).
+pub fn column_type(entry: &FieldTypeEntry) -> Option<ColumnType> {
+    entry
+        .column_type()
+        .and_then(|name| ColumnType::from_catalog(&name))
+        .filter(|column_type| *column_type != ColumnType::Bytea)
+}
+
+/// The table a reference to collection `target` points at: a system collection's table in
+/// `public` (a tenant table: `tenants` and the platform resources have no `tenant_id`), else the
+/// user table named `target`.
+pub fn reference_target(registry: &SystemCollectionRegistry, target: &str) -> Result<ReferenceTarget, PlanError> {
+    match registry.get(target) {
+        Some(system) if system.tenancy() == Tenancy::Tenant && system.origin != Origin::Platform => {
+            Ok(ReferenceTarget::PublicTable(system.table().to_owned()))
+        }
+        Some(_) => Err(PlanError::NotATarget(target.to_owned())),
+        None => Ok(ReferenceTarget::UserTable(target.to_owned())),
+    }
+}
+
+/// The delete rule of `relationship` (R16, R17).
+pub fn on_delete(relationship: Relationship) -> OnDelete {
+    match relationship {
+        Relationship::Lookup => OnDelete::SetNull,
+        Relationship::MasterDetail => OnDelete::Cascade,
+    }
+}
+
+/// The columns of `field`, its own first, then one per companion of its entry (spec p2/05 →
+/// Companion contract); none for an audit field (its column is a system column). `catalog` is
+/// the registry's with the tenant's own field types ([`crate::UserCollection::catalog`]).
+pub fn column_plans(
+    registry: &SystemCollectionRegistry,
+    catalog: &FieldTypeCatalog,
+    field: &UserField,
+) -> Result<Vec<ColumnPlan>, PlanError> {
+    if field.is_audit() {
+        return Ok(Vec::new());
+    }
+    let entry = catalog
+        .get(&field.type_key)
+        .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
+    if entry.computed {
+        return Ok(Vec::new());
+    }
+    let column_type = column_type(entry).ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
+    let reference = match entry.relationship {
+        None => None,
+        Some(relationship) => {
+            let target = field
+                .reference_target
+                .as_deref()
+                .ok_or_else(|| PlanError::NoTarget(field.name.clone()))?;
+            Some((reference_target(registry, target)?, on_delete(relationship)))
+        }
+    };
+    // Spec p2/21 Annex A: a protected field and its companions are `bytea`, with no index.
+    let encrypted = field.attributes.encrypted;
+    let column_type = if encrypted { ColumnType::Bytea } else { column_type };
+    let mut plans = vec![ColumnPlan {
+        column: field.column.clone(),
+        column_type,
+        reference,
+        unique: (field.unique || entry.is_unique()) && !encrypted,
+    }];
+    for companion in entry.companions() {
+        let column_type = ColumnType::from_catalog(&companion.storage_type.column_type(&companion.config()))
+            .filter(|column_type| *column_type != ColumnType::Bytea)
+            .ok_or_else(|| PlanError::UnknownType(field.type_key.clone()))?;
+        plans.push(ColumnPlan {
+            column: companion_column(&field.column, &companion.suffix),
+            column_type: if encrypted { ColumnType::Bytea } else { column_type },
+            reference: None,
+            unique: false,
+        });
+    }
+    Ok(plans)
+}
+
+/// The column of a companion: `<column>_<suffix>` (spec p2/05 → Companion contract, item 1).
+pub fn companion_column(column: &str, suffix: &str) -> String {
+    format!("{column}_{suffix}")
+}
+
+/// The columns a field of `entry` stores in, its own first.
+pub fn columns_of(entry: &FieldTypeEntry, column: &str) -> Vec<String> {
+    if entry.computed {
+        return Vec::new();
+    }
+    std::iter::once(column.to_owned())
+        .chain(entry.companions().iter().map(|c| companion_column(column, &c.suffix)))
+        .collect()
+}
+
+/// A new collection: the schema if missing, the table, RLS and the policy.
+pub fn create_table(table: &str) -> Vec<DdlOp> {
+    vec![
+        DdlOp::CreateSchema,
+        DdlOp::CreateTable {
+            table: table.to_owned(),
+        },
+        DdlOp::EnableRls {
+            table: table.to_owned(),
+        },
+        DdlOp::CreatePolicy {
+            table: table.to_owned(),
+        },
+    ]
+}
+
+/// A new field: its column, then its key and index (reference) and its unique index.
+pub fn add_field(table: &str, plan: &ColumnPlan) -> Vec<DdlOp> {
+    let mut ops = vec![DdlOp::AddColumn {
+        table: table.to_owned(),
+        column: plan.column.clone(),
+        column_type: plan.column_type,
+    }];
+    ops.extend(field_objects(table, plan));
+    ops
+}
+
+/// The objects of a field's column besides the column: its foreign key and index for a
+/// reference, its unique index for `uniqueConstraint` (storage contract, items 7 and 8).
+pub fn field_objects(table: &str, plan: &ColumnPlan) -> Vec<DdlOp> {
+    let mut ops = Vec::new();
+    if let Some((target, on_delete)) = &plan.reference {
+        ops.push(DdlOp::AddReference {
+            table: table.to_owned(),
+            column: plan.column.clone(),
+            target: target.clone(),
+            on_delete: *on_delete,
+        });
+        ops.push(DdlOp::CreateIndex {
+            table: table.to_owned(),
+            column: plan.column.clone(),
+            unique: false,
+        });
+    }
+    if plan.unique {
+        ops.push(DdlOp::CreateIndex {
+            table: table.to_owned(),
+            column: plan.column.clone(),
+            unique: true,
+        });
+    }
+    ops
+}
+
+/// `uniqueConstraint` turned on (the unique index is built) or off (dropped).
+pub fn set_unique(table: &str, column: &str, unique: bool) -> DdlOp {
+    if unique {
+        DdlOp::CreateIndex {
+            table: table.to_owned(),
+            column: column.to_owned(),
+            unique: true,
+        }
+    } else {
+        DdlOp::DropIndex {
+            table: table.to_owned(),
+            column: column.to_owned(),
+            unique: true,
+        }
+    }
+}
+
+/// A deleted field: its column.
+pub fn drop_field(table: &str, column: &str) -> DdlOp {
+    DdlOp::DropColumn {
+        table: table.to_owned(),
+        column: column.to_owned(),
+    }
+}
+
+/// A deleted field of `entry`: its column and its companions' columns.
+pub fn drop_field_columns(table: &str, entry: Option<&FieldTypeEntry>, column: &str) -> Vec<DdlOp> {
+    match entry {
+        Some(entry) => columns_of(entry, column).iter().map(|c| drop_field(table, c)).collect(),
+        None => vec![drop_field(table, column)],
+    }
+}
+
+/// A deleted collection: its table.
+pub fn drop_table(table: &str) -> DdlOp {
+    DdlOp::DropTable {
+        table: table.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,20 @@
+---
+source: crates/core-catalogs/src/storage.rs
+assertion_line: 362
+expression: "lines.join(\"\\n\")"
+---
+string: text
+text: text
+integer: integer
+float: double precision
+decimal: numeric(18,2)
+boolean: boolean
+date: date
+datetime: timestamp with time zone
+json: jsonb
+uuid: uuid
+vector: vector(1536)
+bytes: bytea
+reference: uuid
+integer bits 64: bigint
+string many: text[]

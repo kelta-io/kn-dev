@@ -1,0 +1,63 @@
+[package]
+name = "core-authz"
+description = "Who calls core and what they may do (spec p1/06, security path): the assertion check and principal read, the record gate and the collection permission hook (spec p1/08), the users grant-holder stage, the platform-admin grant, and the /api/me, platform tenant and internal tenancy routes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+testing = []
+
+[dependencies]
+axum.workspace = true
+cedar-policy.workspace = true
+core-api.workspace = true
+core-catalogs.workspace = true
+core-config.workspace = true
+core-config-git.workspace = true
+core-config-tree.workspace = true
+core-events.workspace = true
+core-formula.workspace = true
+core-identity-data.workspace = true
+core-metadata.workspace = true
+core-model.workspace = true
+core-outbox.workspace = true
+core-query.workspace = true
+core-settings.workspace = true
+core-storage.workspace = true
+core-tenancy.workspace = true
+core-views.workspace = true
+futures.workspace = true
+jiff.workspace = true
+kn-audit.workspace = true
+kn-config.workspace = true
+kn-db.workspace = true
+kn-jsonapi.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-routes.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+opentelemetry.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+url.workspace = true
+
+[dev-dependencies]
+core-metadata = { workspace = true, features = ["testing"] }
+core-query = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+jsonschema.workspace = true
+kn-db = { workspace = true, features = ["testing"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync"] }

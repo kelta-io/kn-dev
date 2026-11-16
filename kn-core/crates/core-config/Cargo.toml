@@ -1,0 +1,31 @@
+[package]
+name = "core-config"
+description = "Plan and apply (spec p2/31): compares a config tree with a tenant's live configuration, lists what would change in dependency order, and runs that list through the write pipeline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+core-config-tree.workspace = true
+core-metadata.workspace = true
+core-vault.workspace = true
+core-model.workspace = true
+core-storage.workspace = true
+kn-audit.workspace = true
+kn-db.workspace = true
+kn-outbox.workspace = true
+semver.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]

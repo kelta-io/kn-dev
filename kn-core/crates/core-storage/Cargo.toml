@@ -1,0 +1,28 @@
+[package]
+name = "core-storage"
+description = "User tables (spec p1/07): the storage contract, the DDL planner and engine over kn-db's DDL session, the reconcile step and the user-collection registry."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+core-catalogs.workspace = true
+core-model.workspace = true
+futures.workspace = true
+kn-db.workspace = true
+kn-nats.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+insta.workspace = true

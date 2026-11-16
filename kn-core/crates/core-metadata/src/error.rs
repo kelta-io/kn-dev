@@ -1,0 +1,260 @@
+//! Write errors and field errors (R9–R11). They map to the JSON:API error envelope in slice
+//! p1/08's router.
+
+use serde_json::{Map, Value};
+
+/// One field problem: one error object (R10).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldError {
+    /// The field, or `None` for the record as a whole (R11: `/data/attributes/_record`).
+    pub field: Option<String>,
+    /// The code (`nullable`, `type`, …), or `None` for a hook error without one (R11).
+    pub code: Option<String>,
+    /// The detail.
+    pub message: String,
+    /// The error's `meta`, without `requestId` (the router adds it).
+    pub meta: Map<String, Value>,
+}
+
+/// The code of a hook error that names none (R11).
+pub const VALIDATION_FAILED: &str = "VALIDATION_FAILED";
+
+impl FieldError {
+    /// An error on `field` with `code` and `message`.
+    pub fn new(field: &str, code: &str, message: impl Into<String>) -> Self {
+        Self {
+            field: Some(field.to_owned()),
+            code: Some(code.to_owned()),
+            message: message.into(),
+            meta: Map::new(),
+        }
+    }
+
+    /// The same error with `meta`.
+    #[must_use]
+    pub fn with_meta(mut self, meta: Map<String, Value>) -> Self {
+        self.meta = meta;
+        self
+    }
+
+    /// `source.pointer`: `/data/attributes/<field>`, `/data/attributes/_record` without one.
+    pub fn pointer(&self) -> String {
+        format!("/data/attributes/{}", self.field.as_deref().unwrap_or("_record"))
+    }
+
+    /// The code, `VALIDATION_FAILED` without one.
+    pub fn code(&self) -> &str {
+        self.code.as_deref().unwrap_or(VALIDATION_FAILED)
+    }
+}
+
+/// Why a write did not happen.
+#[derive(Debug, thiserror::Error)]
+pub enum WriteError {
+    /// `403` `READ_ONLY_COLLECTION` (R4).
+    #[error("Collection '{0}' is read-only")]
+    ReadOnly(String),
+    /// `403` `FORBIDDEN` (C23).
+    #[error("{0}")]
+    Forbidden(String),
+    /// `405` `METHOD_NOT_ALLOWED`: the collection takes no such write from this writer (kn-dev
+    /// spec p3/11 C13: no `DELETE` of an approval row, no `POST` of an assignment). The method.
+    #[error("{0} is not allowed")]
+    MethodNotAllowed(&'static str),
+    /// `403` with its own code (spec p2/31 R49: `DESTRUCTIVE_NEEDS_SESSION`).
+    #[error("{detail}")]
+    Refused {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+    },
+    /// `400`, one error object per problem (R10).
+    #[error("{} validation error(s)", .0.len())]
+    Validation(Vec<FieldError>),
+    /// A definition save refused, one error object per diagnostic with its own code: a view
+    /// (spec p2/29: `413` `VIEW_TOO_LARGE` or `422` `VIEW_INVALID`) or a flow (spec p3/02: `422`
+    /// with each problem's `FLOW_*` code).
+    #[error("the view was refused")]
+    View {
+        /// The HTTP status.
+        status: u16,
+        /// The diagnostics.
+        errors: Vec<FieldError>,
+    },
+    /// `422`, one error object per failed rule of stage 8a (spec p2/26): `VALIDATION_RULE_FAILED`
+    /// or `VALIDATION_RULE_ERROR`, in rule name order.
+    #[error("{} validation rule(s) failed", .0.len())]
+    Rule(Vec<FieldError>),
+    /// `422 ROLLUP_OVERFLOW`: a child write would take the named rollup past `numeric(28,10)`
+    /// (spec p2/27). Nothing is stored.
+    #[error("The rollup value does not fit its field")]
+    RollupOverflow(String),
+    /// `404` `NOT_FOUND` (R18).
+    #[error("not found")]
+    NotFound,
+    /// `409` `CONFIRMATION_REQUIRED`: a delete guard wants `?confirmDestructive=true`; `meta` holds the
+    /// counts (spec p1/07 review 2026-11-01).
+    #[error("{detail}")]
+    ConfirmationRequired {
+        /// The detail.
+        detail: String,
+        /// The counts.
+        meta: Map<String, Value>,
+    },
+    /// `409` with its own code: a state the write may not move from (spec p1/06:
+    /// `INVALID_STATUS_TRANSITION`, `USER_ANONYMIZED`, `LAST_PLATFORM_ADMIN`; spec p1/07:
+    /// `COLLECTION_REFERENCED`).
+    #[error("{detail}")]
+    Conflict {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// The error's `meta` (empty for most).
+        meta: Map<String, Value>,
+    },
+    /// `503` with its own code and `Retry-After` (spec p1/07: `SCHEMA_BUSY`).
+    #[error("{detail}")]
+    Unavailable {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// `Retry-After`, in seconds.
+        retry_after_secs: u32,
+    },
+    /// `429` with its own code and `Retry-After` (spec p2/11: `AUDIT_LIMIT_EXCEEDED`).
+    #[error("{detail}")]
+    Limited {
+        /// The error code.
+        code: &'static str,
+        /// The detail.
+        detail: String,
+        /// `Retry-After`, in seconds.
+        retry_after_secs: u32,
+    },
+    /// A module's wasm capability ended the write (kn-dev spec p4/11 → What the client sees):
+    /// `422 MODULE_REJECTED`, `409 MODULE_CONFLICT`, `422 MODULE_FAILED` or `503
+    /// MODULE_UNAVAILABLE`, one error object per problem.
+    #[error("{}", .0.code)]
+    Module(Box<crate::extensions::ModuleError>),
+    /// A database failure: `500`.
+    #[error("database: {0}")]
+    Database(#[from] sqlx::Error),
+    /// A transaction failure: `500`.
+    #[error("database: {0}")]
+    Db(#[from] kn_db::DbError),
+    /// An event could not be enqueued: `500` (spec p1/05 C10).
+    #[error("event: {0}")]
+    Event(#[from] core_outbox::EmitError),
+    /// A stored value or definition the pipeline cannot handle: `500`.
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl WriteError {
+    /// The HTTP status.
+    pub fn status(&self) -> u16 {
+        match self {
+            WriteError::ReadOnly(_) | WriteError::Forbidden(_) | WriteError::Refused { .. } => 403,
+            WriteError::Validation(_) => 400,
+            WriteError::MethodNotAllowed(_) => 405,
+            WriteError::View { status, .. } => *status,
+            WriteError::Module(error) => error.status,
+            WriteError::Rule(_) | WriteError::RollupOverflow(_) => 422,
+            WriteError::NotFound => 404,
+            WriteError::ConfirmationRequired { .. } | WriteError::Conflict { .. } => 409,
+            WriteError::Limited { .. } => 429,
+            WriteError::Unavailable { .. } => 503,
+            _ => 500,
+        }
+    }
+
+    /// Whether the write failed on a database state a retry may clear: a pool timeout, a
+    /// deadlock, a serialization failure or a lock timeout. Callers answer `503 DATABASE_BUSY`
+    /// with `Retry-After` (spec p1/08 C23).
+    pub fn is_busy(&self) -> bool {
+        match self {
+            WriteError::Db(e) => busy(e),
+            WriteError::Database(sqlx::Error::PoolTimedOut) => true,
+            WriteError::Database(e) => e
+                .as_database_error()
+                .and_then(|db| db.code())
+                .is_some_and(|code| matches!(code.as_ref(), "40P01" | "40001" | "55P03")),
+            _ => false,
+        }
+    }
+
+    /// The error code of a non-validation error.
+    pub fn code(&self) -> &'static str {
+        match self {
+            WriteError::ReadOnly(_) => "READ_ONLY_COLLECTION",
+            WriteError::Forbidden(_) => "FORBIDDEN",
+            WriteError::MethodNotAllowed(_) => "METHOD_NOT_ALLOWED",
+            WriteError::Validation(_) => "VALIDATION_FAILED",
+            WriteError::View { .. } => "VIEW_INVALID",
+            WriteError::Module(error) => error.code,
+            WriteError::Rule(_) => crate::rules::VALIDATION_RULE_FAILED,
+            WriteError::RollupOverflow(_) => "ROLLUP_OVERFLOW",
+            WriteError::NotFound => "NOT_FOUND",
+            WriteError::ConfirmationRequired { .. } => "CONFIRMATION_REQUIRED",
+            WriteError::Conflict { code, .. }
+            | WriteError::Refused { code, .. }
+            | WriteError::Unavailable { code, .. }
+            | WriteError::Limited { code, .. } => code,
+            _ => "INTERNAL_ERROR",
+        }
+    }
+
+    /// The constraint a unique violation (`23505`) names, when this is one: a concurrent write
+    /// passed the unique check first (spec p1/06: a duplicate is `400` `unique`, never `500`).
+    pub fn unique_violation(&self) -> Option<&str> {
+        match self {
+            WriteError::Database(e) => e
+                .as_database_error()
+                .filter(|d| d.code().as_deref() == Some("23505"))
+                .and_then(|d| d.constraint()),
+            _ => None,
+        }
+    }
+
+    /// One validation error.
+    pub fn field(error: FieldError) -> Self {
+        WriteError::Validation(vec![error])
+    }
+}
+
+/// Whether `error` may pass on a retry (spec p1/08 C23).
+pub fn busy(error: &kn_db::DbError) -> bool {
+    use kn_db::DbError;
+    matches!(
+        error,
+        DbError::PoolTimeout | DbError::Deadlock | DbError::SerializationFailure | DbError::LockTimeout
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use kn_db::DbError;
+
+    use super::WriteError;
+
+    /// Spec p1/08 C23: a pool timeout, a deadlock, a serialization failure and a lock timeout
+    /// are busy; any other failure is not.
+    #[test]
+    fn transient_failures_are_busy() {
+        for error in [
+            DbError::PoolTimeout,
+            DbError::Deadlock,
+            DbError::SerializationFailure,
+            DbError::LockTimeout,
+        ] {
+            assert!(WriteError::Db(error).is_busy());
+        }
+        assert!(WriteError::Database(sqlx::Error::PoolTimedOut).is_busy());
+        assert!(!WriteError::Database(sqlx::Error::RowNotFound).is_busy());
+        assert!(!WriteError::NotFound.is_busy());
+        assert!(!WriteError::Internal("x".into()).is_busy());
+    }
+}

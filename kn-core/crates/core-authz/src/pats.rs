@@ -1,0 +1,404 @@
+//! The personal access token API (spec p2/01 → Self-service API, Admin API; kn-protocol
+//! `openapi/core/tokens.yaml`), JSON:API 1.1 through kn-jsonapi (spec p2/40): negotiation by
+//! the route's [`Policy`], documents, links and error documents.
+//!
+//! - `/{slug}/api/me/tokens[/{id}]`: the caller's own tokens. The mint needs
+//!   `pat.self-service-enabled`; list, read and revoke do not.
+//! - `/{slug}/api/admin/users/{userId}/tokens[/{id}]`: a user's tokens, for a caller with
+//!   `MANAGE_USERS`; the user must be of the URL's tenant (`404`); a platform-admin grant holder's
+//!   tokens are minted and revoked only by a platform admin (C12).
+//!
+//! A PAT never mints: the edge's `pat-no-credential-issuance` policy refuses the two mint routes
+//! to a PAT caller before core sees the request (C2). The rules themselves are
+//! [`core_identity_data::pats`].
+
+use axum::body::Bytes;
+use axum::extract::{FromRef, Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use core_api::body::{Target, resource_object};
+use core_identity_data::pats::{
+    self, Limits, MAX_LIFETIME_DEFAULT, MAX_LIFETIME_SETTING, MAX_LIVE_DEFAULT, MAX_LIVE_SETTING, MarkerTx,
+    PERSONAL_ACCESS_TOKENS, PatError, RevokeReason, SELF_SERVICE_SETTING, TOO_MANY_TOKENS, TURNED_OFF_DETAIL, Token,
+};
+use core_metadata::{Actor, WriteError};
+use core_settings::api::RequestHead;
+use kn_jsonapi::{Document, Identifier, LinkBuilder, Policy, Relationship, Rendered, Resource};
+use kn_service::Routes;
+use serde_json::{Map, Value};
+use uuid::Uuid;
+
+use crate::api::AuthzState;
+use crate::caller::Caller;
+use crate::error::{ApiError, enveloped};
+use crate::principal;
+
+/// The token routes admit no query parameter.
+static POLICY: Policy = Policy::NONE;
+
+/// The permission the admin routes need.
+pub const MANAGE_USERS: &str = "MANAGE_USERS";
+
+/// The admin routes' `403` without [`MANAGE_USERS`].
+pub const MANAGE_USERS_REQUIRED: &str = "Insufficient permissions: MANAGE_USERS required";
+
+/// The `403` of a grant holder's tokens for a caller that is not a platform admin (C12).
+pub const PLATFORM_ADMINS_DETAIL: &str = "Platform admins are managed by platform admins";
+
+/// The `403` of a mint by a caller that is not on a signed-in session: a PAT or a service
+/// principal's token (spec p2/01; spec p4/02 C18). The edge refuses them first
+/// (`pat-no-credential-issuance`); core checks again.
+pub const MINT_NEEDS_SESSION_DETAIL: &str = "A personal access token is issued only on a signed-in session";
+
+/// The routes of this module.
+pub fn add<S>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    AuthzState: FromRef<S>,
+{
+    routes
+        .get_api("/{slug}/api/me/tokens", &POLICY, enveloped(list_own))
+        .post_api("/{slug}/api/me/tokens", &POLICY, enveloped(mint_own))
+        .get_api("/{slug}/api/me/tokens/{id}", &POLICY, enveloped(get_own))
+        .delete_api("/{slug}/api/me/tokens/{id}", &POLICY, enveloped(revoke_own))
+        .get_api("/{slug}/api/admin/users/{userId}/tokens", &POLICY, enveloped(list_user))
+        .post_api("/{slug}/api/admin/users/{userId}/tokens", &POLICY, enveloped(mint_user))
+        .get_api(
+            "/{slug}/api/admin/users/{userId}/tokens/{id}",
+            &POLICY,
+            enveloped(get_user),
+        )
+        .delete_api(
+            "/{slug}/api/admin/users/{userId}/tokens/{id}",
+            &POLICY,
+            enveloped(revoke_user),
+        )
+}
+
+fn refused(error: PatError) -> ApiError {
+    match error {
+        PatError::Validation(fields) => WriteError::Validation(fields).into(),
+        PatError::NotActive => ApiError::new(StatusCode::CONFLICT, "CONFLICT", error.to_string()),
+        PatError::Service => ApiError::forbidden(&error.to_string()),
+        PatError::TooMany(_) => ApiError::new(StatusCode::CONFLICT, TOO_MANY_TOKENS, error.to_string()),
+        PatError::NotFound(_) | PatError::UserNotFound(_) => ApiError::not_found(error.to_string()),
+        PatError::Audit(e) => core_metadata::audit::refused(e).into(),
+        PatError::Db(e) => ApiError::from(kn_db::DbError::from(e)),
+        e @ (PatError::Outbox(_) | PatError::Random(_)) => ApiError::internal(&e),
+    }
+}
+
+/// Whose tokens a route serves, and its links.
+struct Scope {
+    caller: Caller,
+    owner: Uuid,
+    links: LinkBuilder,
+    admin: bool,
+}
+
+impl Scope {
+    fn self_link(&self, id: Uuid) -> String {
+        let id = id.to_string();
+        if self.admin {
+            let owner = self.owner.to_string();
+            self.links
+                .path(&["admin", "users", owner.as_str(), "tokens", id.as_str()])
+        } else {
+            self.links.path(&["me", "tokens", id.as_str()])
+        }
+    }
+
+    fn actor(&self) -> Actor {
+        Actor::User {
+            tenant_id: self.caller.tenant.id,
+            user_id: self.caller.principal.user_id,
+        }
+    }
+
+    fn resource(&self, token: &Token, secret: Option<&str>) -> Result<Value, ApiError> {
+        let mut resource = Resource::new(PERSONAL_ACCESS_TOKENS, token.id.to_string())
+            .attribute("name", token.name.clone())
+            .attribute("tokenPrefix", token.token_prefix.clone())
+            .attribute("expiresAt", token.expires_at.to_string())
+            .attribute(
+                "lastUsedAt",
+                token.last_used_at.map_or(Value::Null, |t| Value::String(t.to_string())),
+            )
+            .attribute("createdAt", token.created_at.to_string())
+            .relationship(
+                "createdBy",
+                Relationship::to_one(token.created_by.map(|u| Identifier::new("users", u.to_string()))),
+            )
+            .self_link(self.self_link(token.id));
+        if let Some(secret) = secret {
+            resource = resource.attribute("token", secret.to_owned());
+        }
+        resource.build().map_err(|e| ApiError::internal(&e))
+    }
+}
+
+/// A signed-in caller acting on its own tokens.
+async fn own(state: &AuthzState, head: &RequestHead) -> Result<Scope, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
+    let owner = caller.principal.user_id;
+    let links = LinkBuilder::new(&caller.tenant.slug);
+    Ok(Scope {
+        caller,
+        owner,
+        links,
+        admin: false,
+    })
+}
+
+/// Admin checks 1 and 2: `MANAGE_USERS`, then the user of the URL's tenant.
+async fn admin(state: &AuthzState, head: &RequestHead, user: &str) -> Result<Scope, ApiError> {
+    let caller = state.auth.signed_in(head).await?;
+    if !caller.principal.granted().any(|p| p == MANAGE_USERS) {
+        return Err(ApiError::forbidden(MANAGE_USERS_REQUIRED));
+    }
+    let not_found = || ApiError::not_found(format!("User '{user}' not found"));
+    let owner = Uuid::parse_str(user).map_err(|_| not_found())?;
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM platform_user WHERE tenant_id = $1 AND id = $2)")
+            .bind(caller.tenant.id.as_uuid())
+            .bind(owner)
+            .fetch_one(tx.conn())
+            .await?;
+    tx.commit().await?;
+    if !exists {
+        return Err(not_found());
+    }
+    let links = LinkBuilder::new(&caller.tenant.slug);
+    Ok(Scope {
+        caller,
+        owner,
+        links,
+        admin: true,
+    })
+}
+
+/// Admin check 3 (mint and revoke): a grant holder is managed only by a platform admin.
+async fn grant_holder_check(state: &AuthzState, scope: &Scope) -> Result<(), ApiError> {
+    if scope.caller.principal.platform_admin {
+        return Ok(());
+    }
+    if principal::grant_held(&state.db, scope.caller.tenant.id, scope.owner).await? {
+        return Err(ApiError::forbidden(PLATFORM_ADMINS_DETAIL));
+    }
+    Ok(())
+}
+
+async fn list(state: &AuthzState, scope: &Scope) -> Result<Response, ApiError> {
+    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let tokens = pats::list(&mut tx, scope.owner).await?;
+    tx.commit().await?;
+    let data = tokens
+        .iter()
+        .map(|t| scope.resource(t, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Document::collection(data).render(StatusCode::OK).into_response())
+}
+
+async fn get(state: &AuthzState, scope: &Scope, id: &str) -> Result<Response, ApiError> {
+    let not_found = || refused(PatError::NotFound(id.to_owned()));
+    let token_id = Uuid::parse_str(id).map_err(|_| not_found())?;
+    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let token = pats::get(&mut tx, scope.owner, token_id).await?;
+    tx.commit().await?;
+    let token = token.ok_or_else(not_found)?;
+    Ok(Document::resource(scope.resource(&token, None)?)
+        .render(StatusCode::OK)
+        .into_response())
+}
+
+/// Mint step 1: a `personal-access-tokens` document without an id (spec p2/40 rule 6); its
+/// attributes.
+fn mint_attributes(body: &Bytes) -> Result<Map<String, Value>, ApiError> {
+    let data = resource_object(body, Target::Create(PERSONAL_ACCESS_TOKENS))?;
+    match data.get("attributes") {
+        None | Some(Value::Null) => Ok(Map::new()),
+        Some(Value::Object(attributes)) => Ok(attributes.clone()),
+        Some(_) => Err(ApiError::invalid("data.attributes must be an object")),
+    }
+}
+
+/// Mint steps 3 to 7 for `scope.owner`, after the route's own checks.
+async fn mint(state: &AuthzState, scope: &Scope, attributes: &Map<String, Value>) -> Result<Response, ApiError> {
+    if scope.caller.amr != Some(kn_service::assertion::Amr::Oidc) {
+        return Err(ApiError::forbidden(MINT_NEEDS_SESSION_DETAIL));
+    }
+    let view = state
+        .settings
+        .tenant(scope.caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let limits = Limits {
+        max_live: view.u64_or(MAX_LIVE_SETTING, MAX_LIVE_DEFAULT),
+        max_lifetime_days: view.u64_or(MAX_LIFETIME_SETTING, MAX_LIFETIME_DEFAULT),
+    };
+    let audit = audit(state, &scope.caller)?;
+    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let mut minted = pats::mint(&mut tx, &audit, scope.owner, &scope.actor(), attributes, limits)
+        .await
+        .map_err(refused)?;
+    let pending = std::mem::take(&mut minted.pending);
+    state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let resource = scope.resource(&minted.token, Some(minted.secret.expose()))?;
+    let location = scope.self_link(minted.token.id);
+    let rendered = Document::resource(resource)
+        .render(StatusCode::CREATED)
+        .header(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(match HeaderValue::from_str(&location) {
+        Ok(value) => rendered.header(header::LOCATION, value),
+        Err(_) => rendered,
+    }
+    .into_response())
+}
+
+/// A token's audit values for `caller`'s request.
+fn audit<'a>(state: &'a AuthzState, caller: &'a Caller) -> Result<pats::Audit<'a>, ApiError> {
+    let queue = state
+        .pipeline
+        .emitter()
+        .audit()
+        .ok_or_else(|| ApiError::internal(&"no audit queue"))?;
+    Ok(pats::Audit {
+        queue,
+        correlation_id: None,
+        client: caller.client.as_ref(),
+    })
+}
+
+async fn revoke(state: &AuthzState, scope: &Scope, id: &str, reason: RevokeReason) -> Result<Response, ApiError> {
+    let outbox = state.pipeline.emitter().outbox();
+    let audit = audit(state, &scope.caller)?;
+    let mut tx = state.db.begin_tenant(&scope.caller.tenant.scope()).await?;
+    let pending = {
+        let mut marker_tx = MarkerTx::Tenant(&mut tx);
+        pats::revoke(&mut marker_tx, outbox, &audit, scope.owner, id, &scope.actor(), reason)
+            .await
+            .map_err(refused)?
+    };
+    outbox.commit(tx, pending).await.map_err(|e| ApiError::internal(&e))?;
+    Ok(Rendered::no_content().into_response())
+}
+
+async fn list_own(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+    let scope = own(&state, &head).await?;
+    list(&state, &scope).await
+}
+
+async fn get_own(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let scope = own(&state, &head).await?;
+    get(&state, &scope, &id).await
+}
+
+async fn mint_own(State(state): State<AuthzState>, head: RequestHead, body: Bytes) -> Result<Response, ApiError> {
+    let scope = own(&state, &head).await?;
+    let attributes = mint_attributes(&body)?;
+    let view = state
+        .settings
+        .tenant(scope.caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    if !view.get_or(SELF_SERVICE_SETTING, true) {
+        return Err(ApiError::forbidden(TURNED_OFF_DETAIL));
+    }
+    mint(&state, &scope, &attributes).await
+}
+
+async fn revoke_own(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let scope = own(&state, &head).await?;
+    revoke(&state, &scope, &id, RevokeReason::SelfService).await
+}
+
+async fn list_user(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, user)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let scope = admin(&state, &head, &user).await?;
+    list(&state, &scope).await
+}
+
+async fn get_user(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, user, id)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let scope = admin(&state, &head, &user).await?;
+    get(&state, &scope, &id).await
+}
+
+async fn mint_user(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, user)): Path<(String, String)>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let scope = admin(&state, &head, &user).await?;
+    grant_holder_check(&state, &scope).await?;
+    let attributes = mint_attributes(&body)?;
+    mint(&state, &scope, &attributes).await
+}
+
+async fn revoke_user(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, user, id)): Path<(String, String, String)>,
+) -> Result<Response, ApiError> {
+    let scope = admin(&state, &head, &user).await?;
+    grant_holder_check(&state, &scope).await?;
+    revoke(&state, &scope, &id, RevokeReason::Admin).await
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn mint_document_checks() {
+        let attrs = |body: &str| mint_attributes(&Bytes::from(body.to_owned()));
+        assert_eq!(attrs("{}").unwrap_err().code(), "INVALID_PAYLOAD");
+        assert_eq!(
+            attrs(r#"{"name":"x","expiresInDays":1}"#).unwrap_err().code(),
+            "INVALID_PAYLOAD"
+        );
+        assert_eq!(attrs("not json").unwrap_err().code(), "INVALID_PAYLOAD");
+        assert_eq!(
+            attrs(r#"{"data":{"type":"users"}}"#).unwrap_err().code(),
+            "TYPE_CONFLICT"
+        );
+        assert_eq!(
+            attrs(r#"{"data":{"type":"personal-access-tokens","id":"x"}}"#)
+                .unwrap_err()
+                .code(),
+            "CLIENT_ID_UNSUPPORTED"
+        );
+        assert!(
+            attrs(r#"{"data":{"type":"personal-access-tokens"}}"#)
+                .unwrap()
+                .is_empty()
+        );
+        let ok =
+            attrs(r#"{"data":{"type":"personal-access-tokens","attributes":{"name":"n","scopes":["x"]}}}"#).unwrap();
+        assert_eq!(ok.get("name"), Some(&Value::String("n".into())));
+    }
+}

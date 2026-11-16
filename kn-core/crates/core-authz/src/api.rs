@@ -1,0 +1,1555 @@
+//! The signed-in routes of spec p1/06, under the edge's `/{slug}` prefix:
+//!
+//! - `GET /api/me` (the caller as a `principals` resource, `include=permissions`) and
+//!   `GET /api/me/permissions` (its `principal-permissions` resource; spec p2/40 → `/api/me`;
+//!   R22–R28's content; kn-protocol `openapi/core/me.yaml`), built from the principal read for
+//!   this request (C18);
+//! - the platform tenant API (C2; `openapi/core/platform-admin.yaml`): `/api/admin/tenants/**`
+//!   and `/api/admin/platform-admins/**`, for a platform admin only (`403`, checked before the
+//!   body is read, from the grant row re-read for this request);
+//! - spec p1/07's collection definitions ([`crate::collections`]; `openapi/core/collections.yaml`):
+//!   `POST /api/collection-definitions` and `GET /api/collection-definitions/{name}` (spec p2/40);
+//! - the shell's manifest (spec p2/09a): `GET /api/ui/manifest`, the route rows and setup
+//!   categories the caller may open (core-api's [`core_api::ui_manifest`]), `Cache-Control:
+//!   no-store`;
+//! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
+//!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only; a write to either
+//!   path is `403 READ_ONLY_COLLECTION` for every signed-in caller (spec p1/06 C2, X5).
+//!
+//! Every route is negotiated by kn-jsonapi first (spec p2/40 rule 2: `406`, `415`, `400`).
+//!
+//! Every route verifies the caller first ([`Authenticator::signed_in`]: `401`, `404`
+//! `TENANT_NOT_FOUND`), except the tenant view, which takes any assertion for the URL's tenant,
+//! with or without `sub` ([`Authenticator::tenant`]): the client reads it before sign-in.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::{FromRef, Path, State};
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use core_api::body::{Target, resource_object};
+use core_api::ui_manifest;
+use core_events::ConfigDispatcher;
+use core_metadata::menus::UI_MENUS;
+use core_metadata::store::{self, Record, Tx};
+use core_metadata::{Actor, Pipeline, Request};
+use core_model::components::COMPONENTS;
+use core_model::kernel::COLLECTIONS;
+use core_model::ui_routes::{UI_ROUTES, UI_SETUP_CATEGORIES};
+use core_settings::TenantScopes;
+use core_settings::api::RequestHead;
+use core_tenancy::lifecycle::INVALID_STATUS_TRANSITION;
+use core_tenancy::provision::PROVISION_TX;
+use core_tenancy::{NewTenant, Provisioner, TENANTS, TenantRegistry, check_transition, reads};
+use kn_db::{Db, ExportGuardMode, ExportWriteTarget, TenantId};
+use kn_jsonapi::{Document, Identifier, LinkBuilder, Policy, QueryParams, Relationship, Resource, page_meta};
+use kn_outbox::OutboxReceipt;
+use kn_service::{Routes, TenantStatus};
+use kn_settings::Settings;
+use serde_json::{Map, Value, json};
+use uuid::Uuid;
+
+use crate::caller::{Authenticator, Caller};
+use crate::error::{ApiError, created, document, enveloped};
+use crate::grant::{self, Grants};
+use crate::{collections, config_api, config_audit, config_export, config_plan};
+
+/// The detail of the platform tenant API's `403`.
+pub const PLATFORM_ADMIN_REQUIRED: &str = "Platform admin required";
+
+/// The system permission every `/api` caller holds; the edge checks it first (core's
+/// `core.api` route), and the manifest checks it again.
+pub const API_ACCESS: &str = "API_ACCESS";
+
+/// The label of `GET /api/admin/tenants`'s platform transaction.
+pub const TENANTS_LIST_TX: &str = "tenants-list";
+
+/// The page size settings (spec p1/04; read like slice p1/08's list, R9, R10).
+pub const PAGE_SIZE_DEFAULT: &str = "query.page-size.default";
+/// See [`PAGE_SIZE_DEFAULT`].
+pub const PAGE_SIZE_MAX: &str = "query.page-size.max-http";
+
+/// One page of tenants, in slug order, with the count of every match. `$1` and `$2` are the
+/// optional status and slug filters.
+/// Every install's stored module routes with its `status` (kn-dev spec p4/12 C34): the UI
+/// manifest lists the `required` ones of `active` installs the caller may call.
+const MANIFEST_MODULE_ROUTES: &str = "SELECT r.module_id, m.status, r.route_key, r.definition, r.answer \
+     FROM tenant_module_route r \
+     JOIN tenant_module m ON m.tenant_id = r.tenant_id AND m.id = r.tenant_module_id \
+     WHERE r.tenant_id = $1 ORDER BY r.module_id COLLATE \"C\", r.route_key COLLATE \"C\"";
+const TENANT_PAGE: &str = "SELECT id, slug, name, edition, status, parent_tenant_id, \
+     (extract(epoch FROM created_at) * 1000000)::bigint, (extract(epoch FROM updated_at) * 1000000)::bigint \
+     FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2) \
+     ORDER BY slug LIMIT $3 OFFSET $4";
+
+const TENANT_COUNT: &str =
+    "SELECT count(*) FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2)";
+
+const TENANT_ONE: &str = "SELECT id, slug, name, edition, status, parent_tenant_id, \
+     (extract(epoch FROM created_at) * 1000000)::bigint, (extract(epoch FROM updated_at) * 1000000)::bigint \
+     FROM tenant WHERE id = $1";
+
+type TenantRow = (Uuid, String, String, String, String, Option<Uuid>, i64, i64);
+
+/// The state of these routes.
+#[derive(Clone)]
+pub struct AuthzState {
+    pub(crate) preparation: Option<Arc<kn_db::SecurityPreparationAuthority>>,
+    pub(crate) export: Option<(
+        Arc<kn_db::ExportSnapshotAuthority>,
+        kn_config::Live<std::time::Duration>,
+    )>,
+    pub(crate) auth: Authenticator,
+    pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
+    grants: Grants,
+    provisioner: Provisioner,
+    pub(crate) pipeline: Pipeline,
+    pub(crate) db: Db,
+    tenants: TenantRegistry,
+    pub(crate) settings: Settings,
+    dispatcher: ConfigDispatcher,
+    pub(crate) config_types: crate::config_api::TypesCell,
+    pub(crate) views: Option<Arc<crate::views::Views>>,
+    pub(crate) records: Option<core_api::RecordsState<crate::RecordGate>>,
+    /// Kn-dev spec p4/08 C7: the tenant's module bundles for the UI manifest; `None` lists none.
+    pub(crate) module_bundles: Option<Arc<dyn core_api::ui_manifest::ModuleBundles>>,
+    pub(crate) isolated_modules: Option<Arc<dyn core_api::ui_manifest::IsolatedModules>>,
+}
+
+impl std::fmt::Debug for AuthzState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthzState").finish_non_exhaustive()
+    }
+}
+
+/// What [`AuthzState`] is built from.
+#[derive(Clone)]
+pub struct AuthzParts {
+    /// Verifies callers.
+    pub auth: Authenticator,
+    /// The platform-admin grant.
+    pub grants: Grants,
+    /// Creates tenants.
+    pub provisioner: Provisioner,
+    /// The write pipeline, with core's hooks.
+    pub pipeline: Pipeline,
+    /// The pool.
+    pub db: Db,
+    /// The tenant registry (scopes and slugs).
+    pub tenants: TenantRegistry,
+    /// The settings (page sizes).
+    pub settings: Settings,
+    /// This process's config handlers, for the local echo of a write (spec p1/05 R22).
+    pub dispatcher: ConfigDispatcher,
+}
+
+impl std::fmt::Debug for AuthzParts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AuthzParts").finish_non_exhaustive()
+    }
+}
+
+impl AuthzState {
+    /// Whether the profile `profile` holds the system permission `permission` in `tenant`'s
+    /// compiled bundle (kn-dev spec p4/04 C7: a module action's `permission` is checked against
+    /// the run's identity before the module is called). `None` while the bundle converges, and
+    /// where tenant authorization is not wired: the caller refuses, never admits.
+    pub fn profile_holds(&self, tenant: kn_db::TenantId, profile: Uuid, permission: &str) -> Option<bool> {
+        self.authorization.as_ref()?.with_input(tenant, |input| {
+            input
+                .profiles
+                .get(&profile)
+                .is_some_and(|held| held.permissions.contains(permission))
+        })
+    }
+
+    /// Bootstrap-only same-pool preparation for closed platform tenant writes.
+    /// Call [`Self::with_authorization`] first: the view coordinator needs both.
+    pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {
+        self.views = self
+            .authorization
+            .clone()
+            .map(|authorization| Arc::new(crate::views::Views::new(authorization, &authority)));
+        self.preparation = Some(authority);
+        self
+    }
+
+    /// The export's read-only snapshot authority and its whole-request deadline (spec p2/20).
+    pub fn with_export_snapshot(
+        mut self,
+        authority: Arc<kn_db::ExportSnapshotAuthority>,
+        deadline: kn_config::Live<std::time::Duration>,
+    ) -> Self {
+        self.export = Some((authority, deadline));
+        self
+    }
+
+    /// The record routes' state: a bundle's seed records are inserted through it, as the caller
+    /// (kn-dev spec p2/36 R15).
+    pub fn with_records(mut self, records: core_api::RecordsState<crate::RecordGate>) -> Self {
+        self.records = Some(records);
+        self
+    }
+
+    /// Kn-dev spec p4/08 C7: where `GET /api/ui/manifest` reads the tenant's module bundles.
+    pub fn with_module_bundles(mut self, bundles: Arc<dyn core_api::ui_manifest::ModuleBundles>) -> Self {
+        self.module_bundles = Some(bundles);
+        self
+    }
+
+    /// The manifest's isolated modules (kn-dev spec p4/14 C9).
+    #[must_use]
+    pub fn with_isolated_modules(mut self, isolated: Arc<dyn core_api::ui_manifest::IsolatedModules>) -> Self {
+        self.isolated_modules = Some(isolated);
+        self
+    }
+
+    /// Wires the complete production authorization bundle for reports and metadata writes.
+    pub fn with_authorization(mut self, authorization: Arc<crate::runtime::TenantAuthorization>) -> Self {
+        self.authorization = Some(authorization);
+        self
+    }
+
+    /// A request-local pipeline clone bound to the already verified caller. Never retained
+    /// in application state or shared with another request.
+    pub(crate) fn for_caller(&self, caller: &Caller) -> Result<Self, ApiError> {
+        let mut state = self.clone();
+        if let Some(authorization) = &self.authorization {
+            let evidence =
+                crate::records::verified_evidence(authorization, &caller.principal, caller.amr).ok_or_else(|| {
+                    // An active caller with no snapshot yet is a replica still converging; any
+                    // other status stays a denial.
+                    if caller.principal.status == "ACTIVE" {
+                        ApiError::busy(&"authorization snapshot unavailable")
+                    } else {
+                        ApiError::forbidden("Authorization unavailable")
+                    }
+                })?;
+            state.pipeline = self.pipeline.with_user_authorization(Some(evidence));
+        }
+        Ok(state)
+    }
+
+    /// The state of [`add`]'s routes.
+    pub fn new(parts: AuthzParts) -> Self {
+        let AuthzParts {
+            auth,
+            grants,
+            provisioner,
+            pipeline,
+            db,
+            tenants,
+            settings,
+            dispatcher,
+        } = parts;
+        Self {
+            preparation: None,
+            export: None,
+            auth,
+            authorization: None,
+            grants,
+            provisioner,
+            pipeline,
+            db,
+            tenants,
+            settings,
+            dispatcher,
+            config_types: crate::config_api::TypesCell::default(),
+            views: None,
+            records: None,
+            module_bundles: None,
+            isolated_modules: None,
+        }
+    }
+
+    pub(crate) async fn echo(&self, receipts: &[OutboxReceipt]) {
+        for receipt in receipts {
+            if let Err(error) = self.dispatcher.echo(receipt).await {
+                // The NATS delivery of the same event applies it shortly.
+                tracing::warn!(%error, "local echo of a tenant write failed");
+            }
+        }
+    }
+
+    /// A signed-in platform admin, or `403` before anything else is read.
+    pub async fn platform_admin(&self, head: &RequestHead) -> Result<Caller, ApiError> {
+        let mut caller = self.auth.signed_in(head).await?;
+        if !caller.principal.platform_admin {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        }
+        // The registry/raw grant read is not effective global authority after a tenant or
+        // profile edit. Admit current facts under one actor guard before target disclosure.
+        let tenant = caller.principal.tenant_id;
+        let mut tx = self.db.begin_platform_read("platform-caller-admission").await?;
+        tx.security_metadata_shared(tenant).await?;
+        let current:Option<(Option<Uuid>,bool,i64)>=sqlx::query_as("SELECT u.profile_id,EXISTS(SELECT 1 FROM platform_admin g WHERE g.grantee_tenant_id=u.tenant_id AND g.grantee_user_id=u.id AND g.revoked_at IS NULL),a.revision FROM platform_user u JOIN tenant t ON t.id=u.tenant_id JOIN authz_revision a ON a.tenant_id=u.tenant_id WHERE u.tenant_id=$1 AND u.id=$2 AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE'").bind(tenant.as_uuid()).bind(caller.principal.user_id).fetch_optional(tx.conn()).await?;
+        let Some((Some(profile), held, head)) = current else {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        };
+        if !held {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        }
+        let authorization = self
+            .authorization
+            .as_ref()
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        let (stamp, _, api_access) = authorization
+            .identity_admission(tenant, profile)
+            .ok_or_else(|| ApiError::busy(&"authorization unavailable"))?;
+        if i64::try_from(stamp.generation.value()).ok() != Some(head) {
+            return Err(ApiError::busy(&"authorization revision not current"));
+        }
+        if !api_access {
+            return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+        }
+        caller.principal.profile_id = Some(profile);
+        caller.principal.platform_admin = held;
+        tx.commit().await?;
+        Ok(caller)
+    }
+}
+
+/// `GET /api/me`: `permissions` may be included.
+const ME: Policy = Policy::new().include();
+/// `GET /api/admin/tenants`: `filter[status][eq]`, `filter[slug][eq]` and the page.
+const TENANT_LIST: Policy = Policy::new().filter().page();
+/// `GET /api/tenants`: the page (one tenant, one page).
+const TENANT_VIEW_LIST: Policy = Policy::new().page();
+/// `GET /api/collection-definitions/{name}`: `collection` and `fields` may be included.
+const DEFINITION: Policy = Policy::new().include();
+/// `GET /api/collection-definitions` (spec p2/10 K5): every family.
+const DEFINITIONS: Policy = Policy::new().include().fields().sort().page().filter();
+/// Every other route: no parameter.
+const NONE: Policy = Policy::NONE;
+
+/// The routes of this module.
+pub fn add<S>(routes: Routes<S>) -> Routes<S>
+where
+    S: Clone + Send + Sync + 'static,
+    AuthzState: FromRef<S>,
+{
+    routes
+        .get_api("/{slug}/api/me", &ME, enveloped(me))
+        .get_api("/{slug}/api/me/permissions", &NONE, enveloped(me_permissions))
+        .get_api("/{slug}/api/ui/manifest", &NONE, enveloped(manifest))
+        .get_api(
+            "/{slug}/api/ui/messages",
+            &crate::ui_messages::NONE,
+            enveloped(crate::ui_messages::catalog),
+        )
+        .get_api(
+            "/{slug}/api/ui/safe/manifest",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::manifest),
+        )
+        .get_api(
+            "/{slug}/api/ui/safe/views/{name}",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::view),
+        )
+        .get_api(
+            "/{slug}/api/ui/safe/messages",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::catalog),
+        )
+        .post_api(
+            "/{slug}/api/ui/safe/entries",
+            &crate::safe_mode::NONE,
+            enveloped(crate::safe_mode::enter),
+        )
+        .get_api(
+            "/{slug}/api/ui-views/{name}/render",
+            &crate::views::NONE,
+            enveloped(crate::views::render),
+        )
+        .post_api(
+            "/{slug}/api/ui-view-validations",
+            &crate::views::NONE,
+            enveloped(crate::views::validate),
+        )
+        .get_api("/{slug}/api/admin/tenants", &TENANT_LIST, enveloped(list_tenants))
+        .post_api("/{slug}/api/admin/tenants", &NONE, enveloped(create_tenant))
+        .get_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(get_tenant))
+        .patch_api("/{slug}/api/admin/tenants/{id}", &NONE, enveloped(update_tenant))
+        .get_api(
+            "/{slug}/api/admin/audit-events",
+            &crate::audit_log::LIST,
+            enveloped(crate::audit_log::list),
+        )
+        .get_api(
+            "/{slug}/api/admin/audit-events/{id}",
+            &NONE,
+            enveloped(crate::audit_log::get),
+        )
+        .get_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(list_grants))
+        .post_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(create_grant))
+        .get_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(get_grant))
+        .delete_api("/{slug}/api/admin/platform-admins/{id}", &NONE, enveloped(revoke_grant))
+        .get_api(
+            "/{slug}/api/collection-definitions",
+            &DEFINITIONS,
+            enveloped(collections::definitions),
+        )
+        .post_api(
+            "/{slug}/api/collection-definitions",
+            &NONE,
+            enveloped(collections::define),
+        )
+        .get_api(
+            "/{slug}/api/collection-definitions/{name}",
+            &DEFINITION,
+            enveloped(collections::definition),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types",
+            &config_api::NONE,
+            enveloped(config_api::list_types),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}",
+            &config_api::NONE,
+            enveloped(config_api::get_type),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items",
+            &config_api::ITEMS,
+            enveloped(config_api::list_items),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/dependants",
+            &config_api::IMPACT,
+            enveloped(config_api::dependants),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/dependencies",
+            &config_api::IMPACT,
+            enveloped(config_api::dependencies),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/types/{type}/items/{key}/packaged",
+            &config_api::NONE,
+            enveloped(config_api::packaged),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/item-resets",
+            &crate::config_reset::NONE,
+            enveloped(crate::config_reset::reset_tenant),
+        )
+        .post_api(
+            "/{slug}/api/admin/tenants/{id}/config/item-resets",
+            &crate::config_reset::NONE,
+            enveloped(crate::config_reset::reset_other),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/graph",
+            &config_api::GRAPH,
+            enveloped(config_api::graph),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/audit",
+            &config_audit::POLICY,
+            enveloped(config_audit::list),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/audit/{id}",
+            &config_audit::ONE,
+            enveloped(config_audit::one),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/exports",
+            &config_export::POLICY,
+            enveloped(config_export::export),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/plans",
+            &config_plan::POLICY,
+            enveloped(config_plan::plan),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/applies",
+            &config_plan::POLICY,
+            enveloped(config_plan::apply),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/applies",
+            &config_plan::LOG_POLICY,
+            enveloped(config_plan::list_applies),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/applies/{id}",
+            &config_plan::POLICY,
+            enveloped(config_plan::one_apply),
+        )
+        .get_api(
+            "/{slug}/api/admin/config/state",
+            &config_plan::POLICY,
+            enveloped(config_plan::state),
+        )
+        .post_api(
+            "/{slug}/api/admin/config/approvals",
+            &config_plan::POLICY,
+            enveloped(config_plan::approve),
+        )
+        .get_api("/{slug}/api/tenants", &TENANT_VIEW_LIST, enveloped(tenant_list))
+        .post_api("/{slug}/api/tenants", &NONE, enveloped(tenant_write))
+        .get_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_one))
+        .patch_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_write))
+        .delete_api("/{slug}/api/tenants/{id}", &NONE, enveloped(tenant_write))
+}
+
+/// The tenant view of `tenant` (spec p1/06 R8): `name` and `slug`, never its settings, limits,
+/// edition or status.
+fn tenant_view(tenant: &core_tenancy::Tenant, links: &LinkBuilder) -> Value {
+    let id = tenant.id.as_uuid().to_string();
+    json!({
+        "type": TENANTS,
+        "id": id,
+        "attributes": { "name": tenant.name, "slug": tenant.slug },
+        "links": { "self": links.resource(TENANTS, &id) },
+    })
+}
+
+/// `GET /{slug}/api/tenants`: a list of the URL's tenant alone (today's gateway narrowed it the
+/// same way); one page whatever `page[…]` asks.
+async fn tenant_list(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let (tenant, _) = state.auth.tenant(&head)?;
+    let links = LinkBuilder::new(&slug);
+    let path = links.path(&[TENANTS]);
+    Ok(document(
+        StatusCode::OK,
+        json!({
+            "data": [tenant_view(&tenant, &links)],
+            "meta": { "page": page_meta(1, 1, 1, 1, None) },
+            "links": LinkBuilder::page_links::<&str, &str>(&path, &[], 1, 1, 1),
+        }),
+    ))
+}
+
+/// `GET /{slug}/api/tenants/{id}`: the URL's tenant by its id; any other id is `404`.
+async fn tenant_one(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let (tenant, _) = state.auth.tenant(&head)?;
+    if Uuid::parse_str(&id).ok() != Some(tenant.id.as_uuid()) {
+        return Err(ApiError::not_found(format!(
+            "Record '{id}' not found in collection '{TENANTS}'"
+        )));
+    }
+    let links = LinkBuilder::new(&slug);
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": tenant_view(&tenant, &links) }),
+    ))
+}
+
+/// A write to `/{slug}/api/tenants` or `/{slug}/api/tenants/{id}` (spec p1/06 C2, X5): the
+/// `tenants` collection is read-only through the generic API, so every signed-in caller, a
+/// platform admin included, gets `403 READ_ONLY_COLLECTION` (spec p1/08 R25), before the body is
+/// read. Tenants change through the platform tenant API (`/api/admin/tenants`).
+async fn tenant_write(State(state): State<AuthzState>, head: RequestHead) -> Result<Response, ApiError> {
+    state.auth.signed_in(&head).await?;
+    Err(ApiError::read_only(TENANTS))
+}
+
+/// The actor of a platform tenant API write (spec p1/03 Actor): stamps `NULL` in the target
+/// tenant (C26).
+fn actor(caller: &Caller) -> Actor {
+    Actor::PlatformAdmin {
+        user_id: caller.principal.user_id,
+        home_tenant_id: caller.tenant.id,
+    }
+}
+
+/// The caller's `principal-permissions` resource (spec p2/40 → `/api/me`): `id` the user id,
+/// the three maps of R23–R25 as attributes. The access model's inputs are read per request in
+/// the caller's `TenantTx` (spec p2/04 → `/api/me/permissions`).
+async fn permissions_resource(state: &AuthzState, caller: &Caller, links: &LinkBuilder) -> Result<Value, ApiError> {
+    let registry = state.pipeline.registry();
+    let mut tx = state
+        .db
+        .begin_tenant(&caller.tenant.scope())
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    let inputs = crate::access::load(&mut tx, registry, &caller.principal)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let legacy = crate::access::permissions(&caller.principal, &inputs, registry);
+    let permissions = if let Some(authorization) = &state.authorization {
+        authorization
+            .permissions(&caller.principal)
+            .ok_or_else(|| ApiError::busy(&"authorization snapshot unavailable"))?
+    } else {
+        legacy
+    };
+    let Value::Object(maps) = permissions else {
+        return Err(ApiError::internal(&"the permissions document is not an object"));
+    };
+    Resource::new("principal-permissions", caller.principal.user_id.to_string())
+        .attributes(maps)
+        .self_link(links.path(&["me", "permissions"]))
+        .build()
+        .map_err(|e| ApiError::internal(&e))
+}
+
+/// `GET /{slug}/api/me` (spec p2/40 → `/api/me`): the caller as a `principals` resource; with
+/// `include=permissions`, its permissions in `included` (the shell's boot reads both at once).
+async fn me(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    params: QueryParams,
+) -> Result<Response, ApiError> {
+    let include = params.include().unwrap_or_default();
+    if let Some(path) = include.iter().find(|p| **p != "permissions") {
+        return Err(ApiError::from(
+            kn_jsonapi::ErrorObject::new(
+                StatusCode::BAD_REQUEST,
+                kn_jsonapi::INVALID_QUERY,
+                format!("Relationship '{path}' cannot be included"),
+            )
+            .with_source(kn_jsonapi::Source::Parameter("include".into())),
+        ));
+    }
+    let caller = state.auth.signed_in(&head).await?;
+    let links = LinkBuilder::new(&slug);
+    let principal = &caller.principal;
+    let user_id = principal.user_id.to_string();
+    let profile = principal
+        .profile_id
+        .map(|id| Identifier::new("profiles", id.to_string()));
+    let data = Resource::new("principals", user_id.clone())
+        .attribute("email", principal.email.clone())
+        .attribute("displayName", principal.display_name.clone())
+        .attribute("userType", principal.user_type.clone())
+        .attribute("status", principal.status.clone())
+        .attribute("platformAdmin", principal.platform_admin)
+        .relationship(
+            "user",
+            Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),
+        )
+        .relationship("profile", Relationship::to_one(profile))
+        .relationship(
+            "tenant",
+            Relationship::to_one(Some(Identifier::new(TENANTS, caller.tenant.id.as_uuid().to_string()))),
+        )
+        .relationship(
+            "permissions",
+            Relationship::to_one(Some(Identifier::new("principal-permissions", user_id)))
+                .with_related(links.path(&["me", "permissions"])),
+        )
+        .self_link(links.path(&["me"]))
+        .build()
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut document_ = Document::resource(data);
+    if !include.is_empty() {
+        document_ = document_.include([permissions_resource(&state, &caller, &links).await?]);
+    }
+    Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+/// `GET /{slug}/api/me/permissions`: the caller's `principal-permissions` resource.
+async fn me_permissions(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    let data = permissions_resource(&state, &caller, &LinkBuilder::new(&slug)).await?;
+    Ok(document(StatusCode::OK, json!({ "data": data })))
+}
+
+/// `GET /{slug}/api/ui/manifest` (spec p2/09a): the caller's route table, read in one
+/// `TenantTx`. `401` without a session, `403` without `API_ACCESS`; its policy is `NONE`, so any
+/// query parameter is `400` before authentication (both relationships are always included).
+async fn manifest(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let caller = state.auth.signed_in(&head).await?;
+    if !caller.principal.has(API_ACCESS) {
+        return Err(ApiError::forbidden("API access required"));
+    }
+    let registry = state.pipeline.registry();
+    let collections = |name: &str| registry.get(name);
+    let (Some(routes), Some(categories), Some(menus), Some(definitions), Some(components), Some(slots), Some(themes)) = (
+        collections(UI_ROUTES),
+        collections(UI_SETUP_CATEGORIES),
+        collections(UI_MENUS),
+        collections(COLLECTIONS),
+        collections(COMPONENTS),
+        collections(ui_manifest::UI_SLOT_ASSIGNMENTS),
+        collections(ui_manifest::UI_THEMES),
+    ) else {
+        return Err(ApiError::internal(&"a collection of the manifest is missing"));
+    };
+    // Spec p2/23: the theme the caller's profile or tenant names; its row is read below, in the
+    // manifest's transaction, so nothing caches it.
+    let tenant_view = state
+        .settings
+        .tenant(caller.tenant.id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    // Spec p2/37 R18: the pages show the mode; the hook, not the UI, is the control.
+    let managed_by_git: String = tenant_view.get_or(crate::hooks::MANAGED_BY_GIT, "off".to_owned());
+    let theme_name: Option<String> = tenant_view
+        .with_profile(caller.principal.profile_id)
+        .get_or(ui_manifest::THEME_SETTING, None);
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let read = async {
+        let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
+        let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
+        let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
+        let own_rows = store::list_owned(&mut Tx::Tenant(&mut tx), menus, caller.principal.user_id).await?;
+        let collection_rows = store::list(&mut Tx::Tenant(&mut tx), definitions).await?;
+        let component_rows = store::list(&mut Tx::Tenant(&mut tx), components).await?;
+        let slot_rows = store::list(&mut Tx::Tenant(&mut tx), slots).await?;
+        let theme_row = match &theme_name {
+            Some(name) => store::find_by(&mut Tx::Tenant(&mut tx), themes, "name", &Value::String(name.clone()))
+                .await?
+                .into_iter()
+                .next(),
+            None => None,
+        };
+        let setup_views = crate::views::setup_views(&mut tx).await?;
+        // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
+        let messages = crate::ui_messages::read(&mut tx, &caller)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        let inputs = crate::access::load(&mut tx, registry, &caller.principal)
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        // Kn-dev spec p4/08 C7: the install facts in this `TenantTx`, each version's UI from the
+        // process's index; no blob is read.
+        let installed = match &state.module_bundles {
+            Some(bundles) => bundles
+                .installed(&mut tx)
+                .await
+                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
+            None => Vec::new(),
+        };
+        // Kn-dev spec p4/14 C9: the isolated installs, each UI from the isolated index.
+        let isolated = match &state.isolated_modules {
+            Some(isolated) => isolated
+                .installed(&mut tx, &slug)
+                .await
+                .map_err(|e| core_metadata::WriteError::Database(sqlx::Error::Protocol(e)))?,
+            None => Vec::new(),
+        };
+        // Kn-dev spec p4/12 C34: the installs' stored routes, in this `TenantTx`.
+        let module_routes: Vec<(String, String, String, Value, Option<Value>)> = sqlx::query_as(MANIFEST_MODULE_ROUTES)
+            .bind(caller.tenant.id.as_uuid())
+            .fetch_all(tx.conn())
+            .await
+            .map_err(core_metadata::WriteError::Database)?;
+        Ok::<_, core_metadata::WriteError>((
+            route_rows,
+            category_rows,
+            menu_rows,
+            own_rows,
+            collection_rows,
+            component_rows,
+            slot_rows,
+            theme_row,
+            setup_views,
+            messages,
+            inputs,
+            installed,
+            isolated,
+            module_routes,
+        ))
+    }
+    .await;
+    let (
+        route_rows,
+        category_rows,
+        menu_rows,
+        own_rows,
+        collection_rows,
+        component_rows,
+        slot_rows,
+        theme_row,
+        setup_views,
+        messages,
+        inputs,
+        installed,
+        isolated,
+        module_routes,
+    ) = match read {
+        Ok(rows) => rows,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    tx.commit().await?;
+    // Spec p2/41 R12: a row a SQL edit broke is dropped, never served and never opened.
+    let schemas = manifest_schemas(registry);
+    let route_rows = ui_manifest::conforming(UI_ROUTES, route_rows, &schemas.routes);
+    let category_rows = ui_manifest::conforming(UI_SETUP_CATEGORIES, category_rows, &schemas.categories);
+    let menu_rows = ui_manifest::conforming(UI_MENUS, menu_rows, &schemas.menus);
+    let own_rows = ui_manifest::conforming(UI_MENUS, own_rows, &schemas.menus);
+    let route_rows = ui_manifest::visible_routes(
+        route_rows,
+        &caller.principal.user_type,
+        &ui_manifest::setup_keys(&component_rows),
+        &setup_views.iter().map(String::as_str).collect(),
+        crate::views::is_setup_grade,
+    );
+    let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
+    let held = |name: &str| caller.principal.has(name);
+    let slot_rows = ui_manifest::applicable(
+        slot_rows,
+        caller.principal.profile_name.as_deref(),
+        ui_manifest::opens_setup(&route_rows, held),
+    );
+    let slot_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, slot_rows).await?;
+    let slot_rows = ui_manifest::resolve(slot_rows);
+    let readable: BTreeSet<&str> = inputs
+        .collections
+        .iter()
+        .filter(|c| crate::access::crud(&inputs.grants, &inputs.catalog, c).read)
+        .map(|c| c.name.as_str())
+        .collect();
+    let (mut route_rows, mut category_rows, mut menu_rows) = (route_rows, category_rows, menu_rows);
+    ui_manifest::overlay_labels(&mut route_rows, &mut category_rows, &mut menu_rows, &messages.messages);
+    let menu_input = ui_manifest::MenuRows {
+        shared: &menu_rows,
+        favorites: own_rows.first(),
+        collections: &collection_rows,
+        components: &component_rows,
+        readable: &|name| readable.contains(name),
+    };
+    let body = ui_manifest::document(
+        &slug,
+        caller.principal.user_id,
+        &route_rows,
+        &category_rows,
+        &menu_input,
+        &slot_rows,
+        theme_row.as_ref(),
+        &[
+            ui_manifest::module_bundles(&installed, &component_rows),
+            ui_manifest::isolated_modules(&isolated, &component_rows),
+        ]
+        .concat(),
+        held,
+    )
+    .map_err(|e| ApiError::internal(&e))?;
+    // Spec p2/41: the hash of the caller's message catalog, and R23: whether the shell may offer the
+    // "Open safe mode" link. Both are stamped with the document.
+    let mut extra = Map::new();
+    extra.insert(
+        "messagesVersion".into(),
+        Value::String(core_metadata::ui_messages::version(&messages)),
+    );
+    extra.insert(
+        "safeModeAvailable".into(),
+        Value::Bool(crate::safe_mode::eligible(&caller)),
+    );
+    // Kn-dev spec p4/12 C34: the module routes the caller may call, for `kn.module-route-button`.
+    let module_routes: Vec<ui_manifest::ModuleRouteRow> = module_routes
+        .into_iter()
+        .map(
+            |(module, status, key, definition, answer)| ui_manifest::ModuleRouteRow {
+                module,
+                status,
+                key,
+                definition,
+                answer,
+            },
+        )
+        .collect();
+    extra.insert(
+        "moduleRoutes".into(),
+        Value::Array(ui_manifest::module_routes(&module_routes, |name| {
+            caller.principal.has(name)
+        })),
+    );
+    // Spec p2/37 R13: the tenant's `config.managed-by-git` mode, for the shell's banner.
+    extra.insert("managedByGit".into(), Value::String(managed_by_git));
+    let body = ui_manifest::with_attributes(body, extra);
+    let mut response = document(StatusCode::OK, body);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// The generated config type schemas the manifest checks stored rows against (spec p2/41 R12).
+struct ManifestSchemas {
+    routes: Value,
+    categories: Value,
+    menus: Value,
+}
+
+/// Built once: they derive from the embedded collection definitions, which never change while
+/// the process runs, and hold no tenant row.
+fn manifest_schemas(registry: &core_model::SystemCollectionRegistry) -> &'static ManifestSchemas {
+    static SCHEMAS: std::sync::OnceLock<ManifestSchemas> = std::sync::OnceLock::new();
+    SCHEMAS.get_or_init(|| {
+        let schema = |name: &str| {
+            registry.get(name).map_or(Value::Bool(false), |collection| {
+                core_metadata::schema::config_type_schema(collection, core_metadata::config::CORE_PACKAGE)
+            })
+        };
+        ManifestSchemas {
+            routes: schema(UI_ROUTES),
+            categories: schema(UI_SETUP_CATEGORIES),
+            menus: schema(UI_MENUS),
+        }
+    })
+}
+
+fn ts(micros: i64) -> String {
+    jiff::Timestamp::from_microsecond(micros)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_string()
+}
+
+fn tenant_resource(row: TenantRow, links: &LinkBuilder) -> Value {
+    let (id, slug, name, edition, status, parent, created, updated) = row;
+    json!({
+        "type": TENANTS,
+        "id": id,
+        "links": { "self": links.path(&["admin", "tenants", &id.to_string()]) },
+        "attributes": {
+            "slug": slug,
+            "name": name,
+            "edition": edition,
+            "status": status,
+            "parentTenantId": parent,
+            "createdAt": ts(created),
+            "updatedAt": ts(updated),
+        },
+    })
+}
+
+async fn read_tenant(db: &Db, id: Uuid, links: &LinkBuilder) -> Result<Option<Value>, ApiError> {
+    let mut tx = db.begin_platform(TENANTS_LIST_TX).await?;
+    let row: Option<TenantRow> = sqlx::query_as(TENANT_ONE).bind(id).fetch_optional(tx.conn()).await?;
+    tx.commit().await?;
+    Ok(row.map(|row| tenant_resource(row, links)))
+}
+
+fn tenant_not_found(id: &str) -> ApiError {
+    ApiError::not_found(format!("Tenant '{id}' not found"))
+}
+
+/// A page request as slice p1/08 reads it (R9, R10): an unparsable value is the default.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Page {
+    /// The page number, from 1.
+    pub number: u64,
+    /// The page size.
+    pub size: u64,
+    /// The size asked for when it was over the maximum.
+    pub requested: Option<u64>,
+}
+
+/// The page `query` asks for, sized by `default` and `max`.
+pub fn page(query: &QueryParams, default: u64, max: u64) -> Page {
+    let number = query
+        .page_number()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(1)
+        .max(1);
+    let asked = query.page_size().and_then(|v| v.parse::<i64>().ok());
+    let (size, requested) = match asked {
+        Some(n) if n > i64::try_from(max).unwrap_or(i64::MAX) => (max, u64::try_from(n).ok()),
+        Some(n) => (u64::try_from(n.max(1)).unwrap_or(1), None),
+        None => (default.clamp(1, max.max(1)), None),
+    };
+    Page {
+        number,
+        size,
+        requested,
+    }
+}
+
+/// The filters `GET /api/admin/tenants` serves: `filter[status][eq]` and `filter[slug][eq]`
+/// (`[eq]` may be left out); any other is `400` (spec p2/40 R4).
+fn tenant_filters(query: &QueryParams) -> Result<(Option<String>, Option<String>), ApiError> {
+    let (mut status, mut slug) = (None, None);
+    for (name, value) in query.filters() {
+        match name {
+            "[status][eq]" | "[status]" => status = Some(value.to_owned()),
+            "[slug][eq]" | "[slug]" => slug = Some(value.to_owned()),
+            _ => {
+                return Err(ApiError::from(
+                    kn_jsonapi::ErrorObject::new(
+                        StatusCode::BAD_REQUEST,
+                        kn_jsonapi::INVALID_QUERY,
+                        "Only filter[status][eq] and filter[slug][eq] are supported",
+                    )
+                    .with_source(kn_jsonapi::Source::Parameter(format!("filter{name}"))),
+                ));
+            }
+        }
+    }
+    Ok((status, slug))
+}
+
+async fn list_tenants(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    query: QueryParams,
+) -> Result<Response, ApiError> {
+    let (status, slug_filter) = tenant_filters(&query)?;
+    state.platform_admin(&head).await?;
+    let platform = state.settings.platform();
+    let page = page(
+        &query,
+        platform.u64_or(PAGE_SIZE_DEFAULT, 20),
+        platform.u64_or(PAGE_SIZE_MAX, 200),
+    );
+    let offset = page.number.saturating_sub(1).saturating_mul(page.size);
+    let mut tx = state.db.begin_platform(TENANTS_LIST_TX).await?;
+    let total: i64 = sqlx::query_scalar(TENANT_COUNT)
+        .bind(status.as_deref())
+        .bind(slug_filter.as_deref())
+        .fetch_one(tx.conn())
+        .await?;
+    let total = u64::try_from(total).unwrap_or(0);
+    let rows: Vec<TenantRow> = if offset >= total {
+        Vec::new()
+    } else {
+        sqlx::query_as(TENANT_PAGE)
+            .bind(status.as_deref())
+            .bind(slug_filter.as_deref())
+            .bind(i64::try_from(page.size).unwrap_or(i64::MAX))
+            .bind(i64::try_from(offset).unwrap_or(i64::MAX))
+            .fetch_all(tx.conn())
+            .await?
+    };
+    tx.commit().await?;
+    let pages = total.div_ceil(page.size);
+    let builder = LinkBuilder::new(&slug);
+    let path = builder.path(&["admin", "tenants"]);
+    let links = LinkBuilder::page_links(&path, query.pairs(), page.number, page.size, pages);
+    let data: Vec<Value> = rows.into_iter().map(|row| tenant_resource(row, &builder)).collect();
+    Ok(document(
+        StatusCode::OK,
+        json!({
+            "data": data,
+            "meta": { "page": page_meta(page.number, page.size, total, pages, page.requested) },
+            "links": links,
+        }),
+    ))
+}
+
+async fn get_tenant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    state.platform_admin(&head).await?;
+    let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
+    match read_tenant(&state.db, uuid, &LinkBuilder::new(&slug)).await? {
+        Some(resource) => Ok(document(StatusCode::OK, json!({ "data": resource }))),
+        None => Err(tenant_not_found(&id)),
+    }
+}
+
+/// The `data.attributes` of a JSON:API body for `target` (spec p2/40 rule 6: `409` on a type or
+/// id that is not the URL's, `403` on a client id).
+fn attributes(bytes: &Bytes, target: Target<'_>) -> Result<Map<String, Value>, ApiError> {
+    let data = resource_object(bytes, target)?;
+    match data.get("attributes") {
+        Some(Value::Object(attributes)) => Ok(attributes.clone()),
+        None => Ok(Map::new()),
+        Some(_) => Err(ApiError::invalid("data.attributes must be an object")),
+    }
+}
+
+fn required_text(attributes: &Map<String, Value>, name: &str) -> Result<String, ApiError> {
+    match attributes.get(name) {
+        Some(Value::String(s)) if !s.trim().is_empty() => Ok(s.clone()),
+        _ => Err(ApiError::at(
+            StatusCode::BAD_REQUEST,
+            "VALIDATION_FAILED",
+            format!("{name} is required"),
+            &format!("/data/attributes/{name}"),
+        )),
+    }
+}
+
+fn optional_text(attributes: &Map<String, Value>, name: &str) -> Option<String> {
+    attributes
+        .get(name)
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+        .map(str::to_owned)
+}
+
+// Source-only invariant, not a reusable protected-target authorization. All source effects
+// finish first; no later security mutation may occur before receipt/outbox commit.
+async fn require_unprotected_creation_source(
+    tx: &mut kn_db::PlatformTx<'_>,
+    tenant: TenantId,
+    user: Uuid,
+) -> Result<(), ApiError> {
+    if !tx.has_security_metadata_guard(tenant) {
+        return Err(ApiError::busy(&"creation source guard unavailable"));
+    }
+    let protected:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin WHERE grantee_tenant_id=$1 AND grantee_user_id=$2 AND revoked_at IS NULL)").bind(tenant.as_uuid()).bind(user).fetch_one(tx.conn()).await.map_err(|e|ApiError::busy(&e))?;
+    if protected {
+        return Err(ApiError::busy(
+            &"protected creation source requires reviewed authority proof",
+        ));
+    }
+    Ok(())
+}
+
+async fn create_tenant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.platform_admin(&head).await?;
+    let attributes = attributes(&bytes, Target::Create(TENANTS))?;
+    // The allow-list (finding 16): anything else is ignored.
+    let new = NewTenant {
+        slug: required_text(&attributes, "slug")?,
+        name: required_text(&attributes, "name")?,
+        admin_email: required_text(&attributes, "adminEmail")?,
+        edition: optional_text(&attributes, "edition"),
+        admin_first_name: optional_text(&attributes, "adminFirstName"),
+        admin_last_name: optional_text(&attributes, "adminLastName"),
+    };
+    let actor = actor(&caller);
+    let mut tx = state.db.begin_platform(PROVISION_TX).await?;
+    let mut done = match state
+        .provisioner
+        .provision_from(&mut tx, &actor, None, caller.client.as_ref(), new)
+        .await
+    {
+        Ok(done) => done,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    let id = done
+        .tenant
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| ApiError::internal(&"a provisioned tenant without an id"))?;
+    let target_tenant = TenantId::from_uuid(id).map_err(|_| ApiError::internal(&"provisioned tenant id invalid"))?;
+    let projection = core_identity_data::security::target_in_platform(&mut tx, target_tenant, done.admin_user_id)
+        .await?
+        .ok_or_else(|| ApiError::internal(&"first administrator generation unavailable"))?;
+    let work = core_events::invitations::WorkReference {
+        id: Uuid::now_v7(),
+        subject_generation: projection.subject_generation,
+    };
+    let tenant_id = caller.principal.tenant_id.as_uuid();
+    let user_id = caller.principal.user_id;
+    let initiator = match caller.amr {
+        Some(kn_service::assertion::Amr::Oidc) => core_events::invitations::Initiator::Oidc { tenant_id, user_id },
+        Some(kn_service::assertion::Amr::Pat) => core_events::invitations::Initiator::Pat { tenant_id, user_id },
+        // A service principal never provisions a tenant (spec p4/02 C18: it holds no
+        // platform-admin grant and reaches no session-only route).
+        Some(kn_service::assertion::Amr::Service) => {
+            return Err(ApiError::forbidden("A service principal cannot provision a tenant"));
+        }
+        None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
+    };
+    let context = kn_nats::EventContext {
+        correlation_id: None,
+        user_id: None,
+    };
+    require_unprotected_creation_source(&mut tx, target_tenant, done.admin_user_id).await?;
+    done.pending.push(
+        core_events::invitations::emit_platform(
+            state.pipeline.emitter(),
+            &mut tx,
+            target_tenant,
+            &context,
+            done.admin_user_id,
+            &work,
+            &initiator,
+        )
+        .await
+        .map_err(|e| ApiError::internal(&e))?,
+    );
+    let receipts = state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit_platform(tx, done.pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state.echo(&receipts).await;
+    let resource = read_tenant(&state.db, id, &LinkBuilder::new(&slug))
+        .await?
+        .ok_or_else(|| ApiError::internal(&"a provisioned tenant is missing"))?;
+    Ok(created(
+        json!({ "data": resource, "meta": { "adminUserId": done.admin_user_id, "adminIdentityWork":work } }),
+    ))
+}
+
+fn invalid_transition(detail: String) -> ApiError {
+    ApiError::new(StatusCode::CONFLICT, INVALID_STATUS_TRANSITION, detail)
+}
+
+async fn update_tenant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.platform_admin(&head).await?;
+    let uuid = Uuid::parse_str(&id).map_err(|_| tenant_not_found(&id))?;
+    let tenant = TenantId::from_uuid(uuid).map_err(|_| tenant_not_found(&id))?;
+    let attributes = attributes(&bytes, Target::Update(TENANTS, &id))?;
+    let current = reads::tenant(&state.db, tenant)
+        .await?
+        .ok_or_else(|| tenant_not_found(&id))?;
+    if current.status == TenantStatus::Decommissioned {
+        return Err(invalid_transition("A decommissioned tenant cannot be changed".into()));
+    }
+    // The allow-list (finding 16): `slug` goes through so a different value is `400` `immutable`.
+    let mut body = Record::new();
+    for name in ["name", "edition", "status", "slug"] {
+        if let Some(value) = attributes.get(name) {
+            body.insert(name.to_owned(), value.clone());
+        }
+    }
+    let target = match body.get("status").and_then(Value::as_str) {
+        Some(raw) => {
+            let to: TenantStatus = raw.parse().map_err(|_| {
+                ApiError::at(
+                    StatusCode::BAD_REQUEST,
+                    "VALIDATION_FAILED",
+                    format!("Unknown status {raw}"),
+                    "/data/attributes/status",
+                )
+            })?;
+            (to != current.status).then_some(to)
+        }
+        None => None,
+    };
+    if let Some(to) = target {
+        check_transition(current.status, to).map_err(|e| invalid_transition(e.to_string()))?;
+    }
+    let scope = state
+        .tenants
+        .scope(tenant)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .ok_or_else(|| tenant_not_found(&id))?;
+    let collection = state
+        .pipeline
+        .registry()
+        .get(TENANTS)
+        .ok_or_else(|| ApiError::internal(&"the tenants collection is missing"))?;
+    let actor = actor(&caller);
+    // Closed target tenant write: caller admission, target guard, then global last-admin
+    // reads on ONE preparing connection. The ordinary pipeline receives only narrowed RLS.
+    let authority = state
+        .preparation
+        .as_ref()
+        .ok_or_else(|| ApiError::busy(&"security preparation unavailable"))?;
+    let caller_scope = state
+        .tenants
+        .scope(caller.principal.tenant_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?
+        .ok_or_else(|| ApiError::internal(&"the caller's tenant is missing"))?;
+    let mut prepared = authority
+        .begin_with_export_guards(
+            &scope,
+            None,
+            &[
+                ExportWriteTarget::existing(scope.clone(), ExportGuardMode::RowExclusive),
+                ExportWriteTarget::existing(caller_scope, ExportGuardMode::RowExclusive),
+            ],
+            tokio::time::Instant::now() + std::time::Duration::from_secs(30),
+        )
+        .await?;
+    let caller_still_platform:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id JOIN tenant t ON t.id=g.grantee_tenant_id WHERE g.grantee_tenant_id=$1 AND g.grantee_user_id=$2 AND g.revoked_at IS NULL AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND t.status='ACTIVE')").bind(caller.principal.tenant_id.as_uuid()).bind(caller.principal.user_id).fetch_one(prepared.conn()).await?;
+    if !caller_still_platform {
+        return Err(ApiError::forbidden(PLATFORM_ADMIN_REQUIRED));
+    }
+    let _: Option<i32> = sqlx::query_scalar("SELECT 1 FROM pg_advisory_xact_lock($1)")
+        .bind(0x6b6e_5f61_646d_696e_i64)
+        .fetch_optional(prepared.conn())
+        .await?;
+    let current_status: String = sqlx::query_scalar("SELECT status FROM tenant WHERE id=$1")
+        .bind(uuid)
+        .fetch_one(prepared.conn())
+        .await?;
+    if let Some(to) = target {
+        let from: TenantStatus = current_status
+            .parse()
+            .map_err(|_| ApiError::busy(&"tenant status unavailable"))?;
+        check_transition(from, to).map_err(|e| invalid_transition(e.to_string()))?;
+    }
+    if target.is_some_and(|to| current_status == "ACTIVE" && to != TenantStatus::Active) {
+        let remains:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admin g JOIN tenant t ON t.id=g.grantee_tenant_id JOIN platform_user u ON u.tenant_id=g.grantee_tenant_id AND u.id=g.grantee_user_id WHERE g.grantee_tenant_id<>$1 AND g.revoked_at IS NULL AND t.status='ACTIVE' AND u.status='ACTIVE' AND u.user_type='INTERNAL' AND EXISTS(SELECT 1 FROM profile p JOIN profile_system_permission s ON s.tenant_id=p.tenant_id AND s.profile_id=p.id WHERE p.tenant_id=u.tenant_id AND p.id=u.profile_id AND s.permission_name='API_ACCESS' AND EXISTS(SELECT 1 FROM permission api WHERE api.tenant_id=s.tenant_id AND api.name=s.permission_name AND NOT api.platform_only) AND NOT EXISTS(SELECT 1 FROM profile_system_permission retained LEFT JOIN permission known ON known.tenant_id=retained.tenant_id AND known.name=retained.permission_name WHERE retained.tenant_id=s.tenant_id AND (known.name IS NULL OR known.platform_only OR retained.permission_name='MANAGE_TENANTS'))))").bind(uuid).fetch_one(prepared.conn()).await?;
+        if !remains {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                grant::LAST_PLATFORM_ADMIN,
+                grant::LAST_PLATFORM_ADMIN_DETAIL,
+            ));
+        }
+    }
+    // Spec p2/11: `tenant.status-changed` is a platform event and the write below runs narrowed,
+    // so it goes in before the narrowing. A refused enqueue or a refused write rolls both back.
+    let mut audit_pending = Vec::new();
+    if let Some(to) = target {
+        let queue = state
+            .pipeline
+            .emitter()
+            .audit()
+            .ok_or_else(|| ApiError::internal(&"this write needs the audit queue"))?;
+        let details = kn_audit::details::TenantStatusChanged {
+            from: current_status.clone(),
+            to: to.as_str().to_owned(),
+        };
+        let event =
+            core_metadata::audit::platform_builder("tenant.status-changed", &actor, None, caller.client.as_ref())
+                .target(Some(kn_audit::Target::new(
+                    "tenant",
+                    uuid.to_string(),
+                    Some(current.slug.clone()),
+                )))
+                .details(&details)
+                .build_platform()
+                .map_err(|e| ApiError::internal(&e))?;
+        audit_pending.push(
+            kn_audit::enqueue_platform(queue, prepared.platform(), event)
+                .await
+                .map_err(|e| ApiError::from(core_metadata::audit::refused(e)))?,
+        );
+    }
+    let mut tx = prepared.narrow().await?;
+    let request = Request::platform_admin(&actor, None, caller.client.as_ref());
+    let mut written = match state
+        .pipeline
+        .update(&mut Tx::Tenant(&mut tx), &request, collection, uuid, body)
+        .await
+    {
+        Ok(written) => written,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error.into());
+        }
+    };
+    written.pending.append(&mut audit_pending);
+    let receipts = state
+        .pipeline
+        .emitter()
+        .outbox()
+        .commit(tx, written.pending)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    state.echo(&receipts).await;
+    if let Some(to) = target {
+        grant::security(&actor, &format!("tenant.status.{}", to.as_str()), uuid, None);
+    }
+    let resource = read_tenant(&state.db, uuid, &LinkBuilder::new(&slug))
+        .await?
+        .ok_or_else(|| tenant_not_found(&id))?;
+    Ok(document(StatusCode::OK, json!({ "data": resource })))
+}
+
+/// A grant resource with its `links.self`.
+fn grant_resource(mut resource: Value, links: &LinkBuilder) -> Value {
+    let id = resource
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let Value::Object(map) = &mut resource {
+        map.insert(
+            "links".into(),
+            json!({ "self": links.path(&["admin", "platform-admins", &id]) }),
+        );
+    }
+    resource
+}
+
+async fn list_grants(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    state.platform_admin(&head).await?;
+    let links = LinkBuilder::new(&slug);
+    let data: Vec<Value> = state
+        .grants
+        .list()
+        .await?
+        .into_iter()
+        .map(|g| grant_resource(g, &links))
+        .collect();
+    Ok(document(StatusCode::OK, json!({ "data": data })))
+}
+
+/// `GET /{slug}/api/admin/platform-admins/{id}`: one grant (its `links.self`, spec p2/40 rule 4).
+async fn get_grant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((slug, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    state.platform_admin(&head).await?;
+    let found = state
+        .grants
+        .list()
+        .await?
+        .into_iter()
+        .find(|g| g.get("id").and_then(Value::as_str) == Some(id.as_str()))
+        .ok_or_else(|| ApiError::not_found(format!("Platform admin grant '{id}' not found")))?;
+    Ok(document(
+        StatusCode::OK,
+        json!({ "data": grant_resource(found, &LinkBuilder::new(&slug)) }),
+    ))
+}
+
+fn uuid_attribute(attributes: &Map<String, Value>, name: &str) -> Result<Uuid, ApiError> {
+    attributes
+        .get(name)
+        .and_then(Value::as_str)
+        .and_then(|s| Uuid::parse_str(s).ok())
+        .ok_or_else(|| {
+            ApiError::at(
+                StatusCode::BAD_REQUEST,
+                "VALIDATION_FAILED",
+                format!("{name} must be a UUID"),
+                &format!("/data/attributes/{name}"),
+            )
+        })
+}
+
+async fn create_grant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path(slug): Path<String>,
+    bytes: Bytes,
+) -> Result<Response, ApiError> {
+    let caller = state.platform_admin(&head).await?;
+    let attributes = attributes(&bytes, Target::Create(core_tenancy::PLATFORM_ADMINS))?;
+    let tenant = uuid_attribute(&attributes, "granteeTenantId")?;
+    let user = uuid_attribute(&attributes, "granteeUserId")?;
+    let resource = state
+        .grants
+        .grant(&actor(&caller), caller.client.as_ref(), tenant, user)
+        .await?;
+    Ok(created(
+        json!({ "data": grant_resource(resource, &LinkBuilder::new(&slug)) }),
+    ))
+}
+
+async fn revoke_grant(
+    State(state): State<AuthzState>,
+    head: RequestHead,
+    Path((_, id)): Path<(String, String)>,
+) -> Result<Response, ApiError> {
+    let caller = state.platform_admin(&head).await?;
+    let not_found = || ApiError::not_found(format!("Platform admin grant '{id}' not found"));
+    let uuid = Uuid::parse_str(&id).map_err(|_| not_found())?;
+    state
+        .grants
+        .revoke(&actor(&caller), caller.client.as_ref(), uuid)
+        .await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn query(pairs: &[(&str, &str)]) -> QueryParams {
+        let text: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        kn_jsonapi::admit(Some(&text.join("&")), &TENANT_LIST).unwrap()
+    }
+
+    /// Spec p1/08 R9, R10 as the tenant list reads them.
+    #[test]
+    fn page_parameters() {
+        let p = page(&query(&[]), 20, 200);
+        assert_eq!((p.number, p.size, p.requested), (1, 20, None));
+        let p = page(&query(&[("page[number]", "0"), ("page[size]", "0")]), 20, 200);
+        assert_eq!(
+            (p.number, p.size, p.requested),
+            (1, 1, None),
+            "clamping up says nothing"
+        );
+        let p = page(&query(&[("page[number]", "x"), ("page[size]", "500")]), 20, 200);
+        assert_eq!((p.number, p.size, p.requested), (1, 200, Some(500)));
+        let p = page(&query(&[]), 300, 200);
+        assert_eq!((p.size, p.requested), (200, None), "a clamped default says nothing");
+    }
+    #[sqlx::test(migrations = false)]
+    async fn source_protection_check_rejects_unbound_and_protected_first_admins(
+        pool: sqlx::postgres::PgPoolOptions,
+        connect: sqlx::postgres::PgConnectOptions,
+    ) {
+        let tdb = kn_db::testing::TestDatabase::provision(pool, connect).await;
+        let migrations = kn_db::migrate::Migrations::new("core", sqlx::migrate!("../kn-core/migrations"));
+        kn_db::migrate::run(&tdb.database(), &[migrations], &[], &kn_db::DbOptions::default())
+            .await
+            .unwrap();
+        let db = tdb.db();
+        let tenant = TenantId::generate();
+        let user = Uuid::now_v7();
+        let mut tx = db
+            .begin_platform("test: same-transaction source protection")
+            .await
+            .unwrap();
+        tx.security_metadata_exclusive(tenant).await.unwrap();
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(0x6b6e_5f61_646d_696e_i64)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO tenant(id,slug,data_schema,name,edition,status,updated_at) VALUES($1,$2,$3,'Source','PROFESSIONAL','ACTIVE',now())").bind(tenant.as_uuid()).bind(format!("t-{}",tenant.as_uuid().simple())).bind(format!("t_{}",tenant.as_uuid().simple())).execute(tx.conn()).await.unwrap();
+        sqlx::query("INSERT INTO platform_user(id,tenant_id,email,user_type,status,updated_at) VALUES($1,$2,'source@example.test','INTERNAL','ACTIVE',now())").bind(user).bind(tenant.as_uuid()).execute(tx.conn()).await.unwrap();
+        require_unprotected_creation_source(&mut tx, tenant, user)
+            .await
+            .unwrap();
+        assert_eq!(
+            require_unprotected_creation_source(&mut tx, TenantId::generate(), user)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        sqlx::query("INSERT INTO platform_admin(id,grantee_tenant_id,grantee_user_id) VALUES($1,$2,$3)")
+            .bind(Uuid::now_v7())
+            .bind(tenant.as_uuid())
+            .bind(user)
+            .execute(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(
+            require_unprotected_creation_source(&mut tx, tenant, user)
+                .await
+                .unwrap_err()
+                .status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM identity_creation_receipt WHERE tenant_id=$1")
+            .bind(tenant.as_uuid())
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        assert_eq!(receipts, 0);
+        tx.rollback().await.unwrap();
+    }
+}

@@ -1,0 +1,157 @@
+//! What the validator needs of the component catalog and of the tenant's routes.
+
+use core_formula::ValueType;
+use serde_json::Value;
+
+/// One slot of a descriptor.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Slot {
+    /// The slot's name.
+    pub name: String,
+    /// Whether it takes a list or at most one node.
+    pub multiple: bool,
+    /// Whether the block mounts the slot only under a condition of its own (a tab panel, a
+    /// dialog): the descriptor's `conditional` (spec p2/41 R24). Absent reads as false.
+    pub conditional: bool,
+}
+
+/// The parts of a `components` record a view node is checked against.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Descriptor {
+    /// The natural key.
+    pub key: String,
+    /// The component's semver.
+    pub version: String,
+    /// `route`, `record-action`, `view`.
+    pub placements: Vec<String>,
+    /// `setup` when the code is the setup bundle's.
+    pub bundle: Option<String>,
+    /// The props dialect's schema.
+    pub props_schema: Value,
+    /// Event names.
+    pub events: Vec<String>,
+    /// The slots.
+    pub slots: Vec<Slot>,
+    /// The permission an author must hold now to place it (`authorPermission`, spec p2/41 R16).
+    pub author_permission: Option<String>,
+}
+
+impl Descriptor {
+    /// Reads a `components` record's attributes, as the catalog file spells them. Used for rows
+    /// and fixtures alike; a malformed row is treated as absent by the caller.
+    pub fn from_record(record: &Value) -> Option<Self> {
+        let list = |name: &str| record.get(name)?.as_array();
+        Some(Self {
+            key: record.get("key")?.as_str()?.to_owned(),
+            version: record.get("version")?.as_str()?.to_owned(),
+            placements: list("placements")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect(),
+            bundle: record.get("bundle").and_then(Value::as_str).map(str::to_owned),
+            props_schema: record.get("propsSchema")?.clone(),
+            events: list("events")?
+                .iter()
+                .filter_map(|event| event.get("name")?.as_str().map(str::to_owned))
+                .collect(),
+            slots: list("slots")?
+                .iter()
+                .filter_map(|slot| {
+                    Some(Slot {
+                        name: slot.get("name")?.as_str()?.to_owned(),
+                        multiple: slot.get("multiple")?.as_bool()?,
+                        conditional: slot.get("conditional").and_then(Value::as_bool).unwrap_or(false),
+                    })
+                })
+                .collect(),
+            author_permission: record
+                .get("authorPermission")
+                .and_then(Value::as_str)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned),
+        })
+    }
+}
+
+/// One field a record block may place.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CollectionField {
+    /// The field's name.
+    pub name: String,
+    /// A write must supply it: required, with no default, and not maintained by the server.
+    pub must_supply: bool,
+    /// The collection a reference field targets.
+    pub references: Option<String>,
+}
+
+/// The tenant facts a definition refers to, read by the caller under its fences.
+pub trait Catalog {
+    /// The descriptor of `key`.
+    fn component(&self, key: &str) -> Option<&Descriptor>;
+    /// Whether a `ui-routes` row `name` exists.
+    fn route(&self, name: &str) -> bool;
+    /// Whether a registered adapter (`module`, `service` or `flow`) offers `operation`. Slice 29
+    /// registers none: their owning slices install them (Q2).
+    fn adapter(&self, adapter: &str, operation: &str) -> bool;
+    /// Whether a flow named `name` exists, for the `flow` adapter's `flow.launch` (kn-dev spec
+    /// p3/12 C13). A caller that may not learn flow names answers true.
+    fn flow(&self, name: &str) -> bool;
+    /// The formula type of `collection.field`, when the caller knows it.
+    fn field_type(&self, collection: &str, field: &str) -> Option<ValueType>;
+    /// The fields of `collection`, for the record blocks (spec p2/34 R6, R11). `None`: no such
+    /// collection, or the caller did not load it ([`crate::record_collections`] names them).
+    fn collection_fields(&self, collection: &str) -> Option<&[CollectionField]>;
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::Descriptor;
+    use serde_json::Value;
+
+    /// The modules pages' blocks and record actions (kn-dev spec p4/09 Annex B).
+    pub(crate) const MODULE_BLOCKS: [&str; 6] = [
+        "kn.module-versions",
+        "kn.module-plan",
+        "kn.module-header",
+        "kn.module-contents",
+        "kn.module-settings",
+        "kn.module-resources",
+    ];
+    pub(crate) const MODULE_ACTIONS: [&str; 2] =
+        ["core.modules.dead-letter-replay", "core.modules.dead-letter-discard"];
+
+    pub(crate) fn seeded() -> Vec<Value> {
+        let file: Value =
+            serde_json::from_str(include_str!("../../../metadata/system/records/components.json")).unwrap();
+        file["records"].as_array().unwrap().clone()
+    }
+
+    /// kn-dev spec p4/09 C4, C18: each modules block and action is a setup-bundle catalog entry
+    /// that only an author holding `MANAGE_MODULES` may place (spec p2/41 R16), a block in a view
+    /// and an action as a record action. No setup block that writes is left without a permission:
+    /// every `bundle: setup` entry of the two kinds names one.
+    #[test]
+    fn setup_blocks_have_author_permissions() {
+        let records = seeded();
+        let find = |key: &str| {
+            let record = records
+                .iter()
+                .find(|record| record["key"] == key)
+                .unwrap_or_else(|| panic!("{key} is not in the seeded catalog"));
+            Descriptor::from_record(record).unwrap_or_else(|| panic!("{key} is malformed"))
+        };
+        for key in MODULE_BLOCKS {
+            let entry = find(key);
+            assert_eq!(entry.bundle.as_deref(), Some("setup"), "{key}");
+            assert_eq!(entry.author_permission.as_deref(), Some("MANAGE_MODULES"), "{key}");
+            assert_eq!(entry.placements, ["view"], "{key}");
+        }
+        for key in MODULE_ACTIONS {
+            let entry = find(key);
+            assert_eq!(entry.bundle.as_deref(), Some("setup"), "{key}");
+            assert_eq!(entry.author_permission.as_deref(), Some("MANAGE_MODULES"), "{key}");
+            assert_eq!(entry.placements, ["record-action"], "{key}");
+        }
+    }
+}

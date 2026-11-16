@@ -1,0 +1,30 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "type",
+        "detail": "Invalid type, expected DOUBLE",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "pointer": "/data/attributes/amount"
+        },
+        "status": "400",
+        "title": "Validation Error"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "PATCH accounts/{acc-1}",
+  "status": 400
+}

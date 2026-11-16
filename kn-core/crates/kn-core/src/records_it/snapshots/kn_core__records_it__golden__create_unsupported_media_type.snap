@@ -1,0 +1,30 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "UNSUPPORTED_MEDIA_TYPE",
+        "detail": "Content-Type must be application/vnd.api+json",
+        "meta": {
+          "requestId": "<request-id>"
+        },
+        "source": {
+          "header": "Content-Type"
+        },
+        "status": "415",
+        "title": "Unsupported Media Type"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "POST accounts",
+  "status": 415
+}

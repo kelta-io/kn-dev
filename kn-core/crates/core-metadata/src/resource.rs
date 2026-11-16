@@ -1,0 +1,153 @@
+//! A stored record as a JSON:API resource object (spec p1/08 → resource, R7; spec p2/40 →
+//! Resources, D6): `type`, `id`, every served non-reference field in `attributes` in field order
+//! with `null` when unset; every reference field (the audit `createdBy` and `updatedBy`
+//! included) only in `relationships`, its `data` `{type, id}` or `null`; `links.self`
+//! `/{slug}/api/<collection>/<id>`; no server-only field. kn-jsonapi's builder keeps the member
+//! rules (no `links` or `relationships` inside an attribute value, D7). Spec p2/03 → Resource
+//! contract: each to-many relationship of the collection, with `links.related` the child list
+//! filtered on this record (`data` only when an include path reaches it, added by the record
+//! routes).
+
+use core_model::Collection;
+use kn_jsonapi::{DocumentError, Identifier, LinkBuilder, Relationship, Resource};
+use serde_json::Value;
+
+use crate::store::Record;
+
+/// `record` of `collection` as a resource object, or the member rule its stored values break.
+pub fn resource(collection: &Collection, record: &Record, links: &LinkBuilder) -> Result<Value, DocumentError> {
+    resource_with(collection, links, |_| true, |name| record.get(name).cloned())
+}
+
+/// Construct a projected resource without cloning fields that projection omits. Computed
+/// callers supply evaluated values separately; the immutable stored snapshot remains untouched.
+pub fn resource_with(
+    collection: &Collection,
+    links: &LinkBuilder,
+    keep: impl Fn(&str) -> bool,
+    mut value_of: impl FnMut(&str) -> Option<Value>,
+) -> Result<Value, DocumentError> {
+    let id = match value_of("id") {
+        Some(Value::String(id)) => id,
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    let mut resource = Resource::new(collection.name(), id.clone()).self_link(links.resource(collection.name(), &id));
+    for field in collection
+        .fields
+        .iter()
+        .filter(|f| !f.spec.server_only && keep(f.name()))
+    {
+        let value = value_of(field.name()).unwrap_or(Value::Null);
+        // Kn-dev spec p3/11 C3: a polymorphic reference's type is its sibling's value.
+        let polymorphic = field.type_field().and_then(|sibling| match value_of(sibling) {
+            Some(Value::String(target)) => Some(target),
+            _ => None,
+        });
+        match field.target().map(str::to_owned).or(polymorphic) {
+            Some(target) => {
+                let data = match &value {
+                    Value::Null => None,
+                    Value::String(id) => Some(Identifier::new(&target, id.clone())),
+                    other => Some(Identifier::new(&target, other.to_string())),
+                };
+                resource = resource.relationship(field.name(), Relationship::to_one(data));
+            }
+            None => resource = resource.attribute(field.name(), value),
+        }
+    }
+    for to_many in collection
+        .to_many
+        .iter()
+        .filter(|relationship| keep(&relationship.name))
+    {
+        let related = LinkBuilder::with_query(
+            &links.path(&[to_many.child.as_str()]),
+            &[(format!("filter[{}][eq]", to_many.field), id.as_str())],
+        );
+        resource = resource.relationship(&to_many.name, Relationship::related(related));
+    }
+    resource.build()
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::testing::registry_with;
+
+    fn record(value: Value) -> Record {
+        match value {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    fn links() -> LinkBuilder {
+        LinkBuilder::new("acme")
+    }
+
+    /// Spec p2/40 R6, R7, D6: served non-reference fields as attributes with `null` when unset;
+    /// every reference (the audit references too) a relationship only; `links.self`.
+    #[test]
+    fn references_are_relationships_only() {
+        let registry = registry_with(&[("collections/widgets.json", crate::testing::WIDGETS)], Vec::new());
+        let widgets = registry.get("widgets").unwrap();
+        let owner = "0190a0b0-0000-7000-8000-000000000001";
+        let stored = record(json!({
+            "id": "0190a0b0-0000-7000-8000-000000000002",
+            "name": "Spanner",
+            "owner": owner,
+            "notAField": true,
+        }));
+        let resource = resource(widgets, &stored, &links()).unwrap();
+        assert_eq!(resource["type"], json!("widgets"));
+        assert_eq!(
+            resource["links"]["self"],
+            json!("/acme/api/widgets/0190a0b0-0000-7000-8000-000000000002")
+        );
+        assert_eq!(resource["id"], stored["id"]);
+        let attributes = resource["attributes"].as_object().unwrap();
+        let names: Vec<&str> = attributes.keys().map(String::as_str).collect();
+        let expected: Vec<&str> = widgets
+            .fields
+            .iter()
+            .filter(|f| f.target().is_none())
+            .map(|f| f.name())
+            .collect();
+        assert_eq!(
+            names.iter().copied().collect::<std::collections::BTreeSet<_>>(),
+            expected.iter().copied().collect(),
+            "every served non-reference field, nothing else"
+        );
+        assert_eq!(attributes["name"], json!("Spanner"));
+        assert_eq!(attributes["size"], Value::Null, "unset is null");
+        assert!(attributes.get("owner").is_none(), "a reference is no attribute");
+        assert!(attributes.get("createdBy").is_none());
+        assert_eq!(resource["relationships"]["createdBy"]["data"], Value::Null);
+        assert_eq!(
+            resource["relationships"]["owner"]["data"],
+            json!({"type": "users", "id": owner})
+        );
+        assert_eq!(resource["relationships"]["elsewhere"]["data"], Value::Null);
+    }
+
+    /// R7: no server-only field; `relationships` holds the references (the audit ones always).
+    #[test]
+    fn server_only_fields_and_no_references() {
+        let secrets = r#"{"name": "secrets", "displayName": "Secrets", "table": "secret",
+          "fields": [{"name": "name", "type": "STRING"},
+                     {"name": "hash", "type": "STRING", "serverOnly": true}]}"#;
+        let registry = registry_with(&[("collections/secrets.json", secrets)], Vec::new());
+        let collection = registry.get("secrets").unwrap();
+        let stored = record(json!({"id": "x", "name": "l", "hash": "h"}));
+        let resource = resource(collection, &stored, &links()).unwrap();
+        assert!(resource["attributes"].get("hash").is_none());
+        assert_eq!(resource["attributes"]["name"], json!("l"));
+        let has_reference = collection.fields.iter().any(|f| f.target().is_some());
+        assert_eq!(resource.get("relationships").is_some(), has_reference);
+    }
+}

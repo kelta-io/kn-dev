@@ -1,0 +1,126 @@
+{
+  "name": "audit-events",
+  "displayName": "Audit events",
+  "description": "The tenant's security audit log (spec p2/11). Inserted by the audit writer, never updated.",
+  "table": "audit_event",
+  "readOnly": true,
+  "kind": "log",
+  "readPermission": [
+    "MANAGE_USERS"
+  ],
+  "fields": [
+    {
+      "name": "eventType",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "A catalog name."
+    },
+    {
+      "name": "category",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 50
+      },
+      "description": "Copied from the entry when stored."
+    },
+    {
+      "name": "severity",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 10
+      },
+      "description": "Copied from the entry when stored."
+    },
+    {
+      "name": "occurredAt",
+      "type": "DATETIME",
+      "required": true,
+      "description": "When the action happened."
+    },
+    {
+      "name": "actorType",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 20
+      },
+      "description": "user, platform-admin, operator, system or anonymous."
+    },
+    {
+      "name": "actor",
+      "type": "LOOKUP",
+      "column": "actor_id",
+      "description": "The acting user; null unless actorType is user.",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
+      "name": "actorLogin",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 320
+      },
+      "description": "The typed login, on sign-in.failed only."
+    },
+    {
+      "name": "user",
+      "type": "LOOKUP",
+      "column": "user_id",
+      "description": "The account the event is about.",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
+      "name": "targetType",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 50
+      }
+    },
+    {
+      "name": "targetId",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      }
+    },
+    {
+      "name": "targetName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 320
+      }
+    },
+    {
+      "name": "clientIp",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 45
+      }
+    },
+    {
+      "name": "userAgent",
+      "type": "TEXT"
+    },
+    {
+      "name": "correlationId",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      }
+    },
+    {
+      "name": "details",
+      "type": "JSON",
+      "required": true,
+      "description": "Valid against the entry's detailsSchema."
+    }
+  ]
+}

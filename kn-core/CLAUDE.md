@@ -1,0 +1,927 @@
+# kn-core — agent guide
+
+Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
+Read it first. This file adds what is specific to this repo.
+
+**Security paths** (`crates/core-authz/`, `crates/core-modules/`, see `.github/CODEOWNERS`): human
+review, never auto-merge. Check a PR that touches them ~10 minutes after creating it. Spec p3/14
+adds the webhook receiver (`crates/kn-core/src/webhooks.rs`, `crates/kn-core/src/webhooks/`) and the
+verify-only capability `flows.webhook` (`crates/core-flows/src/webhooks/signature.rs`,
+`crates/core-vault/src/capabilities.rs`, `crates/kn-core/src/vault/webhook.rs`). Spec p4/02 adds the
+module signing keys (`crates/kn-core/src/module_signing.rs`, `crates/kn-core/src/module_signing/`,
+`crates/kn-core/src/protection/module_keys.rs`) and `crates/core-identity-data/src/signin.rs`,
+`users.rs` and `pats.rs` (the `SERVICE` rows, the sign-in lookup, PAT issuance). Spec p4/03 adds
+the module installs (`crates/core-modules/src/installs/`, `plan.rs`, `uninstall.rs`,
+`contributors.rs`), the package apply and held service grants (`crates/core-authz/src/package_apply.rs`,
+`service_grants.rs`) and `PlatformWriter::MODULE_HOST`'s scope in `crates/core-metadata/src/pipeline.rs`.
+Spec p4/06 adds the module routes: the routes file's checks and contributor
+(`crates/core-modules/src/package.rs`, `contributors/routes.rs`, `routes.rs`), `tenant-modules` as
+an authorization input (`crates/core-authz/src/loader.rs`, `tenant_edge.rs`, `runtime.rs`) and the
+tenant document's `moduleRoutes` (`crates/kn-core/src/edge/internal.rs`). Its route proxy is
+`crates/kn-core/src/module_routes.rs` and `module_routes/` (the checks before a route call, the
+streams and the sockets), with the route call (`crates/core-modules/src/call.rs` `RouteCall`) and
+the answer rules (`crates/core-modules/src/route_answer.rs`). Spec p4/08 adds the module UI:
+the bundle file route and the `ui` contributor (`crates/core-modules/src/ui_files.rs`,
+`contributors/ui.rs`), the manifest's `moduleBundles` (`crates/core-api/src/ui_manifest.rs`) and the
+module namespace admissions (`crates/core-authz/src/routes.rs`, `slots.rs`). Spec p4/09 (the modules
+pages, seeded rows: `docs/modules.md` → The modules pages) adds the opt-in `package` member of
+`module-versions` (`crates/core-modules/src/api.rs`) and `ownership` on `config-items`
+(`crates/core-authz/src/config_api.rs`). Spec p4/07 adds the port broker
+(`crates/core-modules/src/ports.rs`, `ports/`: `POST /{slug}/api/port-calls`, the consent check, the
+provider's own token and the caller claim). Spec p4/14 adds isolated module UI: the isolated file
+route, its index and frame documents
+(`crates/core-modules/src/isolated_ui.rs`, `isolated_ui/`), the `ui` contributor's tenant branch,
+the manifest's `isolatedModules` and the isolated-origin decision and write check
+(`crates/core-settings/src/validators.rs`). Spec p4/12 adds the redirect answer of a module
+route and the route claim's `ui` and `settings` (`crates/kn-core/src/module_routes.rs`,
+`crates/core-modules/src/route_answer.rs`, `routes.rs`), `writableBy: module`
+(`crates/core-metadata/src/writable_by.rs`, the clamp in `crates/core-authz/src/compiler.rs` and
+`loader.rs`) and `moduleRoutes` in the UI manifest (`crates/core-api/src/ui_manifest.rs`):
+`docs/modules.md` → Redirect answers, `docs/authorization.md` → Collections only their module writes.
+Spec p4/13 adds `user-entitlements` and member quotas (`crates/core-metadata/src/quota/member.rs`,
+`entitlements.rs`; `.claude/docs/settings.md` → Quotas and tiers → Member quotas) and, in
+`crates/core-authz/` (`compiler.rs`, `loader.rs`, `read_scope.rs`), the one named exception to
+owner scope: a row with no owner is readable by every reader of a collection whose owner says
+`nullOwnerReadable` (core's package only).
+Spec p4/13 adds `writableBy: modules` for core-package collections (`core_model::WritableBy`, the
+loader's `all_module_writers`, `crates/core-authz/src/{compiler,loader,service_grants,records}.rs`),
+the one-writer rule for `user-entitlements` (`crates/core-modules/src/contributors/permissions.rs`)
+and the port broker's provider lookup by seed membership (`crates/core-modules/src/ports.rs`,
+`MODULE_ID_RESERVED` in `api.rs`): `docs/authorization.md` → Core collections only modules write,
+`docs/modules.md` → Where a provider is found.
+The writer's rows: `crates/core-modules/src/entitlements.rs` (the `provider` stamp hook bound in
+`crates/kn-core/src/wiring.rs`, and the contributor that deletes a module's `user-entitlements` rows
+at an uninstall or a narrowing upgrade; `docs/authorization.md` → Core collections only modules write).
+
+## Package map
+
+P2.15 picklists: `core-model::picklists` owns strict option/dependency values and retirement rules;
+`core-metadata::picklists` validates config/defaults and final merged record pairs;
+`core-catalogs::filter` is the shared scalar/array operator and operand matrix consumed by
+query grammar, SQL/memory evaluation and generated schema metadata. Global ConfigChanged
+deliveries refresh immutable resolved user-definition options. See `docs/config-types.md`
+and `docs/query.md`. Migration0017 adds the field source and shared tenant table.
+
+| Crate | Owns | Spec |
+|---|---|---|
+| `crates/kn-core` | `service()` (the core `Service` value), `routes` (the core router), `cli` (`serve`/`migrate`), the `kn-core` binary | p1/01 |
+| `crates/kn-core` | `schema` (`migrations/`, history `_kn_migrations_core`), `migrate` (the job and its post-migrate `steps()`), the `schema check` startup task | p1/02 |
+| `crates/kn-core` | the outbox relay (background task), `outbox partitions` and `stream check` startup tasks, the `provision-streams` migrate step, `lifecycle` (NATS health, shutdown order), `outbox dead`, `streams sync` and `config refresh` commands | p1/05, p2/41 |
+| `crates/core-outbox` | `Emitter`: builds, size-checks (slim rule) and enqueues every core event; `emit_record_changed` and the `RecordChanged` payload | p1/05 |
+| `crates/core-events` | `emit_config_changed` / `emit_platform_config_changed`, and the `kn_nats::config` re-exports (`ConfigDispatcher`, `ConfigRegistry`, `ConfigDelivery`, `local_echo`) | p1/05 |
+| `crates/core-formula` | Pure P2.16 native/WASM formula engine: opaque compiled handles, schema typing, explicit environment, exact decimal boundary, pinned tzdb and resource limits. No collection/query/check-route integration yet. See its README. | p2/16 |
+| `crates/core-catalogs` | `document_schema` (shared document validator with local/external `$ref` resources and per-resource-set compiled regex reuse; cheap immutable document sharing, with attached resources isolated from the prepared base); `field_types`: `StorageType` (coerce, normalize, column type per storage type), `FieldTypeEntry`, `FieldTypeCatalog` (resolve a key or alias) | p1/03 |
+| `crates/core-modules` | **security path** (CODEOWNERS), the module host's core. Spec p4/01: `manifest` (manifest v2: kn-protocol's schema, the cross-references, the source rules `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`), `package` (the package document, check 1, no platform content in a tenant tier), `ui` (the UI bundle's SRI pins), `fetch` (the fetch-and-pin of a version through `kn-egress`: per-file timeouts and caps, the version's deadline and byte budget, no redirect, no compression, no ambient credential; `Slots`), `store` (the platform registry `module_version*` in a `PlatformTx`, a tenant's own `tenant_module_*` in its `TenantTx`; content-addressed blobs behind `ModuleBlobs`), `api` (`/{slug}/api/module-versions` and `/{slug}/api/admin/module-versions`: rate, quota, storage, slots, audit and `kn.config.module-versions.changed` through the outbox), `seed` (the embedded `metadata/modules/` and its checks), `settings` (the `modules.*` limits, read live). Spec p4/02: `ring` (`Purpose` `module-call` \| `principal-grant`, `State`, P-256 keys through `kn-jose`, the `kid` is the RFC 7638 thumbprint; `generate`, `seal`, `open` (the vault's platform envelope, slot `kn-core/module-signing-key`, credential = row id, binding `{kid, purpose}`; a public half or `kid` that differs is `KeyError::Mismatch`), `published` (`previous`: public half only)), `keys` (the `module_signing_key` and `module_signing_key_rotation` SQL: the purpose's advisory lock, `fill`, `rotate` (normal and emergency, `TooSoon`), `reseal`, `envelope_kid_counts`), `signing` (`Rings`: both rings in memory, loaded by the startup task `module signing keys` after a fill, changed only in its `ConfigChanged` handler for `module-signing-keys`; only `current`'s private key is kept), `call` (p4/02 C7–C12: `CallClient::send` signs each call with the `module-call` ring's `current` right before it goes, through `kn-egress` with the `net.egress.*` policy, no redirect, never a loopback or link-local address even when allowlisted (`NeverLocal`, the literal check); `target` refuses `MODULE_CALL_INVALID` (a base URL that is not normalized, a `.`/`..` segment, an encoded `/` or `\`, a URL that serializes differently from `htu`); `bind` makes `kn_jose::call::CallClaims`; `CallKind::uses_api` decides `Kn-Access-Token`), `token` (p4/02 C20, C22: `TokenClient`, the per-replica principal-token cache: RFC 7523 on kn-identity's `POST /internal/oauth2/token` with `KN_INTERNAL_TOKEN`, signed by the `principal-grant` ring; reused until half its lifetime, one request per install, deadline `modules.principal-token.timeout-ms`, 8 KiB cap; dropped on `kn.inval.principal.<userId>`, `reloaded`, the install's change and a `401`; nothing is cached until the invalidation consumer is subscribed). Spec p4/02 (C14–C18, C24, C25): `principals` (`Principals`: `create`, `set_grants`, `suspend`, `resume`, `retire` of an install's service principal, a `SERVICE` user on its own service profile; every write through the pipeline as `PlatformWriter::MODULE_HOST` in the install's `TenantTx`, audited `module-principal.*`; `docs/modules.md`, migration `0069_service_principals.sql`). Spec p4/03 (`docs/modules.md` → Installs, runbook `docs/runbooks/modules.md`): `plan` (the pure plan of an install, upgrade or uninstall: the package as a config tree, the module's checks beside the engine's, the consent and widenings, the steps, the digest (kn-protocol `module-plan-vectors.json`); `Assembly::finish` is the plan's and the apply's one computation), `installs` (`store`: the only SQL of `tenant_module`, `tenant_module_apply`, `tenant_module_notice`, `package_install`; `grants`: a version's declared grants, the grantable rule (`serviceGrantable: false`, a system collection's `writePermission`, a write data action) and the consenting admin's bound `CONSENT_EXCEEDS_CALLER`; `api`: `/{slug}/api/tenant-module-plans`, `tenant-module-applies` (`session-only`: `403 MODULE_CONSENT_NEEDS_SESSION` without an `oidc` session) and `PATCH /{slug}/api/tenant-modules/{id}` (`enabled`; an enable needs a session, a disable admits a PAT), every answer through the generic read; `notices`: the queue kind `modules.lifecycle-notice`, `POST {baseUrl}/lifecycle` signed by spec p4/02's `CallClient`, settled under the install's row lock, retried with `modules.notices.*`), `status` (the derived `status`, pinned to migration `0070`'s generated column), `contributors` (the ordered contributor list; `wasm` serves `hooks`, `validators` and `wasmComponents`, spec p4/11), `uninstall` (the removal fixed point: `adopted`, `modified`, `unverifiable`, `has-data`, `in-use`), `metrics` (`kn.module.applies`, `kn.module.lifecycle_notices`, no tenant label); `call::egress_with` and `SharedLookup` (the resolver behind `NeverLocal`, a test seam: `Wiring.module_lookup`). | p4/01, p4/02, p4/03 Spec p4/11: `fetch` runs `core_wasm::check` on each `wasmComponents[]` file right after its digest (`FetchError::Wasm`, `422 INVALID_WASM_COMPONENT` with `meta.file` and `meta.problem`; the default static caps until the `wasm.compile.*` settings exist), and `manifest` refuses a hook on `*` that declares `writes` (`writesOnStar`) Spec p4/07 (part 1, `docs/modules.md` → Ports in the plan): `manifest` checks the ports at fetch (`portNamespace`: a provided port's first segment is the module id, no exception, the seed included; `portSelf`; the port and op patterns; at most 50 operations; `jobs[].timeoutMs` 1–120000 `http`, 1–3600000 `native`); `contributors::provides` lists each provided port in the consent (`kind: port`) and writes nothing; `plan::requires` meets a port only by its namespace's module (an enabled install or a non-withdrawn distribution version) at the version or later, with `provider` and `description` in the consent; `plan::in_use` is `MODULE_PORT_IN_USE` on a provider's uninstall or a dropping or lowering upgrade (`meta.dependants`); `contributors::templates` is `MODULE_TEMPLATE_KEY_NOT_OWN` for a packaged template outside `<module_id>.` |
+| `crates/core-wasm` | **security path** (CODEOWNERS), the one sandbox in core (spec p4/11, [`.claude/docs/wasm.md`](.claude/docs/wasm.md), runbook [`docs/runbooks/wasm.md`](docs/runbooks/wasm.md)): wasmtime with fuel, a memory cap, an epoch deadline and a fresh pooled instance per call. `check` (validates a component and reads its world without compiling: `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`; `core_modules::fetch` calls it after each component's digest, `422 INVALID_WASM_COMPONENT`), `caps` (the hard caps: each setting's schema maximum, clamped in code), `Limits::effective`, `Sandbox` (`start`, `compile`, `run`), `linker::LINKED` (the allowed interfaces, linked one by one; frozen clocks, no preopen, no socket), `Cache` (the compiled LRU: single flight, per-tenant compile limits and shares; never persisted). `js` (JavaScript bundles on the vendored engine `engine/kn-js-engine.wasm`, pinned by digest and checked at startup; `Sandbox::compile_bundle`). Wired in `service()` from `KN_WASM_*`. `wit/` is kn-protocol's WIT and check vectors (`scripts/vendor-wit.sh`); `tests/guest` is the probe guest (`build.sh`, `wasm32-wasip2`) |
+| `crates/kn-core`, `crates/core-metadata`, `crates/core-modules`, `crates/core-storage`, `crates/core-api` | **security path** (CODEOWNERS), module bindings (spec p4/11, [`.claude/docs/wasm.md`](.claude/docs/wasm.md)): kn-core `extensions` (`Runtime`: the pipeline's `Extensions`; `code` (the stored bytes, the digest, the compiled cache, warm-up), `input` (the `write` a capability sees, projected by its principal), `reads` (record reads on the write's transaction), `telemetry`), `record_tools::principal_read` / `principal_writes`; core-metadata `extensions` (`WriteSession`, `Extensions`, `ModuleError`, `runs_bindings`) and the stage calls in `pipeline.rs`; core-modules `contributors::wasm` (the `module_wasm_binding` rows, `WASM_DECLARATION_INVALID`, `WASM_CAPABILITY_LIMIT`, `BundleCheck`) and `wasm_settings` (the 28 `wasm.*` readers); core-storage `definition` (a collection's bindings are read with it); core-api `records` (one session per request, `prepare` before the transaction, the binding version read, `ToolOperation::Get`, `writer_fields`). Migration `0079_module_wasm_binding.sql` | p4/11 |
+| `crates/core-model` | `CollectionSpec`/`FieldSpec` (the package format, `schemars` → `schemas/metadata/`), `kernel` (the six kernel collections), `package` (the embedded `metadata/system/` and its parse), `SystemCollectionRegistry` (resolved collections, checks 1–6 and 9), `PlatformResource`, the content hash, `components` (descriptor validation and component/action placement package checks, p2/09); `ui_routes` (the shell's route rows and setup categories, their package checks, run by the registry build, `hub_entries` and its golden; `docs/ui-routes.md`); `registry::setup_grade_permissions` and `no_ordinary_profile_holds_a_setup_grade_permission` (p2/41) | p1/03, p1/11 |
+| `crates/core-metadata` | `Pipeline` (system-collection writes: screen, validate, hooks, store, history, events), `Actor`, `validate`, `store` (generic SQL per definition), `history` (versions, diff, revert), `provenance`, `hooks` + `guards`, `checks` (7, 8), `loader` (the `load-core-metadata-package` step and `Loader::install`) | p1/03 |
+| `crates/kn-core` | `wiring` (the registry, declared platform resources, every hook binding), the `package check` startup task | p1/03 |
+| `crates/core-settings` | `definitions` (definition checks, the embedded definitions), `schema` (the JSON Schema subset and its validator), `value` (size, schema, `x-kn-check` checks), `oidc_clients` (the `oidc-clients` check of `identity.clients`), `layers` (`DbLayers`, `TenantScopes`, `job_registry`), `service` (`SettingsService`: tenant writes through the pipeline, platform/tier writes in one `PlatformTx`), `hooks` (`tenants`, `users`, `setting-values`), `authz`, `api` (`/{slug}/api/me/settings`, `/{slug}/api/admin/settings` (`effective-settings`), the `setting-values` resource API `/{slug}/api/admin/setting-values` (spec p2/40); the caller from a `PrincipalSource`, core-authz's in `serve`), `internal` (`/internal/settings/layers`, read from the database, not the registry), `resources` (the three platform resources), `timeouts` (`SettingsTimeouts`) | p1/04 |
+| `crates/core-tenancy` | `registry` (`TenantRegistry`: every tenant by id and slug, loaded at startup, changed only by a `tenants` `ConfigDelivery`; the `TenantScopes` impl), `provision` (`Provisioner`: tenant row, core package, first admin in one `PlatformTx`), `lifecycle` (status transitions), `reads` (the internal tenant reads, from the table), `resources` (the `platform-admins` platform resource) | p1/06 |
+| `crates/core-identity-data` | `users` (the `users` hooks: login names, `ANONYMIZED`, `SERVICE` users (spec p4/02 C14: only `MODULE_HOST` writes one, no email or username, only a service profile, `403 MANAGED_BY_MODULE`; `service_display_name`), no delete, `kn.inval.principal`), `signin` (the login lookup and recording for kn-identity), `me` (`Principal`, the `/api/me` documents), `pats` (personal access tokens: generation, hashing, field rules, the store with its per-user row lock, the revoke marker in the revoking transaction, the `pat-revoke` deactivation effect, the `security` lines; spec p2/01) | p1/06, p2/01 |
+| `crates/core-jobs` | jobs and schedules (`docs/runbooks/jobs.md`): `cron` (the 5-field dialect, IANA zones, DST), `catalog` (`job-types`), `hooks` (the `scheduled-jobs` rules and next slot; run now, overlap and read-only runs on `job-runs`), `scheduler` (the `job scheduler` task), `run` (the `core.job-run` handler, `TypeHandler`; a `detached` type's run stays `RUNNING` until its owner calls `run::finish`, spec p3/03), `engine` (the scheduler and the `job workers` task, knobs read live from `jobs.*`; `Engines` also carries the job types and queue kinds of crates above, spec p3/03), `retention` (spec p3/04: the `Log` engine, bounded keyset batches, the shared output; `job_runs`, `flow_runs`, `history`, `audit`, `pats`, `quota`); a `module:<id>` type runs through `ModuleJobs`, core-modules' `jobs::JobCalls` (natively for a distribution module, kn-dev spec p4/07 C21, else in the tenant's install) | p3/01, p3/03, p3/04 |
+| `crates/core-authz` | **security path** (CODEOWNERS). `access` (spec p2/04: the access model, `allowed` and `visibility` from the profile's grants, the held permissions, the `permissions` catalog's `dataActions` and each collection's lists; `load` and `permissions`, what `/api/me/permissions` reports, read per request in the caller's `TenantTx`), `profiles` (spec p2/04: the built-in guard, the grantable-permission validator, one grant per pair, `409 REFERENCED_RECORD` for a held profile, the delete steps that remove a profile's, collection's or field's grants through the pipeline; spec p4/02 C15: `ServiceProfiles`, a service profile and its grants are the module host's, `403 MANAGED_BY_MODULE`, platform-owned so the config tree leaves them out and `config_plan` marks a plan's grant of one unwritable), `caller` (`Authenticator`: the `Kn-Assertion` check, the URL's tenant, the principal; the `PrincipalSource` of the settings API), `principal` (the principal read, the grant read), `grant` (`Grants`: grant, revoke, list, `LAST_PLATFORM_ADMIN`; `grant_platform_admin` for slice p1/09a), `users` (the grant-holder access stage), `hooks` (spec p2/31: `SettingAccess`, settings checks 2 and 4 as a stage 1a hook; `PatConsent`, the PAT consent hook and delete guard; spec p2/37: `ManagedByGit`, the `block` hook of every config type), `read_scope` (spec p2/03: `read_scope` and `access`, the only maker of a `ReadScope`; a collection's `readThrough` limits its rows to the collections the caller may read, spec p2/28, and fails closed off Cedar; a test reads every crate's sources for another caller), `records` (`RecordGate`, the record routes' gate; `CollectionPermission`, the permission rule as a stage 1a hook of every collection, spec p1/08), `api` (`/{slug}/api/me` (`principals`, `include=permissions`) and `/{slug}/api/me/permissions`, `/{slug}/api/ui/manifest` (spec p2/09a), the platform tenant API, the `/{slug}/api/tenants` view and its read-only writes), `collections` (`/{slug}/api/collection-definitions` (`POST`, and `GET`: the definitions list, spec p2/10 K5) and `/{slug}/api/collection-definitions/{name}`, spec p1/07, p2/40), `pats` (`/{slug}/api/me/tokens[/{id}]` and `/{slug}/api/admin/users/{userId}/tokens[/{id}]`, spec p2/01), `list_views` (spec p2/28: the `list-views` validator: columns once, filters through the list grammar, sortable sort and `groupBy`, page size, mode field types, one default per collection and owner `409 DEFAULT_VIEW_EXISTS`, the personal limit at `/data/attributes/_record`), `run_as` (spec p3/06 C17 (c): `RunAsCovered`, a row that runs as another user needs the writer's profile to cover that user's in the compiled bundle, `400 runAsNotPermitted`; bound on `flows` and `scheduled-jobs`; spec p3/03 C13: `RetryCovered`, a retry of another user's flow run, `403 RUN_AS_NOT_PERMITTED`), `trigger_permission` (spec p3/09 C3, D3: `TriggerPermission`, a flow whose trigger config names a catalog row with a `readPermission` needs the writer to hold it, `400 eventNotPermitted`), `personal` (`/{slug}/api/me/ui-menus` and `/{slug}/api/me/list-views`: a caller's own `personalField` rows, spec p2/22, p2/28), `internal` (`/internal/tenants/**`, `/internal/principals/**`, `/internal/users/**`, `/internal/pats/{tenantId}/{sha256}` and `/internal/pats/last-used`), `error` (`ApiError`: field errors coded by constraint, `Retry-After` on a `503`; `enveloped`: `meta.requestId` and `meta.path` on every error of a `/{slug}/api` route) | p1/06, p1/07, p1/08, p2/01 |
+| `crates/kn-core` | `tenancy` (`CoreSegments`, the reserved path segments from the route table, the edge route registry and the issuer base's path; the `warn-tenants-on-edge-segments` migrate step), `config` (the optional bootstrap value `KELTA_AUTH_ISSUER_URI`, `IssuerBase`) | p1/06, p1/10 |
+| `crates/kn-core` | `edge` (the route registry and route policies: the declared routes files, `top_level_segments`, `module_api_prefixes`, the `edge-routes` and `edge-route-policies` migrate steps), `edge::internal` (`GET /internal/edge-routes`, `GET /internal/edge-route-policies`) | p1/10 |
+| `crates/core-metadata` | `message_templates` (shared save/dispatch validator, immutable packaged secret roots across locales, bounded candidate reads with committed versions; public errors use the protocol constraint code, safe identifier-only detail, and syntax detail line plus `meta.line`) | p2/07 |
+| `crates/kn-core` | `module_seed` (the distribution's module seed `metadata/modules/<id>/`: `register`, the one function a seeder calls per module (checks, platform content, edge routes and policies, then the `origin: distribution` row last), `seed` (register each, withdraw only the seeder's own ids' dropped versions) and `seeder_step` (another service's migrate step, kn-notify's `seed-notify-module`); core's `seed-module-registry` step over its index; serve's startup task `module registry seed` and `version_check` (another service's wait for its own versions); `load_distribution`, each process's one `distribution-modules-read` before the registry is built (serve, `migrate::run_with`, the operator commands through `cli::load_distribution`; kn-identity's bootstrap must call it): the Core/module tenant graph, provenance installs, credential types, edge routes and reserved view prefixes read the distribution set `core_modules::seed::distribution()`, startup only, kn-dev spec p4/07 D7. A seeder outside core's index reads the set without its own id's versions (`read_distribution_without`) and installs it into every tenant (`Loader::run`). Core's index is kn-cli, kn-edge, kn-identity, kn-shell: kn-notify registers itself (C27); `scripts/vendor-modules.sh` copies the index's ids and `tests/fixtures/modules/<id>/`; tests take kn-notify through `testing::kn_notify`, `with_kn_notify`. Tests: `module_seed::tests`, `wiring::tests::the_seed_names_no_kn_notify`, `distribution_content_comes_from_the_registry`, DB test `authz_it::notify_seed`) | p1/04 Q5, p1/10, p2/07, p4/01, p4/07 |
+| `crates/core-storage` | user-collection storage (spec p1/07): `naming` (field name → column), `definition` (definition rows as storage reads them, the definition version), `plan` (definition → `kn_db::DdlOp`s), `engine` (applies a plan in the write's `TenantTx`; errors → `StorageError`), `registry` (`UserCollections`, changed only by `collections`/`fields` deliveries), `reconcile` (the `reconcile-collection-tables` step's diff, apply and report) | p1/07 |
+| `crates/core-metadata` | `definitions` (binds the user-definition hooks: `collections` and `fields` rules, effects, delete guards and effects; the error codes), `collections`, `fields`, `define` (`POST /api/collection-definitions`), `collection_schema` (the `collection-definitions` attributes; spec p2/10: `schema`, the generator's JSON Schema of any collection, user collections included, and `schemaHash`; `all`, every active collection's definition in three reads), `resource` (a record as a JSON:API resource, spec p1/08 R7) | p1/07 |
+| `crates/kn-core` | `collections` (`Scopes`, the registry's tenants; the `reconcile-collection-tables` migrate step) | p1/07 |
+| `crates/core-query` | the record engine (spec p1/08): `scope` (`ReadScope`, spec p2/02: private fields, made only by core-authz's `read_scope`; the `testing` feature's constructors for test gates), `include` (spec p2/03: the include paths, their limits, the plan through the access stage, one statement per level, the to-many linkage), `aggregate` (spec p2/03: `_aggregate`'s parameters, its one `GROUP BY` statement, exact averages, the canonical id), `eval` (the conditions in memory, spec p2/02), `grammar` (the list grammar → `ListQuery`, R12–R18, the operator and type matrix R14a), `operator`, `pagination` (`Page`, `PageLimits`), `sql` (sea-query reads: served columns as one `jsonb_build_object`, bound values only), `get` (id or display-field lookup), `constraint` (computed constraint names → fields, `DbError` kinds), `cascade` (the `MASTER_DETAIL`/`LOOKUP` delete cascade), `engine` (`Engine`: resolve, list, get, create, update, delete, `If-Match`, the definition version check) | p1/08, p2/03 |
+| `crates/core-api` | `ui_manifest`: the shell's manifest document (spec p2/09a, spec p2/22's `menus` and `favorites`; served by core-authz's `GET /{slug}/api/ui/manifest`, built with kn-sdk-rust's `kn-jsonapi`) | p2/09a |
+| `crates/core-api` | the record routes (spec p1/08) and spec p1/03's history routes: `routes` (`add`, the reserved collection names, the `404`/`405` fallbacks, the `413` answer), `records` (the request order, the C21 retry, the request deadline; `_history`, `_diff`, `_revert`; the `Gate` trait core-authz implements; `list_with`/`get_with`: a route's query parameters in place of the request's, since a route must never rewrite the URI the edge's `Kn-Assertion` signs), `jsonapi` (documents, links, `record-versions` and `metadata-diffs` resources), `body` (the resource object's `type`/`id` checks, references only as relationships, the revert body), `etag`, `error` (`ApiError`, `Context`, the `WORDING` table, relationship pointers) | p1/08 |
+| `crates/kn-core` | the `check-reserved-collection-names` migrate step (`collections`), the `404` fallback of the process | p1/08 |
+| `crates/core-settings` | spec p2/06 (`.claude/docs/settings.md` → Quotas and tiers): `quota` (`Quotas`, the catalog changed only in `apply`; check 7; `usage`; `QuotaMeter`), `tiers` (`/{slug}/api/admin/tiers`), `tenant_settings` (`/{slug}/api/admin/tenants/{id}/settings` and `/setting-values`), `internal::quota_usage` (`POST /internal/quota-usage`); core-metadata `quota` (write stage 8b, `409 QUOTA_EXCEEDED`) and seed content (`apply: seed`, provenance `SEEDED`) | p2/06 |
+| `crates/core-protection` | spec p2/21: `envelope` (the `KF` envelope, `Slot`, the AAD that binds a value to its slot; `seal`, `open`, `rewrap`), `keys` (`FieldKeys`: the ring, HKDF domains, `KeyId`), `codec` (a value as plaintext bytes, by storage type), `legacy` (the two named readers of today's Kelta formats, which no record read reaches), `vault` (spec p3/05 C5: the vault's key domain and AEAD, `VaultScope`, `FieldKeys::vault_seal` / `vault_open`; the masters stay here). `Plain` has no `Serialize`. Operator commands: `kn_core::protection`, runbook `docs/runbooks/field-keys.md` | p2/21, p3/05 |
+| `crates/core-vault` | spec p3/05: `seal` (the `KV` 01 envelope, its AAD, `BindingDigest` over the RFC 8785 form of the C7-normalized binding, codec 1, `seal`/`open`/`claimed_kid`), `types` (`CredentialTypes`: the `credential-types` catalog, binding sets, scopes, `testable`, property and secret validation whose secret errors carry static details only; `binding_set_change`, the loader's C1 refusal). Pure: no database, no HTTP | p3/05 |
+| `crates/kn-core`, `crates/core-api`, `crates/core-metadata` | spec p3/05 stage B: kn-core `vault` (the `credentials` hooks: `vault-consent` (C10 PAT consent), `vault-rules` (C2 properties, `credentialTypeNotAllowed`, the secret's static errors and `vault.secret.max-bytes`), `vault-store` (seal into `credential_secret` in the write's `TenantTx`, clear on a binding change, C19 audits), `vault-deleted`; `vault::store`, the only Rust that names `credential_secret`; `Extension`); core-api `extension` (`RecordExtension`: input-only attributes taken out of the body before the field gate, computed attributes on every answer; registered by name with `RecordsState::with_extension`); core-metadata `input` (`InputOnly`, on a request-local pipeline clone) | p3/05 |
+| `crates/kn-core` | spec p3/05 stage C (`docs/vault.md`): `vault::credential_test` (`POST /{slug}/api/credential-tests`: C15–C17, the cooldown and the tenant budget in their own transaction, the `github-token` call through `kn-egress` in `vault::github`, the `smtp-login` call to kn-notify in `vault::notify`; the answer body is never stored), `vault::platform` (C11: `/{slug}/api/admin/platform-credentials` and `…/platform-credential-tests`, platform admin with an `oidc` session only, G2's `409 IN_USE` through `notify.smtp.credential`), `vault::capability` (C13, C14, C19: `POST /internal/vault/capabilities/notify.smtp/reads`, the one route that answers a secret, `no-store`; the read windows and their closer, the background task `vault read windows`), `vault::store` (also the only Rust that names `platform_credential_secret`, the test budgets and the read windows); `protection::vault` (C6: the vault rows in `status`, `rewrap` and `clear --credential`); the seeded pages `core.credentials*` and `core.platform-credentials` | p3/05 |
+| `crates/kn-core` | kn-dev spec p4/02 (runbook `docs/runbooks/module-signing.md`, **security path**): `module_signing` (`GET /api/modules/.well-known/jwks.json`, route `core.modules.jwks`, tenantless and public, response-header profile `cacheable`, RFC 7517 from memory with a strong `ETag`; `GET /internal/modules/principal-grant-jwks` behind `KN_INTERNAL_TOKEN`, for kn-identity; `/{slug}/api/admin/module-signing-keys[/{id}]` and `…/module-signing-key-rotations[/{id}]`, platform admin with an `oidc` session only; `rotate_in`/`rotate`, which enqueue `ConfigChanged` and `module-signing-key.rotated` in the rotation's transaction; the background task `module signing rotation`; the metrics `kn_module_signing_rotations_total`, `kn_module_signing_key_age_seconds`), `module_signing::cli` (`modules keys rotate [--purpose] [--emergency] [--reason]`, exit `0`, `1`, `2`, `78`), `protection::module_keys` (the keys in `protection status` and `rewrap`, and `clear --module-signing-key`, which fills the ring in the same transaction); migration `0068_module_signing_keys.sql` (both tables platform-only, rotation rows append-only); the settings `modules.signing.*`, `modules.assertion.lifetime-seconds`, `modules.jwks.max-age-seconds`, `modules.principal-token.timeout-ms` (platform guards; `platform.public-base-url` is a guard too); `module_signing::calls` (the process's `CallClient`, kept in `ModuleSigningState` for slices p4/03–p4/05, and the critical background task `module token invalidations` on `KN_INVAL`). `serve` requires `KN_IDENTITY_INTERNAL_URL` and `KELTA_AUTH_ISSUER_URI` (`config::PrincipalTokens`; missing exits `78`); the all-in-one `kn` passes its loopback listener in `Outbound::principal_tokens`. DB tests: `authz_it::module_signing`, `authz_it::module_calls` (a recording HTTPS module), `authz_it::module_tokens` (a stand-in of kn-identity's grant route), `protection::it` | p4/02 |
+| `crates/core-authz`, `crates/core-config`, `crates/core-metadata`, `crates/kn-core` | kn-dev spec p4/03 (**security paths**): core-authz `package_apply` (`PackageTree`, `PlanSession`, `ApplySession`: a module's package run through spec p2/31's plan and apply programs, admission, locks, evidence and convergence; `moduleWrite: user` types as the consenting admin, `host` types as `PlatformWriter::MODULE_HOST`, both with the apply's id), `service_grants` (`Grantable`: a service profile's held grant compiles only while grantable, `kn.module.grants_withheld`); core-config `Installed.host_types` (the engine's writable check admits a host type for its module; the set is the catalog's `moduleWrite: host` types, `core_modules::plan::host_types`, so an uninstall removes host rows as the host) and `Installed.grants_follow` (a module package's removed row takes the grant rows that name it by a restricting reference as cascade members, so a removed permission takes its grants, C27; a config bundle keeps the refusal); core-metadata `provenance` (the `module:<id>` package key); kn-core migration `0070_tenant_modules.sql` (`tenant_module`, `tenant_module_apply`, `tenant_module_notice`, `package_install` by module; `status` generated), the system collections `tenant-modules` and `tenant-module-applies`, the settings `modules.notices.*` and the quota `quota.module-installs`, the event types `tenant-module.*`. The module apply admits through `config_plan::admit_converged`: an authorization behind the revision read under the locks rolls the attempt back, waits for the bundle (`TenantAuthorization::at_least`) and admits again within the deadline, so the second of two concurrent applies answers `409` (C30); the config apply keeps p2/31's `503`. Enable and disable take the tenant guard through `package_apply::tenant_guard` (kn-db `export_write_guard_within`, `config.apply.lock-timeout-ms`, `503 SCHEMA_BUSY` past it; C23). DB tests: `authz_it::module_installs` (a recording HTTPS module bound to a non-loopback local address, reached through `Running::start_with_lookup`) | p4/03 |
+| `crates/core-modules`, `crates/kn-core` | kn-dev spec p4/04, first part (`docs/modules.md` → Invocation, runbook `docs/runbooks/modules.md` → A degraded install; **security path**): `module_settings` (a package's `module-settings.json`: `parse`, `defaults`, `resolve`, `check_values`, the plan's `section`; `tenant_module.settings` and `setting_defaults`, `PATCH /api/tenant-modules/{id}` `settings`), `admission` (`load`: the install, its breaker, its version and resolved settings in the call's transaction; `admit`: active, breaker closed, the consented base URL; C27), `health` (the breaker's SQL on `tenant_module_health`, `count` (C29), `judge`, `Monitor` (`record`, `probe`, `settle`), `ProbeHandler`, the queue kind `modules.health-probe`), `health_api` (`POST /{slug}/api/tenant-module-health-checks`; `InstallAttributes`, the record extension that serves `health` and `resolvedSettings`), `contributors::actions` and `contributors::jobs` (C2, C15, C16 plan checks, not yet in the contributor list: `actions` and `jobs` stay unsupported until the calls land), `installs::store::take_budget` (`tenant_module_budget`), `api::Invocation` (the call client and the tenants on `ModulesState`); kn-core migration `0074_module_invocation.sql` (also `module_task`, written by the second part), the system collection `module-tasks`, `moduleWrite` on `flow-tools`, `job-types` (`host`) and `scheduled-jobs` (`user`), the settings `modules.calls.*`, `modules.actions.*`, `modules.tasks.*`, `modules.settings.*`, `modules.credential-reads.*`, `modules.health.*`, `modules.breaker.*`, the event types `tenant-module.degraded`, `.recovered`, `.settings-changed`. DB tests: `authz_it::module_installs::invocation` | p4/04 |
+| `crates/core-modules`, `crates/core-flow-runs`, `crates/core-jobs`, `crates/core-authz`, `crates/kn-core` | kn-dev spec p4/04, second part (`docs/modules.md` → Invocation; **security paths**: `crates/core-modules/`, `crates/kn-core/src/vault/module_read.rs`, `core_authz::api::AuthzState::profile_holds`): core-modules `actions` (`ActionCalls`, the flow engine's `ModuleTool`: `answer`, `deadline`, `task_duration`, `body`), `tasks_api` (`GET`/`PATCH /{slug}/api/module-tasks/{id}`, `POST /{slug}/api/module-task-heartbeats`), `jobs` (`JobCalls`, core-jobs' `ModuleJobs`: `POST {baseUrl}/jobs/{key}`), `contributors::credentials` (C22, C23, C25: `plan`, `host_bindings`, `bound_to`), `installs::store::by_principal` and `consent`, `TokenClient::token_expiring`; core-flow-runs `module_tasks` (the `module_task` SQL, `attempt_call_id`, `complete` under the root run's lock, `heartbeat`, `cancel_install`), `tools::{ModuleTool, ModuleEntry, ModuleAnswer, ModuleSlot}`, the engine's `module` dispatch, `park_task`, `task_ended`, `Wake::Task` and `settle_call`; core-flows `AVAILABLE_TOOL_KINDS` gains `module`, `errors::MODULE_UNAVAILABLE` and `MODULE_FORBIDDEN`; core-jobs `ModuleJobs`, `TypeRun.attempt`, `TypeFailure::Skipped`, `Engines.module_jobs`; kn-core `vault::module_read` (`POST /{slug}/api/module-credential-reads`, the `modules.credential` capability), the edge routes `core.module-tasks`, `core.module-task-heartbeats`, `core.module-credential-reads`, `moduleWrite: host` on `credential-types`. Not built: spec C16's removal of a tenant's own schedules of a module's job type at uninstall. DB tests: `authz_it::module_installs::{action_calls, job_calls, credential_reads}` | p4/04 |
+| `crates/core-modules`, `crates/kn-core` | kn-dev spec p4/07, the port broker (`docs/modules.md` → Ports and the broker, runbook `docs/runbooks/modules.md` → A port call that fails; **security path** `crates/core-modules/src/ports.rs`, `ports/`): `ports::add` is `POST /{slug}/api/port-calls` (route `core.port-calls`: C8's checks in order, then `ports::call`); `ports::parse`/`checked` (the body, `input` kept as raw bytes in `ports::Sensitive<Bytes>`, never logged), `declared` (the consent: `installs::store::Consent.requires` from `tenant_module_apply.requires`), `call_id` (C11's UUIDv5), `find`/`choose` (C10: an install's provider through `admission`, a `kn-` namespace only through `store::distribution_of`), `deadline`, `body` (`port-call.v1`), `answer`/`parse_answer` (C12), `Outcome::result`; the dispatch seam `ports::Transport::{Http, Native}` and `ports::dispatch` (`Native` a native call, `native`, C15–C17). `installs::store::Budget::PortCall`, `metrics::port_call` (`kn.module.port_calls{caller_kind,outcome}`), the settings `modules.ports.max-calls-per-minute` and `modules.ports.max-payload-bytes`; migration `0080_module_port_calls.sql`. Tests: `core_modules::ports::tests`, `kn_core::tests::module_port_settings_definitions`, DB tests `authz_it::module_installs::port_calls`. Spec p4/07 C14–C18: `core_modules::native` (**security path**: `NativeAddresses` from `KN_NATIVE_MODULE_URLS`, `NativeClient` (no kn-egress, no access token, `kn-native://<id>` audience), `admit`, `distribution`), its callers in `actions` (a native action), `jobs` (a native job, transient `MODULE_UNAVAILABLE`), `ports::dispatch` and kn-core `vault::native` (a module-owned type's credential test); kn-core `internal` (**security path**: `POST /internal/port-calls`, C9) and `module_signing`'s `GET /internal/modules/module-call-jwks` (C18). Tests: `core_modules::native::tests`, `kn_core::internal::tests`, DB tests `authz_it::system_calls`, `authz_it::native_jobs`, `authz_it::vault::a_native_owner_tests_its_type`, `authz_it::module_signing::module_call_jwks_is_internal_and_the_module_call_ring` | p4/07 |
+| `crates/kn-core/src/module_routes.rs`, `module_routes/`, `crates/core-modules/src/route_answer.rs` | kn-dev spec p4/06 C13–C21, the route proxy (**security path**). `module_routes::ModuleRoutes` is core's route `/{slug}/modules/{*rest}` (one handler for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`; `HEAD` arrives on `GET`): `admit` runs C13's checks in order (the assertion and no `amr` `service` via `Identity::is_service`; no `%2F`/`%5C`; the in-flight caps; one read transaction with `routes::served_of` and `kn_routes::module::find`; `API_ACCESS` and the route's permission through the record gate, or the public cap; `Content-Encoding`; the body cap, the buffered-bytes reservation and the read under the route's timeout; p4/04's `admission::admit`, with the call's outcome counted for the breaker by `count_of`), then `call` sends `core_modules::call::RouteCall` (`CallClient::send_route` on kn-egress `send_streaming`, `upgrade_route` on `upgrade`; `CallKind::Route` carries the principal token, `RouteSocket` none; M14 is checked before signing). `headers` holds the request allowlist and denylist (C14); `core_modules::route_answer::head` decides the answer (status, the five headers, the media-type allowlist, forced `attachment`, encoding, size); `caps` the limiters and the buffered-bytes budget (C17, `modules.routes.*` read per call from the platform view); `streams::Streams` the registry of open `sse` and `ws` streams, checked again in its `ConfigChanged` handler (registered last by `streams::follow`), on `kn.inval.principal.>` and by the revocation sweep (the background task `module route streams`), and ended at shutdown; `socket` the module handshake (RFC 6455 §4.1 checked here) and the relay; `metrics` the three instruments, labels `outcome`, `kind`, `auth` only. Tests: `modules_it::route_calls`, `modules_it::streams` (bodies in `authz_it/module_installs/route_calls.rs`). | p4/06 |
+| `crates/core-modules`, `crates/core-authz`, `crates/core-events`, `crates/kn-core` | kn-dev spec p4/06, part A (**security paths**; the route proxy, `kn_core::module_routes`, is the row above). core-modules `package` (`check` takes the version's `Source`: the edge's `routes.json` and `route-policies.cedar` are `PLATFORM_CONTENT_NOT_ALLOWED` in any fetched or registered version, `module-routes.json` is checked with `kn_routes::module::check` and kept aside in `Checked::routes`, `ROUTES` with `meta.entry`, `meta.pointer` and `meta.constraint`; a seeded version holds none; the fetch adds "Routes need a base URL"), `contributors` (the package hooks `PackageInput`, `Contributor::plan_package` and `apply_package`; `contributors::routes::Routes`: `PERMISSION_UNKNOWN` at `meta.file`, the `route` consent capabilities and disclosures, the rows, `check_set` in the apply), `plan::route_widening` (C6), `routes` (the table `tenant_module_route`, migration 0076: `replace`, `delete`, `all`, `check_set`, `served`, `served_of`). core-events `authz::advance` and `TENANT_MODULES`; core-authz `Input::module_routes`, the loader's `SERVED_MODULE_ROUTES`, `PolicyDocument`'s `moduleRoutes` (in `inputHash`), `tenant-modules` in `TenantAuthorization::INPUT_NAMES`. kn-core: `core.modules.routes` in `metadata/system/routes.json` (handler `module-routes`), the migrate steps `warn-ui-routes-on-reserved-segments` and `warn-response-headers-without-module-profile`, the `modules.routes.*` settings and the value check `passive-media-types`. Details: `docs/modules.md` → Module routes. | p4/06 |
+| `crates/core-modules`, `crates/core-api`, `crates/kn-core` | kn-dev spec p4/05, module events (`docs/modules.md` → Module events, runbooks `docs/runbooks/modules.md` → Module event deliveries and `outbox.md`; **security paths**: `crates/core-modules/`, `crates/kn-core/src/record_tools.rs`). core-modules `contributors::subscriptions` and `contributors::event_types` (C3–C5, C20, C24; table `tenant_module_subscription`, `event_type.owner`, `tenant_module.deliveries_from`, migration 0077), `deliveries` (C11–C13: `Deliveries::admit` and `send`, `verdict`, `settle`, `backoff`, the `event-delivery.v1` body), `dead` (`find`, `replay` through core's outbox, `discard`; C16–C19), `dead_api` (`POST /{slug}/api/tenant-module-dead-letter-replays`, `GET`/`DELETE /{slug}/api/tenant-module-dead-letters/{id}`), `publish` (`POST /{slug}/api/module-events`, C22, C23; `installs::store::Budget::EventPublish`, migration 0078). core-api `records::reader_projection` and `ToolProjection::admits`; kn-core `record_tools::principal_projection`, `module_fanout` (durables `kn-core-module-records`, `kn-core-module-events`, critical tasks `module record events`, `module catalog events`), `module_deliveries` (`Supervisor`: one `kn-module-<installId>` per install on `KN_MODULE_DELIVERIES`, changed only in its `ConfigChanged` handler; `DeliveryHandler`; critical task `module deliveries`, startup task `module delivery consumers`), `startup::delivery_stream_check`, migrate's `KN_MODULE_DELIVERIES` and the fan-out durables, `audit_writer::dead` replaying module rows through `core_modules::dead`, the edge routes `core.module-events`, `core.tenant-module-dead-letter-replays`, `core.tenant-module-dead-letters`, the settings `modules.events.*`. DB tests: `authz_it::module_installs::{subscriptions, deliveries, publish}` | p4/05 |
+| `crates/core-modules`, `crates/core-api`, `crates/core-authz`, `crates/core-metadata`, `crates/kn-core` | kn-dev spec p4/08, module UI (`docs/modules.md` → Module UI; **security paths**: `crates/core-modules/`, `crates/core-authz/`, `crates/core-api/src/ui_manifest.rs`). core-modules `ui_files` (C3–C6, C25, C26: `UiFiles`, the route `GET`/`HEAD /ui/modules/{moduleId}/{uiSha256}/{*file}` (edge row `core.ui.modules`: root, tenantless, public, `cacheable`); the index of registry versions' UI manifests, withdrawn included, loaded by the startup task `module ui index` in one platform read labelled `module-ui-read` and changed only in its `ConfigChanged` handler for `module-versions`; the closed type table; `immutable` with a strong `ETag`, `304`, `404`/`503` `no-store`; the bytes cache by digest, `modules.ui.cache-bytes`, single-flight; the metrics `kn.module.ui.files`, `.cache_bytes`, `.index_versions`, no tenant or module label; `impl core_api::ui_manifest::ModuleBundles`), `contributors::ui` (C14, C15, Annex D: U1–U10 against `schemas/ui/module-surface.json`, vendored from kn-protocol; `MODULE_UI_INVALID` at `/ui` with `meta.problem`; a tenant version's `ui` runs isolated, p4/14), `plan::ui` (consent `{sha256, runs, components, disclosure}`), `plan::component_breaking` (C17, `MODULE_COMPONENT_BREAKING`), `plan::refusal` (C18, `MODULE_ROW_IN_USE` with `meta.dependants`), `plan::module_name_problem` (C13, `MODULE_NAME_NOT_ALLOWED`), `api::registered_meta` (C2, `meta.disclosure`), `manifest` (C24, the catalog owner ids). core-api `ui_manifest::module_bundles` (C7, the `ui-module-bundles` resources; empty in safe mode). core-authz `routes::module_name` and the slots' admission of a module's namespace in its own apply (C13); core-metadata `ApplyContext::with_package`/`module` and `ui_messages::key_module` (module message keys and their placeholders). core-realtime: `tenant-modules` is a manifest input (C8). `moduleWrite` on `components` (`host`), `ui-views`, `ui-routes`, `ui-slot-assignments`, `ui-messages` (`user`); `kn.component-spec` 1.1.0 (`component-source`) and the copy keys `core.components.source`, `core.components.sourceCore`. DB tests: `authz_it::module_ui`, `authz_it::module_versions::registering_a_ui_version_answers_the_disclosure` | p4/08 |
+| `crates/core-modules`, `crates/core-api`, `crates/core-settings`, `crates/core-model`, `crates/kn-core` | kn-dev spec p4/14, isolated module UI (`docs/modules.md` → Isolated module UI; **security paths**: `crates/core-modules/`, `crates/core-api/src/ui_manifest.rs`, `crates/core-settings/src/validators.rs`). core-settings `validators` (C2: `isolated_origin_of`, the one "off" decision; `check_write`, `422 SETTING_INVALID` with `meta.reason: ISOLATED_ORIGIN_SHARED` on a platform write of `edge.isolated-ui.origin` or `platform.public-base-url`; `SettingsService::with_issuer`). core-modules `isolated_ui` (C4–C7, C9, C20: `IsolatedUi`, the route `GET`/`HEAD /{slug}/module-ui/{moduleId}/{uiSha256}/{*file}` (edge row `core.ui.isolated`: base `isolated-ui`, tenant, public, cors `upstream`, profile `isolated-ui`, `forwardCredentials: false`), the tenant from the assertion and the raw path matched; the per-tenant index loaded by the startup task `module isolated ui index`, one `TenantTx` per tenant, changed only in its `ConfigChanged` handlers for `tenant-modules` and `tenants`; `Access-Control-Allow-Origin: *` on every answer; frames `no-cache` with `Kn-Script-Hashes`, assets `immutable` through `UiFiles::bytes_with`; the `setting-platform-values` handler that enqueues a per-tenant `kn.config.reload` of `ui-isolated-modules`; the metrics `kn.module.isolated_ui.files`, `.index_entries`; `impl core_api::ui_manifest::IsolatedModules`), `isolated_ui::frame` (C5, Annex A: the frame document, byte-exact against `schemas/ui/isolated-frame-vectors.json`), `contributors::ui` tenant branch (C17: U1, U2, U6–U10, I1–I5, `MODULE_UI_ISOLATION_UNAVAILABLE`), `plan::ISOLATED_DISCLOSURE`, `api::ModulesState::with_issuer`/`isolated_origin`. core-api `ui_manifest::isolated_modules` (C9, `ui-isolated-modules`; empty in safe mode). core-model: `module-ui` is a reserved first segment (C3). kn-core `edge::warn_isolated_ui_profile_step`, `warn_shell_frame_src_step` (C6, C8: `kn migrate` warnings). Copy keys `shell.module.isolatedSource`, `setup.viewBuilder.isolatedBinding` (C18). DB tests: `authz_it::isolated_ui` | p4/14 |
+| `crates/kn-core` | spec p3/03: `flow_runs` (the static `GET`/`POST /{slug}/api/flow-runs`, which lists test runs only with `filter[test]`, and the related links `GET /{slug}/api/flow-runs/{id}/steps` and, spec p3/08, `…/signals`); `main()` gives the `job workers` the flow engine and `flow.run` on one shared queue; migrations `0053_flow_runs.sql` and `0056_wait_resume.sql` (`flow.signals`, `flow_run.waiting`, step statuses `WAITING` and `CANCELLED`, table `flow_signal`) | p3/03, p3/08 |
+| `crates/kn-core` | spec p3/03: `flow_runs` (the static `GET`/`POST /{slug}/api/flow-runs`, which lists test runs only with `filter[test]`, and the related link `GET /{slug}/api/flow-runs/{id}/steps`); `main()` gives the `job workers` the flow engine and `flow.run` on one shared queue; migration `0053_flow_runs.sql` | p3/03 |
+| `crates/kn-core`, `crates/core-flows`, `crates/core-vault`, `crates/core-flow-runs` | spec p3/14 (`docs/flows.md` → Webhook flows, `docs/runbooks/flows.md` → Webhook deliveries), **security paths**: kn-core `webhooks` (`POST /{slug}/hooks/{*flow}`, the receiver: the tenant from the assertion's `tid` only, `Authenticator::asserted_tenant`; the checks of C7–C9 in order; RFC 9457 answers; `WebhookRegistry`, changed only by `ConfigChanged` on `flows`; `UrlExtension`, the computed `webhookUrl`; the counter `kn.flow.webhook.deliveries`), kn-core `vault::webhook` (the `webhook-flow-secret`, `webhook-secret-rules` and `webhook-secret-in-use` hooks of C3, C4; `Capability`, the verify-only `flows.webhook`; `WindowCloser`, the `core.vault-read-window` job of the tenant read windows), core-flows `webhooks` (`body_cap`, `media_type`, the I-JSON `input`, `trigger`, `webhook_url`) and `webhooks::signature` (Standard Webhooks v1, the key only borrowed), core-vault `capabilities` (`flows_webhook`: opens, compares and zeroizes; the key never leaves), core-flow-runs `webhook` (`WebhookStart`); migration `0060_flow_webhooks.sql` | p3/14 |
+| `crates/kn-core` | spec p3/06 (**security path**; `docs/flows.md` → Record tools): `record_tools` (the five record tools as `core_flow_runs::StepTool`s over the record routes' state: `prepare` builds `RecordGate::run_identity` and calls `tool_ready`, `Prepared::call` runs `tool_call` in the step's savepoint; `refusal` names each answer's flow error; `references` in and out, never `relationships`; `literals`, the `record-tool-literals` validator on `flows`, C12), wired into the engine's tool table by `service()`; `admission::ledger::spend` (D5: a call's admission debit, no edge context) | p3/06 |
+| `crates/core-catalogs` | spec p2/05: `json_schema` (the JSON Schema subset, moved from core-settings, which re-exports it as `schema`; an entry's `schema`), `Companion` and the entry's `companions`, `unique`, `schema`; type rules (`FieldTypeEntry::type_rules`, checked beside a field's own rules), `FieldTypeCatalog::with_tenant_entries`; `decimal` as `rust_decimal` rounded half away from zero to `numeric(p,s)` | p2/05 |
+| `crates/core-metadata` | spec p2/05: `field_types` (tenant `CUSTOM_` field types: packaged rows read-only, storage attributes immutable, a type a field has: G2's `409 IN_USE`, spec p2/08), `unique_constraints` (`collections.uniqueConstraints`: checks, the `uc_` indexes in the write's DDL session, each `fields[]` name a `within: self` reference, `unique-constraints.v1`); a companion is a synthetic `Field` (`companion_of`) of the resolved collection, so reads, filters, sorts, sparse fieldsets and writes treat it as an attribute | p2/05 |
+| `crates/core-realtime` | the realtime socket (spec p2/02): `protocol` (messages, codes, texts, close codes), `registry` (the replica's sockets, the connection limits, the routing index by tenant and collection), `check` (the per-event check of a read scope over the event's images), `socket` (`SendQueue`: a full queue becomes one `resync`; liveness; the message rate), `settings` (the `realtime.*` keys), `Realtime` (`hub`: the handshake, each socket's task, the record and principal consumers, the scope recompute, expiry and revocation, `1012` at shutdown, metrics) | p2/02 |
+| `crates/kn-core` | event triggers (spec p3/09): `streams` (`STREAMS`: kn-sdk-rust's `CORE_STREAMS` and `KELTA_EVENTS`, which `migrate` provisions and `serve` checks), `flow_events` (the `kn-core-flow-events` work consumer, the critical task `flow event triggers`, `kn.flow_events.ignored`), the audit writer's outbox copy of triggerable events, the consumer's durable in `migrate`'s `provision`; migration `0058_event_triggers.sql`; core-authz `trigger_permission` (`eventNotPermitted`, a security path) | p3/09 |
+| `crates/kn-core` | record triggers (spec p3/07, `docs/flows.md` → Record flows): `flow_records` (the `kn-core-flow-records` work consumer on `KELTA_RECORDS`, the critical task `flow record triggers`, `kn.flow_record_events` by `outcome`), its durable in `migrate`'s `provision`, `record_tools::projection` (the run's `$.record` and `$.trigger` as the actor reads them), `flow_runs` (`launch_record`: the C9 launch reads the named record through the record entry and hands it to the write as the input-only `launchRecord`; `filter[collection]` with `filter[record]`, now checked by core-api `record_scope::unpaired` after the access stage); core-metadata `record_triggers` (`RecordTrigger`, `Condition`, the C2 save checks); core-api `ToolProjection`, `tool_resource`, `RecordsState::with_input_only`, polymorphic LOOKUPs (`reference.typeField`, shared with p3/11: the relationship's type names the sibling field, which a body never sets, `INVALID_PAYLOAD.relationship_type`); core-flow-runs `records` (`RecordRuns`: the actor, the record state, `Flow.RunAsRequired`); migration `0062_record_triggers.sql` | p3/07 |
+| `crates/core-api`, `crates/core-authz`, `crates/core-query`, `crates/core-flow-runs`, `crates/kn-core` | run status for a record's readers (kn-dev spec p3/12 C6–C8, `docs/flows.md` → The record scope of runs), **security paths**: core-api `record_scope` (`RecordPair`, `Through`, the request's two `eq` filters; `Gate::record_scope_of` and `Gate::record_scope`, asked by `admit` after the access stage refuses an HTTP list or aggregate; the record's read gate), core-authz `read_scope::run_record_scope` (the scope's one maker) and `run_scope` (rows, fields, the pinned versions' triggers, fail closed), core-query `ReadScope::with_reduced` (`trigger` served as `{"type"}`, `403` to name) and `view` (a polymorphic reference's type field stays selected), core-api `formulas::reduce`; `flowDisplayName` (C7: the store's three inserts and the launch hook take the pinned version's `displayName`, a retry copies it), migration `0065_flow_run_display_name.sql`; the `manual` trigger's optional `collection` (C8: `x-kn-ref`, `record_triggers::manual_checks`'s `noFlowAccess`). DB tests: `kn_core::authz_it::run_record_scope`, `realtime::it::run_realtime_stays_admin_only` | p3/12 |
+| `crates/core-search` | search (spec p2/32, `docs/query.md` → Search, `docs/runbooks/search.md`): `tokenize` (NFC, lowercase, the query's terms and prefix), `backend` (`SearchBackend`, `PgBackend`: the UPSERT, one statement per admitted branch, rank), `indexer` (`Indexer`: the indexable columns, a record's rows under the collection's `FOR SHARE`), `consumer` (`SearchIndexer`, the `kn-core-search-indexer` work handler), `jobs` (`Jobs`: retries, reindex jobs, coverage walks; the `search reindex` task), `api` (`_search` and the admin routes), `database` (the startup check), `settings`, `metrics` | p2/32 |
+| `crates/kn-core` | search wiring (spec p2/32): `SearchState` in `CoreState`, the critical `search indexer` consumer and the restartable `search reindex` task, the `search database settings` startup task, the consumer's durable in `migrate`'s `provision`, the `enqueue-search-reindex` migrate step (`collections`); core-metadata `search_index` (the collection lock before DDL, the definition-change purge and enqueue) | p2/32 |
+| `crates/kn-core` | `realtime` (`CoreRealtime`: core's gate and engine behind the socket, its `ConfigChanged` handlers on every config name, its tasks) | p2/02 |
+| `crates/core-metadata` | spec p2/08 (`docs/config-types.md`): `config` (`ConfigTypes`, the item form, the walk, `load`: a tenant's `Snapshot`, `KeyCache`), `graph` (`Graph`: edges, `order`, `deferred`, `cycles`, `impact`, `cascade_set`), `guards::references` (`ReferenceGuard`: G1–G5, K1), `schema` (the generated config type schemas, the walker), `checks::config_type_problems` (P10–P15); the pipeline refuses an API caller's unknown attribute (C16) | p2/08 |
+| `crates/core-views` | Pure P2/29 definition validator: `catalog` (the compiled view-safe catalog), `value`, `state`, `binding`, `graph` (source and enablement cycles), `definition` (budgets, exact pointers); `chrome` (the `kn.outlet` rules, p2/41), `is_reserved_view_name` (p2/41); the corpus `schemas/ui/view-corpus.v1.json` is vendored from kn-protocol | p2/29 |
+| `crates/core-flows` | Pure P3/02 flow definition checker and P3/03 interpreter (no I/O): `interpret` (one state's action on the run state: `execute`, `complete`, the size limits), `state` (the one run-state shape per trigger, `resumed`), `errors` (`FlowError`, retry and catch routing, `States.ALL`), `log` (step-log levels and capped snapshots), `validate` (the walk: graph, reachability, states, tools and parameters, limits; every problem a `FLOW_*` code at its pointer), `not_runnable` (C7), `tool_keys`, `paths` (the RFC 9535 subset without filters or functions, CTS-tested), `templates` (kn-dev spec p3/10 C7, C8: a literal `template-key` member checked against its `message-templates` variants, which `core_metadata::flows` reads in the save's transaction). Spec p3/08: `interpret::wait` (a wait's `Action`: continue now, `Wait::Until` or `Wait::Signal`, or `States.WaitInvalid` / `States.PathNotFound`), `interpret::resumed` (a signal's payload at `resultPath`), declared signal names (`FLOW_SIGNAL_UNDECLARED`); its unit tests are `wait`. The `flows` and `flow-tools` save rules are `core_metadata::flows` (`docs/flows.md`; spec p3/10 adds `flow-tools.owner`, `toolOwnerInvalid`; spec p3/13 adds `layout` against `flow-layout.v1` and `inputSchemaNotAllowed` from the trigger type's `inputSchemaAllowed`, migration `0057_trigger_input_schema.sql`, and the designer's seeded setup routes and views, `docs/flows.md` → Setup screens); the corpus `schemas/flows/flow-corpus.v1.json` is vendored from kn-protocol | p3/02, p3/08, p3/10, p3/13 |
+| `crates/core-flow-runs` | The P3/03 flow engine (`docs/flows.md` → Runs, `docs/runbooks/flows.md`): `engine` (`Engine`, the `core.flow-step` queue handler: one state per job, the run state on the run row, tasks, subflows, parallel and map as child runs, retry backoff as the next job's due time, deadlines, cancel), `job` (`FlowRunJob`, the `flow.run` job type: a detached run as the job's `runAs`), `hooks` (launch and retry defaults, cancel only, start and stop, the `flows` delete guard `FLOW_HAS_ACTIVE_RUNS`, `flow.run` scheduled-job parameters), `signals` (spec p3/08: the `flow-signals` hooks: `signal-writes` (create only), the `send` defaults (checks under the root lock, `DELIVERED` to the oldest matching wait or `PENDING`, `FLOW_SIGNAL_BUFFER_FULL`) and the `deliver` effect (marks the wait and enqueues its resume in the send's transaction)), `store` (the `flow_run`, `flow_run_step` and `flow_signal` SQL; every transaction locks the tree root first; waits park the run `WAITING` and enqueue `{runId, wait, resume|signal|timeout}` jobs), `tools` (`Tool`, `Tools`: the in-step tool engines), `events` (spec p3/09: `EventRuns::start`, an event's runs in its tenant's transaction, `Flow.RunAsInactive`, `Flow.ChainDepthExceeded`), `records` (spec p3/07: `RecordRuns`, a record event's runs as the writer or `runAs`, `Flow.RunAsRequired`, the kept `recordState` applied to `$.record` and `$.trigger` at start and on a retry), `RunLimits` (the `flows.run.*`, `flows.map.*`, `flows.step-log.*`, `flows.wait.max-seconds` and `flows.trigger.max-chain-depth` settings; a tenant value only lowers the platform's or tier's; `flows.signal.*` are read by `signals`). The interpreter itself is pure in `core_flows::interpret`, `state`, `errors`, `log`. DB tests: `kn_core::records_it::flow_runs` and its `waits` module | p3/03, p3/08, p3/09, p3/10, p3/07 |
+| `crates/core-approvals` | **security path**, kn-dev spec p3/11 (`docs/flows.md` → Record tools for `approval.submit`): `submit` (the `approval-requests` hooks: submit, the process choice, the pin, recall and cancel), `decide` (the `approval-assignments` hooks: a decision, the next step, the outcome), `steps` (a step's approvers: user by email, record field, submitter's manager; availability, `requireAll`), `process` (the `approval-processes` save check C12 and delete guard; `PinGuards` on `fields` and `collections`), `lock` (`Lock`, the pipeline's `RecordLock`: the pending probe and the delete cancel), `meta` (a record read's `meta.approval`, spec p3/12 C1), `pinned` (the pinned process), `store` (its raw SQL). Every write goes through the pipeline; `Approvals::bind` binds the hooks only with authorization (`wiring::bind_authorization`) | p3/11 |
+| `crates/core-flows` | Pure P3/02 flow definition checker (no I/O): `validate` (the walk: graph, reachability, states, tools and parameters, limits; every problem a `FLOW_*` code at its pointer), `not_runnable` (C7), `tool_keys`, `paths` (the RFC 9535 subset without filters or functions, CTS-tested). The `flows` and `flow-tools` save rules are `core_metadata::flows` (`docs/flows.md`); the corpus `schemas/flows/flow-corpus.v1.json` is vendored from kn-protocol | p3/02 |
+| `crates/core-api`, `crates/core-authz`, `crates/core-metadata` | spec p3/06 (record tools, **security path**; `docs/flows.md` → Record tools): core-api `records` splits the record entry at the transaction (`attempt` = own transaction + `within` + commit; `tool_ready` before a step's transaction, `tool_call` in a nested savepoint of it, nothing committed, no wait, one stale-definition retry; `Origin::Tool` reads without field keys, refuses `403 FLOW_ACCESS_DENIED` by `collections.flowAccess` and `401` without `API_ACCESS`); core-authz `RecordGate::run_identity` (the one run identity constructor, scan `run_identity`; `Gate::ready`, `Gate::borrows`); core-metadata `Request::workflow` (`WORKFLOW` source, the literal system-maintained lift, `flow_run` on versions and the record event); core-model `FlowAccess` | p3/06 |
+| `crates/core-metadata` | spec p2/26: `rules` (`validation-rules`' save hooks; `Stage`, write stage 8a, compiled once per definition version; `reads`, what a rule closes on a hidden field; `broken`, what a field change would break) | p2/26 |
+| `crates/core-metadata` | spec p2/27: `rollups` (stage 10c `Pipeline::maintain_rollups`: lock the parents, aggregate in a later statement, write only a change; the `fields` hooks: checks, the backfill under `DdlOp::LockTableShare`, delete and deactivate guards answering `409 IN_USE`), `auto_number` (stage 9 `assign`, the `auto_number_counter` row of a field) | p2/27 |
+| `crates/core-authz` | **security path**, spec p2/34: `slots` (the save hooks of `ui-slot-assignments` and the guard on assigned views) | p2/34 |
+| `crates/core-metadata`, `crates/core-authz` | spec p2/41 → Copy: core-metadata `ui_messages` (the `ui-messages` save hook `ui-message-rules`: text shape, `messageKeyReserved`, `messagePlaceholders`; the pure catalog: locale chain, merge, `version`, the label key); core-authz `ui_messages` (**security path**: `GET /{slug}/api/ui/messages`, `read`, the catalog the manifest hashes into `messagesVersion`), `views::caller_facts` (the setup bit, one SQL definition with admission); core-api `ui_manifest::overlay_labels`, `with_messages_version`; the seed `scripts/vendor-ui-messages.sh` (`docs/ui-routes.md` → Messages) | p2/41 |
+| `crates/core-authz` | **security path**, spec p2/29: `views` (`GET /api/ui-views/{name}/render`, `POST /api/ui-view-validations`, the save hooks of `ui-views` and `ui.views.*` tenant requests, the manifest's static view filter; the annex read sequence) | p2/29 |
+| `crates/core-authz` | **security path**, spec p2/41 (`docs/authorization.md` → Setup grade and author limits): `author` (`VIEW_AUTHOR_NOT_PERMITTED`: placements on `ui-views`, `ui-routes`, `ui-slot-assignments` the author could not do), `views` (setup grade from the embedded catalog, reserved view names `viewNameReserved`, `VIEW_CHROME_OUTLET`), `routes` (setup rows list only setup-grade permissions; setup-category rules) | p2/41 |
+| `crates/core-authz` | **security path**, spec p2/25 (`docs/authorization.md` → Owner scope and the guest principal): `compiler` (`OwnerRule`, `Subject`, `decide`), `runtime` (`guest_preflight`, `target_decision`), `records` (`RecordCaller::Guest`, `BundleCascadeAuthority`), `profiles` (`GuestRules`); core-metadata `owner_rules` and the pipeline's owner stage; core-api's guest preflight and `field_gate::guest_names`; core-query `grammar::guest_names`, `scope::in_scope` | p2/25 |
+| `crates/core-config-tree` | spec p2/20: the portable tree codec: paths, sidecars, env overlays, manifest, digest, `verify`; no database or HTTP, `kn config export` shares it | p2/20 |
+| `crates/core-config-git` | spec p3/15, pure (no database, no network: every call through `transport::Transport`, which kn-core implements over kn-egress): `client` (the GitHub client bound to one repository and one token: the only URL builder, C13 headers, limits, rate limits first, checked answers, the derived pull request link), `compare` (git blob ids, the listing walk, the comparison under `core_config_tree::path::managed`), `push` (one attempt through the `PushHost` port), `drift` (one run, `DriftExport`, `DriftOutput`), `code` (C11), `testing` (feature: `FakeGitHub`, `Scripted`, `MemoryHost`) | p3/15 |
+| `crates/kn-core`, `crates/core-settings`, `crates/core-authz`, `crates/core-jobs` | spec p3/15 (`docs/config-git.md`): kn-core `config_git` (`request`: `POST /{slug}/api/config-git-pushes`, the copy of the connection, the queue job, the audit, the pruning; `push`: the queue kind `core.config-git.push`, the re-admission and the `PushHost` over `store`; `drift`: the job type `core.config-git.drift`; `store`: the only Rust that names `config_git_push` and `config_git_save_branch`; `transport`: `EgressTransport`, **security path**), `vault::config_git` (**security path**: the `config.git` capability, the tenant read windows and their closer, the task `vault tenant read windows`); core-settings (the `local` definition flag, the `git-ref-name` check, the tenant credential reference read `FOR SHARE`); core-authz `config_export::export_for_drift` (only a `DriftExport` reaches it) and `hooks::ManagedByGit` (a local setting passes `block`); core-jobs `engine::workers_with` (`Extra`: a host's queue kinds and job types) | p3/15 |
+| `crates/core-config` | spec p2/31: `tree` (a request's files as items, overlays and sidecars, with limits), `plan` (the comparison, the digest, step order, access and destructive flags); spec p2/36: `bundle` (manifest, seed records, bundle digest, seed ids, provenance decisions); no database. The coordinator is `core_authz::config_plan`; `docs/config-types.md` → Plan and apply | p2/31 |
+| `crates/core-authz` | spec p2/20: `config_export` (`POST /{slug}/api/admin/config/exports`, docs/config-types.md); spec p2/08: `config_api` (`/{slug}/api/admin/config/**`: types, items, graph, dependants and dependencies); spec p2/19: `config_audit` (`GET /{slug}/api/admin/config/audit` and `…/audit/{id}`, the setup audit trail and its entries, docs/config-types.md) and the VIEW_SETUP gate on config history (`RecordGate::setup_history`) | p2/08, p2/19 |
+| `crates/core-metadata` | spec p2/41: `packaged` (a row's embedded content by natural key; every packaged row of a collection, for safe mode), `reset` (the one reset engine: one row or the admin set, collisions and `disableColliding`, the tenant fence; `PlatformWriter::UI_RESET`; writes dependencies first and judges guard G5 once per batch, `Pipeline::with_judged_cycles`), `provenance::{record_reset, record_recreated, package_update}` | p2/41 |
+| `crates/core-authz` | spec p2/41: `config_reset` (`POST /{slug}/api/admin/config/item-resets` and the cross-tenant `…/admin/tenants/{id}/config/item-resets`; past the `Views::begin_write` session's deadline, `views::WRITE_BUDGET`, a reset answers `503 DATABASE_BUSY`), `config_api::packaged` (`…/items/{key}/packaged`, `packageUpdate`); **security path**: `safe_mode` (`/{slug}/api/ui/safe/**`, eligibility, the packaged manifest, views and copy, `ui.safe-mode.entered`), `views::render_packaged` | p2/41 |
+| `crates/kn-core` | spec p2/41: `ui_reset` (`kn-core ui reset`, `cli::UiCommand`, `cli::ui`/`ui_with`; runbook `docs/runbooks/admin-recovery.md`) | p2/41 |
+| `crates/kn-core` | `tests` (`schemas/config/types/*.v1.schema.json`: kn-protocol's published copies, which each generated config type schema must equal; `KN_UPDATE_DOCS=1` writes the generated ones to copy to kn-protocol first); `schemas/` holds the kn-protocol schemas `core_model::protocol` embeds and those published copies, `schemas/metadata/package.v1` and `field-type.v1` included (`scripts/vendor-protocol-schemas.sh`) | p2/08 |
+| `crates/kn-core` | `settings` (the explicit settings wiring: the pool's timeouts, the `settings load` startup task, the `settings events` background task, every `Live` knob, the body limit, stream values) | p1/04 |
+| `crates/core-metadata`, `crates/core-config`, `crates/core-api`, `crates/core-authz`, `crates/kn-core` | kn-dev spec p5/02 (`docs/config-types.md` → Sign-in methods; **security paths**: core-authz `internal/sign_in.rs`, `internal/template_variants.rs`, `identity_copy.rs`, `config_plan.rs`, `package_apply.rs`, `records.rs`): core-metadata `auth_methods` (hook `auth-method-rules`: the JSON schemas, `AUTH_METHOD_NOT_SERVED`, `AUTH_METHOD_PROVIDER_UNEXPECTED`, `AUTH_METHOD_DUPLICATE`; the lockout guard `lockout`/`lockout_in` and `locks_out`), run before commit by core-api's record routes and seed batch, core-authz's config apply and module package apply, core-metadata's `loader` install (package load, provisioning) and `reset`, under the tenant metadata fence (`store::Tx::security_fence`, core-authz `records::guards_metadata`); core-config `plan::lockout` (a plan's end state: `blocked`, `blockedBy`); core-metadata `ui_messages` (area `identity`: `messageAreaReserved`, a locale variant takes the packaged area, never in the catalog); core-authz `identity_copy` (access hook `identity-copy-permission`: `MANAGE_USERS` for identity and `label.auth-methods.*` rows), `internal::sign_in` (`GET /internal/identity/sign-in/{tenantId}`), `internal::template_variants` (the tenant-scope theme, logo origins, the variants' `brand`); kn-core migration `0091_auth_methods.sql`, `authz_it::auth_methods`, `authz_it::sign_in` | p5/02 |
+
+The database contract (roles, conventions, policy form, tables, CNPG shape) is
+[`docs/schema.md`](docs/schema.md). Change it in the PR that changes the schema. Events (families,
+subjects, streams, headers, guarantees) are [`docs/events.md`](docs/events.md); its stream table
+is generated (`tests/events_doc.rs`). Operating the outbox: [`docs/runbooks/outbox.md`](docs/runbooks/outbox.md). Recovering a tenant's admin
+screens (revert, reset, safe mode, `kn ui reset`): [`docs/runbooks/admin-recovery.md`](docs/runbooks/admin-recovery.md).
+The metadata package (format, checks, loader, apply rules) is
+[`docs/metadata-package.md`](docs/metadata-package.md); [`docs/system-collections.md`](docs/system-collections.md)
+and [`docs/field-types.md`](docs/field-types.md) are generated (`tests/metadata_docs.rs`,
+`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). The shell's routes as data
+(`ui-routes`, `ui-setup-categories`, the seeded rows, the package checks, the renderer keys):
+[`docs/ui-routes.md`](docs/ui-routes.md).
+
+The realtime socket: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
+
+Record routes: [`docs/query.md`](docs/query.md) (routes, request order, list grammar, clamps,
+`ETag`, cascade) and [`docs/errors.md`](docs/errors.md) (the envelope, the code table, how to add
+a code).
+
+The ROADMAP's crate list (`core-model`, `core-storage`, `core-api`, …) arrives slice by slice;
+each new crate stays small (Gate 0 build budget).
+
+## Binaries and wiring
+
+- `main()` (`src/main.rs`) → `cli::main()`: parse arguments (exit `2`), read the bootstrap config
+  (`kn_config::Bootstrap`) and the optional issuer base (`config::issuer_from_env()`), every
+  problem of both at once (exit `78`), then `serve` or `migrate`.
+- **`KELTA_AUTH_ISSUER_URI`** (optional; spec p1/10 Q7) is kn-core's one bootstrap value outside
+  `kn_config::Bootstrap`, which ignores a non-`KN_*` variable it does not list. `config::IssuerBase`
+  checks spec p1/09a's rules (kn-identity's `IssuerBase`, copied: absolute; `https`, or `http`
+  on a loopback host only; no userinfo, query, fragment or trailing slash). Core reads it only
+  for `CoreSegments`: the first segment of its path is reserved as a slug. Unset, blank or
+  without a path: nothing is added. Malformed: exit `78`, naming the variable, never the value.
+  `serve` logs once which segment it reserves.
+- `serve` runs `kn_service::serve(BUILD, &bootstrap, |b| Ok(vec![service(b, segments, BUILD.name, MIGRATE_COMMAND)?]))`
+  with `segments = CoreSegments::new(issuer.map(IssuerBase::path))`.
+  kn-dev's all-in-one `kn` calls the same `kn_core::service` with the `CoreSegments` of its
+  issuer base (kn-identity's `IssuerBase::path`), `"kn"` and `"kn migrate"`, so nothing differs
+  between topologies but the list, the NATS connection name and the command the startup checks
+  name. `service()` builds the lazy pool and the NATS client (both connect in the
+  background); its `schema check`, `outbox partitions` and `stream check` startup tasks keep the
+  process not ready until the schema is at head, the partitions are loaded and the streams exist.
+  Then the `outbox relay` critical background task runs. Shutdown drains NATS (`Messaging`),
+  then closes the pool (`Storage`). The `settings load` startup task subscribes to `KN_CONFIG`,
+  then loads the tenant registry and the settings registry; the `settings events` critical
+  background task applies config events (the `tenants` handler first) and the backstop reload. `/internal/**` answers callers that
+  present `KN_INTERNAL_TOKEN` (bootstrap). Every `/{slug}/…` route verifies the edge's
+  `Kn-Assertion` against `KN_ASSERTION_PUBLIC_KEYS` (bootstrap, audience `kn-core`) before it
+  reads anything (spec p1/06 C22). `service_on` builds the write pipeline with core's hooks, the
+  `Provisioner`, the `Grants` and the `Authenticator` once, and hands them to the routes.
+- kn-core's own `KN_*` names are `config::VARS` (kn-config `ServiceVars`, spec p3/05 C17, C22):
+  `KN_TLS_EXTRA_CA_FILE` (`kn_egress::EXTRA_CA_VAR`) and the optional `KN_NATIVE_MODULE_URLS`
+  (kn-dev spec p4/07 C16: comma-separated `<module id>=<url>`, where core reaches each native
+  module; `core_modules::native::NativeAddresses`). `serve` reads them once into
+  `config::Outbound { egress_roots, native_modules, principal_tokens }`
+  (`config::egress_roots_from_env`: a file that cannot be read or holds no CA certificate exits
+  `78` naming the variable; `config::native_modules_from_env`: a bad entry exits `78` naming its
+  position, never the URL) and passes it to `service(…, field_keys, outbound, binary,
+  migrate_command)`; every operator command of the `kn-core` binary accepts `VARS`. kn-dev's `kn`
+  adds `kn_core::config::VARS` to its `DECLARED_VARS` and passes `Outbound` with one loopback
+  entry per native module it composes. No kn-core code names a module: a native module's
+  actions, jobs, port operations and credential tests are signed native calls
+  (`core_modules::native`, `docs/modules.md` → Native calls). Without its address a native
+  call is not deployed: `Module.Unavailable`, a transient `MODULE_UNAVAILABLE` run,
+  `503 PORT_PROVIDER_UNAVAILABLE` (`not-deployed`) or a `503` credential test with no row.
+- `POST /internal/port-calls` (`internal`, kn-dev spec p4/07 C9, a security path) is the port
+  broker's route for system modules: `KN_INTERNAL_TOKEN` opens it and names no one; the caller and
+  the tenant come from the `Kn-System-Call` header (`kn_jose::system_call`, signed with
+  kn-identity's ring, `aud` `kn-internal://kn-core/internal/port-calls`), verified with
+  kn-identity's JWKS, which core reads from `GET {KN_IDENTITY_INTERNAL_URL}/internal/jwks`
+  itself (5 s, 64 KiB, again on an unknown `kid` at most every 10 s), with a per-process replay
+  map. `GET /internal/modules/module-call-jwks` (`module_signing`, C18) serves the `module-call`
+  ring to native modules behind the token, `no-store`.
+- `migrate` (`migrate::main()`) is the only schema, stream and KV-bucket writer and reads only `DATABASE_*`
+  and `NATS_*`, plus the optional `KELTA_AUTH_ISSUER_URI` for `warn-tenants-on-edge-segments`
+  (it reads the settings tables, when they exist, for its lock timeout and the
+  stream values); `serve` never migrates, creates no stream and writes nothing at start (spec
+  p1/01, C19; p1/02, C15, C22; p1/05, C15; tested). `migrate::run()` is the job itself: kn-dev's
+  `kn migrate` calls `migrate::run_with()` with every service's migrations, `kn::steps` (a
+  `FnOnce(Nats, CoreSegments)`: the `CoreSegments` of the issuer base the job read) and the
+  other services' `ServiceVars` (spec p1/09a §9 item 1: their `KN_*` names are accepted, every
+  other unknown one is still refused).
+- Operator commands: `kn-core outbox dead list|replay <id>|discard <id>` (`DATABASE_*` only) and
+  `kn-core streams sync` (`NATS_*`, and `DATABASE_*` for the stream settings). Exit `0` done, `1` failed or nothing found, `78`
+  config. The clap types (`cli::OutboxCommand`, `DeadCommand`, `StreamsCommand`) and the runners
+  (`cli::outbox(command)`, `cli::streams(binary, command)`; `cli::dead`, `cli::sync_streams`
+  below them) are public: kn-dev's `kn` embeds the types in its own command line and calls the
+  `_with` runners (`cli::outbox_with(command, declared, modules)`,
+  `cli::streams_with(binary, command, declared)`) with `"kn"`, the other services'
+  `ServiceVars` and their outbox schemas, so `kn outbox dead …` and `kn streams sync` are these
+  commands, not copies. `outbox dead` covers kn-core's queues and each module outbox passed
+  (`list` adds a `schema` column; `replay` and `discard` find the id in any of them). A change to
+  them is a change to `kn`'s command line too.
+- `kn-core config refresh <tenant-slug> --type <config-type>` / `--platform --type <config-type>`
+  (`DATABASE_*` only; spec p2/41 R13; runbook `docs/runbooks/outbox.md` → Cached config after a
+  SQL change): enqueues one `kn.config.reload` (kn-sdk-rust `enqueue_reload` /
+  `enqueue_platform_reload`) and, in the same transaction, moves the heads the type feeds
+  (`authz_revision` through `core_events::authz::changed` for a compiler input, C for
+  `components`, L for `setting-values`, G for platform setting values and definitions). The tenant
+  form is one `TenantTx`; `--platform` with a platform resource one `PlatformTx`
+  `config-refresh`; `--platform` with a tenant type loops tenants (one `TenantTx` each, for the
+  heads), then one platform event. Public like the others: `cli::ConfigCommand`, `RefreshArgs`,
+  `cli::config` / `cli::config_with(command, declared)`, `cli::config_refresh`. Every pod rebuilds
+  that type's whole registry, so it warns on stderr.
+
+## Database
+
+- **No statement outside a `TenantTx` or `PlatformTx`.** Request paths use
+  `db.begin_tenant(&scope)`; cross-tenant work loops tenants or uses
+  `db.begin_platform("label")`. Never `SET`, `set_config` or `SET ROLE` here: CI's sql guard
+  fails the build (they live in kn-db).
+- **Static SQL in a `TenantTx` carries the predicate**: `tx.tenant_predicate(TableTenancy::Tenant)`
+  for a tenant table (`tenant_id = $n`), `TableTenancy::SelfScoped` for `tenant` (`id = $n`).
+  Platform tables are read only in a `PlatformTx`. Every repository test runs twice: normally
+  and under `kn_db::testing::predicate_only_tx` (RLS off, so only the predicate isolates).
+- **Add a migration**: `crates/kn-core/migrations/<head + 1, 4 digits>_<description>.sql`. It runs
+  in its own transaction as `kn_platform`. Never edit an applied file (its checksum fails the
+  job); fix forward with a new one. Follow `docs/schema.md` → Schema conventions: a tenant table
+  gets `tenant_id`, the `tenant_isolation` policy, RLS enabled and forced; a platform table gets
+  RLS enabled and forced and no policy (revoke the app role's default grant on a platform table
+  the app role must not read). Then accept the `core_tables_are_exactly` snapshot and update
+  `docs/schema.md` → Tables. `catalog_follows_conventions` names anything you missed. A
+  deliberate exception to a convention is a `kn_db::testing::Exception` (table, convention,
+  reason) in that test, with the spec that decided it.
+- **Add a post-migrate step**: append a `kn_db::migrate::Step` to `migrate::database_steps()`
+  (`migrate::steps()` runs `provision-streams` first, then these). It gets
+  the `Db` and opens its own `PlatformTx`s (one per tenant for per-tenant work, each labelled
+  and committed as it finishes). It runs on every `migrate` run, and a failed run leaves what
+  it committed, so it must be idempotent. A step that checks many items pushes each failure
+  into `Failures` and fails once.
+  Seed rows and package installs go here or in a migration, never in `serve` (C22).
+
+## Events
+
+- **Publish only through the outbox**, in the write's transaction: `core_outbox::Emitter` (or
+  `core_events::emit_config_changed`), then `Outbox::commit`. Never publish to NATS directly.
+  The emitter takes the tenant from the transaction; an event over the limit fails the write
+  (map `EmitError` to `500 INTERNAL_ERROR`).
+- **Record events come only from the write pipeline** (`core_metadata::Pipeline`; slice p1/08
+  runs it behind the HTTP API), after the row write, for every write that changed a row. Nothing
+  else builds a `RecordChanged`. The package loader writes versions and `ConfigChanged` only.
+- **Config registries mutate only through a `ConfigDelivery`**: `ConfigRegistry::apply` in a
+  handler registered on a `ConfigDispatcher` in `service()`; after commit the writer calls
+  `dispatcher.echo(&receipt)` (agent guide rule 3). A `reloaded` delivery rebuilds from the
+  database.
+- **Add a core stream**: declare it in kn-sdk-rust `kn_nats::streams` (`CORE_STREAMS`), bump the
+  pin; `provision-streams` creates it and `docs/events.md` regenerates
+  (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test events_doc`).
+- `events.*` knobs are live settings (`settings::relay`, `settings::broadcast`,
+  `settings::max_payload`); stream ages and windows come from `events.stream.<slug>.*` when
+  `provision-streams` or `streams sync` runs.
+
+## Security audit (spec p2/11)
+
+- `audit/` holds the source side (`capacity`, `pending`, `receipts`, `intake`) and `audit_writer/` the
+  `KN_AUDIT` consumer and `kn events dead`. `core-metadata::audit` builds events for write hooks; the
+  queue reaches them through `Emitter::audit()`. Runbooks: `docs/runbooks/audit-capacity.md`,
+  `docs/runbooks/outbox.md`; streams and guarantees: `docs/events.md`.
+- An audited action enqueues in its own transaction and maps `AuditError` with
+  `core_metadata::audit::refused`: 503 for a closed lane, `429 AUDIT_LIMIT_EXCEEDED` with
+  `Retry-After` for the member limit. Never swallow it: the event and the action commit together.
+- A new event is an entry in kn-protocol's catalog first, then `kn_audit`, then the package records.
+- `Emitter`s that run audited paths need `.with_audit(queue)`, the bootstrap's too.
+- Tests share `audit::it::Fixture`; `messages()` gives what the relay would deliver.
+- Retention (spec p3/04 C10, `core-jobs` `retention::audit`): `audit_event.payload_bytes` records
+  what the writer charged `audit_storage_usage` for the entry, so each sweep batch lowers the
+  usage by exactly that in its own transaction; receipts stay. Tests: `audit::retention_it`.
+
+## Adding to the core service
+
+Everything goes through `service()` in `src/lib.rs`, explicitly:
+
+- **Route:** add it in `routes::table()` with `Routes::get/post/…` (a module's `add<S>` whose
+  state is a part of `routes::CoreState`, reached with `FromRef`), then accept the new
+  `route_table` snapshot (`cargo insta review`). No catch-all under `/api`. A tenant's route sits
+  under `/{slug}/…` and verifies its caller first (`core_authz::Authenticator`); an internal
+  route checks `KN_INTERNAL_TOKEN` first.
+- **Startup task** (must succeed before ready; retried with backoff):
+  `.startup_task(StartupTask::new("name", || async { … }))`.
+- **Background task** (starts once ready, gets a `CancellationToken`):
+  `.background_task(BackgroundTask::critical(…))` or `::restartable(…)`.
+- **Health check** (aggregate `/actuator/health` only, 2 s timeout):
+  `.health_check(HealthCheck::new("name", || async { … }))`.
+- **Shutdown step:** `.shutdown_step(ShutdownStep::new("name", ShutdownPhase::Storage, …))`.
+
+## Edge routes and the module seed
+
+Spec p1/10 (X1), spec p4/01 C21–C23. kn-edge, kn-identity, kn-notify and kn-shell have no
+registry writer of their own, so `kn-core migrate` (and `kn migrate`, which runs these steps) is
+the one writer of their package data.
+
+- **Where the data lives.** Core's own routes: `metadata/system/routes.json` (owner `core`; a
+  package's edge files are `core_model::package::EDGE_FILES`, not metadata documents). The
+  distribution's module seed: `metadata/modules/`, **copies** of kn-protocol's `modules/`:
+  `index.json` lists the seeded ids, and each `<id>/` holds that module's `kn-module.json`
+  (manifest v2, tier `system`) and `kn-package.json` (the package document, whose files
+  are the package tree: `package.json`, `platform/setting-definitions.json`, `routes.json`,
+  `route-policies.cedar`, records). kn-shell's `routes.json` holds `shell.root` `/`,
+  `shell.assets` `/ui/shell/**` and `shell.pages` `/{slug}/**`; `ui` is therefore an edge
+  segment. kn-cli's (kn-dev spec p5/19 C25) holds `cli.files` `/cli/**` (`GET`, `HEAD`, public,
+  service `kn-cli`, header profile `static`), so `cli` is one too. Never edit a copy: change kn-protocol first, then run
+  `scripts/vendor-modules.sh [<kn-protocol checkout>] [<ref>]` and commit the diff.
+  `crates/core-modules/build.rs` embeds every listed directory, and `core_modules::seed`'s tests
+  check the index is the directory and each manifest pins its package document's bytes.
+- **Migrate steps** (after `load-core-metadata-package`): `seed-module-registry` calls
+  `module_seed::register` for each module of core's index: its checks, its package's platform
+  content (owner `module:<id>`: the `edge`, `identity` and `notify` setting definitions), its
+  routes and route policies, then its version in the platform registry (`origin: distribution`,
+  `kn.config.module-versions.changed`; the same id and version with other digests fails before
+  anything is written: bump the version). A version of the index's ids the seed dropped is
+  withdrawn, never deleted; another seeder's module ids are never touched (kn-dev spec p4/07 C27).
+  Then
+  `edge-routes` replaces each owner's routes in `edge_route` and validates the whole table with
+  `kn_routes::validate` in one `PlatformTx` (a refused table commits nothing), and
+  `edge-route-policies` compiles the Cedar set strictly and stores it. Each bumps its version and
+  emits `kn.config.edge-routes.changed` / `kn.config.edge-route-policies.changed` only when
+  something changed.
+- **Feeds**: `edge::internal` serves both tables to `KN_INTERNAL_TOKEN` callers (401, no body
+  otherwise), read in one statement of a `PlatformTx`; `503` until `migrate` first wrote a table.
+- **Reserved segments**: `CoreSegments` adds `edge::top_level_segments(issuer_path)` (kn-routes'
+  rule, the edge's: the tenantless `root` routes' first segments, `actuator`, `api`, `internal`,
+  `robots.txt`, `ui`, plus the first segment of the issuer base's path when it has one) from the
+  declared files, the same data `edge-routes` writes. Never list a segment by hand, in code or
+  in `tenancy.reserved-slugs` (operator additions only). When the module host writes routes
+  (Phase 3), read the table.
+- **Reserved collection names**: `edge::module_api_prefixes()` (the `<segment>` of each tenant
+  `root` route under `/api/<segment>` whose target is not kn-core; empty in Phase 1) joins
+  `wiring::reserved_segments()`, the union of spec p1/08 finding 22.
+- Pitfall: `kn-routes` pulls in `cedar-policy`, which turns on serde_json's `preserve_order` for
+  the whole workspace build (not for `cargo test -p <lower crate>`). Never depend on a JSON
+  object's key order: sort keys in generated files and test assertions (`core_model::canonical`
+  for hashes).
+
+## Settings
+
+Deep dive: [`.claude/docs/settings.md`](.claude/docs/settings.md). Spec p1/04.
+
+- **Read a setting** through `kn_settings::Settings`: `settings.platform()` for a platform knob,
+  `settings.tenant(id).await` on a request path (a cached snapshot after the first read). A
+  knob a component reads at every use is a `Live<T>` closure in `src/settings.rs`; never copy a
+  value into a struct at startup.
+- **Add a setting**: append a definition to `metadata/system/platform/setting-definitions.json`
+  (namespace in `package.json` `settingNamespaces`; a duration or size key ends in a unit), add
+  its row to `core_settings::seed`'s Appendix A table, then regenerate the docs. A definition
+  marked `local` (spec p3/15 C2) holds this environment's own value: no tree, export or plan
+  carries it, and it allows the scope tenant alone. `secret` and
+  `restartRequired` are refused: secrets are credentials, and every setting is live.
+- **A check beyond JSON Schema** is data: the schema's `x-kn-check` names one of
+  `core_settings::value::CHECKS`. Add a new check there (and to kn-protocol's
+  `definition-schema.v1` first), never a per-key branch. A module's rule is a named check too
+  (`response-header-profiles` for kn-edge, `oidc-clients` for kn-identity, in
+  `core_settings::oidc_clients`); `at-most-inherited` reads the write's scope, so every caller
+  of `value::check` passes it.
+- **Writes**: tenant and profile values go through `SettingsService::put` (the pipeline on
+  `setting-values`: a version and a `ConfigChanged`); a user's own value is a personal row
+  (`create_own`, `update_own`, `delete_own`; `/api/me/setting-values`, spec p2/23); platform and tier values are one `PlatformTx` with a
+  platform `ConfigChanged`. The writer echoes its receipts; other processes apply the event.
+- Pitfalls: a transaction reads only a *cached* tenant snapshot for its timeouts, so read
+  `settings.tenant(id)` before `begin_tenant` on a request path; `serve` never writes a setting.
+
+## Metadata (system collections)
+
+- **Add a system collection**: write `metadata/system/collections/<name>.json` (spec p1/03 →
+  Package format; `docs/metadata-package.md`), add a migration for its table with the column
+  of every field (snake_case, the storage type's column type) and the audit columns, add the
+  path to `core_model::package::CORE_FILES`, then accept the snapshots and regenerate the docs
+  (`KN_UPDATE_DOCS=1 cargo test -p kn-core --test metadata_docs`). Its hooks bind by name in
+  `wiring::bind`, explicitly. Kernel collections (the six the metamodel needs to describe
+  itself) are `core_model::kernel` values; nothing else goes there.
+- **Pick its `kind`**: `config` when a change must reach other pods or needs history (it
+  writes a version and a `ConfigChanged`); `data` for business rows (users); `log` for
+  append-only rows. Every kind emits the record event.
+- **Seed rows** are a `records/<collection>.json` file keyed by natural key, never SQL: the
+  loader applies them per tenant by the provenance rule and never overwrites a tenant's edit.
+  Every seeded record of core's and the seeded modules' packages must validate against the schema
+  its collection serves (`wiring::tests::every_seeded_record_validates_against_its_served_schema`):
+  a JSON Schema value of a field whose `schema` is `settings/definition-schema.v1` (a trigger
+  type's `runState`, a `configSchema`) uses only that subset, so no `format` beyond `uri`,
+  `email`, `hostname`, `ipv4`, `ipv6`, `cidr` (spec p1/04 Q11).
+  Platform rows are a `platform/<resource>.json` of a resource declared in
+  `wiring::platform_resources()`.
+- **Every system-collection write goes through `core_metadata::Pipeline`** with an explicit
+  `Actor` (spec p1/03; p1/06 review): only `Actor::User` of the transaction's tenant is
+  stamped; platform actors write `NULL`. Never write a definition row with ad-hoc SQL.
+- **Registry rule**: the system-collection registry is built once from the kernel and the
+  embedded package; a cache built from definition rows mutates only through
+  `ConfigRegistry::apply` in a `ConfigDelivery` handler (agent guide rule 3).
+- **`migrate` report**: the loader prints JSON lines on stdout; logs go to stderr (kn-sdk-rust
+  `v0.5.0`). Never log to stdout in a migrate step.
+- Pitfalls: a hook bound to a misspelled collection name refuses startup (`wiring::hooks`), so
+  never "fix" it by dropping the check; a same-pod refresh of a registry without the broadcast
+  leaves the other pods stale; a package record never holds an id: a reference value is the
+  target's natural key (a composite key's parts joined), resolved per tenant by the
+  loader, and record files install in reference order (spec p1/06, the profile grants).
+
+## Tenancy and users
+
+Deep dive: [`.claude/docs/tenancy.md`](.claude/docs/tenancy.md). Spec p1/06.
+
+- **Look up a tenant** through `core_tenancy::TenantRegistry` (`get`, `by_slug`, `snapshot`);
+  a transaction's scope comes from its `TenantScopes` impl. Never cache tenant rows elsewhere.
+- **Create a tenant** only with `Provisioner::provision` in one `PlatformTx` labelled
+  `tenant-provision`, then `Outbox::commit_platform` with its `pending`. Nothing else writes a
+  `tenant` row.
+- **A `users` rule** is a hook in `core_identity_data::users`, bound in `users::bind`, so every
+  write path keeps it. Who may write `users` is data: its `writePermission`, checked by
+  core-authz's `collection-permission` stage like every collection's. The grant-holder stage is
+  core-authz's (security path). Both run as pipeline stage 1a (`AccessHook`), right after the
+  read-only stage.
+- **PAT consent** (spec p2/31 R49): core-authz's `hooks::PatConsent` holds a PAT
+  (`UserAuthorization::amr`, a missing `amr` is a PAT; a service principal's `Amr::Service`, spec
+  p4/02 C18, binds every PAT rule, and the opt-in below never extends to it) away from every
+  delete of a config item, a write of a `grants` type and a change of an `access` attribute unless the tenant sets
+  `config.apply.destructive-by-pat`, each `403 DESTRUCTIVE_NEEDS_SESSION`. `hooks::bind` runs in
+  production wiring only, beside `CedarPermission`: they read the gate's evidence. Under
+  `Pipeline::with_apply` the coordinator decided consent, and every hook decides on the principal
+  pinned in the apply's evidence, never on a read in the transaction.
+- **Who calls:** only from the verified assertion (`Authenticator::signed_in`); never from a
+  header. The platform-admin flag is re-read from `platform_admin` per request.
+- **A trusted write** (`Actor::PlatformAdmin`, `Actor::Platform`) skips the read-only stage;
+  every other stage runs. Only a `PlatformWriter` that holds a field may supply a
+  system-maintained value (spec p2/24 Q3). Build `Actor::User` and
+  `Actor::PlatformAdmin` only from a verified assertion.
+
+## Personal access tokens
+
+Deep dive: [`.claude/docs/pats.md`](.claude/docs/pats.md). Spec p2/01.
+
+- **Every token rule is in `core_identity_data::pats`**; core-authz's `pats` routes only check
+  the caller and render. Never store, log or answer a token after its mint: the row holds the
+  SHA-256, the `security` lines hold the token's id.
+- **A revoke writes its marker in the same transaction** (`pats::revoke` / `revoke_all` with a
+  `MarkerTx` and the outbox): the edge drops the token from its cache on the marker alone.
+- **Deactivation revokes in the write**: the `users` effect `pat-revoke`
+  (`pats::RevokeOnDeactivation`), on the write's own `Tx`. A new path that moves a user out of
+  `ACTIVE` goes through the pipeline and gets it for free.
+- **The edge reads tokens per tenant** (`GET /internal/pats/{tenantId}/{sha256}`): a lookup runs
+  in that tenant's `TenantTx`, never across tenants. `POST /internal/pats/last-used` loops the
+  tenants, one `TenantTx` each.
+
+## User collections
+
+Deep dive: [`.claude/docs/collections.md`](.claude/docs/collections.md). Spec p1/07.
+
+- **A definition write is a pipeline write.** `collections` and `fields` rows of a tenant's own
+  collections go through `core_metadata::Pipeline` like any system collection; the hooks bound by
+  `core_metadata::definitions::bind` add the rules and run the DDL in the effect stage (10b), in
+  the same `TenantTx`, so the row and its table commit or roll back together (C1).
+- **DDL only through `core_storage::engine`** (one kn-db DDL session, bounded by
+  `metadata.ddl.lock-timeout-ms`), and only on the pod that writes the definition. Other pods
+  learn of it from the `ConfigChanged`: `UserCollections::apply` rereads definitions and never
+  runs DDL (C2, rule 3).
+- **Rows a definition write implies** (a new collection's four audit fields, a deleted
+  collection's fields) are written through the nested pipeline as
+  `core_metadata::definitions::DEFINITIONS`, so each gets its version and its event.
+- **A delete that removes rows of another collection** does it in `DeleteGuard::prepare`, after
+  every guard passed and before the row's own delete: a foreign key cascade would remove them
+  without events.
+- Pitfalls: never `ALTER` a user table by hand to fix a definition (reconcile reports it as
+  `FAILED` and refuses the tenant); never add a column to a user table outside a field row; a
+  reference target needs `UNIQUE (tenant_id, id)` on its table (`tk_`), or the field is refused.
+
+## Records (spec p1/08)
+
+Deep dive: [`docs/query.md`](docs/query.md), [`docs/errors.md`](docs/errors.md).
+
+- **One route shape serves every collection.** `core_api::routes::add` registers
+  `/{slug}/api/{collection}`, `/{slug}/api/{collection}/{id}` and the history routes under it
+  (`_history`, `_history/{version}`, `_diff`, `_revert`, and `/{collection}/_history`, spec
+  p2/30); never add a per-collection
+  route. A static route (`/api/me/…`, `/api/collection-definitions`) wins over the parameter; its
+  first segment becomes a reserved collection name (`wiring::reserved_segments`), unless it is a
+  kernel collection's own name. To add a static `/api/` route, add it to the router; the
+  reserved names and `migrate`'s collision step follow from the route table.
+- **The request order is fixed** (`core_api::records::attempt`): gate identity, settings view,
+  transaction and caller, collection, read-only, access, content type, body or query,
+  operation, definition check, commit and echo. Nothing in the request is parsed before the
+  access stage.
+- **The access stage is the gate's** (`core_api::Gate`, implemented in core-authz, a security
+  path): it reads the collection's `readPermission` / `writePermission` (`CollectionSpec`;
+  package JSON for system collections, the `collections` row for user collections). To give a
+  collection permissions, set them in its definition; never special-case a collection in code.
+  `serve` mounts the record routes with `core_authz::RecordGate`; `records_it` drives them
+  through a test gate. The same rule runs again as the stage 1a hook `collection-permission`
+  (`HooksBuilder::access_every`), so every write path checks it, not only the record routes.
+- **The read decision and its scope** (spec p2/02). Steps 4 to 7 of a read are one function,
+  `core_api::records::read_decisions` (the list path runs the same `admit` inside its request):
+  the realtime subscribe calls it, never a copy. The access stage answers a
+  `core_query::ReadScope` (its row conditions, none when nothing narrows, and its field set;
+  only `core_authz::read_scope` makes one, spec p2/03 D5); the list
+  adds its conditions to the query's filters, a `GET` and `Engine::readable` (the realtime
+  re-read) add them to the id lookup, and `core_query::eval` evaluates them in memory with the
+  SQL form's semantics (`eval::tests::sql_and_memory_agree` runs the operator matrix through
+  both; a `JSON` condition is undecidable in memory). A new read path applies the scope, and a
+  new operator joins both evaluators and the corpus.
+- **A new read path's authorization also covers the realtime check** (spec p2/02 → Every read
+  path). A hook that narrows what a caller may read (row rules, sharing, Cedar residuals, field
+  security) answers it in the access stage's `ReadScope`, which the list, the `GET`, the realtime
+  subscribe and the per-event check all read; never a check only one of them runs. A condition
+  `core_query::eval` cannot decide makes the event undecidable (re-read, or for a `DELETED` not
+  delivered), so it stays correct, only slower.
+- **Every include level and the aggregate read through the access stage too** (spec p2/03):
+  `core_api::records`' `RequestTargets` calls the gate's `access` for each include level's
+  collection (denied drops the level, never the request), and `_aggregate` builds its `WHERE`
+  from the request's scope. Never fetch related rows outside `core_query::include::run`, and
+  never filter them after the query: the predicate is in each level's SQL (C8).
+- **To-many relationships come from `inverseName`** (spec p2/03): `Collection::to_many` is
+  derived by the registries (the package registry for system collections, `Engine::resolve`
+  from the `UserCollections` snapshot for user collections, which only the `ConfigChanged`
+  handler replaces). Never compute one from a child collection's name.
+- **A user collection may have no field of its own** (spec p1/07): its four audit fields are its
+  fields, and every record route serves it. `SystemCollectionRegistry::resolve_user` never
+  requires a field; "a collection needs at least one field" is a package-file rule (spec p1/03).
+  `records_it::collection_without_fields_serves_crud` covers each operation.
+- **Body limit** (spec p1/10 X13). Core bounds every request body at
+  `edge.request.max-body-bytes`, the edge's own setting (`settings::body_limit`: the tenant's
+  effective value on a `/{slug}/api` path, else the platform's), through kn-service's
+  `Service::body_limit`; over it, `core_api::routes::payload_too_large` answers `413
+  PAYLOAD_TOO_LARGE`. Never set axum's `DefaultBodyLimit` on a route: kn-service turns it off.
+  A route with its own cap (spec p2/31 R44) adds a `settings::RouteBodyCap` to
+  `settings::ROUTE_BODY_CAPS`: its path after the slug and the setting that holds the cap, read
+  before the body. Its edge route declares the same `maxBodyBytes`.
+- **`/{slug}/api/tenants`** is a static view in core-authz (the URL's tenant, `name` and `slug`,
+  anonymous callers with a `tid`-only assertion too), not a record collection. Its writes
+  (`POST`, and `PUT`/`PATCH`/`DELETE` on `{id}`) answer `403 READ_ONLY_COLLECTION` to every
+  signed-in caller before the body is read (spec p1/06 C2, X5), never `405`.
+- **Reads** are sea-query `SELECT`s of the served columns (`core_query::sql`) in a
+  `REPEATABLE READ READ ONLY` `TenantTx`; writes go through `core_metadata::Pipeline` (`update_if`
+  / `delete_if` take the `If-Match` precondition after the row lock). No raw SQL text from a
+  request: `clippy.toml` disallows `Expr::cust*`.
+- **Goldens:** `records_it::golden::router_golden` replays today's router goldens, and
+  `include_golden` the include and aggregate requests of spec p2/03; each records its answers in `src/records_it/snapshots/` (`cargo insta review`); a snapshot change is a
+  contract change.
+
+## Realtime (spec p2/02)
+
+Deep dive: [`.claude/docs/realtime.md`](.claude/docs/realtime.md).
+
+- **One route**, `GET /{slug}/ws/realtime` (`core_realtime::ROUTE_PATH`), behind the edge's `ws`
+  route `realtime.socket` (`metadata/system/routes.json`, the one `ws` route:
+  `edge::tests::realtime_socket_is_the_only_ws_route`). The handshake needs the assertion's
+  credential claims (`cexp`, `cjti`: only a `ws` route sets them), an `ACTIVE` user with
+  `API_ACCESS`, and the subprotocol `kn.realtime.v1` (`400` without it); limits apply after the
+  `101` (`1013`).
+- **Authorization is the record API's**: a subscribe runs `core_api::records::read_decisions`,
+  the per-event check evaluates the subscription's `ReadScope`. Never add a realtime-only rule.
+- **Rule 3**: a subscription's scope changes only in `Realtime::on_config` (registered last on
+  every config name by `realtime::follow`, so it runs after the registries applied the change)
+  and in the `kn.inval.principal` consumer. A new config collection needs nothing: the names are
+  the package's config-kind collections plus the dispatcher's.
+- **Order**: one ordered broadcast consumer per replica on `KELTA_RECORDS`; an event's
+  deliveries (re-reads included) finish before the next event's start.
+- `kn-core migrate` provisions `KN_REVOCATIONS`; `serve` stays not ready without it (the
+  `realtime revocation view` startup task). Tests' `testing::nats()` provisions it too.
+
+## Record pages and slots (spec p2/34)
+
+A record page is a view of `kn.record-detail` or `kn.record-form`; `ui-slot-assignments` places it.
+`core-views::record` checks placed fields against the collection; `core_authz::slots` checks rows;
+`core_api::ui_manifest` resolves them for the caller (`docs/ui-routes.md`). A write of the type takes
+the tenant fence, like `ui-views`.
+
+## Routes (spec p2/33)
+
+`ui-routes` rows are writable through the record API and take the tenant fence. `core_authz::routes`
+holds the API write's rules, `ui_routes::check` the package's. `core_api::ui_manifest` stamps the
+caller's document and drops rows `visible_routes` refuses; `core-realtime`'s `manifest_input` names
+what sends `manifest.changed`, so a new manifest input joins that list. See `docs/ui-routes.md`.
+
+## Views (spec p2/29, p2/41)
+
+`ui-views` is a config collection (table `ui_view`). Render and validation run the annex's read
+sequence in one read-only transaction: UI-input SHARED, the tenant's metadata SHARED, the fixed
+observation, one proof statement (permissions and the setup bit), R equals the installed
+generation, then the definition, the ticket recheck and the commit. Every admission refusal is
+the same `404 VIEW_NOT_FOUND`. `area` other than exactly `app` reads as setup.
+
+- **Guard order:** export, UI input, metadata, for every writer; kn-db refuses the UI-input fence
+  after a metadata guard. A writer of `ui-views`, `components`, `ui-routes` or `setting-values` gets it from
+  `Tx::security_fence`; package installs and tenant provisioning take it themselves, and provisioning takes no export
+  guard;
+  a `ui.views.*` definition or platform value takes it exclusive.
+- **Heads:** triggers of migration 0023 advance `ui_input_head` (G) and `ui_input_tenant_head`
+  (C, L) once per transaction. There is no view-input cache: C, L and G are read fresh under
+  the fences (spec p2/29 §8).
+- **Limits:** the effective limit is `min(tenant request, platform ceiling)`, read per request.
+  A stored definition over the current limit answers `503`, never a truncated view.
+- **Watches** (`core-realtime` `watches`): the server does not re-admit. A relevant event ends
+  the watch with `view.invalidated`, and the client subscribes again under a new id. A setup
+  watch (spec p2/41 R28) closes only on its own inputs: this view, the principal (a `users`
+  event of another user leaves it open), profile and grants, the permission catalog, tenant
+  status, `ui-routes`, C, L and G; app watches keep annex §5. A `kn.config.reload`
+  (`Watches::on_reload`, from `Realtime::on_config`'s reload branch) of a `ui-*` type closes every
+  app watch of its tenant (`refresh`) and sends `manifest.changed`; a setup watch still closes only
+  on its own inputs.
+
+## Tests
+
+**Before every push, run `scripts/precheck.sh`** until it passes: fmt, the two wiring greps CI
+runs, clippy and nextest's `fast` profile (`.config/nextest.toml`: the source scans of
+`core-authz/src/field_access/scans.rs`, the generated schemas and docs, the schema, wiring and route
+snapshots). It needs no Docker and takes a few minutes once built; CI runs the same profile first
+(`fast-profile: fast`), but only after a fresh compile. A new static check of that kind joins the
+profile's `default-filter`; a test that needs a database or NATS never does.
+
+`/verify` runs everything. Database tests need Postgres and PgBouncer:
+`eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"` first (CI's `postgres: true` does the same).
+Each is a `#[sqlx::test(migrations = false)]` test on its own database, provisioned with the role
+contract by `kn_db::testing::TestDatabase`; `testing::migrated` copies a template database that
+core's migrate job migrated once per Postgres server (`provision_from_template`, named from
+`migrations_fingerprint` and the crate version; copies share the template's app role, so a test
+must not alter it). Always pass `migrations = false`: without it sqlx applies `migrations/`
+itself, as the superuser.
+
+`testing::nats()` and `bare_nats()` lease one JetStream account of a per-host shared NATS
+container (`kn_nats::testing::SharedNats`), emptied at the lease, and return a `NatsHost`. A test
+that stops, kills or restarts NATS, or reads its server-wide monitor, uses `private_nats()` /
+`private_bare_nats()` (a container of its own; `NatsHost::private()` reaches `restart`/`stop`):
+today `lifecycle::shutdown_drains_nats_before_db`, the authz harness's `Harness::private` tests
+(`runtime_faults`, `lifecycle_builds`' transport recovery), the realtime `reloaded_sends_resync`,
+`tests/process.rs` and core-events' integration tests. Nextest's `docker-fixtures` group bounds
+the Docker-backed `kn-core` tests (`max-threads = 8`).
+
+`kn-core`'s `settings::it` tests use their own `Fixture` (two tenants with the core package, settings
+loaded, a `SettingsService`); the API tests serve `core_settings::api::routes` on a loopback
+port with a test `PrincipalSource` (`x-test-caller` header). `testing::Running` exposes `addr`,
+and `authorization`, the follower `service_observed` wired: a test reads its full-build counter
+and never drives it.
+
+The package loader treats a system field's unchanged physical column as stable identity across
+API-name changes when its previous name is no longer declared. It updates the existing UUID
+through normal history/events, preserving references; conflicting name/column identities fail
+the tenant install and roll back. Loader upgrade tests cover the historical `fields.type` →
+`fields.fieldType` projection and generic package fields; no storage-type bypass or DB repair
+is required.
+
+`core-metadata`'s database tests use `testing::Fixture` (a migrated database, the test package
+`tools`/`gadgets`/`entries` from `tests/fixtures/test_tables.sql`, one tenant with the package
+installed). `store::tests::every_statement_carries_the_tenant` runs every store statement and
+history read both normally and under `predicate_only_tx`; a new statement joins it.
+
+`kn-core`'s `tenancy::it` tests (spec p1/06 §6) provision tenants with a `Fixture` (settings
+loaded, the pipeline with core's hooks, a `Provisioner`) and check the registry, the internal
+reads, the `users` hooks and the sign-in reads. `authz_it` (the security paths) provisions two
+tenants, grants the first one's admin, starts `testing::Running` and calls it over HTTP with
+assertions from `Running::signer` (`kn_service::assertion::testing::TestSigner`, the process's
+only key); the settings API tests prefix their paths with a slug their test `PrincipalSource`
+ignores. Hook-only unit tests take `testing::lazy_grants()` (a pool that never connects).
+
+`kn-core`'s `collections::it` tests (spec p1/07 §6) use the same pattern with one provisioned
+tenant: definition writes through the pipeline, the DDL they run, the definition version, the
+`UserCollections` registry, `collection-definitions` (write and read) and the reconcile step. Hand changes to a
+user table go through `TestDatabase::run_as_platform` (the tables' owner).
+
+`kn-core`'s `records_it` tests (spec p1/08 §6) provision one tenant, define user collections
+through `collection-definitions`, and serve `core_api::routes::add` alone on a loopback port behind a test
+`Gate` (`Rules`: refuse a collection's access, delay the access stage, record the steps in
+order). `Harness::define` and `Harness::commit` echo the events through the dispatcher, as the
+routes do; pass `echo: false` to leave the registry behind (the C21 tests). Engine-level races
+(two transactions) call `core_query::Engine` directly. The golden replay is `records_it::golden`.
+
+`crates/kn-core/tests/process.rs` runs the real binary: exit codes, `migrate` (exit `0`, a second
+run changes nothing, no listener), and SIGTERM → readiness `503` during the 5 s drain → exit `0`.
+
+NATS tests run `nats-server -js` in Docker (the node's Docker in CI): `testing::nats()` gives an
+account with the core streams, `bare_nats()` one without (shared server, see above);
+`private_nats()` starts a container of its own. Nextest bounds the Docker-backed `kn-core` tests
+to eight simultaneous ones; the pure concurrency router tests keep normal scheduling. This bounds
+fixture startup pressure, without changing assertions, readiness deadlines or concurrency
+exercised inside a test.
+`core-events`' `config_propagation_p99_under_one_second` writes 1000 config changes per second for
+60 s and asserts commit-to-handler p99 under 1 s on a second connection (spec p1/05 Q26).
+It runs alone: `.config/nextest.toml` gives it every test thread; a new timing test joins that
+filter.
+
+## Tenant request concurrency (p2/06)
+
+`kn-core::concurrency` wraps the registered core routes through `Routes::route_layer`.
+Only tenant API paths with an assertion verified by `Authenticator::tenant` are counted;
+internal/health paths and realtime sockets are exempt. Each request reads the effective
+`tenancy.request-concurrency` setting. A mutex-protected per-tenant count admits immediately
+or returns the contracted JSON:API `503 TENANT_CONCURRENCY_LIMIT`, `Retry-After: 1`, with a
+counter metric without tenant labels. A permit lives through response-body completion/error
+or cancellation; its drop removes an idle tenant entry. Router tests cover live changes,
+tenant isolation, racing admissions and all release paths without timing sleeps.
+
+## Rate admission (spec p2/18)
+
+`crates/kn-core/src/admission/` is the durable authority behind the edge's rate limits. Migration
+`0031_rate_admission.sql` holds its `rate_*` tables; `0030_migrate_once.sql` adds
+the generic once-only migrate step. The algorithm, policy parsing and wire types are kn-sdk-rust's
+`kn-rate`, which Core takes at an exact source rev beside the SDK's `v0.19.0` tags.
+
+- **Routes** (`admission/routes.rs`): `/internal/rate-admission/contexts` (201),
+  `/contexts/renew`, `/close-through` (204) and `/internal/rate-admission`, internal token only.
+  The edge never calls them on an unlimited path: no call, no context, no clock read. A refusal it
+  must not fail open on is a 503 with `{"reason": …}` from kn-protocol's closed list.
+- **Lock order** (`admission/ledger.rs`): authority shared, context shared, policy guard
+  (`rate_admission_gate`), realm head, ledger heads sorted by hash, receipt. The clock is sampled
+  after the last lock. Change this order and the racing tests in `admission/it.rs` fail.
+- **Realms**: a preauth bundle (generic IP, login IP, PAT IP) runs in the global realm under a
+  labelled `PlatformTx`; a postauth or guest bundle runs in the tenant realm under a `TenantTx`.
+- **Clock** (`admission/clock.rs`): `kn_infra.rate_clock_sample_v1()`, provided by the
+  kn-dev `clock-provider/` extension on the database host. Without the provider finite paths close;
+  unlimited ones keep serving.
+- **Recovery** (`admission/recovery.rs`): an unknown clock moves the authority from `ACTIVE` to
+  `RECOVERING`. Members reopen after the elapsed drift-corrected time covers the largest horizon,
+  guest stages at their own horizon. The scan is one labelled `PlatformTx` across tenants.
+- **Operator** (`admission/operator.rs`, runbook `docs/runbooks/rate-admission.md`):
+  `kn rate-admission check|install|clear <key> [--tenant|--tier]` reads `DATABASE_*` only and exits
+  `0`, `1` or `2`. `check` is read-only and lists every finite value that would close at rollout.
+- **Definitions**: Core ships the edge's and identity's vendored setting definitions first, since
+  their strict readers refuse a key they cannot read. Core checks the `rate-limit-rules` value with
+  `kn_rate::policy::rule_problems`.
+- `admission/it.rs` holds the ledger's database tests (`postgres: true`).
+
+## Dependencies
+
+`kn-config`, `kn-db`, `kn-nats`, `kn-outbox`, `kn-routes`, `kn-service`, `kn-settings` and
+`kn-telemetry` come from the private `kn-sdk-rust` repo by git tag (`v0.9.0`, the same tag for
+every crate); the `testing` features are dev-dependencies only. `sqlx` matches kn-db's version
+and features (`sqlx::migrate!` embeds `migrations/`). CI reads it
+with the read-only deploy key in the `KN_DEPLOY_KEYS` secret (kn-dev CLAUDE.md → CI); locally,
+`.cargo/config.toml` makes cargo use the git CLI and your own GitHub credentials.
+
+## Image and releases
+
+`Dockerfile` builds the `kn-core` image (kn-dev spec p1/12, D4): the split binary `kn-core` (`serve`
+by default; `migrate`, `outbox`, `streams`) as a static musl binary on distroless, plus busybox's
+`wget` for a compose healthcheck; it exposes 8080. A split install and kn-dev's split and gate
+stacks run it; `distribution.yaml` pins it by digest.
+
+For source-candidate verification (p2/39), the authenticated build also captures actual
+`cargo metadata --locked --all-features --format-version 1`. Export it with the Dockerfile's
+`candidate-metadata` target (`--output type=local,dest=<private-evidence-dir>`); it contains
+`cargo-metadata.json` and is excluded from the runtime image. Candidate tooling must compare
+every Git SourceID against the exact source's Cargo.lock. This artifact alone does not prove
+main ancestry, source CI, OCI provenance or a passing integrated gate. Hold all new tags and
+releases until Phase 2 completion.
+
+- **CI** (kn-dev `rust-ci.yml`, `image` on push events only): the `Image` job builds it on every
+  push to `main` or a tag that changes the Rust paths (a pull request skips it) and, on a `v*`
+  tag, pushes `ghcr.io/kelta-io/kn-core:<version>` (the tag
+  without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
+  prints the digest. The package is private: pulling it needs a token with `read:packages`.
+- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
+  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
+  reuse a tag (`git ls-remote --tags origin` first).
+- **Into the platform:** a tag changes nothing that runs until kn-dev pins it. First a pin-only
+  kn-dev PR moves the tag in `kn/Cargo.toml` (the all-in-one `kn` image, which kn-dev's `main`
+  publishes); then `python3 scripts/distribution.py pin` in a second kn-dev PR records this
+  image's tag, commit and digest in `distribution.yaml`. That PR's merge runs kn-dev's gate
+  (`gate.yml`) on both topologies with the pinned images (kn-dev `CLAUDE.md` → `distribution.yaml`).
+  kn-identity links kn-core, and `pin` refuses a service that links another tag of a service:
+  kn-identity moves to the new kn-core tag (and is released) before the kn-dev pins.
+- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
+  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`); CI forwards each
+  deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git dependency adds its mount
+  line in the same PR as its deploy key.
+- **Locally**, with your own GitHub key in the agent or a token:
+
+```bash
+docker build --ssh default -t kn-core .
+GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-core .
+```
+
+P2/13 uses `kn_routes::ApiPrefixes::contract()` for both route migration and reserved
+collection names; there is no separate Core prefix copy. `platform.public-base-url` defaults
+to blank. Edge/identity setting packages are copied from protocol #52; all SDK crates use
+one exact unreleased source commit during the Phase 2 tag/release hold.
+
+## P2/14 implementation in progress
+
+`core-authz::snapshot` owns the pure tenant publication barrier: JSON-safe durable revisions,
+maximum invalidation watermark, follower epoch/readiness, served registry fingerprint match,
+and atomic complete-snapshot publication. Decisions execute under `with_current` so invalidated
+handles cannot survive as authorization leases. Only startup/config follower lifecycle may call
+mutation methods; runtime wiring, compiler, transactional revision/outbox and gate integration
+remain pending. See `docs/authorization.md`; this increment is not acceptance completion.
+
+P2/14 pins all ten SDK crates to the one preserved green SDK #33 source
+`cf29404a0101a82f5c0e72f8e27c48767fe10bdc` (strict tenant/profile route schema and observed
+follower loss/gap invalidation hook). This is an unreleased commit during the phase-wide hold.
+
+The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
+verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
+package token and existing read-only dependency keys, emits a unique candidate transport tag
+and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
+that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
+created. Actual hosted publication and full candidate-gate validation remain separate checks.
+
+Ordinary P2/14 config bursts may revalidate the identical complete bundle only after an
+RR authoritative same-head/status read and atomic same-follower/ticket/watermark/metadata
+checks. Full startup/reload/loss recovery always reload and compile. The installed head is
+sound only because Pipeline/Loader compiler-input writes transactionally bump authz_revision;
+never replace this with a row event version or compiler-input-hash memo of served metadata.
+See docs/authorization.md and authz_it/lifecycle_builds.rs for the event-storm/catch-up proof.
+
+P2/06 tenant edition validation accepts the same64-character tier-code domain as the tier API.
+`maximum_length_tier_code_is_assignable` exercises API creation, actual pipeline assignment,
+persisted edition and effective tier resolution, plus rejection of a65-character code.
+
+The vendored kn-edge settings catalog includes the P2/14 bounded tenant-policy catch-up
+retry delay from Protocol75/Edge29. Core must seed it so operators can change it through
+the ordinary platform settings API; Edge fallback alone does not establish configurability.
+
+## Approvals (spec p3/11)
+
+**Security path.** `core-approvals` holds the engine; `core-authz::approvals` holds what it asks
+authorization (`Authority`: the submit gate, approver availability, a field update's writer
+check C12, the read scope's `participants` and the pending-approver owner branch C13, C14).
+
+- **The lock is a pipeline check** (C11): `Pipeline::with_record_lock` takes
+  `core_approvals::record_lock()`; every update and delete probes the pending index after the
+  row lock, for every actor but a platform writer, after the gate and owner scope. `ADMIN_ONLY`
+  passes an `ownerExemptEdit` update and an `ownerExemptDelete` delete. Any delete that passes
+  cancels the pending request in the same transaction. A new pipeline the process writes user
+  records through takes the lock too (`lib.rs`, the tools' test state).
+- **One lock order** (C7): the record row, then the request row. Every hook's `PreLockHook`
+  reads the request unlocked to find the record, locks the record, then the request.
+- **Outcome writes** (C9) are `Request::approval_outcome` (scan-pinned to `core-approvals/src/lib.rs`,
+  `field_access::scans::approvals_writer_is_used_only_by_its_owner`): `PlatformWriter::APPROVALS`
+  with the acting user's attribution. It skips the identity stages and the lock, runs every
+  storage stage (validation rules included), and may set a tenant-set non-computed
+  `systemMaintained` field of a user collection. History records `APPROVAL` and the request.
+  A refusal is `409 APPROVAL_OUTCOME_REFUSED` and rolls back the whole action.
+- **Requests and assignments are `kind: log`** with no read or write permission: every
+  non-portal profile may submit, and reads are narrowed by `participants`. The approvals admin
+  is `MANAGE_APPROVALS` (setup grade).
+- Tests: `authz_it::approvals` (submit, decisions, the lock, deletes, approvers, field updates,
+  pins, the tool's names); the black-box cases are kn-dev `acceptance/automation/tests/approvals.spec.ts`.
+
+## Approvals in the app (spec p3/12)
+
+Runbook `docs/runbooks/approvals.md`. Security paths: `core-approvals/src/meta.rs`, the record
+read's `record_metas` (`core-api/src/records.rs`), `core-authz` `approvals::record_path`, the
+guest refusal in `read_scope::cedar_access`, `menu_counts` and `author::FlowLaunchAuthor`.
+
+- **`meta.approval`** (C1): `core_api::record_meta::RecordMeta`, registered in `main()` with
+  `RecordsState::with_meta`. It is served only on an HTTP `GET /api/{collection}/{id}` of a user
+  collection by a signed-in user. `prepare` is one indexed statement; when it finds nothing, the
+  read asks nothing more. The rules are pure functions in `core_approvals::meta` (`state`,
+  `may_recall`, which `submit` reuses, and `locked`). There is no process registry: the statement
+  reads `approval_process` in the read's `TenantTx`.
+- **Record path** (C5): `Gate::query_refused` runs before a list or aggregate parses its query.
+  `RecordGate` refuses `filter[collection]` or `filter[record]` alone on the two approvals
+  collections (`400 required`). `cedar_access` refuses a guest on both collections (`403`).
+- **Menu counts** (C10): shape rules are in `core_metadata::menus`. The author's read scope is
+  `core_authz::menu_counts::MenuCounts`, bound after the menu rules, and checks only new or
+  changed counts.
+- **Settings** (C14): `ui.menus.max-counts` and `ui.realtime.min-refetch-ms` (client exposure).
+- **`flow.launch`** (C13): `core_views` checks the input, and `Catalog::flow` resolves the name.
+  `FlowLaunchAuthor` (`MANAGE_WORKFLOWS`) is bound before the view checks. `graph::view_edges`
+  turns a literal flow into an edge.
+- **Timeline sources** (C9): `activity-sources` gained `titleMessage`, `titleVariant` and
+  `detailField` (migration `0064`). `core_model::activity_sources::copy_problems` requires a
+  message for every variant value a row can serve. App copy lives in
+  `metadata/ui-messages.app.en.json`, which kn-shell's copy must match.
+- **Tests:**
+  - `core_approvals::meta::tests`
+  - `core_authz::approvals::tests::record_path_needs_both_filters`
+  - `core_metadata::menus::tests`
+  - `core_views` flow-launch tests
+  - `core_model::package::tests` (`activity_sources_rows_load`, `every_activity_message_has_its_variants`, `approvals_inbox_view_route_and_link`, `record_route_lists_the_approval_actions`)
+  - `authz_it::approvals` (`approval_meta_*`, `record_path_refuses_guests`, `assignment_*`)
+  - `authz_it::menus` and `authz_it::views` count and launch cases
+
+## Field security (spec p2/24)
+
+`docs/authorization.md` → Field security is the map. When adding code:
+
+- A new hook declares `reads()`; an empty answer is a reviewed statement, and the snapshot
+  `every_bound_hook_declares_its_reads` shows it.
+- An API write enters the pipeline through `Request::caller` with the access stage's `Admissions`;
+  a new owner joins `core-authz/src/field_access/scans.rs`. So does a new direct `store::` read or
+  raw SQL file: add the consumer to the contract's §2 first.
+- A new platform write takes a `PlatformWriter` constant, never a label.
+- A collection whose rows a route serves without a read scope sets `fieldGrants: false`.
+- Test sites use `Request::testing` and `Admissions::testing_open` (feature `testing`).

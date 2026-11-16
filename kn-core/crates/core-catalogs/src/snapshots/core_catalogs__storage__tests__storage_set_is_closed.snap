@@ -1,0 +1,18 @@
+---
+source: crates/core-catalogs/src/storage.rs
+assertion_line: 346
+expression: "names.join(\"\\n\")"
+---
+string
+text
+integer
+float
+decimal
+boolean
+date
+datetime
+json
+uuid
+vector
+bytes
+reference

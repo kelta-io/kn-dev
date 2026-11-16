@@ -1,0 +1,28 @@
+---
+source: crates/kn-core/src/records_it/golden.rs
+expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
+---
+{
+  "body": {
+    "errors": [
+      {
+        "code": "NOT_FOUND",
+        "detail": "No handler for GET /api/accounts/acc-1/contacts",
+        "meta": {
+          "path": "/api/accounts/acc-1/contacts",
+          "requestId": "<request-id>"
+        },
+        "status": "404",
+        "title": "Not Found"
+      }
+    ],
+    "jsonapi": {
+      "version": "1.1"
+    }
+  },
+  "headers": {
+    "content-type": "application/vnd.api+json"
+  },
+  "request": "GET accounts/{acc-1}/contacts",
+  "status": 404
+}

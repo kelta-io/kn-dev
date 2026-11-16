@@ -1,0 +1,1255 @@
+//! The seeded definitions against the spec (spec p1/04 R10, C1): the tables below are copied
+//! from the spec's "Seeded definitions" table and Appendix A, and from the Settings tables of the
+//! later slices that seed core settings (spec p1/06, p2/02, p2/06). A change to a default changes the
+//! spec and this table in the same PR.
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+    use kn_settings::{Definition, Exposure, Scope};
+    use serde_json::Value;
+
+    use crate::definitions::embedded;
+
+    /// A file of kn-notify's package document, kn-protocol's copy in `tests/fixtures/modules/` (kn-notify
+    /// registers its own version, kn-dev spec p4/07 C27).
+    fn notify_file(path: &str) -> String {
+        let document: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
+        ))
+        .unwrap();
+        document["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["path"] == path)
+            .and_then(|file| file["content"].as_str())
+            .unwrap()
+            .to_owned()
+    }
+
+    /// (key, default as JSON, scopes, exposure, protected): spec p1/04 → Seeded definitions.
+    const SEEDED: &[(&str, &str, &str, &str, bool)] = &[
+        ("db.tenant-tx.statement-timeout-ms", r#"30000"#, "P T N", "admin", true),
+        (
+            "db.platform-tx.statement-timeout-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("db.idle-in-transaction-timeout-ms", r#"60000"#, "P", "platform", false),
+        ("db.migrate.lock-timeout-ms", r#"10000"#, "P", "platform", false),
+        ("db.pool.acquire-timeout-ms", r#"20000"#, "P", "platform", false),
+        ("service.shutdown.drain-delay-ms", r#"5000"#, "P", "platform", false),
+        ("service.shutdown.deadline-ms", r#"30000"#, "P", "platform", false),
+        ("service.health.check-timeout-ms", r#"2000"#, "P", "platform", false),
+        ("service.startup.backoff-initial-ms", r#"1000"#, "P", "platform", false),
+        ("service.startup.backoff-max-ms", r#"30000"#, "P", "platform", false),
+        ("service.log-filter", r#""info""#, "P", "platform", false),
+        ("telemetry.traces.sample-ratio", r#"1.0"#, "P", "platform", false),
+        ("cache.backstop-ttl-seconds", r#"600"#, "P", "platform", false),
+        ("query.page-size.default", r#"20"#, "P T N R U", "client", false),
+        ("query.page-size.max-http", r#"200"#, "P T", "client", false),
+        ("query.page-size.max-internal", r#"1000"#, "P", "platform", false),
+        ("settings.value-max-bytes", r#"65536"#, "P", "platform", false),
+        ("settings.cache.max-tenants", r#"10000"#, "P", "platform", false),
+        ("tenancy.default-tier", r#""PROFESSIONAL""#, "P", "platform", false),
+        ("users.locale.default", r#""en_US""#, "P N", "admin", false),
+        ("users.timezone.default", r#""UTC""#, "P N", "admin", false),
+        (
+            "metadata.validation.regex-backtrack-limit",
+            r#"1000000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("config.apply.max-request-bytes", r#"33554432"#, "P", "platform", false),
+        ("config.apply.lock-timeout-ms", r#"10000"#, "P", "platform", false),
+        ("config.apply.deadline-seconds", r#"120"#, "P", "platform", false),
+        ("config.apply.admin-deadline-seconds", r#"30"#, "P", "platform", false),
+        (
+            "config.apply.public-ddl-lock-timeout-ms",
+            r#"2000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("config.apply.max-files", r#"40000"#, "P", "platform", false),
+        ("config.apply.max-steps", r#"10000"#, "P", "platform", false),
+        ("config.apply.approval-ttl-seconds", r#"3600"#, "P", "platform", false),
+        ("config.apply.destructive-by-pat", r#"false"#, "N", "admin", false),
+        ("config.managed-by-git", r#""off""#, "N", "client", false),
+        ("bundle.max-unpacked-bytes", r#"33554432"#, "P", "client", false),
+        ("bundle.max-files", r#"40000"#, "P", "client", false),
+        ("export.max-items", r#"10000"#, "P", "platform", false),
+        ("export.max-files", r#"40000"#, "P", "platform", false),
+        ("export.max-content-bytes", r#"16777216"#, "P", "platform", false),
+        ("export.max-response-bytes", r#"33554432"#, "P", "platform", false),
+        ("export.max-graph-edges", r#"100000"#, "P", "platform", false),
+        ("export.max-schema-nodes", r#"100000"#, "P", "platform", false),
+        ("export.max-schema-depth", r#"64"#, "P", "platform", false),
+        (
+            "export.max-platform-definition-bytes",
+            r#"4194304"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.max-payload-bytes", r#"0"#, "P", "platform", false),
+        ("events.outbox.relay.tasks", r#"4"#, "P", "platform", false),
+        ("events.outbox.relay.batch-size", r#"500"#, "P", "platform", false),
+        ("events.outbox.relay.poll-ms", r#"100"#, "P", "platform", false),
+        ("events.outbox.relay.ack-timeout-ms", r#"5000"#, "P", "platform", false),
+        (
+            "events.outbox.relay.idle-in-transaction-timeout-ms",
+            r#"15000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.broadcast.idle-heartbeat-ms", r#"5000"#, "P", "platform", false),
+        ("events.subscribe.retry-ms", r#"5000"#, "P", "platform", false),
+        ("events.stale-filter.max-records", r#"100000"#, "P", "platform", false),
+        (
+            "events.stream.kelta-records.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kelta-records.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-config.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-config.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        // Spec p3/09 C4.
+        (
+            "events.stream.kelta-events.max-age-ms",
+            r#"86400000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kelta-events.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.stream.kn-inval.max-age-ms", r#"300000"#, "P", "platform", false),
+        (
+            "events.stream.kn-inval.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("events.outbox.stats-interval-ms", r#"15000"#, "P", "platform", false),
+        // Spec p1/06 → Settings.
+        ("tenancy.reserved-slugs", r#"[]"#, "P", "platform", false),
+        (
+            "tenancy.admin-profile",
+            r#""System Administrator""#,
+            "P",
+            "platform",
+            false,
+        ),
+        // Spec p1/07 → Contracts touched.
+        ("metadata.ddl.lock-timeout-ms", r#"5000"#, "P", "platform", false),
+        // Spec p1/08 → Contracts touched.
+        ("query.filter.in-max-values", r#"200"#, "P", "platform", false),
+        ("query.cascade.max-records", r#"10000"#, "P T N", "platform", false),
+        (
+            "history.audit.default-range-seconds",
+            r#"86400"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("history.audit.max-range-seconds", r#"2678400"#, "P", "platform", false),
+        // Spec p2/03 → Limits.
+        ("query.include.max-depth", r#"3"#, "P", "platform", false),
+        ("query.include.max-paths", r#"10"#, "P", "platform", false),
+        ("query.include.max-resources", r#"5000"#, "P T N", "platform", false),
+        ("query.aggregate.max-group-by", r#"3"#, "P", "platform", false),
+        ("query.aggregate.max-groups", r#"1000"#, "P T N", "platform", false),
+        ("query.aggregate.avg-scale", r#"6"#, "P T N", "platform", false),
+        ("api.request-timeout-seconds", r#"25"#, "P", "platform", false),
+        ("api.retry-after-seconds", r#"1"#, "P", "platform", false),
+        ("api.authz-refresh-wait-ms", r#"5000"#, "P", "platform", false),
+        // Spec p1/09a X4e: the claim page's link, blank (no link) until Phase 2.
+        ("platform.ui-base-url", r#""""#, "P", "platform", false),
+        ("platform.public-base-url", r#""""#, "P", "platform", false),
+        // Kn-dev spec p4/02 C27: the module signing keys and the module calls.
+        ("modules.signing.rotation-days", r#"30"#, "P", "platform", false),
+        (
+            "modules.signing.min-rotation-interval-seconds",
+            r#"60"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.assertion.lifetime-seconds", r#"30"#, "P", "platform", false),
+        ("modules.jwks.max-age-seconds", r#"300"#, "P", "platform", false),
+        ("modules.principal-token.timeout-ms", r#"2000"#, "P", "platform", false),
+        // Kn-dev spec p4/03 C33: the lifecycle notices.
+        ("modules.notices.timeout-ms", r#"10000"#, "P", "platform", false),
+        ("modules.notices.max-attempts", r#"8"#, "P", "platform", false),
+        ("modules.notices.backoff-seconds", r#"5"#, "P", "platform", false),
+        // Kn-dev spec p4/04 C33: module calls, tasks, settings, credential reads, health.
+        ("modules.calls.connect-timeout-ms", r#"2000"#, "P", "platform", false),
+        (
+            "modules.actions.max-response-bytes",
+            r#"1048576"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.tasks.max-duration-seconds", r#"86400"#, "P", "platform", false),
+        (
+            "modules.tasks.max-pending-per-install",
+            r#"1000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.settings.max-bytes", r#"16384"#, "P", "platform", false),
+        (
+            "modules.credential-reads.max-per-minute",
+            r#"60"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.health.timeout-ms", r#"2000"#, "P", "platform", false),
+        ("modules.health.checks-per-minute", r#"12"#, "P", "platform", false),
+        ("modules.breaker.failure-threshold", r#"5"#, "P", "platform", false),
+        ("modules.breaker.open-seconds", r#"30"#, "P", "platform", false),
+        ("modules.breaker.max-open-seconds", r#"300"#, "P", "platform", false),
+        // Kn-dev spec p4/06 C22: the module route proxy's limits.
+        ("modules.routes.max-body-bytes", r#"4194304"#, "P", "platform", false),
+        (
+            "modules.routes.max-response-bytes",
+            r#"16777216"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.response-media-types",
+            r#"["application/json","application/*+json","text/event-stream","text/plain","text/csv","application/pdf","application/octet-stream","image/png","image/jpeg","image/gif","image/webp"]"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.stream-idle-timeout-ms",
+            r#"300000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.stream-max-seconds", r#"3600"#, "P", "platform", false),
+        (
+            "modules.routes.ws-max-message-bytes",
+            r#"1048576"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.max-in-flight", r#"512"#, "P", "platform", false),
+        // Kn-dev spec p4/05 C25.
+        (
+            "modules.events.backoff-seconds",
+            r#"[5,30,120,600,3600]"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.events.max-in-flight", r#"8"#, "P", "platform", false),
+        ("modules.events.max-payload-bytes", r#"65536"#, "P", "platform", false),
+        (
+            "modules.events.publish-max-per-minute",
+            r#"600"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-module-deliveries.max-age-ms",
+            r#"604800000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.stream.kn-module-deliveries.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.consumer.kn-module-deliveries.ack-wait-ms",
+            r#"45000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "events.consumer.kn-module-deliveries.handler-timeout-ms",
+            r#"40000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.max-in-flight-per-tenant",
+            r#"64"#,
+            "P",
+            "platform",
+            false,
+        ),
+        (
+            "modules.routes.max-in-flight-public-per-tenant",
+            r#"16"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("modules.routes.max-streams", r#"1024"#, "P", "platform", false),
+        ("modules.routes.max-streams-per-tenant", r#"64"#, "P", "platform", false),
+        (
+            "modules.routes.max-buffered-bytes",
+            r#"268435456"#,
+            "P",
+            "platform",
+            false,
+        ),
+        // Spec p1/11 → Settings this slice reads or adds (X18).
+        ("ui.http.timeout-ms", r#"30000"#, "P T", "client", false),
+        ("ui.manifest.recheck-seconds", r#"60"#, "P T N", "client", false),
+        // Spec p2/05 → Map settings: no provider until an operator picks one.
+        ("ui.map.image-url", r#"null"#, "P N", "client", false),
+        ("ui.map.style", r#"null"#, "P N", "client", false),
+        // Spec p2/16: tenant-only budgets and pinned formula timezone.
+        ("formula.max-expression-bytes", "65536", "N", "admin", false),
+        ("formula.max-nesting", "512", "N", "admin", false),
+        ("formula.max-evaluation-steps", "1000000", "N", "admin", false),
+        ("formula.max-output-bytes", "1048576", "N", "admin", false),
+        ("formula.time-zone", r#""UTC""#, "N", "admin", false),
+        ("ui.map.access-token", r#"null"#, "P N", "client", false),
+        ("ui.map.zoom", r#"null"#, "P N", "client", false),
+        // Spec p2/02 → Settings.
+        ("realtime.socket.max-per-tenant", r#"100"#, "P T N", "admin", true),
+        ("realtime.socket.max-per-user", r#"20"#, "P T N", "admin", true),
+        ("realtime.socket.max-per-process", r#"10000"#, "P", "platform", false),
+        ("realtime.socket.max-subscriptions", r#"50"#, "P T N", "admin", true),
+        ("realtime.socket.max-message-bytes", r#"4096"#, "P", "platform", false),
+        // Spec p2/32 §9.9.
+        ("search.text-config", r#""english""#, "P T N", "admin", false),
+        ("search.query.min-length", r#"3"#, "P T N", "admin", false),
+        ("search.query.min-prefix-length", r#"3"#, "P", "platform", false),
+        ("search.page.default-size", r#"20"#, "P T N", "admin", false),
+        ("search.page.max-size", r#"100"#, "P", "platform", false),
+        ("search.label.max-length", r#"500"#, "P T N", "admin", false),
+        ("search.page.overfetch", r#"2"#, "P", "platform", false),
+        ("search.query.max-length", r#"256"#, "P", "platform", false),
+        ("search.query.max-terms", r#"16"#, "P", "platform", false),
+        ("search.index.max-field-bytes", r#"262144"#, "P", "platform", false),
+        ("search.reindex.batch-size", r#"500"#, "P", "platform", false),
+        ("search.reindex.poll-seconds", r#"15"#, "P", "platform", false),
+        ("search.reindex.max-attempts", r#"5"#, "P", "platform", false),
+        ("search.reindex.lease-seconds", r#"120"#, "P", "platform", false),
+        ("search.retry.base-delay-seconds", r#"30"#, "P", "platform", false),
+        ("search.retry.max-attempts", r#"10"#, "P", "platform", false),
+        ("search.retry.max-delay-seconds", r#"3600"#, "P", "platform", false),
+        ("search.coverage.interval-seconds", r#"3600"#, "P", "platform", false),
+        ("search.coverage.grace-seconds", r#"300"#, "P", "platform", false),
+        (
+            "realtime.socket.client-messages-per-minute",
+            r#"300"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("realtime.socket.send-queue-messages", r#"256"#, "P", "platform", false),
+        ("realtime.socket.ping-interval-ms", r#"30000"#, "P", "platform", false),
+        (
+            "realtime.delivery.max-concurrent-reads",
+            r#"32"#,
+            "P",
+            "platform",
+            false,
+        ),
+        // Spec p2/01 → Settings.
+        ("pat.max-live-per-user", r#"10"#, "P N", "client", false),
+        ("pat.max-lifetime-days", r#"365"#, "P N", "client", false),
+        ("pat.self-service-enabled", r#"true"#, "P N R", "client", false),
+        // Spec p2/06 → Seeded definitions.
+        ("quota.max-users", r#"100"#, "P T N", "admin", true),
+        ("quota.max-portal-users", r#"1000"#, "P T N", "admin", true),
+        ("quota.max-collections", r#"200"#, "P T N", "admin", true),
+        ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
+        ("quota.api-calls-per-day", r#"null"#, "P T N", "admin", true),
+        // Spec p2/34 R24.
+        ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
+        ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),
+        // Spec p2/41 → Copy.
+        ("quota.ui-messages", r#"5000"#, "P T N", "admin", true),
+        // Spec p4/01 C16.
+        ("quota.module-versions", r#"100"#, "P T N", "admin", true),
+        // Spec p4/03 C20.
+        ("quota.module-installs", r#"25"#, "P T N", "admin", true),
+        // Spec p2/25 → Budget.
+        ("quota.guest-api-calls-per-day", r#"null"#, "N", "admin", true),
+        ("quota.guest-records-per-day", r#"null"#, "N", "admin", true),
+        ("quota.guest-max-concurrent", r#"4"#, "N", "admin", true),
+        // Kn-dev spec p4/13 C20.
+        ("quotas.member.max-per-collection", r#"20"#, "P", "platform", false),
+        ("tenancy.request-concurrency", r#"10"#, "P T N", "admin", true),
+        ("audit.retention-days", r#"365"#, "P T N", "admin", false),
+        ("audit.queue.max-bytes", r#"268435456"#, "P", "platform", false),
+        (
+            "events.stream.kn-audit.duplicate-window-ms",
+            r#"120000"#,
+            "P",
+            "platform",
+            false,
+        ),
+        ("audit.pending.max-bytes", r#"67108864"#, "P", "platform", false),
+        ("audit.pending.containment-bytes", r#"16777216"#, "P", "platform", false),
+        ("audit.intake.max-pending-bytes", r#"16777216"#, "P", "platform", false),
+        ("audit.storage.max-bytes", r#"10737418240"#, "P T N", "platform", true),
+        ("audit.member.max-per-minute", r#"120"#, "P T N", "platform", true),
+        ("audit.storage.intake-close-percent", r#"50"#, "P T N", "platform", true),
+        ("audit.capacity.refresh-ms", r#"1000"#, "P", "platform", false),
+        ("audit.pending.republish-seconds", r#"600"#, "P", "platform", false),
+        ("audit.event.charge-bytes", r#"1024"#, "P", "platform", false),
+        ("events.consumer.handler-timeout-ms", r#"25000"#, "P", "platform", false),
+        ("events.consumer.ack-wait-ms", r#"30000"#, "P", "platform", false),
+        ("events.consumer.max-deliver", r#"5"#, "P", "platform", false),
+        ("events.consumer.nak-delay-ms", r#"2000"#, "P", "platform", false),
+        ("ui.views.max-bytes", r#"262144"#, "P N", "admin", false),
+        ("ui.views.max-nodes", r#"500"#, "P N", "admin", false),
+        ("ui.views.max-depth", r#"32"#, "P N", "admin", false),
+        ("ui.views.max-sources", r#"12"#, "P N", "admin", false),
+        ("ui.views.max-actions", r#"64"#, "P N", "admin", false),
+        ("ui.views.max-source-concurrency", r#"4"#, "P N", "admin", false),
+        ("ui.views.max-source-page-size", r#"200"#, "P N", "admin", false),
+        ("ui.views.max-binding-segments", r#"16"#, "P N", "admin", false),
+        ("ui.views.source-timeout-ms", r#"5000"#, "P N", "admin", false),
+        ("ui.views.max-actions-per-event", r#"8"#, "P N", "admin", false),
+        ("ui.views.catalog-max-components", r#"2000"#, "P N", "admin", false),
+        ("ui.views.catalog-max-bytes", r#"4194304"#, "P N", "admin", false),
+        (
+            "metadata.validation-rules.max-per-collection",
+            r#"100"#,
+            "N",
+            "admin",
+            false,
+        ),
+        ("ui.menus.max-items", r#"100"#, "P T N", "admin", false),
+        // Kn-dev spec p3/12 C14.
+        ("ui.menus.max-counts", r#"5"#, "P T N", "client", false),
+        ("ui.realtime.min-refetch-ms", r#"10000"#, "P T N", "client", false),
+        ("ui.favorites.max", r#"25"#, "P N", "client", false),
+        ("ui.nav.menu", r#"null"#, "N R U", "client", false),
+        // Spec p2/23 → User settings.
+        ("ui.theme.active", r#"null"#, "N R", "client", false),
+        ("ui.theme.mode", r#"null"#, "R U", "client", false),
+        ("ui.density", r#"null"#, "R U", "client", false),
+        // Spec p2/28 → Settings.
+        ("ui.list.page-sizes", r#"[10,25,50,100]"#, "P N", "client", false),
+        (
+            "ui.list-views.max-personal-per-collection",
+            r#"50"#,
+            "P N",
+            "admin",
+            false,
+        ),
+        ("ui.list.mode-choices", r#"{}"#, "U", "client", false),
+        ("jobs.scheduler.tick-seconds", r#"5"#, "P", "platform", false),
+        ("jobs.workers", r#"4"#, "P", "platform", false),
+        ("jobs.lease-seconds", r#"60"#, "P", "platform", false),
+        ("jobs.queue.poll-ms", r#"1000"#, "P", "platform", false),
+        ("jobs.max-concurrent-per-tenant", r#"2"#, "P T", "admin", false),
+        ("jobs.max-timeout-seconds", r#"3600"#, "P T", "admin", false),
+        ("jobs.run.max-output-bytes", r#"4096"#, "P", "platform", false),
+        ("jobs.log-retention.max-age-days", r#"60"#, "P T N", "admin", false),
+        ("jobs.log-retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("flows.log-retention.max-age-days", r#"60"#, "P T N", "admin", false),
+        ("flows.log-retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("retention.batch-size", r#"1000"#, "P", "platform", false),
+        ("retention.max-batches", r#"20"#, "P", "platform", false),
+        // Spec p3/04 C16.
+        ("history.retention.max-age-days", r#"365"#, "P T N", "admin", false),
+        (
+            "history.retention.max-versions-per-record",
+            r#"0"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("history.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("audit.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("pat.retention.max-age-days", r#"90"#, "P N", "admin", false),
+        ("pat.retention.dry-run", r#"true"#, "P N", "admin", false),
+        ("quota.retention.max-age-days", r#"400"#, "P T", "admin", false),
+        ("quota.retention.dry-run", r#"true"#, "P", "admin", false),
+        // Spec p3/02 C12.
+        ("flows.definition.max-states", r#"200"#, "P T N", "admin", false),
+        ("flows.definition.max-bytes", r#"262144"#, "P T N", "admin", false),
+        ("flows.definition.max-depth", r#"5"#, "P T N", "admin", false),
+        ("flows.definition.max-retry", r#"10"#, "P T N", "admin", false),
+        // Spec p3/03 C8, C9, R6.
+        ("flows.run.default-timeout-seconds", r#"3600"#, "P T", "admin", false),
+        ("flows.run.max-timeout-seconds", r#"86400"#, "P T", "admin", false),
+        ("flows.run.max-steps", r#"500"#, "P T", "admin", false),
+        ("flows.run.max-depth", r#"10"#, "P T", "admin", false),
+        ("flows.run.max-state-bytes", r#"262144"#, "P T", "admin", false),
+        ("flows.map.max-items", r#"1000"#, "P T", "admin", false),
+        ("flows.map.max-concurrency", r#"10"#, "P T", "admin", false),
+        // Kn-dev spec p3/11 C1.
+        ("approvals.max-steps", r#"20"#, "P T", "admin", false),
+        ("approvals.max-approvers-per-step", r#"10"#, "P T", "admin", false),
+        ("approvals.max-field-updates", r#"50"#, "P T", "admin", false),
+        ("approvals.comment-max-length", r#"2000"#, "P T", "admin", false),
+        ("flows.step-log.max-snapshot-bytes", r#"65536"#, "P T", "admin", false),
+        // Kn-dev spec p3/06 C9.
+        ("flows.record-query.page-size", r#"200"#, "P T N", "admin", false),
+        // Spec p3/08 C1, C3, C8.
+        ("flows.wait.max-seconds", r#"31536000"#, "P T", "admin", false),
+        ("flows.signal.max-payload-bytes", r#"65536"#, "P T", "admin", false),
+        ("flows.signal.max-pending-per-run", r#"100"#, "P T", "admin", false),
+        // Spec p3/14: the webhook receiver's bounds; a tenant may only lower them.
+        ("flows.webhook.max-body-bytes", r#"131072"#, "P T N", "admin", false),
+        ("flows.webhook.tolerance-seconds", r#"300"#, "P T N", "admin", false),
+        (
+            "flows.webhook.max-concurrent-verifications",
+            r#"16"#,
+            "P T N",
+            "admin",
+            false,
+        ),
+        ("flows.webhook.max-queued-runs", r#"1000"#, "P T N", "admin", false),
+        // Spec p3/09 C10.
+        ("flows.trigger.max-chain-depth", r#"5"#, "P T N", "admin", false),
+        // Spec p3/05 C22 (`vault.max-credentials` is the count quota `quota.credentials`).
+        ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
+        ("quota.credentials", r#"200"#, "P T", "admin", true),
+        ("vault.test.timeout-ms", r#"10000"#, "P", "platform", false),
+        ("vault.test.min-interval-seconds", r#"10"#, "P", "platform", false),
+        ("vault.test.max-per-minute", r#"30"#, "P T", "platform", false),
+        ("vault.tests.keep-per-credential", r#"20"#, "P", "platform", false),
+        ("vault.read-audit-window-seconds", r#"3600"#, "P", "platform", false),
+        ("net.egress.allowed-ports", r#"[443]"#, "P", "platform", false),
+        ("net.egress.allowed-hosts", r#"[]"#, "P", "platform", false),
+        (
+            "net.egress.denied-cidrs",
+            r#"["0.0.0.0/8","10.0.0.0/8","100.64.0.0/10","127.0.0.0/8","169.254.0.0/16","172.16.0.0/12","192.0.0.0/24","192.0.2.0/24","192.168.0.0/16","198.18.0.0/15","198.51.100.0/24","203.0.113.0/24","224.0.0.0/4","240.0.0.0/4","::/128","::1/128","100::/64","2001:db8::/32","fc00::/7","fe80::/10","ff00::/8"]"#,
+            "P",
+            "platform",
+            false,
+        ),
+        // Spec p3/15 C1 (the six local tenant settings) and C16 (the connector's limits).
+        ("config.git.credential", r#"null"#, "N", "admin", false),
+        ("config.git.branch", r#""""#, "N", "admin", false),
+        ("config.git.path", r#"".""#, "N", "admin", false),
+        ("config.git.environment", r#""default""#, "N", "admin", false),
+        ("config.git.branch-prefix", r#""kelta/save/""#, "N", "admin", false),
+        ("config.git.allow-public-repository", r#"false"#, "N", "admin", false),
+        ("config.git.call-timeout-ms", r#"15000"#, "P", "platform", false),
+        ("config.git.deadline-seconds", r#"180"#, "P", "platform", false),
+        ("config.git.max-response-bytes", r#"33554432"#, "P", "platform", false),
+        ("config.git.max-request-bytes", r#"16777216"#, "P", "platform", false),
+        ("config.git.max-tree-entries", r#"20000"#, "P", "platform", false),
+        ("config.git.push.max-attempts", r#"3"#, "P", "platform", false),
+        ("config.git.push.backoff-seconds", r#"30"#, "P", "platform", false),
+        ("config.git.pushes.keep", r#"100"#, "P", "platform", false),
+        // Spec p4/01 C19.
+        ("modules.fetch.connect-timeout-ms", r#"5000"#, "P", "platform", false),
+        ("modules.fetch.timeout-ms", r#"15000"#, "P", "platform", false),
+        ("modules.fetch.deadline-ms", r#"60000"#, "P", "platform", false),
+        ("modules.fetch.max-concurrent", r#"4"#, "P", "platform", false),
+        ("modules.fetch.max-per-minute", r#"30"#, "P T N", "platform", true),
+        ("modules.manifest.max-bytes", r#"262144"#, "P", "platform", false),
+        ("modules.package.max-bytes", r#"4194304"#, "P", "platform", false),
+        ("modules.package.max-files", r#"10000"#, "P", "platform", false),
+        ("modules.ui.max-file-bytes", r#"5242880"#, "P", "platform", false),
+        ("modules.ui.max-bytes", r#"20971520"#, "P", "platform", false),
+        ("modules.ui.max-files", r#"500"#, "P", "platform", false),
+        // Kn-dev spec p4/08 C25.
+        ("modules.ui.cache-bytes", r#"67108864"#, "P", "platform", false),
+        // Kn-dev spec p4/07 C8, C13.
+        ("modules.ports.max-calls-per-minute", r#"600"#, "P", "platform", false),
+        ("modules.ports.max-payload-bytes", r#"262144"#, "P", "platform", false),
+        // Kn-dev spec p4/11 → Limits: the 28 wasm.* settings.
+        ("wasm.write.fuel", r#"500000000"#, "P T", "admin", false),
+        ("wasm.write.memory-mib", r#"64"#, "P T", "admin", false),
+        ("wasm.write.deadline-ms", r#"2000"#, "P T", "admin", false),
+        ("wasm.write.budget-ms", r#"5000"#, "P T", "admin", false),
+        ("wasm.write.max-calls", r#"1000"#, "P T", "admin", false),
+        ("wasm.write.max-host-calls", r#"10000"#, "P T", "admin", false),
+        ("wasm.write.max-input-bytes", r#"262144"#, "P T", "admin", false),
+        ("wasm.write.max-output-bytes", r#"262144"#, "P T", "admin", false),
+        ("wasm.write.max-reads", r#"10"#, "P T", "admin", false),
+        ("wasm.write.max-read-records", r#"50"#, "P T", "admin", false),
+        (
+            "wasm.write.max-capabilities-per-collection",
+            r#"10"#,
+            "P T",
+            "admin",
+            false,
+        ),
+        ("wasm.max-concurrent-per-tenant", r#"8"#, "P T", "admin", false),
+        (
+            "wasm.fuel-per-second-per-tenant",
+            r#"5000000000"#,
+            "P T",
+            "admin",
+            false,
+        ),
+        ("wasm.max-memory-mib-per-tenant", r#"512"#, "P T", "admin", false),
+        ("wasm.slot-wait-ms", r#"100"#, "P", "platform", false),
+        ("wasm.compile-wait-ms", r#"3000"#, "P", "platform", false),
+        ("wasm.cache.max-compiled-bytes", r#"536870912"#, "P", "platform", false),
+        (
+            "wasm.cache.max-compiled-bytes-per-tenant",
+            r#"134217728"#,
+            "P T",
+            "platform",
+            false,
+        ),
+        ("wasm.compile.max-code-bytes", r#"4194304"#, "P T", "platform", false),
+        ("wasm.compile.max-functions", r#"20000"#, "P T", "platform", false),
+        ("wasm.compile.max-function-bytes", r#"524288"#, "P T", "platform", false),
+        ("wasm.compile.max-locals", r#"10000"#, "P T", "platform", false),
+        ("wasm.compile.fuel", r#"2000000000"#, "P T", "platform", false),
+        (
+            "wasm.compile.max-bytecode-bytes",
+            r#"8388608"#,
+            "P T",
+            "platform",
+            false,
+        ),
+        (
+            "wasm.compile.max-per-hour-per-tenant",
+            r#"100"#,
+            "P T",
+            "platform",
+            false,
+        ),
+        ("wasm.log.max-lines", r#"20"#, "P", "platform", false),
+        ("wasm.log.max-bytes", r#"8192"#, "P", "platform", false),
+        (
+            "wasm.log.max-lines-per-minute-per-tenant",
+            r#"600"#,
+            "P T",
+            "platform",
+            false,
+        ),
+        (
+            "modules.wasm.max-component-bytes",
+            r#"4194304"#,
+            "P T N",
+            "platform",
+            true,
+        ),
+        ("modules.version.max-bytes", r#"67108864"#, "P", "platform", false),
+        ("modules.registry.max-versions", r#"1000"#, "P", "platform", false),
+        (
+            "modules.tenant.max-stored-bytes",
+            r#"268435456"#,
+            "P T N",
+            "platform",
+            true,
+        ),
+    ];
+
+    /// (key, lands, scopes as Appendix A writes them, default as Appendix A writes it): every
+    /// core `setting` row of Appendix A.
+    const APPENDIX_A: &[(&str, &str, &str, &str)] = &[
+        ("ui.http.timeout-ms", "P1·11", "P T", "30000"),
+        ("telemetry.traces.sample-ratio", "P1·04", "P", "1.0"),
+        ("db.pool.acquire-timeout-ms", "P1·04", "P", "20000"),
+        (
+            "platform.ui-base-url",
+            "P1·09a",
+            "P",
+            "blank = derived from `platform.public-base-url` (P2·13)",
+        ),
+        ("security.outbound.allowed-private-cidrs", "P3", "P", "`[]`"),
+        ("service.log-filter", "P1·04", "P", "`info`"),
+        ("service.startup.backoff-initial-ms", "P1·04", "P", "1000 (today 2000)"),
+        ("service.startup.backoff-max-ms", "P1·04", "P", "30000"),
+        ("cache.backstop-ttl-seconds", "P1·04", "P", "600 (today 60000 ms)"),
+        ("query.page-size.default", "P1·04 (read by slice 08)", "P T N R U", "20"),
+        ("query.page-size.max-internal", "P1·04 (read by slice 08)", "P", "1000"),
+        ("events.max-payload-bytes", "P1·05", "P", "see Becomes"),
+        ("api.docs.server-url", "P2", "P", "blank = the request's origin"),
+        ("query.atomic.max-operations", "P2", "P T", "100"),
+        ("credentials.cache.max-entries", "P3", "P", "1000"),
+        ("credentials.cache.ttl-seconds", "P3", "P", "300"),
+        (
+            "credentials.oauth.redirect-uri",
+            "P3",
+            "P",
+            "blank = derived from `platform.public-base-url`",
+        ),
+        ("platform.public-base-url", "P2·13", "P", "blank = no public link"),
+        ("flows.executor.max-concurrent", "P3", "P", "10"),
+        ("flows.log-retention.dry-run", "P3", "P N", "true"),
+        ("flows.log-retention.max-age-days", "P3", "P T N", "60"),
+        ("flows.stale-running-hours", "P3", "P", "24"),
+        ("flows.step-log.max-snapshot-bytes", "P3", "P T", "65536"),
+        ("scripts.timeout-ms", "P3", "P T", "30000"),
+        ("modules.allowed-hosts", "P4", "P", "`[]`"),
+        (
+            "modules.events.retry-backoff-seconds",
+            "P4",
+            "P",
+            "`[5, 30, 120, 600, 3600]`",
+        ),
+        // Spec p3/04 C16 replaced the per-log `batch-size` and `max-batches` of `flows.log-retention`
+        // and `history.retention` with the shared `retention.batch-size` and `retention.max-batches`.
+        ("history.retention.dry-run", "P2", "P N", "true"),
+        ("history.retention.max-age-days", "P2", "P T N", "365"),
+        ("history.retention.max-versions-per-record", "P2", "P T N", "0 (no cap)"),
+        // Spec p3/01 §7 replaced `jobs.scheduler.enabled` and `jobs.scheduler.poll-interval-ms`.
+        ("jobs.scheduler.tick-seconds", "P3", "P", "5"),
+        ("tenancy.request-concurrency", "P2", "P T N", "10"),
+        ("service.shutdown.deadline-ms", "P1·04", "P", "30000"),
+        ("events.outbox.relay.tasks", "P1·04 (read by slice 05)", "P", "4"),
+        (
+            "events.broadcast.idle-heartbeat-ms",
+            "P1·04 (read by slice 05)",
+            "P",
+            "5000",
+        ),
+        ("events.subscribe.retry-ms", "P1·04 (read by slice 05)", "P", "5000"),
+        (
+            "events.stale-filter.max-records",
+            "P1·04 (read by slice 05)",
+            "P",
+            "100000",
+        ),
+    ];
+
+    fn scopes(letters: &str) -> Vec<Scope> {
+        let mut scopes: Vec<Scope> = letters
+            .split_whitespace()
+            .take_while(|l| l.len() == 1)
+            .map(|l| match l {
+                "P" => Scope::Platform,
+                "T" => Scope::Tier,
+                "N" => Scope::Tenant,
+                "R" => Scope::Profile,
+                "U" => Scope::User,
+                other => panic!("scope letter {other}"),
+            })
+            .collect();
+        scopes.sort();
+        scopes
+    }
+
+    fn find<'a>(defs: &'a [Definition], key: &str) -> Option<&'a Definition> {
+        defs.iter().find(|d| d.key == key)
+    }
+
+    fn sorted(d: &Definition) -> Vec<Scope> {
+        let mut s = d.allowed_scopes.clone();
+        s.sort();
+        s
+    }
+
+    /// R10: every seeded definition has the spec's default, scopes, exposure and protection,
+    /// and nothing else is seeded.
+    #[test]
+    fn defaults_match_appendix_a() {
+        let defs = embedded();
+        for (key, default, letters, exposure, protected) in SEEDED {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            let want: Value = serde_json::from_str(default).unwrap();
+            assert_eq!(d.default, want, "{key} default");
+            assert_eq!(sorted(d), scopes(letters), "{key} scopes");
+            let exposure: Exposure = serde_json::from_value(Value::String((*exposure).into())).unwrap();
+            assert_eq!(d.exposure, exposure, "{key} exposure");
+            assert_eq!(d.protected, *protected, "{key} protected");
+            assert_eq!(d.owner, "core", "{key} owner");
+        }
+        assert_eq!(defs.len(), SEEDED.len(), "a definition outside the spec's table");
+        // The build-time backtrack limit is the seeded default.
+        let limit = find(&defs, "metadata.validation.regex-backtrack-limit").unwrap();
+        assert_eq!(limit.default.as_u64(), Some(DEFAULT_REGEX_BACKTRACK_LIMIT as u64));
+    }
+
+    /// Spec p3/05 C11: the relay's settings (kn-notify's vendored definitions) and core's outbound
+    /// guard settings are guard settings, so a personal access token cannot repoint the relay or
+    /// open egress.
+    #[test]
+    fn notify_smtp_and_egress_settings_are_guards() {
+        let file: Value = serde_json::from_str(&notify_file("platform/setting-definitions.json")).unwrap();
+        let notify: Vec<Definition> = file["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| crate::definitions::parse(record.as_object().unwrap(), "module:kn-notify").unwrap())
+            .collect();
+        for key in [
+            "notify.smtp.host",
+            "notify.smtp.port",
+            "notify.smtp.tls",
+            "notify.smtp.credential",
+        ] {
+            let d = find(&notify, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+        }
+        let core = embedded();
+        let egress: Vec<&Definition> = core.iter().filter(|d| d.key.starts_with("net.egress.")).collect();
+        assert_eq!(
+            egress.len(),
+            3,
+            "net.egress.allowed-ports, allowed-hosts and denied-cidrs"
+        );
+        for d in egress {
+            assert!(d.guard, "{} is a guard setting", d.key);
+        }
+    }
+
+    /// Spec p3/04 C10, C12, C16: a personal access token can neither shorten nor arm the audit
+    /// and token sweeps; every retention setting is in the `retention` category.
+    #[test]
+    fn audit_and_pat_retention_settings_are_guards() {
+        let defs = embedded();
+        for key in [
+            "audit.retention-days",
+            "audit.retention.dry-run",
+            "pat.retention.max-age-days",
+            "pat.retention.dry-run",
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+        }
+        for d in defs.iter().filter(|d| d.key.contains("retention")) {
+            assert_eq!(d.category, "retention", "{} category", d.key);
+        }
+    }
+
+    /// C1: every core setting of Appendix A that lands in Phase 1 has its definition with the
+    /// same scopes; a later phase's key is a valid key in a core namespace, defined when it lands.
+    #[test]
+    fn every_appendix_a_setting_has_a_definition_when_its_phase_lands() {
+        let defs = embedded();
+        let package = core_model::package::core().unwrap();
+        for (key, lands, letters, _default) in APPENDIX_A {
+            assert!(crate::definitions::key_is_valid(key), "{key}");
+            let namespace = key.split('.').next().unwrap();
+            assert!(
+                package.manifest.setting_namespaces.iter().any(|n| n == namespace),
+                "{key}: namespace {namespace} is not core's"
+            );
+            if lands.starts_with("P1") {
+                let d = find(&defs, key).unwrap_or_else(|| panic!("{key} lands in {lands} but has no definition"));
+                assert_eq!(sorted(d), scopes(letters), "{key} scopes");
+            }
+        }
+    }
+
+    /// The six connection settings of spec p3/15 C1.
+    const CONNECTION: [&str; 6] = [
+        "config.git.credential",
+        "config.git.branch",
+        "config.git.path",
+        "config.git.environment",
+        "config.git.branch-prefix",
+        "config.git.allow-public-repository",
+    ];
+
+    fn violations(d: &Definition, value: Value) -> Vec<&'static str> {
+        let registry = kn_settings::Registry::from_layers(kn_settings::Layers {
+            definitions: embedded(),
+            tiers: Vec::new(),
+            values: Vec::new(),
+            tenant: None,
+        });
+        let view = kn_settings::View::new(std::sync::Arc::new(registry), None);
+        let limits = crate::value::Limits {
+            max_bytes: 65_536,
+            backtrack_limit: DEFAULT_REGEX_BACKTRACK_LIMIT,
+        };
+        crate::value::check(d, &value, Scope::Tenant, &view, limits)
+            .into_iter()
+            .map(|v| v.code)
+            .collect()
+    }
+
+    /// Spec p3/15 C1, C2: the six are tenant-only, admin-exposed guard settings whose values stay
+    /// in their environment, and the definition checks hold the flags to the tenant scope.
+    #[test]
+    fn config_git_settings_are_tenant_local_guards() {
+        let defs = embedded();
+        for key in CONNECTION {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not seeded"));
+            assert_eq!(d.allowed_scopes, [Scope::Tenant], "{key}");
+            assert_eq!(d.exposure, Exposure::Admin, "{key}");
+            assert!(d.guard, "{key} is a guard setting");
+            assert!(d.local, "{key} is local");
+            assert!(!d.protected, "{key} is written by a tenant user");
+            assert_eq!(crate::definitions::local_problem(d), None, "{key}");
+            assert_eq!(crate::definitions::tenant_credential_problem(d), None, "{key}");
+        }
+        // Only the six are local.
+        let local: Vec<&str> = defs.iter().filter(|d| d.local).map(|d| d.key.as_str()).collect();
+        assert_eq!(local, CONNECTION);
+        let mut widened = find(&defs, "config.git.branch").unwrap().clone();
+        widened.allowed_scopes = vec![Scope::Platform, Scope::Tenant];
+        assert!(crate::definitions::local_problem(&widened).is_some());
+        let mut credential = find(&defs, "config.git.credential").unwrap().clone();
+        credential.allowed_scopes = vec![Scope::Tenant, Scope::Profile];
+        assert!(crate::definitions::tenant_credential_problem(&credential).is_some());
+    }
+
+    /// Spec p3/15 C1: choosing the credential and allowing a public destination are vault
+    /// decisions; the other four are the application's.
+    #[test]
+    fn config_git_credential_needs_manage_credentials() {
+        let defs = embedded();
+        for key in CONNECTION {
+            let d = find(&defs, key).unwrap();
+            let want = if matches!(key, "config.git.credential" | "config.git.allow-public-repository") {
+                "MANAGE_CREDENTIALS"
+            } else {
+                "CUSTOMIZE_APPLICATION"
+            };
+            assert_eq!(d.write_permission, want, "{key}");
+        }
+        let credential = find(&defs, "config.git.credential").unwrap();
+        assert_eq!(
+            crate::service::tenant_credential_types(&credential.schema),
+            Some(vec!["github-token".to_owned()])
+        );
+        assert_eq!(credential.schema["x-kn-ref"]["onDelete"], "restrict");
+        assert!(violations(credential, Value::Null).is_empty());
+    }
+
+    /// Spec p3/15 C1: branch and prefix values are names git accepts.
+    #[test]
+    fn branch_grammar_vectors() {
+        let defs = embedded();
+        let branch = find(&defs, "config.git.branch").unwrap();
+        for good in ["", "main", "release/2026.11", "a-b_c/d.e", &["p"; 10].join("/")] {
+            assert!(violations(branch, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in [
+            "a..b",
+            "a.",
+            ".a",
+            "x.lock",
+            "x.lock/y",
+            "y/x.lock",
+            "a//b",
+            "/a",
+            "a/",
+            "a b",
+            "a~b",
+            &["p"; 11].join("/"),
+            &"x".repeat(201),
+        ] {
+            assert!(!violations(branch, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+        let prefix = find(&defs, "config.git.branch-prefix").unwrap();
+        for good in ["kelta/save/", "save/", "a/b/c/d/e/"] {
+            assert!(violations(prefix, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in ["kelta/save", "", "/", "x.lock/", "a..b/", "a/b/c/d/e/f/", ".a/"] {
+            assert!(!violations(prefix, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+        let environment = find(&defs, "config.git.environment").unwrap();
+        assert!(violations(environment, Value::from("staging")).is_empty());
+        assert!(!violations(environment, Value::from("Staging")).is_empty());
+        let path = find(&defs, "config.git.path").unwrap();
+        for good in [".", "tenants/acme", ".config", "..x"] {
+            assert!(violations(path, Value::from(good)).is_empty(), "{good:?}");
+        }
+        for bad in ["", "..", "a/../b", "/abs", "a/", "a//b", "./a"] {
+            assert!(!violations(path, Value::from(bad)).is_empty(), "{bad:?}");
+        }
+    }
+
+    /// Spec p3/15 C16: the connector's limits are platform settings with the spec's bounds.
+    #[test]
+    fn config_git_limits_have_bounds() {
+        const BOUNDS: [(&str, u64, u64); 8] = [
+            ("config.git.call-timeout-ms", 1_000, 60_000),
+            ("config.git.deadline-seconds", 30, 900),
+            ("config.git.max-response-bytes", 1_048_576, 268_435_456),
+            ("config.git.max-request-bytes", 1_048_576, 67_108_864),
+            ("config.git.max-tree-entries", 100, 100_000),
+            ("config.git.push.max-attempts", 1, 10),
+            ("config.git.push.backoff-seconds", 1, 3_600),
+            ("config.git.pushes.keep", 1, 1_000),
+        ];
+        let defs = embedded();
+        for (key, min, max) in BOUNDS {
+            let d = find(&defs, key).unwrap();
+            assert_eq!(d.allowed_scopes, [Scope::Platform], "{key}");
+            assert_eq!(d.exposure, Exposure::Platform, "{key}");
+            assert!(!d.local, "{key}");
+            assert_eq!(d.schema["minimum"], min, "{key}");
+            assert_eq!(d.schema["maximum"], max, "{key}");
+            assert!(violations(d, Value::from(min)).is_empty(), "{key}");
+            assert!(violations(d, Value::from(max)).is_empty(), "{key}");
+            assert_eq!(violations(d, Value::from(min - 1)), ["minValue"], "{key}");
+            assert_eq!(violations(d, Value::from(max + 1)), ["maxValue"], "{key}");
+        }
+    }
+
+    /// Kn-dev spec p4/02 C27: the module signing and call settings are platform-only guard
+    /// settings with their ranges and defaults, and `platform.public-base-url`, now the module
+    /// issuer (C8), is a guard setting too.
+    #[test]
+    fn module_settings_are_guards() {
+        let defs = embedded();
+        for (key, min, max, default) in [
+            ("modules.signing.rotation-days", 1, 365, 30),
+            ("modules.signing.min-rotation-interval-seconds", 10, 3600, 60),
+            ("modules.assertion.lifetime-seconds", 10, 60, 30),
+            ("modules.jwks.max-age-seconds", 60, 3600, 300),
+            ("modules.principal-token.timeout-ms", 500, 10000, 2000),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+        }
+        let issuer = find(&defs, "platform.public-base-url").unwrap();
+        assert!(issuer.guard, "platform.public-base-url is a guard setting");
+    }
+
+    /// Kn-dev spec p4/13 C20: how many member quotas one collection may carry is a platform guard
+    /// setting, 1 to 100, default 20.
+    #[test]
+    fn member_quota_settings_definitions() {
+        let defs = embedded();
+        let d = find(&defs, "quotas.member.max-per-collection").expect("the setting is defined");
+        assert!(d.guard, "a guard setting");
+        assert_eq!(sorted(d), [Scope::Platform]);
+        assert_eq!(d.default, Value::from(20));
+        assert_eq!(d.schema["minimum"], Value::from(1));
+        assert_eq!(d.schema["maximum"], Value::from(100));
+        assert_eq!(violations(d, Value::from(0)), ["minValue"]);
+        assert_eq!(violations(d, Value::from(101)), ["maxValue"]);
+    }
+
+    /// Kn-dev spec p4/03 C33, Annex E: the lifecycle notice settings are platform-only guard
+    /// settings with their ranges and defaults, and `quota.module-installs` is a quota.
+    #[test]
+    fn module_notice_settings_are_guards() {
+        let defs = embedded();
+        for (key, min, max, default) in [
+            ("modules.notices.timeout-ms", 500, 30000, 10000),
+            ("modules.notices.max-attempts", 1, 12, 8),
+            ("modules.notices.backoff-seconds", 1, 60, 5),
+            ("modules.calls.connect-timeout-ms", 500, 10000, 2000),
+            ("modules.actions.max-response-bytes", 1024, 4194304, 1048576),
+            ("modules.tasks.max-duration-seconds", 60, 604800, 86400),
+            ("modules.tasks.max-pending-per-install", 1, 100000, 1000),
+            ("modules.settings.max-bytes", 1024, 262144, 16384),
+            ("modules.credential-reads.max-per-minute", 1, 6000, 60),
+            ("modules.health.timeout-ms", 500, 10000, 2000),
+            ("modules.health.checks-per-minute", 1, 600, 12),
+            ("modules.breaker.failure-threshold", 1, 100, 5),
+            ("modules.breaker.open-seconds", 5, 3600, 30),
+            ("modules.breaker.max-open-seconds", 30, 86400, 300),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+        }
+        let quota = find(&defs, "quota.module-installs").unwrap();
+        assert_eq!(quota.default, Value::from(25));
+        assert_eq!(quota.schema["maximum"], Value::from(1000));
+    }
+
+    /// Kn-dev spec p4/05 C25: the module event settings, their ranges, defaults and guards, and the
+    /// delivery consumer's handler timeout at most its ack wait.
+    #[test]
+    fn module_event_settings_definitions() {
+        let defs = embedded();
+        for (key, min, max, default, guard) in [
+            ("modules.events.max-in-flight", 1_u64, 256_u64, 8_u64, true),
+            ("modules.events.max-payload-bytes", 1024, 1_048_576, 65_536, true),
+            ("modules.events.publish-max-per-minute", 1, 60_000, 600, true),
+            (
+                "events.stream.kn-module-deliveries.max-age-ms",
+                60_000,
+                31_536_000_000,
+                604_800_000,
+                false,
+            ),
+            (
+                "events.stream.kn-module-deliveries.duplicate-window-ms",
+                1000,
+                31_536_000_000,
+                120_000,
+                false,
+            ),
+            (
+                "events.consumer.kn-module-deliveries.ack-wait-ms",
+                31_000,
+                3_600_000,
+                45_000,
+                true,
+            ),
+            (
+                "events.consumer.kn-module-deliveries.handler-timeout-ms",
+                30_001,
+                3_600_000,
+                40_000,
+                true,
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert_eq!(d.guard, guard, "{key} guard");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+            assert!(violations(d, Value::from(min - 1)).contains(&"minValue"), "{key}");
+            assert!(violations(d, Value::from(max + 1)).contains(&"maxValue"), "{key}");
+        }
+        let backoff = find(&defs, "modules.events.backoff-seconds").unwrap();
+        assert!(backoff.guard);
+        assert_eq!(backoff.default, serde_json::json!([5, 30, 120, 600, 3600]));
+        assert!(violations(backoff, serde_json::json!([])).contains(&"minItems"));
+        assert!(violations(backoff, serde_json::json!([0])).contains(&"minValue"));
+        assert!(violations(backoff, serde_json::json!([86_401])).contains(&"maxValue"));
+        assert!(violations(backoff, Value::from(vec![1_u64; 11])).contains(&"maxItems"));
+        let handler = find(&defs, "events.consumer.kn-module-deliveries.handler-timeout-ms").unwrap();
+        assert_eq!(
+            handler.schema["x-kn-check"],
+            serde_json::json!({"name": "window-of", "sibling": "ack-wait-ms"})
+        );
+    }
+
+    /// Kn-dev spec p4/06 C22: the module route settings are platform-only guard settings with
+    /// their ranges and defaults. The ranges keep the edge's timeouts above core's (C3).
+    #[test]
+    fn module_route_settings_ranges() {
+        let defs = embedded();
+        for (key, min, max, default) in [
+            ("modules.routes.max-body-bytes", 1024_u64, 4_194_304_u64, 4_194_304_u64),
+            ("modules.routes.max-response-bytes", 1024, 67_108_864, 16_777_216),
+            ("modules.routes.stream-idle-timeout-ms", 1000, 3_600_000, 300_000),
+            ("modules.routes.stream-max-seconds", 60, 86_400, 3600),
+            ("modules.routes.ws-max-message-bytes", 1024, 16_777_216, 1_048_576),
+            ("modules.routes.max-in-flight", 1, 65_536, 512),
+            ("modules.routes.max-in-flight-per-tenant", 1, 65_536, 64),
+            ("modules.routes.max-in-flight-public-per-tenant", 1, 65_536, 16),
+            ("modules.routes.max-streams", 1, 65_536, 1024),
+            ("modules.routes.max-streams-per-tenant", 1, 65_536, 64),
+            (
+                "modules.routes.max-buffered-bytes",
+                4_194_304,
+                17_179_869_184,
+                268_435_456,
+            ),
+        ] {
+            let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+            assert_eq!(d.schema["type"], "integer", "{key} type");
+            assert_eq!(d.default, Value::from(default), "{key} default");
+            assert_eq!(d.schema["minimum"], Value::from(min), "{key} minimum");
+            assert_eq!(d.schema["maximum"], Value::from(max), "{key} maximum");
+            assert!(violations(d, Value::from(min - 1)).contains(&"minValue"), "{key}");
+            assert!(violations(d, Value::from(max + 1)).contains(&"maxValue"), "{key}");
+        }
+        let types = find(&defs, "modules.routes.response-media-types").unwrap();
+        assert!(types.guard);
+        assert_eq!(sorted(types), [Scope::Platform]);
+        assert_eq!(
+            types.default,
+            serde_json::json!([
+                "application/json",
+                "application/*+json",
+                "text/event-stream",
+                "text/plain",
+                "text/csv",
+                "application/pdf",
+                "application/octet-stream",
+                "image/png",
+                "image/jpeg",
+                "image/gif",
+                "image/webp"
+            ])
+        );
+        assert!(violations(types, types.default.clone()).is_empty());
+    }
+
+    /// Kn-dev spec p4/06 C16, C22: the setting's schema refuses every type a browser runs or
+    /// renders as a document on the platform's origin.
+    #[test]
+    fn response_media_types_refuse_active_content() {
+        let defs = embedded();
+        let types = find(&defs, "modules.routes.response-media-types").unwrap();
+        for refused in [
+            "text/html",
+            "application/xhtml+xml",
+            "image/svg+xml",
+            "application/xml",
+            "text/xml",
+            "application/atom+xml",
+            "application/*+xml",
+            "text/javascript",
+            "application/javascript",
+            "application/x-javascript",
+            "application/ecmascript",
+            "text/css",
+        ] {
+            let found = violations(types, serde_json::json!(["application/json", refused]));
+            assert_eq!(found, ["enum"], "{refused}");
+        }
+        for allowed in [
+            "application/zip",
+            "text/markdown",
+            "application/vnd.ms-excel",
+            "audio/*+ogg",
+        ] {
+            assert!(violations(types, serde_json::json!([allowed])).is_empty(), "{allowed}");
+        }
+        // Parameters, upper case and wildcards other than a structured suffix are not essences.
+        for malformed in ["text/plain; charset=utf-8", "Text/Plain", "*/*", "image/*"] {
+            assert!(
+                !violations(types, serde_json::json!([malformed])).is_empty(),
+                "{malformed}"
+            );
+        }
+    }
+}

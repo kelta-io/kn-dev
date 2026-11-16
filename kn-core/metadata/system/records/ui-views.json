@@ -1,0 +1,3947 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "core.views",
+      "displayName": "Views",
+      "description": "The list of views; opens the builder.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "views",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "ui-views",
+              "routes": {
+                "list": "core.views",
+                "detail": "core.views.edit",
+                "new": "core.views.new",
+                "edit": "core.views.edit"
+              },
+              "rowParams": {
+                "name": "name"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "published",
+                "active",
+                "updatedAt"
+              ],
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.views.new",
+      "displayName": "New view",
+      "description": "Asks a name and creates an unpublished view.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.views.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "new",
+            "type": "kn.view-new",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editRoute": "core.views.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.views.edit",
+      "displayName": "View builder",
+      "description": "The builder's blocks. An admin may rearrange them.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "builder",
+            "type": "kn.view-builder",
+            "componentVersion": "1.0.0",
+            "props": {
+              "view": {
+                "$route": "name"
+              },
+              "openRoute": "core.app.views",
+              "addRouteRoute": "core.routes.new"
+            },
+            "slots": {
+              "children": [
+                {
+                  "kind": "component",
+                  "id": "palette",
+                  "type": "kn.builder-palette",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "canvas",
+                  "type": "kn.builder-canvas",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "inspector",
+                  "type": "kn.builder-inspector",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "diagnostics",
+                  "type": "kn.builder-diagnostics",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.routes",
+      "displayName": "Routes & Navigation",
+      "description": "The tenant's routes and menus.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Routes & Navigation",
+              "tabs": [
+                {
+                  "label": "Routes",
+                  "value": "routes"
+                },
+                {
+                  "label": "Menus",
+                  "value": "menus"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "routes",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "ui-routes",
+                    "routes": {
+                      "list": "core.routes",
+                      "detail": "core.routes.edit",
+                      "new": "core.routes.new",
+                      "edit": "core.routes.edit"
+                    },
+                    "columns": [
+                      "path",
+                      "title",
+                      "area",
+                      "target",
+                      "enabled",
+                      "updatedAt"
+                    ],
+                    "defaultSort": "-updatedAt",
+                    "filters": [
+                      {
+                        "field": "path",
+                        "control": "text",
+                        "op": "icontains",
+                        "label": "Path"
+                      },
+                      {
+                        "field": "area",
+                        "control": "select",
+                        "op": "eq",
+                        "label": "Area",
+                        "options": [
+                          {
+                            "value": "all",
+                            "label": "All"
+                          },
+                          {
+                            "value": "app",
+                            "label": "App",
+                            "filterValue": "app"
+                          },
+                          {
+                            "value": "portal",
+                            "label": "Portal",
+                            "filterValue": "portal"
+                          },
+                          {
+                            "value": "setup",
+                            "label": "Setup",
+                            "filterValue": "setup"
+                          }
+                        ]
+                      }
+                    ],
+                    "rowActions": [
+                      "edit",
+                      "delete"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "menus",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "collection": "ui-menus",
+                    "routes": {
+                      "list": "core.routes",
+                      "detail": "core.menus.edit",
+                      "edit": "core.menus.edit"
+                    },
+                    "columns": [
+                      "displayName",
+                      "name",
+                      "region",
+                      "enabled"
+                    ],
+                    "rowActions": [
+                      "edit"
+                    ]
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.routes.new",
+      "displayName": "New route",
+      "description": "Adds a route.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.routes.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.route-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "listRoute": "core.routes"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.routes.edit",
+      "displayName": "Edit route",
+      "description": "Edits one route.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "form",
+            "type": "kn.route-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.routes"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.menus.edit",
+      "displayName": "Edit menu",
+      "description": "Edits one menu's items.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tree",
+            "type": "kn.menu-tree",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.config-editor",
+      "displayName": "Config editor",
+      "description": "One config type's items, form and history. Every config route shows it.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "mode": {
+                "$route": "mode"
+              },
+              "listRoute": "core.config",
+              "recordRoute": "core.config.record",
+              "newRoute": "core.config.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.setup-audit",
+      "displayName": "Setup audit trail",
+      "description": "Every change to the configuration, newest first.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "audit",
+            "type": "kn.config-audit",
+            "componentVersion": "1.0.0",
+            "props": {
+              "pageSize": 25
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.config-dictionary",
+      "displayName": "Data dictionary",
+      "description": "Config types and their dependencies.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "dictionary",
+            "type": "kn.config-dictionary",
+            "componentVersion": "1.0.0",
+            "props": {
+              "editorRoute": "core.config"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.settings",
+      "displayName": "Settings",
+      "description": "Settings in effect here and this workspace's own values.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "settings",
+            "type": "kn.settings",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.quotas",
+      "displayName": "Quotas",
+      "description": "Usage against each limit.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "quotas",
+            "type": "kn.quotas",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.tenants",
+      "displayName": "Tenants",
+      "description": "Every tenant of the platform.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "tenants",
+            "type": "kn.tenants",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.platform-credentials",
+      "displayName": "Platform credentials",
+      "description": "The platform's credentials, such as the mail relay's login.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "platform-credentials",
+            "type": "kn.platform-credentials",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections",
+      "displayName": "Collections",
+      "description": "Define collections, their fields and how records are shown",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "collections",
+              "routes": {
+                "list": "core.collections",
+                "detail": "core.collections.detail",
+                "new": "core.collections.new",
+                "edit": "core.collections.edit"
+              },
+              "columns": [
+                "name",
+                "displayName",
+                "active",
+                "createdAt",
+                "updatedAt"
+              ],
+              "filters": [
+                {
+                  "field": "name",
+                  "control": "text",
+                  "op": "icontains",
+                  "label": "Name"
+                },
+                {
+                  "field": "active",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Status",
+                  "options": [
+                    {
+                      "value": "all",
+                      "label": "All"
+                    },
+                    {
+                      "value": "active",
+                      "label": "Active",
+                      "filterValue": true
+                    },
+                    {
+                      "value": "inactive",
+                      "label": "Inactive",
+                      "filterValue": false
+                    }
+                  ]
+                },
+                {
+                  "field": "systemCollection",
+                  "control": "toggle",
+                  "op": "eq",
+                  "label": "Show system collections",
+                  "whenOff": false
+                }
+              ],
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections.edit",
+      "displayName": "Edit collection",
+      "description": "The edit collection screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "collections",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.collections",
+                "detail": "core.collections.detail"
+              },
+              "fieldControls": {
+                "displayFieldId": {
+                  "filter": {
+                    "collectionId": {
+                      "$route": "id"
+                    }
+                  }
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.resources.records",
+      "displayName": "Records",
+      "description": "The records screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "list": "core.resources.records",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              },
+              "rowActions": [
+                "edit",
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.resources.record-new",
+      "displayName": "New record",
+      "description": "The new record screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "routes": {
+                "list": "core.resources.records",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.resources.record",
+      "displayName": "Record",
+      "description": "The record screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.resources.records",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.resources.record-edit",
+      "displayName": "Edit record",
+      "description": "The edit record screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "collection"
+              },
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.resources.records",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.users",
+      "displayName": "Users",
+      "description": "Add people, choose their profile and send a first-password invitation",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail",
+                "new": "core.users.new"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.users.new",
+      "displayName": "New user",
+      "description": "The new user screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.users.detail",
+      "displayName": "User",
+      "description": "The user screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail"
+              },
+              "actions": [
+                "core.users.invite",
+                "core.users.reset-password",
+                "core.users.api-tokens"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials",
+      "displayName": "Credentials",
+      "description": "Stored credentials: name, type, last test and active; secrets are never shown.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "credentials",
+              "routes": {
+                "list": "core.credentials",
+                "detail": "core.credentials.detail",
+                "new": "core.credentials.new"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials.new",
+      "displayName": "New credential",
+      "description": "The new credential screen: the type's properties and a write-only secret.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "credential-editor",
+            "type": "kn.credential-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "resource": "credentials",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.credentials",
+              "recordRoute": "core.credentials.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.credentials.detail",
+      "displayName": "Credential",
+      "description": "The credential screen: its properties, its write-only secret (blank keeps it) and its last test; Test posts credential-tests.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "credential-editor",
+            "type": "kn.credential-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "resource": "credentials",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.credentials",
+              "recordRoute": "core.credentials.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.profiles",
+      "displayName": "Profiles",
+      "description": "Decide what each profile may see and do",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "profiles",
+              "routes": {
+                "list": "core.profiles",
+                "detail": "core.profiles.detail",
+                "new": "core.profiles.new"
+              },
+              "columns": [
+                "name",
+                "description",
+                "isSystem"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.profiles.new",
+      "displayName": "New profile",
+      "description": "The new profile screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "profiles",
+              "routes": {
+                "list": "core.profiles",
+                "detail": "core.profiles.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.components",
+      "displayName": "Components",
+      "description": "Every component a page or record action can use, with its props, events and test ids",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "components",
+              "routes": {
+                "list": "core.components",
+                "detail": "core.components.detail"
+              },
+              "columns": [
+                "displayName",
+                "key",
+                "category",
+                "version"
+              ],
+              "filters": [
+                {
+                  "field": "category",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "Category"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.slot-assignments",
+      "displayName": "Slot assignments",
+      "description": "Which view or component renders in each slot, per collection and profile.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "ui-slot-assignments",
+              "columns": [
+                "name",
+                "slot",
+                "area",
+                "collection",
+                "profile",
+                "sortOrder",
+                "active"
+              ],
+              "filters": [
+                {
+                  "field": "collection",
+                  "op": "eq",
+                  "control": "text",
+                  "label": "Collection"
+                },
+                {
+                  "field": "slot",
+                  "op": "eq",
+                  "control": "text",
+                  "label": "Slot"
+                }
+              ],
+              "routes": {
+                "list": "core.slot-assignments",
+                "detail": "core.resources.record",
+                "new": "core.resources.record-new",
+                "edit": "core.resources.record-edit"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.security-audit",
+      "displayName": "Security audit log",
+      "description": "Who did what, when and from where",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "audit-events",
+              "routes": {
+                "list": "core.security-audit",
+                "detail": "core.security-audit.event"
+              },
+              "columns": [
+                "occurredAt",
+                "eventType",
+                "user",
+                "actorType",
+                "targetName",
+                "clientIp"
+              ],
+              "filters": [
+                {
+                  "field": "category",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Category",
+                  "options": [
+                    {
+                      "value": "sign-in",
+                      "label": "sign-in"
+                    },
+                    {
+                      "value": "session",
+                      "label": "session"
+                    },
+                    {
+                      "value": "credential",
+                      "label": "credential"
+                    },
+                    {
+                      "value": "api-token",
+                      "label": "api-token"
+                    },
+                    {
+                      "value": "user",
+                      "label": "user"
+                    },
+                    {
+                      "value": "access",
+                      "label": "access"
+                    },
+                    {
+                      "value": "platform",
+                      "label": "platform"
+                    }
+                  ]
+                },
+                {
+                  "field": "severity",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Severity",
+                  "options": [
+                    {
+                      "value": "info",
+                      "label": "info"
+                    },
+                    {
+                      "value": "warning",
+                      "label": "warning"
+                    }
+                  ]
+                },
+                {
+                  "field": "eventType",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "Event"
+                },
+                {
+                  "field": "user",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "User"
+                }
+              ],
+              "defaultSort": "-occurredAt",
+              "title": "Security audit log"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.login-history",
+      "displayName": "Sign-in history",
+      "description": "Every sign-in and failed attempt",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "audit-events",
+              "routes": {
+                "list": "core.login-history",
+                "detail": "core.security-audit.event"
+              },
+              "fixedFilters": [
+                {
+                  "field": "category",
+                  "op": "eq",
+                  "value": "sign-in"
+                }
+              ],
+              "columns": [
+                "occurredAt",
+                "eventType",
+                "user",
+                "actorLogin",
+                "clientIp",
+                "userAgent"
+              ],
+              "filters": [
+                {
+                  "field": "user",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "User"
+                }
+              ],
+              "defaultSort": "-occurredAt",
+              "title": "Sign-in history"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.auth-methods",
+      "displayName": "Sign-in methods",
+      "description": "How people sign in to this workspace, in the order the sign-in page shows them.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "auth-methods",
+              "routes": {
+                "list": "core.auth-methods",
+                "detail": "core.auth-methods.edit",
+                "new": "core.auth-methods.new"
+              },
+              "columns": [
+                "name",
+                "kind",
+                "label",
+                "position",
+                "enabled",
+                "userTypes"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.auth-methods.new",
+      "displayName": "New sign-in method",
+      "description": "The sign-in method form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "auth-methods",
+              "mode": "new",
+              "listRoute": "core.auth-methods",
+              "recordRoute": "core.auth-methods.edit",
+              "newRoute": "core.auth-methods.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.auth-methods.edit",
+      "displayName": "Sign-in method",
+      "description": "One sign-in method: its form and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "auth-methods",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.auth-methods",
+              "recordRoute": "core.auth-methods.edit",
+              "newRoute": "core.auth-methods.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.security-audit.event",
+      "displayName": "Audit event",
+      "description": "The audit event screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "audit-events",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.security-audit",
+                "detail": "core.security-audit.event"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.setup",
+      "displayName": "Setup",
+      "description": "The setup home: counts and every setup page by category.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "shell.setup.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "stats",
+            "type": "kn.setup-stats",
+            "componentVersion": "1.0.0",
+            "props": {
+              "stats": [
+                {
+                  "label": "shell.setup.stats.collections",
+                  "collection": "collections"
+                },
+                {
+                  "label": "shell.setup.stats.users",
+                  "collection": "users"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "directory",
+            "type": "kn.setup-directory",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections.new",
+      "displayName": "New collection",
+      "description": "The new collection wizard.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.wizard.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "wizard",
+            "type": "kn.wizard",
+            "componentVersion": "1.0.0",
+            "props": {
+              "submit": "core.collections.create",
+              "cancelRoute": "core.collections",
+              "doneRoute": "core.collections.detail",
+              "relatedRoute": "core.profiles.detail"
+            },
+            "slots": {
+              "steps": [
+                {
+                  "kind": "component",
+                  "id": "basics",
+                  "type": "kn.wizard-step",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.wizard.basics"
+                    }
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "basics-form",
+                        "type": "kn.collection-basics",
+                        "componentVersion": "1.0.0",
+                        "props": {},
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "fields",
+                  "type": "kn.wizard-step",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.wizard.fields"
+                    }
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "field-list",
+                        "type": "kn.field-list-editor",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "mode": "draft"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "authorization",
+                  "type": "kn.wizard-step",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.wizard.authorization"
+                    },
+                    "requiresCreate": "profile-object-permissions"
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "grants",
+                        "type": "kn.grant-matrix",
+                        "componentVersion": "1.0.0",
+                        "props": {
+                          "mode": "draft",
+                          "scope": "object"
+                        },
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "review",
+                  "type": "kn.wizard-step",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "title": {
+                      "$message": "core.wizard.review"
+                    }
+                  },
+                  "slots": {
+                    "children": [
+                      {
+                        "kind": "component",
+                        "id": "summary",
+                        "type": "kn.collection-review",
+                        "componentVersion": "1.0.0",
+                        "props": {},
+                        "slots": {},
+                        "events": {}
+                      }
+                    ]
+                  },
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections.detail",
+      "displayName": "Collection",
+      "description": "A collection's header, its record page and record form links and its fields.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.collection-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "editRoute": "core.collections.edit"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "record-page",
+            "type": "kn.action-button",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Record page",
+              "icon": "layout-grid",
+              "route": "core.collections.record-page",
+              "params": {
+                "id": {
+                  "$route": "id"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.action-button",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Record form",
+              "icon": "layout-grid",
+              "route": "core.collections.record-form",
+              "params": {
+                "id": {
+                  "$route": "id"
+                }
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "fields",
+            "type": "kn.field-list-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "rules": true
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections.record-page",
+      "displayName": "Record page",
+      "description": "Opens the builder on the collection's record page, starting one from the generated page.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "start",
+            "type": "kn.record-page-start",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "id"
+              },
+              "editRoute": "core.views.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.collections.record-form",
+      "displayName": "Record form",
+      "description": "Opens the builder on the collection's record form, starting one from the detail page.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "start",
+            "type": "kn.record-page-start",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": {
+                "$route": "id"
+              },
+              "editRoute": "core.views.edit",
+              "slot": "form.page"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.resources",
+      "displayName": "Resource browser",
+      "description": "Every collection as a card that opens its records.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.resources.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "cards",
+            "type": "kn.collection-cards",
+            "componentVersion": "1.0.0",
+            "props": {
+              "recordsRoute": "core.resources.records"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.search-settings",
+      "displayName": "Search settings",
+      "description": "What the search index holds for each collection, and reindexing.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "search",
+            "type": "kn.search-settings",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.packages",
+      "displayName": "Packages",
+      "description": "Install a bundle, export one, and see past applies.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "packages",
+            "type": "kn.packages",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.config-git",
+      "displayName": "Git",
+      "description": "The git connection, Save to git, the saves and, for MANAGE_WORKFLOWS readers, the latest drift run (spec p3/15 C15).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "config-git",
+            "type": "kn.config-git",
+            "componentVersion": "1.0.0",
+            "props": {"scheduledJobRoute": "core.resources.record"},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.profiles.detail",
+      "displayName": "Profile",
+      "description": "A profile's header and its system, object and field permissions.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.profile-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "profile": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "permissions",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Permissions",
+              "tabs": [
+                {
+                  "label": "System permissions",
+                  "value": "system"
+                },
+                {
+                  "label": "Object permissions",
+                  "value": "object"
+                },
+                {
+                  "label": "Field permissions",
+                  "value": "field"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "system",
+                  "type": "kn.grant-matrix",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "profile": {
+                      "$route": "id"
+                    },
+                    "scope": "system"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "object",
+                  "type": "kn.grant-matrix",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "profile": {
+                      "$route": "id"
+                    },
+                    "scope": "object"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "field",
+                  "type": "kn.grant-matrix",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "profile": {
+                      "$route": "id"
+                    },
+                    "scope": "field"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.components.detail",
+      "displayName": "Component",
+      "description": "A component's reference: summary, props, events, slots, test ids, accessibility and use.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {
+          "component": {
+            "kind": "record",
+            "collection": "components",
+            "id": {
+              "$route": "id"
+            },
+            "select": [
+              "key",
+              "displayName"
+            ]
+          }
+        },
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$source": "component",
+                "path": [
+                  "data",
+                  "attributes",
+                  "displayName"
+                ]
+              },
+              "titleTestId": "component-title"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-summary",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "summary"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-props",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "props"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-events",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "events"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-slots",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "slots"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-testids",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "testIds"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "spec-a11y",
+            "type": "kn.component-spec",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "section": "a11y"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "used-by",
+            "type": "kn.dependants-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "components",
+              "id": {
+                "$route": "id"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.recovery",
+      "displayName": "Recovery",
+      "description": "Setup items that differ from their package, each with a reset.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.recovery.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "changes",
+            "type": "kn.admin-changes",
+            "componentVersion": "1.0.0",
+            "props": {
+              "sets": [
+                {
+                  "configType": "ui-routes",
+                  "field": "area",
+                  "values": [
+                    "setup"
+                  ]
+                },
+                {
+                  "configType": "ui-views",
+                  "field": "area",
+                  "values": [
+                    "setup"
+                  ]
+                },
+                {
+                  "configType": "ui-slot-assignments",
+                  "field": "area",
+                  "values": [
+                    "setup"
+                  ]
+                },
+                {
+                  "configType": "ui-messages",
+                  "field": "area",
+                  "values": [
+                    "setup"
+                  ]
+                },
+                {
+                  "configType": "ui-menus",
+                  "field": "region",
+                  "values": [
+                    "setup",
+                    "user"
+                  ]
+                },
+                {
+                  "configType": "ui-setup-categories"
+                },
+                {
+                  "configType": "ui-themes"
+                }
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.themes.new",
+      "displayName": "New theme",
+      "description": "Create a theme.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.themes.newTitle"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.theme-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "mode": {
+                "$route": "mode"
+              },
+              "listRoute": "core.themes",
+              "recordRoute": "core.themes.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.themes.edit",
+      "displayName": "Theme",
+      "description": "Edit a theme's colors.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.theme-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "id": {
+                "$route": "id"
+              },
+              "mode": {
+                "$route": "mode"
+              },
+              "listRoute": "core.themes",
+              "recordRoute": "core.themes.edit"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.themes",
+      "displayName": "Themes",
+      "description": "Every theme, with the active one marked.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "ui-themes",
+              "columns": [
+                "displayName",
+                "name"
+              ],
+              "routes": {
+                "list": "core.themes",
+                "detail": "core.themes.edit",
+                "new": "core.themes.new"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.chrome.setup",
+      "displayName": "Setup chrome",
+      "description": "The setup area's header, sidebar and page outlet, around every setup screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "frame",
+            "type": "kn.setup-frame",
+            "componentVersion": "1.0.0",
+            "props": {
+              "navigationLabel": {
+                "$message": "shell.setup.title"
+              }
+            },
+            "slots": {
+              "header": [
+                {
+                  "kind": "component",
+                  "id": "brand",
+                  "type": "kn.brand",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "back",
+                  "type": "kn.action-button",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "label": "Back to app",
+                    "icon": "arrow-left",
+                    "route": "core.app.home"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "breadcrumb",
+                  "type": "kn.setup-breadcrumb",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "homeRoute": "core.setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "palette",
+                  "type": "kn.command-palette",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "region": "setup"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "header-slot",
+                  "type": "kn.shell-slot",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "slot": "shell.header"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "user-menu",
+                  "type": "kn.user-menu",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "sidebar": [
+                {
+                  "kind": "component",
+                  "id": "menu",
+                  "type": "kn.setup-menu",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "region": "setup",
+                    "layout": "sidebar"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "main": [
+                {
+                  "kind": "component",
+                  "id": "outlet",
+                  "type": "kn.outlet",
+                  "componentVersion": "1.0.0",
+                  "props": {},
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flows",
+      "displayName": "Flows",
+      "description": "The tenant's flows: name, whether active, last change; opens the designer.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "flows",
+              "routes": {
+                "list": "core.flows",
+                "detail": "core.flows.detail",
+                "new": "core.flows.new"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "active",
+                "updatedAt"
+              ],
+              "rowActions": [
+                "delete"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flows.new",
+      "displayName": "New flow",
+      "description": "Creates an inactive flow from a name, a display name and a trigger type, then opens it in the designer.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "designer",
+            "type": "kn.flow-designer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "mode": "new",
+              "listRoute": "core.flows",
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail",
+              "runsRoute": "core.flow-runs",
+              "scheduledJobRoute": "core.scheduled-jobs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flows.detail",
+      "displayName": "Flow designer",
+      "description": "One flow: its canvas, settings, JSON, runs and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "designer",
+            "type": "kn.flow-designer",
+            "componentVersion": "1.0.0",
+            "props": {
+              "flow": {
+                "$route": "id"
+              },
+              "listRoute": "core.flows",
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail",
+              "runsRoute": "core.flow-runs",
+              "scheduledJobRoute": "core.scheduled-jobs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flow-runs",
+      "displayName": "Flow runs",
+      "description": "The run monitor: every flow run, filtered by status, live or test and flow name; opens the run screen.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "flow-runs",
+              "routes": {
+                "list": "core.flow-runs",
+                "detail": "core.flow-runs.detail"
+              },
+              "columns": [
+                "flowName",
+                "flowVersion",
+                "status",
+                "actorSource",
+                "queuedAt",
+                "finishedAt",
+                "stepCount"
+              ],
+              "filters": [
+                {
+                  "field": "status",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Status",
+                  "options": [
+                    {
+                      "label": "Any status",
+                      "value": "any"
+                    },
+                    {
+                      "label": "Queued",
+                      "value": "QUEUED",
+                      "filterValue": "QUEUED"
+                    },
+                    {
+                      "label": "Running",
+                      "value": "RUNNING",
+                      "filterValue": "RUNNING"
+                    },
+                    {
+                      "label": "Waiting",
+                      "value": "WAITING",
+                      "filterValue": "WAITING"
+                    },
+                    {
+                      "label": "Succeeded",
+                      "value": "SUCCEEDED",
+                      "filterValue": "SUCCEEDED"
+                    },
+                    {
+                      "label": "Failed",
+                      "value": "FAILED",
+                      "filterValue": "FAILED"
+                    },
+                    {
+                      "label": "Cancelled",
+                      "value": "CANCELLED",
+                      "filterValue": "CANCELLED"
+                    }
+                  ]
+                },
+                {
+                  "field": "test",
+                  "control": "select",
+                  "op": "eq",
+                  "label": "Runs",
+                  "options": [
+                    {
+                      "label": "Live",
+                      "value": "live"
+                    },
+                    {
+                      "label": "Test",
+                      "value": "test",
+                      "filterValue": true
+                    }
+                  ]
+                },
+                {
+                  "field": "flowName",
+                  "control": "text",
+                  "op": "eq",
+                  "label": "Flow name"
+                }
+              ],
+              "defaultSort": "-queuedAt"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.flow-runs.detail",
+      "displayName": "Flow run",
+      "description": "One run: its version's canvas with each state's status, every step's snapshots, cancel and retry.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "run",
+            "type": "kn.flow-run",
+            "componentVersion": "1.0.0",
+            "props": {
+              "run": {
+                "$route": "id"
+              },
+              "flowRoute": "core.flows.detail",
+              "runRoute": "core.flow-runs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs",
+      "displayName": "Scheduled jobs",
+      "description": "Every scheduled job: type, schedule, whether active, next run and last status.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "scheduled-jobs",
+              "routes": {
+                "list": "core.scheduled-jobs",
+                "detail": "core.scheduled-jobs.detail",
+                "new": "core.scheduled-jobs.new"
+              },
+              "columns": [
+                "name",
+                "jobType",
+                "cron",
+                "timeZone",
+                "active",
+                "nextRunAt",
+                "lastStatus"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs.new",
+      "displayName": "New scheduled job",
+      "description": "The scheduled job form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "scheduled-jobs",
+              "mode": "new",
+              "listRoute": "core.scheduled-jobs",
+              "recordRoute": "core.scheduled-jobs.detail",
+              "newRoute": "core.scheduled-jobs.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.scheduled-jobs.detail",
+      "displayName": "Scheduled job",
+      "description": "One scheduled job: its form and history, then its runs with Run now.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "scheduled-jobs",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.scheduled-jobs",
+              "recordRoute": "core.scheduled-jobs.detail",
+              "newRoute": "core.scheduled-jobs.new"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "runs",
+            "type": "kn.job-runs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "scheduledJob": {
+                "$route": "id"
+              },
+              "flowRunRoute": "core.flow-runs.detail"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals",
+      "displayName": "Approval processes",
+      "description": "Every approval process: its collection, whether active, and its order among the collection's processes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-processes",
+              "routes": {
+                "list": "core.approvals",
+                "detail": "core.approvals.detail",
+                "new": "core.approvals.new"
+              },
+              "columns": [
+                "displayName",
+                "name",
+                "collection",
+                "active",
+                "order"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals.new",
+      "displayName": "New approval process",
+      "description": "The approval process form: collection, condition, steps and their approvers, and each outcome's field updates.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "approval-processes",
+              "mode": "new",
+              "listRoute": "core.approvals",
+              "recordRoute": "core.approvals.detail",
+              "newRoute": "core.approvals.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals.detail",
+      "displayName": "Approval process",
+      "description": "One approval process: its form and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "approval-processes",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.approvals",
+              "recordRoute": "core.approvals.detail",
+              "newRoute": "core.approvals.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.approvals.inbox",
+      "displayName": "Approvals",
+      "description": "What waits on the caller's decision and what they submitted (kn-dev spec p3/12 C12).",
+      "active": true,
+      "published": true,
+      "area": "app",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.approvals.inbox.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "waiting",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-assignments",
+              "title": {
+                "$message": "core.approvals.inbox.waiting"
+              },
+              "fixedFilters": [
+                {
+                  "field": "approver",
+                  "op": "eq",
+                  "value": {
+                    "$user": "id"
+                  }
+                },
+                {
+                  "field": "status",
+                  "op": "eq",
+                  "value": "PENDING"
+                }
+              ],
+              "columns": [
+                "collection",
+                "step",
+                "submittedBy",
+                "createdAt"
+              ],
+              "defaultSort": "createdAt",
+              "rowActions": [],
+              "routes": {
+                "list": "core.app.approvals",
+                "detail": "core.app.record"
+              },
+              "rowParams": {
+                "collection": "collection",
+                "id": "record"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "submitted",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "approval-requests",
+              "title": {
+                "$message": "core.approvals.inbox.submitted"
+              },
+              "fixedFilters": [
+                {
+                  "field": "submittedBy",
+                  "op": "eq",
+                  "value": {
+                    "$user": "id"
+                  }
+                }
+              ],
+              "columns": [
+                "collection",
+                "status",
+                "currentStep",
+                "submittedAt",
+                "completedAt"
+              ],
+              "defaultSort": "-submittedAt",
+              "rowActions": [],
+              "routes": {
+                "list": "core.app.approvals",
+                "detail": "core.app.record"
+              },
+              "rowParams": {
+                "collection": "collection",
+                "id": "record"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.modules",
+      "displayName": "Modules",
+      "description": "The tenant's modules: the installs, the versions it may install and the history of changes.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "setup.modules.list.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Modules",
+              "tabs": [
+                {
+                  "label": "Installed",
+                  "value": "installed"
+                },
+                {
+                  "label": "Available",
+                  "value": "available"
+                },
+                {
+                  "label": "History",
+                  "value": "history"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "installed",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": "tenant-modules",
+                    "routes": {
+                      "list": "core.modules",
+                      "detail": "core.modules.detail"
+                    },
+                    "columns": [
+                      "name",
+                      "moduleId",
+                      "version",
+                      "status",
+                      "enabled",
+                      "source",
+                      "installedAt"
+                    ],
+                    "filters": [
+                      {
+                        "field": "status",
+                        "control": "select",
+                        "op": "eq",
+                        "label": "Status",
+                        "options": [
+                          {
+                            "label": "Any status",
+                            "value": "any"
+                          },
+                          {
+                            "label": "Pending",
+                            "value": "pending",
+                            "filterValue": "pending"
+                          },
+                          {
+                            "label": "Active",
+                            "value": "active",
+                            "filterValue": "active"
+                          },
+                          {
+                            "label": "Failed",
+                            "value": "failed",
+                            "filterValue": "failed"
+                          },
+                          {
+                            "label": "Disabled",
+                            "value": "disabled",
+                            "filterValue": "disabled"
+                          }
+                        ]
+                      }
+                    ],
+                    "defaultSort": "moduleId"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "available",
+                  "type": "kn.module-versions",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "scope": "tenant",
+                    "routes": {
+                      "install": "core.modules.install",
+                      "upgrade": "core.modules.upgrade"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "history",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": "tenant-module-applies",
+                    "routes": {
+                      "list": "core.modules",
+                      "detail": "core.modules.apply"
+                    },
+                    "columns": [
+                      "operation",
+                      "moduleId",
+                      "fromVersion",
+                      "toVersion",
+                      "actor",
+                      "createdAt"
+                    ],
+                    "defaultSort": "-createdAt"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.modules.plan",
+      "displayName": "Module plan",
+      "description": "The plan of an install, an upgrade or an uninstall, and the consent to it.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "setup.modules.plan.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "plan",
+            "type": "kn.module-plan",
+            "componentVersion": "1.0.0",
+            "props": {
+              "operation": {
+                "$route": "operation"
+              },
+              "version": {
+                "$route": "version"
+              },
+              "install": {
+                "$route": "id"
+              },
+              "routes": {
+                "done": "core.modules.detail",
+                "list": "core.modules"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.modules.detail",
+      "displayName": "Module",
+      "description": "One installed module: its status and lifecycle, what it declares, its settings, its rows and its activity.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.module-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "install": {
+                "$route": "id"
+              },
+              "routes": {
+                "upgrade": "core.modules.upgrade",
+                "uninstall": "core.modules.uninstall",
+                "list": "core.modules"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "tabs",
+            "type": "kn.setup-tabs",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "Module",
+              "tabs": [
+                {
+                  "label": "Overview",
+                  "value": "overview"
+                },
+                {
+                  "label": "Settings",
+                  "value": "settings"
+                },
+                {
+                  "label": "Package",
+                  "value": "package"
+                },
+                {
+                  "label": "Activity",
+                  "value": "activity"
+                }
+              ]
+            },
+            "slots": {
+              "tab1": [
+                {
+                  "kind": "component",
+                  "id": "contents-access",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "access",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-actions",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "actions",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-jobs",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "jobs",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-subscriptions",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "subscriptions",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-events",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "events",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-routes",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "routes",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-ports",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "ports",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-extensions",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "extensions",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "contents-ui",
+                  "type": "kn.module-contents",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "section": "ui",
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab2": [
+                {
+                  "kind": "component",
+                  "id": "settings",
+                  "type": "kn.module-settings",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "install": {
+                      "$route": "id"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab3": [
+                {
+                  "kind": "component",
+                  "id": "resources",
+                  "type": "kn.module-resources",
+                  "componentVersion": "1.0.0",
+                  "props": {
+                    "install": {
+                      "$route": "id"
+                    },
+                    "routes": {
+                      "item": "core.config.record"
+                    }
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ],
+              "tab4": [
+                {
+                  "kind": "component",
+                  "id": "dead-letters",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": "tenant-module-dead-letters",
+                    "routes": {
+                      "list": "core.modules.detail",
+                      "detail": "core.modules.dead-letter"
+                    },
+                    "rowParams": {
+                      "id": "tenantModule",
+                      "letter": "id"
+                    },
+                    "columns": [
+                      "subscription",
+                      "eventType",
+                      "eventId",
+                      "deliveries",
+                      "lastError",
+                      "createdAt"
+                    ],
+                    "defaultSort": "-createdAt",
+                    "fixedFilters": [
+                      {
+                        "field": "tenantModule",
+                        "op": "eq",
+                        "value": {
+                          "$route": "id"
+                        }
+                      }
+                    ],
+                    "title": "Dead letters"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "tasks",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": "module-tasks",
+                    "routes": {
+                      "list": "core.modules.detail"
+                    },
+                    "columns": [
+                      "action",
+                      "status",
+                      "expiresAt",
+                      "lastHeartbeatAt",
+                      "completedAt"
+                    ],
+                    "defaultSort": "-createdAt",
+                    "fixedFilters": [
+                      {
+                        "field": "tenantModule",
+                        "op": "eq",
+                        "value": {
+                          "$route": "id"
+                        }
+                      }
+                    ],
+                    "title": "Tasks"
+                  },
+                  "slots": {},
+                  "events": {}
+                },
+                {
+                  "kind": "component",
+                  "id": "applies",
+                  "type": "kn.record-list",
+                  "componentVersion": "1.6.0",
+                  "props": {
+                    "collection": "tenant-module-applies",
+                    "routes": {
+                      "list": "core.modules.detail",
+                      "detail": "core.modules.apply"
+                    },
+                    "columns": [
+                      "operation",
+                      "moduleId",
+                      "fromVersion",
+                      "toVersion",
+                      "actor",
+                      "createdAt"
+                    ],
+                    "defaultSort": "-createdAt",
+                    "fixedFilters": [
+                      {
+                        "field": "tenantModule",
+                        "op": "eq",
+                        "value": {
+                          "$route": "id"
+                        }
+                      }
+                    ],
+                    "title": "Changes"
+                  },
+                  "slots": {},
+                  "events": {}
+                }
+              ]
+            },
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.modules.apply",
+      "displayName": "Module change",
+      "description": "One consent record: what was applied to an install, by whom, and what was consented to.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tenant-module-applies",
+              "id": {
+                "$route": "id"
+              },
+              "routes": {
+                "list": "core.modules"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.modules.dead-letter",
+      "displayName": "Dead letter",
+      "description": "One event a module did not take, with replay and discard.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-detail",
+            "type": "kn.record-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "tenant-module-dead-letters",
+              "id": {
+                "$route": "letter"
+              },
+              "routes": {
+                "list": "core.modules.detail"
+              },
+              "actions": [
+                "core.modules.dead-letter-replay",
+                "core.modules.dead-letter-discard"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.module-registry",
+      "displayName": "Module registry",
+      "description": "The platform registry: the module versions every tenant may install.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "setup.modules.registry.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "versions",
+            "type": "kn.module-versions",
+            "componentVersion": "1.0.0",
+            "props": {
+              "scope": "platform",
+              "routes": {
+                "version": "core.module-registry.version"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.module-registry.version",
+      "displayName": "Registry version",
+      "description": "One registry version: its files and what it declares.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "setup.modules.registryVersion.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-files",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "files",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-actions",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "actions",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-jobs",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "jobs",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-subscriptions",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "subscriptions",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-routes",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "routes",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-ports",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "ports",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-extensions",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "extensions",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "contents-ui",
+            "type": "kn.module-contents",
+            "componentVersion": "1.0.0",
+            "props": {
+              "section": "ui",
+              "version": {
+                "$route": "id"
+              },
+              "scope": "platform"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}
