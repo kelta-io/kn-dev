@@ -614,8 +614,8 @@ async fn reset_admin_credential_replaces_the_credential_with_a_link(pool: PgPool
 }
 
 /// kn-notify's version as its migrate step registers it (kn-dev spec p4/07 C27): kn-protocol's
-/// `modules/kn-notify/` files, copied in `tests/fixtures/modules/kn-notify/`. It is outside
-/// core's compiled index.
+/// `modules/kn-notify/` files, read in place (the link `tests/fixtures/modules/kn-notify`). It is
+/// outside core's compiled index.
 fn kn_notify() -> core_modules::seed::SeedModule {
     core_modules::seed::check(
         "kn-notify",
@@ -642,7 +642,10 @@ async fn bootstrap_works_after_a_non_core_module_registered(pool: PgPoolOptions,
         .unwrap();
     assert!(report.provisioned && report.granted);
     let loaded = core_modules::seed::keys(core_modules::seed::distribution().unwrap());
-    assert!(loaded.contains(&"kn-notify@2.0.0".to_owned()), "{loaded:?}");
+    assert!(
+        loaded.contains(&format!("kn-notify@{}", module.version())),
+        "{loaded:?}"
+    );
     let rerun = bootstrap(&config(&tdb, SLUG, EMAIL, None), &BootstrapArgs::default())
         .await
         .unwrap();

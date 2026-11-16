@@ -16,11 +16,11 @@ The published config schema embeds the full resource, including definitions need
 
 Adding one needs no code here: declare its references (below), run
 `KN_UPDATE_DOCS=1 cargo nextest run -p kn-core published_config_schemas_are_generated`, accept
-the `core_metadata::schema` snapshot, copy `schemas/config/types/<type>.v1.schema.json` to
-kn-protocol and land it there, then run `scripts/vendor-protocol-schemas.sh`. The files under
-`schemas/config/types/` are kn-protocol's published copies: the test fails while a generated
-schema differs from its copy, so any change to a config type's schema (a field, a description,
-an embedded kn-protocol schema) goes to kn-protocol first. The acceptance suite
+the `core_metadata::schema` snapshot and commit kn-protocol's new
+`schemas/config/types/<type>.v1.schema.json` (`kn-core/schemas` is a link to kn-protocol's
+`schemas/`, kn-dev spec ops/monorepo D6, so the test writes it there). The test fails while a
+generated schema differs from the committed file, so any change to a config type's schema (a
+field, a description, an embedded kn-protocol schema) changes kn-protocol in the same PR. The acceptance suite
 (`acceptance/metadata-contract/`) needs a builder for it.
 
 ## The item form
@@ -42,11 +42,10 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
 - A property marked `x-kn-secret-binding: true` (a credential type's `propertiesSchema`) is the
   walker's `Annotation::SecretBinding`: a plan that changes its normalized value is
   `destructive` (spec p3/05 C7), since the write clears the secret.
-- A `JSON` field with `schema` (the `$id` of a kn-protocol schema vendored under `schemas/` and
+- A `JSON` field with `schema` (the `$id` of a kn-protocol schema read under `schemas/` and
   embedded by `core_model::protocol`) carries that schema's `x-kn-ref`s: `ui-routes.target`
   (`ui-route-target.v1`: a redirect's `ref`), `collections.uniqueConstraints`
-  (`unique-constraints.v1`: each `fields[]` name, `within: "self"`). Refresh the copies with
-  `scripts/vendor-protocol-schemas.sh`.
+  (`unique-constraints.v1`: each `fields[]` name, `within: "self"`).
 - A `JSON` field with `schemaFrom` validates against the schema in the row its sibling reference
   names (`setting-values.value` against the setting definition's `schema`).
 - `checks::config_type_problems` (P10–P15, run where `wiring` builds the registry) refuses a

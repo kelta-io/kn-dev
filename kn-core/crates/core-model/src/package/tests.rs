@@ -17,7 +17,9 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// `KN_UPDATE_DOCS=1` rewrites a generated file; otherwise a stale one fails.
+/// `KN_UPDATE_DOCS=1` rewrites a generated file; otherwise a stale one fails. `schemas/` is a link
+/// to kn-protocol's (kn-dev spec ops/monorepo D6), so a schema is written where kn-protocol
+/// publishes it, and one PR changes both.
 fn check_generated(relative: &str, generated: &str) {
     let path = repo_root().join(relative);
     if std::env::var_os("KN_UPDATE_DOCS").is_some() {
@@ -28,8 +30,7 @@ fn check_generated(relative: &str, generated: &str) {
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         on_disk == generated,
-        "{relative} differs from the generated schema: run KN_UPDATE_DOCS=1 cargo test -p core-model, copy it to \
-         kn-protocol, then run scripts/vendor-protocol-schemas.sh"
+        "{relative} differs from the generated file: run KN_UPDATE_DOCS=1 cargo test -p core-model"
     );
 }
 
@@ -700,10 +701,10 @@ fn inverse_names_unique_per_target() {
     );
 }
 
-/// The `ui-messages` records `scripts/vendor-ui-messages.sh` writes from `copy` (area `setup`)
+/// The `ui-messages` records generated from `copy` (area `setup`)
 /// and `app` (area `app`, kn-dev spec p3/12): one row per key, in key order, locale `en`, each on
 /// its own line (spec p2/41 → Copy).
-fn vendored_ui_messages(copy: &str, app: &str) -> String {
+fn generated_ui_messages(copy: &str, app: &str) -> String {
     let setup: Map<String, Value> = serde_json::from_str(copy).unwrap();
     let app: Map<String, Value> = serde_json::from_str(app).unwrap();
     let duplicated: Vec<&String> = app.keys().filter(|key| setup.contains_key(*key)).collect();
@@ -730,20 +731,16 @@ fn vendored_ui_messages(copy: &str, app: &str) -> String {
     )
 }
 
-/// Spec p2/41 → Source of the seed: the seed is exactly what the vendor script makes from the
-/// committed copy of kn-shell's `en.json` and kn-core's own app copy, and both are in the
-/// canonical form (sorted keys, two-space indent, final newline) kn-dev's byte-for-byte
-/// comparison relies on.
+/// Spec p2/41 → Source of the seed: `records/ui-messages.json` is generated from kn-shell's
+/// `mfe/setup/messages/en.json` (read in place through the link `metadata/ui-messages.en.json`,
+/// kn-dev spec ops/monorepo D6) and kn-core's own app copy, and both copies are in canonical form
+/// (sorted keys, two-space indent, final newline). `KN_UPDATE_DOCS=1` rewrites the records.
 #[test]
-fn ui_messages_seed_is_the_vendored_copy() {
+fn ui_messages_seed_is_generated() {
     let copy = include_str!("../../../../metadata/ui-messages.en.json");
     let app = include_str!("../../../../metadata/ui-messages.app.en.json");
-    let records = include_str!("../../../../metadata/system/records/ui-messages.json");
-    assert_eq!(
-        records,
-        vendored_ui_messages(copy, app),
-        "run scripts/vendor-ui-messages.sh"
-    );
+    let records = "metadata/system/records/ui-messages.json";
+    check_generated(records, &generated_ui_messages(copy, app));
     for (name, text) in [("ui-messages.en.json", copy), ("ui-messages.app.en.json", app)] {
         let parsed: Value = serde_json::from_str(text).unwrap();
         assert_eq!(
@@ -756,7 +753,10 @@ fn ui_messages_seed_is_the_vendored_copy() {
         .iter()
         .find(|(path, _)| *path == "records/ui-messages.json")
         .map(|(_, text)| *text);
-    assert_eq!(in_package, Some(records));
+    assert_eq!(
+        in_package.map(str::to_owned),
+        std::fs::read_to_string(repo_root().join(records)).ok()
+    );
 }
 
 /// The records of the core package file `path`.

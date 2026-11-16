@@ -1,0 +1,21 @@
+# The kn-cli image's inputs (kn-dev spec ops/monorepo D10): the build context is the repository
+# root, and only these paths reach it. .git stays: the version is the commit's tag (spec p5/19 C28).
+*
+!.git
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!.bun-version
+!.node-version
+!kn-cli
+!kn-sdk-web/packages/sdk
+!kn-protocol/packages/protocol
+!kn-protocol/schemas
+!kn-protocol/generated/type-names.json
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+kn-cli/.pnpm-store
+kn-cli/Dockerfile
+kn-cli/Dockerfile.dockerignore

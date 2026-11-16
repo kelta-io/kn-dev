@@ -98,8 +98,8 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   `timeoutMs`. Answer `200 {status, code, durationMs}` with `Cache-Control: no-store`: `OK`,
   `TLS_REQUIRED`, `UNREACHABLE`, `TIMEOUT`, `TLS_FAILED`, `REJECTED` (`535`),
   `UNEXPECTED_ANSWER`. Neither body nor relay reply text is logged or answered.
-- **Vendored contracts** (`scripts/vendor-package.sh <kn-protocol> <ref>`: `kn-module.json` and
-  `kn-package.json` into `crates/kn-notify/module/`, the commit in `module/SOURCE`; `package.rs`
+- **Contracts in place** (`crates/kn-notify/module` is a link to kn-protocol `modules/kn-notify/`,
+  kn-dev spec ops/monorepo D6: `kn-module.json` and `kn-package.json` are read there; `package.rs`
   reads each file of the package document): `package.json`,
   `platform/setting-definitions.json` (`guard: true` on `notify.smtp.host`, `.port`, `.tls`,
   `.credential`; the credential's `x-kn-ref` to `platform-credentials`),

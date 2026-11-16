@@ -16,7 +16,7 @@
     "lint": "biome ci ."
   },
   "dependencies": {
-    "@kn/sdk": "git+ssh://git@github.com/kelta-io/kn-sdk-web.git#07c59cbbeca07c1cd04519c39c41a2ecab177349&path:/packages/sdk",
+    "@kn/sdk": "workspace:*",
     "commander": "15.0.0"
   },
   "devDependencies": {
@@ -26,10 +26,5 @@
     "bun": "1.4.4",
     "typescript": "5.9.3",
     "vitest": "5.0.5"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "bun"
-    ]
   }
 }

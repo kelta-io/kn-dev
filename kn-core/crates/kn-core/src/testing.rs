@@ -145,17 +145,13 @@ async fn connect(config: &NatsConfig) -> Nats {
     nats
 }
 
-/// kn-notify's version, from kn-protocol's files in `tests/fixtures/modules/kn-notify/`: kn-notify
+/// kn-notify's version, from kn-protocol's `modules/kn-notify/` (`kn-core/modules`): kn-notify
 /// registers its own version (kn-dev spec p4/07 C27), so core's seed has none.
 pub(crate) fn kn_notify() -> core_modules::seed::SeedModule {
     core_modules::seed::check(
         "kn-notify",
-        bytes::Bytes::from_static(include_bytes!(
-            "../../../tests/fixtures/modules/kn-notify/kn-module.json"
-        )),
-        bytes::Bytes::from_static(include_bytes!(
-            "../../../tests/fixtures/modules/kn-notify/kn-package.json"
-        )),
+        bytes::Bytes::from_static(include_bytes!("../../../modules/kn-notify/kn-module.json")),
+        bytes::Bytes::from_static(include_bytes!("../../../modules/kn-notify/kn-package.json")),
     )
     .unwrap_or_else(|problems| panic!("kn-notify's fixture: {problems:?}"))
 }

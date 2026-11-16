@@ -1,0 +1,259 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "kn-sdk-web/**",
+      "kn-shell/**",
+      "kn-cli/**",
+      "package.json",
+      "biome.json",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/build",
+      "!**/coverage",
+      "!**/.ladle/build",
+      "!**/pnpm-lock.yaml",
+      "!**/*.md",
+      "!**/catalog.json",
+      "!**/view-runtime/compiled.json",
+      "!kn-sdk-web/packages/formula/wasm",
+      "!kn-sdk-web/packages/formula/node",
+      "!kn-sdk-web/packages/mfe-vite/node",
+      "!kn-sdk-web/packages/extension/node",
+      "!kn-sdk-web/packages/extension/stub/stub.js",
+      "!kn-sdk-web/packages/mfe-vite/test/vectors",
+      "!kn-shell/catalog/components.json",
+      "!kn-shell/catalog/module-surface.json",
+      "!kn-shell/mfe/setup/src/blocks/compiled.json",
+      "!kn-shell/test/fixtures/flow-corpus.v1.json"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "trailingCommas": "all",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "a11y": {
+        "preset": "recommended"
+      },
+      "correctness": {
+        "useExhaustiveDependencies": "error",
+        "useHookAtTopLevel": "error",
+        "noUnusedImports": "error",
+        "noUnusedVariables": "error"
+      },
+      "security": {
+        "noDangerouslySetInnerHtml": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "style": {
+        "useImportType": "error",
+        "noNonNullAssertion": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "kn-sdk-web/packages/ui/src/**/*.tsx",
+        "kn-sdk-web/packages/blocks/src/**/*.tsx",
+        "!**/*.stories.tsx",
+        "!**/*.test.tsx"
+      ],
+      "plugins": ["./biome/no-hex-colors.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noJsxLiterals": {
+              "level": "error",
+              "options": {
+                "noStrings": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "kn-sdk-web/packages/ui/src/**",
+        "kn-sdk-web/packages/blocks/src/**",
+        "!**/descriptors/**",
+        "!**/*.stories.tsx",
+        "!**/*.test.ts",
+        "!**/*.test.tsx"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/descriptors", "**/descriptors/**", "@kn/*/descriptors"],
+                    "message": "Descriptors are admin-tool data: runtime code never imports them, so they add no byte to a page (spec p2/09 K7)."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["kn-sdk-web/packages/ui/src/styles/theme.css"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["kn-sdk-web/packages/sdk/src/generated/core.ts"],
+      "formatter": {
+        "enabled": false
+      },
+      "assist": {
+        "actions": {
+          "source": {
+            "organizeImports": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["kn-shell/src/**/*.tsx", "!**/*.test.tsx"],
+      "plugins": ["./biome/no-hex-colors.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noJsxLiterals": {
+              "level": "error",
+              "options": {
+                "noStrings": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["kn-shell/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/mfe/**", "@kn/mfe-*"],
+                    "message": "spec p2/09a B7: the shell never imports a bundle's code; it loads a bundle through src/boot/bundles.ts."
+                  },
+                  {
+                    "group": [
+                      "**/descriptors/**",
+                      "@kn/ui/descriptors",
+                      "@kn/blocks/descriptors",
+                      "@kn/*/catalog.json"
+                    ],
+                    "message": "spec p2/09 S3: descriptors are admin data the catalog page reads from GET /api/components; runtime code never imports them."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "kn-shell/mfe/**",
+        "!**/*.test.ts",
+        "!**/*.test.tsx",
+        "!kn-shell/mfe/*/src/testing.tsx",
+        "!kn-shell/mfe/*/vite.config.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!./**",
+                      "!../**",
+                      "!react",
+                      "!react/jsx-runtime",
+                      "!react-dom",
+                      "!react-dom/client",
+                      "!react-router",
+                      "!@tanstack/react-query",
+                      "!react-hook-form",
+                      "!zod",
+                      "!@kn/ui",
+                      "!@kn/blocks",
+                      "!@kn/blocks/view-runtime",
+                      "!@kn/sdk",
+                      "!@kn/sdk/react",
+                      "!@kn/shell-api",
+                      "!@kn/shell-api/setup",
+                      "!@xyflow/react",
+                      "!@dagrejs/dagre"
+                    ],
+                    "message": "spec p2/09a B7: a bundle imports only @kn/shell-api, the shared packages, its own files and the libraries its spec names (p3/13 D1: the flow canvas)."
+                  },
+                  {
+                    "group": ["**/src/**"],
+                    "message": "spec p2/09a B7: a bundle never imports the shell's src/; it reaches the shell through @kn/shell-api."
+                  },
+                  {
+                    "group": ["**/descriptors/**"],
+                    "message": "spec p2/09 S3: descriptors are admin data the catalog page reads from GET /api/components; runtime code never imports them."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -31,7 +31,7 @@ The contract is kn-dev `specs/p1/11-catalog-shell.md` (§Catalog v0, §Page comp
 | `resources.ts` | The non-record endpoints as resources (spec p2/40 → Non-resource endpoints): `fetchMe` (`GET /api/me?include=permissions`: the `principals` resource and its `principal-permissions`), `fetchCollectionDefinition` (`GET /api/collection-definitions/{name}`), `createSettingValue` / `updateSettingValue` / `deleteSettingValue` (`/api/admin/setting-values`), `revertRecord` (`_revert`'s `metadata-reverts`, the record from `included`) |
 | `query.ts`, `pages.ts` | The `filter` / `sort` / `page` builders limited to spec 08's grammar; `fetchAllPages` over `links.next` (no snapshot: a row created or deleted between pages shifts the offsets), `fetchAllByKey` (keyset paging on a unique key, `filter[<key>][gt]`: each row once while the list changes; a whole list another client may change, e.g. collections, field types) |
 | `hooks.ts`, `context.tsx` | `ApiProvider` / `useApi`; `useRecords`, `useRecord`, `useCollectionSchema`, `useFieldTypes`, `useCreateRecord` / `useUpdateRecord` (a `RecordWrite`), `useDeleteRecord` (`confirmDestructive`) and their query keys |
-| `protocol.ts` | Types vendored from kn-protocol's `@kn/protocol` (`scripts/vendor-protocol.sh`, which records the SHA) |
+| `protocol.ts` | Removed: the contract types are the workspace package `@kn/protocol` (kn-dev spec ops/monorepo D6) |
 
 The client is the only code that holds a token. A change under `http/` is a security PR (rule
 10).

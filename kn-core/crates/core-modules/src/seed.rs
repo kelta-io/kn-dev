@@ -1,5 +1,5 @@
-//! The distribution's module seed (spec p4/01 C21, C22): `metadata/modules/`, vendored from
-//! kn-protocol's `modules/` by `scripts/vendor-modules.sh` and embedded as data by the build.
+//! The distribution's module seed (spec p4/01 C21, C22): the ids of `metadata/modules/index.json`, read in
+//! place from kn-protocol's `modules/` (the link `kn-core/modules`) and embedded as data by the build.
 //! Each module is its v2 manifest (`kn-module.json`, the `seed` source of C7) and its package
 //! document (`kn-package.json`, the manifest's `package` pin). [`modules`] parses them once per
 //! process: the one parsed seed that `migrate`'s `seed-module-registry` writes and serve's

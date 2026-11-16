@@ -19,8 +19,8 @@ The operator's side is
 Every save of a valid flow is a version in the metadata history (diff, revert); there is no
 draft or publish step. kn-protocol owns the shapes: `flows/flow-definition.v1`,
 `flows/flow-trigger.v1`, `flows/flow-signals.v1`, `catalogs/flow-tools.v1` and
-`catalogs/trigger-types.v1`, vendored under
-`schemas/` by `scripts/vendor-protocol-schemas.sh`.
+`catalogs/trigger-types.v1`, read in place under
+`schemas/` (a link to kn-protocol's `schemas/`, kn-dev spec ops/monorepo D6).
 
 ## What a save checks
 

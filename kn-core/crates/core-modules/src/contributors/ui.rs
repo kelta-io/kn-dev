@@ -4,8 +4,8 @@
 //! (C13), and the UI manifest reads the install's status (C7).
 //!
 //! - A registered version with a `ui`: U1–U10 against its stored UI manifest, the package's
-//!   `components` items and the running platform's module surface (`schemas/ui/module-surface.json`,
-//!   vendored from kn-protocol). Each failure is `MODULE_UI_INVALID` at `/ui` with `meta.problem`.
+//!   `components` items and the running platform's module surface (`module-surface.json`, a link to
+//!   kn-protocol's `ui/module-surface.json`). Each failure is `MODULE_UI_INVALID` at `/ui` with `meta.problem`.
 //! - A version of either source with `components` items and no `ui`: U7.
 //! - A tenant version with a `ui` (kn-dev spec p4/14 C17, Annex D): its UI runs isolated. While
 //!   isolated UI is off the one blocker is `MODULE_UI_ISOLATION_UNAVAILABLE` at `/ui`; otherwise
@@ -42,8 +42,9 @@ pub const UI_SLOT_ASSIGNMENTS: &str = "ui-slot-assignments";
 /// The bindings I5 refuses in a packaged row's props of the module's own block: every kind that
 /// reads data the person can read (`$message` is the module's own copy).
 pub const DATA_BINDINGS: [&str; 4] = ["$source", "$state", "$route", "$formula"];
-/// The vendored module surface (C12).
-pub const SURFACE: &str = include_str!("../../../../schemas/ui/module-surface.json");
+/// The module surface (C12): kn-protocol's `ui/module-surface.json`, read in place through the link
+/// `crates/core-modules/module-surface.json`.
+pub const SURFACE: &str = include_str!("../../module-surface.json");
 
 /// One specifier of the module surface.
 #[derive(Clone, Debug, PartialEq, Eq)]

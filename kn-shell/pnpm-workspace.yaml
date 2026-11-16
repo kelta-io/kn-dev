@@ -1,9 +1,0 @@
-# The shell at the root and the setup bundle (spec p2/09a D1): one install, one build, one image,
-# one version. `@kn/shell-api` and `@kn/mfe-vite` are kn-sdk-web's, git dependencies like the other
-# `@kn/*` packages (kn-dev spec p4/08 C19).
-packages:
-  - mfe/*
-
-# A new version is installable only after it has been public for 7 days (minutes; spec p1/11
-# Supply chain). Renovate waits the same.
-minimumReleaseAge: 10080

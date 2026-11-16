@@ -64,7 +64,7 @@ fn seeded() -> &'static [core_modules::seed::SeedModule] {
 /// The source name of `module`'s routes file in a report line.
 fn module_routes_source(module: &core_modules::seed::SeedModule) -> String {
     format!(
-        "metadata/modules/{}/{} › {}",
+        "kn-protocol/modules/{}/{} › {}",
         module.id,
         core_modules::seed::PACKAGE_FILE,
         core_modules::seed::ROUTES

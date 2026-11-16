@@ -3,7 +3,7 @@
 // module scope, B15 and B16). `pnpm run test` runs it with `node --test`.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -421,22 +421,17 @@ describe('setup source checks (kn-dev spec p2/41)', () => {
   });
 });
 
-// kn-dev spec p4/08 C12: `catalog/module-surface.json` is kn-protocol's `ui/module-surface.json`
-// byte for byte (kn-dev `distribution.py check` compares it with kn-core's copy). biome.json keeps
-// the formatter off it. Re-vendor from kn-protocol and update the hash; never reformat the file.
-const MODULE_SURFACE_SOURCE = {
-  protocolCommit: '2e5834085f12388c2203ebfc5c438da6a274ba9e',
-  sha256: '52c54140ab004e4ab96114a97b76e9bd46636607af88d2a684134d80e71599dd',
-};
-
+// kn-dev spec p4/08 C12: `catalog/module-surface.json` is kn-protocol's `ui/module-surface.json`,
+// read in place through a symlink (kn-dev spec ops/monorepo D6). biome.json keeps the formatter
+// off it; never reformat the file.
 describe('module surface', () => {
-  const bytes = readFileSync(new URL('../catalog/module-surface.json', import.meta.url));
+  const path = new URL('../catalog/module-surface.json', import.meta.url);
+  const bytes = readFileSync(path);
 
-  it("is kn-protocol's ui/module-surface.json byte for byte", () => {
+  it("is kn-protocol's ui/module-surface.json", () => {
     assert.equal(
-      createHash('sha256').update(bytes).digest('hex'),
-      MODULE_SURFACE_SOURCE.sha256,
-      `re-vendor kn-protocol ${MODULE_SURFACE_SOURCE.protocolCommit} ui/module-surface.json unchanged`,
+      realpathSync(path),
+      realpathSync(new URL('../../kn-protocol/ui/module-surface.json', import.meta.url)),
     );
   });
 

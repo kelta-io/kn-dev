@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ComponentDescriptor } from '../packages/sdk/src/protocol.ts';
+import type { ComponentDescriptor } from '@kn/protocol';
 import { CATALOGS, canonicalPretty } from './catalog.ts';
 
 type Json = Record<string, unknown>;

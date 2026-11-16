@@ -60,7 +60,7 @@ fn expectations(kind: &str) -> serde_json::Map<String, Value> {
 }
 
 /// Annex D: every kn-protocol fixture answers its expected code, constraint and pointer, and every
-/// valid example passes for its source. The fixtures are vendored by `scripts/vendor-protocol-schemas.sh`.
+/// valid example passes for its source. The fixtures are kn-protocol's, read in place.
 #[test]
 fn annex_d_fixtures() {
     let invalid = expectations("invalid");
