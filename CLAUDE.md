@@ -163,17 +163,12 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
     Phase 3 on 2026-11-12 without a passing gate run ("just pass phase 3 gate as complete. we
     will catch anything in phase 4"; spec p3/16 §9). The Phase 4 exception below took over
     without a gap, so `allow_auto_merge` stays on for kn-identity and kn-edge.
-    **Exception (Craig, 2026-11-11): Phase 4.** Asked how Phase 4 specs and security PRs are
-    approved, Craig chose "Auto-approve everything". Until Phase 4's gate run passes (spec p4/15,
-    `specs/p4/README.md`), the ended Phase 3 exception's terms apply to Phase 4:
-    - Phase 4 slice specs are approved without Craig's review, marked `🟡 Spec reviewed` with this
-      quote.
-    - Security PRs merge by squash auto-merge once every required check is green.
-    - Each PR body names the security paths it touches, and CODEOWNERS stays.
-    - Security slice specs are still reviewed by the reviewer bot.
-
-    `allow_auto_merge` stays on for kn-identity and kn-edge until the Phase 4 gate passes. Then
-    turn it off, and the rule above applies again.
+    **The Phase 4 exception has ended.** It (Craig, 2026-11-11: "Auto-approve everything")
+    approved Phase 4 specs without Craig's review and let security PRs merge by squash auto-merge
+    once every required check was green. Craig closed Phase 4 on 2026-11-15: gate run 43779487588
+    was "the last gate run I am allowing. lets start on phase 5 work". `allow_auto_merge` is off
+    for kn-identity and kn-edge, and the rule above applies again: from Phase 5, every security
+    PR gets Craig's review and never auto-merges.
 
 ## Pitfalls carried over from the reference
 
