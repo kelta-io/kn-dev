@@ -1,12 +1,14 @@
 name: gate
 
-# The cumulative phase gate (spec p1/12, p2/39 and p3/16): the selected checked list
-# against a committed distribution, on both topologies, twice fresh each.
+# The cumulative phase gate (spec p1/12, p3/16 and ops/monorepo D7.7): the selected checked list
+# against distribution.yaml, on both topologies, twice fresh each. The tests are this commit's
+# acceptance/; the images are distribution.yaml's, from phase 5 the images of one kn-dev commit
+# (platform.commit), which gate.sh requires to be this commit or an ancestor of it.
 #
 #   plan:    the phase (the input, or on a push the phase `distribution.py get phase` reports),
 #            refused unless acceptance/gate/p<n>.yaml is committed; the run budget from the list's
 #            timeouts.run and the job budget 2 × run + 45 (preflight and prepare); the output path
-#            (out/, out/p<n>/ from phase 2) and whether the Rust toolchain step runs (spec p3/16 C3, C6).
+#            (out/, out/p<n>/ from phase 2) (spec p3/16 C3, C6).
 #   topology (all-in-one, split, in parallel): preflight, prepare, run 1, run 2; a failed run
 #            ends the job (R6). Each uploads its run directories.
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
@@ -20,12 +22,12 @@ name: gate
 # Never on a pull request: an attempt takes hours (D10). Every job and step has a timeout (R21);
 # gate.sh runs every command it starts under `timeout -k 30` with the gate list's limits.
 #
-# Secrets: KN_DEPLOY_KEYS and KN_GATE_DEPLOY_KEYS (read-only deploy keys: the private repos that
-# `distribution.py check` reads), and the optional KN_NOTIFY_DEPLOY_KEY and KN_BILLING_DEPLOY_KEY
-# (one repo's read-only key each, appended to the pack only when set). The suites and the runner image come from this checkout's
-# acceptance/ (spec ops/acceptance-in-kn-dev), so no other repository is checked out. The job's
-# token pulls the GHCR images (packages: read) and, in report, lists this
-# workflow run's artifacts (actions: read).
+# Secrets: KN_BILLING_DEPLOY_KEY and KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the
+# out-of-tree module kn-billing and the kn-sdk-rust mirror, which `distribution.py check` reads
+# (a module builds on a released mirror tag, spec ops/monorepo D8). The suites and the runner image
+# come from this checkout's acceptance/ (spec ops/acceptance-in-kn-dev); the gate host builds the
+# installed-package probe's Node SDK from this checkout (D9). The job's token pulls the GHCR images
+# (packages: read) and, in report, lists this workflow run's artifacts (actions: read).
 
 on:
   workflow_dispatch:
@@ -40,11 +42,6 @@ on:
         type: string
         default: '1'
         required: true
-      distribution:
-        description: Tracked distribution.yaml or candidates/*.yaml in this checkout
-        type: string
-        default: distribution.yaml
-        required: true
   push:
     branches: [main]
     paths: [distribution.yaml]
@@ -58,11 +55,9 @@ permissions:
   packages: read
 
 env:
-  # Cargo must use the same per-repository SSH deploy-key aliases as Git.
-  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum: Python 3.12 and the hashed requirements
   # of scripts/distribution.py, as in distribution.yml.
-  KN_GATE_DISTRIBUTION: ${{ inputs.distribution || 'distribution.yaml' }}
+  KN_GATE_DISTRIBUTION: distribution.yaml
   UV_VERSION: 0.13.1
   UV_SHA256: eadd9d27c134ab5ac1ffd4473b97a741407f3ea238288f03121fc4deddf90220
 
@@ -75,7 +70,6 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       job: ${{ steps.plan.outputs.job }}
       out: ${{ steps.plan.outputs.out }}
-      toolchain: ${{ steps.plan.outputs.toolchain }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -99,10 +93,6 @@ jobs:
           KN_GATE_PHASE_INPUT: ${{ inputs.phase }}
         run: |
           set -euo pipefail
-          case "$KN_GATE_DISTRIBUTION" in
-            distribution.yaml|candidates/*.yaml) ;;
-            *) echo '::error::unsupported distribution path'; exit 2 ;;
-          esac
           python3 - <<'PYTHON'
           import os, re, subprocess
           from pathlib import Path
@@ -130,10 +120,8 @@ jobs:
           if type(run) is not int or run < 1:
               raise SystemExit(f'{gate_list} has no positive timeouts.run')
           out = 'out' if phase == '1' else f'out/p{phase}'
-          toolchain = phase != '1' or path.parts[0] == 'candidates'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print(f'phase={phase}', f'run={run}', f'job={2 * run + 45}', f'out={out}',
-                    f'toolchain={str(toolchain).lower()}', sep='\n', file=output)
+              print(f'phase={phase}', f'run={run}', f'job={2 * run + 45}', f'out={out}', sep='\n', file=output)
           PYTHON
 
   topology:
@@ -155,40 +143,21 @@ jobs:
           # `distribution.py check` reads kn's commit and origin/main's history from this checkout
           # (no deploy key reads kn-dev itself), as in distribution.yml.
           fetch-depth: 0
-      - name: Candidate metadata Rust toolchain
-        if: needs.plan.outputs.toolchain == 'true'
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
-          "$HOME/.cargo/bin/rustup" toolchain install 1.99.1 --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo 'RUSTUP_TOOLCHAIN=1.99.1' >> "$GITHUB_ENV"
       - name: Private repo access
         timeout-minutes: 2
         env:
-          KN_DEPLOY_KEYS: |
-            ${{ secrets.KN_DEPLOY_KEYS }}
-            ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
-            ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
-            ${{ secrets.KN_BILLING_DEPLOY_KEY != '' && 'kn-billing' || '' }}
-            ${{ secrets.KN_BILLING_DEPLOY_KEY }}
-          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
+          KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
+          KN_SDK_RUST_DEPLOY_KEY: ${{ secrets.KN_SDK_RUST_DEPLOY_KEY }}
         run: |
           set -euo pipefail
-          # One read-only key per repo; git reaches each repo through its own SSH host alias.
+          # One read-only key per repository; git reaches each through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}" | awk -v dir="$HOME/.ssh" '
-            /^-----BEGIN / { in_key = 1 }
-            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
-            in_key         { print >> file }
-            /^-----END /   { in_key = 0; close(file) }'
-          for key in ~/.ssh/deploy-*; do
-            [ -e "$key" ] || continue
-            repo=${key##*/deploy-}
-            chmod 600 "$key"
+          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
+            repo=${pair%%:*} var=${pair#*:}
+            [ -n "${!var:-}" ] || { echo "::warning::$var is not set: kelta-io/$repo is read with the job's token only"; continue; }
+            key=~/.ssh/deploy-$repo
+            printf '%s\n' "${!var}" > "$key" && chmod 600 "$key"
             printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
               "$repo" "$key" >> ~/.ssh/config
             git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
@@ -215,8 +184,15 @@ jobs:
         timeout-minutes: 5
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh preflight
+      - name: The Node SDK's build dependencies
+        # From phase 2 the list's installed-package probe runs the SDK this checkout builds (D9).
+        if: needs.plan.outputs.phase != '1'
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          corepack enable
+          pnpm install --frozen-lockfile --filter 'kn-sdk-web...'
       - name: Pull the images and build the runner image
         timeout-minutes: 40
         run: scripts/gate.sh prepare
@@ -224,17 +200,11 @@ jobs:
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.run) }}
         env:
           TOPOLOGY: ${{ matrix.topology }}
-          # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
-          # forwards this to the runner.
-          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.run) }}
         env:
           TOPOLOGY: ${{ matrix.topology }}
-          # Host-only Node artifact verification (Phase 2's kn-sdk-node probe); gate.sh never
-          # forwards this to the runner.
-          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN || github.token }}
         run: scripts/gate.sh run "$TOPOLOGY" 2
       - name: Upload the runs
         if: always()

@@ -49,7 +49,7 @@ class GatePlanTest(unittest.TestCase):
     def test_phase_one_default_stays_available(self):
         result, outputs = self.plan()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(outputs, {'phase': '1', 'run': '270', 'job': '585', 'out': 'out', 'toolchain': 'false'})
+        self.assertEqual(outputs, {'phase': '1', 'run': '270', 'job': '585', 'out': 'out'})
 
     def test_any_committed_phase_is_accepted_and_an_uncommitted_one_refused(self):
         for phase in ('2', '3', '12'):
@@ -73,20 +73,10 @@ class GatePlanTest(unittest.TestCase):
         self.assertEqual(upload['with']['path'], '${{ needs.plan.outputs.out }}/${{ matrix.topology }}/')
         self.assertTrue(upload['with']['name'].startswith('p${{ needs.plan.outputs.phase }}-gate-'))
 
-    def test_the_toolchain_step_runs_from_phase_2(self):
-        for phase in ('2', '3'):
-            self.track(f'acceptance/gate/p{phase}.yaml', LIST.format(phase=phase, run=300))
-            self.assertEqual(self.plan(phase)[1]['toolchain'], 'true')
-        self.assertEqual(self.plan('1')[1]['toolchain'], 'false')
-        self.track('candidates/phase-2.yaml')
-        self.assertEqual(self.plan('1', 'candidates/phase-2.yaml')[1]['toolchain'], 'true')
-        toolchain = next(step for step in self.workflow['jobs']['topology']['steps']
-                         if step.get('name') == 'Candidate metadata Rust toolchain')
-        self.assertEqual(toolchain['if'], "needs.plan.outputs.toolchain == 'true'")
-
     def test_a_push_runs_the_distributions_phase(self):
         (self.root / 'scripts').mkdir()
-        shutil.copy(ROOT / 'scripts/distribution.py', self.root / 'scripts/distribution.py')
+        for name in ('distribution.py', 'oci_verify.py'):
+            shutil.copy(ROOT / 'scripts' / name, self.root / 'scripts' / name)
         self.track('acceptance/gate/p3.yaml', LIST.format(phase=3, run=330))
         self.track('distribution.yaml', 'name: phase-3\nphase: 3\n')
         result, outputs = self.plan('')
@@ -121,19 +111,19 @@ class GatePlanTest(unittest.TestCase):
         self.assertNotIn('secrets.', yaml.safe_dump(plan))
         self.assertEqual(self.workflow['jobs']['report']['needs'], ['plan', 'topology'])
 
-    def test_untracked_missing_and_unsafe_candidates_fail(self):
-        (self.root / 'candidates').mkdir()
-        (self.root / 'candidates/untracked.yaml').write_text('fixture\n')
-        for path in ('candidates/untracked.yaml', 'candidates/missing.yaml',
-                     'candidates/../distribution.yaml', '/tmp/candidate.yaml', 'other.yaml'):
+    def test_untracked_missing_and_unsafe_distributions_fail(self):
+        (self.root / 'other').mkdir()
+        (self.root / 'other/untracked.yaml').write_text('fixture\n')
+        for path in ('other/untracked.yaml', 'other/missing.yaml',
+                     'other/../distribution.yaml', '/tmp/distribution.yaml', 'other.yaml'):
             with self.subTest(path=path):
                 self.assertNotEqual(self.plan(distribution=path)[0].returncode, 0)
 
     def test_symlink_and_invalid_phase_fail(self):
-        (self.root / 'candidates').mkdir()
-        (self.root / 'candidates/link.yaml').symlink_to('../distribution.yaml')
-        subprocess.run(['git', 'add', 'candidates/link.yaml'], cwd=self.root, check=True)
-        self.assertNotEqual(self.plan(distribution='candidates/link.yaml')[0].returncode, 0)
+        (self.root / 'other').mkdir()
+        (self.root / 'other/link.yaml').symlink_to('../distribution.yaml')
+        subprocess.run(['git', 'add', 'other/link.yaml'], cwd=self.root, check=True)
+        self.assertNotEqual(self.plan(distribution='other/link.yaml')[0].returncode, 0)
         for phase in ('0', '3', '../1', '1 ', '01'):
             with self.subTest(phase=phase):
                 self.assertNotEqual(self.plan(phase)[0].returncode, 0)

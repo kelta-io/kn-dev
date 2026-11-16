@@ -1,107 +1,65 @@
 name: distribution
 
-# distribution.yaml, one releasable Kelta Next platform (spec p1/12): scripts/distribution.py's
+# distribution.yaml, one releasable Kelta Next platform (spec p1/12, ops/monorepo D8): the tools'
 # tests and the gate runner's (scripts/gate_test.sh), then `distribution.py check` against the
-# repos, the registries and the stacks, on every change that can break the file: the file itself,
-# the kn build it pins (kn/Cargo.toml, kn/Cargo.lock), the compose files, the acceptance/ suites'
-# manifests (their @playwright/test is gate.playwright's version), the tools and the schema.
+# repository, the registry and the stacks, on every change that can break the file: the file
+# itself, the image map (monorepo/affects.toml), the compose files, the acceptance/ suites'
+# manifests (their @playwright/test is gate.playwright's version), the tools and the schema. A
+# history-form file (phases 1-4) is not checked: `pin` writes the current form.
 #
-# Secrets: KN_DEPLOY_KEYS (kn.yml's: kn-sdk-rust, kn-core, kn-identity, kn-edge) and
-# KN_GATE_DEPLOY_KEYS (kn-shell, kn-sdk-web), one read-only deploy key per private
-# repo, in the same format; optional KN_NOTIFY_DEPLOY_KEY and KN_BILLING_DEPLOY_KEY (one repo's
-# read-only key each, appended to the pack only when set). The job's own token reads the GHCR
-# packages (packages: read).
+# Secrets: KN_BILLING_DEPLOY_KEY and KN_SDK_RUST_DEPLOY_KEY, read-only deploy keys of the
+# out-of-tree module kn-billing and the kn-sdk-rust mirror. The job's own token reads this
+# repository and the GHCR packages (packages: read).
 
 on:
-  workflow_dispatch:
-    inputs:
-      candidate_request:
-        description: Closed JSON service commits/publisher IDs and Node artifact IDs
-        type: string
-        required: true
-      mirror_to_staging:
-        description: Copy the freshly verified candidate images to the staging registry (no release)
-        type: boolean
-        default: false
-        required: false
   pull_request:
     paths:
       - distribution.yaml
-      - kn/Cargo.toml
-      - kn/Cargo.lock
       - compose*.yaml
       - compose/**
+      - monorepo/affects.toml
       - schemas/distribution.schema.json
       - acceptance/*/package.json
       - acceptance/*/package-lock.json
+      - scripts/affected.py
       - scripts/distribution.py
-      - scripts/test_distribution.py
-      - scripts/test_distribution_phase.py
-      - scripts/staging_candidate.py
-      - scripts/test_staging_candidate.py
-      - scripts/candidate_*.py
-      - scripts/test_candidate_*.py
+      - scripts/oci_verify.py
+      - scripts/node_sdk_*.py
+      - scripts/test_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test-db.sh
-      - scripts/test_test_db.py
       - scripts/stack-origin.sh
-      - scripts/test_stack_origin.py
-      - scripts/test_gate_workflow.py
-      - scripts/test_gate_producers.py
-      - scripts/test_rust_ci.py
-      - .github/workflows/rust-ci.yml
-      - .github/actions/verify-candidate-source/**
-      - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
-      - .github/workflows/milestone.yml
-      - scripts/test_milestone_host_authority.py
-      - scripts/test_early_workflow_paths.py
   push:
     branches: [main]
     paths:
       - distribution.yaml
-      - kn/Cargo.toml
-      - kn/Cargo.lock
       - compose*.yaml
       - compose/**
+      - monorepo/affects.toml
       - schemas/distribution.schema.json
       - acceptance/*/package.json
       - acceptance/*/package-lock.json
+      - scripts/affected.py
       - scripts/distribution.py
-      - scripts/test_distribution.py
-      - scripts/test_distribution_phase.py
-      - scripts/staging_candidate.py
-      - scripts/test_staging_candidate.py
-      - scripts/candidate_*.py
-      - scripts/test_candidate_*.py
+      - scripts/oci_verify.py
+      - scripts/node_sdk_*.py
+      - scripts/test_*.py
       - scripts/requirements-distribution.txt
       - scripts/gate.sh
       - scripts/gate_test.sh
       - scripts/test-db.sh
-      - scripts/test_test_db.py
       - scripts/stack-origin.sh
-      - scripts/test_stack_origin.py
-      - scripts/test_gate_workflow.py
-      - scripts/test_gate_producers.py
-      - scripts/test_rust_ci.py
-      - .github/workflows/rust-ci.yml
-      - .github/actions/verify-candidate-source/**
-      - .github/actions/publish-candidate/**
       - .github/workflows/distribution.yml
       - .github/workflows/gate.yml
-      - .github/workflows/milestone.yml
-      - scripts/test_milestone_host_authority.py
-      - scripts/test_early_workflow_paths.py
 
 permissions:
   contents: read
 
 env:
-  # Cargo must use the same per-repository SSH deploy-key aliases as Git.
-  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   # uv 0.13.1 (astral-sh/uv release asset), by checksum; it installs Python 3.12 and the hashed
   # requirements.
   UV_VERSION: 0.13.1
@@ -110,53 +68,34 @@ env:
 jobs:
   distribution:
     name: distribution
-    runs-on: kelta-medium
-    timeout-minutes: 45
+    runs-on: kelta-small
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: read
     steps:
-      - name: Manual preparation boundary
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 1
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_RUN_ATTEMPT" == 1 ]]
       - uses: actions/checkout@v7
         with:
-          # `pin` and `check` read kn's commit and origin/main's history from this checkout.
+          # `check` reads platform.commit's history from this checkout.
           fetch-depth: 0
       - name: Private repo access
         timeout-minutes: 2
         env:
-          KN_DEPLOY_KEYS: |
-            ${{ secrets.KN_DEPLOY_KEYS }}
-            ${{ secrets.KN_NOTIFY_DEPLOY_KEY != '' && 'kn-notify' || '' }}
-            ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
-          KN_GATE_DEPLOY_KEYS: ${{ secrets.KN_GATE_DEPLOY_KEYS }}
-          KN_NOTIFY_DEPLOY_KEY: ${{ secrets.KN_NOTIFY_DEPLOY_KEY }}
-          # Additive and optional (spec p4/12 C29): kn-billing's own read-only key, once it exists.
           KN_BILLING_DEPLOY_KEY: ${{ secrets.KN_BILLING_DEPLOY_KEY }}
+          KN_SDK_RUST_DEPLOY_KEY: ${{ secrets.KN_SDK_RUST_DEPLOY_KEY }}
         run: |
           set -euo pipefail
-          # One read-only key per repo; git reaches each repo through its own SSH host alias.
+          # One read-only key per repository; git reaches each through its own SSH host alias.
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
-          { printf '%s\n%s\n' "${KN_DEPLOY_KEYS:-}" "${KN_GATE_DEPLOY_KEYS:-}";
-            if [[ -n "${KN_NOTIFY_DEPLOY_KEY:-}" ]]; then printf 'kn-notify\n%s\n' "$KN_NOTIFY_DEPLOY_KEY"; fi;
-            if [[ -n "${KN_BILLING_DEPLOY_KEY:-}" ]]; then printf 'kn-billing\n%s\n' "$KN_BILLING_DEPLOY_KEY"; fi; } | awk -v dir="$HOME/.ssh" '
-            /^-----BEGIN / { in_key = 1 }
-            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
-            in_key         { print >> file }
-            /^-----END /   { in_key = 0; close(file) }'
-          for key in ~/.ssh/deploy-*; do
-            [ -e "$key" ] || continue
-            repo=${key##*/deploy-}
-            chmod 600 "$key"
+          for pair in kn-billing:KN_BILLING_DEPLOY_KEY kn-sdk-rust:KN_SDK_RUST_DEPLOY_KEY; do
+            repo=${pair%%:*} var=${pair#*:}
+            [ -n "${!var:-}" ] || { echo "::warning::$var is not set: kelta-io/$repo is read with the job's token only"; continue; }
+            key=~/.ssh/deploy-$repo
+            printf '%s\n' "${!var}" > "$key" && chmod 600 "$key"
             printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
               "$repo" "$key" >> ~/.ssh/config
             git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
-            echo "Deploy key configured for kelta-io/${repo}"
           done
       - name: Python 3.12 and the requirements
         timeout-minutes: 5
@@ -177,85 +116,22 @@ jobs:
         timeout-minutes: 3
         # scripts/gate.sh against stubs of docker, timeout and curl (spec p1/12 → Test map).
         run: KN_GATE_TEST_PYTHON=python scripts/gate_test.sh
-      - name: Candidate metadata Rust toolchain
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 10
-        run: |
-          set -euo pipefail
-          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
-            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
-          "$HOME/.cargo/bin/rustup" toolchain install 1.99.1 --profile minimal
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo 'RUSTUP_TOOLCHAIN=1.99.1' >> "$GITHUB_ENV"
-      - name: Prepare verified candidate
-        id: candidate
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 25
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          KN_GATE_GH_TOKEN: ${{ secrets.KN_GATE_GH_TOKEN }}
-          KN_CANDIDATE_REQUEST: ${{ inputs.candidate_request }}
-        run: |
-          set -euo pipefail
-          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ -z "$(git status --porcelain --untracked-files=all)" ]]
-          directory=$(mktemp -d "$RUNNER_TEMP/verified-candidate.XXXXXXXX")
-          python scripts/candidate_request.py --output "$directory"
-          echo "directory=$directory" >> "$GITHUB_OUTPUT"
-      - name: Retain verified preparation
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verified-candidate-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ steps.candidate.outputs.directory }}
-          if-no-files-found: error
-          retention-days: 30
-      - name: Mirror verified candidate to staging
-        if: github.event_name == 'workflow_dispatch' && inputs.mirror_to_staging == true
-        timeout-minutes: 20
-        env:
-          VERIFIED_DIRECTORY: ${{ steps.candidate.outputs.directory }}
-          GHCR_TOKEN: ${{ github.token }}
-          REGISTRY: ${{ secrets.KN_STAGING_REGISTRY }}
-          REGISTRY_USERNAME: ${{ secrets.KN_STAGING_REGISTRY_USERNAME }}
-          REGISTRY_PASSWORD: ${{ secrets.KN_STAGING_REGISTRY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          plan=$(mktemp "$RUNNER_TEMP/staging-plan.XXXXXXXX")
-          python scripts/staging_candidate.py --directory "$VERIFIED_DIRECTORY" > "$plan"
-          [ -s "$plan" ]
-          [ -n "$REGISTRY" ] && [ -n "$REGISTRY_USERNAME" ] && [ -n "$REGISTRY_PASSWORD" ]
-          tool=$(mktemp -d "$RUNNER_TEMP/staging-crane.XXXXXXXX")
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/staging-auth.XXXXXXXX")
-          trap 'rm -rf "$tool" "$DOCKER_CONFIG"; rm -f "$plan"' EXIT
-          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 \
-            -o "$tool/crane.tar.gz" https://github.com/google/go-containerregistry/releases/download/v0.20.6/go-containerregistry_Linux_x86_64.tar.gz
-          echo "c1d593d01551f2c9a3df5ca0a0be4385a839bd9b86d4a76e18d7b17d16559127  $tool/crane.tar.gz" | sha256sum -c -
-          tar -xzf "$tool/crane.tar.gz" -C "$tool" crane
-          printf '%s' "$GHCR_TOKEN" | "$tool/crane" auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          printf '%s' "$REGISTRY_PASSWORD" | "$tool/crane" auth login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
-          {
-            echo '### Verified source candidate copied for staging preview'
-            echo 'Integration and release qualification remain pending.'
-            echo '| Service | Source commit | Digest |'
-            echo '|---|---|---|'
-          } >> "$GITHUB_STEP_SUMMARY"
-          while IFS=$'\t' read -r name commit image; do
-            target="$REGISTRY/kn/$name:$commit"
-            digest=${image#*@}
-            "$tool/crane" copy "$image" "$target"
-            [ "$("$tool/crane" digest "$target")" = "$digest" ]
-            # shellcheck disable=SC2016 # Markdown backticks are literal formatting.
-            printf '| %s | `%s` | `%s` |\n' "$name" "$commit" "$digest" >> "$GITHUB_STEP_SUMMARY"
-          done < "$plan"
       - name: Check distribution.yaml
-        if: github.event_name != 'workflow_dispatch'
         timeout-minutes: 12
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if ! python - <<'PY'
+          import sys
+          sys.path.insert(0, 'scripts')
+          from distribution import is_current, load_file
+          sys.exit(0 if is_current(load_file('distribution.yaml')) else 1)
+          PY
+          then
+            echo '::notice::distribution.yaml is the history form (phases 1-4): nothing to check until distribution.py pin writes the current form'
+            exit 0
+          fi
           python scripts/distribution.py check
           {
             echo "### distribution.yaml"
