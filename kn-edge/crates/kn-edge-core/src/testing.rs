@@ -1,0 +1,1725 @@
+//! Test helpers: fakes of core, kn-identity's keys and the settings layers, an access-token
+//! issuer with a key generated at test time, the edge builder, stub servers and log capture.
+//! Every value is obviously fake (`acme`, `*.example.test`); every key is generated per run.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::new_without_default,
+    dead_code,
+    missing_docs
+)]
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::future::Future;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::rsa::{KeyPair as RsaKeyPair, KeySize};
+use aws_lc_rs::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, RSA_PKCS1_SHA256};
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use futures::FutureExt as _;
+use futures::future::BoxFuture;
+use http::{HeaderMap, HeaderName, HeaderValue, Version};
+use jiff::Timestamp;
+use kn_config::Secret;
+use kn_db::TenantId;
+use kn_rate::wire::{Admission, Context, ContextCreate, Decision, DecisionKind, LimitingKey, Phase, Verdict};
+use kn_routes::Route;
+use kn_settings::{
+    Definition, LayerSource, Layers, PlatformValue, Registry, Scope, Settings, SettingsError, TenantLayer,
+    TenantSnapshot, TenantValue, Tier, View,
+};
+use serde_json::{Value, json};
+use tracing::instrument::WithSubscriber as _;
+use uuid::Uuid;
+
+use crate::audit::reporter::{AuditReport, ReportError};
+use crate::authz::PolicyDoc;
+use crate::bootstrap::{IssuerBase, ProxyProtocol, PublicScheme, UpstreamUrl, Upstreams};
+use crate::clients::{CallError, CoreApi, KeySource, RateError};
+use crate::guest::{self, GuestDebit, GuestLedger, LedgerAnswer};
+use crate::pat::{LastUsed, PatDoc};
+use crate::pipeline::{Edge, EdgeOptions, RequestHead};
+use crate::principal::Principal;
+use crate::settings::{self, Values};
+use crate::tenant::TenantDoc;
+use crate::usage::UsageReport;
+
+/// A fake `KN_INTERNAL_TOKEN`.
+pub const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
+
+/// The seeded platform route policies.
+pub const SEEDED_POLICIES: &str = include_str!("../package/route-policies.cedar");
+
+/// The default `Host` of [`head`].
+pub const APP_HOST: &str = "app.example.test";
+
+/// A PEM block of `der`.
+pub fn pem(label: &str, der: &[u8]) -> String {
+    let body = STANDARD.encode(der);
+    let lines: Vec<&str> = body
+        .as_bytes()
+        .chunks(64)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect();
+    format!("-----BEGIN {label}-----\n{}\n-----END {label}-----", lines.join("\n"))
+}
+
+/// A fresh P-256 PKCS#8 PEM private key.
+pub fn signing_key_pem() -> String {
+    let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &SystemRandom::new()).unwrap();
+    pem("PRIVATE KEY", doc.as_ref())
+}
+
+/// What a log capture collected.
+#[derive(Clone, Default)]
+pub struct LogBuffer(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl LogBuffer {
+    fn subscriber(&self) -> impl tracing::Subscriber + Send + Sync + 'static {
+        let writer = self.clone();
+        tracing_subscriber::fmt()
+            .with_writer(move || writer.clone())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::TRACE)
+            .finish()
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+/// Captures what this thread logs until the guard drops: on a `current_thread` runtime, that
+/// covers every spawned task.
+pub fn capture_logs_guard() -> (LogBuffer, tracing::subscriber::DefaultGuard) {
+    let buffer = LogBuffer::default();
+    let guard = tracing::subscriber::set_default(buffer.subscriber());
+    (buffer, guard)
+}
+
+/// Runs `f` and returns what it logged.
+pub fn capture_logs(f: impl FnOnce()) -> String {
+    let buffer = LogBuffer::default();
+    tracing::subscriber::with_default(buffer.subscriber(), f);
+    buffer.text()
+}
+
+/// Awaits `future` and returns its output and what it logged.
+pub async fn capture_logs_async<F: Future>(future: F) -> (F::Output, String) {
+    let buffer = LogBuffer::default();
+    let output = future.with_subscriber(buffer.subscriber()).await;
+    (output, buffer.text())
+}
+
+/// A stub HTTP server on loopback; stopped on drop.
+pub struct TestServer {
+    addr: SocketAddr,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl TestServer {
+    /// Its address as an upstream URL.
+    pub fn upstream(&self) -> UpstreamUrl {
+        UpstreamUrl::parse(&format!("http://{}", self.addr)).unwrap()
+    }
+}
+
+impl Drop for TestServer {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Serves `app` on a loopback port.
+pub async fn serve(app: axum::Router) -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    TestServer { addr, task }
+}
+
+/// A loopback listener that accepts connections and never answers.
+pub async fn silent_listener() -> TestServer {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            held.push(socket);
+        }
+    });
+    TestServer { addr, task }
+}
+
+/// The edge's compiled definitions and the two foreign keys the rate policies read, which core's
+/// registry serves beside them.
+fn served_definitions() -> Vec<Definition> {
+    let login: Definition = serde_json::from_value(json!({
+        "key": "identity.rate-limit.login-page-per-minute", "label": "login", "category": "security",
+        "schema": {"type": ["integer", "null"], "minimum": 1, "maximum": 1_000_000}, "default": null,
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "kn-identity"
+    }))
+    .unwrap();
+    let per_day: Definition = serde_json::from_value(json!({
+        "key": "quota.api-calls-per-day", "label": "calls", "category": "quota",
+        "schema": {"type": ["integer", "null"], "minimum": 0}, "default": null,
+        "allowedScopes": ["platform", "tier", "tenant"], "exposure": "admin", "owner": "core"
+    }))
+    .unwrap();
+    let default_tier: Definition = serde_json::from_value(json!({
+        "key": "tenancy.default-tier", "label": "tier", "category": "tenancy",
+        "schema": {"type": "string"}, "default": "PROFESSIONAL",
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
+    }))
+    .unwrap();
+    // kn-core's: the app's origin, which the isolated origin may never be (kn-dev spec p4/14 C2).
+    let public_base_url: Definition = serde_json::from_value(json!({
+        "key": "platform.public-base-url", "label": "base", "category": "platform",
+        "schema": {"type": "string"}, "default": "",
+        "allowedScopes": ["platform"], "exposure": "platform", "owner": "core"
+    }))
+    .unwrap();
+    settings::definitions()
+        .into_iter()
+        .chain([login, per_day, default_tier, public_base_url])
+        .collect()
+}
+
+/// kn-core's three guest budget definitions.
+fn guest_definitions() -> [Definition; 3] {
+    let record = |key: &str, schema: Value, default: Value| {
+        json!({"key": key, "label": key, "category": "quota", "schema": schema, "default": default,
+            "allowedScopes": ["platform", "tenant"], "exposure": "admin", "protected": true,
+            "owner": "core"})
+    };
+    let daily = json!({"type": ["integer", "null"], "minimum": 0});
+    [
+        record(guest::CALLS_PER_DAY, daily.clone(), Value::Null),
+        record(guest::RECORDS_PER_DAY, daily, Value::Null),
+        record(
+            guest::MAX_CONCURRENT,
+            json!({"type": "integer", "minimum": 1, "maximum": 1024}),
+            json!(4),
+        ),
+    ]
+    .map(|record| serde_json::from_value::<Definition>(record).unwrap())
+}
+
+/// Platform values with the guest budgets defined and nothing set.
+pub fn guest_default_values() -> Values {
+    let registry = Registry::from_layers(Layers {
+        definitions: served_definitions().into_iter().chain(guest_definitions()).collect(),
+        tiers: Vec::new(),
+        values: Vec::new(),
+        tenant: None,
+    });
+    Values::of_view(View::new(Arc::new(registry), None))
+}
+
+fn registry_with(values: &[(&str, Value)]) -> Registry {
+    Registry::from_layers(Layers {
+        definitions: served_definitions(),
+        tiers: Vec::new(),
+        values: values
+            .iter()
+            .map(|(key, value)| PlatformValue {
+                scope: Scope::Platform,
+                tier_id: None,
+                key: (*key).to_owned(),
+                value: value.clone(),
+            })
+            .collect(),
+        tenant: None,
+    })
+}
+
+/// Platform values with `values` set over the compiled definitions.
+pub fn values_with(values: &[(&str, Value)]) -> Values {
+    Values::of_view(View::new(Arc::new(registry_with(values)), None))
+}
+
+/// A tenant's values: `platform` at the platform scope, `tenant` at the tenant scope.
+pub fn tenant_values_with(platform: &[(&str, Value)], tenant: &[(&str, Value)]) -> Values {
+    let id = Uuid::now_v7();
+    let snapshot = TenantSnapshot::new(
+        TenantId::from_uuid(id).unwrap(),
+        TenantLayer {
+            tenant_id: id,
+            edition: None,
+            values: tenant
+                .iter()
+                .map(|(key, value)| TenantValue {
+                    scope: Scope::Tenant,
+                    profile_id: None,
+                    key: (*key).to_owned(),
+                    value: value.clone(),
+                })
+                .collect(),
+        },
+    );
+    Values::of_view(View::new(Arc::new(registry_with(platform)), Some(Arc::new(snapshot))))
+}
+
+/// A core-like route: tenant, root base, `required`, `API_ACCESS`.
+pub fn route(id: &str, path: &str) -> Route {
+    serde_json::from_value(json!({
+        "id": id, "owner": "kn-core", "base": "root", "tenant": true, "path": path,
+        "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"
+    }))
+    .unwrap()
+}
+
+/// Upstream addresses on loopback (never connected to by the core crate's tests).
+pub fn upstreams() -> Upstreams {
+    let url = |port: u16| Some(UpstreamUrl::parse(&format!("http://127.0.0.1:{port}")).unwrap());
+    Upstreams {
+        core: url(18080),
+        notify: url(18084),
+        identity: url(18081),
+        identity_internal: url(18082),
+        shell: url(18083),
+        cli: url(18085),
+    }
+}
+
+/// The route table of the Phase 1 services: the edge's own package routes, core's API routes,
+/// kn-identity's issuer routes and the shell's.
+pub fn route_feed(version: i64) -> Value {
+    let package: Value = serde_json::from_str(include_str!("../package/routes.json")).unwrap();
+    let mut routes: Vec<Value> = package["routes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let mut r = r.clone();
+            r["owner"] = json!("kn-edge");
+            r
+        })
+        .collect();
+    routes.extend([
+        json!({"id": "core.api", "owner": "kn-core", "base": "root", "tenant": true, "path": "/api/**",
+            "target": {"service": "kn-core"}, "auth": "required", "permission": "API_ACCESS"}),
+        json!({"id": "core.api.admin", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/admin/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin"]}),
+        json!({"id": "core.api.tenants", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/tenants", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "optional", "permission": "API_ACCESS"}),
+        json!({"id": "core.api.tenants.one", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/tenants/*", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "optional", "permission": "API_ACCESS"}),
+        json!({"id": "realtime.socket", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/ws/realtime", "methods": ["GET"], "target": {"service": "kn-core"},
+            "auth": "required", "permission": "API_ACCESS", "kind": "ws"}),
+        json!({"id": "core.modules.routes", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/modules/**", "target": {"handler": "module-routes"}, "auth": "public"}),
+        json!({"id": "identity.tenant", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/**", "target": {"service": "kn-identity"}, "auth": "public",
+            "forwardCredentials": true, "cors": "upstream", "responseHeaders": "identity"}),
+        json!({"id": "core.api.me.tokens.mint", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/me/tokens", "methods": ["POST"], "target": {"service": "kn-core"},
+            "auth": "required", "permission": "API_ACCESS", "tags": ["credential-issuance"]}),
+        json!({"id": "identity.claim-links", "owner": "kn-identity", "base": "issuer", "tenant": true,
+            "path": "/claim-links", "methods": ["POST", "OPTIONS"], "target": {"service": "kn-identity"},
+            "auth": "required", "cors": "upstream", "responseHeaders": "identity",
+            "tags": ["credential-issuance"]}),
+        json!({"id": "shell.root", "owner": "kn-shell", "base": "root", "tenant": false, "path": "/",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
+            "responseHeaders": "shell"}),
+        json!({"id": "shell.assets", "owner": "kn-shell", "base": "root", "tenant": false,
+            "path": "/ui/shell/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"},
+            "auth": "public", "responseHeaders": "shell"}),
+        json!({"id": "shell.pages", "owner": "kn-shell", "base": "root", "tenant": true, "path": "/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
+            "responseHeaders": "shell"}),
+        // kn-dev spec p4/14 C3: the one route of the isolated host.
+        json!({"id": "core.ui.isolated", "owner": "core", "base": "isolated-ui", "tenant": true,
+            "path": "/module-ui/**", "methods": ["GET", "HEAD"], "target": {"service": "kn-core"},
+            "auth": "public", "forwardCredentials": false, "cors": "upstream",
+            "responseHeaders": "isolated-ui"}),
+    ]);
+    json!({"version": version, "routes": routes})
+}
+
+/// The derived routes (kn-dev spec p4/06 C3) of module `acc-x`, as core serves them in a tenant
+/// document's `moduleRoutes`: `plans` (`GET`, `API_ACCESS`), `checkout` (`POST`,
+/// `ACC_X__CHECKOUT`, a 4096-byte body cap), `events` (`sse`), `live` (`ws`) and the `public`
+/// `hook` (`POST /webhooks/stripe`).
+pub fn module_routes() -> Value {
+    let file = kn_routes::module::check_value(&json!({
+        "formatVersion": 1,
+        "routes": [
+            {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+            {"key": "checkout", "path": "/checkout-sessions", "methods": ["POST"], "auth": "required",
+             "permission": "ACC_X__CHECKOUT", "maxBodyBytes": 4096},
+            {"key": "events", "path": "/events", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "sse"},
+            {"key": "live", "path": "/live", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "ws"},
+            {"key": "hook", "path": "/webhooks/stripe", "methods": ["POST"], "auth": "public"},
+        ]
+    }))
+    .unwrap();
+    serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap()
+}
+
+/// The exact Notify route contract from protocol source ea1b39d, appended to the ordinary feed.
+pub fn notify_route_feed(version: i64) -> Value {
+    let mut feed = route_feed(version);
+    let package: Value = serde_json::from_str(include_str!("../fixtures/notify-routes.json")).unwrap();
+    for route in package["routes"].as_array().unwrap() {
+        let mut route = route.clone();
+        route["owner"] = package["owner"].clone();
+        feed["routes"].as_array_mut().unwrap().push(route);
+    }
+    feed
+}
+
+/// A request head from a loopback peer over HTTP/1.1; `Host` defaults to [`APP_HOST`].
+pub fn head(method: &str, target: &str, headers: &[(&str, &str)]) -> RequestHead {
+    let mut map = HeaderMap::new();
+    if !headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("host")) {
+        map.insert(http::header::HOST, HeaderValue::from_static(APP_HOST));
+    }
+    for (name, value) in headers {
+        map.append(
+            HeaderName::from_bytes(name.as_bytes()).unwrap(),
+            HeaderValue::from_str(value).unwrap(),
+        );
+    }
+    let content_length = map
+        .get(http::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
+    RequestHead {
+        method: method.to_owned(),
+        target: target.as_bytes().to_vec(),
+        version: Version::HTTP_11,
+        headers: map,
+        peer: "127.0.0.1:40000".parse().unwrap(),
+        proxy_source: None,
+        chunked: false,
+        content_length,
+    }
+}
+
+/// [`head`] with the builder's user's access token.
+pub fn authorized(builder: &EdgeBuilder, method: &str, target: &str, extra: &[(&str, &str)]) -> RequestHead {
+    let authorization = format!("Bearer {}", builder.token());
+    let mut headers: Vec<(&str, &str)> = vec![("authorization", authorization.as_str())];
+    headers.extend_from_slice(extra);
+    head(method, target, &headers)
+}
+
+/// An access-token issuer with an RSA 2048 key generated at test time.
+pub struct TestIssuer {
+    key: RsaKeyPair,
+    kid: String,
+}
+
+impl TestIssuer {
+    pub fn new() -> Self {
+        let key = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
+        Self {
+            key,
+            kid: Uuid::now_v7().to_string(),
+        }
+    }
+
+    pub fn kid(&self) -> &str {
+        &self.kid
+    }
+
+    /// The public key as a JWKS.
+    pub fn jwks(&self) -> Value {
+        use aws_lc_rs::signature::KeyPair as _;
+        let public = self.key.public_key();
+        let n = public.modulus().big_endian_without_leading_zero();
+        let e = public.exponent().big_endian_without_leading_zero();
+        json!({"keys": [{
+            "kty": "RSA", "use": "sig", "alg": "RS256", "kid": self.kid,
+            "n": URL_SAFE_NO_PAD.encode(n), "e": URL_SAFE_NO_PAD.encode(e),
+        }]})
+    }
+
+    /// kn-identity's access-token header.
+    pub fn header(&self) -> Value {
+        json!({"typ": "at+jwt", "alg": "RS256", "kid": self.kid})
+    }
+
+    /// An RS256 signature of `message`.
+    pub fn sign_bytes(&self, message: &[u8]) -> Vec<u8> {
+        let mut signature = vec![0; self.key.public_modulus_len()];
+        self.key
+            .sign(&RSA_PKCS1_SHA256, &SystemRandom::new(), message, &mut signature)
+            .unwrap();
+        signature
+    }
+
+    /// A compact JWS of `claims` under `header`, signed with this key whatever the header says.
+    pub fn sign(&self, header: &Value, claims: &Value) -> String {
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(header.to_string()),
+            URL_SAFE_NO_PAD.encode(claims.to_string())
+        );
+        let signature = self.sign_bytes(input.as_bytes());
+        format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature))
+    }
+}
+
+struct CoreState {
+    tenants: HashMap<Uuid, TenantDoc>,
+    routes: Value,
+    policies: PolicyDoc,
+    tenant_policy_versions: HashMap<Uuid, u64>,
+    tenant_policy_docs: HashMap<Uuid, crate::tenant_policies::TenantPolicyDoc>,
+    /// Tenant → the `moduleRoutes` member of its generated document.
+    module_routes: HashMap<Uuid, Value>,
+    /// User → (the tenant core serves it under, the principal).
+    principals: HashMap<Uuid, (Uuid, Principal)>,
+    /// (tenant, sha256) → the token.
+    pats: HashMap<(Uuid, String), PatDoc>,
+    /// Every last-used batch core accepted.
+    last_used: Vec<LastUsed>,
+    /// Every usage batch core accepted.
+    quota_usage: Vec<UsageReport>,
+    audit_reports: Vec<AuditReport>,
+}
+
+type PrincipalPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
+/// What the fake ledger answers the next admission.
+#[derive(Clone, Copy, Debug)]
+pub enum RateReply {
+    /// A denial on `key`; `retry_after_ms` absent is a budget of zero.
+    Deny {
+        key: LimitingKey,
+        burst: u64,
+        retry_after_ms: Option<u64>,
+    },
+    /// `503`.
+    Unavailable,
+    /// An allow that echoes another sequence.
+    WrongEcho,
+    /// Core refuses the call for `reason` (`context`, `fenced`, `recovering`, …).
+    Refused(&'static str),
+}
+
+#[derive(Default)]
+struct RateFake {
+    contexts: usize,
+    refuse_contexts: bool,
+    admits: Vec<Admission>,
+    script: VecDeque<RateReply>,
+}
+
+/// A fake of core's internal API.
+pub struct FakeCore {
+    rate: Mutex<RateFake>,
+    state: Mutex<CoreState>,
+    fail: AtomicBool,
+    failing: Mutex<HashSet<&'static str>>,
+    route_calls: AtomicUsize,
+    policy_calls: AtomicUsize,
+    principal_calls: AtomicUsize,
+    principal_pause: Mutex<Option<PrincipalPause>>,
+    tenant_policy_pause: Mutex<Option<PrincipalPause>>,
+    policy_pause: Mutex<Option<PrincipalPause>>,
+    tenant_calls: AtomicUsize,
+    tenant_policy_calls: AtomicUsize,
+    pat_calls: AtomicUsize,
+    authz_head_calls: AtomicUsize,
+    authz_heads: Mutex<HashMap<Uuid, u64>>,
+    audit_calls: Mutex<Vec<AuditReport>>,
+    audit_failures: AtomicUsize,
+    audit_refused: AtomicBool,
+}
+
+impl Default for FakeCore {
+    fn default() -> Self {
+        Self {
+            rate: Mutex::default(),
+            state: Mutex::new(CoreState {
+                tenants: HashMap::new(),
+                routes: route_feed(1),
+                policies: PolicyDoc {
+                    version: 1,
+                    policies: SEEDED_POLICIES.to_owned(),
+                },
+                tenant_policy_versions: HashMap::new(),
+                tenant_policy_docs: HashMap::new(),
+                module_routes: HashMap::new(),
+                principals: HashMap::new(),
+                pats: HashMap::new(),
+                last_used: Vec::new(),
+                quota_usage: Vec::new(),
+                audit_reports: Vec::new(),
+            }),
+            fail: AtomicBool::new(false),
+            failing: Mutex::new(HashSet::new()),
+            route_calls: AtomicUsize::new(0),
+            policy_calls: AtomicUsize::new(0),
+            principal_calls: AtomicUsize::new(0),
+            principal_pause: Mutex::new(None),
+            tenant_policy_pause: Mutex::new(None),
+            policy_pause: Mutex::new(None),
+            tenant_calls: AtomicUsize::new(0),
+            tenant_policy_calls: AtomicUsize::new(0),
+            pat_calls: AtomicUsize::new(0),
+            authz_head_calls: AtomicUsize::new(0),
+            authz_heads: Mutex::new(HashMap::new()),
+            audit_calls: Mutex::new(Vec::new()),
+            audit_failures: AtomicUsize::new(0),
+            audit_refused: AtomicBool::new(false),
+        }
+    }
+}
+
+fn at(seconds: i64) -> Timestamp {
+    Timestamp::from_second(seconds).unwrap()
+}
+
+impl FakeCore {
+    fn state(&self) -> std::sync::MutexGuard<'_, CoreState> {
+        self.state.lock().unwrap()
+    }
+
+    fn down(&self, endpoint: &'static str) -> Result<(), CallError> {
+        if self.fail.load(Ordering::SeqCst) || self.failing.lock().unwrap().contains(endpoint) {
+            Err(CallError::Unavailable("core is down (test)".into()))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Every call fails while `fail` is set.
+    pub fn fail_calls(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    /// Calls to `endpoint` (`tenants`, `routes`, `policies`, `principals`, `pats`,
+    /// `pats-last-used`, `quota-usage`) fail while `fail` is set.
+    pub fn fail_endpoint(&self, endpoint: &'static str, fail: bool) {
+        let mut failing = self.failing.lock().unwrap();
+        if fail {
+            failing.insert(endpoint);
+        } else {
+            failing.remove(endpoint);
+        }
+    }
+
+    pub fn add_tenant(&self, slug: &str, status: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        self.state().tenants.insert(
+            id,
+            TenantDoc {
+                id,
+                slug: slug.to_owned(),
+                status: status.to_owned(),
+                status_changed_at: Timestamp::UNIX_EPOCH,
+            },
+        );
+        id
+    }
+
+    pub fn set_tenant_status(&self, id: Uuid, status: &str) {
+        if let Some(tenant) = self.state().tenants.get_mut(&id) {
+            tenant.status = status.to_owned();
+        }
+    }
+
+    pub fn set_tenant_status_changed(&self, id: Uuid, seconds: i64) {
+        if let Some(tenant) = self.state().tenants.get_mut(&id) {
+            tenant.status_changed_at = at(seconds);
+        }
+    }
+
+    pub fn remove_tenant(&self, id: Uuid) {
+        self.state().tenants.remove(&id);
+    }
+
+    pub fn set_routes(&self, feed: Value) {
+        self.state().routes = feed;
+    }
+
+    pub fn route_calls(&self) -> usize {
+        self.route_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn set_policies(&self, version: i64, text: &str) {
+        self.state().policies = PolicyDoc {
+            version,
+            policies: text.to_owned(),
+        };
+    }
+
+    /// Captures the next platform set's answer before pausing its delivery.
+    pub fn pause_next_policies(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.policy_pause.lock().unwrap() = Some(pause.clone());
+        pause
+    }
+
+    pub fn policy_calls(&self) -> usize {
+        self.policy_calls.load(Ordering::SeqCst)
+    }
+
+    /// A principal of `tenant` with `status` and `permissions`; its user id.
+    pub fn add_principal(&self, tenant: Uuid, status: &str, permissions: &[&str]) -> Uuid {
+        let user = Uuid::now_v7();
+        let principal = Principal {
+            user_id: user,
+            tenant_id: tenant,
+            user_type: "INTERNAL".to_owned(),
+            status: status.to_owned(),
+            status_changed_at: Timestamp::UNIX_EPOCH,
+            profile_id: Some(Uuid::now_v7()),
+            system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
+            platform_admin: false,
+        };
+        let mut state = self.state();
+        state.principals.insert(user, (tenant, principal));
+        *state.tenant_policy_versions.entry(tenant).or_default() += 1;
+        user
+    }
+
+    /// Core now answers `user` under `tenant`, with the principal's own tenant unchanged.
+    pub fn move_principal(&self, user: Uuid, tenant: Uuid) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.0 = tenant;
+        }
+    }
+
+    /// Captures the next principal RPC reply and pauses its delivery until released.
+    pub fn pause_next_principal(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.principal_pause.lock().unwrap() = Some(pause.clone());
+        pause
+    }
+
+    pub fn set_principal_profile(&self, user: Uuid, profile: Option<Uuid>) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.profile_id = profile;
+        }
+    }
+
+    pub fn set_principal_status_changed(&self, user: Uuid, seconds: i64) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.status_changed_at = at(seconds);
+        }
+    }
+
+    pub fn set_principal_type(&self, user: Uuid, user_type: &str) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.user_type = user_type.to_owned();
+        }
+    }
+
+    pub fn set_principal_permissions(&self, user: Uuid, permissions: &[&str]) {
+        let mut state = self.state();
+        if let Some(entry) = state.principals.get_mut(&user) {
+            entry.1.system_permissions = permissions.iter().map(|p| (*p).to_owned()).collect();
+            let tenant = entry.1.tenant_id;
+            *state.tenant_policy_versions.entry(tenant).or_default() += 1;
+        }
+    }
+
+    /// The `moduleRoutes` member of `tenant`'s generated document from now on (kn-dev spec p4/06
+    /// C8); `None` serves a document without the member. Nothing is announced: a test reloads
+    /// the tenant or delivers the config event itself.
+    pub fn set_module_routes(&self, tenant: Uuid, routes: Option<Value>) {
+        let mut state = self.state();
+        match routes {
+            Some(routes) => state.module_routes.insert(tenant, routes),
+            None => state.module_routes.remove(&tenant),
+        };
+    }
+
+    /// Advances `tenant`'s document generation, as a change of an authorization input does.
+    pub fn bump_tenant_policy(&self, tenant: Uuid) -> u64 {
+        let mut state = self.state();
+        let version = state.tenant_policy_versions.entry(tenant).or_default();
+        *version += 1;
+        *version
+    }
+
+    /// Explicit malformed/delayed document fixture; no production policy editing API exists.
+    pub fn set_tenant_policy_document(&self, tenant: Uuid, doc: crate::tenant_policies::TenantPolicyDoc) {
+        self.state().tenant_policy_docs.insert(tenant, doc);
+    }
+
+    /// Captures the next lifecycle RPC answer before pausing its delivery.
+    pub fn pause_next_tenant_policy(&self) -> PrincipalPause {
+        let pause = (
+            Arc::new(tokio::sync::Notify::new()),
+            Arc::new(tokio::sync::Notify::new()),
+        );
+        *self.tenant_policy_pause.lock().unwrap() = Some(pause.clone());
+        pause
+    }
+
+    pub fn principal_calls(&self) -> usize {
+        self.principal_calls.load(Ordering::SeqCst)
+    }
+
+    /// Lifecycle document fetches; request decisions must not increment this counter.
+    pub fn tenant_policy_calls(&self) -> usize {
+        self.tenant_policy_calls.load(Ordering::SeqCst)
+    }
+
+    /// What core's `authz-head` answers for `tenant` from now on (none: the call fails).
+    pub fn set_authz_head(&self, tenant: Uuid, generation: u64) {
+        self.authz_heads.lock().unwrap().insert(tenant, generation);
+    }
+
+    /// Calls to `GET /internal/tenants/{id}/authz-head`.
+    pub fn authz_head_calls(&self) -> usize {
+        self.authz_head_calls.load(Ordering::SeqCst)
+    }
+
+    pub fn tenant_calls(&self) -> usize {
+        self.tenant_calls.load(Ordering::SeqCst)
+    }
+}
+
+impl FakeCore {
+    /// A live token of `user` in `tenant`: the token, its hash and core's answer.
+    pub fn add_pat(&self, tenant: Uuid, user: Uuid, expires_at: Timestamp) -> (String, String, PatDoc) {
+        let random: String = Uuid::now_v7().simple().to_string() + &Uuid::new_v4().simple().to_string();
+        let token = format!("klt_{}", &random[random.len() - 40..]);
+        let hash = crate::pat::sha256_hex(&token);
+        let doc = PatDoc {
+            id: Uuid::now_v7(),
+            user_id: user,
+            expires_at,
+        };
+        self.state().pats.insert((tenant, hash.clone()), doc.clone());
+        (token, hash, doc)
+    }
+
+    /// Calls to `GET /internal/pats/…`.
+    pub fn pat_calls(&self) -> usize {
+        self.pat_calls.load(Ordering::SeqCst)
+    }
+
+    /// The last-used batches core accepted.
+    pub fn last_used_reports(&self) -> Vec<LastUsed> {
+        self.state().last_used.clone()
+    }
+
+    /// The usage batches core accepted.
+    pub fn quota_usage_reports(&self) -> Vec<UsageReport> {
+        self.state().quota_usage.clone()
+    }
+
+    /// Every `POST /internal/audit-events` body, in order, failed calls included.
+    pub fn audit_calls(&self) -> Vec<AuditReport> {
+        self.audit_calls.lock().unwrap().clone()
+    }
+
+    /// The audit reports core took.
+    pub fn audit_reports(&self) -> Vec<AuditReport> {
+        self.state().audit_reports.clone()
+    }
+
+    /// The next `calls` audit reports fail.
+    pub fn fail_next_audit_events(&self, calls: usize) {
+        self.audit_failures.store(calls, Ordering::SeqCst);
+    }
+
+    /// Audit reports answer `400` while `refused` is set.
+    pub fn refuse_audit_events(&self, refused: bool) {
+        self.audit_refused.store(refused, Ordering::SeqCst);
+    }
+}
+
+impl FakeCore {
+    /// The admissions asked for, in order.
+    pub fn rate_admits(&self) -> Vec<Admission> {
+        self.rate.lock().unwrap().admits.clone()
+    }
+
+    /// The contexts created.
+    pub fn rate_contexts(&self) -> usize {
+        self.rate.lock().unwrap().contexts
+    }
+
+    /// Context creation fails (a call error) while `refuse` holds.
+    pub fn fail_rate_contexts(&self, refuse: bool) {
+        self.rate.lock().unwrap().refuse_contexts = refuse;
+    }
+
+    /// The next admission answers `reply`; with none scripted it allows.
+    pub fn rate_reply(&self, reply: RateReply) {
+        self.rate.lock().unwrap().script.push_back(reply);
+    }
+}
+
+impl CoreApi for FakeCore {
+    fn rate_context_create<'a>(
+        &'a self,
+        _body: &'a ContextCreate,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<Context, RateError>> {
+        let mut rate = self.rate.lock().unwrap();
+        rate.contexts += 1;
+        if rate.refuse_contexts {
+            return async { Err(RateError::Call(CallError::Unavailable("context create (test)".into()))) }.boxed();
+        }
+        async { Ok(Context::new(Uuid::now_v7(), Uuid::now_v7())) }.boxed()
+    }
+
+    fn rate_admit<'a>(&'a self, body: &'a Admission, _timeout: Duration) -> BoxFuture<'a, Result<Decision, RateError>> {
+        let mut rate = self.rate.lock().unwrap();
+        rate.admits.push(body.clone());
+        let reply = rate.script.pop_front();
+        drop(rate);
+        let phase = match body {
+            Admission::Preauth(_) => Phase::Preauth,
+            Admission::Postauth(_) | Admission::Guest(_) => Phase::Postauth,
+        };
+        let mut decision = Decision {
+            kind: DecisionKind::Kind,
+            context_id: body.context_id(),
+            sequence: body.sequence(),
+            policy_revision: body.policy_revision().to_owned(),
+            decision: Verdict::Allow,
+            limiting_key: LimitingKey::None,
+            burst: Some(100),
+            remaining: Some(99),
+            retry_after_ms: None,
+            phase,
+            realm: body.realm(),
+        };
+        match reply {
+            Some(RateReply::Deny {
+                key,
+                burst,
+                retry_after_ms,
+            }) => {
+                decision.decision = Verdict::Deny;
+                decision.limiting_key = key;
+                decision.burst = Some(burst);
+                decision.remaining = Some(0);
+                decision.retry_after_ms = retry_after_ms;
+            }
+            Some(RateReply::Unavailable) => {
+                return async { Err(RateError::Refused("storage".to_owned())) }.boxed();
+            }
+            Some(RateReply::WrongEcho) => decision.sequence += 1,
+            Some(RateReply::Refused(reason)) => {
+                return async move { Err(RateError::Refused(reason.to_owned())) }.boxed();
+            }
+            None => {}
+        }
+        async move { Ok(decision) }.boxed()
+    }
+
+    fn tenants(&self) -> BoxFuture<'_, Result<Vec<TenantDoc>, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("tenants")
+            .map(|()| self.state().tenants.values().cloned().collect());
+        async move { answer }.boxed()
+    }
+
+    fn tenant(&self, id: Uuid) -> BoxFuture<'_, Result<TenantDoc, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("tenants")
+            .and_then(|()| self.state().tenants.get(&id).cloned().ok_or(CallError::NotFound));
+        async move { answer }.boxed()
+    }
+
+    fn tenant_by_slug<'a>(&'a self, slug: &'a str) -> BoxFuture<'a, Result<TenantDoc, CallError>> {
+        self.tenant_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("tenants").and_then(|()| {
+            self.state()
+                .tenants
+                .values()
+                .find(|tenant| tenant.slug == slug)
+                .cloned()
+                .ok_or(CallError::NotFound)
+        });
+        async move { answer }.boxed()
+    }
+
+    fn authz_head(&self, tenant: Uuid) -> BoxFuture<'_, Result<u64, CallError>> {
+        self.authz_head_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .authz_heads
+            .lock()
+            .unwrap()
+            .get(&tenant)
+            .copied()
+            .ok_or_else(|| CallError::Unavailable("no authz head".into()));
+        async move { answer }.boxed()
+    }
+
+    fn edge_routes(&self) -> BoxFuture<'_, Result<Value, CallError>> {
+        self.route_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("routes").map(|()| self.state().routes.clone());
+        async move { answer }.boxed()
+    }
+
+    fn edge_route_policies(&self) -> BoxFuture<'_, Result<PolicyDoc, CallError>> {
+        self.policy_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("policies").map(|()| self.state().policies.clone());
+        let pause = self.policy_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
+    }
+
+    fn tenant_edge_route_policies(
+        &self,
+        tenant: Uuid,
+        minimum: u64,
+    ) -> BoxFuture<'_, Result<crate::tenant_policies::TenantPolicyDoc, CallError>> {
+        self.tenant_policy_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("tenant-policies").and_then(|()| {
+            let state = self.state();
+            let doc = state.tenant_policy_docs.get(&tenant).cloned().unwrap_or_else(|| {
+                let profiles = state
+                    .principals
+                    .values()
+                    .filter(|(_, principal)| principal.tenant_id == tenant)
+                    .filter_map(|(_, principal)| {
+                        principal.profile_id.map(|profile| {
+                            (
+                                profile,
+                                principal
+                                    .system_permissions
+                                    .iter()
+                                    .filter(|permission| permission.as_str() != "MANAGE_TENANTS")
+                                    .cloned()
+                                    .collect(),
+                            )
+                        })
+                    })
+                    .collect();
+                let mut doc = crate::tenant_policies::test_document(
+                    tenant,
+                    state.tenant_policy_versions.get(&tenant).copied().unwrap_or(0),
+                    profiles,
+                );
+                doc.module_routes = state.module_routes.get(&tenant).cloned();
+                doc
+            });
+            if doc.generation < minimum {
+                return Err(CallError::Unavailable("tenant policy revision below minimum".into()));
+            }
+            Ok(doc)
+        });
+        let pause = self.tenant_policy_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
+    }
+
+    fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CallError>> {
+        self.principal_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self
+            .down("principals")
+            .and_then(|()| match self.state().principals.get(&user) {
+                Some((served, principal)) if *served == tenant => Ok(principal.clone()),
+                _ => Err(CallError::NotFound),
+            });
+        let pause = self.principal_pause.lock().unwrap().take();
+        async move {
+            if let Some((observed, release)) = pause {
+                observed.notify_one();
+                release.notified().await;
+            }
+            answer
+        }
+        .boxed()
+    }
+
+    fn pat<'a>(&'a self, tenant: Uuid, sha256: &'a str) -> BoxFuture<'a, Result<PatDoc, CallError>> {
+        self.pat_calls.fetch_add(1, Ordering::SeqCst);
+        let answer = self.down("pats").and_then(|()| {
+            self.state()
+                .pats
+                .get(&(tenant, sha256.to_owned()))
+                .cloned()
+                .ok_or(CallError::NotFound)
+        });
+        async move { answer }.boxed()
+    }
+
+    fn pats_last_used<'a>(&'a self, report: &'a LastUsed) -> BoxFuture<'a, Result<(), CallError>> {
+        let answer = self
+            .down("pats-last-used")
+            .map(|()| self.state().last_used.push(report.clone()));
+        async move { answer }.boxed()
+    }
+
+    fn quota_usage<'a>(&'a self, report: &'a UsageReport) -> BoxFuture<'a, Result<(), CallError>> {
+        let answer = self
+            .down("quota-usage")
+            .map(|()| self.state().quota_usage.push(report.clone()));
+        async move { answer }.boxed()
+    }
+
+    fn audit_events<'a>(&'a self, report: &'a AuditReport) -> BoxFuture<'a, Result<(), ReportError>> {
+        self.audit_calls.lock().unwrap().push(report.clone());
+        let scripted = self
+            .audit_failures
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok();
+        let answer = if self.audit_refused.load(Ordering::SeqCst) {
+            Err(ReportError::Malformed)
+        } else if scripted {
+            Err(ReportError::Failed("audit-events: down".to_owned()))
+        } else {
+            self.down("audit-events")
+                .map(|()| self.state().audit_reports.push(report.clone()))
+                .map_err(|error| ReportError::Failed(error.to_string()))
+        };
+        async move { answer }.boxed()
+    }
+}
+
+/// A fake of kn-identity's JWKS endpoint.
+pub struct FakeKeys {
+    body: Mutex<Value>,
+    calls: AtomicUsize,
+    fail: AtomicBool,
+    delay: Mutex<Duration>,
+}
+
+impl FakeKeys {
+    pub fn new(body: Value) -> Self {
+        Self {
+            body: Mutex::new(body),
+            calls: AtomicUsize::new(0),
+            fail: AtomicBool::new(false),
+            delay: Mutex::new(Duration::ZERO),
+        }
+    }
+
+    pub fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+
+    pub fn set(&self, body: Value) {
+        *self.body.lock().unwrap() = body;
+    }
+
+    pub fn fail(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    pub fn delay(&self, delay: Duration) {
+        *self.delay.lock().unwrap() = delay;
+    }
+}
+
+impl KeySource for FakeKeys {
+    fn jwks(&self) -> BoxFuture<'_, Result<Value, CallError>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let delay = *self.delay.lock().unwrap();
+        let answer = if self.fail.load(Ordering::SeqCst) {
+            Err(CallError::Unavailable("kn-identity is down (test)".into()))
+        } else {
+            Ok(self.body.lock().unwrap().clone())
+        };
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            answer
+        }
+        .boxed()
+    }
+}
+
+/// The values a test set on one layer, by key.
+type LayerValues = Vec<(String, Value)>;
+
+/// A settings source of the edge's compiled definitions with values tests set.
+#[derive(Default)]
+pub struct FakeLayers {
+    definitions: Mutex<Vec<Definition>>,
+    platform: Mutex<Vec<(String, Value)>>,
+    tenants: Mutex<HashMap<Uuid, Vec<(String, Value)>>>,
+    tiers: Mutex<Vec<(Tier, LayerValues)>>,
+    tenant_loads: Mutex<HashMap<Uuid, usize>>,
+    tenant_pause: Mutex<Option<Arc<tokio::sync::Notify>>>,
+    fail: AtomicBool,
+}
+
+impl FakeLayers {
+    /// Adds kn-core's three guest budget definitions to the served registry.
+    pub fn define_guest_budgets(&self) {
+        self.definitions.lock().unwrap().extend(guest_definitions());
+    }
+
+    pub fn set_platform_value(&self, key: &str, value: Value) {
+        let mut platform = self.platform.lock().unwrap();
+        platform.retain(|(k, _)| k != key);
+        platform.push((key.to_owned(), value));
+    }
+
+    pub fn set_tenant_value(&self, tenant: Uuid, key: &str, value: Value) {
+        let mut tenants = self.tenants.lock().unwrap();
+        let values = tenants.entry(tenant).or_default();
+        values.retain(|(k, _)| k != key);
+        values.push((key.to_owned(), value));
+    }
+
+    /// A tier `code` (created on first use) holds `key = value`.
+    pub fn set_tier_value(&self, code: &str, key: &str, value: Value) {
+        let mut tiers = self.tiers.lock().unwrap();
+        let index = match tiers.iter().position(|(tier, _)| tier.code == code) {
+            Some(index) => index,
+            None => {
+                let tier = Tier {
+                    id: Uuid::now_v7(),
+                    code: code.to_owned(),
+                    label: code.to_owned(),
+                };
+                tiers.push((tier, Vec::new()));
+                tiers.len() - 1
+            }
+        };
+        let values = &mut tiers[index].1;
+        values.retain(|(k, _)| k != key);
+        values.push((key.to_owned(), value));
+    }
+
+    /// The tenant layers served for `tenant` so far.
+    pub fn tenant_loads(&self, tenant: Uuid) -> usize {
+        self.tenant_loads.lock().unwrap().get(&tenant).copied().unwrap_or(0)
+    }
+
+    /// The next tenant layer is held until [`FakeLayers::release_tenant`].
+    pub fn pause_next_tenant(&self) {
+        *self.tenant_pause.lock().unwrap() = Some(Arc::new(tokio::sync::Notify::new()));
+    }
+
+    /// Releases a held tenant layer.
+    pub fn release_tenant(&self) {
+        if let Some(pause) = self.tenant_pause.lock().unwrap().take() {
+            pause.notify_one();
+        }
+    }
+
+    pub fn fail(&self, fail: bool) {
+        self.fail.store(fail, Ordering::SeqCst);
+    }
+
+    fn down(&self) -> Result<(), SettingsError> {
+        if self.fail.load(Ordering::SeqCst) {
+            Err(SettingsError::source("core is down (test)"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl LayerSource for FakeLayers {
+    fn platform(&self) -> BoxFuture<'_, Result<Layers, SettingsError>> {
+        let tiers = self.tiers.lock().unwrap().clone();
+        let answer = self.down().map(|()| Layers {
+            definitions: served_definitions()
+                .into_iter()
+                .chain(self.definitions.lock().unwrap().iter().cloned())
+                .collect(),
+            tiers: tiers.iter().map(|(tier, _)| tier.clone()).collect(),
+            values: self
+                .platform
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(key, value)| PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: key.clone(),
+                    value: value.clone(),
+                })
+                .chain(tiers.iter().flat_map(|(tier, values)| {
+                    values.iter().map(|(key, value)| PlatformValue {
+                        scope: Scope::Tier,
+                        tier_id: Some(tier.id),
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                }))
+                .collect(),
+            tenant: None,
+        });
+        async move { answer }.boxed()
+    }
+
+    fn tenant(&self, tenant: TenantId) -> BoxFuture<'_, Result<TenantLayer, SettingsError>> {
+        let answer = self.down().map(|()| TenantLayer {
+            tenant_id: tenant.as_uuid(),
+            edition: None,
+            values: self
+                .tenants
+                .lock()
+                .unwrap()
+                .get(&tenant.as_uuid())
+                .into_iter()
+                .flatten()
+                .map(|(key, value)| TenantValue {
+                    scope: Scope::Tenant,
+                    profile_id: None,
+                    key: key.clone(),
+                    value: value.clone(),
+                })
+                .collect(),
+        });
+        *self.tenant_loads.lock().unwrap().entry(tenant.as_uuid()).or_insert(0) += 1;
+        let pause = self.tenant_pause.lock().unwrap().clone();
+        async move {
+            if let Some(pause) = pause {
+                pause.notified().await;
+            }
+            answer
+        }
+        .boxed()
+    }
+}
+
+/// A guest ledger that answers what it is told (default [`LedgerAnswer::Debited`]) and records
+/// every debit.
+pub struct FakeLedger {
+    answer: Mutex<LedgerAnswer>,
+    debits: Mutex<Vec<GuestDebit>>,
+}
+
+impl Default for FakeLedger {
+    fn default() -> Self {
+        Self {
+            answer: Mutex::new(LedgerAnswer::Debited),
+            debits: Mutex::new(Vec::new()),
+        }
+    }
+}
+
+impl FakeLedger {
+    pub fn answer(&self, answer: LedgerAnswer) {
+        *self.answer.lock().unwrap() = answer;
+    }
+
+    pub fn debits(&self) -> Vec<GuestDebit> {
+        self.debits.lock().unwrap().clone()
+    }
+}
+
+impl GuestLedger for FakeLedger {
+    fn debit(&self, debit: GuestDebit) -> BoxFuture<'_, LedgerAnswer> {
+        self.debits.lock().unwrap().push(debit);
+        let answer = *self.answer.lock().unwrap();
+        async move { answer }.boxed()
+    }
+}
+
+/// Builds an [`Edge`] over fakes: tenant `acme` (`ACTIVE`), one user with `API_ACCESS`, the
+/// Phase 1 route table, the seeded policies, an issuer at `https://auth.example.test` and every
+/// upstream address.
+pub struct EdgeBuilder {
+    pub core: Arc<FakeCore>,
+    pub keys: Arc<FakeKeys>,
+    pub layers: Arc<FakeLayers>,
+    pub ledger: Arc<FakeLedger>,
+    pub issuer: TestIssuer,
+    pub tenant: Uuid,
+    pub user: Uuid,
+    issuer_base: String,
+    shell: bool,
+    guest_through_admission: bool,
+    proxy_protocol: ProxyProtocol,
+    signing_key: String,
+    upstreams: Option<Upstreams>,
+}
+
+impl EdgeBuilder {
+    pub fn new() -> Self {
+        let core = Arc::new(FakeCore::default());
+        let tenant = core.add_tenant("acme", "ACTIVE");
+        let user = core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let issuer = TestIssuer::new();
+        Self {
+            keys: Arc::new(FakeKeys::new(issuer.jwks())),
+            layers: Arc::new(FakeLayers::default()),
+            ledger: Arc::new(FakeLedger::default()),
+            core,
+            issuer,
+            tenant,
+            user,
+            issuer_base: "https://auth.example.test".to_owned(),
+            shell: true,
+            guest_through_admission: false,
+            proxy_protocol: ProxyProtocol::Off,
+            signing_key: signing_key_pem(),
+            upstreams: None,
+        }
+    }
+
+    /// The issuer base (`KELTA_AUTH_ISSUER_URI`).
+    pub fn issuer(mut self, base: &str) -> Self {
+        base.clone_into(&mut self.issuer_base);
+        self
+    }
+
+    /// No `KN_SHELL_URL`.
+    pub fn without_shell(mut self) -> Self {
+        self.shell = false;
+        self
+    }
+
+    /// Guests debit through the real admission client, not [`FakeLedger`].
+    pub fn guest_through_admission(mut self) -> Self {
+        self.guest_through_admission = true;
+        self
+    }
+
+    /// `KN_EDGE_PROXY_PROTOCOL=required`.
+    pub fn proxy_required(mut self) -> Self {
+        self.proxy_protocol = ProxyProtocol::Required;
+        self
+    }
+
+    /// These upstream addresses instead of the unused loopback ports of [`upstreams`].
+    pub fn upstreams(mut self, upstreams: Upstreams) -> Self {
+        self.upstreams = Some(upstreams);
+        self
+    }
+
+    /// Marks a builder whose edge is used before any startup task ran ([`EdgeBuilder::build`]
+    /// never loads).
+    pub fn unloaded(self) -> Self {
+        self
+    }
+
+    pub fn signing_key(&self) -> Secret<String> {
+        Secret::new(self.signing_key.clone())
+    }
+
+    pub fn issuer_base(&self) -> &str {
+        &self.issuer_base
+    }
+
+    /// The options of the edge.
+    pub fn options(&self) -> EdgeOptions {
+        let mut upstreams = self.upstreams.clone().unwrap_or_else(upstreams);
+        if !self.shell {
+            upstreams.shell = None;
+        }
+        EdgeOptions {
+            issuer: IssuerBase::parse(&self.issuer_base).unwrap(),
+            public_scheme: PublicScheme::Https,
+            proxy_protocol: self.proxy_protocol,
+            upstreams,
+            signing_key: self.signing_key(),
+            settings: Settings::new(self.layers.clone(), settings::fallback_registry()),
+            core: self.core.clone(),
+            keys: self.keys.clone(),
+            guest_ledger: (!self.guest_through_admission).then(|| self.ledger.clone() as Arc<dyn GuestLedger>),
+        }
+    }
+
+    /// An edge before any startup task ran.
+    pub fn build(&self) -> Edge {
+        Edge::new(self.options()).unwrap()
+    }
+
+    /// An edge whose registries are loaded (startup tasks 1, 3, 4, 5 and 7; the revocation view
+    /// starts empty).
+    pub async fn build_loaded(&self) -> Edge {
+        let edge = self.build();
+        edge.settings().settings().load().await.unwrap();
+        edge.tenants().load().await.unwrap();
+        edge.routes().load().await.unwrap();
+        edge.policies().load().await.unwrap();
+        edge.tenant_policies().set_test_connected(true);
+        edge.tenant_policies().load_all().await.unwrap();
+        edge.jwks().refresh().await.unwrap();
+        edge
+    }
+
+    /// The claims of a valid access token of the builder's user in `acme`.
+    pub fn claims(&self) -> Value {
+        let now = Timestamp::now().as_second();
+        let issuer = format!("{}/acme", self.issuer_base);
+        json!({
+            "iss": issuer,
+            "aud": format!("{issuer}/api"),
+            "tenant_id": self.tenant.to_string(),
+            "sub": self.user.to_string(),
+            "iat": now - 10,
+            "exp": now + 600,
+            "jti": Uuid::now_v7().to_string(),
+            "auth_method": "internal",
+            "client_id": "spa",
+        })
+    }
+
+    /// A valid access token with `change` applied to its claims.
+    pub fn token_with(&self, change: impl FnOnce(&mut Value)) -> String {
+        let mut claims = self.claims();
+        change(&mut claims);
+        self.issuer.sign(&self.issuer.header(), &claims)
+    }
+
+    /// A valid access token.
+    pub fn token(&self) -> String {
+        self.token_with(|_| {})
+    }
+}
+
+/// The JSON of a tenant as `/internal/tenants` serves it.
+fn tenant_json(tenant: &TenantDoc) -> Value {
+    json!({
+        "id": tenant.id,
+        "slug": tenant.slug,
+        "status": tenant.status,
+        "statusChangedAt": tenant.status_changed_at.to_string(),
+    })
+}
+
+/// The JSON of a principal as `/internal/principals/{tenantId}/{userId}` serves it.
+fn principal_json(principal: &Principal) -> Value {
+    json!({
+        "userId": principal.user_id,
+        "tenantId": principal.tenant_id,
+        "userType": principal.user_type,
+        "status": principal.status,
+        "statusChangedAt": principal.status_changed_at.to_string(),
+        "profileId": principal.profile_id,
+        "systemPermissions": principal.system_permissions,
+        "platformAdmin": principal.platform_admin,
+    })
+}
+
+type StubAnswer = (http::StatusCode, axum::Json<Value>);
+
+fn stub_answer(result: Result<Value, CallError>) -> StubAnswer {
+    match result {
+        Ok(body) => (http::StatusCode::OK, axum::Json(body)),
+        Err(CallError::NotFound) => (http::StatusCode::NOT_FOUND, axum::Json(json!({}))),
+        Err(CallError::Unavailable(_)) => (http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))),
+    }
+}
+
+/// `true` when the request carries [`INTERNAL_TOKEN`].
+fn internal_caller(headers: &HeaderMap) -> bool {
+    headers
+        .get(http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v == format!("Bearer {INTERNAL_TOKEN}"))
+}
+
+/// Wraps a stub router so every call needs [`INTERNAL_TOKEN`].
+fn internal_only(router: axum::Router) -> axum::Router {
+    router.layer(axum::middleware::from_fn(
+        |request: axum::extract::Request, next: axum::middleware::Next| async move {
+            if internal_caller(request.headers()) {
+                next.run(request).await
+            } else {
+                axum::response::IntoResponse::into_response(http::StatusCode::UNAUTHORIZED)
+            }
+        },
+    ))
+}
+
+impl EdgeBuilder {
+    /// An HTTP stub of core's internal API over this builder's fakes, for a real `kn-edge` process:
+    /// the settings layers, the tenants, the route table, the route policies and the principals.
+    pub fn core_router(&self) -> axum::Router {
+        use axum::extract::{Path, State};
+        use axum::routing::get;
+
+        #[derive(Clone)]
+        struct Stub {
+            core: Arc<FakeCore>,
+            layers: Arc<FakeLayers>,
+        }
+        let stub = Stub {
+            core: self.core.clone(),
+            layers: self.layers.clone(),
+        };
+        let router = axum::Router::new()
+            .route(
+                kn_settings::LAYERS_PATH,
+                get(|State(stub): State<Stub>, uri: http::Uri| async move {
+                    let tenant = uri.query().and_then(|query| {
+                        url::form_urlencoded::parse(query.as_bytes())
+                            .find(|(name, _)| name == "tenantId")
+                            .and_then(|(_, value)| Uuid::parse_str(&value).ok())
+                    });
+                    let mut layers = match stub.layers.platform().await {
+                        Ok(layers) => layers,
+                        Err(_) => return (http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))),
+                    };
+                    if let Some(tenant) = tenant.and_then(|t| TenantId::from_uuid(t).ok()) {
+                        match stub.layers.tenant(tenant).await {
+                            Ok(layer) => layers.tenant = Some(layer),
+                            Err(_) => return (http::StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({}))),
+                        }
+                    }
+                    (http::StatusCode::OK, axum::Json(serde_json::to_value(layers).unwrap()))
+                }),
+            )
+            .route(
+                "/internal/tenants",
+                get(|State(stub): State<Stub>| async move {
+                    stub_answer(
+                        stub.core
+                            .tenants()
+                            .await
+                            .map(|tenants| json!({"tenants": tenants.iter().map(tenant_json).collect::<Vec<_>>()})),
+                    )
+                }),
+            )
+            .route(
+                "/internal/tenants/{id}",
+                get(|State(stub): State<Stub>, Path(id): Path<Uuid>| async move {
+                    stub_answer(stub.core.tenant(id).await.map(|t| tenant_json(&t)))
+                }),
+            )
+            .route(
+                "/internal/tenants/{id}/edge-route-policies",
+                get(
+                    |State(stub): State<Stub>,
+                     Path(id): Path<Uuid>,
+                     axum::extract::RawQuery(query): axum::extract::RawQuery| async move {
+                        let minimum = url::form_urlencoded::parse(query.as_deref().unwrap_or_default().as_bytes())
+                            .find(|(name, _)| name == "minGeneration")
+                            .and_then(|(_, value)| value.parse().ok())
+                            .unwrap_or(0);
+                        stub_answer(
+                            stub.core
+                                .tenant_edge_route_policies(id, minimum)
+                                .await
+                                .map(|doc| serde_json::to_value(doc).unwrap()),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/internal/edge-routes",
+                get(|State(stub): State<Stub>| async move { stub_answer(stub.core.edge_routes().await) }),
+            )
+            .route(
+                "/internal/edge-route-policies",
+                get(|State(stub): State<Stub>| async move {
+                    stub_answer(
+                        stub.core
+                            .edge_route_policies()
+                            .await
+                            .map(|doc| json!({"version": doc.version, "policies": doc.policies})),
+                    )
+                }),
+            )
+            .route(
+                "/internal/principals/{tenant}/{user}",
+                get(
+                    |State(stub): State<Stub>, Path((tenant, user)): Path<(Uuid, Uuid)>| async move {
+                        stub_answer(stub.core.principal(tenant, user).await.map(|p| principal_json(&p)))
+                    },
+                ),
+            )
+            .route(
+                "/internal/pats/{tenant}/{sha256}",
+                get(
+                    |State(stub): State<Stub>, Path((tenant, sha256)): Path<(Uuid, String)>| async move {
+                        stub_answer(
+                            stub.core
+                                .pat(tenant, &sha256)
+                                .await
+                                .map(|doc| serde_json::to_value(doc).unwrap()),
+                        )
+                    },
+                ),
+            )
+            .route(
+                "/internal/pats/last-used",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<LastUsed>| async move {
+                        match stub.core.pats_last_used(&report).await {
+                            Ok(()) => http::StatusCode::NO_CONTENT,
+                            Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/internal/quota-usage",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<UsageReport>| async move {
+                        match stub.core.quota_usage(&report).await {
+                            Ok(()) => http::StatusCode::OK,
+                            Err(_) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    },
+                ),
+            )
+            .route(
+                "/internal/audit-events",
+                axum::routing::post(
+                    |State(stub): State<Stub>, axum::Json(report): axum::Json<AuditReport>| async move {
+                        match stub.core.audit_events(&report).await {
+                            Ok(()) => http::StatusCode::NO_CONTENT,
+                            Err(ReportError::Malformed) => http::StatusCode::BAD_REQUEST,
+                            Err(ReportError::Failed(_)) => http::StatusCode::SERVICE_UNAVAILABLE,
+                        }
+                    },
+                ),
+            )
+            .with_state(stub);
+        internal_only(router)
+    }
+
+    /// An HTTP stub of kn-identity's internal API: `GET /internal/jwks` from this builder's keys.
+    pub fn identity_router(&self) -> axum::Router {
+        let keys = self.keys.clone();
+        let router = axum::Router::new().route(
+            "/internal/jwks",
+            axum::routing::get(move || {
+                let keys = keys.clone();
+                async move { stub_answer(keys.jwks().await) }
+            }),
+        );
+        internal_only(router)
+    }
+}

@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: kelta-io/kn-dev/.github/workflows/rust-ci.yml@main
+    # Image builds ./Dockerfile on every run and pushes ghcr.io/kelta-io/kn-edge:<version> and
+    # :<commit> on a v* tag (kn-dev spec p1/12, D4).
+    permissions:
+      contents: read
+      packages: write
+    with:
+      # The revocation view, the config subscription and the startup tests run on NATS 2.11 with
+      # JetStream (kn_nats::testing::NatsServer). No database: the edge has none.
+      nats: true
+      image: true
+    secrets: inherit
+
+  # Spec p1/10 → Pingora (M1, M10): every Pingora crate comes from the fork, and the core has no
+  # Pingora dependency. A separate job: the org template's Quality Gate does not cover it, so the
+  # branch protection lists "Pingora fork" next to "ci / Quality Gate".
+  fork:
+    name: Pingora fork
+    runs-on: kelta-small
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+      - name: Private crate access
+        timeout-minutes: 2
+        env:
+          KN_DEPLOY_KEYS: ${{ secrets.KN_DEPLOY_KEYS }}
+        run: |
+          set -euo pipefail
+          [ -n "${KN_DEPLOY_KEYS:-}" ] || { echo "No deploy keys; only public dependencies resolve."; exit 0; }
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
+          ssh-keyscan -T 10 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          printf '%s\n' "$KN_DEPLOY_KEYS" | awk -v dir="$HOME/.ssh" '
+            /^-----BEGIN / { in_key = 1 }
+            !in_key && NF  { repo = $1; file = dir "/deploy-" repo; printf "" > file; next }
+            in_key         { print >> file }
+            /^-----END /   { in_key = 0; close(file) }'
+          for key in ~/.ssh/deploy-*; do
+            repo=${key##*/deploy-}
+            chmod 600 "$key"
+            printf 'Host %s.github.com\n  HostName github.com\n  User git\n  IdentityFile %s\n  IdentitiesOnly yes\n' \
+              "$repo" "$key" >> ~/.ssh/config
+            git config --global --add "url.git@${repo}.github.com:kelta-io/${repo}.insteadOf" "https://github.com/kelta-io/${repo}"
+          done
+      - name: Install Rust
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          curl --proto '=https' --tlsv1.2 -sSf --retry 3 --max-time 120 https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain none --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          "$HOME/.cargo/bin/rustup" toolchain install
+      - name: Every Pingora crate comes from the fork
+        timeout-minutes: 5
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          set -euo pipefail
+          tree=$(cargo tree --locked -i pingora-core --prefix none)
+          printf '%s\n' "$tree"
+          head=$(printf '%s\n' "$tree" | head -n 1)
+          case "$head" in
+            *"(https://github.com/kelta-io/pingora?tag="*) ;;
+            *) echo "::error::pingora-core does not come from github.com/kelta-io/pingora: $head"; exit 1 ;;
+          esac
+          if cargo tree --locked --prefix none -e normal | grep -E '^pingora-' | grep -v 'github.com/kelta-io/pingora'; then
+            echo "::error::a Pingora crate does not come from the fork"
+            exit 1
+          fi
+      - name: kn-edge-core has no Pingora dependency
+        timeout-minutes: 5
+        env:
+          CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+        run: |
+          set -euo pipefail
+          if cargo tree --locked -p kn-edge-core -e normal --prefix none | grep -i pingora; then
+            echo "::error::kn-edge-core depends on Pingora (spec p1/10, M10)"
+            exit 1
+          fi
+          echo "kn-edge-core has no Pingora dependency"

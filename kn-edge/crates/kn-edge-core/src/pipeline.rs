@@ -1,0 +1,4110 @@
+//! The request pipeline and the seam to the adapter (spec p1/10 → Request pipeline).
+//!
+//! [`Edge::decide`] runs steps 1–14 for one request head and answers a [`Decision`]: hand the
+//! request to the health router, write a [`Reply`], or forward under a [`ForwardPlan`]. The
+//! first step that answers ends the request (`tests::order_is_fixed`). Every reply gets step 14:
+//! the route's response-header profile (the `api` profile before a route matched), the CORS
+//! headers once step 8 allowed an origin, `X-Request-Id`, and `Connection: close` while
+//! draining or after a framing refusal. A forwarded request carries the same edits for its
+//! response in [`ForwardPlan::response`].
+//!
+//! This module has no Pingora type: the adapter turns its session into a [`RequestHead`], acts
+//! on the [`Decision`], calls [`Edge::on_upstream_response`] when the upstream answers and
+//! [`Edge::failure_reply`] when the transport fails.
+
+use std::collections::HashSet;
+use std::fmt;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bytes::Bytes;
+use http::header::{
+    ACCESS_CONTROL_ALLOW_ORIGIN, AUTHORIZATION, CONNECTION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, HOST, HeaderName,
+    ORIGIN, USER_AGENT,
+};
+use http::{HeaderMap, HeaderValue, StatusCode, Version};
+use jiff::Timestamp;
+use kn_config::Secret;
+use kn_db::TenantId;
+use kn_nats::config::ConfigDispatcher;
+use kn_routes::{Auth, Base, Cors, Handler, Kind, Method, Route, Service, Target};
+use kn_service::{REQUEST_ID_HEADER, RequestId};
+use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
+use uuid::Uuid;
+
+use crate::admission::{self, Allowance, Answer as RateAnswer, PreauthRequest, RateAdmission, TenantRequest};
+use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
+use crate::audit::coalesce::Denial;
+use crate::audit::reporter::{ReportLimits, Reporter};
+use crate::authz::{EDGE_ROUTE_POLICIES, Policies, PolicyError};
+use crate::bootstrap::{EdgeConfig, IssuerBase, ProxyProtocol, PublicScheme, Upstreams};
+use crate::client_ip::{self, Cidr};
+use crate::clients::{CallError, CoreApi, CoreClient, IdentityClient, KeySource};
+use crate::cors::{self, CorsOutcome};
+use crate::credential::Offered;
+use crate::errors::{EdgeError, answers_json_api, is_api_target, render};
+use crate::guest::{self, Budget, GuestDebit, GuestLedger, GuestSlot, GuestSlots, LedgerAnswer};
+use crate::headers::{self, DEFAULT_PROFILE, ISOLATED_UI_PROFILE};
+use crate::jwks::Jwks;
+use crate::jwt::{self, AuthMethod, Expected, Refusal};
+pub use crate::limits::UpstreamTimeouts;
+use crate::metrics::{MODULE_ROUTE_LABEL, metrics};
+use crate::pat::{self, Pats};
+use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
+use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
+use crate::revocation::Revocations;
+use crate::routing::{self, Scope};
+use crate::settings::{
+    self, BODY_READ_IDLE_TIMEOUT, CLOCK_SKEW, EdgeSettings, HEADER_READ_TIMEOUT, INTERNAL_CALL_TIMEOUT,
+    JWKS_MIN_REFRESH, KEEPALIVE_TIMEOUT, MAX_CONNECTIONS, MAX_HEADER_BYTES, MAX_TARGET_BYTES, PROXY_HEADER_TIMEOUT,
+    REVOCATION_MAX_STALE, UPSTREAM_IDLE_TIMEOUT, Values, WRITE_IDLE_TIMEOUT,
+};
+use crate::tenant::{TENANTS, TenantDoc, Tenants};
+use crate::tenant_policies::{GuestGate, ModuleRoutes};
+use crate::trace::ClientTrace;
+use crate::upgrade::{self, UpgradeRefusal};
+use crate::usage::ApiCalls;
+use crate::{audit, forward, framing, health, limits, strip, trace};
+use kn_rate::Surface;
+
+const X_FORWARDED_FOR: HeaderName = HeaderName::from_static("x-forwarded-for");
+const X_FORWARDED_PROTO: HeaderName = HeaderName::from_static("x-forwarded-proto");
+const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
+const TRACEPARENT: HeaderName = HeaderName::from_static("traceparent");
+const TRACESTATE: HeaderName = HeaderName::from_static("tracestate");
+const KN_ASSERTION: HeaderName = HeaderName::from_static(kn_service::assertion::HEADER);
+
+/// One request head, as the adapter read it.
+#[derive(Clone)]
+pub struct RequestHead {
+    /// The method token as sent.
+    pub method: String,
+    /// The request target, byte for byte.
+    pub target: Vec<u8>,
+    /// The HTTP version.
+    pub version: Version,
+    /// The client's headers.
+    pub headers: HeaderMap,
+    /// The socket peer.
+    pub peer: SocketAddr,
+    /// The PROXY header's source address, when PROXY is `required`.
+    pub proxy_source: Option<SocketAddr>,
+    /// The body is chunked.
+    pub chunked: bool,
+    /// `Content-Length`, when the adapter read one.
+    pub content_length: Option<u64>,
+}
+
+impl fmt::Debug for RequestHead {
+    /// Never the header values or the query: a token or a hint may sit in either.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RequestHead")
+            .field("method", &self.method)
+            .field("path", &audit::loggable_path(&self.target))
+            .field("version", &self.version)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .field("peer", &self.peer)
+            .field("proxy_source", &self.proxy_source)
+            .field("chunked", &self.chunked)
+            .field("content_length", &self.content_length)
+            .finish()
+    }
+}
+
+/// The process phase the adapter reads from `kn_service::Readiness` for each request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Startup tasks still running: every public request but health and info is `503`.
+    Starting,
+    /// Serving.
+    Ready,
+    /// SIGTERM received: serving with `Connection: close` on every response.
+    Draining,
+}
+
+/// An answer the edge writes itself.
+#[derive(Clone, Debug)]
+pub struct Reply {
+    /// The status.
+    pub status: StatusCode,
+    /// Every header of the answer (step 14 included).
+    pub headers: HeaderMap,
+    /// The body (empty for `HEAD` and `204`).
+    pub body: Bytes,
+    /// Close the downstream connection after writing it.
+    pub close: bool,
+}
+
+/// Header edits on a response: `remove` removes, `set` replaces, `append` adds.
+///
+/// A plan's edits are a template: [`ResponseEdits::for_upstream`] turns them into the edits of
+/// one upstream response (its `Kn-*` headers removed, `{scriptHashes}` filled from its
+/// `Kn-Script-Hashes`).
+#[derive(Clone, Debug, Default)]
+pub struct ResponseEdits {
+    /// Headers removed from the upstream's: every `Kn-*` one (set by
+    /// [`ResponseEdits::for_upstream`]).
+    pub remove: Vec<HeaderName>,
+    /// Headers that replace the upstream's (the profile, CORS, `X-Request-Id`). A profile value
+    /// holding `{scriptHashes}` is here filled with nothing.
+    pub set: HeaderMap,
+    /// Headers added to the upstream's (`Vary: Origin`).
+    pub append: HeaderMap,
+    /// The route's response-header profile.
+    pub profile: String,
+    /// The profile's headers whose value holds `{scriptHashes}` or `{isolatedUiOrigin}`, filled
+    /// per response ([`crate::headers::Profiles::upstream_templates`]).
+    pub upstream_templates: Vec<(HeaderName, String)>,
+    /// Whether the profile holds `{scriptHashes}` (else an upstream `Kn-Script-Hashes` warns).
+    pub script_hashes: bool,
+    /// Keep the upstream's `Access-Control-Allow-Origin`: a `cors: upstream` route (kn-identity's,
+    /// and the isolated host's `core.ui.isolated`, kn-dev spec p4/14 C3, C6). On every other route
+    /// CORS is the edge's own, and an upstream's `Access-Control-Allow-Origin` is removed.
+    pub upstream_allow_origin: bool,
+}
+
+impl ResponseEdits {
+    /// The edits of one upstream response with headers `upstream`: remove its `Kn-*` headers,
+    /// and fill `{scriptHashes}` from its `Kn-Script-Hashes` when the profile uses it (else warn,
+    /// once per profile, when the upstream sent one).
+    pub fn for_upstream(&self, upstream: &HeaderMap) -> Self {
+        let mut edits = Self {
+            remove: headers::kn_names(upstream),
+            set: self.set.clone(),
+            append: self.append.clone(),
+            profile: self.profile.clone(),
+            upstream_templates: Vec::new(),
+            script_hashes: self.script_hashes,
+            upstream_allow_origin: self.upstream_allow_origin,
+        };
+        if !self.upstream_allow_origin && upstream.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN) {
+            edits.remove.push(ACCESS_CONTROL_ALLOW_ORIGIN);
+        }
+        let hashes = if self.script_hashes {
+            headers::script_hashes(&self.profile, upstream)
+        } else {
+            headers::warn_unused_script_hashes(&self.profile, upstream);
+            String::new()
+        };
+        for (name, template) in &self.upstream_templates {
+            if let Ok(value) = HeaderValue::from_str(&headers::fill_script_hashes(template, &hashes)) {
+                edits.set.insert(name.clone(), value);
+            }
+        }
+        edits
+    }
+
+    /// Applies the edits of a response with headers `headers` ([`ResponseEdits::for_upstream`])
+    /// to them.
+    pub fn apply(&self, headers: &mut HeaderMap) {
+        let edits = self.for_upstream(headers);
+        for name in edits.remove.iter().chain(edits.set.keys()) {
+            headers.remove(name);
+        }
+        for (name, value) in &edits.set {
+            headers.append(name.clone(), value.clone());
+        }
+        for (name, value) in &edits.append {
+            headers.append(name.clone(), value.clone());
+        }
+    }
+
+    fn extend(&mut self, set: HeaderMap, append: HeaderMap) {
+        for (name, value) in &set {
+            self.set.insert(name.clone(), value.clone());
+        }
+        for (name, value) in &append {
+            self.append.append(name.clone(), value.clone());
+        }
+    }
+}
+
+/// How to forward one request.
+#[derive(Clone)]
+pub struct ForwardPlan {
+    /// The matched route.
+    pub route_id: String,
+    /// Its service (the assertion's `aud`).
+    pub service: Service,
+    /// `host:port` to connect to.
+    pub upstream: String,
+    /// The method token.
+    pub method: String,
+    /// The target to send, byte for byte (the issuer base's path removed for `issuer` routes).
+    pub target: Vec<u8>,
+    /// Request headers to remove before [`ForwardPlan::set`] applies: the stripped ones, the
+    /// client's trace context, and `Authorization`/`Cookie` unless the route forwards them.
+    pub remove: Vec<HeaderName>,
+    /// Request headers to set: `Kn-Assertion`, `X-Request-Id`, `X-Forwarded-For`,
+    /// `X-Forwarded-Proto`, `X-Forwarded-Host`. The adapter adds the edge span's `traceparent`.
+    pub set: HeaderMap,
+    /// The body limit: a chunked body over it ends with `413` ([`Failure::BodyTooLarge`]).
+    pub max_body_bytes: u64,
+    /// Upstream timeouts.
+    pub timeouts: UpstreamTimeouts,
+    /// Every route whose `kind` is not `ws`: strip `Upgrade`, never tunnel, a `101` is `502`.
+    pub deny_upgrades: bool,
+    /// The method may be retried once on a stale pooled connection.
+    pub retry_idempotent: bool,
+    /// The edits of the upstream's response (step 14).
+    pub response: ResponseEdits,
+    /// The request id.
+    pub request_id: String,
+    /// The resolved tenant.
+    pub tenant: Option<Uuid>,
+    /// The resolved client address.
+    pub client: IpAddr,
+    /// How the edge's span relates to the client's trace context.
+    pub trace: ClientTrace,
+    /// Close the downstream connection after the response (draining).
+    pub close: bool,
+    meta_path: String,
+    json_api: bool,
+    /// A guest request's in-flight slot: the adapter keeps the plan for the whole request, so it
+    /// is freed when the request ends.
+    _guest_slot: Option<Arc<GuestSlot>>,
+}
+
+impl fmt::Debug for ForwardPlan {
+    /// Never the assertion or any header value.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ForwardPlan")
+            .field("route_id", &self.route_id)
+            .field("service", &self.service)
+            .field("upstream", &self.upstream)
+            .field("method", &self.method)
+            .field("path", &audit::loggable_path(&self.target))
+            .field("remove", &self.remove)
+            .field("set", &self.set.keys().collect::<Vec<_>>())
+            .field("max_body_bytes", &self.max_body_bytes)
+            .field("timeouts", &self.timeouts)
+            .field("deny_upgrades", &self.deny_upgrades)
+            .field("retry_idempotent", &self.retry_idempotent)
+            .field("request_id", &self.request_id)
+            .field("tenant", &self.tenant)
+            .field("close", &self.close)
+            .finish_non_exhaustive()
+    }
+}
+
+impl ForwardPlan {
+    /// The `Kn-Assertion` value (absent on tenantless routes).
+    pub fn assertion(&self) -> Option<&str> {
+        self.set.get(KN_ASSERTION).and_then(|v| v.to_str().ok())
+    }
+
+    /// Applies [`ForwardPlan::remove`] and [`ForwardPlan::set`] to the request headers.
+    pub fn apply_request_headers(&self, headers: &mut HeaderMap) {
+        for name in &self.remove {
+            headers.remove(name);
+        }
+        for (name, value) in &self.set {
+            headers.insert(name.clone(), value.clone());
+        }
+    }
+}
+
+/// What the edge decided for a request head.
+#[derive(Debug)]
+pub enum Decision {
+    /// Spec 01's health and info routes: hand the request to kn-service's health router.
+    Health,
+    /// Write this answer.
+    Reply(Reply),
+    /// Forward under this plan.
+    Forward(Box<ForwardPlan>),
+}
+
+/// What to do with an upstream response head.
+#[derive(Debug)]
+pub enum UpstreamVerdict {
+    /// Pass it on with [`ForwardPlan::response`] applied.
+    Pass,
+    /// Discard the upstream connection and write this answer instead.
+    Refuse(Reply),
+}
+
+/// A request Pingora refused before any filter ran (spec p1/10 → Responses → Edge errors). The
+/// adapter learns of it in the fork's `early_error_response` hook and answers
+/// [`Edge::early_reply`] instead of Pingora's bare response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EarlyRefusal {
+    /// The head could not be parsed, or Pingora's validation refused it: a malformed request
+    /// line or header, ambiguous framing (the fork's check), several `Host` headers, userinfo,
+    /// or a target authority that differs from `Host`.
+    InvalidHead,
+    /// The head passed Pingora's head cap (64 KiB in the fork) before it was complete.
+    HeadTooLarge,
+    /// `CONNECT`.
+    Connect,
+}
+
+/// The head of a request Pingora refused, when Pingora parsed it before refusing.
+#[derive(Clone, Copy)]
+pub struct EarlyHead<'a> {
+    /// The HTTP version.
+    pub version: Version,
+    /// The request target, byte for byte.
+    pub target: &'a [u8],
+    /// The client's headers.
+    pub headers: &'a HeaderMap,
+}
+
+impl fmt::Debug for EarlyHead<'_> {
+    /// Never the header values or the query.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EarlyHead")
+            .field("version", &self.version)
+            .field("path", &audit::loggable_path(self.target))
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+/// A transport failure while forwarding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// The upstream refused the connection: `502`.
+    ConnectRefused,
+    /// The upstream reset or closed before a response: `502`.
+    Reset,
+    /// Connect timed out: `504`.
+    ConnectTimeout,
+    /// No response bytes within the read timeout: `504`.
+    ReadTimeout,
+    /// The request could not be written within the write timeout: `504`.
+    WriteTimeout,
+    /// A chunked body passed the limit: `413`, then both connections close.
+    BodyTooLarge,
+}
+
+/// The listener-level settings, read for each accepted connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListenerSettings {
+    /// `KN_EDGE_PROXY_PROTOCOL`.
+    pub proxy_protocol: ProxyProtocol,
+    /// `edge.proxy-protocol.trusted-senders`.
+    pub proxy_senders: Vec<Cidr>,
+    /// `edge.proxy-protocol.header-timeout-ms`.
+    pub proxy_header_timeout: Duration,
+    /// `edge.downstream.max-connections`.
+    pub max_connections: u64,
+    /// `edge.downstream.keepalive-timeout-ms`.
+    pub keepalive: Duration,
+    /// `edge.downstream.header-read-timeout-ms`.
+    pub header_read: Duration,
+    /// `edge.downstream.body-read-idle-timeout-ms`.
+    pub body_read_idle: Duration,
+    /// `edge.downstream.write-idle-timeout-ms`.
+    pub write_idle: Duration,
+    /// `edge.upstream.idle-timeout-ms` (pooled upstream connections).
+    pub upstream_idle: Duration,
+    /// `edge.request.max-header-bytes`.
+    pub max_header_bytes: u64,
+}
+
+/// What [`Edge::new`] is built from.
+pub struct EdgeOptions {
+    /// `KELTA_AUTH_ISSUER_URI`.
+    pub issuer: IssuerBase,
+    /// `KN_EDGE_PUBLIC_SCHEME`.
+    pub public_scheme: PublicScheme,
+    /// `KN_EDGE_PROXY_PROTOCOL`.
+    pub proxy_protocol: ProxyProtocol,
+    /// The upstream addresses.
+    pub upstreams: Upstreams,
+    /// The assertion signing key (PEM PKCS#8 P-256).
+    pub signing_key: Secret<String>,
+    /// The settings over core's layers (or a test source).
+    pub settings: Settings,
+    /// Core's internal API.
+    pub core: Arc<dyn CoreApi>,
+    /// kn-identity's key set.
+    pub keys: Arc<dyn KeySource>,
+    /// The guest budgets' ledger: `None` debits through [`Edge::admission`], and a test passes a
+    /// fake.
+    pub guest_ledger: Option<Arc<dyn GuestLedger>>,
+}
+
+struct Inner {
+    issuer: IssuerBase,
+    public_scheme: PublicScheme,
+    proxy_protocol: ProxyProtocol,
+    upstreams: Upstreams,
+    signer: Signer,
+    settings: EdgeSettings,
+    tenants: Tenants,
+    routes: RouteRegistry,
+    policies: Policies,
+    tenant_policies: Arc<crate::tenant_policies::TenantPolicies>,
+    jwks: Jwks,
+    principals: Principals,
+    pats: Pats,
+    api_calls: ApiCalls,
+    reporter: Reporter,
+    revocations: Revocations,
+    guest_ledger: Arc<dyn GuestLedger>,
+    guest_slots: GuestSlots,
+    /// Tenants whose settings view an anonymous guest request is loading in the background.
+    cold_loads: Arc<Mutex<HashSet<Uuid>>>,
+    admission: Arc<RateAdmission>,
+}
+
+/// Whether `client` is in `edge.rate-limit.exempt-cidrs`. A value that cannot be read answers `503`,
+/// as every unknown budget does: it never reads as exempt or as not.
+fn is_exempt(platform: &Values, client: IpAddr) -> Result<bool, EdgeError> {
+    let view = platform.view();
+    let written = view
+        .effective(kn_rate::policy::EXEMPT_CIDRS)
+        .map_err(|_| EdgeError::RateLimitUnavailable)?;
+    let cidrs: Vec<String> =
+        serde_json::from_value(written.value.clone()).map_err(|_| EdgeError::RateLimitUnavailable)?;
+    let mut exempt = false;
+    for text in &cidrs {
+        let cidr = kn_rate::keys::Cidr::parse(text).ok_or(EdgeError::RateLimitUnavailable)?;
+        exempt |= cidr.contains(client);
+    }
+    Ok(exempt)
+}
+
+/// Ends a background view load's claim, however the load ended.
+struct ColdLoad {
+    loads: Arc<Mutex<HashSet<Uuid>>>,
+    tenant: Uuid,
+}
+
+impl Drop for ColdLoad {
+    fn drop(&mut self) {
+        self.loads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.tenant);
+    }
+}
+
+/// A path relative to its surface, as the rate policies match it.
+fn relative_path(rest: &[&str]) -> String {
+    format!("/{}", rest.join("/"))
+}
+
+/// What a denial records of the request, beyond the route check's answer.
+struct Caller<'a> {
+    method: &'a str,
+    client: IpAddr,
+    user_agent: Option<&'a [u8]>,
+    request_id: &'a str,
+}
+
+/// The edge: its registries and the pipeline. Cheap to clone.
+#[derive(Clone)]
+pub struct Edge {
+    inner: Arc<Inner>,
+}
+
+impl fmt::Debug for Edge {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edge")
+            .field("issuer", &self.inner.issuer.as_str())
+            .field("routes", &self.inner.routes)
+            .field("tenants", &self.inner.tenants)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The answer context of one request (step 14).
+struct Answer {
+    request_id: String,
+    meta_path: String,
+    json_api: bool,
+    profile: String,
+    route_id: String,
+    cors: Option<(HeaderMap, HeaderMap)>,
+    draining: bool,
+}
+
+fn header(value: &str) -> HeaderValue {
+    HeaderValue::from_str(value).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+/// The token of `Authorization: Bearer <token>` (scheme case-insensitive, RFC 9110 §11.1).
+/// A verified access token: its user, `exp` and `jti` (the `ws` assertion's `cexp`/`cjti`).
+struct Verified {
+    user: Uuid,
+    expires_at: i64,
+    jti: String,
+    /// `oidc` (a sign-in's access token), `service` (a service principal's) or `pat`.
+    amr: &'static str,
+}
+
+fn bearer(value: &HeaderValue) -> Option<&str> {
+    let text = value.to_str().ok()?;
+    let (scheme, rest) = text.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let token = rest.trim_matches(' ');
+    if token.is_empty() || token.contains(' ') {
+        return None;
+    }
+    Some(token)
+}
+
+impl Edge {
+    /// An edge over `options`, before any startup task ran.
+    pub fn new(options: EdgeOptions) -> Result<Self, String> {
+        let signer = Signer::from_pem(&options.signing_key)?;
+        let settings = EdgeSettings::new(options.settings, &options.issuer);
+        let admission = RateAdmission::new(options.core.clone(), settings.clone());
+        let guest_ledger = options
+            .guest_ledger
+            .unwrap_or_else(|| Arc::new(admission::LedgerGuests(admission.clone())));
+        Ok(Self {
+            inner: Arc::new(Inner {
+                tenants: Tenants::new(options.core.clone()),
+                routes: RouteRegistry::new(options.core.clone(), options.upstreams.clone()),
+                policies: Policies::new(options.core.clone()),
+                tenant_policies: Arc::new(crate::tenant_policies::TenantPolicies::new(options.core.clone())),
+                pats: Pats::new(options.core.clone()),
+                api_calls: ApiCalls::new(options.core.clone()),
+                reporter: Reporter::new(options.core.clone(), ReportLimits::live(&settings)),
+                principals: Principals::new(options.core),
+                jwks: Jwks::new(options.keys),
+                revocations: Revocations::new(),
+                guest_ledger,
+                guest_slots: GuestSlots::default(),
+                cold_loads: Arc::default(),
+                admission,
+                issuer: options.issuer,
+                public_scheme: options.public_scheme,
+                proxy_protocol: options.proxy_protocol,
+                upstreams: options.upstreams,
+                signer,
+                settings,
+            }),
+        })
+    }
+
+    /// The edge of the bootstrap config: settings from core's layers endpoint, core's and
+    /// kn-identity's internal clients, each call bounded by `edge.internal-call.timeout-ms`.
+    pub fn from_config(config: &EdgeConfig) -> Result<Self, String> {
+        let core_url = config
+            .upstreams
+            .core
+            .as_ref()
+            .ok_or_else(|| "the core address is not set".to_owned())?;
+        let identity_internal = config
+            .upstreams
+            .identity_internal
+            .as_ref()
+            .ok_or_else(|| "kn-identity's internal address is not set".to_owned())?;
+        let layers = Arc::new(
+            HttpLayers::new(
+                core_url.url(),
+                config.internal_token.clone(),
+                settings::PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
+                Duration::from_millis(
+                    settings::fallback_registry()
+                        .definition(INTERNAL_CALL_TIMEOUT)
+                        .and_then(|d| d.default.as_u64())
+                        .unwrap_or_default(),
+                ),
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        let settings = Settings::new(layers.clone(), settings::fallback_registry());
+        let reader = EdgeSettings::new(settings.clone(), &config.issuer);
+        let timeout = reader
+            .live_platform()
+            .map(|values| values.millis(INTERNAL_CALL_TIMEOUT));
+        layers.set_timeout(timeout.clone());
+        Self::new(EdgeOptions {
+            issuer: config.issuer.clone(),
+            public_scheme: config.public_scheme,
+            proxy_protocol: config.proxy_protocol,
+            upstreams: config.upstreams.clone(),
+            signing_key: config.assertion_signing_key.clone(),
+            settings,
+            core: Arc::new(CoreClient::new(
+                core_url,
+                config.internal_token.clone(),
+                timeout.clone(),
+                reader
+                    .live_platform()
+                    .map(|values| values.millis(settings::TENANT_POLICY_RETRY_DELAY)),
+            )),
+            keys: Arc::new(IdentityClient::new(
+                identity_internal,
+                config.internal_token.clone(),
+                timeout,
+            )),
+            guest_ledger: None,
+        })
+    }
+
+    /// The issuer base.
+    pub fn issuer(&self) -> &IssuerBase {
+        &self.inner.issuer
+    }
+
+    /// The upstream addresses.
+    pub fn upstreams(&self) -> &Upstreams {
+        &self.inner.upstreams
+    }
+
+    /// `KN_EDGE_PROXY_PROTOCOL`.
+    pub fn proxy_protocol(&self) -> ProxyProtocol {
+        self.inner.proxy_protocol
+    }
+
+    /// The assertion signer (its public key for `kn serve`'s verifiers).
+    pub fn signer(&self) -> &Signer {
+        &self.inner.signer
+    }
+
+    /// The settings.
+    pub fn settings(&self) -> &EdgeSettings {
+        &self.inner.settings
+    }
+
+    /// The tenant registry.
+    pub fn tenants(&self) -> &Tenants {
+        &self.inner.tenants
+    }
+
+    /// The route registry.
+    pub fn routes(&self) -> &RouteRegistry {
+        &self.inner.routes
+    }
+
+    /// The route policies.
+    pub fn policies(&self) -> &Policies {
+        &self.inner.policies
+    }
+
+    /// The JWKS cache.
+    pub fn jwks(&self) -> &Jwks {
+        &self.inner.jwks
+    }
+
+    /// Current immutable tenant policy snapshots, loaded only through lifecycle handlers.
+    pub fn tenant_policies(&self) -> &Arc<crate::tenant_policies::TenantPolicies> {
+        &self.inner.tenant_policies
+    }
+
+    /// Direct observed loss transition for all authorization state. Cache epochs reject any
+    /// principal RPC that started before this transition, including profile/admin facts.
+    pub fn invalidate_authorization(&self) {
+        self.inner.tenant_policies.follower_lost();
+        self.inner.policies.invalidate();
+        self.inner.principals.drop_all();
+        self.inner.pats.drop_all();
+    }
+
+    /// The principal cache.
+    pub fn principals(&self) -> &Principals {
+        &self.inner.principals
+    }
+
+    /// The PAT cache and the last-used window (kn-dev spec p2/01).
+    pub fn pats(&self) -> &Pats {
+        &self.inner.pats
+    }
+
+    /// The rate admission client (kn-dev spec p2/18).
+    pub fn admission(&self) -> &Arc<RateAdmission> {
+        &self.inner.admission
+    }
+
+    /// The in-flight guest requests (kn-dev spec p2/25).
+    pub fn guest_slots(&self) -> &GuestSlots {
+        &self.inner.guest_slots
+    }
+
+    /// The API calls forwarded since the last usage report (kn-dev spec p2/06).
+    pub fn api_calls(&self) -> &ApiCalls {
+        &self.inner.api_calls
+    }
+
+    /// The `access.denied` reporter (kn-dev spec p2/11).
+    pub fn reporter(&self) -> &Reporter {
+        &self.inner.reporter
+    }
+
+    /// The revocation view.
+    pub fn revocations(&self) -> &Revocations {
+        &self.inner.revocations
+    }
+
+    /// The config handlers (rule 3): the only places the registries change after their load.
+    /// A handler whose fetch fails returns the error; the dispatcher then redelivers `reloaded`.
+    pub fn dispatcher(&self) -> ConfigDispatcher {
+        let edge = self.clone();
+        let mut dispatcher = ConfigDispatcher::new();
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let observed = if !delivery.is_reloaded() {
+                    edge.inner.tenant_policies.observe(&delivery)
+                } else if name == crate::tenant_policies::AUTHZ_GENERATIONS {
+                    edge.invalidate_authorization();
+                    Ok(())
+                } else {
+                    Ok(())
+                };
+                async move { observed.map_err(Into::into) }
+            });
+        }
+        dispatcher = dispatcher.on(EDGE_ROUTE_POLICIES, {
+            let edge = edge.clone();
+            move |delivery| {
+                // Spec p2/14 → Platform route-policy change: the event closes the platform set
+                // alone, marked pending first so no request reads the gap as a deny. `reloaded`
+                // may follow lost state and closes everything.
+                if delivery.is_reloaded() {
+                    edge.invalidate_authorization();
+                } else {
+                    edge.inner.tenant_policies.platform_reloading(true);
+                    edge.inner.policies.invalidate();
+                }
+                async { Ok(()) }
+            }
+        });
+        dispatcher = dispatcher
+            .on(TENANTS, {
+                let edge = edge.clone();
+                move |delivery| {
+                    let edge = edge.clone();
+                    async move { edge.inner.tenants.apply(&delivery).await.map_err(Into::into) }
+                }
+            })
+            .on(EDGE_ROUTES, {
+                let edge = edge.clone();
+                move |delivery| {
+                    let edge = edge.clone();
+                    async move { edge.inner.routes.apply(&delivery).await.map_err(Into::into) }
+                }
+            })
+            .on(EDGE_ROUTE_POLICIES, {
+                let edge = edge.clone();
+                move |delivery| {
+                    let edge = edge.clone();
+                    async move {
+                        if delivery.is_reloaded() {
+                            // A route-policy event supersedes a fetch in flight and succeeds on
+                            // its own, so it brings no `reloaded`; a backstop that stopped here
+                            // would leave admission closed until its next tick.
+                            match edge.inner.policies.apply(&delivery).await {
+                                Err(PolicyError::Obsolete) => edge.inner.policies.apply(&delivery).await?,
+                                other => other?,
+                            }
+                            edge.inner.tenant_policies.load_all().await?;
+                            return Ok(());
+                        }
+                        let applied = edge.inner.policies.apply(&delivery).await;
+                        // Before the mark clears: a request never meets no platform set and an
+                        // open follower. The failed delivery then brings `reloaded`.
+                        if applied.is_err() {
+                            edge.inner.tenant_policies.follower_lost();
+                        }
+                        edge.inner.tenant_policies.platform_reloading(false);
+                        Ok(applied?)
+                    }
+                }
+            });
+        for name in [PROFILE_SYSTEM_PERMISSIONS, PLATFORM_ADMINS] {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                edge.inner.principals.on_config(&delivery);
+                // `reloaded` (every NATS reconnect) drops the PAT cache too (kn-dev spec p2/01).
+                edge.inner.pats.on_config(&delivery);
+                edge.inner.admission.clear_memo();
+                async { Ok(()) }
+            });
+        }
+        for (index, name) in CONFIG_NAMES.into_iter().enumerate() {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    if skips_settings_reload(&delivery, index) {
+                        return Ok(());
+                    }
+                    edge.inner.settings.apply(&delivery).await.map_err(Into::into)
+                }
+            });
+        }
+        for name in crate::tenant_policies::INPUT_NAMES {
+            let edge = edge.clone();
+            dispatcher = dispatcher.on(name, move |delivery| {
+                let edge = edge.clone();
+                async move {
+                    // Platform policy handler owns the one full reload after every pre-close.
+                    if !delivery.is_reloaded() {
+                        edge.inner.tenant_policies.apply_isolated(&delivery).await?;
+                    }
+                    Ok(())
+                }
+            });
+        }
+        dispatcher
+    }
+
+    /// The listener-level settings, read for each accepted connection.
+    pub fn listener_settings(&self) -> ListenerSettings {
+        let platform = self.inner.settings.platform();
+        ListenerSettings {
+            proxy_protocol: self.inner.proxy_protocol,
+            proxy_senders: self.inner.settings.parsed().proxy_senders.clone(),
+            proxy_header_timeout: platform.millis(PROXY_HEADER_TIMEOUT),
+            max_connections: platform.u64(MAX_CONNECTIONS),
+            keepalive: platform.millis(KEEPALIVE_TIMEOUT),
+            header_read: platform.millis(HEADER_READ_TIMEOUT),
+            body_read_idle: platform.millis(BODY_READ_IDLE_TIMEOUT),
+            write_idle: platform.millis(WRITE_IDLE_TIMEOUT),
+            upstream_idle: platform.millis(UPSTREAM_IDLE_TIMEOUT),
+            max_header_bytes: platform.u64(MAX_HEADER_BYTES),
+        }
+    }
+
+    /// Counts a forwarded request's answer (`kn_edge_requests_total`); the edge's own replies
+    /// are counted in [`Edge::decide`].
+    pub fn record_response(&self, plan: &ForwardPlan, status: StatusCode) {
+        metrics().request(&plan.route_id, status.as_u16());
+    }
+
+    /// Step 14 on an edge reply.
+    fn finish(&self, answer: &Answer, reply: Reply) -> Decision {
+        Decision::Reply(self.finish_reply(answer, reply))
+    }
+
+    /// Step 14 on an edge reply, as a [`Reply`].
+    fn finish_reply(&self, answer: &Answer, mut reply: Reply) -> Reply {
+        self.inner
+            .settings
+            .parsed()
+            .profiles
+            .apply(&answer.profile, &mut reply.headers);
+        if let Some((set, append)) = &answer.cors {
+            let mut edits = ResponseEdits::default();
+            edits.extend(set.clone(), append.clone());
+            edits.apply(&mut reply.headers);
+        }
+        reply.headers.insert(REQUEST_ID_HEADER, header(&answer.request_id));
+        if answer.draining {
+            reply.close = true;
+        }
+        if reply.close {
+            reply.headers.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        metrics().request(&answer.route_id, reply.status.as_u16());
+        reply
+    }
+
+    fn refuse(&self, answer: &Answer, error: &EdgeError) -> Decision {
+        self.finish(
+            answer,
+            render(error, &answer.request_id, &answer.meta_path, answer.json_api),
+        )
+    }
+
+    /// The answer to a request Pingora refused before any filter ran: the envelope with the
+    /// `api` profile and `X-Request-Id`, and `Connection: close` (the connection always closes).
+    /// `head` is the head Pingora parsed before refusing it, when it parsed one; `client` is the
+    /// connection's client address, for the security event.
+    ///
+    /// - [`EarlyRefusal::Connect`]: `405 METHOD_NOT_ALLOWED`, no `Allow` (like a method outside
+    ///   the route grammar).
+    /// - [`EarlyRefusal::HeadTooLarge`]: `431 REQUEST_HEADERS_TOO_LARGE` with the
+    ///   `edge.request.max-header-bytes` limit: a head over the fork's cap is over any value of
+    ///   the setting.
+    /// - [`EarlyRefusal::InvalidHead`], in the pipeline's order: a parsed head that fails a
+    ///   framing rule is `400 BAD_REQUEST`; else a target that is not origin-form (an absolute-form
+    ///   authority that differs from `Host`, say) is `400 INVALID_PATH`; anything else is
+    ///   `400 BAD_REQUEST`.
+    pub fn early_reply(&self, refusal: EarlyRefusal, head: Option<EarlyHead<'_>>, client: Option<IpAddr>) -> Reply {
+        let refused = |reason: &str| {
+            if let Some(client) = client {
+                audit::request_refused(client, reason);
+            }
+        };
+        let error = match refusal {
+            EarlyRefusal::Connect => EdgeError::MethodNotAllowed {
+                method: "CONNECT".to_owned(),
+                allow: Vec::new(),
+            },
+            EarlyRefusal::HeadTooLarge => {
+                refused("head-too-large");
+                EdgeError::HeadersTooLarge(self.inner.settings.platform().u64(MAX_HEADER_BYTES))
+            }
+            EarlyRefusal::InvalidHead => match head {
+                Some(head) => match framing::check(head.version, head.headers) {
+                    Err(framing) => {
+                        refused(framing.as_str());
+                        EdgeError::BadRequest
+                    }
+                    Ok(_) if head.target.first() != Some(&b'/') => {
+                        tracing::debug!(reason = "not-origin-form", "request path refused");
+                        EdgeError::InvalidPath
+                    }
+                    Ok(_) => {
+                        refused("malformed-head");
+                        EdgeError::BadRequest
+                    }
+                },
+                None => {
+                    refused("malformed-head");
+                    EdgeError::BadRequest
+                }
+            },
+        };
+        let answer = Answer {
+            request_id: RequestId::generate().as_str().to_owned(),
+            meta_path: head.map(|head| audit::loggable_path(head.target)).unwrap_or_default(),
+            json_api: answers_json_api(head.map(|head| head.target), head.map(|head| head.headers)),
+            profile: DEFAULT_PROFILE.to_owned(),
+            route_id: "-".to_owned(),
+            cors: None,
+            draining: false,
+        };
+        let mut reply = render(&error, &answer.request_id, &answer.meta_path, answer.json_api);
+        reply.close = true;
+        self.finish_reply(&answer, reply)
+    }
+
+    /// Steps 1–14 for one request head.
+    pub async fn decide(&self, head: &RequestHead, phase: Phase) -> Decision {
+        let mut answer = Answer {
+            request_id: RequestId::generate().as_str().to_owned(),
+            meta_path: audit::loggable_path(&head.target),
+            json_api: answers_json_api(Some(&head.target), Some(&head.headers)),
+            profile: DEFAULT_PROFILE.to_owned(),
+            route_id: "-".to_owned(),
+            cors: None,
+            draining: phase == Phase::Draining,
+        };
+        let connection = client_ip::connection_address(head.peer, head.proxy_source);
+
+        // 1. Framing (the rules the edge's code checks; the fork checks the rest).
+        let length = match framing::check(head.version, &head.headers) {
+            Ok(length) => length.or(head.content_length),
+            Err(refusal) => {
+                audit::request_refused(connection, refusal.as_str());
+                return self.refuse(&answer, &EdgeError::BadRequest);
+            }
+        };
+        // Health and info are built in, ahead of the route table and of readiness.
+        if health::is_health_request(&head.method, &head.target) {
+            return Decision::Health;
+        }
+        if phase == Phase::Starting || !self.inner.tenants.is_loaded() {
+            return self.refuse(&answer, &EdgeError::UNAVAILABLE);
+        }
+        let Some(table) = self.inner.routes.current() else {
+            return self.refuse(&answer, &EdgeError::UNAVAILABLE);
+        };
+
+        // 2. The request id is `answer.request_id`. 3. Strip.
+        let mut headers = head.headers.clone();
+        let stripped = match strip::strip(&mut headers) {
+            Ok(stripped) => stripped,
+            Err(strip::NominatesEdgeHeader(_)) => {
+                audit::request_refused(connection, "connection-nominates-an-edge-header");
+                return self.refuse(&answer, &EdgeError::BadRequest);
+            }
+        };
+
+        // 4. Client address and public scheme.
+        let parsed = self.inner.settings.parsed();
+        let platform = self.inner.settings.platform();
+        let client = client_ip::resolve(connection, &stripped.forwarded_for, &parsed.trusted_proxies);
+        let scheme = client_ip::public_scheme(
+            self.inner.public_scheme,
+            self.inner.proxy_protocol,
+            head.peer,
+            stripped.forwarded_proto.as_deref(),
+            &parsed.trusted_proxies,
+        );
+        let client_trace = trace::client_trace(
+            &head.headers,
+            client_ip::is_trusted(&parsed.trusted_proxies, connection),
+        );
+        // The isolated host (kn-dev spec p4/14 C3): no credential is ever read there, and every
+        // edge answer is in the `isolated-ui` profile.
+        let host = headers
+            .get(HOST)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| routing::normalize_host(v, scheme));
+        let on_isolated_host = parsed
+            .isolated
+            .as_ref()
+            .is_some_and(|isolated| host.as_deref() == Some(isolated.host.as_str()));
+        if on_isolated_host {
+            headers.remove(AUTHORIZATION);
+            headers.remove(COOKIE);
+            ISOLATED_UI_PROFILE.clone_into(&mut answer.profile);
+        }
+
+        // 5. Method, path hygiene, header bytes.
+        let parsed_method = Method::parse(&head.method);
+        if on_isolated_host && !matches!(parsed_method, Some(Method::Get | Method::Head)) {
+            return self.refuse(
+                &answer,
+                &EdgeError::MethodNotAllowed {
+                    method: head.method.clone(),
+                    allow: vec![Method::Get, Method::Head],
+                },
+            );
+        }
+        let Some(method) = parsed_method else {
+            return self.refuse(
+                &answer,
+                &EdgeError::MethodNotAllowed {
+                    method: head.method.clone(),
+                    allow: Vec::new(),
+                },
+            );
+        };
+        let path = match routing::check_target(&head.target, platform.u64(MAX_TARGET_BYTES)) {
+            Ok(path) => path,
+            Err(routing::PathError::TooLong(limit)) => return self.refuse(&answer, &EdgeError::UriTooLong(limit)),
+            Err(problem) => {
+                tracing::debug!(reason = problem.reason(), "request path refused");
+                return self.refuse(&answer, &EdgeError::InvalidPath);
+            }
+        };
+        let max_header_bytes = platform.u64(MAX_HEADER_BYTES);
+        if limits::header_bytes(&head.headers) > max_header_bytes {
+            return self.refuse(&answer, &EdgeError::HeadersTooLarge(max_header_bytes));
+        }
+
+        // 6. Base and tenant.
+        let location = routing::locate(
+            &table,
+            &self.inner.issuer,
+            host.as_deref(),
+            on_isolated_host,
+            method,
+            &path,
+        );
+        answer.meta_path.clone_from(&location.meta_path);
+        // The preauth bundle (spec p2/18, Admission item 1): after `locate` and an in-memory route
+        // find, before `learn` and any tenant work. An unlimited policy makes no call.
+        let pat_claim = match self
+            .preauth(
+                head,
+                &headers,
+                &table,
+                &location,
+                method,
+                path.path(),
+                client,
+                &platform,
+            )
+            .await
+        {
+            Ok(claim) => claim,
+            Err(error) => return self.refuse(&answer, &error),
+        };
+        let not_found = EdgeError::NotFound {
+            method: head.method.clone(),
+            path: location.meta_path.clone(),
+        };
+        let (base, with_root, tenant) = match &location.scope {
+            Scope::NotFound => return self.refuse(&answer, &not_found),
+            Scope::Tenantless { base, with_root } => (*base, *with_root, None),
+            Scope::Tenant { base, slug } => {
+                let known = match self.inner.tenants.routable(slug) {
+                    Some(tenant) => Some(tenant),
+                    // Spec p2/14: a tenant created through another replica is routable at once.
+                    None => self.inner.tenants.learn(slug).await,
+                };
+                let Some(tenant) = known else {
+                    return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
+                };
+                if routing::is_reserved_after_slug(&location.rest) {
+                    return self.refuse(&answer, &not_found);
+                }
+                (*base, false, Some((slug.clone(), tenant)))
+            }
+        };
+
+        // 7. Route.
+        let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
+        let compiled = match table.find(base, tenant.is_some(), with_root, &rest, method) {
+            Found::Route(route) => route,
+            Found::MethodNotAllowed(allow) => {
+                return self.refuse(
+                    &answer,
+                    &EdgeError::MethodNotAllowed {
+                        method: head.method.clone(),
+                        allow,
+                    },
+                );
+            }
+            Found::NotFound => return self.refuse(&answer, &not_found),
+        };
+        // On the isolated host only `isolated-ui` routes and `robots.txt` answer (kn-dev spec
+        // p4/14 C3); `locate` already allows nothing else, and this holds it whatever the table.
+        if on_isolated_host
+            && compiled.route.base != Base::IsolatedUi
+            && compiled.route.target != Target::Handler(Handler::Robots)
+        {
+            return self.refuse(&answer, &not_found);
+        }
+        // 7 (module routes, kn-dev spec p4/06 C9): a request that matches the `module-routes`
+        // handler is decided against the tenant document's `moduleRoutes`, and the matched derived
+        // route is the route for every later step. A preflight keeps the platform route, whose
+        // step 8 answers it before any match.
+        let derived = if compiled.route.target == Target::Handler(Handler::ModuleRoutes) {
+            answer.profile.clone_from(&compiled.route.response_headers);
+            answer.route_id.clone_from(&compiled.route.id);
+            let Some(tenant) = tenant.as_ref() else {
+                // The route validator requires `tenant: true`.
+                return self.refuse(&answer, &not_found);
+            };
+            let caller = Caller {
+                method: &head.method,
+                client,
+                user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
+                request_id: &answer.request_id,
+            };
+            match self
+                .module_route(
+                    &compiled.route,
+                    tenant,
+                    head,
+                    &headers,
+                    &rest,
+                    method,
+                    &platform,
+                    &caller,
+                )
+                .await
+            {
+                Ok(derived) => derived,
+                Err(ModuleMiss::NotFound) => return self.refuse(&answer, &not_found),
+                Err(ModuleMiss::Refused(error)) => return self.refuse(&answer, &error),
+            }
+        } else {
+            None
+        };
+        let module_route = derived.is_some();
+        let route = derived.as_ref().unwrap_or(&compiled.route);
+        answer.profile.clone_from(&route.response_headers);
+        if module_route {
+            // One label for every derived route (spec p4/06 C21).
+            MODULE_ROUTE_LABEL.clone_into(&mut answer.route_id);
+        } else {
+            answer.route_id.clone_from(&route.id);
+        }
+        // 7a. A `ws` route forwards only a WebSocket upgrade, checked before the credential
+        // (kn-dev spec p2/02 E7).
+        if route.kind == Kind::Ws
+            && let Err(refusal) = upgrade::check(head.version, &head.headers)
+        {
+            tracing::debug!(route = %route.id, reason = refusal.as_str(), "not a WebSocket upgrade");
+            let version = refusal == UpgradeRefusal::WebSocketVersion;
+            return self.refuse(&answer, &EdgeError::UpgradeRequired { version });
+        }
+        // An anonymous request on a `guest` route never waits on a cold tenant view (kn-dev spec
+        // p2/18 → Guest budget, step 2): a miss is unknown and loads in the background. A tenant
+        // that would not admit a guest keeps the ordinary load, so its `401` stays a `401`.
+        let anonymous_guest = route.auth == Auth::Guest
+            && !headers.contains_key(AUTHORIZATION)
+            && !cors::is_preflight(&head.method, &headers);
+        let values = match &tenant {
+            None => platform.clone(),
+            Some((_, doc)) => match self.cold_guest(route, doc.id, anonymous_guest) {
+                Some(Ok(values)) => values,
+                Some(Err(error)) => return self.refuse(&answer, &error),
+                None => match self.tenant_values(doc.id).await {
+                    Some(values) => values,
+                    None => return self.refuse(&answer, &EdgeError::UNAVAILABLE),
+                },
+            },
+        };
+
+        // 8. CORS.
+        let mut upstream_preflight = false;
+        match route.cors {
+            Cors::Edge => match cors::decide(&head.method, &headers, scheme, &values.cors_origins(), &parsed.cors) {
+                CorsOutcome::NotCors => {}
+                CorsOutcome::Allowed(origin) => answer.cors = Some(cors::response_headers(&origin, &parsed.cors)),
+                CorsOutcome::Preflight(origin) => {
+                    let reply = Reply {
+                        status: StatusCode::NO_CONTENT,
+                        headers: cors::preflight_headers(&origin, &parsed.cors),
+                        body: Bytes::new(),
+                        close: false,
+                    };
+                    return self.finish(&answer, reply);
+                }
+                CorsOutcome::Refused => {
+                    let origin = headers.get(ORIGIN).and_then(|v| v.to_str().ok()).unwrap_or_default();
+                    audit::cors_refused(&route.id, origin);
+                    return self.refuse(&answer, &EdgeError::InvalidCors);
+                }
+            },
+            Cors::Upstream => upstream_preflight = cors::is_preflight(&head.method, &headers),
+        }
+
+        // 9. Body limit.
+        let max_body_bytes = limits::max_body_bytes(route, &values);
+        if length.is_some_and(|n| n > max_body_bytes) {
+            return self.refuse(&answer, &EdgeError::PayloadTooLarge(max_body_bytes));
+        }
+
+        // 10. Credential. 11. Principal. 12. Route check. A public route reads none of them; a
+        // preflight on an upstream-CORS route carries no credential and skips them.
+        let verified = if route.auth == Auth::Public || upstream_preflight {
+            None
+        } else {
+            let caller = Caller {
+                method: &head.method,
+                client,
+                user_agent: headers.get(USER_AGENT).map(HeaderValue::as_bytes),
+                request_id: &answer.request_id,
+            };
+            match self
+                .authenticate(route, tenant.as_ref(), &headers, &platform, &caller)
+                .await
+            {
+                Ok(verified) => verified,
+                Err(error) => return self.refuse(&answer, &error),
+            }
+        };
+        drop(pat_claim);
+        // The postauth bundle (spec p2/18, Admission item 2): a verified member's tenant work.
+        let mut allowance = None;
+        if let (Some(verified), Some((_, doc))) = (&verified, &tenant)
+            && is_api_target(&head.target)
+        {
+            match self
+                .postauth(doc.id, verified.user, &values, &platform, client, &head.method, &rest)
+                .await
+            {
+                Ok(granted) => allowance = granted,
+                Err(error) => return self.refuse(&answer, &error),
+            }
+        }
+        // A `guest` route with no credential: guest admission, then the budgets (kn-dev spec
+        // p2/25). A sent credential was checked above, as on a `required` route.
+        let guest_slot = if route.auth == Auth::Guest && verified.is_none() && !upstream_preflight {
+            match self.admit_guest(route, tenant.as_ref(), &values, method, &rest).await {
+                Ok(slot) => Some(Arc::new(slot)),
+                Err(error) => return self.refuse(&answer, &error),
+            }
+        } else {
+            None
+        };
+
+        // 13. The edge-local handler, or forward.
+        let service = match route.target {
+            Target::Handler(Handler::Robots) => {
+                return self.finish(
+                    &answer,
+                    robots(method, self.settings().platform().get::<String>(settings::ROBOTS_TXT)),
+                );
+            }
+            // Only a preflight that step 8 did not answer gets here (no `Origin`-less request is a
+            // preflight, so in practice nothing does): no derived route was matched.
+            Target::Handler(Handler::NotFound | Handler::ModuleRoutes) => return self.refuse(&answer, &not_found),
+            Target::Service(service) => service,
+        };
+        let Some(address) = registry::address(&self.inner.upstreams, service) else {
+            return self.refuse(&answer, &EdgeError::UNAVAILABLE);
+        };
+        let target = location.forwarded_target;
+        let mut set = HeaderMap::new();
+        set.insert(REQUEST_ID_HEADER, header(&answer.request_id));
+        set.insert(X_FORWARDED_FOR, header(&client.to_string()));
+        set.insert(X_FORWARDED_PROTO, HeaderValue::from_static(scheme.as_str()));
+        if let Some(host) = headers.get(HOST) {
+            set.insert(X_FORWARDED_HOST, host.clone());
+        }
+        if let Some((_, doc)) = &tenant {
+            let htu = String::from_utf8_lossy(&target);
+            let claims = Claims {
+                audience: service.as_str(),
+                tenant: doc.id,
+                subject: verified.as_ref().map(|v| v.user),
+                amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
+                method: &head.method,
+                target: &htu,
+                client,
+                now: Timestamp::now().as_second(),
+                credential: verified
+                    .as_ref()
+                    // A stream ends with its credential: `ws` (kn-dev spec p2/02 E10) and `sse`
+                    // routes (spec p4/06 C10) carry `cexp` and `cjti`.
+                    .filter(|_| matches!(route.kind, Kind::Ws | Kind::Sse))
+                    .map(|v| (v.expires_at, v.jti.as_str())),
+            };
+            let Some(assertion) = self
+                .inner
+                .signer
+                .sign(&claims)
+                .and_then(|a| HeaderValue::from_str(&a).ok())
+            else {
+                tracing::error!(route = %route.id, "the assertion could not be signed");
+                return self.refuse(&answer, &EdgeError::UNAVAILABLE);
+            };
+            set.insert(KN_ASSERTION, assertion);
+        }
+        let mut remove = stripped.removed;
+        remove.extend([TRACEPARENT, TRACESTATE]);
+        if !route.forward_credentials || on_isolated_host {
+            remove.extend([AUTHORIZATION, COOKIE]);
+        }
+        if route.kind == Kind::Ws {
+            // Authenticate refused an unreadable header, so the default is never used.
+            let offered = Offered::read(&headers).unwrap_or_default();
+            forward::ws_request_edits(&offered, &mut remove, &mut set);
+        }
+        remove.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+        remove.dedup();
+        let mut response = ResponseEdits {
+            profile: route.response_headers.clone(),
+            upstream_templates: parsed.profiles.upstream_templates(&route.response_headers).to_vec(),
+            script_hashes: parsed.profiles.has_script_hashes(&route.response_headers),
+            upstream_allow_origin: route.cors == Cors::Upstream,
+            ..ResponseEdits::default()
+        };
+        parsed.profiles.apply(&route.response_headers, &mut response.set);
+        if let Some((cors_set, cors_append)) = answer.cors.take() {
+            response.extend(cors_set, cors_append);
+        }
+        response.set.insert(REQUEST_ID_HEADER, header(&answer.request_id));
+        if answer.draining {
+            response.set.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        if let Some(allowance) = &allowance {
+            admission::allowance_headers(allowance, Timestamp::now().as_second(), &mut response.set);
+        }
+        // A guest request spends the guest budget, never the tenant's (kn-dev spec p2/25, C23).
+        // An anonymous call of a `public` module route is not the tenant's use of the API (kn-dev
+        // spec p4/06 C10): only `required` derived routes are counted.
+        if let Some((_, doc)) = &tenant
+            && is_api_target(&head.target)
+            && guest_slot.is_none()
+            && !(module_route && route.auth == Auth::Public)
+        {
+            self.inner.api_calls.record(doc.id, Timestamp::now());
+        }
+        Decision::Forward(Box::new(ForwardPlan {
+            route_id: if module_route {
+                MODULE_ROUTE_LABEL.to_owned()
+            } else {
+                route.id.clone()
+            },
+            service,
+            upstream: address.authority(),
+            method: head.method.clone(),
+            target,
+            remove,
+            set,
+            max_body_bytes,
+            timeouts: limits::timeouts(route, &platform),
+            deny_upgrades: route.kind != Kind::Ws,
+            retry_idempotent: limits::is_idempotent(&head.method),
+            response,
+            request_id: answer.request_id,
+            tenant: tenant.as_ref().map(|(_, doc)| doc.id),
+            client,
+            trace: client_trace,
+            close: answer.draining,
+            meta_path: answer.meta_path,
+            json_api: answer.json_api,
+            _guest_slot: guest_slot,
+        }))
+    }
+
+    /// Guest admission on a `guest` route with no credential (kn-dev spec p2/25 → Edge admission,
+    /// Budget): the snapshot's gate, then the budgets, so a tenant with no guests pays no ledger
+    /// call. The answer holds the request's in-flight slot.
+    async fn admit_guest(
+        &self,
+        route: &Route,
+        tenant: Option<&(String, TenantDoc)>,
+        values: &Values,
+        method: Method,
+        rest: &[&str],
+    ) -> Result<GuestSlot, EdgeError> {
+        let id = tenant.map(|(_, doc)| doc.id);
+        let no_credential = || {
+            metrics().auth_refused("missing");
+            audit::auth_refused("missing", &route.id, id);
+            EdgeError::MissingAuthorization
+        };
+        // The route validator requires `tenant: true`.
+        let Some(id) = id else {
+            return Err(no_credential());
+        };
+        match self.inner.tenant_policies.guest_gate(&self.inner.policies, route, id) {
+            GuestGate::Admit => {}
+            GuestGate::Refuse => return Err(no_credential()),
+            GuestGate::Closed => return Err(EdgeError::ServiceUnavailable { retry_after: Some(1) }),
+        }
+        let (calls_per_day, records_per_day) = match (
+            guest::budget(values, guest::CALLS_PER_DAY),
+            guest::budget(values, guest::RECORDS_PER_DAY),
+        ) {
+            (Budget::Off, _) | (_, Budget::Off) => return Err(no_credential()),
+            (Budget::Limit(calls), Budget::Limit(records)) => (calls, records),
+            _ => return Err(EdgeError::RateLimitUnavailable),
+        };
+        let view = values.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let (Ok(calls), Ok(records), Ok(burst)) = (
+            raw(kn_rate::policy::GUEST_CALLS_PER_DAY),
+            raw(kn_rate::policy::GUEST_RECORDS_PER_DAY),
+            raw(kn_rate::policy::GUEST_BURST_SECONDS),
+        ) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy =
+            kn_rate::GuestPolicy::read(id, &calls, &records, &burst).map_err(|_| EdgeError::RateLimitUnavailable)?;
+        let Some(cap) = guest::max_concurrent(values) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let Some(slot) = self.inner.guest_slots.acquire(id, cap) else {
+            return Err(EdgeError::RateLimitExceeded);
+        };
+        let debit = GuestDebit {
+            tenant: id,
+            calls_per_day,
+            records_per_day,
+            create: method == Method::Post,
+            policy,
+            request: TenantRequest {
+                tenant: id,
+                method: method.as_str().to_owned(),
+                surface: Surface::App,
+                path: relative_path(rest),
+            },
+        };
+        match self.inner.guest_ledger.debit(debit).await {
+            LedgerAnswer::Debited => Ok(slot),
+            LedgerAnswer::Spent(denial) => Err(EdgeError::RateLimited(denial)),
+            LedgerAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
+    }
+
+    /// The preauth bundle. The answer holds the PAT lookup's claim, when this request spent it.
+    #[allow(clippy::too_many_arguments)]
+    async fn preauth(
+        &self,
+        head: &RequestHead,
+        headers: &HeaderMap,
+        table: &CompiledTable,
+        location: &routing::Location,
+        method: Method,
+        path: &str,
+        client: IpAddr,
+        platform: &Values,
+    ) -> Result<Option<pat::LookupClaim>, EdgeError> {
+        let (base, with_root, tenant_scoped) = match &location.scope {
+            Scope::NotFound => return Ok(None),
+            Scope::Tenantless { base, with_root } => (*base, *with_root, false),
+            Scope::Tenant { base, .. } => (*base, false, true),
+        };
+        let view = platform.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let [rules, exempt, login, lookups, burst] = kn_rate::policy::IP_KEYS.map(raw);
+        let (Ok(rules), Ok(exempt), Ok(login), Ok(lookups), Ok(burst)) = (rules, exempt, login, lookups, burst) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy = kn_rate::IpPolicy::read(&rules, &exempt, &login, &lookups, &burst)
+            .map_err(|_| EdgeError::RateLimitUnavailable)?;
+        if policy.is_unlimited() {
+            return Ok(None);
+        }
+        let rest: Vec<&str> = location.rest.iter().map(String::as_str).collect();
+        let found = match table.find(base, tenant_scoped, with_root, &rest, method) {
+            Found::Route(route) => Some(route),
+            _ => None,
+        };
+        // A preflight the route's own `route.cors` answers locally spends nothing.
+        if found.is_some_and(|route| route.route.cors == Cors::Edge) && cors::is_preflight(&head.method, headers) {
+            return Ok(None);
+        }
+        let surface = if base == Base::Issuer {
+            Surface::Issuer
+        } else {
+            Surface::App
+        };
+        let login_get = surface == Surface::Issuer
+            && matches!(head.method.as_str(), "GET" | "HEAD")
+            && rest.as_slice() == ["login"];
+        let claim = found.and_then(|route| self.pat_claim(route, location, headers));
+        let facts = PreauthRequest {
+            method: head.method.clone(),
+            surface,
+            path: relative_path(&rest),
+            origin_path: path.to_owned(),
+            client_ip: client.to_string(),
+            login_get,
+            pat_lookup: claim.is_some(),
+        };
+        let keys = kn_rate::preauth_keys(
+            &policy,
+            &kn_rate::PreauthFacts {
+                method: &facts.method,
+                surface,
+                path: &facts.path,
+                origin_path: &facts.origin_path,
+                client,
+                login_get,
+                pat_lookup: facts.pat_lookup,
+            },
+        );
+        if keys.is_empty() {
+            return Ok(claim);
+        }
+        match self.inner.admission.preauth(&keys, &policy.revision(), &facts).await {
+            RateAnswer::Allow(_) => Ok(claim),
+            RateAnswer::Deny(denial) => Err(EdgeError::RateLimited(denial)),
+            RateAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
+    }
+
+    /// The claim of a PAT lookup this request would make: a PAT on a route that authenticates, in
+    /// a tenant the registry knows, not cached and not already being looked up. A cached token
+    /// or a refusal without a lookup spends nothing (spec p2/18 → Refused PATs).
+    fn pat_claim(
+        &self,
+        route: &CompiledRoute,
+        location: &routing::Location,
+        headers: &HeaderMap,
+    ) -> Option<pat::LookupClaim> {
+        // A match of the `module-routes` handler counts as a route that authenticates a PAT
+        // (kn-dev spec p4/06 C10): the tenant's module routes are not known before the tenant is,
+        // so a `klt_` token spends `pat-ip` on every module path.
+        let module_routes = route.route.target == Target::Handler(Handler::ModuleRoutes);
+        if (route.route.auth == Auth::Public && !module_routes) || route.route.kind == Kind::Ws {
+            return None;
+        }
+        let Scope::Tenant { slug, .. } = &location.scope else {
+            return None;
+        };
+        let token = headers.get(AUTHORIZATION).and_then(bearer)?;
+        if !token.starts_with(pat::TOKEN_PREFIX) || !pat::is_shape(token) {
+            return None;
+        }
+        let tenant = self.inner.tenants.routable(slug)?;
+        self.inner.pats.claim_lookup(tenant.id, &pat::sha256_hex(token))
+    }
+
+    /// The postauth bundle: both keys or neither. `None` on an unlimited tenant, and on an exempt
+    /// address, which omits the bundle whole (spec p2/18, Admission item 5).
+    #[allow(clippy::too_many_arguments)]
+    async fn postauth(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        values: &Values,
+        platform: &Values,
+        client: IpAddr,
+        method: &str,
+        rest: &[&str],
+    ) -> Result<Option<Allowance>, EdgeError> {
+        let view = values.view();
+        let raw = |key: &str| view.effective(key).map(|effective| effective.value.clone());
+        let [per_day, share, burst] = kn_rate::policy::TENANT_KEYS.map(raw);
+        let (Ok(per_day), Ok(share), Ok(burst)) = (per_day, share, burst) else {
+            return Err(EdgeError::RateLimitUnavailable);
+        };
+        let policy = kn_rate::TenantPolicy::read(tenant, &per_day, &share, &burst)
+            .map_err(|_| EdgeError::RateLimitUnavailable)?;
+        if !policy.is_finite() || is_exempt(platform, client)? {
+            return Ok(None);
+        }
+        let keys = kn_rate::tenant_keys(&policy, user);
+        let request = TenantRequest {
+            tenant,
+            method: method.to_owned(),
+            surface: Surface::App,
+            path: relative_path(rest),
+        };
+        match self
+            .inner
+            .admission
+            .postauth(&keys, &policy.revision(), &request, user)
+            .await
+        {
+            RateAnswer::Allow(allowance) => Ok(Some(allowance)),
+            RateAnswer::Deny(denial) => Err(EdgeError::RateLimited(denial)),
+            RateAnswer::Unavailable => Err(EdgeError::RateLimitUnavailable),
+        }
+    }
+
+    /// An anonymous guest request's tenant view from memory: `None` when the ordinary load applies
+    /// (not such a request, or a tenant that would not admit it), the cached values, or on a miss
+    /// the refusal it answers at once while one background load warms the view.
+    fn cold_guest(&self, route: &Route, tenant: Uuid, anonymous_guest: bool) -> Option<Result<Values, EdgeError>> {
+        if !anonymous_guest {
+            return None;
+        }
+        let id = TenantId::from_uuid(tenant).ok()?;
+        if let Some(values) = self.inner.settings.cached_tenant(id) {
+            return Some(Ok(values));
+        }
+        let refusal = match self
+            .inner
+            .tenant_policies
+            .guest_gate(&self.inner.policies, route, tenant)
+        {
+            GuestGate::Refuse => return None,
+            GuestGate::Admit => EdgeError::RateLimitUnavailable,
+            GuestGate::Closed => EdgeError::ServiceUnavailable { retry_after: Some(1) },
+        };
+        let claimed = self
+            .inner
+            .cold_loads
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(tenant);
+        if claimed {
+            let edge = self.clone();
+            tokio::spawn(async move {
+                let _loading = ColdLoad {
+                    loads: edge.inner.cold_loads.clone(),
+                    tenant,
+                };
+                edge.tenant_values(tenant).await;
+            });
+        }
+        Some(Err(refusal))
+    }
+
+    /// The tenant's values; `None` when its settings layer cannot be read (`503`).
+    async fn tenant_values(&self, tenant: Uuid) -> Option<Values> {
+        let id = TenantId::from_uuid(tenant).ok()?;
+        match self.inner.settings.tenant(id).await {
+            Ok(values) => Some(values),
+            Err(error) => {
+                tracing::warn!(%error, "tenant settings unavailable");
+                None
+            }
+        }
+    }
+
+    /// Steps 10–12 on an `optional`, `required` or `guest` route. `Some` when a credential was
+    /// verified.
+    ///
+    /// On a `ws` route the access token comes from exactly one source: `Authorization: Bearer`
+    /// or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (kn-dev spec p2/02 E2); a PAT is
+    /// refused before any lookup (E3). On every other route only `Authorization` is read (E4).
+    async fn authenticate(
+        &self,
+        route: &Route,
+        tenant: Option<&(String, TenantDoc)>,
+        headers: &HeaderMap,
+        platform: &Values,
+        caller: &Caller<'_>,
+    ) -> Result<Option<Verified>, EdgeError> {
+        let refused = |reason: &'static str, error: EdgeError| {
+            metrics().auth_refused(reason);
+            audit::auth_refused(reason, &route.id, tenant.map(|(_, doc)| doc.id));
+            error
+        };
+        let ws = route.kind == Kind::Ws;
+        let offered = if ws {
+            Offered::read(headers).map_err(|r| refused(r.as_str(), EdgeError::InvalidJwt))?
+        } else {
+            Offered::default()
+        };
+        let entry = offered
+            .token()
+            .map_err(|r| refused(r.as_str(), EdgeError::InvalidJwt))?;
+        let mut values = headers.get_all(AUTHORIZATION).iter();
+        let token = match (entry, values.next()) {
+            (Some(_), Some(_)) => return Err(refused("ws-two-credentials", EdgeError::InvalidJwt)),
+            (Some(token), None) => token,
+            (None, None) => {
+                return match route.auth {
+                    Auth::Required => Err(refused("missing", EdgeError::MissingAuthorization)),
+                    // `Edge::admit_guest` decides a `guest` route with no credential.
+                    Auth::Optional | Auth::Public | Auth::Guest => Ok(None),
+                };
+            }
+            (None, Some(value)) => {
+                if values.next().is_some() {
+                    return Err(refused("format", EdgeError::BadAuthorizationScheme));
+                }
+                bearer(value).ok_or_else(|| refused("format", EdgeError::BadAuthorizationScheme))?
+            }
+        };
+        let pat = token.starts_with(pat::TOKEN_PREFIX);
+        if pat && (ws || route.kind == Kind::Sse) {
+            // A `ws` route takes access tokens only (kn-dev spec p2/02 E3), and so does an `sse`
+            // route (spec p4/06 C10): a stream ends with its access token.
+            return Err(refused("pat", EdgeError::InvalidJwt));
+        }
+        let Some((slug, doc)) = tenant else {
+            let error = if pat {
+                EdgeError::InvalidToken
+            } else {
+                EdgeError::InvalidJwt
+            };
+            return Err(refused("tenantless", error));
+        };
+        let max_stale = platform.u64(REVOCATION_MAX_STALE);
+        if max_stale > 0 && self.inner.revocations.staleness() > Duration::from_secs(max_stale) {
+            tracing::warn!(route = %route.id, "the revocation view is stale; refusing authenticated requests");
+            return Err(EdgeError::ServiceUnavailable { retry_after: Some(1) });
+        }
+        if pat {
+            return self
+                .authenticate_pat(route, doc, token, platform, caller)
+                .await
+                .map(Some);
+        }
+        let issuer = self.inner.issuer.tenant_issuer(slug);
+        let audience = format!("{issuer}/api");
+        let expected = Expected {
+            issuer: &issuer,
+            audience: &audience,
+            tenant: doc.id,
+            now: Timestamp::now().as_second(),
+            skew: i64::try_from(platform.u64(CLOCK_SKEW)).unwrap_or(0),
+            min_refresh: platform.seconds(JWKS_MIN_REFRESH),
+        };
+        let revocations = &self.inner.revocations;
+        let token = jwt::verify(token, &self.inner.jwks, &expected, |jti| {
+            revocations.is_jti_revoked(jti)
+        })
+        .await
+        .map_err(|refusal| refused(refusal.reason(), EdgeError::from_refusal(refusal)))?;
+        let auth_method = token.auth_method;
+        let amr = auth_method.amr();
+        if ws && auth_method == AuthMethod::Service {
+            // A module subscribes through its install, never over the realtime socket (kn-dev
+            // spec p4/02 C18).
+            return Err(refused("service-ws", EdgeError::AccessDenied));
+        }
+        if auth_method == AuthMethod::Service && is_module_route(route) {
+            // A module reaches another module only through consented ports, never through its
+            // routes with its own principal token (kn-dev spec p4/06 C10).
+            return Err(refused("service-module-route", EdgeError::AccessDenied));
+        }
+        // Spec 09b X19: a token issued before the tenant's status changed.
+        if token.issued_at < doc.status_changed_at.as_second() {
+            return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
+        }
+        self.inner
+            .tenant_policies
+            .settled(doc.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+            .await?;
+        self.authorize_confirmed(doc.id, token.user, platform, |principal| {
+            // Status freshness and route admission use the same authenticated binding epoch.
+            if token.issued_at < principal.status_changed_at.as_second() {
+                return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
+            }
+            // kn-dev spec p4/02 C23: the principal's type matches how its token was issued.
+            if !auth_method.admits(&principal.user_type) {
+                return Err(refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt));
+            }
+            self.inner
+                .tenant_policies
+                .check(&self.inner.policies, route, principal, amr)
+        })
+        .await
+        .map_err(|error| match error {
+            EdgeError::UserNotActive => refused("user-not-active", error),
+            other => {
+                self.report_denial(caller, route, doc.id, token.user, amr, &other);
+                other
+            }
+        })?;
+        Ok(Some(Verified {
+            user: token.user,
+            expires_at: token.expires_at,
+            jti: token.jti,
+            amr,
+        }))
+    }
+
+    /// Step 7 under the `module-routes` handler (kn-dev spec p4/06 C9): the derived route of the
+    /// tenant's `moduleRoutes` that `rest` and `method` match. `Ok(None)` for a CORS preflight,
+    /// which step 8 answers on the platform route before any match.
+    ///
+    /// A request with no credential is `401` unless a `public` route matches it, so an anonymous
+    /// caller learns only a tenant's public routes; it never waits and never drives a call to
+    /// core. A miss is `404`, a method miss included. A miss with a credential first verifies
+    /// the credential, as a `required` `http` route would, then matches once more (the wait for
+    /// a pending refresh may have published the route), then asks core's head once and, behind
+    /// it, refreshes and matches a last time.
+    #[allow(clippy::too_many_arguments)]
+    async fn module_route(
+        &self,
+        handler: &Route,
+        tenant: &(String, TenantDoc),
+        head: &RequestHead,
+        headers: &HeaderMap,
+        rest: &[&str],
+        method: Method,
+        platform: &Values,
+        caller: &Caller<'_>,
+    ) -> Result<Option<Route>, ModuleMiss> {
+        if cors::is_preflight(&head.method, headers) {
+            return Ok(None);
+        }
+        let id = tenant.1.id;
+        let find = || -> Result<Option<Route>, ModuleMiss> {
+            match self.inner.tenant_policies.module_routes(id) {
+                // No document was ever loaded here: nothing can be matched yet.
+                None => Err(ModuleMiss::Refused(EdgeError::ServiceUnavailable {
+                    retry_after: Some(1),
+                })),
+                Some(ModuleRoutes::Refused) => Err(ModuleMiss::Refused(EdgeError::UNAVAILABLE)),
+                Some(ModuleRoutes::Served(table)) => Ok(match table.find(Base::Root, true, false, rest, method) {
+                    Found::Route(found) => Some(found.route.clone()),
+                    Found::MethodNotAllowed(_) | Found::NotFound => None,
+                }),
+            }
+        };
+        let found = find()?;
+        // An unreadable `Sec-WebSocket-Protocol` counts as a credential: the route's own
+        // credential step then refuses it.
+        let credential = headers.contains_key(AUTHORIZATION)
+            || Offered::read(headers).map_or(true, |offered| !matches!(offered.token(), Ok(None)));
+        if !credential {
+            return match found {
+                Some(route) if route.auth == Auth::Public => Ok(Some(route)),
+                _ => {
+                    metrics().auth_refused("missing");
+                    audit::auth_refused("missing", &handler.id, Some(id));
+                    Err(ModuleMiss::Refused(EdgeError::MissingAuthorization))
+                }
+            };
+        }
+        if found.is_some() {
+            return Ok(found);
+        }
+        // The miss of a request with a credential. Nothing below runs for a request whose
+        // credential does not verify, so no anonymous request drives an `authz-head` call.
+        let required = Route {
+            auth: Auth::Required,
+            kind: Kind::Http,
+            permission: None,
+            ..handler.clone()
+        };
+        self.authenticate(&required, Some(tenant), headers, platform, caller)
+            .await
+            .map_err(ModuleMiss::Refused)?;
+        if let Some(route) = find()? {
+            return Ok(Some(route));
+        }
+        if self.inner.tenant_policies.confirm_behind(id).await {
+            self.inner
+                .tenant_policies
+                .settled(id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+                .await
+                .map_err(ModuleMiss::Refused)?;
+            if let Some(route) = find()? {
+                return Ok(Some(route));
+            }
+        }
+        Err(ModuleMiss::NotFound)
+    }
+
+    /// Records the route check's final answer when it is a decision against `user` (kn-dev spec
+    /// p2/11 → Edge reports). It runs after confirm-before-deny, so a deny that a refresh turned
+    /// around records nothing; a check that could not decide ([`EdgeError::AccessDenied`] for a
+    /// Cedar error, [`EdgeError::PolicyUnavailable`] for a snapshot that is not usable) records
+    /// nothing either. It never changes or delays the answer (R8).
+    fn report_denial(
+        &self,
+        caller: &Caller<'_>,
+        route: &Route,
+        tenant: Uuid,
+        user: Uuid,
+        amr: &str,
+        error: &EdgeError,
+    ) {
+        let (permission, policy) = match error {
+            EdgeError::InsufficientPermissions(permission) => (Some(permission.as_str()), None),
+            EdgeError::PolicyDenied(policy) => (None, Some(policy.as_str())),
+            _ => return,
+        };
+        self.inner.reporter.record(
+            &Denial {
+                tenant,
+                user,
+                route: &route.id,
+                method: caller.method,
+                amr,
+                permission,
+                policy,
+                client: caller.client,
+                user_agent: caller.user_agent,
+                request_id: caller.request_id,
+            },
+            Timestamp::now(),
+        );
+    }
+
+    /// The principal and route check, with spec p2/14's confirm-before-deny: a deny is asked of
+    /// core's durable head first, and a snapshot that is behind it is refreshed and the check is
+    /// run once more on the published one. Any other answer, and a deny at the head, stands.
+    ///
+    /// A check that could not decide ([`EdgeError::PolicyUnavailable`]) is never turned into a
+    /// deny: while a refresh is pending it waits for the publication and decides again; when the
+    /// snapshot published while the check read it, it decides once more on what is installed now;
+    /// anything else (a disconnected transport, a tenant not loaded, a wait of `0`) answers `503`
+    /// with `Retry-After: 1`.
+    async fn authorize_confirmed(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        platform: &Values,
+        mut check: impl FnMut(&crate::principal::Principal) -> Result<(), EdgeError>,
+    ) -> Result<(), EdgeError> {
+        let wait = platform.millis(settings::TENANT_POLICY_REFRESH_WAIT);
+        let denied = |answer: &Result<(), EdgeError>| {
+            matches!(
+                answer,
+                Err(EdgeError::AccessDenied | EdgeError::PolicyDenied(_) | EdgeError::InsufficientPermissions(_))
+            )
+        };
+        let policies = &self.inner.tenant_policies;
+        let mut first = self
+            .inner
+            .principals
+            .authorize(tenant, user, platform, &mut check)
+            .await;
+        // A config event can close the snapshot again between the wait and the check: an answer
+        // taken while a refresh is pending is not a decision, so wait and decide anew. An
+        // undecided answer with nothing pending may be a snapshot that published during the
+        // check: one more check decides on it, and a second such answer stands as `503`.
+        let mut rechecked = false;
+        for _ in 0..8 {
+            let undecided = matches!(first, Err(EdgeError::PolicyUnavailable));
+            if !undecided && !denied(&first) {
+                break;
+            }
+            if policies.refresh_pending(tenant) {
+                if wait.is_zero() {
+                    break;
+                }
+                policies.settled(tenant, wait).await?;
+                rechecked = false;
+            } else if !undecided || rechecked {
+                break;
+            } else {
+                rechecked = true;
+            }
+            first = self
+                .inner
+                .principals
+                .authorize(tenant, user, platform, &mut check)
+                .await;
+        }
+        if denied(&first) && policies.confirm_behind(tenant).await {
+            policies.settled(tenant, wait).await?;
+            return self
+                .inner
+                .principals
+                .authorize(tenant, user, platform, &mut check)
+                .await;
+        }
+        first
+    }
+
+    /// Step 10 for a personal access token (kn-dev spec p2/01 → Edge), then the principal and
+    /// the route check with `amr` `pat`. The token is never logged; the audit names the reason.
+    async fn authenticate_pat(
+        &self,
+        route: &Route,
+        tenant: &TenantDoc,
+        token: &str,
+        platform: &Values,
+        caller: &Caller<'_>,
+    ) -> Result<Verified, EdgeError> {
+        let refused = |refusal: pat::Refusal, error: EdgeError| {
+            metrics().pat_refused(refusal.reason());
+            metrics().auth_refused(refusal.audit_reason());
+            audit::auth_refused(refusal.audit_reason(), &route.id, Some(tenant.id));
+            error
+        };
+        if !pat::is_shape(token) {
+            return Err(refused(pat::Refusal::Shape, EdgeError::InvalidToken));
+        }
+        let sha256 = pat::sha256_hex(token);
+        if self
+            .inner
+            .revocations
+            .view()
+            .is_revoked(&kn_revocation::pat_key(&sha256), kn_revocation::now_ms())
+        {
+            self.inner.pats.evict_hash(&sha256);
+            return Err(refused(pat::Refusal::Revoked, EdgeError::TokenRevoked));
+        }
+        let doc = match self.inner.pats.lookup(tenant.id, &sha256, platform).await {
+            Ok(doc) => doc,
+            Err(CallError::NotFound) => return Err(refused(pat::Refusal::Unknown, EdgeError::InvalidToken)),
+            Err(CallError::Unavailable(_)) => return Err(EdgeError::UNAVAILABLE),
+        };
+        if doc.expires_at <= Timestamp::now() {
+            return Err(refused(pat::Refusal::Expired, EdgeError::TokenExpired));
+        }
+        self.inner
+            .tenant_policies
+            .settled(tenant.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
+            .await?;
+        self.authorize_confirmed(tenant.id, doc.user_id, platform, |principal| {
+            self.inner
+                .tenant_policies
+                .check(&self.inner.policies, route, principal, AMR_PAT)
+        })
+        .await
+        .map_err(|error| match error {
+            EdgeError::UserNotActive => {
+                metrics().auth_refused("user-not-active");
+                audit::auth_refused("user-not-active", &route.id, Some(tenant.id));
+                error
+            }
+            other => {
+                self.report_denial(caller, route, tenant.id, doc.user_id, AMR_PAT, &other);
+                other
+            }
+        })?;
+        self.inner.pats.record_use(tenant.id, &sha256);
+        Ok(Verified {
+            user: doc.user_id,
+            expires_at: doc.expires_at.as_second(),
+            jti: doc.id.to_string(),
+            amr: AMR_PAT,
+        })
+    }
+
+    /// An edge error on a forwarded request, with the plan's response edits.
+    fn plan_reply(&self, plan: &ForwardPlan, error: &EdgeError) -> Reply {
+        let mut reply = render(error, &plan.request_id, &plan.meta_path, plan.json_api);
+        plan.response.apply(&mut reply.headers);
+        if plan.close {
+            reply.close = true;
+        }
+        if reply.close {
+            reply.headers.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        metrics().request(&plan.route_id, reply.status.as_u16());
+        reply
+    }
+
+    /// Checks the upstream's response head: a `101` on a route that denies upgrades is `502`.
+    pub fn on_upstream_response(
+        &self,
+        plan: &ForwardPlan,
+        status: StatusCode,
+        _headers: &HeaderMap,
+    ) -> UpstreamVerdict {
+        if status == StatusCode::SWITCHING_PROTOCOLS && plan.deny_upgrades {
+            audit::request_refused(plan.client, "upstream-101-on-a-route-that-denies-upgrades");
+            return UpstreamVerdict::Refuse(self.plan_reply(plan, &EdgeError::UpstreamUnavailable));
+        }
+        UpstreamVerdict::Pass
+    }
+
+    /// The answer to a transport failure before the response started.
+    pub fn failure_reply(&self, plan: &ForwardPlan, failure: Failure) -> Reply {
+        let error = match failure {
+            Failure::ConnectRefused | Failure::Reset => EdgeError::UpstreamUnavailable,
+            Failure::ConnectTimeout | Failure::ReadTimeout | Failure::WriteTimeout => EdgeError::UpstreamTimeout,
+            Failure::BodyTooLarge => EdgeError::PayloadTooLarge(plan.max_body_bytes),
+        };
+        self.plan_reply(plan, &error)
+    }
+}
+
+/// Why step 7 found no derived module route.
+enum ModuleMiss {
+    /// `404 NOT_FOUND`.
+    NotFound,
+    /// Any other refusal.
+    Refused(EdgeError),
+}
+
+/// `true` for a derived module route (kn-dev spec p4/06 C3): its owner is `module:<moduleId>`,
+/// and no other owner takes a colon.
+fn is_module_route(route: &Route) -> bool {
+    route.owner.starts_with("module:")
+}
+
+/// `/robots.txt`: `200 text/plain`; `HEAD` gets the headers only.
+fn robots(method: Method, body: String) -> Reply {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len()));
+    Reply {
+        status: StatusCode::OK,
+        headers,
+        body: if method == Method::Head {
+            Bytes::new()
+        } else {
+            Bytes::from(body)
+        },
+        close: false,
+    }
+}
+
+/// A full `reloaded` delivery reaches every settings handler: only the first reloads the
+/// settings. A `kn.config.reload` (`kn config refresh`, kn-dev spec p2/41) reaches only its own
+/// name's handler, so that one always reloads.
+fn skips_settings_reload(delivery: &kn_nats::config::ConfigDelivery, index: usize) -> bool {
+    delivery.is_reloaded() && delivery.requested_reload().is_none() && index > 0
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::errors::{self, JSON, JSON_API};
+    use crate::settings::{CORS_ORIGINS, MAX_BODY_BYTES};
+    use crate::testing::{self, EdgeBuilder};
+
+    /// kn-dev spec p2/41 R13: `kn config refresh --platform --type setting-platform-values`
+    /// reloads the edge's settings, though its handler is not the first settings name; a full
+    /// `reloaded` still reloads them once.
+    #[test]
+    fn a_config_reload_reloads_the_settings_on_its_own_name() {
+        use kn_nats::testing::{reloaded_delivery, requested_reload_delivery};
+        let requested = requested_reload_delivery("setting-platform-values", None);
+        assert!(!skips_settings_reload(&requested, 2));
+        assert!(!skips_settings_reload(&reloaded_delivery(), 0));
+        assert!(skips_settings_reload(&reloaded_delivery(), 2));
+    }
+
+    fn reply(decision: Decision) -> Reply {
+        match decision {
+            Decision::Reply(reply) => reply,
+            other => panic!("not a reply: {other:?}"),
+        }
+    }
+
+    fn plan(decision: Decision) -> ForwardPlan {
+        match decision {
+            Decision::Forward(plan) => *plan,
+            other => panic!("not forwarded: {other:?}"),
+        }
+    }
+
+    fn code(reply: &Reply) -> String {
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        body["errors"][0]["code"].as_str().unwrap().to_owned()
+    }
+
+    /// A request that fails two steps answers the earlier one.
+    #[tokio::test]
+    async fn order_is_fixed() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(CORS_ORIGINS, json!(["https://allowed.example.test"]));
+        builder.layers.set_platform_value(MAX_BODY_BYTES, json!(2048));
+        let edge = builder.build_loaded().await;
+        let decide = |head: RequestHead, phase: Phase| {
+            let edge = edge.clone();
+            async move { reply(edge.decide(&head, phase).await) }
+        };
+        let big = "x".repeat(20_000);
+        let cases: Vec<(RequestHead, Phase, u16, &str)> = vec![
+            // 1 (framing) before 5 (path).
+            (
+                testing::head(
+                    "POST",
+                    "/acme/../x",
+                    &[("content-length", "1"), ("transfer-encoding", "chunked")],
+                ),
+                Phase::Ready,
+                400,
+                "BAD_REQUEST",
+            ),
+            // Readiness before 5.
+            (
+                testing::head("GET", "/acme/../x", &[]),
+                Phase::Starting,
+                503,
+                "SERVICE_UNAVAILABLE",
+            ),
+            // 3 (Connection nominates an edge header) before 5 (path).
+            (
+                testing::head("GET", "/acme/../x", &[("connection", "x-request-id")]),
+                Phase::Ready,
+                400,
+                "BAD_REQUEST",
+            ),
+            // 5: method before path, path before header bytes.
+            (
+                testing::head("TRACE", "/acme/../x", &[]),
+                Phase::Ready,
+                405,
+                "METHOD_NOT_ALLOWED",
+            ),
+            (
+                testing::head("GET", "/acme/../x", &[("x-big", &big)]),
+                Phase::Ready,
+                400,
+                "INVALID_PATH",
+            ),
+            // 5 (header bytes) before 6 (tenant).
+            (
+                testing::head("GET", "/nobody/api/users", &[("x-big", &big)]),
+                Phase::Ready,
+                431,
+                "REQUEST_HEADERS_TOO_LARGE",
+            ),
+            // 6 (tenant) before 7 (route) and 10 (credential).
+            (
+                testing::head("DELETE", "/nobody/api/tenants", &[]),
+                Phase::Ready,
+                404,
+                "TENANT_NOT_FOUND",
+            ),
+            // 7 (route) before 8 (CORS).
+            (
+                testing::head("POST", "/acme/home", &[("origin", "https://evil.example.test")]),
+                Phase::Ready,
+                405,
+                "METHOD_NOT_ALLOWED",
+            ),
+            // 8 (CORS) before 9 (body) and 10.
+            (
+                testing::head(
+                    "POST",
+                    "/acme/api/users",
+                    &[("origin", "https://evil.example.test"), ("content-length", "5000")],
+                ),
+                Phase::Ready,
+                403,
+                "FORBIDDEN",
+            ),
+            // 9 (body) before 10.
+            (
+                testing::head("POST", "/acme/api/users", &[("content-length", "5000")]),
+                Phase::Ready,
+                413,
+                "PAYLOAD_TOO_LARGE",
+            ),
+            // 10 (credential) before 11 and 12.
+            (
+                testing::head("GET", "/acme/api/users", &[]),
+                Phase::Ready,
+                401,
+                "UNAUTHORIZED",
+            ),
+        ];
+        for (head, phase, status, expected) in cases {
+            let label = format!("{} {:?}", head.method, audit::loggable_path(&head.target));
+            let reply = decide(head, phase).await;
+            assert_eq!(reply.status, status, "{label}");
+            assert_eq!(code(&reply), expected, "{label}");
+        }
+        // 11 (principal) before 12 (route check): an inactive user is 401, not 403.
+        builder.core.set_principal_permissions(builder.user, &[]);
+        let user = builder.core.add_principal(builder.tenant, "INACTIVE", &[]);
+        let token = builder.token_with(|c| c["sub"] = json!(user.to_string()));
+        let head = testing::head(
+            "GET",
+            "/acme/api/users",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 401);
+        // The authorization follower reloads the changed profile grants. The request
+        // must consult this current document even if the principal cache remains warm.
+        edge.tenant_policies().load_all().await.unwrap();
+        // 12: the active user without API_ACCESS is 403.
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+    }
+
+    /// A public route runs no credential, principal or route-check step (A1).
+    #[tokio::test]
+    async fn public_route_skips_auth_steps() {
+        let builder = EdgeBuilder::new();
+        // A policy set that denies everyone, and keys that are down: neither is consulted.
+        builder
+            .core
+            .set_policies(1, "forbid (principal, action == Action::\"route\", resource);");
+        let edge = builder.build_loaded().await;
+        builder.keys.fail(true);
+        let keys = builder.keys.calls();
+        let head = testing::head(
+            "GET",
+            "/acme/home",
+            &[("authorization", "Bearer not-even-a-jwt"), ("cookie", "a=b")],
+        );
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "shell.pages");
+        assert_eq!(builder.core.principal_calls(), 0);
+        assert_eq!(builder.keys.calls(), keys);
+        // Not read, and removed: the route does not forward credentials.
+        assert!(forwarded.remove.contains(&AUTHORIZATION) && forwarded.remove.contains(&COOKIE));
+        // The assertion carries the tenant only.
+        let assertion = forwarded.assertion().unwrap();
+        assert_eq!(assertion.split('.').count(), 3);
+        // A public route with forwardCredentials keeps them for the upstream.
+        let head = testing::head(
+            "POST",
+            "/acme/token",
+            &[
+                ("host", "auth.example.test"),
+                ("authorization", "Basic c3BhOnNlY3JldA=="),
+            ],
+        );
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "identity.tenant");
+        assert!(!forwarded.remove.contains(&AUTHORIZATION));
+        assert_eq!(builder.core.principal_calls(), 0);
+    }
+
+    /// kn-dev spec p5/19 C25: `/cli/**` forwards to `KN_CLI_URL`. Unset, the route answers as
+    /// `KN_SHELL_URL`'s routes do (`503 SERVICE_UNAVAILABLE`); set but down, a refused connection
+    /// is `502 UPSTREAM_UNAVAILABLE`.
+    #[tokio::test]
+    async fn an_unset_kn_cli_url_answers_unavailable() {
+        let mut feed = testing::route_feed(2);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "cli.files", "owner": "kn-cli", "base": "root", "tenant": false, "path": "/cli/**",
+            "methods": ["GET", "HEAD"], "target": {"service": "kn-cli"}, "auth": "public",
+            "responseHeaders": "static"
+        }));
+        let head = || testing::head("GET", "/cli/manifest.json", &[]);
+
+        let builder = EdgeBuilder::new();
+        builder.core.set_routes(feed.clone());
+        let edge = builder.build_loaded().await;
+        let forwarded = plan(edge.decide(&head(), Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "cli.files");
+        assert_eq!(forwarded.service, Service::Cli);
+        assert_eq!(forwarded.upstream, "127.0.0.1:18085");
+        let down = edge.failure_reply(&forwarded, Failure::ConnectRefused);
+        assert_eq!(down.status, 502);
+        assert_eq!(code(&down), "UPSTREAM_UNAVAILABLE");
+
+        let unset = Upstreams {
+            cli: None,
+            ..testing::upstreams()
+        };
+        let builder = EdgeBuilder::new().upstreams(unset);
+        builder.core.set_routes(feed);
+        let edge = builder.build_loaded().await;
+        let refused = reply(edge.decide(&head(), Phase::Ready).await);
+        assert_eq!(refused.status, 503);
+        assert_eq!(code(&refused), "SERVICE_UNAVAILABLE");
+    }
+
+    #[tokio::test]
+    async fn notify_contract_forwards_to_notify_with_bound_audience_and_existing_authz() {
+        use kn_service::assertion::{AssertionKeys, Verifier};
+        let builder = EdgeBuilder::new();
+        builder.core.set_routes(testing::notify_route_feed(2));
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "SEND_EMAIL", "VIEW_EMAIL_LOG"]);
+        let edge = builder.build_loaded().await;
+        for (method, path, route) in [
+            ("POST", "/acme/api/notify/email-messages", "notify.email-messages.send"),
+            ("GET", "/acme/api/notify/email-messages", "notify.email-messages.list"),
+            (
+                "GET",
+                "/acme/api/notify/email-messages/opaque",
+                "notify.email-messages.get",
+            ),
+            ("GET", "/acme/api/notify/unknown", "notify.api"),
+        ] {
+            let request = testing::authorized(&builder, method, path, &[]);
+            let forward = plan(edge.decide(&request, Phase::Ready).await);
+            assert_eq!(forward.route_id, route);
+            assert_eq!(forward.service, Service::Notify);
+            assert_eq!(forward.upstream, "127.0.0.1:18084");
+            let mut headers = request.headers.clone();
+            forward.apply_request_headers(&mut headers);
+            let keys = AssertionKeys::from_pems([edge.signer().public_key_pem()]).unwrap();
+            let verified = Verifier::new(keys.clone(), "kn-notify")
+                .verify(&headers, &method.parse().unwrap(), &path.parse().unwrap())
+                .unwrap();
+            assert_eq!(verified.tenant, builder.tenant);
+            assert_eq!(verified.subject, Some(builder.user));
+            assert!(
+                Verifier::new(keys, "kn-core")
+                    .verify(&headers, &method.parse().unwrap(), &path.parse().unwrap())
+                    .is_err()
+            );
+        }
+        let request = testing::head("POST", "/acme/api/notify/email-messages", &[]);
+        assert_eq!(reply(edge.decide(&request, Phase::Ready).await).status, 401);
+        builder.core.set_principal_permissions(builder.user, &["API_ACCESS"]);
+        edge.tenant_policies().load_all().await.unwrap();
+        edge.principals().drop_tenant(builder.tenant);
+        let request = testing::authorized(&builder, "POST", "/acme/api/notify/email-messages", &[]);
+        assert_eq!(reply(edge.decide(&request, Phase::Ready).await).status, 403);
+        let request = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert_eq!(plan(edge.decide(&request, Phase::Ready).await).service, Service::Core);
+    }
+
+    #[tokio::test]
+    async fn forwarded_request_headers() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(
+            &builder,
+            "GET",
+            "/acme/api/users",
+            &[
+                ("x-request-id", "client-chosen"),
+                ("x-forwarded-for", "198.51.100.7"),
+                ("x-user-id", "forged"),
+                ("x_user_id", "forged"),
+                ("traceparent", "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01"),
+            ],
+        );
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        let mut sent = head.headers.clone();
+        forwarded.apply_request_headers(&mut sent);
+        let request_id = sent.get("x-request-id").unwrap().to_str().unwrap();
+        assert_ne!(request_id, "client-chosen");
+        assert_eq!(Uuid::parse_str(request_id).unwrap().get_version_num(), 7);
+        // The peer is not a trusted proxy: its X-Forwarded-For is ignored.
+        assert_eq!(sent.get("x-forwarded-for").unwrap(), "127.0.0.1");
+        assert_eq!(sent.get("x-forwarded-proto").unwrap(), "https");
+        assert_eq!(sent.get("x-forwarded-host").unwrap(), testing::APP_HOST);
+        assert_eq!(sent.get(HOST).unwrap(), testing::APP_HOST);
+        for name in ["x-user-id", "x_user_id", "traceparent", "authorization"] {
+            assert!(!sent.contains_key(name), "{name} reached the upstream");
+        }
+        assert!(sent.contains_key("kn-assertion"));
+        assert_eq!(forwarded.upstream, "127.0.0.1:18080");
+        assert!(forwarded.deny_upgrades);
+        assert!(forwarded.retry_idempotent);
+        // The response carries the profile and the request id.
+        let mut response = HeaderMap::new();
+        response.insert("x-frame-options", HeaderValue::from_static("SAMEORIGIN"));
+        response.insert("etag", HeaderValue::from_static("\"1\""));
+        forwarded.response.apply(&mut response);
+        assert_eq!(response.get("x-frame-options").unwrap(), "DENY");
+        assert_eq!(response.get("etag").unwrap(), "\"1\"");
+        assert_eq!(response.get("x-request-id").unwrap(), request_id);
+        // The plan's Debug never prints the assertion.
+        assert!(!format!("{forwarded:?}").contains(forwarded.assertion().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn edge_errors_carry_the_profile_and_request_id() {
+        let edge = EdgeBuilder::new().build_loaded().await;
+        let reply = reply(
+            edge.decide(&testing::head("GET", "/acme/api/users", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(reply.status, 401);
+        assert_eq!(reply.headers.get("www-authenticate").unwrap(), "Bearer");
+        assert_eq!(reply.headers.get("x-content-type-options").unwrap(), "nosniff");
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        assert_eq!(
+            reply.headers.get("x-request-id").unwrap().to_str().unwrap(),
+            body["errors"][0]["meta"]["requestId"]
+        );
+        assert_eq!(body["errors"][0]["meta"]["path"], "/api/users");
+        assert!(!reply.close);
+    }
+
+    /// C5 (2026-11-01 acceptance run): the refusals Pingora makes before any filter get the
+    /// edge's envelope, the `api` profile, `X-Request-Id` and `Connection: close`.
+    #[tokio::test]
+    async fn early_refusals_are_edge_errors() {
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(MAX_HEADER_BYTES, json!(8192));
+        let edge = builder.build_loaded().await;
+        let mut json_api = HeaderMap::new();
+        json_api.insert("accept", HeaderValue::from_static("application/vnd.api+json"));
+        let mut framing = HeaderMap::new();
+        framing.insert("content-length", HeaderValue::from_static("1"));
+        framing.insert("transfer-encoding", HeaderValue::from_static("chunked"));
+        let empty = HeaderMap::new();
+        let head = |target: &'static [u8], headers| EarlyHead {
+            version: Version::HTTP_11,
+            target,
+            headers,
+        };
+        let client: Option<IpAddr> = Some("203.0.113.9".parse().unwrap());
+        // The refusal, the parsed head, then the status, code, `meta.path` and media type.
+        type Case<'a> = (EarlyRefusal, Option<EarlyHead<'a>>, u16, &'a str, &'a str, &'a str);
+        let cases: Vec<Case<'_>> = vec![
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"http://other.example.test/acme/api/users?q=1", &json_api)),
+                400,
+                "INVALID_PATH",
+                "http://other.example.test/acme/api/users",
+                JSON_API,
+            ),
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/api/users", &framing)),
+                400,
+                "BAD_REQUEST",
+                "/acme/api/users",
+                JSON_API,
+            ),
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/api/users", &empty)),
+                400,
+                "BAD_REQUEST",
+                "/acme/api/users",
+                JSON_API,
+            ),
+            // Off an API path the media type follows `Accept` (spec p2/40 A24).
+            (
+                EarlyRefusal::InvalidHead,
+                Some(head(b"/acme/records", &empty)),
+                400,
+                "BAD_REQUEST",
+                "/acme/records",
+                JSON,
+            ),
+            // No parsed head: the path is unknown, so JSON:API.
+            (EarlyRefusal::InvalidHead, None, 400, "BAD_REQUEST", "", JSON_API),
+            (
+                EarlyRefusal::HeadTooLarge,
+                None,
+                431,
+                "REQUEST_HEADERS_TOO_LARGE",
+                "",
+                JSON_API,
+            ),
+            (
+                EarlyRefusal::Connect,
+                Some(head(b"app.example.test:443", &empty)),
+                405,
+                "METHOD_NOT_ALLOWED",
+                "app.example.test:443",
+                JSON,
+            ),
+        ];
+        for (refusal, early, status, code, path, media) in cases {
+            let what = format!("{refusal:?} {early:?}");
+            let reply = edge.early_reply(refusal, early, client);
+            assert_eq!(reply.status, status, "{what}");
+            assert!(reply.close, "{what}");
+            assert_eq!(reply.headers.get("connection").unwrap(), "close", "{what}");
+            assert_eq!(reply.headers.get("content-type").unwrap(), media, "{what}");
+            assert_eq!(
+                reply.headers.get("x-content-type-options").unwrap(),
+                "nosniff",
+                "{what}"
+            );
+            assert_eq!(reply.headers.get("cache-control").unwrap(), "no-store", "{what}");
+            assert!(reply.headers.get("allow").is_none(), "{what}");
+            assert!(reply.headers.get("server").is_none(), "{what}");
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            let error = &body["errors"][0];
+            assert_eq!(error["code"], code, "{what}");
+            assert_eq!(error["status"], status.to_string(), "{what}");
+            assert_eq!(error["meta"]["path"], path, "{what}");
+            assert_eq!(
+                reply.headers.get("x-request-id").unwrap().to_str().unwrap(),
+                error["meta"]["requestId"],
+                "{what}"
+            );
+        }
+        let too_large = edge.early_reply(EarlyRefusal::HeadTooLarge, None, None);
+        let body: Value = serde_json::from_slice(&too_large.body).unwrap();
+        assert_eq!(
+            body["errors"][0]["detail"],
+            "The request headers are larger than 8192 bytes"
+        );
+        let connect = edge.early_reply(EarlyRefusal::Connect, None, None);
+        let body: Value = serde_json::from_slice(&connect.body).unwrap();
+        assert_eq!(body["errors"][0]["detail"], "Method CONNECT is not allowed");
+    }
+
+    /// An early refusal of a malformed or oversized head is a security event; one of an
+    /// absolute-form target is not (like step 5's `INVALID_PATH`).
+    #[tokio::test]
+    async fn early_refusals_log_security_events() {
+        let edge = EdgeBuilder::new().build_loaded().await;
+        let client: Option<IpAddr> = Some("203.0.113.9".parse().unwrap());
+        let empty = HeaderMap::new();
+        let logs = testing::capture_logs(|| {
+            edge.early_reply(EarlyRefusal::InvalidHead, None, client);
+            edge.early_reply(EarlyRefusal::HeadTooLarge, None, client);
+            edge.early_reply(
+                EarlyRefusal::InvalidHead,
+                Some(EarlyHead {
+                    version: Version::HTTP_11,
+                    target: b"http://other.example.test/x",
+                    headers: &empty,
+                }),
+                client,
+            );
+        });
+        assert!(logs.contains("malformed-head"), "{logs}");
+        assert!(logs.contains("head-too-large"), "{logs}");
+        assert_eq!(logs.matches("request.refused").count(), 2, "{logs}");
+    }
+
+    #[tokio::test]
+    async fn optional_route_with_an_invalid_token_is_401() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::head("GET", "/acme/api/tenants", &[("authorization", "Bearer broken")]);
+        let reply = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(reply.status, 401);
+        assert_eq!(
+            reply.headers.get("www-authenticate").unwrap(),
+            "Bearer error=\"invalid_token\""
+        );
+    }
+
+    #[tokio::test]
+    async fn authorization_scheme_and_pats() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        for (value, detail) in [
+            (
+                "Basic abc",
+                "Invalid Authorization header format. Expected 'Bearer <token>'",
+            ),
+            (
+                "Bearer",
+                "Invalid Authorization header format. Expected 'Bearer <token>'",
+            ),
+            ("Bearer klt_0123456789", "Invalid or expired token"),
+        ] {
+            let head = testing::head("GET", "/acme/api/users", &[("authorization", value)]);
+            let reply = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(reply.status, 401, "{value}");
+            let body: Value = serde_json::from_slice(&reply.body).unwrap();
+            assert_eq!(body["errors"][0]["detail"], detail, "{value}");
+        }
+        // The scheme is case-insensitive.
+        let head = testing::head(
+            "GET",
+            "/acme/api/users",
+            &[("authorization", &format!("bEaReR {token}"))],
+        );
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        // Another tenant's token is refused.
+        let beta = builder.core.add_tenant("beta", "ACTIVE");
+        builder.core.add_principal(beta, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let head = testing::head(
+            "GET",
+            "/beta/api/users",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 401);
+    }
+
+    #[tokio::test]
+    async fn preflights() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(CORS_ORIGINS, json!(["https://*.example.test"]));
+        let edge = builder.build_loaded().await;
+        let preflight = [
+            ("origin", "https://spa.example.test"),
+            ("access-control-request-method", "POST"),
+            ("access-control-request-headers", "authorization, content-type"),
+        ];
+        // An edge-CORS route answers it, with no credential.
+        let answered = reply(
+            edge.decide(&testing::head("OPTIONS", "/acme/api/users", &preflight), Phase::Ready)
+                .await,
+        );
+        assert_eq!(answered.status, 204);
+        assert_eq!(
+            answered.headers.get("access-control-allow-origin").unwrap(),
+            "https://spa.example.test"
+        );
+        assert!(answered.headers.get("access-control-allow-credentials").is_none());
+        assert_eq!(builder.core.principal_calls(), 0);
+        // An upstream-CORS route forwards it, even on a required route.
+        let mut headers = preflight.to_vec();
+        headers.push(("host", "auth.example.test"));
+        let forwarded = plan(
+            edge.decide(&testing::head("OPTIONS", "/acme/claim-links", &headers), Phase::Ready)
+                .await,
+        );
+        assert_eq!(forwarded.route_id, "identity.claim-links");
+        assert!(forwarded.response.set.get("access-control-allow-origin").is_none());
+        // Any other OPTIONS there needs a credential.
+        let other = testing::head("OPTIONS", "/acme/claim-links", &[("host", "auth.example.test")]);
+        assert_eq!(reply_status(&edge, &other).await, 401);
+        // An allowed cross-origin request carries the CORS headers, errors included.
+        let head = testing::head("GET", "/acme/api/users", &[("origin", "https://spa.example.test")]);
+        let reply = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(reply.status, 401);
+        assert_eq!(
+            reply.headers.get("access-control-allow-origin").unwrap(),
+            "https://spa.example.test"
+        );
+        assert_eq!(reply.headers.get("vary").unwrap(), "Origin");
+    }
+
+    #[tokio::test]
+    async fn robots_txt_answers_the_live_platform_setting() {
+        use kn_nats::config::ConfigChange;
+        use kn_nats::testing::config_delivery;
+        let builder = EdgeBuilder::new();
+        let layers = builder.layers.clone();
+        let edge = builder.build_loaded().await;
+        let body = "User-agent: test\nAllow: /public";
+        layers.set_platform_value(settings::ROBOTS_TXT, json!(body));
+        edge.settings()
+            .apply(&config_delivery(
+                "setting-platform-values",
+                None,
+                uuid::Uuid::now_v7(),
+                ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+        let get = reply(
+            edge.decide(&testing::head("GET", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(get.body, body.as_bytes());
+        let head = reply(
+            edge.decide(&testing::head("HEAD", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert!(head.body.is_empty());
+        assert_eq!(head.headers.get(CONTENT_LENGTH).unwrap(), &body.len().to_string());
+    }
+
+    #[tokio::test]
+    async fn settings_client_follows_internal_call_timeout() {
+        use kn_nats::config::ConfigChange;
+        use kn_nats::testing::config_delivery;
+        use kn_settings::LayerSource as _;
+        use std::sync::atomic::{AtomicU64, Ordering};
+        let layers = Arc::new(testing::FakeLayers::default());
+        layers.set_platform_value(INTERNAL_CALL_TIMEOUT, json!(100));
+        let delay = Arc::new(AtomicU64::new(0));
+        let source = layers.clone();
+        let wait = delay.clone();
+        let app = axum::Router::new().route(
+            kn_settings::LAYERS_PATH,
+            axum::routing::get(move || {
+                let source = source.clone();
+                let wait = wait.clone();
+                async move {
+                    tokio::time::sleep(Duration::from_millis(wait.load(Ordering::Relaxed))).await;
+                    axum::Json(source.platform().await.unwrap())
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let vars: std::collections::BTreeMap<String, String> = [
+            ("NATS_URL", "nats://127.0.0.1:4222".to_owned()),
+            ("KN_INTERNAL_TOKEN", testing::INTERNAL_TOKEN.to_owned()),
+            ("KELTA_AUTH_ISSUER_URI", "https://auth.example.test".to_owned()),
+            ("KN_CORE_URL", base.clone()),
+            ("KN_NOTIFY_URL", base.clone()),
+            ("KN_IDENTITY_URL", base.clone()),
+            ("KN_IDENTITY_INTERNAL_URL", base),
+            ("KN_EDGE_ASSERTION_SIGNING_KEY", testing::signing_key_pem()),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+        let config = EdgeConfig::from_vars(&vars, crate::bootstrap::Topology::Split).unwrap();
+        let edge = Edge::from_config(&config).unwrap();
+        edge.settings().settings().load().await.unwrap();
+        delay.store(500, Ordering::Relaxed);
+        let event = config_delivery(
+            "setting-platform-values",
+            None,
+            uuid::Uuid::now_v7(),
+            ConfigChange::Updated,
+        );
+        assert!(
+            edge.settings().apply(&event).await.is_err(),
+            "100ms live timeout must bound a500ms response"
+        );
+        server.abort();
+    }
+
+    async fn reply_status(edge: &Edge, head: &RequestHead) -> u16 {
+        reply(edge.decide(head, Phase::Ready).await).status.as_u16()
+    }
+
+    #[tokio::test]
+    async fn robots_and_not_found_handlers() {
+        let robots_body = "User-agent: *\nDisallow: /";
+        let edge = EdgeBuilder::new().build_loaded().await;
+        let get = reply(
+            edge.decide(&testing::head("GET", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(get.status, 200);
+        assert_eq!(get.body, robots_body.as_bytes());
+        assert_eq!(get.headers.get(CONTENT_TYPE).unwrap(), "text/plain; charset=utf-8");
+        let head = reply(
+            edge.decide(&testing::head("HEAD", "/robots.txt", &[]), Phase::Ready)
+                .await,
+        );
+        assert!(head.body.is_empty());
+        assert_eq!(
+            head.headers.get(CONTENT_LENGTH).unwrap(),
+            &robots_body.len().to_string()
+        );
+        for path in ["/internal/tenants", "/actuator/env", "/api/users"] {
+            assert_eq!(
+                reply_status(&edge, &testing::head("GET", path, &[])).await,
+                404,
+                "{path}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn draining_closes_every_connection() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let reply = reply(
+            edge.decide(&testing::head("GET", "/robots.txt", &[]), Phase::Draining)
+                .await,
+        );
+        assert!(reply.close);
+        assert_eq!(reply.headers.get(CONNECTION).unwrap(), "close");
+        let forwarded = plan(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Draining,
+            )
+            .await,
+        );
+        assert!(forwarded.close);
+        assert_eq!(forwarded.response.set.get(CONNECTION).unwrap(), "close");
+    }
+
+    #[tokio::test]
+    async fn upstream_answers_and_failures() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let forwarded = plan(
+            edge.decide(
+                &testing::authorized(&builder, "POST", "/acme/api/users", &[]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert!(!forwarded.retry_idempotent);
+        assert!(matches!(
+            edge.on_upstream_response(&forwarded, StatusCode::OK, &HeaderMap::new()),
+            UpstreamVerdict::Pass
+        ));
+        let UpstreamVerdict::Refuse(refused) =
+            edge.on_upstream_response(&forwarded, StatusCode::SWITCHING_PROTOCOLS, &HeaderMap::new())
+        else {
+            panic!("a 101 passed");
+        };
+        assert_eq!(refused.status, 502);
+        assert_eq!(code(&refused), "UPSTREAM_UNAVAILABLE");
+        assert_eq!(refused.headers.get("x-content-type-options").unwrap(), "nosniff");
+        for (failure, status, close) in [
+            (Failure::ConnectRefused, 502, false),
+            (Failure::Reset, 502, false),
+            (Failure::ConnectTimeout, 504, false),
+            (Failure::ReadTimeout, 504, false),
+            (Failure::WriteTimeout, 504, false),
+            (Failure::BodyTooLarge, 413, true),
+        ] {
+            let reply = edge.failure_reply(&forwarded, failure);
+            assert_eq!((reply.status.as_u16(), reply.close), (status, close), "{failure:?}");
+            assert_eq!(
+                reply.headers.get("x-request-id").unwrap().to_str().unwrap(),
+                forwarded.request_id
+            );
+        }
+    }
+
+    /// The opening handshake of a `ws` route, plus `extra`.
+    fn ws_head(extra: &[(&str, &str)]) -> RequestHead {
+        let mut headers = vec![
+            ("upgrade", "websocket"),
+            ("connection", "Upgrade"),
+            ("sec-websocket-version", "13"),
+            ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+        ];
+        headers.extend_from_slice(extra);
+        testing::head("GET", "/acme/ws/realtime", &headers)
+    }
+
+    fn detail(reply: &Reply) -> String {
+        let body: Value = serde_json::from_slice(&reply.body).unwrap();
+        body["errors"][0]["detail"].as_str().unwrap().to_owned()
+    }
+
+    /// kn-dev spec p2/02 E2, E3: one credential, from `Authorization` or one bearer entry.
+    #[tokio::test]
+    async fn ws_credential_sources() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let authorization = format!("Bearer {token}");
+        // Either source alone is forwarded.
+        for extra in [
+            vec![("sec-websocket-protocol", entry.as_str())],
+            vec![
+                ("authorization", authorization.as_str()),
+                ("sec-websocket-protocol", "kn.realtime.v1"),
+            ],
+        ] {
+            let forwarded = plan(edge.decide(&ws_head(&extra), Phase::Ready).await);
+            assert!(!forwarded.deny_upgrades);
+            assert_eq!(forwarded.route_id, "realtime.socket");
+        }
+        // Neither: the missing-header 401.
+        let refused = reply(
+            edge.decide(&ws_head(&[("sec-websocket-protocol", "kn.realtime.v1")]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, "Missing Authorization header".into())
+        );
+        let two = format!("kn.bearer.{token}, kn.realtime.v1, kn.bearer.{token}");
+        let pat = "kn.realtime.v1, kn.bearer.klt_0123456789".to_owned();
+        let pat_header = "Bearer klt_0123456789".to_owned();
+        for extra in [
+            // Both sources.
+            vec![
+                ("authorization", authorization.as_str()),
+                ("sec-websocket-protocol", entry.as_str()),
+            ],
+            // Two bearer entries, here in two headers.
+            vec![("sec-websocket-protocol", two.as_str())],
+            vec![
+                ("sec-websocket-protocol", entry.as_str()),
+                ("sec-websocket-protocol", entry.as_str()),
+            ],
+            // An empty entry.
+            vec![("sec-websocket-protocol", "kn.realtime.v1, kn.bearer.")],
+            // A PAT, in either source, before any lookup (E3).
+            vec![("sec-websocket-protocol", pat.as_str())],
+            vec![
+                ("authorization", pat_header.as_str()),
+                ("sec-websocket-protocol", "kn.realtime.v1"),
+            ],
+            // A broken token.
+            vec![("sec-websocket-protocol", "kn.realtime.v1, kn.bearer.broken")],
+        ] {
+            let refused = reply(edge.decide(&ws_head(&extra), Phase::Ready).await);
+            assert_eq!(refused.status, 401, "{extra:?}");
+            assert_eq!(code(&refused), "UNAUTHORIZED");
+            assert_eq!(detail(&refused), errors::INVALID_JWT, "{extra:?}");
+        }
+        assert_eq!(
+            builder.core.principal_calls(),
+            1,
+            "a refused credential looked up no principal"
+        );
+    }
+
+    /// E4: the bearer entry is never a credential on another route.
+    #[tokio::test]
+    async fn ws_bearer_entry_is_not_read_on_http_routes() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.bearer.{}", builder.token());
+        let head = testing::head("GET", "/acme/api/users", &[("sec-websocket-protocol", entry.as_str())]);
+        let refused = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, "Missing Authorization header".into())
+        );
+    }
+
+    /// E5, E6: the route check and the URL's tenant, as on every route.
+    #[tokio::test]
+    async fn ws_route_check_and_tenant() {
+        let builder = EdgeBuilder::new();
+        let beta = builder.core.add_tenant("beta", "ACTIVE");
+        builder.core.add_principal(beta, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.realtime.v1, kn.bearer.{}", builder.token());
+        // Another tenant's URL with acme's token.
+        let mut head = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        head.target = b"/beta/ws/realtime".to_vec();
+        let refused = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (refused.status.as_u16(), detail(&refused)),
+            (401, errors::INVALID_JWT.into())
+        );
+        // The root path is no socket: its first segment reads as a slug (C19).
+        head.target = b"/ws/realtime".to_vec();
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 404);
+        // A user without API_ACCESS.
+        builder.core.set_principal_permissions(builder.user, &[]);
+        let edge = builder.build_loaded().await;
+        let refused = reply(
+            edge.decide(&ws_head(&[("sec-websocket-protocol", entry.as_str())]), Phase::Ready)
+                .await,
+        );
+        assert_eq!((refused.status.as_u16(), code(&refused)), (403, "FORBIDDEN".into()));
+    }
+
+    /// E7: a bad upgrade is `400` before the credential is read; another method is `405`.
+    #[tokio::test]
+    async fn ws_upgrade_is_checked_before_the_credential() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let entry = format!("kn.realtime.v1, kn.bearer.{}", builder.token());
+        let plain = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[("sec-websocket-protocol", entry.as_str())],
+        );
+        let mut version = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        version
+            .headers
+            .insert("sec-websocket-version", HeaderValue::from_static("8"));
+        let mut http10 = ws_head(&[]);
+        http10.version = Version::HTTP_10;
+        for (head, version_header) in [
+            (plain, false),
+            (version, true),
+            (http10, false),
+            (testing::head("GET", "/acme/ws/realtime", &[]), false),
+        ] {
+            let refused = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(refused.status, 400);
+            assert_eq!(code(&refused), "BAD_REQUEST");
+            assert_eq!(detail(&refused), "WebSocket upgrade required");
+            assert_eq!(refused.headers.get("sec-websocket-version").is_some(), version_header);
+        }
+        assert_eq!(builder.core.principal_calls(), 0, "no credential was read");
+        let mut post = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        post.method = "POST".into();
+        let refused = reply(edge.decide(&post, Phase::Ready).await);
+        assert_eq!(refused.status, 405);
+        // `Allow` is the union of every matching pattern's methods: the ws route's GET, and here
+        // the test table's tenant catch-all `shell.pages` (GET, HEAD).
+        let allow = refused.headers.get("allow").unwrap().to_str().unwrap();
+        assert!(allow.split(", ").any(|m| m == "GET"), "{allow}");
+    }
+
+    /// E9, E10: the forwarded handshake: the upgrade, the protocols without the bearer entry,
+    /// no extension, no credential.
+    #[tokio::test]
+    async fn ws_forwarded_handshake() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let entry = format!("kn.realtime.v1, kn.bearer.{token}");
+        let head = ws_head(&[
+            ("sec-websocket-protocol", entry.as_str()),
+            ("sec-websocket-extensions", "permessage-deflate; client_max_window_bits"),
+            ("connection", "keep-alive"),
+        ]);
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        let mut sent = head.headers.clone();
+        forwarded.apply_request_headers(&mut sent);
+        assert_eq!(
+            sent.get_all("sec-websocket-protocol").iter().collect::<Vec<_>>(),
+            ["kn.realtime.v1"]
+        );
+        assert!(!sent.contains_key("sec-websocket-extensions"));
+        assert!(!sent.contains_key("authorization"));
+        assert_eq!(sent.get_all("upgrade").iter().collect::<Vec<_>>(), ["websocket"]);
+        assert_eq!(sent.get_all("connection").iter().collect::<Vec<_>>(), ["Upgrade"]);
+        assert_eq!(sent.get("sec-websocket-key").unwrap(), "dGhlIHNhbXBsZSBub25jZQ==");
+        assert_eq!(sent.get("sec-websocket-version").unwrap(), "13");
+        assert_eq!(forwarded.target, b"/acme/ws/realtime");
+        for value in sent.values() {
+            assert!(
+                !value.to_str().unwrap_or_default().contains(&token),
+                "the token reached the upstream"
+            );
+        }
+        assert!(!format!("{forwarded:?}").contains(&token));
+        // A 101 passes on a ws route.
+        assert!(matches!(
+            edge.on_upstream_response(&forwarded, StatusCode::SWITCHING_PROTOCOLS, &HeaderMap::new()),
+            UpstreamVerdict::Pass
+        ));
+        // The ws idle timeout bounds the tunnel.
+        assert_eq!(forwarded.timeouts.idle, Some(Duration::from_millis(3_600_000)));
+    }
+
+    fn assertion_claims(plan: &ForwardPlan) -> Value {
+        use base64::Engine as _;
+        let payload = plan.assertion().unwrap().split('.').nth(1).unwrap();
+        serde_json::from_slice(
+            &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(payload)
+                .unwrap(),
+        )
+        .unwrap()
+    }
+
+    /// kn-dev spec p4/02 C23, C18: a service principal's token reaches core as `amr` `service`;
+    /// `session-only`, credential issuance and the realtime socket refuse it; and the principal's
+    /// type must match the token's `auth_method` both ways (`401`).
+    #[tokio::test]
+    async fn a_service_token_is_refused_on_session_only_and_forwarded_as_amr_service() {
+        let builder = EdgeBuilder::new();
+        let mut feed = testing::route_feed(1);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin", "session-only"]
+        }));
+        builder.core.set_routes(feed);
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        let other = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let edge = builder.build_loaded().await;
+        let service = |user: Uuid| {
+            builder.token_with(|claims| {
+                claims["sub"] = json!(user.to_string());
+                claims["auth_method"] = json!("service");
+                claims["client_id"] = json!("kn-module-host");
+                claims["user_type"] = json!("SERVICE");
+                claims["scope"] = json!([]);
+            })
+        };
+        let bearer = format!("Bearer {}", service(builder.user));
+        let request =
+            |method: &str, path: &str, bearer: &str| testing::head(method, path, &[("authorization", bearer)]);
+
+        // An ordinary API route: forwarded, signed as the principal with `amr` `service`.
+        let forwarded = plan(
+            edge.decide(&request("GET", "/acme/api/users", &bearer), Phase::Ready)
+                .await,
+        );
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["amr"], "service");
+        assert_eq!(claims["sub"], builder.user.to_string());
+        assert!(claims.get("cjti").is_none() && claims.get("cexp").is_none());
+
+        // `session-only` and credential issuance admit `oidc` only.
+        for (method, path) in [("GET", "/acme/api/admin/session/x"), ("POST", "/acme/api/me/tokens")] {
+            let refused = reply(edge.decide(&request(method, path, &bearer), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+
+        // The realtime socket refuses it (C18).
+        let ws = ws_head(&[
+            ("authorization", bearer.as_str()),
+            ("sec-websocket-protocol", "kn.realtime.v1"),
+        ]);
+        assert_eq!(
+            reply(edge.decide(&ws, Phase::Ready).await).status,
+            StatusCode::FORBIDDEN
+        );
+
+        // A sign-in token of a `SERVICE` principal, and a service token of an `INTERNAL` one.
+        let signed_in = format!("Bearer {}", builder.token());
+        let wrong_type = format!("Bearer {}", service(other));
+        for bearer in [signed_in, wrong_type] {
+            let refused = reply(
+                edge.decide(&request("GET", "/acme/api/users", &bearer), Phase::Ready)
+                    .await,
+            );
+            assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
+        }
+    }
+
+    /// An edge whose tenant `acme` serves [`testing::module_routes`].
+    async fn with_modules(builder: &EdgeBuilder) -> Edge {
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::module_routes()));
+        builder.build_loaded().await
+    }
+
+    fn bearer_of(builder: &EdgeBuilder) -> String {
+        format!("Bearer {}", builder.token())
+    }
+
+    /// kn-dev spec p4/06 C10: a `required` derived route checks the credential and its permission.
+    #[tokio::test]
+    async fn a_module_route_checks_its_permission() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let refused = reply(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(code(&refused), "FORBIDDEN");
+        // `API_ACCESS` alone reaches the route that names it.
+        let plans = testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]);
+        plan(edge.decide(&plans, Phase::Ready).await);
+        // A holder of the permission is forwarded, with the route's body cap.
+        let builder = EdgeBuilder::new();
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "ACC_X__CHECKOUT"]);
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let forwarded = plan(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(forwarded.max_body_bytes, 4096);
+        assert_eq!(forwarded.service, Service::Core);
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["sub"], builder.user.to_string());
+        // Over the cap: `413` before anything is forwarded.
+        let large = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer), ("content-length", "4097")],
+        );
+        assert_eq!(reply_status(&edge, &large).await, 413);
+    }
+
+    /// kn-dev spec p4/06 C10 (finding M2): preauth sees only `core.modules.routes`, and treats
+    /// the handler's match as a route that authenticates a PAT.
+    #[tokio::test]
+    async fn a_pat_on_a_module_route_spends_pat_ip() {
+        use kn_rate::policy::{AUTHORITY_INSTALLED, PAT_LOOKUP_PER_MINUTE};
+        use kn_rate::wire::Admission;
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        builder.layers.set_platform_value(PAT_LOOKUP_PER_MINUTE, json!(5));
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let token = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = with_modules(&builder).await;
+        edge.admission().tick().await;
+        let authorization = format!("Bearer {token}");
+        // The public route too: the token is never looked up there, and still spends.
+        let hook = testing::head(
+            "POST",
+            "/acme/modules/acc-x/webhooks/stripe",
+            &[("authorization", &authorization)],
+        );
+        plan(edge.decide(&hook, Phase::Ready).await);
+        let preauths = |builder: &EdgeBuilder| -> Vec<kn_rate::wire::Preauth> {
+            builder
+                .core
+                .rate_admits()
+                .into_iter()
+                .filter_map(|admission| match admission {
+                    Admission::Preauth(body) => Some(body),
+                    _ => None,
+                })
+                .collect()
+        };
+        let sent = preauths(&builder);
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].pat_lookup);
+        assert_eq!(sent[0].path, "/modules/acc-x/webhooks/stripe");
+        // A path no route has spends as well: the tenant's set is not known at preauth.
+        let miss = testing::head("GET", "/acme/modules/none/x", &[("authorization", &authorization)]);
+        assert_eq!(reply_status(&edge, &miss).await, 404);
+        assert_eq!(preauths(&builder).len(), 2);
+        // An access token spends nothing.
+        let plans = testing::head(
+            "GET",
+            "/acme/modules/acc-x/plans",
+            &[("authorization", &bearer_of(&builder))],
+        );
+        plan(edge.decide(&plans, Phase::Ready).await);
+        assert_eq!(preauths(&builder).len(), 2);
+    }
+
+    /// kn-dev spec p4/06 C10 (finding M5): a module's principal token reaches no derived route.
+    #[tokio::test]
+    async fn a_service_token_on_a_module_route_is_refused() {
+        let builder = EdgeBuilder::new();
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        let edge = with_modules(&builder).await;
+        let bearer = format!(
+            "Bearer {}",
+            builder.token_with(|claims| {
+                claims["auth_method"] = json!("service");
+                claims["client_id"] = json!("kn-module-host");
+                claims["user_type"] = json!("SERVICE");
+                claims["scope"] = json!([]);
+            })
+        );
+        for (method, path) in [
+            ("GET", "/acme/modules/acc-x/plans"),
+            ("GET", "/acme/modules/acc-x/events"),
+        ] {
+            let refused = reply(
+                edge.decide(
+                    &testing::head(method, path, &[("authorization", &bearer)]),
+                    Phase::Ready,
+                )
+                .await,
+            );
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+            assert_eq!(code(&refused), "FORBIDDEN", "{path}");
+        }
+        let mut socket = ws_head(&[("authorization", bearer.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        assert_eq!(reply_status(&edge, &socket).await, 403);
+        // The same token on an ordinary API route is forwarded.
+        let api = testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]);
+        plan(edge.decide(&api, Phase::Ready).await);
+    }
+
+    /// kn-dev spec p4/06 C10: a `public` derived route reads no credential and forwards none;
+    /// only the address budgets of preauth apply to it.
+    #[tokio::test]
+    async fn a_public_module_route_strips_credentials_and_takes_public_admission() {
+        use kn_rate::policy::{API_CALLS_PER_DAY, AUTHORITY_INSTALLED, IP_PATH_BUDGETS};
+        use kn_rate::wire::Admission;
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(AUTHORITY_INSTALLED, json!(true));
+        // The operator guide's rule: every tenant's module routes, per client address.
+        builder.layers.set_platform_value(
+            IP_PATH_BUDGETS,
+            json!([{"surface": "app", "pathPrefix": "/modules", "requestsPerMinute": 60, "burst": 10}]),
+        );
+        builder
+            .layers
+            .set_tenant_value(builder.tenant, API_CALLS_PER_DAY, json!(1000));
+        // A policy set that denies everyone, and keys that are down: neither is consulted.
+        builder
+            .core
+            .set_policies(1, "forbid (principal, action == Action::\"route\", resource);");
+        let edge = with_modules(&builder).await;
+        edge.admission().tick().await;
+        builder.keys.fail(true);
+        let hook = testing::head(
+            "POST",
+            "/acme/modules/acc-x/webhooks/stripe?x=1",
+            &[
+                ("authorization", "Bearer not-even-a-jwt"),
+                ("cookie", "a=b"),
+                ("stripe-signature", "t=1,v1=abc"),
+            ],
+        );
+        let forwarded = plan(edge.decide(&hook, Phase::Ready).await);
+        assert_eq!(forwarded.service, Service::Core);
+        assert_eq!(forwarded.target, b"/acme/modules/acc-x/webhooks/stripe?x=1");
+        assert!(forwarded.remove.contains(&AUTHORIZATION) && forwarded.remove.contains(&COOKIE));
+        assert!(!forwarded.remove.iter().any(|name| name == "stripe-signature"));
+        assert_eq!(builder.core.principal_calls(), 0);
+        // The assertion names the tenant and the client address, and no caller.
+        let claims = assertion_claims(&forwarded);
+        assert!(claims.get("sub").is_none());
+        assert_eq!(claims["cip"], "127.0.0.1");
+        // One preauth bundle (the address rule), and no tenant bundle.
+        let admits = builder.core.rate_admits();
+        assert_eq!(admits.len(), 1);
+        assert!(matches!(&admits[0], Admission::Preauth(body) if body.path == "/modules/acc-x/webhooks/stripe"));
+    }
+
+    /// kn-dev spec p4/06 C10: the edge's own errors under the module prefix are JSON:API error
+    /// documents, whatever `Accept` says, and a derived route's carry the `module` profile.
+    #[tokio::test]
+    async fn module_route_errors_are_json_api() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let media = |reply: &Reply| reply.headers[CONTENT_TYPE].to_str().unwrap().to_owned();
+        for head in [
+            testing::head("GET", "/acme/modules/acc-x/plans", &[("accept", "text/html")]),
+            testing::head("GET", "/acme/modules/acc-x/nope", &[("authorization", &bearer)]),
+        ] {
+            let refused = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(media(&refused), "application/vnd.api+json");
+            let body: Value = serde_json::from_slice(&refused.body).unwrap();
+            assert!(body["errors"][0]["code"].is_string());
+        }
+        let checkout = testing::head(
+            "POST",
+            "/acme/modules/acc-x/checkout-sessions",
+            &[("authorization", &bearer)],
+        );
+        let refused = reply(edge.decide(&checkout, Phase::Ready).await);
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(media(&refused), "application/vnd.api+json");
+        assert_eq!(
+            refused.headers["content-security-policy"],
+            "sandbox; default-src 'none'; frame-ancestors 'none'"
+        );
+    }
+
+    /// kn-dev spec p4/06 C10 (finding m9): an anonymous call of a `public` route is not the
+    /// tenant's use of the API.
+    #[tokio::test]
+    async fn only_required_module_routes_are_counted() {
+        let builder = EdgeBuilder::new();
+        let edge = with_modules(&builder).await;
+        let bearer = bearer_of(&builder);
+        let plans = testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]);
+        plan(edge.decide(&plans, Phase::Ready).await);
+        assert_eq!(edge.api_calls().pending(), 1);
+        let hook = testing::head("POST", "/acme/modules/acc-x/webhooks/stripe", &[]);
+        plan(edge.decide(&hook, Phase::Ready).await);
+        let refused = testing::head("GET", "/acme/modules/acc-x/plans", &[]);
+        assert_eq!(reply_status(&edge, &refused).await, 401);
+        let miss = testing::head("GET", "/acme/modules/acc-x/nope", &[("authorization", &bearer)]);
+        assert_eq!(reply_status(&edge, &miss).await, 404);
+        assert_eq!(edge.api_calls().pending(), 1);
+    }
+
+    /// kn-dev spec p4/06 C10: an `sse` route takes access tokens only, and its assertion carries
+    /// the token's `exp` and `jti`, as a `ws` route's does; a `ws` derived route is admitted as
+    /// the realtime socket is.
+    #[tokio::test]
+    async fn an_sse_route_refuses_a_pat_and_signs_cexp_and_cjti() {
+        let builder = EdgeBuilder::new();
+        let expires = Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let pat = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = with_modules(&builder).await;
+        let with_pat = testing::head(
+            "GET",
+            "/acme/modules/acc-x/events",
+            &[("authorization", &format!("Bearer {pat}"))],
+        );
+        assert_eq!(reply_status(&edge, &with_pat).await, 401);
+        assert_eq!(builder.core.pat_calls(), 0, "no lookup");
+        let token = builder.token();
+        let events = testing::head(
+            "GET",
+            "/acme/modules/acc-x/events",
+            &[("authorization", &format!("Bearer {token}")), ("last-event-id", "7")],
+        );
+        let forwarded = plan(edge.decide(&events, Phase::Ready).await);
+        let claims = assertion_claims(&forwarded);
+        assert!(claims["cexp"].is_i64());
+        assert!(claims["cjti"].is_string());
+        assert!(forwarded.deny_upgrades);
+        // The edge's idle timeout sits above core's stream limits (C3).
+        assert_eq!(forwarded.timeouts.idle, Some(Duration::from_millis(86_400_000)));
+        // An `http` derived route carries neither claim.
+        let plans = testing::head(
+            "GET",
+            "/acme/modules/acc-x/plans",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        let claims = assertion_claims(&plan(edge.decide(&plans, Phase::Ready).await));
+        assert!(claims.get("cexp").is_none() && claims.get("cjti").is_none());
+        // The socket: the credential from a `kn.bearer.` entry, the upgrade allowed, the claims
+        // signed, the bearer entry never forwarded.
+        let entry = format!("kn.bearer.{token}, acc.v1");
+        let mut socket = ws_head(&[("sec-websocket-protocol", entry.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        let forwarded = plan(edge.decide(&socket, Phase::Ready).await);
+        assert!(!forwarded.deny_upgrades);
+        assert!(assertion_claims(&forwarded)["cjti"].is_string());
+        assert_eq!(forwarded.set["sec-websocket-protocol"], "acc.v1");
+        // Not an upgrade: refused before the credential.
+        let plain = testing::head(
+            "GET",
+            "/acme/modules/acc-x/live",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        assert_eq!(reply_status(&edge, &plain).await, 400);
+    }
+
+    #[tokio::test]
+    async fn stale_revocation_view_is_503_with_retry_after() {
+        let builder = EdgeBuilder::new();
+        builder.layers.set_platform_value(REVOCATION_MAX_STALE, json!(1));
+        let edge = builder.build_loaded().await;
+        tokio::time::sleep(Duration::from_millis(1_100)).await;
+        let reply = reply(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &[]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(reply.status, 503);
+        assert_eq!(reply.headers.get("retry-after").unwrap(), "1");
+        // Anonymous requests are not affected.
+        assert!(matches!(
+            edge.decide(&testing::head("GET", "/acme/api/tenants", &[]), Phase::Ready)
+                .await,
+            Decision::Forward(_)
+        ));
+    }
+
+    #[tokio::test]
+    async fn suspended_tenant_is_404_after_the_handler() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        builder.core.set_tenant_status(builder.tenant, "SUSPENDED");
+        let head = testing::head("GET", "/acme/api/tenants", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let dispatcher = edge.dispatcher();
+        dispatcher
+            .deliver(kn_nats::testing::config_delivery(
+                TENANTS,
+                None,
+                builder.tenant,
+                kn_nats::config::ConfigChange::Updated,
+            ))
+            .await
+            .unwrap();
+        let reply = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (reply.status.as_u16(), code(&reply).as_str()),
+            (404, "TENANT_NOT_FOUND")
+        );
+    }
+
+    #[tokio::test]
+    async fn listener_settings_come_from_the_settings() {
+        let builder = EdgeBuilder::new().proxy_required();
+        builder
+            .layers
+            .set_platform_value(settings::PROXY_SENDERS, json!(["10.0.0.0/8"]));
+        let edge = builder.build_loaded().await;
+        let listener = edge.listener_settings();
+        assert_eq!(listener.proxy_protocol, ProxyProtocol::Required);
+        assert_eq!(listener.proxy_senders, vec![Cidr::parse("10.0.0.0/8").unwrap()]);
+        assert_eq!(listener.max_connections, 10_000);
+        assert_eq!(listener.header_read, Duration::from_millis(10_000));
+        assert_eq!(listener.max_header_bytes, 16_384);
+    }
+
+    /// Spec p2/06 → Usage: each forwarded API call counts once for the URL's tenant and UTC day;
+    /// a refused request and a page request do not.
+    #[tokio::test]
+    async fn forwarded_api_calls_are_counted() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token();
+        let bearer = format!("Bearer {token}");
+        let api = testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]);
+        assert!(matches!(edge.decide(&api, Phase::Ready).await, Decision::Forward(_)));
+        assert!(matches!(edge.decide(&api, Phase::Ready).await, Decision::Forward(_)));
+        let refused = testing::head("GET", "/acme/api/users", &[]);
+        assert_eq!(reply(edge.decide(&refused, Phase::Ready).await).status, 401);
+        let page = testing::head("GET", "/acme/home", &[("authorization", &bearer)]);
+        let _ = edge.decide(&page, Phase::Ready).await;
+        assert_eq!(edge.api_calls().pending(), 2);
+        assert_eq!(edge.api_calls().report().await, 0);
+        let reports = builder.core.quota_usage_reports();
+        assert_eq!(reports.len(), 1);
+        let entry = &reports[0].entries[0];
+        assert_eq!(reports[0].entries.len(), 1);
+        assert_eq!(entry.amount, 2);
+        assert_eq!(entry.key, crate::usage::API_CALLS_QUOTA);
+        assert_eq!(entry.period_start, crate::usage::day_of(Timestamp::now()));
+    }
+
+    fn synthetic_route(builder: &EdgeBuilder) {
+        let mut feed = testing::route_feed(2);
+        let route = feed["routes"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|route| route["id"] == "core.api")
+            .unwrap();
+        route["permission"] = serde_json::json!("SYNTHETIC_ROUTE");
+        builder.core.set_routes(feed);
+        builder
+            .core
+            .set_principal_permissions(builder.user, &["API_ACCESS", "SYNTHETIC_ROUTE"]);
+    }
+
+    #[tokio::test]
+    async fn pipeline_uses_current_tenant_grants_with_a_warm_authenticated_principal() {
+        let builder = EdgeBuilder::new();
+        synthetic_route(&builder);
+        let edge = builder.build_loaded().await;
+        let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+        let profile = principal.profile_id.unwrap();
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let calls = builder.core.principal_calls();
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                100,
+                std::collections::BTreeMap::from([(profile, ["API_ACCESS".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 100).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 403);
+        assert_eq!(
+            builder.core.principal_calls(),
+            calls,
+            "tenant refresh must not turn into a per-user request RPC"
+        );
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                101,
+                std::collections::BTreeMap::from([(profile, ["SYNTHETIC_ROUTE".to_owned()].into())]),
+            ),
+        );
+        edge.tenant_policies().invalidate(builder.tenant, 101).unwrap();
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert_eq!(
+            reply(edge.decide(&head, Phase::Ready).await).status,
+            403,
+            "object/route grants cannot bypass current API_ACCESS"
+        );
+        assert_eq!(builder.core.principal_calls(), calls);
+        // Observed transport loss: nothing to wait for, so admission closes at once, with the
+        // retryable 503 of a check that cannot decide, never an allow.
+        edge.tenant_policies().set_test_connected(false);
+        edge.invalidate_authorization();
+        let closed = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(closed.status, 503, "observed loss closes otherwise warm admission");
+        assert_eq!(closed.headers.get("retry-after").unwrap(), "1");
+    }
+
+    fn route_policy_event() -> kn_nats::config::ConfigDelivery {
+        kn_nats::testing::config_delivery(
+            EDGE_ROUTE_POLICIES,
+            None,
+            Uuid::now_v7(),
+            kn_nats::config::ConfigChange::Updated,
+        )
+    }
+
+    /// Spec p2/14 → Platform route-policy change: the set a tenant document never reads costs one
+    /// fetch, whatever the tenant count. No tenant reloads, and the caches stay warm.
+    #[tokio::test]
+    async fn route_policy_event_leaves_tenant_snapshots_and_caches_open() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let installed = edge.tenant_policies().version(builder.tenant);
+        let (documents, principals, tenants) = (
+            builder.core.tenant_policy_calls(),
+            builder.core.principal_calls(),
+            builder.core.tenant_calls(),
+        );
+        builder.core.set_policies(2, testing::SEEDED_POLICIES);
+        let (observed, release) = builder.core.pause_next_policies();
+        let dispatcher = edge.dispatcher();
+        let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+        observed.notified().await;
+        let (deciding, waiting) = (edge.clone(), head.clone());
+        let request = tokio::spawn(async move { deciding.decide(&waiting, Phase::Ready).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!request.is_finished(), "no decision without a platform set");
+        assert_eq!(edge.tenant_policies().version(builder.tenant), installed);
+        release.notify_one();
+        assert!(matches!(request.await.unwrap(), Decision::Forward(_)));
+        event.await.unwrap().unwrap();
+        assert_eq!(edge.policies().current().unwrap().version(), 2);
+        assert_eq!(builder.core.tenant_policy_calls(), documents, "no tenant reloaded");
+        assert_eq!(builder.core.principal_calls(), principals, "the principal stays cached");
+        assert_eq!(builder.core.tenant_calls(), tenants);
+    }
+
+    /// C5: the set being replaced never answers once its change is observed: a request in the
+    /// window sees the new `forbid`, and one that outlasts the wait is `503`, never an allow.
+    #[tokio::test]
+    async fn route_policy_event_waits_and_decides_on_the_new_set_never_the_old() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(100));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        builder
+            .core
+            .set_policies(2, "forbid (principal, action == Action::\"route\", resource);");
+        let (observed, release) = builder.core.pause_next_policies();
+        let dispatcher = edge.dispatcher();
+        let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+        observed.notified().await;
+        let expired = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(expired.status, 503);
+        assert_eq!(expired.headers.get("retry-after").unwrap(), "1");
+        let (deciding, waiting) = (edge.clone(), head.clone());
+        let request = tokio::spawn(async move { deciding.decide(&waiting, Phase::Ready).await });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        release.notify_one();
+        assert_eq!(reply(request.await.unwrap()).status, 403);
+        event.await.unwrap().unwrap();
+    }
+
+    /// The negative path: a platform set that cannot be fetched, is refused or is older than the
+    /// installed one is a lost follower. Every tenant stays closed, with `503` and never the old
+    /// set, until `reloaded` loads everything again.
+    #[tokio::test]
+    async fn route_policy_event_failed_fetch_closes_every_tenant_until_reloaded() {
+        for failure in ["fetch", "refused", "older"] {
+            let builder = EdgeBuilder::new();
+            builder
+                .layers
+                .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(20));
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let edge = builder.build_loaded().await;
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+            match failure {
+                "fetch" => builder.core.fail_endpoint("policies", true),
+                "refused" => builder.core.set_policies(3, "not cedar"),
+                _ => builder.core.set_policies(1, testing::SEEDED_POLICIES),
+            }
+            assert!(
+                edge.dispatcher().deliver(route_policy_event()).await.is_err(),
+                "{failure}"
+            );
+            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503, "{failure}");
+            builder.core.fail_endpoint("policies", false);
+            builder.core.set_policies(3, testing::SEEDED_POLICIES);
+            // A fetch that works again reopens nothing by itself: only the full reload does.
+            assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503, "{failure}");
+            let documents = builder.core.tenant_policy_calls();
+            edge.dispatcher()
+                .deliver(kn_nats::testing::reloaded_delivery())
+                .await
+                .unwrap();
+            assert!(builder.core.tenant_policy_calls() > documents, "{failure}");
+            assert!(
+                matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)),
+                "{failure}"
+            );
+        }
+    }
+
+    /// A wait of `0` and a disconnected transport keep their immediate answer in the window: the
+    /// retryable `503` of a check that cannot decide, never the old set and never a `403`.
+    #[tokio::test]
+    async fn route_policy_event_without_a_wait_is_503_at_once() {
+        for disconnect in [false, true] {
+            let builder = EdgeBuilder::new();
+            if !disconnect {
+                builder
+                    .layers
+                    .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(0));
+            }
+            let edge = builder.build_loaded().await;
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let (observed, release) = builder.core.pause_next_policies();
+            let dispatcher = edge.dispatcher();
+            let event = tokio::spawn(async move { dispatcher.deliver(route_policy_event()).await });
+            observed.notified().await;
+            if disconnect {
+                edge.tenant_policies().set_test_connected(false);
+            }
+            let started = tokio::time::Instant::now();
+            let answer = reply(edge.decide(&head, Phase::Ready).await);
+            assert_eq!(answer.status, 503, "disconnect: {disconnect}");
+            assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+            assert!(started.elapsed() < Duration::from_secs(1), "no wait");
+            release.notify_one();
+            let _ = event.await.unwrap();
+        }
+    }
+
+    /// The backstop's `reloaded` runs beside the event, in either order. The stuck state is a
+    /// reload that failed (a backstop brings no retry before its next tick) beside an event that
+    /// succeeded (a failed delivery would bring `reloaded`): it must not happen.
+    #[tokio::test]
+    async fn route_policy_event_and_backstop_overlap_cannot_strand_admission() {
+        for backstop_first in [true, false] {
+            let builder = EdgeBuilder::new();
+            let edge = builder.build_loaded().await;
+            builder.core.set_policies(2, testing::SEEDED_POLICIES);
+            let (observed, release) = builder.core.pause_next_policies();
+            let (first, second) = if backstop_first {
+                (kn_nats::testing::reloaded_delivery(), route_policy_event())
+            } else {
+                (route_policy_event(), kn_nats::testing::reloaded_delivery())
+            };
+            let dispatcher = edge.dispatcher();
+            let first = tokio::spawn(async move { dispatcher.deliver(first).await });
+            observed.notified().await;
+            let dispatcher = edge.dispatcher();
+            let second = tokio::spawn(async move { dispatcher.deliver(second).await });
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            release.notify_one();
+            let (first, second) = (first.await.unwrap(), second.await.unwrap());
+            let (backstop, event) = if backstop_first {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            assert!(
+                backstop.is_ok() || event.is_err(),
+                "backstop first: {backstop_first}, backstop {backstop:?}, event {event:?}"
+            );
+        }
+    }
+
+    /// The route check through [`Edge::authorize_confirmed`] for the builder's user, with
+    /// `script` deciding each call: `Some` answers for the check, `None` runs the real one.
+    async fn confirmed(
+        edge: &Edge,
+        builder: &EdgeBuilder,
+        mut script: impl FnMut(usize) -> Option<Result<(), EdgeError>>,
+    ) -> (Result<(), EdgeError>, usize) {
+        let route = testing::route("core.api", "/api/**");
+        let platform = edge.inner.settings.platform();
+        let mut calls = 0;
+        let answer = edge
+            .authorize_confirmed(builder.tenant, builder.user, &platform, |principal| {
+                calls += 1;
+                script(calls).unwrap_or_else(|| {
+                    edge.tenant_policies()
+                        .check(edge.policies(), &route, principal, AMR_OIDC)
+                })
+            })
+            .await;
+        (answer, calls)
+    }
+
+    /// Gate 42808228438 (split): the check read a closed snapshot that published before the
+    /// pipeline looked again. Nothing was pending by then, so the deny taken on the closed
+    /// snapshot stood as `403`. An undecided answer is checked once more, on the installed one.
+    #[tokio::test]
+    async fn a_snapshot_published_during_the_check_is_decided_again() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let (answer, calls) = confirmed(&edge, &builder, |call| {
+            (call == 1).then_some(Err(EdgeError::PolicyUnavailable))
+        })
+        .await;
+        assert_eq!((answer, calls), (Ok(()), 2));
+        // The same race, ending in a revoke: the second check decides, and its deny is a `403`.
+        builder.core.set_principal_permissions(builder.user, &[]);
+        edge.tenant_policies().load_all().await.unwrap();
+        let (answer, calls) = confirmed(&edge, &builder, |call| {
+            (call == 1).then_some(Err(EdgeError::PolicyUnavailable))
+        })
+        .await;
+        assert_eq!(answer, Err(EdgeError::InsufficientPermissions("API_ACCESS".into())));
+        assert_eq!(calls, 2);
+    }
+
+    /// An undecided answer with nothing pending (a lost transport, a tenant not loaded here) is
+    /// checked once more, then answers `503`: no loop, no wait, no `403`, no allow.
+    #[tokio::test]
+    async fn an_undecided_check_with_nothing_pending_is_503_after_one_more_check() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let (answer, calls) = confirmed(&edge, &builder, |_| Some(Err(EdgeError::PolicyUnavailable))).await;
+        assert_eq!((answer, calls), (Err(EdgeError::PolicyUnavailable), 2));
+        edge.tenant_policies().set_test_connected(false);
+        let started = tokio::time::Instant::now();
+        let (answer, calls) = confirmed(&edge, &builder, |_| None).await;
+        assert_eq!((answer, calls), (Err(EdgeError::PolicyUnavailable), 2));
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "a lost transport is not waited for"
+        );
+        assert_eq!(
+            builder.core.authz_head_calls(),
+            0,
+            "an undecided answer never asks for the head"
+        );
+    }
+
+    /// A snapshot that closes after the pre-check wait is waited for inside the confirm loop and
+    /// decided on the publication, not answered from the closed one.
+    #[tokio::test]
+    async fn a_snapshot_closed_at_the_check_is_waited_for_then_decided() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let installed = edge.tenant_policies().version(builder.tenant).unwrap().0;
+        edge.tenant_policies()
+            .invalidate(builder.tenant, installed + 1)
+            .unwrap();
+        let policies = edge.tenant_policies().clone();
+        let core = builder.core.clone();
+        let (tenant, user) = (builder.tenant, builder.user);
+        let publish = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let principal = core.principal(tenant, user).await.unwrap();
+            core.set_tenant_policy_document(
+                tenant,
+                crate::tenant_policies::test_document(
+                    tenant,
+                    installed + 1,
+                    std::collections::BTreeMap::from([(
+                        principal.profile_id.unwrap(),
+                        ["API_ACCESS".to_owned()].into(),
+                    )]),
+                ),
+            );
+            policies.reload(tenant).await.unwrap();
+        });
+        let (answer, calls) = confirmed(&edge, &builder, |_| None).await;
+        publish.await.unwrap();
+        assert_eq!((answer, calls), (Ok(()), 2));
+        assert_eq!(edge.tenant_policies().version(builder.tenant).unwrap().0, installed + 1);
+    }
+
+    /// With the wait disabled, a closed tenant snapshot answers at once, and the answer is the
+    /// retryable `503`, not the `403` of a decision; nothing is reported as a denial.
+    #[tokio::test]
+    async fn a_closed_tenant_snapshot_without_a_wait_is_503_at_once() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(0));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let installed = edge.tenant_policies().version(builder.tenant).unwrap().0;
+        edge.tenant_policies()
+            .invalidate(builder.tenant, installed + 1)
+            .unwrap();
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (503, "SERVICE_UNAVAILABLE")
+        );
+        assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+        assert_eq!(edge.reporter().buffered(), 0);
+        builder.core.set_tenant_policy_document(
+            builder.tenant,
+            crate::tenant_policies::test_document(
+                builder.tenant,
+                installed + 1,
+                std::collections::BTreeMap::from([(
+                    builder
+                        .core
+                        .principal(builder.tenant, builder.user)
+                        .await
+                        .unwrap()
+                        .profile_id
+                        .unwrap(),
+                    ["API_ACCESS".to_owned()].into(),
+                )]),
+            ),
+        );
+        edge.tenant_policies().reload(builder.tenant).await.unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// Gate 42808228438: a tenant created through another replica is routable here at once (core
+    /// answers its slug), before its policy snapshot loads. That is a convergence, not a decision:
+    /// `503` with `Retry-After: 1`, never a `403` or an allow, and no `access.denied`. Its
+    /// lifecycle event loads it, and the same request is then decided.
+    #[tokio::test]
+    async fn a_new_tenant_before_its_policy_load_is_503_then_decided() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let tenant = builder.core.add_tenant("beta", "ACTIVE");
+        let user = builder.core.add_principal(tenant, "ACTIVE", &["API_ACCESS"]);
+        let issuer = format!("{}/beta", builder.issuer_base());
+        let token = builder.token_with(|claims| {
+            claims["iss"] = json!(issuer);
+            claims["aud"] = json!(format!("{issuer}/api"));
+            claims["tenant_id"] = json!(tenant.to_string());
+            claims["sub"] = json!(user.to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        let head = testing::head("GET", "/beta/api/users", &[("authorization", &bearer)]);
+        let started = tokio::time::Instant::now();
+        let answer = reply(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(
+            (answer.status.as_u16(), code(&answer).as_str()),
+            (503, "SERVICE_UNAVAILABLE")
+        );
+        assert_eq!(answer.headers.get("retry-after").unwrap(), "1");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "nothing is pending, so nothing waits"
+        );
+        assert_eq!(edge.reporter().buffered(), 0);
+        edge.dispatcher()
+            .deliver(kn_nats::testing::config_delivery(
+                "tenants",
+                None,
+                tenant,
+                kn_nats::config::ConfigChange::Created,
+            ))
+            .await
+            .unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+    }
+
+    /// `reloaded` may follow lost state (a gap, a reconnect, a failed delivery): unlike the event,
+    /// it closes every tenant and drops the caches before anything reloads.
+    #[tokio::test]
+    async fn reloaded_still_closes_every_tenant_before_it_reloads() {
+        let builder = EdgeBuilder::new();
+        builder
+            .layers
+            .set_platform_value(settings::TENANT_POLICY_REFRESH_WAIT, json!(20));
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        let principals = builder.core.principal_calls();
+        let (observed, release) = builder.core.pause_next_tenant_policy();
+        let dispatcher = edge.dispatcher();
+        let reload = tokio::spawn(async move { dispatcher.deliver(kn_nats::testing::reloaded_delivery()).await });
+        observed.notified().await;
+        assert_eq!(reply(edge.decide(&head, Phase::Ready).await).status, 503);
+        release.notify_one();
+        reload.await.unwrap().unwrap();
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        assert!(builder.core.principal_calls() > principals, "the caches were dropped");
+    }
+
+    #[tokio::test]
+    async fn pipeline_profile_move_rejects_pre_invalidation_rpc_answer_and_failed_refresh() {
+        for refresh_fails in [false, true] {
+            let builder = EdgeBuilder::new();
+            synthetic_route(&builder);
+            let edge = builder.build_loaded().await;
+            let principal = builder.core.principal(builder.tenant, builder.user).await.unwrap();
+            let old_profile = principal.profile_id.unwrap();
+            let new_profile = Uuid::now_v7();
+            builder.core.set_tenant_policy_document(
+                builder.tenant,
+                crate::tenant_policies::test_document(
+                    builder.tenant,
+                    100,
+                    std::collections::BTreeMap::from([
+                        (
+                            old_profile,
+                            ["API_ACCESS".to_owned(), "SYNTHETIC_ROUTE".to_owned()].into(),
+                        ),
+                        (new_profile, ["API_ACCESS".to_owned()].into()),
+                    ]),
+                ),
+            );
+            edge.tenant_policies().reload(builder.tenant).await.unwrap();
+            edge.principals().drop_user(builder.user);
+            let before = builder.core.principal_calls();
+            let (observed, release) = builder.core.pause_next_principal();
+            let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
+            let deciding = edge.clone();
+            let request = tokio::spawn(async move { deciding.decide(&head, Phase::Ready).await });
+            observed.notified().await;
+            builder.core.set_principal_profile(builder.user, Some(new_profile));
+            edge.principals().drop_user(builder.user);
+            if refresh_fails {
+                builder.core.fail_calls(true);
+            }
+            release.notify_one();
+            assert_eq!(
+                reply(request.await.unwrap()).status,
+                if refresh_fails { 503 } else { 403 }
+            );
+            assert_eq!(
+                builder.core.principal_calls(),
+                before + 2,
+                "one bounded fresh binding read after the obsolete RPC"
+            );
+        }
+    }
+}
