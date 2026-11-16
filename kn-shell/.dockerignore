@@ -1,9 +1,0 @@
-.git
-.github
-.claude
-node_modules
-dist
-coverage
-*.tsbuildinfo
-Dockerfile
-.dockerignore

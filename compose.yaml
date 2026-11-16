@@ -34,7 +34,7 @@
 # identity's signing key and hash key are well-known dev values. Never put real data in this
 # stack. Ports bind to 127.0.0.1; KN_DEV_HTTP_PORT, KN_DEV_POSTGRES_PORT and KN_DEV_NATS_PORT move
 # them. KN_DEV_TENANT_SLUG, KN_DEV_TENANT_NAME, KN_DEV_ADMIN_EMAIL and KN_DEV_ADMIN_PASSWORD move
-# the bootstrap values; KN_DEV_SHELL_REF builds another kn-shell tag or branch.
+# the bootstrap values. kn-shell builds from this checkout.
 # The stack never sets KN_IDENTITY_DIRECT_LOGIN_ALLOWED (spec p1/09a, Q8).
 
 name: kelta-next
@@ -138,16 +138,16 @@ services:
     # The 5 s drain plus the rest of the 30 s shutdown deadline (spec p1/01, C7).
     stop_grace_period: 35s
 
-  # The shell (spec p1/11): kn-shell's image, built from its pinned release tag. The build reads
-  # the private repo and its private @kn/* git dependencies with the same GitHub token as `kn`
-  # (BuildKit's GIT_AUTH_TOKEN for the git context, `github_token` inside the Dockerfile). It holds
+  # The shell (spec p1/11): kn-shell's image, built from this checkout (kn-dev spec ops/monorepo
+  # D10): the repository root is the context, `kn-shell/Dockerfile.dockerignore` admits only its
+  # inputs, and the @kn/* packages are the workspace's own, so the build needs no token. It holds
   # no secret: the entrypoint writes /ui/shell/config.json from the same issuer base as `kn`.
   # Not published: the browser reaches it only through the edge in `kn` (KN_SHELL_URL).
   kn-shell:
     image: kelta-next/kn-shell:dev
     build:
-      context: https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.12.3}
-      secrets: [github_token, GIT_AUTH_TOKEN]
+      context: .
+      dockerfile: kn-shell/Dockerfile
     environment:
       <<: *issuer
     read_only: true
@@ -156,7 +156,8 @@ services:
 secrets:
   github_token:
     environment: GH_TOKEN
-  # BuildKit reads a private git build context (kn-shell) with this secret id.
+  # BuildKit reads a private git build context with this secret id: the module builds of
+  # compose/modules.yaml (kn-billing and the kn-sdk-rust stub), which later overlays include.
   GIT_AUTH_TOKEN:
     environment: GH_TOKEN
   # TEST ONLY (above).

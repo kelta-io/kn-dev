@@ -1,0 +1,27 @@
+# The kn-shell image's inputs (kn-dev spec ops/monorepo D10): the build context is the repository
+# root, and only these paths reach it. They are the same inputs `affects.yaml` lists for the image.
+*
+!package.json
+!pnpm-workspace.yaml
+!pnpm-lock.yaml
+!biome.json
+!.node-version
+!kn-shell
+!kn-sdk-web/packages
+# @kn/protocol, and the kn-protocol files the workspace packages read in place through symlinks
+# (spec ops/monorepo D6): @kn/sdk's schemas, @kn/mfe-vite's module surface, kn-shell's catalog copy.
+!kn-protocol/packages/protocol
+!kn-protocol/schemas
+!kn-protocol/generated/type-names.json
+!kn-protocol/ui/module-surface.json
+**/node_modules
+**/dist
+**/build
+**/coverage
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+kn-shell/.kn-build
+kn-shell/.pnpm-store
+kn-shell/Dockerfile
+kn-shell/Dockerfile.dockerignore
