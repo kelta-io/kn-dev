@@ -88,6 +88,12 @@ class ComposePhaseTest(unittest.TestCase):
         self.assertEqual(d.gate_stack_files(self.root, 'split', 2)[3:],
                          ['compose.p2.yaml', 'compose.split.p2.yaml', 'compose.p2.gate.yaml'])
 
+    def test_a_gate_phase_runs_on_its_own_or_a_later_distribution_never_an_earlier_one(self):
+        d.check_gate_phase(4, 4)
+        d.check_gate_phase(5, 4)
+        with self.assertRaisesRegex(d.Problem, 'gate phase 5 is above distribution phase 4'):
+            d.check_gate_phase(4, 5)
+
     def test_missing_or_wrong_phase_overlay_never_falls_back_to_phase_one(self):
         overlay = self.root / 'compose.p2.gate.yaml'
         overlay.unlink()
@@ -191,8 +197,16 @@ class ComposePhaseTest(unittest.TestCase):
             result = d.main(['--file', str(path), 'stack-files', 'split', '--phase', '2'])
         self.assertEqual(result, 1)
         self.assertEqual(output.getvalue(), '')
-        self.assertIn('differs', errors.getvalue())
+        self.assertIn('gate phase 2 is above distribution phase 1', errors.getvalue())
         path.write_text('phase: 2\n')
+        with patch.object(d, 'ROOT', self.root), contextlib.redirect_stdout(output):
+            result = d.main(['--file', str(path), 'stack-files', 'split', '--phase', '2'])
+        self.assertEqual(result, 0)
+        self.assertEqual(output.getvalue().splitlines(), d.gate_stack_files(self.root, 'split', 2))
+        # An earlier phase's stack on a later distribution: phase 2's files, not phase 3's.
+        self.phase_three_overlays()
+        path.write_text('phase: 3\n')
+        output = io.StringIO()
         with patch.object(d, 'ROOT', self.root), contextlib.redirect_stdout(output):
             result = d.main(['--file', str(path), 'stack-files', 'split', '--phase', '2'])
         self.assertEqual(result, 0)
