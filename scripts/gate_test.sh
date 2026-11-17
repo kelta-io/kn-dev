@@ -380,6 +380,7 @@ check "  the stand-in CA stays out of a phase two run" bash -c \
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 EXTRA='KN_GATE_PHASE=2' gate preflight
 check "a phase one distribution cannot pass phase two preflight" code_is 2
+check "  and says the gate phase is above the distribution's" grep -q 'gate phase 2 is above distribution phase 1' "$T/stderr"
 
 # Phase 3 (spec p3/16 C4): each topology's test overlay joins before the phase's gate overlay, and
 # the GitHub stand-in's CA reaches compose and the runner container by content.
@@ -427,7 +428,12 @@ rm -rf "$phase_root/out"
 EXTRA='KN_GATE_PHASE=3 KN_SLICES=p3/01' gate run split 1
 check "  a set KN_SLICES refuses phase three too (R8)" code_is 2
 EXTRA='KN_GATE_PHASE=2' gate preflight
-check "a phase three distribution cannot pass phase two preflight" code_is 2
+check "a phase three distribution passes phase two preflight: an earlier list runs on a later pin" code_is 0
+mv "$phase_root/acceptance/gate/p2.yaml" "$T/p2.yaml.aside"
+EXTRA='KN_GATE_PHASE=2' gate preflight
+check "  but not without phase two's list" code_is 2
+check "  and says which list is missing" grep -q 'has no p2.yaml' "$T/stderr"
+mv "$T/p2.yaml.aside" "$phase_root/acceptance/gate/p2.yaml"
 EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
 check "phase three all-in-one: the test overlay comes before the gate overlay" \
   has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"

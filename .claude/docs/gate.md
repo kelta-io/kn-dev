@@ -7,6 +7,8 @@ trust the code and fix this file in the same PR.
 
 `KN_GATE_PHASE` selects the runner's checked `acceptance/gate/p<n>.yaml` (default 1).
 Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail before stack work.
+The gate phase may be at or below `distribution.yaml`'s phase (an earlier phase's list runs on a
+later pin, as phase 4's on the first phase 5 pin, spec ops/monorepo T12), never above it.
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
 Phase 2's cumulative list is `acceptance/gate/p2.yaml` (acceptance/gate README → Source-candidate
