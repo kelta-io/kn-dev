@@ -429,26 +429,60 @@ pub(crate) async fn close_due(db: &Db, emitter: &Emitter) -> Result<usize, kn_se
 /// The background closer (C19): closes due windows, then sleeps until the earliest deadline,
 /// at most `audit.capacity.refresh-ms`.
 pub async fn close_windows(db: Db, emitter: Emitter, settings: Settings, cancel: CancellationToken) {
+    let longest = kn_config::Live::from_fn(move || {
+        Duration::from_millis(settings.platform().u64_or(REFRESH_MS, 1000).clamp(10, 60_000))
+    });
+    close_windows_every(db, emitter, longest, cancel).await;
+}
+
+/// [`close_windows`] with its longest sleep read from `longest` once per pass. A pass whose
+/// close failed sleeps `longest` (a window it cannot close stays due, so it is not retried at
+/// once); every other pass sleeps [`closer_wait`].
+pub(crate) async fn close_windows_every(
+    db: Db,
+    emitter: Emitter,
+    longest: kn_config::Live<Duration>,
+    cancel: CancellationToken,
+) {
     loop {
-        if let Err(error) = close_due(&db, &emitter).await {
-            tracing::warn!(%error, "closing the vault's read windows failed");
-        }
-        let longest = Duration::from_millis(settings.platform().u64_or(REFRESH_MS, 1000).clamp(10, 60_000));
-        let next = async {
-            let mut tx = db.begin_platform(CLOSER_TX).await.ok()?;
-            let micros = store::next_deadline(&mut tx).await.ok().flatten();
-            tx.commit().await.ok()?;
-            micros
-        }
-        .await;
-        let wait = next
-            .and_then(|m| u64::try_from(m).ok())
-            .map_or(longest, |m| Duration::from_micros(m).min(longest));
+        let failed = match close_due(&db, &emitter).await {
+            Ok(_) => false,
+            Err(error) => {
+                tracing::warn!(%error, "closing the vault's read windows failed");
+                true
+            }
+        };
+        let longest = longest.get();
+        let next = if failed {
+            None
+        } else {
+            async {
+                let mut tx = db.begin_platform(CLOSER_TX).await.ok()?;
+                let micros = store::next_deadline(&mut tx).await.ok().flatten();
+                tx.commit().await.ok()?;
+                micros
+            }
+            .await
+        };
         tokio::select! {
             () = cancel.cancelled() => return,
-            () = tokio::time::sleep(wait) => {}
+            () = tokio::time::sleep(closer_wait(next, longest)) => {}
         }
     }
+}
+
+/// The closer's shortest sleep: a deadline already past (another replica holds that window's
+/// row lock) never makes it re-poll at once.
+const CLOSER_MIN_WAIT: Duration = Duration::from_millis(10);
+
+/// How long the closer sleeps after a pass: until the earliest open window's deadline
+/// (`next_micros`, `None` without an open window), at most `longest`, at least
+/// [`CLOSER_MIN_WAIT`].
+fn closer_wait(next_micros: Option<i64>, longest: Duration) -> Duration {
+    next_micros
+        .map(|micros| Duration::from_micros(u64::try_from(micros).unwrap_or(0)))
+        .map_or(longest, |until| until.min(longest))
+        .max(CLOSER_MIN_WAIT)
 }
 
 #[cfg(test)]
@@ -456,6 +490,21 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    /// Without an open window the closer sleeps its longest wait; it never re-polls at once.
+    #[test]
+    fn closer_waits_its_longest_without_a_window() {
+        assert_eq!(closer_wait(None, Duration::from_secs(1)), Duration::from_secs(1));
+    }
+
+    #[test]
+    fn closer_waits_for_the_next_deadline_bounded_both_ways() {
+        let longest = Duration::from_secs(1);
+        assert_eq!(closer_wait(Some(250_000), longest), Duration::from_millis(250));
+        assert_eq!(closer_wait(Some(5_000_000), longest), longest);
+        assert_eq!(closer_wait(Some(0), longest), CLOSER_MIN_WAIT);
+        assert_eq!(closer_wait(Some(-3), longest), CLOSER_MIN_WAIT);
+    }
 
     /// The compiled index's types and kn-notify's (`smtp-login`), which kn-notify registers
     /// (kn-dev spec p4/07 C27).
