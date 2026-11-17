@@ -224,6 +224,18 @@ Craig, 2026-11-14: "i will accept your recommendations".
   (crate and package). The block's copy is the setup bundle's `setup.emailTestSend.*`; its API
   constants are in `mfe/setup/src/api.ts` (B12).
 
+- **D16. A distribution module's `setupGrade` permission is setup-grade.** Spec p2/41's
+  setup-grade set was core's embedded catalog only, so `MANAGE_EMAIL_RELAY` and kn-notify's
+  `VIEW_EMAIL_LOG` (both `setupGrade: true` in kn-notify's package) could not stand on a setup route:
+  a route write and the admin reset (spec p2/41 → Reset) refused `kn-notify.email-relay` with
+  `routeSetupPermission`, and the manifest's route filter and view admission did not count them.
+  The set is now the system collection registry's (`SystemCollectionRegistry::setup_grade`): every
+  `permissions` record marked `setupGrade` in its aggregate package, so core's plus the
+  distribution set's modules (spec p4/07 C28). It is still read from the binary and the
+  distribution set at startup, never from a tenant row; a tenant-installed module's permissions
+  are not in it. Test: kn-core `core_model::registry::tests::setup_grade_holds_core_and_module_permissions`,
+  `authz_it::recovery::admin_reset_recreates_every_deleted_setup_row`.
+
 ### Contradictions with other specs (amended here)
 
 - Spec p2/07 §1 and §4, and spec p3/05 §4, say a tenant relay is a `providers` entry. README design

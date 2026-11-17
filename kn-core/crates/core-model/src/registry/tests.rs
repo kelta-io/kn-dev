@@ -297,3 +297,38 @@ fn core_permission_names_hold_no_double_underscore() {
         assert!(!name.contains("__"), "{name}");
     }
 }
+
+/// Kn-dev spec p5/12 D16: a distribution module's `setupGrade` permission is setup-grade, as
+/// core's are; one that is not marked stays out.
+#[test]
+fn setup_grade_holds_core_and_module_permissions() {
+    let core = package::core_without_platform();
+    let record = serde_json::json!({"collection":"permissions","records":[
+        {"name":"SEND_EMAIL","displayName":"Send email","description":"Send templated mail",
+         "category":"Email","setupGrade":false,"platformOnly":false,"dataActions":[]},
+        {"name":"MANAGE_EMAIL_RELAY","displayName":"Manage the email relay","description":"Point mail at a relay",
+         "category":"Email","setupGrade":true,"platformOnly":false,"dataActions":[]}
+    ]})
+    .to_string();
+    let module = Package::parse(
+        &[
+            ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
+            ("records/permissions.json", &record),
+        ],
+        &[],
+        "0.1.0",
+    )
+    .unwrap();
+    let registry = SystemCollectionRegistry::build_with_modules(
+        core,
+        vec![module],
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    assert!(registry.is_setup_grade("VIEW_SETUP"));
+    assert!(registry.is_setup_grade("MANAGE_EMAIL_RELAY"));
+    assert!(!registry.is_setup_grade("SEND_EMAIL"));
+    assert!(registry.setup_grade().windows(2).all(|pair| pair[0] < pair[1]));
+}
