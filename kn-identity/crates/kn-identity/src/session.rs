@@ -186,6 +186,14 @@ pub struct Session {
     pub touched_at: Timestamp,
     /// The absolute end (C31).
     pub expires_at: Timestamp,
+    /// The `auth-methods` row that signed the session in, for a federated sign-in (kn-dev spec
+    /// p5/06): absent on a password session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+    /// The federated identity (`identity.federated_identity.id`) that opened the session: an
+    /// unlink ends exactly these sessions (spec p5/06 C14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federated_identity: Option<Uuid>,
 }
 
 impl Expires for Session {
@@ -206,6 +214,33 @@ impl Session {
             created_at,
             touched_at: auth_time,
             expires_at: auth_time + max_age,
+            auth_method: None,
+            federated_identity: None,
+        }
+    }
+
+    /// A session opened by the federated identity `identity` through the method `method` (spec
+    /// p5/06 → Success): no `acr` (the IdP's authentication is not Kelta's `password`), the
+    /// IdP's `auth_time`, created at the database's `created_at`, ending `max_age` after `now`.
+    pub fn federated(
+        now: Timestamp,
+        auth_time: Timestamp,
+        created_at: Timestamp,
+        user_type: String,
+        max_age: Duration,
+        method: &str,
+        identity: Uuid,
+    ) -> Self {
+        Self {
+            public_sid: Uuid::now_v7(),
+            auth_time,
+            acr: None,
+            user_type,
+            created_at,
+            touched_at: now,
+            expires_at: now + max_age,
+            auth_method: Some(method.to_owned()),
+            federated_identity: Some(identity),
         }
     }
 

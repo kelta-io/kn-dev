@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::util::sha256;
 
 pub mod apps;
+pub mod federation;
 
 /// The user id an unknown login reads, so every attempt reads a credential row (finding 8).
 pub const NO_USER: Uuid = Uuid::from_u128(0);

@@ -9,6 +9,7 @@ input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:.
 input:focus-visible,button:focus-visible{outline:2px solid var(--kn-ring,#2563eb);outline-offset:2px}
 .btn-primary{margin-top:1.5rem;width:100%;padding:.7rem;border:0;border-radius:4px;background:var(--kn-primary,#2563eb);color:var(--kn-primary-fg,#fff);font-weight:600;cursor:pointer}
 .btn-primary:hover{background:var(--kn-primary-hover,#2563eb)}
+.btn-secondary{margin-top:.5rem;width:100%;padding:.7rem;border:1px solid var(--kn-border,#cbd2d9);border-radius:4px;background:var(--kn-bg,#fff);color:var(--kn-fg,#1f2933);font-weight:600;cursor:pointer}
 .alert-error,.alert-warning,.alert-info{padding:.75rem;border-radius:4px;margin-bottom:1rem}
 .alert-error{background:var(--kn-muted,#fde8e8);color:var(--kn-danger,#9b1c1c)}
 .alert-warning{background:var(--kn-muted,#fdf6b2);color:var(--kn-warning,#723b13)}

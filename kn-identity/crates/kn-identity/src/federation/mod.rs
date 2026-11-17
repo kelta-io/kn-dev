@@ -1,0 +1,282 @@
+//! OIDC federation (kn-dev spec p5/06): kn-identity as the relying party of a tenant's OpenID
+//! Provider. `.claude/docs/federation.md` is the deep dive.
+//!
+//! - [`flow`]: the broker flow, `POST I/federation/start` (and `idp_hint` on authorize), `GET
+//!   I/federation/callback/<provider>` and `POST I/federation/confirm`.
+//! - [`token`]: the token request; [`idtoken`]: the C9 checks; [`jwks`]: the providers' keys.
+//! - [`link`]: link resolution (C10–C13) and the one transaction that signs the user in.
+//! - [`api`]: `GET` and `DELETE I/federated-identities` (C14).
+//!
+//! Every remote call (the capability read, the token request, the JWKS fetch) runs with no
+//! transaction open (rule 8). The federation state and the link request live in
+//! `KN_IDENTITY_PENDING` (`f.<sha256(state)>`, `l.<sha256(id)>`), each taken once.
+
+pub mod api;
+pub mod flow;
+pub mod idtoken;
+pub mod jwks;
+pub mod link;
+pub mod token;
+
+use std::time::Duration;
+
+use bytes::Bytes;
+use jiff::Timestamp;
+use kn_config::Secret;
+use kn_egress::{Egress, Limits, Policy, Roots};
+use serde::{Deserialize, Serialize};
+use url::Url;
+use uuid::Uuid;
+
+use crate::session::CookieSpec;
+use crate::store::kv::Expires;
+
+/// The process's outbound client and the providers' key cache.
+pub struct Client {
+    egress: Egress,
+    /// The JWKS cache.
+    pub jwks: jwks::Cache,
+    sent: std::sync::atomic::AtomicUsize,
+}
+
+impl std::fmt::Debug for Client {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Client").finish_non_exhaustive()
+    }
+}
+
+impl Client {
+    /// A client trusting `roots` (webpki plus `KN_TLS_EXTRA_CA_FILE`).
+    ///
+    /// # Errors
+    ///
+    /// The TLS configuration could not be built.
+    pub fn new(roots: &Roots) -> Result<Self, String> {
+        Ok(Self::of(Egress::new(roots).map_err(|e| e.to_string())?))
+    }
+
+    /// A client over `egress` (tests: another resolver).
+    pub fn of(egress: Egress) -> Self {
+        Self {
+            egress,
+            jwks: jwks::Cache::default(),
+            sent: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    /// The outbound calls of one step under `policy` (`None`: every destination refused) and the
+    /// federation settings' timeout and cap.
+    pub fn outbound(&self, policy: Option<Policy>, timeout: Duration, max_bytes: usize) -> Outbound<'_> {
+        Outbound {
+            client: self,
+            policy,
+            limits: Limits {
+                connect: timeout,
+                total: timeout,
+                max_body: max_bytes,
+            },
+        }
+    }
+
+    /// The requests sent so far (tests).
+    pub fn sent(&self) -> usize {
+        self.sent.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
+
+/// One step's outbound calls: every one through `kn-egress`, bounded (rule 8, C18).
+pub struct Outbound<'a> {
+    client: &'a Client,
+    policy: Option<Policy>,
+    limits: Limits,
+}
+
+impl Outbound<'_> {
+    /// Sends `request`; `None` when the guard refuses it or it fails.
+    pub async fn send(&self, request: kn_egress::Request) -> Option<kn_egress::Response> {
+        let policy = self.policy.as_ref()?;
+        self.client.sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match self.client.egress.send(policy, request, self.limits).await {
+            Ok(response) => Some(response),
+            Err(error) => {
+                // The code only: never the URL, a header or the destination's text.
+                tracing::info!(code = error.code(), "federation call failed");
+                None
+            }
+        }
+    }
+
+    /// `GET uri`'s body when it answers `200`.
+    pub async fn get(&self, uri: &str) -> Option<Bytes> {
+        let url = Url::parse(uri).ok()?;
+        let request = kn_egress::Request::get(url)
+            .header(http::header::ACCEPT, http::HeaderValue::from_static("application/json"));
+        let response = self.send(request).await?;
+        (response.status.as_u16() == 200).then_some(response.body)
+    }
+}
+
+/// A started federated sign-in (Start step 3), `f.<sha256(state)>` in `KN_IDENTITY_PENDING`.
+/// Server-only: the nonce and the verifier never leave this record but to the IdP.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FedState {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The `auth-methods` row.
+    pub method: String,
+    /// The `oidc-providers` row's name.
+    pub provider: String,
+    /// The provider's issuer at the start.
+    pub issuer: String,
+    /// The provider's client id at the start.
+    pub client_id: String,
+    /// The pending request's id (`auth_request`).
+    pub auth_request: String,
+    /// `sha256(federation cookie)`.
+    pub binding: String,
+    /// The nonce sent.
+    pub nonce: String,
+    /// The PKCE verifier.
+    pub verifier: String,
+    /// The earliest acceptable `auth_time`, when `prompt=login` or `max_age` was sent.
+    #[serde(default)]
+    pub fresh_auth_after: Option<Timestamp>,
+    /// When it was made.
+    pub created_at: Timestamp,
+    /// Its end.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for FedState {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// A confirmation by password (C12), `l.<sha256(id)>` in `KN_IDENTITY_PENDING`: the verified
+/// identity, the user, the pending request and the browser binding.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkRequest {
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// The `auth-methods` row.
+    pub method: String,
+    /// The provider's name.
+    pub provider: String,
+    /// The IdP's issuer.
+    pub issuer: String,
+    /// The IdP's `sub`.
+    pub subject: String,
+    /// The user to link.
+    pub user_id: Uuid,
+    /// The user's email (the password check's login and `emailAtLink`).
+    pub email: String,
+    /// The pending request's id.
+    pub auth_request: String,
+    /// `sha256(federation cookie)`.
+    pub binding: String,
+    /// The ID token's `auth_time`, or the callback's time.
+    pub auth_time: Timestamp,
+    /// Its end: a re-render keeps the first one's.
+    pub expires_at: Timestamp,
+}
+
+impl Expires for LinkRequest {
+    fn expires_at(&self) -> Timestamp {
+        self.expires_at
+    }
+}
+
+/// The KV key of a federation state.
+pub fn state_key(state: &str) -> String {
+    format!("f.{}", crate::util::sha256_hex(state.as_bytes()))
+}
+
+/// The KV key of a link request.
+pub fn link_key(id: &str) -> String {
+    format!("l.{}", crate::util::sha256_hex(id.as_bytes()))
+}
+
+/// The largest state or link request value.
+pub const STATE_MAX_BYTES: usize = 8 * 1024;
+
+/// The federation cookie's name: the session cookie's plus `-fed` (on https
+/// `__Host-<name>-<tenant id>-fed`, one per tenant).
+pub fn cookie_name(spec: &CookieSpec) -> String {
+    format!("{}-fed", spec.name)
+}
+
+/// `Set-Cookie` of the federation cookie (C6): `SameSite=Lax` always (the callback is a top-level
+/// navigation from the provider's site), `Path=/` and no `Domain` (a `__Host-` cookie needs both),
+/// `HttpOnly`, `Secure` on https.
+pub fn set_cookie(spec: &CookieSpec, value: &str, max_age: Duration) -> String {
+    let mut out = format!(
+        "{}={value}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax",
+        cookie_name(spec),
+        max_age.as_secs()
+    );
+    if spec.secure {
+        out.push_str("; Secure");
+    }
+    out
+}
+
+/// `Set-Cookie` that clears the federation cookie.
+pub fn clear_cookie(spec: &CookieSpec) -> String {
+    set_cookie(spec, "", Duration::ZERO)
+}
+
+/// S256 of a PKCE verifier.
+pub fn challenge(verifier: &Secret<String>) -> String {
+    crate::util::b64url(&crate::util::sha256(verifier.expose().as_bytes()))
+}
+
+/// `sign-in.failed` reasons of federation (C17).
+pub mod reasons {
+    /// Callback step 1–2, confirmation steps 1–2.
+    pub const STATE_INVALID: &str = "federation-state-invalid";
+    /// RFC 9207 `iss`.
+    pub const MIX_UP: &str = "idp-mix-up";
+    /// The IdP answered `error`.
+    pub const IDP_ERROR: &str = "idp-error";
+    /// The token request.
+    pub const TOKEN_REFUSED: &str = "idp-token-refused";
+    /// A C9 check.
+    pub const ID_TOKEN_INVALID: &str = "id-token-invalid";
+    /// The capability read or the provider's keys.
+    pub const PROVIDER_UNAVAILABLE: &str = "provider-unavailable";
+    /// The method or its user type or profile.
+    pub const NOT_OFFERED: &str = "method-not-offered";
+    /// C11.
+    pub const EMAIL_UNVERIFIED: &str = "email-unverified";
+    /// C11.
+    pub const NO_ACCOUNT: &str = "no-account";
+    /// Link rule `never`.
+    pub const LINK_NOT_ALLOWED: &str = "link-not-allowed";
+    /// One identity per user per issuer (D5).
+    pub const ALREADY_LINKED: &str = "already-linked";
+    /// C13.
+    pub const GRANT_HOLDER: &str = "grant-holder";
+    /// C11.
+    pub const USER_NOT_ACTIVE: &str = "user-not-active";
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::SameSite;
+
+    /// C6: the exact `Set-Cookie` on https, whatever the session cookie's `SameSite`.
+    #[test]
+    fn cookie_is_host_prefixed_lax_and_path_root() {
+        let tenant = Uuid::from_u128(7);
+        let spec = CookieSpec::new("kelta_auth_session", tenant, true, SameSite::Strict);
+        assert_eq!(
+            set_cookie(&spec, "v", Duration::from_secs(600)),
+            format!("__Host-kelta_auth_session-{tenant}-fed=v; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure")
+        );
+        assert!(clear_cookie(&spec).contains("Max-Age=0"));
+    }
+}

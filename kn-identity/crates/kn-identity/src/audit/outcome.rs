@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::Staged;
 use super::attempt::{Attempt, Decided};
-use super::coalesce::{self, Observation, REDEEM_FAILED, SIGN_IN_FAILED};
+use super::coalesce::{self, Extra, Observation, REDEEM_FAILED, SIGN_IN_FAILED};
 use super::events;
 use crate::core_client::security;
 use crate::delivery::fence;
@@ -69,6 +69,15 @@ pub enum Failure {
     NotOffered(Option<Box<Credential>>),
 }
 
+/// The federated sign-in a password attempt confirms (kn-dev spec p5/06 C12).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Federation {
+    /// The `oidc-providers` row.
+    pub provider: String,
+    /// The `oidc` `auth-methods` row.
+    pub auth_method: String,
+}
+
 /// What the attempt was for: its callers name their outcome.
 #[derive(Clone, Debug)]
 pub enum Purpose {
@@ -80,6 +89,11 @@ pub enum Purpose {
         user: Option<Uuid>,
         /// The client signing in.
         client_id: Option<String>,
+        /// The `auth-methods` row the attempt used, when known (kn-dev spec p5/06 C17).
+        auth_method: Option<String>,
+        /// A federated link's confirmation (kn-dev spec p5/06 C12): a wrong password is
+        /// `link-confirm-failed`, and every entry names the provider and the oidc method.
+        federation: Option<Federation>,
     },
     /// A password change or forced change by `user`: never a window, never `sign-in.failed`.
     Change {
@@ -300,9 +314,20 @@ async fn count_once(
     sql::count_failure(&mut tx, credential.id, values.lockout_threshold(), duration).await?;
     let mut staged = Staged::new();
     let event = match purpose {
-        Purpose::SignIn { login, client_id, .. } if not_offered => {
-            events::method_not_offered(credential.user_id, login, client_id.as_deref())
+        Purpose::SignIn {
+            login,
+            client_id,
+            federation,
+            ..
+        } if not_offered => {
+            events::method_not_offered(credential.user_id, login, client_id.as_deref(), federation.as_ref())
         }
+        Purpose::SignIn {
+            login,
+            client_id,
+            federation: Some(federation),
+            ..
+        } => events::link_confirm_failed(credential.user_id, login, client_id.as_deref(), federation),
         Purpose::SignIn { login, client_id, .. } => {
             events::wrong_password(credential.user_id, login, client_id.as_deref())
         }
@@ -366,7 +391,22 @@ async fn window(
     tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
     let mut staged = Staged::new();
     match purpose {
-        Purpose::SignIn { login, user, client_id } => {
+        Purpose::SignIn {
+            login,
+            user,
+            client_id,
+            auth_method,
+            federation,
+        } => {
+            let extra = Extra {
+                provider: federation.as_ref().map(|f| f.provider.clone()),
+                auth_method: federation
+                    .as_ref()
+                    .map(|f| f.auth_method.clone())
+                    .or_else(|| auth_method.clone()),
+                idp_error: None,
+                check: None,
+            };
             let observation = Observation {
                 event_type: SIGN_IN_FAILED,
                 reason: reason.as_str(),
@@ -374,6 +414,7 @@ async fn window(
                 user: if reason == Reason::UnknownLogin { None } else { *user },
                 target: client_id.as_deref().map(events::oauth_client),
                 ip: attempt.client_ip(),
+                extra,
             };
             coalesce::observe(attempt, decided, &mut tx, &mut staged, &observation, values).await?;
         }
@@ -468,6 +509,59 @@ pub async fn settle_redeem(attempt: &Attempt, decided: Decided, refused: Refused
                 user,
                 target: link.map(events::claim_link),
                 ip: task.client_ip(),
+                extra: Extra::default(),
+            };
+            let mut staged = Staged::new();
+            coalesce::observe(&task, &decided, &mut tx, &mut staged, &observation, &values).await?;
+            staged.commit(&state.audit, tx).await?;
+            Ok(())
+        })
+        .await
+        .unwrap_or(Err(Unwritten))
+    })
+    .await
+}
+
+/// A federated sign-in's refusal (kn-dev spec p5/06 → Callback, C17): its reason and details.
+/// The IdP's email is never its login; `user` is set once an account was identified.
+#[derive(Clone, Debug)]
+pub struct FederationRefusal {
+    /// The `sign-in.failed` reason.
+    pub reason: &'static str,
+    /// The identified account.
+    pub user: Option<Uuid>,
+    /// The client of the pending request.
+    pub client_id: Option<String>,
+    /// The provider, the method, `idpError` and `check`.
+    pub extra: Extra,
+}
+
+/// Writes `refusal` through its coalescing window (per tenant, address and reason, and per user
+/// when one is known), then waits for the floor like a failed password. Counts no password
+/// failure. `false`: the write failed or outran the floor (the caller answers `503`).
+pub async fn settle_federation(
+    attempt: &Attempt,
+    decided: Decided,
+    refusal: FederationRefusal,
+    values: &Values,
+) -> bool {
+    attempt.set_floor(values.min_failure());
+    let (task, values) = (attempt.clone(), values.clone());
+    at_floor(attempt, async move {
+        let state = task.state();
+        let deadline = Instant::now() + state.settings.platform().delivery().decision_deadline;
+        timeout_at(deadline, async {
+            let scope = task.scope().ok_or(Unwritten)?;
+            let mut tx = state.db.begin_tenant(&scope).await?;
+            tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
+            let observation = Observation {
+                event_type: SIGN_IN_FAILED,
+                reason: refusal.reason,
+                login: None,
+                user: refusal.user,
+                target: refusal.client_id.as_deref().map(events::oauth_client),
+                ip: task.client_ip(),
+                extra: refusal.extra,
             };
             let mut staged = Staged::new();
             coalesce::observe(&task, &decided, &mut tx, &mut staged, &observation, &values).await?;

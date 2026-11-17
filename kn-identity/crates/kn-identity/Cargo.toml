@@ -41,6 +41,7 @@ lettre.workspace = true
 kn-audit.workspace = true
 kn-config.workspace = true
 kn-db.workspace = true
+kn-egress.workspace = true
 kn-jose.workspace = true
 kn-jsonapi.workspace = true
 kn-nats.workspace = true
@@ -78,7 +79,12 @@ kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+# The test IdP of `it::federation` (kn-dev spec p5/06): HTTPS on loopback with kn-egress's
+# test-only certificate.
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-pki-types.workspace = true
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time", "io-util"] }
+tokio-rustls = { workspace = true, features = ["aws_lc_rs", "tls12"] }
 tower.workspace = true
 tracing-subscriber.workspace = true
 tracing-subscriber.features = ["env-filter", "fmt", "default"]

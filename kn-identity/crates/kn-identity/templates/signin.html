@@ -13,6 +13,7 @@
 <h1>{{ t["sign-in.heading"] }}</h1>
 {% if expired %}<div class="alert-warning" role="alert">{{ t["sign-in.expired"] }}</div>{% endif %}
 {% if failed %}<div class="alert-error" role="alert">{{ t["sign-in.failed"] }}</div>{% endif %}
+{% if federation_failed %}<div class="alert-error" id="federation-failed" role="alert">{{ federation_failed }}</div>{% endif %}
 {% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">
 {% if m.kind == "password" %}<form method="post" action="{{ action }}">
@@ -23,6 +24,12 @@
 <label for="password">{{ t["sign-in.password"] }}</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required>
 <button id="submit" type="submit" class="btn-primary">{{ t["sign-in.submit"] }}</button>
+</form>
+{% elif m.kind == "oidc" %}<form method="post" action="{{ start_action }}">
+<input type="hidden" name="auth_request" value="{{ auth_request }}">
+<input type="hidden" name="authorize_url" value="{{ authorize_url }}">
+<input type="hidden" name="method" value="{{ m.name }}">
+<button type="submit" id="method-{{ m.name }}-submit" class="btn-secondary">{{ m.label }}</button>
 </form>
 {% endif %}</section>
 {% else %}<div class="alert-info" id="no-method" role="status">{{ t["sign-in.no-method"] }}</div>

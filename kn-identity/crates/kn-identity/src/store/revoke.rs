@@ -80,6 +80,8 @@ pub enum Reason {
     AdminRevoke,
     /// The app passed its cap of live machine grants; the oldest was revoked (C12).
     GrantLimit,
+    /// The federated identity that opened the session was removed (kn-dev spec p5/06 C14).
+    IdentityUnlinked,
 }
 
 impl Reason {
@@ -99,6 +101,7 @@ impl Reason {
             Self::ClientChanged => "client-changed",
             Self::AdminRevoke => "admin-revoke",
             Self::GrantLimit => "grant-limit",
+            Self::IdentityUnlinked => "identity-unlinked",
         }
     }
 }

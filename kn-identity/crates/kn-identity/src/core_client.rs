@@ -17,7 +17,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 16] = [
+pub const ROUTES: [(&str, &str); 17] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -34,7 +34,32 @@ pub const ROUTES: [(&str, &str); 16] = [
     ("GET", CONNECTED_APPS),
     ("GET", CONNECTED_APP),
     ("GET", MODULE_CALL_JWKS),
+    ("POST", OIDC_CLIENT_READS),
 ];
+
+/// The capability read of an `oidc-providers` row's client secret (kn-dev spec p5/06 → The client
+/// secret): body exactly `{"tenantId", "provider"}`, at most [`MAX_OIDC_CLIENT_BYTES`] back.
+pub const OIDC_CLIENT_READS: &str = "/internal/vault/capabilities/identity.oidc-client/reads";
+/// The cap of one [`OIDC_CLIENT_READS`] answer.
+pub const MAX_OIDC_CLIENT_BYTES: usize = 64 << 10;
+
+/// The answer of [`OIDC_CLIENT_READS`] (spec p3/05 C14): only the secret is read, straight into a
+/// [`Secret`], so the value is never a plain `String` field anything could print.
+#[derive(Deserialize)]
+struct OidcClientRead {
+    secret: OidcClientSecret,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OidcClientSecret {
+    #[serde(deserialize_with = "secret_string")]
+    client_secret: Secret<String>,
+}
+
+fn secret_string<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Secret<String>, D::Error> {
+    String::deserialize(deserializer).map(Secret::new)
+}
 
 /// Every routable tenant's connected apps, or one tenant's (kn-dev spec p5/08 C4, C9), one page
 /// of at most [`MAX_CONNECTED_APPS_PAGE_BYTES`].
@@ -377,6 +402,17 @@ pub trait CoreApi: Send + Sync + 'static {
     fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no module-call keys".to_owned())) })
     }
+    /// `POST /internal/vault/capabilities/identity.oidc-client/reads` (kn-dev spec p5/06 → The
+    /// client secret): the provider's client secret, read once per callback and never cached. A
+    /// refusal (`422`) and an outage are both an error: the callback refuses either way. A core
+    /// without it fails closed.
+    fn oidc_client_secret<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _provider: &'a str,
+    ) -> BoxFuture<'a, Result<Secret<String>, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no oidc-client capability".to_owned())) })
+    }
 }
 
 /// Core over HTTP.
@@ -646,6 +682,28 @@ impl CoreApi for HttpCore {
                 .await
         })
     }
+
+    fn oidc_client_secret<'a>(
+        &'a self,
+        tenant: Uuid,
+        provider: &'a str,
+    ) -> BoxFuture<'a, Result<Secret<String>, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant, "provider": provider });
+            let request = self
+                .client
+                .post(self.url(OIDC_CLIENT_READS)?)
+                .header("content-type", "application/json")
+                .body(body.to_string());
+            let bytes = self
+                .send_capped(request, OIDC_CLIENT_READS, Some(MAX_OIDC_CLIENT_BYTES))
+                .await?;
+            // The error names no part of the body: it holds the secret.
+            let read: OidcClientRead =
+                serde_json::from_slice(&bytes).map_err(|_| CoreError::Unavailable("unreadable answer".to_owned()))?;
+            Ok(read.secret.client_secret)
+        })
+    }
 }
 
 #[cfg(test)]
@@ -695,6 +753,8 @@ mod tests {
             format!(
                 r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true}}"#
             )
+        } else if path == OIDC_CLIENT_READS {
+            r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()
         } else if path == "/internal/users/lookup" {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else {
@@ -776,6 +836,21 @@ mod tests {
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
+        let secret = core.oidc_client_secret(t, "acme").await.unwrap();
+        assert_eq!(secret.expose(), "s3cret-value");
+        assert_eq!(format!("{secret:?}"), "<redacted>");
+        let body = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|(_, p, _)| p == OIDC_CLIENT_READS)
+            .map(|(_, _, b)| b.clone())
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).unwrap(),
+            serde_json::json!({"tenantId": t, "provider": "acme"}),
+            "the body is exactly tenantId and provider"
+        );
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()

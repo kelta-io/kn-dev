@@ -23,7 +23,7 @@ use kn_service::{RequestId, RouteEntry, Routes};
 use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
 use crate::password::{change, forced};
 use crate::web::{AppState, api_error};
-use crate::{claim, connected_apps, direct, oidc, preflight};
+use crate::{claim, connected_apps, direct, federation, oidc, preflight};
 
 /// kn-identity's JSON:API routes (spec p2/40 D1): rule 2 of the agent guide covers them.
 pub const JSON_API_PATHS: &[&str] = &[
@@ -36,6 +36,8 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/connected-app-secrets/{id}",
     "/{slug}/connected-app-grants",
     "/{slug}/connected-app-grants/{id}",
+    "/{slug}/federated-identities",
+    "/{slug}/federated-identities/{id}",
 ];
 
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
@@ -54,6 +56,9 @@ pub enum Credential {
     /// The edge's `Kn-Assertion` for a signed-in caller, which these routes admit with `amr`
     /// `oidc` only.
     OidcAssertion,
+    /// The edge's `Kn-Assertion` for a signed-in caller or a PAT (`amr` `oidc` or `pat`, kn-dev
+    /// spec p5/06 C14); never `service`, `delegated` or `app`.
+    UserAssertion,
 }
 
 /// Every public route and the credential it takes (kn-dev spec p5/01 C12).
@@ -116,6 +121,13 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("GET", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
     ("DELETE", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/connected-app-grants/{id}", Credential::NoBearer),
+    ("POST", "/{slug}/federation/start", Credential::NoBearer),
+    ("GET", "/{slug}/federation/callback/{provider}", Credential::NoBearer),
+    ("POST", "/{slug}/federation/confirm", Credential::NoBearer),
+    ("GET", "/{slug}/federated-identities", Credential::UserAssertion),
+    ("OPTIONS", "/{slug}/federated-identities", Credential::NoBearer),
+    ("DELETE", "/{slug}/federated-identities/{id}", Credential::UserAssertion),
+    ("OPTIONS", "/{slug}/federated-identities/{id}", Credential::NoBearer),
 ];
 
 /// The JSON:API routes that take no query parameter.
@@ -126,6 +138,8 @@ static SECRETS_QUERY: Policy = Policy::NONE.filter();
 /// The grants list: `filter[connectedApp]`, `filter[active]`, `sort=-createdAt`, `page[after]`,
 /// `page[size]` (kn-dev spec p5/08 C20).
 static GRANTS_QUERY: Policy = Policy::NONE.filter().sort().cursor();
+/// The federated identities list: `filter[user]` (kn-dev spec p5/06 C14).
+static IDENTITIES_QUERY: Policy = Policy::NONE.filter();
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -210,6 +224,13 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
             connected_apps::routes::delete_grant,
         )
         .options("/{slug}/connected-app-grants/{id}", preflight::connected_app_item)
+        .post("/{slug}/federation/start", federation::flow::start)
+        .get("/{slug}/federation/callback/{provider}", federation::flow::callback)
+        .post("/{slug}/federation/confirm", federation::flow::confirm)
+        .get_api("/{slug}/federated-identities", &IDENTITIES_QUERY, federation::api::list)
+        .options("/{slug}/federated-identities", preflight::federated_identities)
+        .delete_api("/{slug}/federated-identities/{id}", &NO_QUERY, federation::api::delete)
+        .options("/{slug}/federated-identities/{id}", preflight::federated_identity_item)
         .method_not_allowed_fallback(method_not_allowed)
 }
 
@@ -299,8 +320,11 @@ mod tests {
         for path in super::JSON_API_PATHS {
             assert!(
                 table.iter().any(|e| e.method
-                    == (if *path == "/{slug}/user-delivery-work/{operationId}"
+                    == (if *path == "/{slug}/federated-identities/{id}" {
+                        "DELETE"
+                    } else if *path == "/{slug}/user-delivery-work/{operationId}"
                         || path.starts_with("/{slug}/connected-app-grants")
+                        || *path == "/{slug}/federated-identities"
                         || path.ends_with("/{id}")
                     {
                         "GET"
@@ -435,7 +459,7 @@ mod tests {
                     let status = send(method, &path, plain(), Some(&internal)).await;
                     assert_ne!(status, 401, "{method} {template}: an internal bearer passes the check");
                 }
-                Credential::OidcAssertion => {
+                Credential::OidcAssertion | Credential::UserAssertion => {
                     let as_delegated =
                         h.signer
                             .for_request_delegated(crate::AUDIENCE, tenant, caller, principal, method, &path);

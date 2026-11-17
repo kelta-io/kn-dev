@@ -33,7 +33,7 @@ pub(crate) const SLUG: &str = "acme";
 pub(crate) const CLIENT: &str = "kelta-platform";
 pub(crate) const REDIRECT: &str = "http://localhost:5173/acme/auth/callback";
 const VERIFIER: &str = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+pub(crate) const CHALLENGE: &str = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 pub(crate) const PASSWORD: &str = "a long sign-in passphrase 7";
 pub(crate) const NEW_PASSWORD: &str = "orbit lantern meadow cobalt 42";
 
@@ -451,6 +451,7 @@ impl Stack {
             client_id: "kelta-platform",
             method: crate::oidc::signin::PASSWORD,
             password_method: method.as_ref(),
+            federation: None,
         };
         let checked = check_password(
             &self.h.state,
@@ -927,6 +928,7 @@ fn marker_subject(jti: Uuid) -> String {
 
 mod connected_apps;
 mod delivery;
+mod federation;
 mod logout;
 mod outbox;
 mod password;

@@ -44,6 +44,27 @@ pub struct Delivery {
     pub quarantine_max_bytes: u64,
 }
 
+/// The federation's live knobs (kn-dev spec p5/06 → Settings).
+#[derive(Clone, Copy, Debug)]
+pub struct Federation {
+    /// `identity.federation.state-ttl-seconds`.
+    pub state_ttl: Duration,
+    /// `identity.federation.link-confirm-ttl-seconds`.
+    pub link_ttl: Duration,
+    /// `identity.federation.token-timeout-ms`: the token request's and the JWKS fetch's.
+    pub timeout: Duration,
+    /// `identity.federation.max-response-bytes`.
+    pub max_bytes: usize,
+    /// `identity.federation.jwks-max-age-seconds`.
+    pub jwks_max_age: Duration,
+    /// `identity.federation.jwks-min-refetch-seconds`.
+    pub jwks_min_refetch: Duration,
+    /// `identity.federation.clock-skew-seconds`.
+    pub skew: Duration,
+    /// `identity.federation.max-id-token-age-seconds`.
+    pub max_token_age: Duration,
+}
+
 /// The package's definition file.
 pub const DEFINITIONS_JSON: &str = include_str!("../package/platform/setting-definitions.json");
 /// The package manifest.
@@ -52,8 +73,11 @@ pub const PACKAGE_JSON: &str = include_str!("../package/package.json");
 pub const OWNER: &str = "module:kn-identity";
 /// The prefixes kn-identity reads from core's layers: its own keys, plus the service, cache and
 /// telemetry knobs every process reads (spec p1/04), and the config subscription's knobs.
-pub const PREFIXES: [&str; 9] = [
+pub const PREFIXES: [&str; 10] = [
     "identity.",
+    // The outbound guard's policy (kn-dev spec p3/05 C18), core's keys: the federation's token
+    // request and JWKS fetch go through kn-egress (spec p5/06 C18).
+    "net.egress.",
     "audit.",
     "edge.request.",
     "platform.",
@@ -141,6 +165,22 @@ pub const PERSONAL_DATA_CHECK: &str = "identity.password.personal-data-check";
 pub const ARGON2: &str = "identity.password.argon2";
 /// `identity.password.hash-queue`.
 pub const HASH_QUEUE: &str = "identity.password.hash-queue";
+/// `identity.federation.state-ttl-seconds` (kn-dev spec p5/06).
+pub const FEDERATION_STATE_TTL: &str = "identity.federation.state-ttl-seconds";
+/// `identity.federation.link-confirm-ttl-seconds` (kn-dev spec p5/06 C12).
+pub const FEDERATION_LINK_TTL: &str = "identity.federation.link-confirm-ttl-seconds";
+/// `identity.federation.token-timeout-ms`.
+pub const FEDERATION_TIMEOUT: &str = "identity.federation.token-timeout-ms";
+/// `identity.federation.max-response-bytes`.
+pub const FEDERATION_MAX_BYTES: &str = "identity.federation.max-response-bytes";
+/// `identity.federation.jwks-max-age-seconds`.
+pub const FEDERATION_JWKS_MAX_AGE: &str = "identity.federation.jwks-max-age-seconds";
+/// `identity.federation.jwks-min-refetch-seconds`.
+pub const FEDERATION_JWKS_MIN_REFETCH: &str = "identity.federation.jwks-min-refetch-seconds";
+/// `identity.federation.clock-skew-seconds`.
+pub const FEDERATION_SKEW: &str = "identity.federation.clock-skew-seconds";
+/// `identity.federation.max-id-token-age-seconds`.
+pub const FEDERATION_MAX_TOKEN_AGE: &str = "identity.federation.max-id-token-age-seconds";
 /// `identity.sign-in.min-failure-ms`.
 pub const MIN_FAILURE: &str = "identity.sign-in.min-failure-ms";
 /// `identity.claim-link.ttl-seconds`.
@@ -540,6 +580,30 @@ impl Values {
         self.millis(MIN_FAILURE)
     }
 
+    /// `identity.federation.*` (kn-dev spec p5/06 → Settings), read live per step.
+    pub fn federation(&self) -> Federation {
+        let secs = |key| Duration::from_secs(self.get_u64(key));
+        Federation {
+            state_ttl: secs(FEDERATION_STATE_TTL),
+            link_ttl: secs(FEDERATION_LINK_TTL),
+            timeout: self.millis(FEDERATION_TIMEOUT),
+            max_bytes: usize::try_from(self.get_u64(FEDERATION_MAX_BYTES)).unwrap_or(65_536),
+            jwks_max_age: secs(FEDERATION_JWKS_MAX_AGE),
+            jwks_min_refetch: secs(FEDERATION_JWKS_MIN_REFETCH),
+            skew: secs(FEDERATION_SKEW),
+            max_token_age: secs(FEDERATION_MAX_TOKEN_AGE),
+        }
+    }
+
+    /// The outbound guard's policy, `net.egress.*` (kn-dev spec p3/05 C18), core's keys. `None`
+    /// while core's layers lack one or a value does not parse: every destination is refused.
+    pub fn egress_policy(&self) -> Option<kn_egress::Policy> {
+        let ports: Vec<u16> = self.view.get("net.egress.allowed-ports").ok()?;
+        let hosts: Vec<String> = self.view.get("net.egress.allowed-hosts").unwrap_or_default();
+        let cidrs: Vec<String> = self.view.get("net.egress.denied-cidrs").ok()?;
+        kn_egress::Policy::new(&ports, &hosts, &cidrs).ok()
+    }
+
     /// `identity.claim-link.ttl-seconds`.
     pub fn claim_link_ttl(&self) -> Duration {
         Duration::from_secs(self.get_u64(CLAIM_LINK_TTL))
@@ -856,6 +920,32 @@ pub(crate) mod tests {
             (MAX_BODY_BYTES, json!(10485760), json!({"type": "integer"})),
             ("retention.batch-size", json!(1000), json!({"type": "integer"})),
             ("retention.max-batches", json!(20), json!({"type": "integer"})),
+            // Core's outbound guard (kn-dev spec p3/05 C18), as core's package defines it.
+            (
+                "net.egress.allowed-ports",
+                json!([443]),
+                json!({"type": "array", "items": {"type": "integer"}}),
+            ),
+            (
+                "net.egress.allowed-hosts",
+                json!([]),
+                json!({"type": "array", "items": {"type": "string"}}),
+            ),
+            (
+                "net.egress.denied-cidrs",
+                json!([
+                    "0.0.0.0/8",
+                    "10.0.0.0/8",
+                    "127.0.0.0/8",
+                    "169.254.0.0/16",
+                    "172.16.0.0/12",
+                    "192.168.0.0/16",
+                    "::1/128",
+                    "fc00::/7",
+                    "fe80::/10"
+                ]),
+                json!({"type": "array", "items": {"type": "string"}}),
+            ),
         ] {
             let mut definition = definitions[0].clone();
             definition.key = key.to_owned();

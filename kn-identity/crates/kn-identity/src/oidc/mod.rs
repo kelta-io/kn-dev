@@ -67,6 +67,13 @@ pub struct Pending {
     pub authorize_url: String,
     /// The end.
     pub expires_at: Timestamp,
+    /// `prompt=login` (or `select_account`) was asked: a federated start forwards it (kn-dev
+    /// spec p5/06 C8).
+    #[serde(default)]
+    pub prompt_login: bool,
+    /// `max_age`, forwarded the same way.
+    #[serde(default)]
+    pub max_age: Option<u64>,
 }
 
 impl Expires for Pending {
@@ -269,6 +276,7 @@ mod tests {
             client_id: "kelta-platform",
             method: crate::oidc::signin::PASSWORD,
             password_method: Some(&seeded),
+            federation: None,
         };
         let checked = crate::oidc::signin::check_password(
             &h.state,

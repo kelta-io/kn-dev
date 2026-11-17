@@ -137,6 +137,7 @@ mod tests {
                 "connected-app.grant-revoked",
                 "connected-app.grants-revoked",
                 "connected-app.secret-deleted",
+                "federated-identity.unlinked",
                 "password.changed",
                 "token.reuse-detected"
             ]

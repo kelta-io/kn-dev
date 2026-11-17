@@ -941,16 +941,22 @@
     },
     {
       "id": "V6.8.1",
-      "planned": "Phase 5: federation (several IdPs). Phase 1 has one: kn-identity itself."
+      "tests": [
+        "kn-identity::it::federation::a_new_provider_of_the_same_issuer_finds_the_links",
+        "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only",
+        "kn-identity::it::federation::a_grant_given_after_the_link_refuses_the_link"
+      ],
+      "note": "Federation (kn-dev spec p5/06): a link is the pair (issuer, subject), one per user per issuer; an unlinked identity joins a user only on a verified email or the user's password, and a grant holder never signs in by federation."
     },
     {
       "id": "V6.8.2",
       "tests": [
         "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
         "kn-identity::keys::tests::verify_refuses_forged_headers",
-        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401"
+        "kn-identity::oidc::userinfo::tests::alg_none_hs256_unknown_kid_crit_and_expired_are_401",
+        "kn-identity::it::federation::id_token_checks"
       ],
-      "note": "The edge's Kn-Assertion, the bearer tokens at userinfo and id_token_hint are verified with configured keys. Phase 5 federation adds upstream assertions."
+      "note": "The edge's Kn-Assertion, the bearer tokens at userinfo and id_token_hint are verified with configured keys; an upstream ID token with the provider's JWKS (ES256, RS*, PS*; never none or HS*)."
     },
     {
       "id": "V6.8.3",
@@ -958,7 +964,11 @@
     },
     {
       "id": "V6.8.4",
-      "planned": "Phase 5: federation (an upstream IdP's acr, amr and auth_time)."
+      "tests": [
+        "kn-identity::it::federation::max_age_and_prompt_login_require_a_fresh_auth_time",
+        "kn-identity::it::federation::the_session_auth_time_is_the_idps"
+      ],
+      "note": "The IdP's auth_time is the session's; prompt=login and max_age are forwarded and checked. A federated session has no acr."
     },
     {
       "id": "V7.1.1",
@@ -1285,11 +1295,21 @@
     },
     {
       "id": "V10.2.1",
-      "planned": "Phase 5: federation makes kn-identity an OAuth client of upstream IdPs. Phase 1 has no client role."
+      "tests": [
+        "kn-identity::it::federation::the_start_sends_s256_and_nothing_of_the_pending_request",
+        "kn-identity::it::federation::state_is_taken_once_under_concurrency",
+        "kn-identity::it::federation::a_code_from_another_start_fails_pkce_or_nonce",
+        "kn-identity::it::federation::the_federation_cookie_is_host_prefixed_lax_and_path_root"
+      ],
+      "note": "S256 PKCE, a single-use state bound to the browser by the federation cookie, and a nonce."
     },
     {
       "id": "V10.2.2",
-      "planned": "Phase 5: federation (mix-up defence against several IdPs)."
+      "tests": [
+        "kn-identity::it::federation::a_missing_iss_is_refused_when_supported",
+        "kn-identity::it::federation::a_new_provider_of_the_same_issuer_finds_the_links"
+      ],
+      "note": "RFC 9207 iss, a redirect URI per provider, and the state's issuer and client id checked again at the callback."
     },
     {
       "id": "V10.3.1",
@@ -1424,23 +1444,38 @@
     },
     {
       "id": "V10.5.1",
-      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+      "tests": [
+        "kn-identity::it::federation::id_token_checks",
+        "kn-identity::it::federation::a_code_from_another_start_fails_pkce_or_nonce"
+      ],
+      "note": "The nonce is compared in constant time; iat is bounded by identity.federation.max-id-token-age-seconds."
     },
     {
       "id": "V10.5.2",
-      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+      "tests": [
+        "kn-identity::it::federation::a_new_provider_of_the_same_issuer_finds_the_links",
+        "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only"
+      ],
+      "note": "A user is found by (iss, sub), never by email alone; an email only proposes a link under the provider's link rule."
     },
     {
       "id": "V10.5.3",
-      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+      "tests": [
+        "kn-identity::it::federation::id_token_checks",
+        "kn-identity::it::federation::a_missing_iss_is_refused_when_supported"
+      ],
+      "note": "The ID token's iss must equal the state's issuer, which core's discovery checked against the provider's metadata."
     },
     {
       "id": "V10.5.4",
-      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+      "tests": [
+        "kn-identity::it::federation::id_token_checks"
+      ],
+      "note": "aud is the client id alone (a string or a one-member array); azp, when present, is the client id."
     },
     {
       "id": "V10.5.5",
-      "planned": "Phase 5: federation makes kn-identity a relying party of upstream OpenID Providers. Phase 1 has no relying-party role."
+      "notApplicable": "kn-identity offers no back-channel logout to upstream providers (kn-dev spec p5/06 leaves it out); a federated session ends by kn-identity's own sign-out, the unlink or the status sweeps."
     },
     {
       "id": "V10.6.1",

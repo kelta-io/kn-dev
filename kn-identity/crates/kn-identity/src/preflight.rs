@@ -152,6 +152,35 @@ preflight_route!(
     }
 );
 
+preflight_route!(
+    /// `OPTIONS /{slug}/federated-identities` (kn-dev spec p5/06 C14).
+    federated_identities => Preflight {
+        methods: "GET",
+        credentials: false,
+    }
+);
+
+/// `OPTIONS I/federated-identities/{id}` (kn-dev spec p5/06 C14): a delete.
+pub async fn federated_identity_item(
+    State(state): State<AppState>,
+    Path((slug, _id)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    answer(
+        &state,
+        &headers,
+        &method,
+        &uri,
+        &slug,
+        Preflight {
+            methods: "DELETE",
+            credentials: false,
+        },
+    )
+}
+
 /// `OPTIONS I/connected-app-secrets/{id}` and `I/connected-app-grants/{id}` (kn-dev spec p5/08
 /// C7, C20, C21): a read or a delete.
 pub async fn connected_app_item(

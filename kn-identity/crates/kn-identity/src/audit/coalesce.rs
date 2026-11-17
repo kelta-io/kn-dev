@@ -46,6 +46,41 @@ pub fn normalize_login(login: &str) -> String {
     login.trim().to_lowercase()
 }
 
+/// The federation details of a `sign-in.failed` window (kn-dev spec p5/06 C17): kept in the
+/// window's `details` column, so the closed event repeats them, and part of its key. Never a
+/// token, a code, `state`, `nonce`, `sub` or `error_description`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extra {
+    /// The `oidc-providers` row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// The `auth-methods` row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
+    /// `idp-error`'s RFC 6749 code, or `other`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idp_error: Option<String>,
+    /// `id-token-invalid`'s first failed check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub check: Option<String>,
+}
+
+impl Extra {
+    /// Whether it holds nothing.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn json(&self) -> Option<serde_json::Value> {
+        (!self.is_empty()).then(|| serde_json::to_value(self).ok()).flatten()
+    }
+
+    fn of(details: Option<serde_json::Value>) -> Self {
+        details.and_then(|d| serde_json::from_value(d).ok()).unwrap_or_default()
+    }
+}
+
 /// One failed attempt to count.
 #[derive(Clone, Debug)]
 pub struct Observation {
@@ -61,6 +96,8 @@ pub struct Observation {
     pub target: Option<Target>,
     /// The signed address.
     pub ip: Option<IpAddr>,
+    /// The federation details (empty for a password attempt).
+    pub extra: Extra,
 }
 
 fn field(key: &mut Vec<u8>, value: &[u8]) {
@@ -86,6 +123,9 @@ impl Observation {
         field(&mut key, login.unwrap_or_default().as_bytes());
         let ip = self.ip.map(|ip| ip.to_canonical().to_string()).unwrap_or_default();
         field(&mut key, ip.as_bytes());
+        if let Some(extra) = self.extra.json() {
+            field(&mut key, extra.to_string().as_bytes());
+        }
         crate::util::sha256(&key).to_vec()
     }
 
@@ -108,9 +148,9 @@ const OPEN_WINDOWS: &str = "SELECT count(*) FROM identity.audit_window \
 
 const OPEN: &str = "INSERT INTO identity.audit_window \
      (window_id, tenant_id, key_hash, event_type, reason, aggregate, login, user_id, target, client_ip, \
-      first_event_id, closed_event_id, observed, ends_at) \
+      first_event_id, closed_event_id, observed, ends_at, details) \
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, \
-             clock_timestamp() + make_interval(secs => $13::double precision)) \
+             clock_timestamp() + make_interval(secs => $13::double precision), $14) \
      ON CONFLICT (tenant_id, key_hash) DO UPDATE SET observed = identity.audit_window.observed + 1 \
      RETURNING (xmax = 0) AS inserted, (extract(epoch FROM ends_at) * 1000000)::bigint AS ends_at";
 
@@ -170,6 +210,7 @@ pub async fn observe(
         .bind(first)
         .bind(closed)
         .bind(values.audit_coalesce().as_secs_f64())
+        .bind(observation.extra.json())
         .fetch_one(tx.conn())
         .await?;
     if !row.try_get::<bool, _>("inserted")? {
@@ -178,10 +219,17 @@ pub async fn observe(
     let ends = timestamp(row.try_get("ends_at")?)?.to_string();
     let coalescing = Coalescing::first(window, ends, aggregate);
     let typed = if aggregate { None } else { observation.login.as_deref() };
-    let builder = phase(observation.event_type, observation.reason, coalescing, None, typed)?
-        .id(first)
-        .user(user)
-        .target(target);
+    let builder = phase(
+        observation.event_type,
+        observation.reason,
+        coalescing,
+        None,
+        typed,
+        &observation.extra,
+    )?
+    .id(first)
+    .user(user)
+    .target(target);
     let builder = if aggregate {
         builder.correlation(Some(first.to_string()))
     } else {
@@ -464,12 +512,17 @@ fn phase(
     coalescing: Coalescing,
     repeats: Option<u64>,
     login: Option<&str>,
+    extra: &Extra,
 ) -> kn_audit::Result<AuditEventBuilder> {
     match event_type {
         SIGN_IN_FAILED => Ok(AuditEvent::builder(SIGN_IN_FAILED)
             .actor(login.map_or_else(Actor::anonymous, Actor::anonymous_login))
             .details(&SignInFailed {
                 reason: reason.to_owned(),
+                provider: extra.provider.clone(),
+                auth_method: extra.auth_method.clone(),
+                idp_error: extra.idp_error.clone(),
+                check: extra.check.clone(),
                 coalescing: Some(coalescing),
                 repeats,
             })),
@@ -544,6 +597,7 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, Option<A
         coalescing,
         Some(repeats),
         login.as_deref(),
+        &Extra::of(row.try_get("details")?),
     )?
     .id(row.try_get("closed_event_id")?)
     .at(ends)
@@ -745,6 +799,7 @@ mod it {
             user: None,
             target: None,
             ip: None,
+            extra: Extra::default(),
         };
         observe(&attempt, &decided, &mut tx, &mut staged, &observation, &values)
             .await
