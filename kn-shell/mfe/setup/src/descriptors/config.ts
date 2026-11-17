@@ -1,4 +1,5 @@
 import type { ComponentDescriptor } from '@kn/sdk';
+import { COMPONENTS } from '../api.ts';
 
 const COMMON: Pick<
   ComponentDescriptor,
@@ -63,7 +64,7 @@ export const configEditorDescriptor: ComponentDescriptor = {
         description: "Record action keys shown as buttons above an item's form.",
         items: {
           type: 'string',
-          'x-kn-ref': { type: 'components', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+          'x-kn-ref': { type: COMPONENTS, by: 'key', scope: 'tenant', onDelete: 'restrict' },
         },
         uniqueItems: true,
         'x-kn-order': 6,
