@@ -91,6 +91,10 @@ pub fn named(message: &WorkMessage) -> Option<Named> {
     })
 }
 
+/// The span of one delivery: a root of its own, stamped with the delivery's tenant once its
+/// tenant is checked (kn-dev spec p5/17 C5).
+pub const DELIVERY_SPAN: &str = "kn.search.delivery";
+
 /// `KELTA_RECORDS`' search handler.
 #[derive(Clone)]
 pub struct SearchIndexer {
@@ -154,6 +158,8 @@ impl SearchIndexer {
         let Some(scope) = self.scope(named.tenant).await? else {
             return Err(WorkFailure::Transient("unknown tenant".to_owned()));
         };
+        // Checked: the subject, the header and the envelope name one known tenant.
+        kn_telemetry::tenant::record(&tracing::Span::current(), named.tenant.as_uuid());
         let view = self.settings.tenant(named.tenant).await.map_err(transient)?;
         let config = text_config(&view);
         let limits = IndexSettings::of(&self.settings.platform());
@@ -203,7 +209,8 @@ impl SearchIndexer {
 
 impl WorkHandler for SearchIndexer {
     fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
-        Box::pin(self.index(message))
+        let span = tracing::info_span!(parent: None, DELIVERY_SPAN, stream_seq = message.stream_seq);
+        Box::pin(tracing::Instrument::instrument(self.index(message), span))
     }
 
     fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {

@@ -21,6 +21,13 @@
 > **Extractor session:** the p4/06 extractor session, 2026-11-11 · **Implementer session:** the p4/06 implementer session, 2026-11-12
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+>
+> **Amended by p5/17** (kn-dev spec p5/17 C20, C21): a native, platform-tier **distribution**
+> version may hold `module-routes.json` (every route `required` and `http`, no `actsFor` or
+> `answer`, else `MODULE_ROUTE_NOT_ALLOWED`). Its seeder writes the derived rows into `edge_route`
+> (owner `module:<id>`) in the version's transaction, a withdrawal deletes them, and core's route
+> check serves them to every tenant with no install, through a signed native call to
+> `{native address}/routes{rest}`. Tenant-tier versions keep this spec's rules unchanged.
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `RC/` =

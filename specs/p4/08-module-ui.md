@@ -22,6 +22,10 @@
 > (started by the Phase 4 planner session) · **Implementer session:** the p4/08 implementer session, 2026-11-12 to 2026-11-13
 > **Reference:** `kelta-io/kelta` at `f0d4278`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
+>
+> **Amended by p5/17** (kn-dev spec p5/17 C20–C22): a native, platform-tier **distribution**
+> version may carry a UI bundle; its package content reaches every tenant, and the bundle is
+> listed in every tenant's `moduleBundles` with no install row (`ModuleBundles::installed`).
 
 Reference paths are relative to the `kelta-io/kelta` checkout. `W/` =
 `kelta-worker/src/main/java/io/kelta/worker/`, `UI/` = `kelta-ui/app/src/`, `PS/` =

@@ -52,9 +52,13 @@ mod modules_it;
 #[cfg(test)]
 mod records_it;
 #[cfg(test)]
+mod telemetry_it;
+#[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ui_manifest_it;
 
 use std::sync::Arc;
 
@@ -691,7 +695,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         module_calls,
         module_streams.clone(),
     )
-    .with_admission(modules_state.clone());
+    .with_admission(modules_state.clone())
+    .with_native(native_calls.clone());
     let observed_routes = module_route_proxy.clone();
     let module_streams_task = module_streams.task(nats.clone(), settings::broadcast(&settings));
     let state = routes::CoreState::new(

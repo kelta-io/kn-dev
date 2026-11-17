@@ -23,7 +23,7 @@ use kn_service::is_internal_caller;
 use serde_json::{Map, Value, json};
 
 use super::template_variants::{self, Theme};
-use super::{InternalState, routable, tenant_id, uuid};
+use super::{InternalState, named, tenant_id, uuid};
 use crate::error::{ApiError, json};
 
 /// The route.
@@ -280,7 +280,7 @@ pub(crate) async fn get(
         tracing::error!(tenant = %tenant.as_uuid(), "sign-in data: a locale list core cannot read");
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
-    let Some(found) = routable(&state, tenant).await? else {
+    let Some(found) = named(&state, tenant).await? else {
         return Ok(not_active());
     };
     let (Some(registry), Some(settings)) = (state.template_registry.as_ref(), state.settings.as_ref()) else {

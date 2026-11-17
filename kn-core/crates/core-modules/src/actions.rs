@@ -512,6 +512,8 @@ impl ActionCalls {
             idempotency_key: Some(&key),
             caller: caller_claim(&call, &identity),
             traceparent: None,
+            route: None,
+            headers: Vec::new(),
         };
         let limits = kn_egress::Limits {
             connect: connect.min(timeout),

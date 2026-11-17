@@ -26,6 +26,7 @@ pub mod capability;
 pub mod config_git;
 pub mod credential_test;
 mod github;
+pub mod module_platform;
 pub mod module_read;
 mod native;
 pub mod platform;

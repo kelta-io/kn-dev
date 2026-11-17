@@ -1040,6 +1040,8 @@ async fn native(
         idempotency_key: Some(&key),
         caller: Some(sent.requester.claim()),
         traceparent: sent.traceparent,
+        route: None,
+        headers: Vec::new(),
     };
     drop(bytes);
     let limits = kn_egress::Limits {

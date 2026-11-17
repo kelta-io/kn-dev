@@ -454,6 +454,8 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/vault/capability.rs",
             // Spec p3/15 C12: the `config.git` capability and its read windows.
             "kn-core/src/vault/config_git.rs",
+            // Kn-dev spec p5/17 C18: a distribution module's platform credential of its own type.
+            "kn-core/src/vault/module_platform.rs",
             // Kn-dev spec p4/04 C24: the credential a module's consent lists, opened for its install.
             "kn-core/src/vault/module_read.rs",
             "kn-core/src/vault/platform.rs",

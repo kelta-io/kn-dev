@@ -24,6 +24,7 @@ kn-db.workspace = true
 kn-jobs.workspace = true
 kn-outbox.workspace = true
 kn-settings.workspace = true
+kn-telemetry.workspace = true
 reqwest.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

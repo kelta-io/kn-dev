@@ -317,6 +317,8 @@ impl JobCalls {
             idempotency_key: Some(&idempotency),
             caller: None,
             traceparent: None,
+            route: None,
+            headers: Vec::new(),
         };
         let connect = Breaker::read(&self.state.settings().platform()).connect;
         let limits = kn_egress::Limits {

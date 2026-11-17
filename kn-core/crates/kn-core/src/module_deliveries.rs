@@ -420,6 +420,8 @@ impl DeliveryHandler {
             self.metrics.record(NO_SUBSCRIPTION, started.elapsed());
             return Ok(());
         };
+        // Checked: the delivery names its install's existing tenant.
+        kn_telemetry::tenant::record(&tracing::Span::current(), scope.id().as_uuid());
         let verdict = self.attempt(message, &delivery, &scope).await?;
         let max_deliver = sent::backoff(&self.settings.platform()).max_deliver();
         let outcome = outcome_of(&verdict, message.deliveries, max_deliver);
@@ -479,9 +481,14 @@ impl DeliveryHandler {
     }
 }
 
+/// The span of one delivery: a root of its own, stamped with the delivery's tenant once the
+/// message names it consistently and it exists (kn-dev spec p5/17 C5).
+pub const DELIVERY_SPAN: &str = "kn.module.event-delivery";
+
 impl WorkHandler for DeliveryHandler {
     fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
-        Box::pin(self.handle_one(message))
+        let span = tracing::info_span!(parent: None, DELIVERY_SPAN, stream_seq = message.stream_seq);
+        Box::pin(tracing::Instrument::instrument(self.handle_one(message), span))
     }
 
     fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {
@@ -674,7 +681,7 @@ impl Supervisor {
                 },
             );
         }
-        tokio::spawn(async move {
+        kn_telemetry::spawn_detached("module delivery consumer", async move {
             if let Err(error) = work.run(stop).await {
                 tracing::warn!(%install, %error, "module delivery consumer ended");
             }

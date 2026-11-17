@@ -112,6 +112,10 @@ pub struct IndexedUi {
     pub files: BTreeMap<String, FileInfo>,
     /// The exposes of a kind the shell loads (`block`, `action`).
     pub exposes: BTreeMap<String, ExposeKind>,
+    /// Kn-dev spec p5/17 C22: a non-withdrawn distribution version that serves every tenant
+    /// ([`crate::seed::version_serves_every_tenant`]): its bundle is in every tenant's UI manifest
+    /// with no install.
+    pub every_tenant: bool,
 }
 
 impl IndexedUi {
@@ -160,6 +164,7 @@ impl IndexedUi {
             ui_sha256: ui_sha256.to_owned(),
             files,
             exposes,
+            every_tenant: false,
         })
     }
 }
@@ -188,6 +193,14 @@ impl Entries {
     /// The entry of `(module_id, ui_sha256)`.
     pub fn pair(&self, module_id: &str, ui_sha256: &str) -> Option<&Arc<IndexedUi>> {
         self.by_pair.get(&(module_id.to_owned(), ui_sha256.to_owned()))
+    }
+
+    /// The versions whose bundle every tenant's UI manifest lists (kn-dev spec p5/17 C22), by
+    /// module id.
+    pub fn every_tenant(&self) -> Vec<&Arc<IndexedUi>> {
+        let mut out: Vec<&Arc<IndexedUi>> = self.by_version.values().filter(|ui| ui.every_tenant).collect();
+        out.sort_by(|a, b| a.module_id.cmp(&b.module_id).then(a.version_id.cmp(&b.version_id)));
+        out
     }
 
     /// The entry of registry version `id`.
@@ -252,7 +265,8 @@ impl UiStore for PgUiStore {
         Box::pin(async move {
             let mut tx = self.db.begin_platform_read(UI_READ).await.map_err(store_error)?;
             let filter = index_filter();
-            let versions: Vec<Version> = platform::list(&mut tx, &filter, false, (self.max_versions)())
+            // The manifest too: whether a version serves every tenant is read from it (C22).
+            let versions: Vec<Version> = platform::list(&mut tx, &filter, true, (self.max_versions)())
                 .await
                 .map_err(store_error)?;
             let mut out = Vec::new();
@@ -270,7 +284,10 @@ impl UiStore for PgUiStore {
                     continue;
                 };
                 match IndexedUi::parse(version.id, &version.module_id, &version.version, ui_sha256, &bytes) {
-                    Some(entry) => out.push(entry),
+                    Some(mut entry) => {
+                        entry.every_tenant = crate::seed::version_serves_every_tenant(&version);
+                        out.push(entry);
+                    }
                     None => tracing::warn!(
                         module = %version.module_id,
                         version = %version.version,
@@ -649,6 +666,25 @@ impl ModuleBundles for UiFiles {
                 .await
                 .map_err(|e| e.to_string())?;
             let entries = self.entries().unwrap_or_default();
+            // Kn-dev spec p5/17 C22: a distribution platform version's bundle, in every tenant,
+            // with no install (its id is the registry version's). A tenant cannot install one
+            // (spec p4/03 C2), so no install row shares its module id.
+            let platform: Vec<InstalledBundle> = entries
+                .every_tenant()
+                .into_iter()
+                .filter(|ui| !rows.iter().any(|row| row.1 == ui.module_id))
+                .map(|ui| InstalledBundle {
+                    install_id: ui.version_id,
+                    module_id: ui.module_id.clone(),
+                    version: ui.version.clone(),
+                    status: "active".to_owned(),
+                    registered: true,
+                    ui: Some(BundleUi {
+                        ui_sha256: ui.ui_sha256.clone(),
+                        exposes: ui.exposes.clone(),
+                    }),
+                })
+                .collect();
             Ok(rows
                 .into_iter()
                 .map(|(install_id, module_id, version, status, registry_version)| {
@@ -665,6 +701,7 @@ impl ModuleBundles for UiFiles {
                         ui,
                     }
                 })
+                .chain(platform)
                 .collect())
         })
     }

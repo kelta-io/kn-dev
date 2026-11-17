@@ -235,17 +235,10 @@ pub fn check(
             entry: file.path.clone(),
         });
     }
-    let routes = match source {
-        Source::Seed if files.iter().any(|file| file.path == MODULE_ROUTES) => {
-            return Err(Problem::Routes {
-                pointer: None,
-                constraint: None,
-                detail: "A distribution module's package holds no module-routes.json".to_owned(),
-            });
-        }
-        Source::Seed => None,
-        Source::Registered | Source::Fetched => module_routes(&files)?,
-    };
+    // Kn-dev spec p5/17 C20: a seeded version's routes are checked here like any other; whether
+    // its version may hold them (a native platform version, every route `required` `http`) is the
+    // seed's check, which reads the manifest ([`crate::seed::check`]).
+    let routes = module_routes(&files)?;
     // Kn-dev spec p4/04 C19: the module's setting definitions are no metadata document either;
     // the settings size limit is the plan's (a platform setting may change after the fetch).
     if let Some(file) = files.iter().find(|file| file.path == module_settings::FILE) {

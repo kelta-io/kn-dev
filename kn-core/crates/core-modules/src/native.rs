@@ -178,6 +178,12 @@ pub struct NativeRequest<'a> {
     pub caller: Option<Caller>,
     /// The trace context.
     pub traceparent: Option<&'a str>,
+    /// The `route` claim of a platform module's route call (kn-dev spec p5/17 C20), with the
+    /// caller's allowlisted headers below; `None` on every other call.
+    pub route: Option<kn_jose::call::RouteClaim>,
+    /// The caller's headers a route call forwards (spec p4/06 C14's `required` allowlist). A
+    /// name the client sets itself ([`crate::call::RESERVED`]) is dropped.
+    pub headers: Vec<(http::HeaderName, HeaderValue)>,
 }
 
 /// C15: the claims of `request`, issued at `iat` for `lifetime_seconds`, with `jti`: `aud` the
@@ -222,10 +228,16 @@ pub fn bind(
                 tenant_id: &tenant_id,
                 tenant_slug: slug,
                 caller: request.caller.clone(),
-                route: None,
+                route: request.route.clone(),
             };
-            Ok(CallClaims::bind(subject, &outgoing, iat, lifetime_seconds, jti))
+            let claims = CallClaims::bind(subject, &outgoing, iat, lifetime_seconds, jti);
+            // Spec p4/06 C15 (M14): a `route` claim exactly on a route path.
+            if !claims.route_matches_path() {
+                return Err(CallError::Invalid);
+            }
+            Ok(claims)
         }
+        Scope::Platform if request.route.is_some() => Err(CallError::Invalid),
         Scope::Platform => {
             CallClaims::bind_platform(issuer, &outgoing, iat, lifetime_seconds, jti).map_err(|_| CallError::Invalid)
         }
@@ -327,6 +339,15 @@ impl NativeClient {
         let url = target(address, request.path, request.query);
         let http = self.http(limits.connect)?;
         let mut headers = HeaderMap::new();
+        for (name, value) in &request.headers {
+            if !crate::call::RESERVED.contains(&name.as_str()) {
+                headers.append(name.clone(), value.clone());
+            }
+        }
+        if request.route.is_some() {
+            // Spec p4/06 C14, C16: a module answers a route call unencoded.
+            headers.insert(http::header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+        }
         let mut authorization = HeaderValue::try_from(format!("Bearer {assertion}")).map_err(|_| CallError::Invalid)?;
         authorization.set_sensitive(true);
         drop(assertion);

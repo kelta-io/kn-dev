@@ -54,6 +54,7 @@ use core_modules::admission::{self, InstallCall};
 use core_modules::api::ModulesState;
 use core_modules::call::{CallClient, CallError, Delegation, Install, PUBLIC_BASE_URL, RouteCall};
 use core_modules::health::{self, Count};
+use core_modules::native::{self as native_calls, NativeClient};
 use core_modules::route_answer::{self, Invalid, Refused, Rules};
 use core_modules::routes::Served;
 use core_modules::token::Source;
@@ -332,6 +333,8 @@ struct Inner {
     settings: Settings,
     calls: Option<CallClient>,
     modules: Option<ModulesState>,
+    /// Kn-dev spec p5/17 C20: the native call client of a platform module's route calls.
+    native: Option<NativeClient>,
     streams: Streams,
     in_flight: Arc<Limiter>,
     public: Arc<Limiter>,
@@ -363,6 +366,7 @@ impl ModuleRoutes {
                 settings,
                 calls,
                 modules: None,
+                native: None,
                 streams,
                 in_flight: Arc::default(),
                 public: Arc::default(),
@@ -379,6 +383,17 @@ impl ModuleRoutes {
     pub fn with_admission(mut self, modules: ModulesState) -> Self {
         if let Some(inner) = Arc::get_mut(&mut self.inner) {
             inner.modules = Some(modules);
+        }
+        self
+    }
+
+    /// With the native call client (kn-dev spec p5/17 C20): a distribution platform module's
+    /// route calls go to its native address. `None`: they are `not-deployed`. Call it before the
+    /// state is shared.
+    #[must_use]
+    pub fn with_native(mut self, native: Option<NativeClient>) -> Self {
+        if let Some(inner) = Arc::get_mut(&mut self.inner) {
+            inner.native = native;
         }
         self
     }
@@ -488,6 +503,9 @@ pub(crate) struct Admission {
     pub(crate) install_call: Option<InstallCall>,
     /// On an acting route, whom the delegated token is for (kn-dev spec p5/01 C10).
     pub(crate) delegation: Option<Delegation>,
+    /// Kn-dev spec p5/17 C20: a route of a distribution platform module, no install: the call is
+    /// native. `served.install_id` is then the registry version's id.
+    pub(crate) platform: bool,
 }
 
 impl Admission {
@@ -685,15 +703,21 @@ impl ModuleRoutes {
             .begin_tenant_read(&scope)
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
-        let served = core_modules::routes::served_of(&mut tx, module_id)
+        let installed = core_modules::routes::served_of(&mut tx, module_id)
             .await
-            .map_err(|e| ApiError::internal(&e))?
-            .ok_or_else(Refusal::not_found)?;
+            .map_err(|e| ApiError::internal(&e))?;
+        // Kn-dev spec p5/17 C20: a module no tenant installs may be a distribution platform
+        // module, whose routes serve every routable tenant: its version and its platform rows,
+        // read now in their own short platform read.
+        let (served, platform_module) = match installed {
+            Some(served) => (served, false),
+            None => (platform_served(&inner.db, module_id).await?, true),
+        };
         let install_call = match &inner.modules {
-            Some(modules) => admission::load(modules, &mut tx, module_id)
+            Some(modules) if !platform_module => admission::load(modules, &mut tx, module_id)
                 .await
                 .map_err(|e| ApiError::internal(&e))?,
-            None => None,
+            _ => None,
         };
         let segments: Vec<&str> = head.uri.path().split('/').skip(2).collect();
         let (key, route, redirect_hosts) = {
@@ -830,6 +854,7 @@ impl ModuleRoutes {
             ui_base,
             redirect_hosts,
             install_call,
+            platform: platform_module,
         })
     }
 
@@ -840,6 +865,9 @@ impl ModuleRoutes {
         upgrade: Option<WebSocketUpgrade>,
         admission: Admission,
     ) -> Result<Response, Refusal> {
+        if admission.platform {
+            return self.call_native(head, admission).await;
+        }
         let inner = &self.inner;
         let calls = inner
             .calls
@@ -942,6 +970,76 @@ impl ModuleRoutes {
         }
     }
 
+    /// Kn-dev spec p5/17 C20: a distribution platform module's `http` route call, native (spec
+    /// p4/07 C15): `{native address}/routes{rest}?{raw query}`, signed for `kn-native://<module>`
+    /// with `sub` the module, the tenant's claims, the `route` and `caller` claims, no access
+    /// token, and spec p4/06 C14's `required` header allowlist. Not through `kn-egress`. Without
+    /// the module's address in this process the call is spec p4/07 C17's `not-deployed`.
+    async fn call_native(&self, head: &RequestHead, admission: Admission) -> Result<Response, Refusal> {
+        let module_id = admission.served.module_id.clone();
+        let native = self
+            .inner
+            .native
+            .as_ref()
+            .filter(|native| native.addresses().get(&module_id).is_some())
+            .ok_or_else(not_deployed)?;
+        if admission.route.kind != Kind::Http {
+            return Err(Refusal::not_found());
+        }
+        let tenant = admission.identity.tenant().clone();
+        let path = format!("{}{}", kn_jose::call::ROUTES_PATH, admission.rest);
+        let call = call_of(&admission, head, &path, false, Vec::new(), None);
+        let content_type = call.content_type.unwrap_or("application/octet-stream");
+        let body = (!call.body.is_empty() || call.content_type.is_some()).then(|| core_modules::call::Body {
+            content_type,
+            bytes: call.body.clone(),
+        });
+        let request = native_calls::NativeRequest {
+            module_id: &module_id,
+            scope: native_calls::Scope::Tenant {
+                id: tenant.id.as_uuid(),
+                slug: &tenant.slug,
+            },
+            method: call.method.clone(),
+            path: &path,
+            query: call.query,
+            body,
+            idempotency_key: call.idempotency_key,
+            caller: call.caller.clone(),
+            traceparent: None,
+            route: Some(call.route.clone()),
+            headers: call.headers.clone(),
+        };
+        let limits = kn_egress::Limits {
+            connect: admission.timeout,
+            total: admission.timeout,
+            max_body: usize::try_from(admission.limits.max_response).unwrap_or(usize::MAX),
+        };
+        let answer = match native.send(request, limits).await {
+            Err(CallError::Egress(EgressError::TooLarge)) => return Err(Refusal::invalid(Invalid::TooLarge)),
+            other => other?,
+        };
+        let Admission {
+            route, limits, held, ..
+        } = admission;
+        drop(held);
+        let rules = Rules {
+            sse: false,
+            required: route.auth != Auth::Public,
+            media_types: &limits.media_types,
+            max_bytes: limits.max_response,
+        };
+        let head = route_answer::head(rules, answer.status, &answer.headers)?;
+        // Without a media type only an empty body may follow (C16).
+        if !head.typed && !answer.body.is_empty() {
+            return Err(Refusal::invalid(Invalid::ContentType));
+        }
+        let mut response = Response::new(Body::from(answer.body));
+        *response.status_mut() = head.status;
+        *response.headers_mut() = head.headers;
+        Ok(response)
+    }
+
     /// Records an admitted call's outcome for the install's breaker (slice p4/04 C28, C29). A
     /// failed write is logged: the call's own outcome stands.
     pub(crate) async fn counted(&self, admission: &Admission, count: Count) {
@@ -975,6 +1073,40 @@ impl ModuleRoutes {
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.inner.metrics
     }
+}
+
+/// Kn-dev spec p4/07 C17 for a platform module's route call: no native address here.
+fn not_deployed() -> Refusal {
+    Refusal::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "MODULE_UNAVAILABLE",
+        "The module is not deployed",
+    )
+    .meta("reason", json!("not-deployed"))
+    .retry()
+}
+
+/// Kn-dev spec p5/17 C20: the routes of `module_id` as a distribution platform module, served
+/// to every routable tenant with no install, or `404`.
+async fn platform_served(db: &Db, module_id: &str) -> Result<Served, Refusal> {
+    let mut ptx = db
+        .begin_platform_read(core_modules::store::REGISTRY_READ)
+        .await
+        .map_err(|e| ApiError::busy(&e.to_string()))?;
+    let found = core_modules::routes::platform_served(&mut ptx, module_id)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    ptx.commit().await.map_err(|e| ApiError::busy(&e.to_string()))?;
+    let found = found.ok_or_else(Refusal::not_found)?;
+    Ok(Served {
+        install_id: found.version_id,
+        module_id: found.module_id,
+        version: found.version,
+        base_url: None,
+        principal_id: Uuid::nil(),
+        settings: None,
+        routes: found.routes,
+    })
 }
 
 /// How a route call counts for the breaker (slice p4/04 C29), from the module's status or why

@@ -36,6 +36,8 @@ fn post<'a>(module_id: &'a str, scope: Scope<'a>, path: &'a str) -> NativeReques
         idempotency_key: Some("k-1"),
         caller: None,
         traceparent: None,
+        route: None,
+        headers: Vec::new(),
     }
 }
 
@@ -124,6 +126,8 @@ fn aud_htu_and_sub_use_the_native_base() {
                 .get("caller")
                 .map(|c| serde_json::from_value(c.clone()).unwrap()),
             traceparent: None,
+            route: None,
+            headers: Vec::new(),
         };
         assert_eq!(
             target(address, path, query),

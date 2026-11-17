@@ -10,6 +10,8 @@ use kn_db::Db;
 use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+/// The span of one delivery attempt.
+pub const DELIVERY_SPAN: &str = "kn.notify.delivery";
 /// Static task failures; the shared supervisor never receives SMTP/database payload diagnostics.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -129,7 +131,13 @@ impl Worker {
                 continue;
             };
             let worker = self.clone();
-            jobs.spawn(async move { worker.deliver(message).await });
+            // One root span per delivery attempt, stamped once the message names its tenant
+            // consistently (kn-dev spec p5/17 C5).
+            let span = tracing::info_span!(parent: None, DELIVERY_SPAN);
+            jobs.spawn(tracing::Instrument::instrument(
+                async move { worker.deliver(message).await },
+                span,
+            ));
         }
         // No cancellation select here: the outer shared supervisor owns the common deadline.
         while let Some(done) = jobs.join_next().await {
@@ -149,6 +157,7 @@ impl Worker {
             metrics::discarded();
             return message.double_ack().await.map_err(|_| Error::Broker);
         };
+        kn_telemetry::tenant::record(&tracing::Span::current(), tenant.as_uuid());
         let values = self
             .settings
             .tenant(tenant)
