@@ -33,6 +33,9 @@ pub enum Amr {
     /// A delegated token (kn-dev spec p5/01 C12): a module acting for the caller. Every rule
     /// that refuses or limits [`Amr::Pat`] binds it too.
     Delegated,
+    /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17): a
+    /// person acts through an app. Every rule that refuses or limits [`Amr::Pat`] binds it too.
+    App,
 }
 
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
@@ -84,6 +87,7 @@ enum Purpose {
     Approvals,
     ModuleHost,
     NativeModule,
+    ConnectedApps,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -139,6 +143,14 @@ const MODULE_HOST_FIELDS: &[(&str, &str)] = &[
     ("profiles", "delegation"),
 ];
 
+/// The connected apps' maintained fields (kn-dev spec p5/08 C14): a principal's retirement, its
+/// profile's flag and the app's `principalId`.
+const CONNECTED_APPS_FIELDS: &[(&str, &str)] = &[
+    ("users", "retiredAt"),
+    ("profiles", "servicePrincipal"),
+    ("connected-apps", "principalId"),
+];
+
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
 const PACKAGE_FIELDS: &[(&str, &str)] = &[
     ("field-types", "platformDerived"),
@@ -176,6 +188,10 @@ impl PlatformWriter {
     /// only its listed fields, which it may supply even when `systemMaintained`
     /// ([`crate::Request`]'s maintained-field check reads them from the collection).
     pub const NATIVE_MODULE: Self = Self(Purpose::NativeModule);
+    /// A connected app's service principal: its `SERVICE` user, its service profile, that
+    /// profile's grants, and the app's `principalId` and pruned `permissions` (kn-dev spec p5/08
+    /// C13, C14; core-modules). The only writer of an app's principal.
+    pub const CONNECTED_APPS: Self = Self(Purpose::ConnectedApps);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -193,6 +209,7 @@ impl PlatformWriter {
             Purpose::Approvals => "approvals",
             Purpose::ModuleHost => "module-host",
             Purpose::NativeModule => "native-module",
+            Purpose::ConnectedApps => "connected-apps",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -211,6 +228,7 @@ impl PlatformWriter {
             Purpose::Approvals => &Actor::Platform(Self::APPROVALS),
             Purpose::ModuleHost => &Actor::Platform(Self::MODULE_HOST),
             Purpose::NativeModule => &Actor::Platform(Self::NATIVE_MODULE),
+            Purpose::ConnectedApps => &Actor::Platform(Self::CONNECTED_APPS),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -229,6 +247,7 @@ impl PlatformWriter {
             Self::APPROVALS,
             Self::MODULE_HOST,
             Self::NATIVE_MODULE,
+            Self::CONNECTED_APPS,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -248,7 +267,8 @@ impl PlatformWriter {
             | Purpose::Converter
             | Purpose::UiReset
             | Purpose::ModuleHost
-            | Purpose::NativeModule => false,
+            | Purpose::NativeModule
+            | Purpose::ConnectedApps => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -266,6 +286,7 @@ impl PlatformWriter {
             // A collection's `nativeWrite.fields` (kn-dev spec p5/13 C24): the pipeline's check
             // reads them from the collection, which this name-only check does not hold.
             Purpose::NativeModule => &[],
+            Purpose::ConnectedApps => CONNECTED_APPS_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

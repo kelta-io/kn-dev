@@ -17,7 +17,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 13] = [
+pub const ROUTES: [(&str, &str); 16] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -31,7 +31,87 @@ pub const ROUTES: [(&str, &str); 13] = [
     ("POST", AUDIT_RECEIPTS),
     ("GET", PRINCIPAL_GRANT_JWKS),
     ("GET", sign_in::SIGN_IN_DATA),
+    ("GET", CONNECTED_APPS),
+    ("GET", CONNECTED_APP),
+    ("GET", MODULE_CALL_JWKS),
 ];
+
+/// Every routable tenant's connected apps, or one tenant's (kn-dev spec p5/08 C4, C9), one page
+/// of at most [`MAX_CONNECTED_APPS_PAGE_BYTES`].
+pub const CONNECTED_APPS: &str = "/internal/connected-apps";
+/// One connected app and whether a caller covers its grants (C4, C6), at most
+/// [`MAX_CONNECTED_APP_BYTES`].
+pub const CONNECTED_APP: &str = "/internal/connected-apps/{tenantId}/{appId}";
+/// The cap of one page of [`CONNECTED_APPS`].
+pub const MAX_CONNECTED_APPS_PAGE_BYTES: usize = 1 << 20;
+/// The cap of one [`CONNECTED_APP`] answer.
+pub const MAX_CONNECTED_APP_BYTES: usize = 64 << 10;
+/// The page size kn-identity asks for.
+pub const CONNECTED_APPS_PAGE_SIZE: u32 = 500;
+
+/// Core's `module-call` keys (kn-dev spec p4/07 C18): the JWKS that verifies core's calls to
+/// kn-identity's native job route (kn-dev spec p5/08 C24), at most
+/// [`kn_jose::jwk::MAX_JWKS_BYTES`].
+pub const MODULE_CALL_JWKS: &str = "/internal/modules/module-call-jwks";
+
+/// One connected app as core reads it for kn-identity (kn-protocol
+/// `schemas/internal/connected-app.v1.schema.json`): never a secret, a verifier or `permissions`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConnectedApp {
+    /// The app's tenant.
+    pub tenant_id: Uuid,
+    /// The item's id.
+    pub app_id: Uuid,
+    /// `kca_` and 26 Crockford base32 characters.
+    pub client_id: String,
+    /// The natural key.
+    pub name: String,
+    /// The display name.
+    pub display_name: Option<String>,
+    /// `confidential` or `public`.
+    #[serde(rename = "type")]
+    pub client_type: crate::clients::ClientType,
+    /// `authorization_code`, `refresh_token`, `client_credentials`.
+    pub grant_types: Vec<String>,
+    /// The registered redirect URIs.
+    pub redirect_uris: Vec<String>,
+    /// `openid`, `profile`, `email`, `api`.
+    pub scopes: Vec<String>,
+    /// The access token's lifetime.
+    pub access_token_ttl_seconds: u64,
+    /// Inactive apps are unknown clients.
+    pub active: bool,
+    /// The app's `SERVICE` principal: null until the app first had `client_credentials`.
+    pub principal_id: Option<Uuid>,
+    /// The item's last change.
+    pub updated_at: Timestamp,
+    /// Only on the one-row read with `caller`: whether the caller holds every grant of the app.
+    #[serde(default)]
+    pub caller_covers: Option<bool>,
+}
+
+impl ConnectedApp {
+    /// Whether the app lists `grant_type`.
+    pub fn allows_grant(&self, grant_type: &str) -> bool {
+        self.grant_types.iter().any(|g| g == grant_type)
+    }
+
+    /// The display name, else the name.
+    pub fn label(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.name)
+    }
+}
+
+/// One page of [`CONNECTED_APPS`].
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectedAppPage {
+    /// The apps, by tenant id then app id.
+    pub data: Vec<ConnectedApp>,
+    /// The next page's cursor; none on the last page.
+    pub next: Option<String>,
+}
 
 /// Core's `principal-grant` keys (kn-dev spec p4/02 C20 (4)): the JWKS of that ring's `next`,
 /// `current` and `previous` keys, read with [`kn_jose::jwk::MAX_JWKS_BYTES`] as its cap.
@@ -272,6 +352,31 @@ pub trait CoreApi: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<sign_in::SignInData, sign_in::SignInDataError>> {
         Box::pin(async { Err(sign_in::SignInDataError::Unavailable("no sign-in data".to_owned())) })
     }
+    /// `GET /internal/connected-apps?filter[tenant]=&page[after]=&page[size]=` (kn-dev spec p5/08
+    /// C4): one page of every routable tenant's apps, or of `tenant`'s. A core without it fails
+    /// closed.
+    fn connected_apps<'a>(
+        &'a self,
+        _tenant: Option<Uuid>,
+        _after: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<ConnectedAppPage, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no connected apps".to_owned())) })
+    }
+    /// `GET /internal/connected-apps/{tenantId}/{appId}?caller=` (C4, C6): one app, with
+    /// `callerCovers` when `caller` is given. A core without it fails closed.
+    fn connected_app(
+        &self,
+        _tenant: Uuid,
+        _app: Uuid,
+        _caller: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<ConnectedApp, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no connected apps".to_owned())) })
+    }
+    /// `GET /internal/modules/module-call-jwks` (kn-dev spec p4/07 C18): the body, at most
+    /// [`kn_jose::jwk::MAX_JWKS_BYTES`], on the core timeout. A core without it fails closed.
+    fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no module-call keys".to_owned())) })
+    }
 }
 
 /// Core over HTTP.
@@ -482,6 +587,65 @@ impl CoreApi for HttpCore {
         // Logged by the caller, once per tenant per minute (`pages::read`).
         Box::pin(sign_in::read(self, tenant, locales))
     }
+
+    fn connected_apps<'a>(
+        &'a self,
+        tenant: Option<Uuid>,
+        after: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<ConnectedAppPage, CoreError>> {
+        Box::pin(async move {
+            let mut url = self.url(CONNECTED_APPS)?;
+            {
+                let mut query = url.query_pairs_mut();
+                if let Some(tenant) = tenant {
+                    query.append_pair("filter[tenant]", &tenant.to_string());
+                }
+                if let Some(after) = after {
+                    query.append_pair("page[after]", after);
+                }
+                query.append_pair("page[size]", &CONNECTED_APPS_PAGE_SIZE.to_string());
+            }
+            let bytes = self
+                .send_capped(
+                    self.client.get(url),
+                    CONNECTED_APPS,
+                    Some(MAX_CONNECTED_APPS_PAGE_BYTES),
+                )
+                .await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn connected_app(
+        &self,
+        tenant: Uuid,
+        app: Uuid,
+        caller: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<ConnectedApp, CoreError>> {
+        Box::pin(async move {
+            let mut url = self.url(&format!("{CONNECTED_APPS}/{tenant}/{app}"))?;
+            if let Some(caller) = caller {
+                url.query_pairs_mut().append_pair("caller", &caller.to_string());
+            }
+            let bytes = self
+                .send_capped(self.client.get(url), CONNECTED_APP, Some(MAX_CONNECTED_APP_BYTES))
+                .await?;
+            let found: ConnectedApp =
+                serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))?;
+            if found.tenant_id != tenant || found.app_id != app {
+                return Err(CoreError::Unavailable("another app's answer".to_owned()));
+            }
+            Ok(found)
+        })
+    }
+
+    fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async move {
+            let request = self.client.get(self.url(MODULE_CALL_JWKS)?);
+            self.send_capped(request, MODULE_CALL_JWKS, Some(kn_jose::jwk::MAX_JWKS_BYTES))
+                .await
+        })
+    }
 }
 
 #[cfg(test)]
@@ -520,8 +684,17 @@ mod tests {
                 r#"{{"tenantId":"{}","seeded":true,"methods":[],"theme":null,"locale":"en","messages":{{}}}}"#,
                 path.rsplit('/').next().unwrap_or_default()
             )
-        } else if path == PRINCIPAL_GRANT_JWKS {
+        } else if path == PRINCIPAL_GRANT_JWKS || path == MODULE_CALL_JWKS {
             r#"{"keys":[]}"#.to_owned()
+        } else if path == CONNECTED_APPS {
+            r#"{"data":[],"next":null}"#.to_owned()
+        } else if path.starts_with("/internal/connected-apps/") {
+            let mut parts = path.rsplit('/');
+            let app = parts.next().unwrap_or_default().to_owned();
+            let tenant = parts.next().unwrap_or_default().to_owned();
+            format!(
+                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true}}"#
+            )
         } else if path == "/internal/users/lookup" {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else {
@@ -542,9 +715,11 @@ mod tests {
             .enumerate()
             .map(|(i, part)| {
                 if Uuid::parse_str(part).is_ok() {
-                    match (path.starts_with("/internal/principals/"), i) {
+                    let app = path.starts_with("/internal/connected-apps/");
+                    match (path.starts_with("/internal/principals/") || app, i) {
                         (false, 4) if path.starts_with("/internal/identity/sign-in/") => "{tenantId}",
                         (true, 3) => "{tenantId}",
+                        (true, _) if app => "{appId}",
                         (true, _) => "{userId}",
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
                         _ => "{id}",
@@ -598,6 +773,9 @@ mod tests {
         assert!(core.audit_receipts(lookup).await.is_err());
         core.principal_grant_jwks().await.unwrap();
         core.sign_in_data(t, &["en".to_owned()]).await.unwrap();
+        core.connected_apps(Some(t), Some("a.b")).await.unwrap();
+        core.connected_app(t, u, Some(u)).await.unwrap();
+        core.module_call_jwks().await.unwrap();
         let called: BTreeSet<(String, String)> = seen
             .lock()
             .unwrap()

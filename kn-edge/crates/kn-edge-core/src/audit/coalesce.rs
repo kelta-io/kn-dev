@@ -28,7 +28,7 @@ use kn_audit::{Actor, AuditError, AuditEvent, Client, Target};
 use uuid::Uuid;
 
 use super::reporter::ReportItem;
-use crate::assertion::{AMR_DELEGATED, AMR_PAT, AMR_SERVICE};
+use crate::assertion::{AMR_APP, AMR_DELEGATED, AMR_PAT, AMR_SERVICE};
 use crate::client_ip;
 
 /// The catalog name of the edge's one event.
@@ -91,6 +91,8 @@ impl Key {
                 AMR_PAT => "pat",
                 AMR_SERVICE => "service",
                 AMR_DELEGATED => "delegated",
+                // kn-dev spec p5/08 C17: an app's user token is labelled as itself.
+                AMR_APP => "app",
                 _ => "jwt",
             },
             actor: denial.actor.filter(|_| denial.amr == AMR_DELEGATED),

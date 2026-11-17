@@ -995,6 +995,7 @@ impl Pipeline {
     fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
         module_host_scope(request.actor, collection)?;
         native_module_scope(request.actor, collection)?;
+        connected_apps_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -1482,12 +1483,18 @@ impl Pipeline {
             body.insert("updatedBy".into(), actor_id);
         }
         crate::auto_number::assign(tx, request, collection, &mut body).await?;
+        // 9a: after the id, so a hook can name the row.
+        let mut stored_first = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let context = self.context(collection, request);
+            stored_first.extend(hook.before_store(context, tx, None, &mut body).await?);
+        }
         // 10.
         let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
         let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10b.
         let own = effects;
-        let mut effects = Vec::new();
+        let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
@@ -1653,6 +1660,12 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
+        // 9a.
+        let mut stored_first = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let context = self.context(collection, request);
+            stored_first.extend(hook.before_store(context, tx, Some(&before), &mut body).await?);
+        }
         // 9.
         if collection.field("updatedAt").is_some() {
             let tenant = tx.tenant();
@@ -1676,7 +1689,7 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         // 10b.
-        let mut effects = Vec::new();
+        let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);
@@ -2168,6 +2181,22 @@ fn native_module_scope(actor: &Actor, collection: &Collection) -> Result<(), Wri
     }
     Err(WriteError::Forbidden(format!(
         "A native module does not write {}",
+        collection.name()
+    )))
+}
+
+/// kn-dev spec p5/08 C13, C14: `CONNECTED_APPS`' scope is closed too. It writes an app's service
+/// principal ([`MODULE_HOST_PRINCIPAL`]'s collections) and the app's own row (`principalId`, the
+/// pruned `permissions`); any other write as it is refused.
+fn connected_apps_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::CONNECTED_APPS) {
+        return Ok(());
+    }
+    if collection.name() == "connected-apps" || MODULE_HOST_PRINCIPAL.contains(&collection.name()) {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The connected apps writer does not write {}",
         collection.name()
     )))
 }

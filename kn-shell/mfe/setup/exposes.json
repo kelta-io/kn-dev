@@ -24,6 +24,16 @@
     "entry": "src/core/actions.ts",
     "export": "userPasswordResetAction"
   },
+  "core.connected-apps.secrets": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "connectedAppSecretsAction"
+  },
+  "core.connected-apps.grants": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "connectedAppGrantsAction"
+  },
   "kn.view-builder": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

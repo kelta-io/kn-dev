@@ -37,3 +37,14 @@ POST /{slug}/admin-password-resets
 OPTIONS /{slug}/admin-password-resets
 GET /{slug}/user-delivery-work/{operationId}
 OPTIONS /{slug}/user-delivery-work/{operationId}
+POST /{slug}/connected-app-secrets
+GET /{slug}/connected-app-secrets
+OPTIONS /{slug}/connected-app-secrets
+GET /{slug}/connected-app-secrets/{id}
+DELETE /{slug}/connected-app-secrets/{id}
+OPTIONS /{slug}/connected-app-secrets/{id}
+GET /{slug}/connected-app-grants
+OPTIONS /{slug}/connected-app-grants
+GET /{slug}/connected-app-grants/{id}
+DELETE /{slug}/connected-app-grants/{id}
+OPTIONS /{slug}/connected-app-grants/{id}

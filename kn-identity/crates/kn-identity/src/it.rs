@@ -733,7 +733,11 @@ impl Stack {
     /// these tests does not reach.
     pub(crate) async fn seed_grant(&self, user: &Principal, client_id: &str, sid: Option<Uuid>) -> Seeded {
         let values = self.h.state.settings.tenant(self.tenant_id()).await.unwrap();
-        let client = values.client(client_id).unwrap();
+        // A platform client, or one of the tenant's connected apps (kn-dev spec p5/08).
+        let client = values
+            .client(client_id)
+            .or_else(|| self.h.state.connected_apps.client(self.tenant, client_id))
+            .unwrap();
         let scope = client.scopes.clone();
         let mut tx = self
             .h
@@ -921,6 +925,7 @@ fn marker_subject(jti: Uuid) -> String {
     format!("$KV.KN_REVOCATIONS.j.{jti}")
 }
 
+mod connected_apps;
 mod delivery;
 mod logout;
 mod outbox;

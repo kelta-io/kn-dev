@@ -5,10 +5,14 @@
 //! - `GET /internal/jwks` (the edge): the public key set with `Cache-Control: no-store`.
 //! - `POST /internal/oauth2/token` (core; kn-dev spec p4/02 C19): the service-token grant,
 //!   [`crate::service_token`].
+//! - `POST /modules/kn-identity/jobs/authorization.retention` (core's job engine; kn-dev spec
+//!   p5/08 C24): kn-identity's native job, signed with core's `module-call` ring instead of the
+//!   internal token ([`crate::retention`]).
 //!
-//! The internal listener serves only `/internal/**` and the public listener serves none of it,
-//! so the edge's refusal to route `/internal/**` is not the only guard. In the all-in-one binary
-//! the route joins the process's one listener, where core's `/internal/**` routes are too.
+//! The internal listener serves only `/internal/**` and `/modules/kn-identity/**`, and the public
+//! listener serves none of it, so the edge's refusal to route `/internal/**` is not the only
+//! guard. In the all-in-one binary the routes join the process's one listener, where core's
+//! `/internal/**` routes are too.
 
 use std::net::SocketAddr;
 
@@ -51,6 +55,7 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
         .get(JWKS_PATH, jwks)
         .post(TOKEN_PATH, crate::service_token::token)
+        .post(crate::retention::JOB_PATH, crate::retention::job)
 }
 
 /// The internal routes over `state` (the all-in-one binary merges them into its listener).
@@ -68,6 +73,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route(JWKS_PATH, axum::routing::get(jwks))
         .route(TOKEN_PATH, axum::routing::post(crate::service_token::token))
+        .route(crate::retention::JOB_PATH, axum::routing::post(crate::retention::job))
         .with_state(state)
 }
 
@@ -145,13 +151,25 @@ mod tests {
     #[test]
     fn route_table_is_the_key_set_and_the_service_token_grant() {
         let routes: Vec<(&str, &str)> = route_table().iter().map(|e| (e.method, e.path)).collect();
-        assert_eq!(routes, [("GET", JWKS_PATH), ("POST", TOKEN_PATH)]);
+        assert_eq!(
+            routes,
+            [
+                ("GET", JWKS_PATH),
+                ("POST", TOKEN_PATH),
+                ("POST", crate::retention::JOB_PATH)
+            ]
+        );
     }
 
-    /// Spec p1/09a → Internal calls: the internal listener serves only `/internal/**`.
+    /// Spec p1/09a → Internal calls: the internal listener serves only `/internal/**` and, since
+    /// kn-dev spec p5/08 C24, the module protocol's `/modules/kn-identity/**`.
     #[tokio::test]
     async fn internal_listener_serves_only_internal_routes() {
-        assert!(route_table().iter().all(|e| e.path.starts_with("/internal/")));
+        assert!(
+            route_table()
+                .iter()
+                .all(|e| e.path.starts_with("/internal/") || e.path.starts_with(crate::retention::BASE_PATH))
+        );
         let h = harness(lazy_db()).await;
         let tenant = h.tenant("acme").await;
         for path in [

@@ -49,7 +49,7 @@ export function appBody(attributes: AppAttributes = {}): unknown {
       type: 'connected-apps',
       attributes: {
         name: uniqueName('acc-p508'),
-        type: 'confidential',
+        clientType: 'confidential',
         grantTypes: ['client_credentials'],
         scopes: ['api'],
         ...attributes,

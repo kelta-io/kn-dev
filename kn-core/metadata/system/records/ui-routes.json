@@ -863,6 +863,57 @@
       "sortOrder": 0
     },
     {
+      "name": "core.connected-apps",
+      "path": "/connected-apps",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connected-apps"
+      },
+      "title": "Connected apps",
+      "description": "OAuth clients that call the API: machine apps with their own grants, and apps that act for a signed-in user",
+      "icon": "link",
+      "permissions": [
+        "MANAGE_CONNECTED_APPS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 35
+    },
+    {
+      "name": "core.connected-apps.new",
+      "path": "/connected-apps/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connected-apps.new"
+      },
+      "title": "New connected app",
+      "permissions": [
+        "MANAGE_CONNECTED_APPS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.connected-apps.edit",
+      "path": "/connected-apps/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.connected-apps.edit"
+      },
+      "title": "Connected app",
+      "permissions": [
+        "MANAGE_CONNECTED_APPS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.security-audit.event",
       "path": "/security-audit/:id",
       "area": "setup",

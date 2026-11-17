@@ -5,6 +5,7 @@
  * auth-methods: 46db6033553d859776aae5c48a07d40400fb5db36720d3dd9c90a95ba7d51ab1
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
  * components: 82e17d339f287ce3ab8b24116eeb7f05d0ec8104195e43351cbcb46addb1d1bf
+ * connected-apps: 5336f40e2413361fb77e40f8ff757a9d2d58d870faa30e24031893d4177ebfd7
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
@@ -934,6 +935,221 @@ export type ComponentsRecord = ResourceObject<"components", ComponentsAttributes
 export type ComponentsCreate = never;
 
 export type ComponentsUpdate = never;
+
+export interface ConnectedAppsAttributes {
+  /**
+   * name
+   * The natural key.
+   * @minLength 1
+   * @maxLength 100
+   */
+  readonly name: string;
+  /**
+   * displayName
+   * The name people see; also the app principal's displayName. Null: the name.
+   * @maxLength 200
+   */
+  readonly displayName: string | null;
+  /**
+   * description
+   * What the app is for.
+   * @maxLength 1000
+   */
+  readonly description: string | null;
+  /**
+   * clientType
+   * confidential: holds a secret; public: a native or CLI client that cannot (RFC 8252), which never uses client_credentials. Immutable.
+   * @x-kn-immutable true
+   */
+  readonly clientType: "confidential" | "public";
+  /**
+   * grantTypes
+   * The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials.
+   */
+  readonly grantTypes: NonNullable<JsonValue>;
+  /**
+   * redirectUris
+   * The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app.
+   * @default []
+   */
+  readonly redirectUris: NonNullable<JsonValue> | null;
+  /**
+   * scopes
+   * The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.
+   */
+  readonly scopes: NonNullable<JsonValue>;
+  /**
+   * accessTokenTtlSeconds
+   * The lifetime of the app's access and ID tokens, in seconds.
+   * @default 900
+   * @minimum 300
+   * @maximum 3600
+   */
+  readonly accessTokenTtlSeconds: number | null;
+  /**
+   * active
+   * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
+   * @default true
+   */
+  readonly active: boolean | null;
+  /**
+   * permissions
+   * The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant.
+   * @default {}
+   */
+  readonly permissions: NonNullable<JsonValue> | null;
+  /**
+   * clientId
+   * The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.
+   * @readOnly true
+   * @maxLength 30
+   */
+  readonly clientId: string | null;
+  /**
+   * principalId
+   * The app's SERVICE user, created when the app first gets client_credentials; managed only by the app.
+   * @readOnly true
+   * @maxLength 36
+   */
+  readonly principalId: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export interface ConnectedAppsRelationships {
+  readonly createdBy: ToOne<'users'>;
+  readonly updatedBy: ToOne<'users'>;
+}
+
+export type ConnectedAppsRecord = ResourceObject<"connected-apps", ConnectedAppsAttributes, ConnectedAppsRelationships>;
+
+export interface ConnectedAppsCreate {
+  readonly attributes: {
+  /**
+   * name
+   * The natural key.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly name: string;
+  /**
+   * displayName
+   * The name people see; also the app principal's displayName. Null: the name.
+   * @maxLength 200
+   */
+    readonly displayName?: string | null;
+  /**
+   * description
+   * What the app is for.
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * clientType
+   * confidential: holds a secret; public: a native or CLI client that cannot (RFC 8252), which never uses client_credentials. Immutable.
+   * @x-kn-immutable true
+   */
+    readonly clientType: "confidential" | "public";
+  /**
+   * grantTypes
+   * The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials.
+   */
+    readonly grantTypes: NonNullable<JsonValue>;
+  /**
+   * redirectUris
+   * The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app.
+   * @default []
+   */
+    readonly redirectUris?: NonNullable<JsonValue> | null;
+  /**
+   * scopes
+   * The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.
+   */
+    readonly scopes: NonNullable<JsonValue>;
+  /**
+   * accessTokenTtlSeconds
+   * The lifetime of the app's access and ID tokens, in seconds.
+   * @default 900
+   * @minimum 300
+   * @maximum 3600
+   */
+    readonly accessTokenTtlSeconds?: number | null;
+  /**
+   * active
+   * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * permissions
+   * The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant.
+   * @default {}
+   */
+    readonly permissions?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
+
+export interface ConnectedAppsUpdate {
+  readonly attributes?: {
+  /**
+   * name
+   * The natural key.
+   * @minLength 1
+   * @maxLength 100
+   */
+    readonly name?: string;
+  /**
+   * displayName
+   * The name people see; also the app principal's displayName. Null: the name.
+   * @maxLength 200
+   */
+    readonly displayName?: string | null;
+  /**
+   * description
+   * What the app is for.
+   * @maxLength 1000
+   */
+    readonly description?: string | null;
+  /**
+   * grantTypes
+   * The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials.
+   */
+    readonly grantTypes?: NonNullable<JsonValue>;
+  /**
+   * redirectUris
+   * The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app.
+   * @default []
+   */
+    readonly redirectUris?: NonNullable<JsonValue> | null;
+  /**
+   * scopes
+   * The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.
+   */
+    readonly scopes?: NonNullable<JsonValue>;
+  /**
+   * accessTokenTtlSeconds
+   * The lifetime of the app's access and ID tokens, in seconds.
+   * @default 900
+   * @minimum 300
+   * @maximum 3600
+   */
+    readonly accessTokenTtlSeconds?: number | null;
+  /**
+   * active
+   * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
+   * @default true
+   */
+    readonly active?: boolean | null;
+  /**
+   * permissions
+   * The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant.
+   * @default {}
+   */
+    readonly permissions?: NonNullable<JsonValue> | null;
+  };
+  readonly relationships?: Readonly<Record<string, never>>;
+}
 
 export interface CredentialTypesAttributes {
   /**
@@ -5506,6 +5722,7 @@ declare module '@kn/sdk' {
     "auth-methods": { record: AuthMethodsRecord; create: AuthMethodsCreate; update: AuthMethodsUpdate };
     "collections": { record: CollectionsRecord; create: CollectionsCreate; update: CollectionsUpdate };
     "components": { record: ComponentsRecord; create: ComponentsCreate; update: ComponentsUpdate };
+    "connected-apps": { record: ConnectedAppsRecord; create: ConnectedAppsCreate; update: ConnectedAppsUpdate };
     "credential-types": { record: CredentialTypesRecord; create: CredentialTypesCreate; update: CredentialTypesUpdate };
     "credentials": { record: CredentialsRecord; create: CredentialsCreate; update: CredentialsUpdate };
     "event-types": { record: EventTypesRecord; create: EventTypesCreate; update: EventTypesUpdate };
@@ -5537,4 +5754,4 @@ declare module '@kn/sdk' {
   }
 }
 
-export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];
+export const CORE_SCHEMA_IDS: readonly string[] = ["https://schemas.kelta.io/kn-protocol/schemas/config/types/activity-sources.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/approval-processes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/auth-methods.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/collections.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/components.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/connected-apps.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credential-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/credentials.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/event-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/field-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/fields.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flow-tools.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/flows.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/global-picklists.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/job-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/list-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/member-quotas.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/message-templates.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-field-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-object-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profile-system-permissions.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/profiles.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/scheduled-jobs.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/setting-values.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/trigger-types.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-menus.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-messages.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-routes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-setup-categories.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-slot-assignments.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-themes.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/ui-views.v1.schema.json","https://schemas.kelta.io/kn-protocol/schemas/config/types/validation-rules.v1.schema.json"];

@@ -1798,7 +1798,7 @@
   notes: |
     Security — not auto-merged.
     Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
-    planned: slice p5/08
+    built: slice p5/08 (kn-core: the `connected-apps` config type, its SERVICE principal and grant rules, the internal read for kn-identity; kn-identity: hashed secrets shown once).
 
 - id: core.identity-data.connected-app-token-mint
   name: "Worker-side connected-app token mint"
@@ -4002,6 +4002,7 @@
     Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
     Spec p5/08 C24: the retention type `kn-identity.authorization.retention` (a native job of the `kn-identity` module), tested through spec p3/04's retention cases (`acceptance/automation/support/retention.ts`, `needs: 'p5/08'`) and kn-identity's own.
     Spec p1/09b (finding 20): deferred to Phase 5, not dropped; the sweep keeps a grant's rows until its refresh family (`identity.grant.expires_at`) has expired. Phase 1 deletes no grant row.
+    built: slice p5/08 (kn-identity: the native job `kn-identity.authorization.retention`, bounded batches and dry-run).
 
 - id: identity.password-login
   name: "Password sign-in pages"
@@ -4503,7 +4504,7 @@
   notes: |
     Clients resolve live from `connected_app` (no restart); PKCE/consent honored; every issued token recorded.
     Spec p5/08 reviewed (Craig, 2026-11-14: "i will accept your recommendations").
-    planned: slice p5/08
+    built: slice p5/08 (kn-identity: `client_credentials` and the code flow for connected apps, resolved live per tenant; kn-edge: the `app` method; audited issues and the grants routes).
 
 - id: notify.email-send
   name: "Email send API and email log"

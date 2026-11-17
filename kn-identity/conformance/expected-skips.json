@@ -9,13 +9,13 @@
     "test-name": "oidcc-scope-address",
     "variant": "*",
     "configuration-filename": "*",
-    "comment": "kn-identity offers the scopes openid, profile and email only (spec p1/09a, identity.clients schema): users have no address. The suite skips the module when scopes_supported lacks the scope."
+    "comment": "kn-identity offers the scopes openid, profile, email and api only (spec p1/09a, p5/08 C11): users have no address. The suite skips the module when scopes_supported lacks the scope."
   },
   {
     "test-name": "oidcc-scope-phone",
     "variant": "*",
     "configuration-filename": "*",
-    "comment": "kn-identity offers the scopes openid, profile and email only (spec p1/09a, identity.clients schema): users have no phone number. The suite skips the module when scopes_supported lacks the scope."
+    "comment": "kn-identity offers the scopes openid, profile, email and api only (spec p1/09a, p5/08 C11): users have no phone number. The suite skips the module when scopes_supported lacks the scope."
   },
   {
     "test-name": "oidcc-scope-all",

@@ -60,6 +60,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`message-templates`](#message-templates) | `message_template` | core package | `config` |
 | [`auth-methods`](#auth-methods) | `auth_method` | core package | `config` |
 | [`email-suppressions`](#email-suppressions) | `email_suppression` | core package | `data` |
+| [`connected-apps`](#connected-apps) | `connected_app` | core package | `config` |
 
 ## `tenants`
 
@@ -1365,6 +1366,33 @@ Email suppressions · table `email_suppression` · core package · kind `data` �
 | `message` | `STRING` | `message` | system-maintained, ≤ 36 chars | The email message an unsubscribe came from. |
 | `feedbackId` | `STRING` | `feedback_id` | system-maintained, ≤ 200 chars | The relay's feedback id of a bounce or complaint. |
 | `detail` | `STRING` | `detail` | system-maintained, ≤ 100 chars | The bounce subtype or complaint type; never an address. |
+
+## `connected-apps`
+
+OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.
+
+Connected apps · table `connected_app` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `clientType`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z0-9][a-z0-9._-]{0,99}$` | The natural key. |
+| `displayName` | `STRING` | `display_name` | ≤ 200 chars | The name people see; also the app principal's displayName. Null: the name. |
+| `description` | `STRING` | `description` | ≤ 1000 chars | What the app is for. |
+| `clientType` | `STRING` | `client_type` | required, one of confidential, public | confidential: holds a secret; public: a native or CLI client that cannot (RFC 8252), which never uses client_credentials. Immutable. |
+| `grantTypes` | `JSON` | `grant_types` | required | The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials. |
+| `redirectUris` | `JSON` | `redirect_uris` | required, default `[]` | The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app. |
+| `scopes` | `JSON` | `scopes` | required | The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code. |
+| `accessTokenTtlSeconds` | `INTEGER` | `access_token_ttl_seconds` | required, default `900` | The lifetime of the app's access and ID tokens, in seconds. |
+| `active` | `BOOLEAN` | `active` | required, default `true` | An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token. |
+| `permissions` | `JSON` | `permissions` | required, default `{}` | The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant. |
+| `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |
+| `principalId` | `STRING` | `principal_id` | system-maintained, ≤ 36 chars | The app's SERVICE user, created when the app first gets client_credentials; managed only by the app. |
 
 # Platform resources
 

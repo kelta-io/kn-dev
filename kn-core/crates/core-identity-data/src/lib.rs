@@ -11,6 +11,7 @@
 //! - [`signin`]: the sign-in reads and the login recording kn-identity calls through the
 //!   internal API (R19, R20, C14, C20).
 
+pub mod connected_apps;
 pub mod me;
 pub mod pats;
 pub mod security;

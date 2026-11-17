@@ -637,6 +637,94 @@ pub const ENTRIES: &[CatalogEntry] = &[
         lane: Some(Lane::Ordinary),
         producers: &["kn-core"],
     },
+    CatalogEntry {
+        name: "connected-app-principal.created",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connected-app-principal.grants-changed",
+        category: "connected-app",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connected-app-principal.suspended",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connected-app-principal.resumed",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connected-app-principal.retired",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
+        name: "connected-app.secret-created",
+        category: "connected-app",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "connected-app.secret-deleted",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "connected-app.token-issued",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "connected-app.token-refused",
+        category: "connected-app",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "connected-app.grant-revoked",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "connected-app.grants-revoked",
+        category: "connected-app",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Containment),
+        producers: &["kn-identity"],
+    },
 ];
 
 /// The audit entry `name`.
@@ -700,7 +788,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 68);
+        assert_eq!(file.len(), 79);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -764,7 +852,12 @@ mod tests {
                 "module-principal.retired",
                 "tenant-module.disabled",
                 "tenant-module.uninstalled",
-                "tenant-module.failed"
+                "tenant-module.failed",
+                "connected-app-principal.suspended",
+                "connected-app-principal.retired",
+                "connected-app.secret-deleted",
+                "connected-app.grant-revoked",
+                "connected-app.grants-revoked"
             ]
         );
     }

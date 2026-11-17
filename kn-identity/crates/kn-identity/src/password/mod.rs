@@ -287,6 +287,17 @@ impl Hasher {
         .await
     }
 
+    /// One bcrypt check of a connected app's migrated secret against its stored hash (kn-dev spec
+    /// p5/08 C8), on the hashing pool and its bounded queue: [`Busy`] when the queue is full.
+    pub async fn bcrypt_check(&self, secret: Secret<String>, hash: Secret<String>, queue: usize) -> Result<bool, Busy> {
+        let counts = self.counts.clone();
+        self.run(queue, move || {
+            counts.bcrypt.fetch_add(1, Ordering::SeqCst);
+            verify::bcrypt_verify(secret.expose().as_bytes(), hash.expose())
+        })
+        .await
+    }
+
     /// A new `{argon2}` hash of `password` (claim, bootstrap).
     pub async fn hash(
         &self,

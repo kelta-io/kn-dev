@@ -113,6 +113,32 @@ mod tests {
     /// Spec p1/09b C2: a refresh token's hash is a `Secret<[u8; 32]>` from issue to storage, and
     /// so is every value that carries it; the token itself is a `Secret<String>`. None has
     /// `Serialize`, and none prints its value.
+    /// kn-dev spec p5/08 C5: a stored client-secret verifier reads as a `Secret`: no type that
+    /// carries it serializes, and a row's `Debug` never shows it.
+    #[test]
+    fn verifier_reads_as_secret() {
+        use crate::store::sql::apps::{NewSecret, SecretRow};
+        assert_not_serialize!(SecretRow);
+        assert_not_serialize!(NewSecret<'static>);
+        assert_not_serialize!(kn_config::Secret<Vec<u8>>);
+        let row = SecretRow {
+            id: uuid::Uuid::nil(),
+            app_id: uuid::Uuid::nil(),
+            client_id: "kca_x".to_owned(),
+            slot: 1,
+            scheme: crate::store::sql::apps::SCHEME_HMAC.to_owned(),
+            verifier: kn_config::Secret::new(b"verifier-bytes-here".to_vec()),
+            hint: Some("abcd".to_owned()),
+            created_at: jiff::Timestamp::UNIX_EPOCH,
+            created_by: None,
+            expires_at: None,
+            last_used_at: None,
+        };
+        let shown = format!("{row:?}");
+        assert!(!shown.contains("verifier-bytes-here"), "{shown}");
+        assert!(!shown.contains("118, 101, 114"), "{shown}");
+    }
+
     #[test]
     fn refresh_hash_has_no_serialize() {
         assert_not_serialize!(kn_config::Secret<[u8; 32]>);

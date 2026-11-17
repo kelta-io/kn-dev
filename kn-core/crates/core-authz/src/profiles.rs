@@ -12,12 +12,14 @@
 //! - **Grants go with their target** (R6, C10): a profile's, a collection's and a field's delete
 //!   deletes the grants that name it first, through the pipeline, so each has its history row and
 //!   its `ConfigChanged` (C12).
-//! - **A service profile is its module's** (kn-dev spec p4/02 C15): [`ServiceProfiles`] answers
-//!   `403 MANAGED_BY_MODULE` to every writer but the module host, a platform admin included, for
-//!   the profile and its grant rows, and keeps them out of the config tree.
+//! - **A service profile is its owner's** (kn-dev spec p4/02 C15, p5/08 C14): [`ServiceProfiles`]
+//!   answers `403 MANAGED_BY_MODULE` (a module's) or `403 MANAGED_BY_CONNECTED_APP` (a connected
+//!   app's, named `connected-app-<name>`) to every writer but its owner, a platform admin included,
+//!   for the profile and its grant rows, and keeps them out of the config tree.
 
 use std::sync::Arc;
 
+use core_identity_data::users::PrincipalOwner;
 use core_metadata::hooks::{
     DeleteGuard, HookContext, HooksBuilder, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook,
 };
@@ -55,7 +57,6 @@ pub const GRANTS_FOLLOW: &str = "grants-follow-their-target";
 /// writer, as for a deleted collection's fields (spec p1/07 C16).
 pub const GRANT_CLEANUP: Actor = Actor::Platform(PlatformWriter::GRANT_CLEANUP);
 /// The one writer of a service profile and its grants (kn-dev spec p4/02 C15).
-const MODULE_HOST: Actor = Actor::Platform(PlatformWriter::MODULE_HOST);
 /// The service profile guard's name (kn-dev spec p4/02 C15).
 pub const SERVICE_PROFILES: &str = "service-profiles";
 
@@ -462,9 +463,10 @@ fn is_service_profile(profile: &Record) -> bool {
     profile.get("servicePrincipal").and_then(Value::as_bool) == Some(true)
 }
 
-/// A service profile and its system, object and field grant rows belong to the module host (kn-dev
-/// spec p4/02 C15): every other writer, a platform admin or another platform writer included, gets
-/// `403 MANAGED_BY_MODULE`, except that a grant whose collection or field is deleted is deleted with
+/// A service profile and its system, object and field grant rows belong to their owner: the module
+/// host (kn-dev spec p4/02 C15), or `CONNECTED_APPS` for a profile named `connected-app-<name>`
+/// (spec p5/08 C14). Every other writer, a platform admin or another platform writer included, gets
+/// `403 MANAGED_BY_MODULE` or `403 MANAGED_BY_CONNECTED_APP`, except that a grant whose collection or field is deleted is deleted with
 /// it: by [`GRANT_CLEANUP`], or by the reference cascade (`DEFINITIONS`) that deletes a field's
 /// dependants first. None of them is in the config tree: the ownership check marks them the platform's,
 /// so an export leaves them out and a plan that names one refuses it.
@@ -480,11 +482,14 @@ impl ServiceProfiles {
         record: &Record,
         deleting: bool,
     ) -> Result<(), WriteError> {
-        if *context.actor == MODULE_HOST {
-            return Ok(());
-        }
+        let writer = PrincipalOwner::of_actor(context.actor);
+        // The service profile the write touches, if any: its stored form on update and delete.
         let service = if context.collection.name() == PROFILES {
-            before.is_some_and(is_service_profile) || is_service_profile(record)
+            [before, Some(record)]
+                .into_iter()
+                .flatten()
+                .find(|p| is_service_profile(p))
+                .cloned()
         } else {
             // The grant of a deleted collection or field: the grants' cleanup, or the reference
             // cascade's own delete of a dependant (its root passed its own guards).
@@ -495,23 +500,36 @@ impl ServiceProfiles {
             }
             // A grant's profile is immutable: the stored row's decides, a create's body's.
             match id_of(before.unwrap_or(record), "profileId") {
-                Some(id) => profile(&context, tx, id).await?.is_some_and(|p| is_service_profile(&p)),
-                None => false,
+                Some(id) => profile(&context, tx, id).await?.filter(is_service_profile),
+                None => None,
             }
         };
-        if service {
-            return Err(core_identity_data::users::managed_by_module());
+        let Some(service) = service else {
+            return Ok(());
+        };
+        // Its owner by its name (kn-dev spec p5/08 C14): `connected-app-<name>` is a connected
+        // app's, every other one a module install's. A profile's name is immutable to its owner.
+        let name = before
+            .filter(|_| context.collection.name() == PROFILES)
+            .unwrap_or(&service);
+        let owner = PrincipalOwner::of_profile_name(name.get("name").and_then(Value::as_str).unwrap_or_default());
+        if writer != Some(owner) {
+            return Err(owner.refusal());
         }
         Ok(())
     }
 
     fn stored_reads(collection: &Collection, trigger: &Trigger) -> Vec<StoredRead> {
         if collection.name() == PROFILES {
-            return vec![StoredRead::new(trigger.clone(), PROFILES, "servicePrincipal")];
+            return vec![
+                StoredRead::new(trigger.clone(), PROFILES, "servicePrincipal"),
+                StoredRead::new(trigger.clone(), PROFILES, "name"),
+            ];
         }
         vec![
             StoredRead::new(trigger.clone(), collection.name(), "profileId"),
             StoredRead::new(trigger.clone(), PROFILES, "servicePrincipal"),
+            StoredRead::new(trigger.clone(), PROFILES, "name"),
         ]
     }
 }
@@ -540,6 +558,7 @@ impl ValidatorHook for ServiceProfiles {
                 PROFILES,
                 "servicePrincipal",
             ));
+            reads.push(StoredRead::new(Trigger::Field("profileId".into()), PROFILES, "name"));
         }
         reads
     }

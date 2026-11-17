@@ -103,7 +103,16 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 4] = [SESSION_MAX_AGE, SESSION_IDLE, REFRESH_IDLE, REFRESH_MAX_AGE];
+pub const SHORTEN_ONLY: [&str; 6] = [
+    SESSION_MAX_AGE,
+    SESSION_IDLE,
+    REFRESH_IDLE,
+    REFRESH_MAX_AGE,
+    // kn-dev spec p5/08 C25: a tenant may only narrow an app secret's longest lifetime and the
+    // cap of live machine grants.
+    APP_SECRET_MAX_DAYS,
+    APP_MAX_LIVE_MACHINE_GRANTS,
+];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
 /// `identity.outbox.relay.batch-size`.
@@ -182,6 +191,28 @@ pub const SERVICE_TOKEN_SETTINGS: [&str; 5] = [
     SERVICE_TOKEN_RETENTION,
     CORE_KEYS_REFRESH,
     CORE_KEYS_MIN_REFRESH,
+];
+/// `identity.connected-apps.secret-default-days`: a new app secret's lifetime when the request
+/// names none (kn-dev spec p5/08 C6, C25).
+pub const APP_SECRET_DEFAULT_DAYS: &str = "identity.connected-apps.secret-default-days";
+/// `identity.connected-apps.secret-max-days`: a new app secret's longest lifetime (C6, C25).
+pub const APP_SECRET_MAX_DAYS: &str = "identity.connected-apps.secret-max-days";
+/// `identity.connected-apps.max-live-machine-grants`: an app's cap of live machine grants (C12).
+pub const APP_MAX_LIVE_MACHINE_GRANTS: &str = "identity.connected-apps.max-live-machine-grants";
+/// `identity.connected-apps.audit-window-seconds`: the coalescing window of the app entries (C22).
+pub const APP_AUDIT_WINDOW: &str = "identity.connected-apps.audit-window-seconds";
+/// `identity.grant-retention.max-age-days`: how long an expired grant is kept (C24).
+pub const GRANT_RETENTION_MAX_AGE_DAYS: &str = "identity.grant-retention.max-age-days";
+/// `identity.grant-retention.dry-run`: the retention job counts and deletes nothing (C24).
+pub const GRANT_RETENTION_DRY_RUN: &str = "identity.grant-retention.dry-run";
+/// The connected-app and grant-retention settings (kn-dev spec p5/08 C25), each a guard.
+pub const CONNECTED_APP_SETTINGS: [&str; 6] = [
+    APP_SECRET_DEFAULT_DAYS,
+    APP_SECRET_MAX_DAYS,
+    APP_MAX_LIVE_MACHINE_GRANTS,
+    APP_AUDIT_WINDOW,
+    GRANT_RETENTION_MAX_AGE_DAYS,
+    GRANT_RETENTION_DRY_RUN,
 ];
 /// Core's `platform.ui-base-url` (X4 e): the claim page's "Continue to sign in" link.
 pub const UI_BASE_URL: &str = "platform.ui-base-url";
@@ -529,6 +560,36 @@ impl Values {
         Duration::from_secs(self.get_u64(SERVICE_TOKEN_AUDIT_WINDOW))
     }
 
+    /// `identity.connected-apps.secret-default-days`.
+    pub fn app_secret_default_days(&self) -> u64 {
+        self.get_u64(APP_SECRET_DEFAULT_DAYS)
+    }
+
+    /// `identity.connected-apps.secret-max-days`.
+    pub fn app_secret_max_days(&self) -> u64 {
+        self.get_u64(APP_SECRET_MAX_DAYS)
+    }
+
+    /// `identity.connected-apps.max-live-machine-grants`.
+    pub fn app_max_live_machine_grants(&self) -> u64 {
+        self.get_u64(APP_MAX_LIVE_MACHINE_GRANTS)
+    }
+
+    /// `identity.connected-apps.audit-window-seconds`.
+    pub fn app_audit_window(&self) -> Duration {
+        Duration::from_secs(self.get_u64(APP_AUDIT_WINDOW))
+    }
+
+    /// `identity.grant-retention.max-age-days`.
+    pub fn grant_retention_max_age_days(&self) -> u64 {
+        self.get_u64(GRANT_RETENTION_MAX_AGE_DAYS)
+    }
+
+    /// `identity.grant-retention.dry-run`.
+    pub fn grant_retention_dry_run(&self) -> bool {
+        self.get::<bool>(GRANT_RETENTION_DRY_RUN)
+    }
+
     /// `identity.service-tokens.retention-hours`.
     pub fn service_token_retention(&self) -> Duration {
         Duration::from_secs(self.get_u64(SERVICE_TOKEN_RETENTION).saturating_mul(3600))
@@ -592,6 +653,23 @@ impl Values {
             dictionary_check: self.get::<bool>(DICTIONARY_CHECK),
             personal_data_check: self.get::<bool>(PERSONAL_DATA_CHECK),
         }
+    }
+
+    /// The issuer of core's module calls, `{platform.public-base-url}/api/modules` (kn-dev spec
+    /// p4/07 C18), or `None` while the base URL is unset.
+    pub fn module_call_issuer(&self) -> Option<String> {
+        let base: String = self.view.get(PUBLIC_BASE_URL).ok()?;
+        let base = base.trim().trim_end_matches('/');
+        (!base.is_empty()).then(|| format!("{base}/api/modules"))
+    }
+
+    /// Core's shared retention bounds (kn-dev spec p3/04 C4), `retention.batch-size` (100–10000)
+    /// and `retention.max-batches` (1–1000), clamped to their schemas.
+    pub fn retention_bounds(&self) -> (u64, u64) {
+        (
+            self.core_u64("retention.batch-size").unwrap_or(1000).clamp(100, 10000),
+            self.core_u64("retention.max-batches").unwrap_or(20).clamp(1, 1000),
+        )
     }
 
     /// UI link base, falling back to the public platform base; blank means no link.
@@ -751,7 +829,7 @@ pub fn check_tenant_session_max_age(value: u64, inherited: u64) -> Result<(), St
 /// (kn-core follow-up); readers also take the smaller value.
 pub fn check_tenant_lifetime(key: &str, value: u64, inherited: u64) -> Result<(), String> {
     if SHORTEN_ONLY.contains(&key) && value > inherited {
-        Err(format!("A tenant may only shorten {key}: at most {inherited} seconds"))
+        Err(format!("A tenant may only narrow {key}: at most {inherited}"))
     } else {
         Ok(())
     }
@@ -776,6 +854,8 @@ pub(crate) mod tests {
             (UI_BASE_URL, json!(""), json!({"type": "string"})),
             (PUBLIC_BASE_URL, json!(""), json!({"type": "string"})),
             (MAX_BODY_BYTES, json!(10485760), json!({"type": "integer"})),
+            ("retention.batch-size", json!(1000), json!({"type": "integer"})),
+            ("retention.max-batches", json!(20), json!({"type": "integer"})),
         ] {
             let mut definition = definitions[0].clone();
             definition.key = key.to_owned();
@@ -871,6 +951,107 @@ pub(crate) mod tests {
             Duration::from_secs(10),
             "out of bounds: the default"
         );
+    }
+
+    /// kn-dev spec p5/08 C25: the six connected-app and grant-retention settings are guard
+    /// settings (no PAT, machine token or app user token changes one), with the spec's bounds,
+    /// defaults, scopes and categories, and the readers answer the defaults.
+    #[test]
+    fn connected_app_settings_are_guards() {
+        let all = definitions();
+        /// Key, scopes, bounds, default, category.
+        type Row<'a> = (&'a str, &'a [Scope], Option<(u64, u64)>, Value, &'a str);
+        let expected: [Row<'_>; 6] = [
+            (
+                APP_SECRET_DEFAULT_DAYS,
+                &[Scope::Platform, Scope::Tier, Scope::Tenant],
+                Some((1, 3650)),
+                json!(365),
+                "identity",
+            ),
+            (
+                APP_SECRET_MAX_DAYS,
+                &[Scope::Platform, Scope::Tier, Scope::Tenant],
+                Some((1, 3650)),
+                json!(730),
+                "identity",
+            ),
+            (
+                APP_MAX_LIVE_MACHINE_GRANTS,
+                &[Scope::Platform, Scope::Tier, Scope::Tenant],
+                Some((1, 10000)),
+                json!(100),
+                "identity",
+            ),
+            (
+                APP_AUDIT_WINDOW,
+                &[Scope::Platform],
+                Some((60, 86400)),
+                json!(3600),
+                "identity",
+            ),
+            (
+                GRANT_RETENTION_MAX_AGE_DAYS,
+                &[Scope::Platform, Scope::Tier, Scope::Tenant],
+                Some((1, 3650)),
+                json!(30),
+                "retention",
+            ),
+            (
+                GRANT_RETENTION_DRY_RUN,
+                &[Scope::Platform, Scope::Tenant],
+                None,
+                json!(true),
+                "retention",
+            ),
+        ];
+        for (key, scopes, bounds, default, category) in &expected {
+            let d = all
+                .iter()
+                .find(|d| d.key == *key)
+                .unwrap_or_else(|| panic!("{key} is defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(d.allowed_scopes, scopes.to_vec(), "{key}");
+            assert_eq!(&d.default, default, "{key}");
+            assert_eq!(d.category, *category, "{key}");
+            if let Some((min, max)) = bounds {
+                assert_eq!(d.schema["minimum"], json!(min), "{key}");
+                assert_eq!(d.schema["maximum"], json!(max), "{key}");
+            }
+        }
+        assert_eq!(
+            CONNECTED_APP_SETTINGS.to_vec(),
+            expected.iter().map(|(key, ..)| *key).collect::<Vec<_>>()
+        );
+        let defaults = values_with(&[]);
+        assert_eq!(defaults.app_secret_default_days(), 365);
+        assert_eq!(defaults.app_secret_max_days(), 730);
+        assert_eq!(defaults.app_max_live_machine_grants(), 100);
+        assert_eq!(defaults.app_audit_window(), Duration::from_secs(3600));
+        assert_eq!(defaults.grant_retention_max_age_days(), 30);
+        assert!(defaults.grant_retention_dry_run());
+    }
+
+    /// C25: the secret's longest lifetime and the machine-grant cap may be set per tenant only
+    /// lower than the inherited value (core's `at-most-inherited` check); the default lifetime and
+    /// the retention window are free per tenant.
+    #[test]
+    fn tenant_values_only_narrow() {
+        let all = definitions();
+        let check = |key: &str| {
+            all.iter()
+                .find(|d| d.key == key)
+                .unwrap_or_else(|| panic!("{key} is defined"))
+                .schema
+                .get("x-kn-check")
+                .cloned()
+        };
+        for key in [APP_SECRET_MAX_DAYS, APP_MAX_LIVE_MACHINE_GRANTS] {
+            assert_eq!(check(key), Some(json!("at-most-inherited")), "{key}");
+        }
+        for key in [APP_SECRET_DEFAULT_DAYS, GRANT_RETENTION_MAX_AGE_DAYS] {
+            assert_eq!(check(key), None, "{key}");
+        }
     }
 
     /// kn-dev spec p5/01 C19: the three delegated-token settings are platform-scope guards with
@@ -971,7 +1152,14 @@ pub(crate) mod tests {
                 assert_eq!(d.exposure, Exposure::Platform, "{}", d.key);
             } else {
                 assert_eq!(d.exposure, Exposure::Admin, "{}", d.key);
-                assert_eq!(d.write_permission, "MANAGE_USERS", "{}", d.key);
+                // kn-dev spec p5/08 C25: the connected-app keys are written with the apps' own
+                // permission.
+                let permission = if d.key.starts_with("identity.connected-apps.") {
+                    crate::connected_apps::MANAGE
+                } else {
+                    "MANAGE_USERS"
+                };
+                assert_eq!(d.write_permission, permission, "{}", d.key);
             }
         }
     }

@@ -858,6 +858,8 @@ impl Gate for RecordGate {
             kn_service::assertion::Amr::Service => None,
             // A module acting for a user starts no invitation (kn-dev spec p5/01 C12).
             kn_service::assertion::Amr::Delegated => None,
+            // An app acting for a user is held like a PAT (kn-dev spec p5/08 C17).
+            kn_service::assertion::Amr::App => Some(core_events::invitations::Initiator::Pat { tenant_id, user_id }),
         }
     }
 
@@ -1214,6 +1216,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
             Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
             Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
+            Some(kn_service::assertion::Amr::App) => core_metadata::Amr::App,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }

@@ -886,8 +886,8 @@ fn phase_four_split_core_reaches_identity_internal_listener() {
 /// Spec p4/07 C16, C25, D7: Phase 4's split kn-core and kn-identity refuse `KN_NOTIFY_INTERNAL_URL`,
 /// which the Phase 2 and 3 overlays set. `compose.split.p4.yaml` restates both services'
 /// `environment` with `!override` (compose cannot drop one key): every value is
-/// `compose.split.yaml`'s, kn-core adds only `KN_IDENTITY_INTERNAL_URL` and kn-notify's native
-/// address on kn-notify's internal listener, and no service of the Phase 4 split stack sets
+/// `compose.split.yaml`'s, kn-core adds only `KN_IDENTITY_INTERNAL_URL` and the native addresses
+/// of kn-notify and kn-identity on their internal listeners, and no service of the Phase 4 split stack sets
 /// `KN_NOTIFY_INTERNAL_URL`. The values the override drops from the test overlays before it come
 /// back in `compose.split.p4.test.yaml`. Core starts once kn-notify's migrate registered its
 /// version, since core reads the registry's distribution versions at startup only.
@@ -921,12 +921,16 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
     assert_eq!(
         four["services"]["kn-core"]["environment"][NATIVE_MODULE_URLS],
         format!(
-            "kn-notify=http://kn-notify:{}/modules/kn-notify",
+            "kn-notify=http://kn-notify:{}/modules/kn-notify,kn-identity=http://kn-identity:{}/modules/kn-identity",
             two["services"]["kn-notify"]["environment"]["KN_NOTIFY_INTERNAL_PORT"]
+                .as_str()
+                .unwrap(),
+            released["services"]["kn-identity"]["environment"]["KN_IDENTITY_INTERNAL_PORT"]
                 .as_str()
                 .unwrap()
         ),
-        "core calls kn-notify's module routes on its internal listener"
+        "core calls kn-notify's and kn-identity's (kn-dev spec p5/08 C24) module routes on their \
+         internal listeners"
     );
     assert_eq!(
         four["services"]["kn-core"]["depends_on"]["kn-notify-migrate"]["condition"], "service_completed_successfully",

@@ -3169,6 +3169,7 @@ mod tenant_documents;
 mod apply_prereqs;
 mod approvals;
 mod auth_methods;
+mod connected_apps;
 mod request_evidence;
 
 mod event_triggers;

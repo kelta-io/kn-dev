@@ -24,6 +24,7 @@ fn phase1_types() {
             "auth-methods",
             "collections",
             "components",
+            "connected-apps",
             "credential-types",
             "credentials",
             "event-types",

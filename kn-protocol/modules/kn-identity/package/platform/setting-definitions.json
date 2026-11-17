@@ -1252,6 +1252,122 @@
       ],
       "exposure": "platform",
       "guard": true
+    },
+    {
+      "key": "identity.connected-apps.secret-default-days",
+      "label": "Connected app secret lifetime",
+      "description": "How long a connected app's new client secret lasts when the request names no expiresAt (kn-dev spec p5/08 C6).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 365,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.secret-max-days",
+      "label": "Connected app secret longest lifetime",
+      "description": "The latest expiresAt a connected app's new client secret may have, in days from now (kn-dev spec p5/08 C6). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 730,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.max-live-machine-grants",
+      "label": "Connected app live machine grants",
+      "description": "The most live client_credentials grants one connected app may hold; an issue past it revokes the app's oldest live one (grant-limit, kn-dev spec p5/08 C12). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 10000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.connected-apps.audit-window-seconds",
+      "label": "Connected app audit window",
+      "description": "The window over which kn-identity coalesces connected-app.token-issued per (app, subject) and connected-app.token-refused and connected-app.grants-revoked per (app, reason), with repeats (kn-dev spec p5/08 C22).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.grant-retention.max-age-days",
+      "label": "Authorization retention",
+      "description": "Grants whose expiry is longer ago than this are deleted by kn-identity.authorization.retention, revoked or not, with their tokens; a grant that has not expired is never deleted (kn-dev spec p5/08 C24).",
+      "category": "retention",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 3650
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.grant-retention.dry-run",
+      "label": "Authorization retention dry run",
+      "description": "kn-identity.authorization.retention counts what it would delete and deletes nothing (kn-dev spec p5/08 C24).",
+      "category": "retention",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_USERS"
     }
   ]
 }

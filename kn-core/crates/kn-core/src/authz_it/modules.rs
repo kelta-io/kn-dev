@@ -6,6 +6,8 @@ use super::*;
 
 const CONSENT: &str = "config.apply.destructive-by-pat";
 const NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
+/// An app's user token (kn-dev spec p5/08 C17).
+const APP: &str = "app";
 
 fn setting(key: &str, value: Value) -> Value {
     json!({"data": {"type": "setting-values", "attributes": {"scope": "tenant", "key": key, "value": value}}})
@@ -21,7 +23,17 @@ fn mint_body(name: &str) -> Value {
 /// the write pipeline's PAT consent, and both PAT mint routes (core checks `amr == oidc` itself).
 #[sqlx::test(migrations = false)]
 async fn amr_service_is_bound_by_every_pat_rule(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let h = Harness::new(pool, connect).await;
+    bound_by_every_pat_rule(Harness::new(pool, connect).await, SERVICE).await;
+}
+
+/// Kn-dev spec p5/08 C17: an app's user token (`amr` `app`) is bound by every rule that binds a
+/// service principal's: no guard setting, no destructive config by consent, no PAT mint.
+#[sqlx::test(migrations = false)]
+async fn amr_app_is_bound_by_every_pat_rule(pool: PgPoolOptions, connect: PgConnectOptions) {
+    bound_by_every_pat_rule(Harness::new(pool, connect).await, APP).await;
+}
+
+async fn bound_by_every_pat_rule(h: Harness, amr_under_test: &str) {
     let admin = h.b.admin;
     let refused = (StatusCode::FORBIDDEN, NEEDS_SESSION);
 
@@ -30,12 +42,12 @@ async fn amr_service_is_bound_by_every_pat_rule(pool: PgPoolOptions, connect: Pg
     let route = format!("/{}/api/admin/setting-values", h.b.slug);
     for path in [&generic, &route] {
         let body = Some(setting(CONSENT, json!(true)));
-        let (status, body) = with_amr(&h, SERVICE, Method::POST, path, &h.b, admin, body).await;
+        let (status, body) = with_amr(&h, amr_under_test, Method::POST, path, &h.b, admin, body).await;
         assert_eq!((status, code(&body)), refused, "{path}: {body}");
     }
     let platform = format!("/{}/api/admin/tenants/{}/setting-values", h.a.slug, h.b.uuid());
     let body = Some(setting(CONSENT, json!(true)));
-    let (status, body) = with_amr(&h, SERVICE, Method::POST, &platform, &h.a, h.a.admin, body).await;
+    let (status, body) = with_amr(&h, amr_under_test, Method::POST, &platform, &h.a, h.a.admin, body).await;
     assert_eq!((status, code(&body)), refused, "{body}");
 
     // A session opts the tenant in: a PAT's grant write passes, a service token's does not.
@@ -57,10 +69,19 @@ async fn amr_service_is_bound_by_every_pat_rule(pool: PgPoolOptions, connect: Pg
         "profile-system-permissions",
         json!({"profileId": profile, "permissionName": "API_ACCESS"}),
     );
-    let (status, body) = with_amr(&h, SERVICE, Method::POST, &grants, &h.b, admin, Some(grant.clone())).await;
+    let (status, body) = with_amr(
+        &h,
+        amr_under_test,
+        Method::POST,
+        &grants,
+        &h.b,
+        admin,
+        Some(grant.clone()),
+    )
+    .await;
     assert_eq!((status, code(&body)), refused, "{body}");
     let item = format!("{}/{profile}", api_path(&h.b, "profiles"));
-    let (status, body) = with_amr(&h, SERVICE, Method::DELETE, &item, &h.b, admin, None).await;
+    let (status, body) = with_amr(&h, amr_under_test, Method::DELETE, &item, &h.b, admin, None).await;
     assert_eq!((status, code(&body)), refused, "{body}");
     let (status, body) = with_amr(&h, PAT, Method::POST, &grants, &h.b, admin, Some(grant)).await;
     assert_eq!(status, StatusCode::CREATED, "the opt-in serves a PAT: {body}");
@@ -69,7 +90,7 @@ async fn amr_service_is_bound_by_every_pat_rule(pool: PgPoolOptions, connect: Pg
     let own = format!("/{}/api/me/tokens", h.b.slug);
     let other = format!("/{}/api/admin/users/{admin}/tokens", h.b.slug);
     for (path, name) in [(&own, "session-own"), (&other, "session-other")] {
-        for amr in [SERVICE, PAT] {
+        for amr in [amr_under_test, PAT] {
             let (status, body) = with_amr(&h, amr, Method::POST, path, &h.b, admin, Some(mint_body("probe"))).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{amr} {path}: {body}");
             assert_eq!(

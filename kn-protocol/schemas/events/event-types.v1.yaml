@@ -357,7 +357,7 @@ eventTypes:
     audit: true
     severity: warning
     lane: intake
-    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["method", "permission", "authMethod"], "properties": {"method": {"type": "string", "pattern": "^[A-Z]+$", "maxLength": 10}, "permission": {"type": ["string", "null"], "maxLength": 100}, "authMethod": {"type": "string", "enum": ["jwt", "pat", "service", "delegated"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["method", "permission", "authMethod"], "properties": {"method": {"type": "string", "pattern": "^[A-Z]+$", "maxLength": 10}, "permission": {"type": ["string", "null"], "maxLength": 100}, "authMethod": {"type": "string", "enum": ["jwt", "pat", "service", "delegated", "app"]}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
     since: p2/11
     examples: [examples/audit.access.denied.json, examples/audit.access.denied.closed.json]
   - eventType: ui.safe-mode.entered
@@ -1158,3 +1158,168 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["operation", "moduleId", "planDigest", "code"], "properties": {"operation": {"type": "string", "enum": ["install", "upgrade", "uninstall"]}, "moduleId": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9-]{1,62}$", "maxLength": 63, "description": "Null when the request named no version or install the caller can see."}, "planDigest": {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$", "description": "The digest the request sent; null when it sent none that is well formed."}, "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "maxLength": 100, "description": "The error code the apply answered (`errors.yaml`)."}}}
     since: p4/03
     examples: [examples/audit.tenant-module.apply-refused.json]
+  - eventType: connected-app-principal.created
+    displayName: "Connected app principal created"
+    description: "A connected app's service principal and its service profile `connected-app-<app id>` were created, with the app's `permissions` plus `API_ACCESS` as grants, in the write that first gave the app `client_credentials` (kn-dev spec p5/08 C14). The target is the principal."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app-principal.created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "name", "profileId", "grants"], "properties": {"appId": {"type": "string", "format": "uuid"}, "name": {"type": "string", "maxLength": 100}, "profileId": {"type": "string", "format": "uuid"}, "grants": {"type": "array", "maxItems": 750, "uniqueItems": true, "items": {"type": "string", "maxLength": 300}}}}
+    since: p5/08
+    examples: [examples/audit.connected-app-principal.created.json]
+  - eventType: connected-app-principal.grants-changed
+    displayName: "Connected app principal grants changed"
+    description: "A connected app's `permissions` change replaced its service principal's grants; names the grants added and removed (kn-dev spec p5/08 C14)."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app-principal.grants-changed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "added", "removed"], "properties": {"appId": {"type": "string", "format": "uuid"}, "added": {"type": "array", "maxItems": 750, "uniqueItems": true, "items": {"type": "string", "maxLength": 300}}, "removed": {"type": "array", "maxItems": 750, "uniqueItems": true, "items": {"type": "string", "maxLength": 300}}}}
+    since: p5/08
+    examples: [examples/audit.connected-app-principal.grants-changed.json]
+  - eventType: connected-app-principal.suspended
+    displayName: "Connected app principal suspended"
+    description: "A connected app went inactive or lost `client_credentials`: its service principal became INACTIVE and its machine tokens end (kn-dev spec p5/08 C14)."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app-principal.suspended
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId"], "properties": {"appId": {"type": "string", "format": "uuid"}}}
+    since: p5/08
+    examples: [examples/audit.connected-app-principal.suspended.json]
+  - eventType: connected-app-principal.resumed
+    displayName: "Connected app principal resumed"
+    description: "A connected app is active with `client_credentials` again: its service principal became ACTIVE; no old token revives (kn-dev spec p5/08 C14)."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app-principal.resumed
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId"], "properties": {"appId": {"type": "string", "format": "uuid"}}}
+    since: p5/08
+    examples: [examples/audit.connected-app-principal.resumed.json]
+  - eventType: connected-app-principal.retired
+    displayName: "Connected app principal retired"
+    description: "A connected app was deleted: its service principal became INACTIVE for good and is kept so records and history keep naming it (kn-dev spec p5/08 C14)."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app-principal.retired
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId"], "properties": {"appId": {"type": "string", "format": "uuid"}}}
+    since: p5/08
+    examples: [examples/audit.connected-app-principal.retired.json]
+  - eventType: connected-app.secret-created
+    displayName: "Connected app secret created"
+    description: "A user created a client secret for a connected app (kn-dev spec p5/08 C6, C22). The target is the app; the details name the secret by id and `hint`, never the secret or its verifier."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.secret-created
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "secretId", "hint", "expiresAt"], "properties": {"appId": {"type": "string", "format": "uuid"}, "clientId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "secretId": {"type": "string", "format": "uuid"}, "hint": {"type": "string", "maxLength": 4}, "expiresAt": {"type": "string", "format": "date-time"}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.secret-created.json]
+  - eventType: connected-app.secret-deleted
+    displayName: "Connected app secret deleted"
+    description: "A connected app's client secret was deleted: by a user, or by the reconcile when the app is gone (kn-dev spec p5/08 C7, C10, C22). The target is the app."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.secret-deleted
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "secretId", "hint", "expiresAt"], "properties": {"appId": {"type": "string", "format": "uuid"}, "clientId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "secretId": {"type": "string", "format": "uuid"}, "hint": {"type": "string", "maxLength": 4}, "expiresAt": {"type": "string", "format": "date-time"}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.secret-deleted.json]
+  - eventType: connected-app.token-issued
+    displayName: "Connected app token issued"
+    description: "kn-identity issued a connected app's access token: a machine token or a user token (kn-dev spec p5/08 C12, C22). The target is the app; `user` is the subject. Coalesced per app and subject over `identity.connected-apps.audit-window-seconds`, with `repeats`; the grant rows keep each issue. Never holds a token."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.token-issued
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "grantId", "jti", "grantType", "scope", "exp", "subjectId"], "properties": {"appId": {"type": "string", "format": "uuid"}, "clientId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "grantId": {"type": "string", "format": "uuid"}, "jti": {"type": "string", "format": "uuid"}, "grantType": {"type": "string", "enum": ["authorization_code", "refresh_token", "client_credentials"]}, "scope": {"type": "array", "maxItems": 4, "uniqueItems": true, "items": {"type": "string", "enum": ["openid", "profile", "email", "api"]}}, "exp": {"type": "string", "format": "date-time"}, "subjectId": {"type": "string", "format": "uuid"}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.token-issued.json]
+  - eventType: connected-app.token-refused
+    displayName: "Connected app token refused"
+    description: "The token endpoint refused a request whose `client_id` is one of the tenant's connected apps (kn-dev spec p5/08 C22): the OAuth error and the reason. A refusal for any other `client_id` writes no entry. The target is the app. Coalesced per app and reason, with `repeats`."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.token-refused
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: warning
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "clientId", "error", "reason"], "properties": {"appId": {"type": "string", "format": "uuid"}, "clientId": {"type": "string", "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$"}, "error": {"type": "string", "enum": ["invalid_client", "invalid_grant", "unauthorized_client", "invalid_scope", "invalid_request"]}, "reason": {"type": "string", "maxLength": 64}, "coalescing": {"type": "object", "additionalProperties": false, "required": ["windowId", "phase", "windowEndsAt"], "properties": {"windowId": {"type": "string", "format": "uuid"}, "phase": {"type": "string", "enum": ["first", "closed"]}, "windowEndsAt": {"type": "string", "format": "date-time"}, "firstEventId": {"type": "string", "format": "uuid"}, "aggregate": {"type": "boolean"}, "lostRepeats": {"type": "boolean"}, "incomplete": {"type": "boolean"}}}, "repeats": {"type": "integer", "minimum": 0}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.token-refused.json]
+  - eventType: connected-app.grant-revoked
+    displayName: "Connected app grant revoked"
+    description: "An admin revoked one grant of a connected app: its access tokens end and a refresh family ends (kn-dev spec p5/08 C21). The target is the grant; `user` is the grant's user."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.grant-revoked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "grantId", "userId", "reason"], "properties": {"appId": {"type": "string", "format": "uuid"}, "grantId": {"type": "string", "format": "uuid"}, "userId": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "maxLength": 32}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.grant-revoked.json]
+  - eventType: connected-app.grants-revoked
+    displayName: "Connected app grants revoked"
+    description: "One reconcile sweep, or a machine issue over `identity.connected-apps.max-live-machine-grants`, revoked live grants of a connected app (kn-dev spec p5/08 C10, C12): the reason and the count. The target is the app."
+    category: connected-app
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.connected-app.grants-revoked
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-identity"]
+    audit: true
+    severity: info
+    lane: containment
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["appId", "reason", "count"], "properties": {"appId": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "enum": ["client-deleted", "client-inactive", "client-changed", "grant-limit"]}, "count": {"type": "integer", "minimum": 1}}}
+    since: p5/08
+    examples: [examples/audit.connected-app.grants-revoked.json]

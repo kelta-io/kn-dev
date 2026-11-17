@@ -1,0 +1,88 @@
+# Connected apps (kn-dev spec p5/08)
+
+A connected app is a tenant's OAuth client, kept as a `connected-apps` record in kn-core (the
+config type, spec p5/08 C1–C4). kn-identity holds what core must not: the app's client secrets (as
+verifiers), its grants and tokens, and the token endpoint's `client_credentials` grant. Paths are
+relative to `crates/kn-identity/src/`.
+
+| Module | Owns | Spec |
+|---|---|---|
+| `connected_apps::registry` | the per-tenant app map (core's `GET /internal/connected-apps`), changed only in the `connected-apps` config handler (`wiring::connected_apps_handler`) and the startup task `connected apps`; `client()` maps an active app onto `clients::Client` (platform clients win); `reconcile` / `reconcile_after` | C9, C10 |
+| `connected_apps::secret` | the secret format (`kcs_` + 43 base64url), the hint, the verifier (HMAC-SHA-256 with `KN_IDENTITY_HASH_KEY`; a migrated `{bcrypt}` row is verified on the hashing pool and rehashed at its first good check), `check` (equal work for an unknown client), `last_used_at` stamped at most hourly | C5, C8, C23 |
+| `connected_apps::routes` | the JSON:API routes `I/connected-app-secrets` and `I/connected-app-grants` (session only, `MANAGE_CONNECTED_APPS` from core's principal, the app read from core at the mint); the grants list pages by cursor (`page[after]` from `links.next`, `page[size]` 1–100, newest first by `createdAt` then id; `page[number]` is `400`) | C6, C7, C20, C21 |
+| `connected_apps::token` | `grant_type=client_credentials`: the check order, the machine token, one grant per issue, the live-grant cap | C11, C12 |
+| `connected_apps::audit` | the `connected-app.*` audit entries, their coalescing windows (`identity.connected-apps.audit-window-seconds`) and `commit_user_issue` (a user token of an app is audited, a platform client's is not) | C22 |
+| `retention` | the native job `authorization.retention` core calls on kn-identity's internal listener: `JobCalls` (core's module-call keys, refetched on `module-signing-keys`), the bounded sweep of expired grants | C24 |
+
+Migration `0007_connected_apps.sql` adds `identity.connected_app_secret` and
+`identity.grant.grant_type` (backfilled from the existing rows).
+
+## Client resolution
+
+`oidc::token::authenticated_client` looks up `identity.clients` first, then, for a `kca_` id, the
+registry. A public app authenticates with no secret. A confidential app authenticates with one of
+its live secrets by a method it lists; an unknown app, an inactive one and a wrong secret all run
+one secret check and answer `401` `invalid_client`. `authorize` resolves the same way
+(`check_with`). A refresh re-checks the app: a missing or inactive app is `invalid_client` at
+client authentication, and a grant whose scope is no longer a subset of the app's is revoked
+(`client-changed`) and answers `invalid_grant`.
+
+## `client_credentials`
+
+Checks in order: client authentication, `unauthorized_client` (no `client_credentials` in the
+app's grant types), the scope (absent means `api`; identity scopes and scopes outside the app's
+are `invalid_scope`), the app principal (`ACTIVE`, read from core). The mint runs under the
+principal's user lock: one grant (`grant_type` `client_credentials`) and one grant token per
+issue, `expires_at` the token's `exp` (floored to the second). The token is the p4/02 principal
+token: `auth_method` `service`, `user_type` `SERVICE`, `aud` `I/api`, the app's `client_id` and
+lifetime. Past `identity.connected-apps.max-live-machine-grants` live grants the oldest are
+revoked (`grant-limit`) in the same transaction.
+
+**Grant-limit coalescing.** The first eviction of an app in an audit window is written at once;
+later evictions in that window are folded into the window, and the window closer writes one
+`connected-app.grants-revoked` entry with the count. So an app that fetches a token per call
+writes at most two eviction entries per window.
+
+A user token of an app (the code flow and its refreshes) carries `auth_method` `app`; userinfo
+admits it (`verify_bearer_of(.., true)`), every other bearer check does not.
+
+## Reconcile
+
+Each `connected-apps` delivery reloads the named tenant (or every tenant on `reloaded`), then
+reconciles every reloaded tenant that is routable: grants of an inactive app are revoked
+(`client-inactive`), grants wider than the app's scopes (`client-changed`), grants of a deleted
+app (`client-deleted`), and a deleted app's secrets go. A secret whose app core does not list is
+deleted only after core's one-row read answers `404`. The startup task does the same for every
+tenant, so a change made while kn-identity was down takes effect at start.
+
+## Retention
+
+Core's scheduler calls `POST /modules/kn-identity/jobs/authorization.retention` on the internal
+listener with a module call signed by its module-call key (`kn_jose::call`, issuer
+`{platform.public-base-url}/api/modules`, base `kn-native://kn-identity`, a 30 s window, replay
+refused). The tenant must be routable and its slug the claim's. The sweep deletes grants whose
+`expires_at` is before now less `identity.grant-retention.max-age-days`, oldest first, at most
+`retention.max-batches` batches of `retention.batch-size` (`remaining: true` when the bound is
+reached). `identity.grant-retention.dry-run` counts and deletes nothing. A live grant is never
+deleted, whatever its age.
+
+## Settings
+
+`identity.connected-apps.secret-default-days`, `.secret-max-days`, `.max-live-machine-grants`,
+`.audit-window-seconds`, `identity.grant-retention.max-age-days`, `.dry-run`. A tenant may only
+narrow `secret-max-days` and `max-live-machine-grants` (`settings::SHORTEN_ONLY`). Setting them
+needs `MANAGE_CONNECTED_APPS`.
+
+## Operations
+
+- **Rotate an app's secret.** Mint a second secret (`POST I/connected-app-secrets`; at most two
+  live), move the client to it, then `DELETE` the old one. The token endpoint refuses the deleted
+  secret at once; tokens already issued stay valid until they expire.
+- **Revoke an app's tokens.** `DELETE I/connected-app-grants/{id}` per grant (`admin-revoke`),
+  or set the app `active: false` in core (a PAT may), which revokes every grant of the app
+  (`client-inactive`). The edge refuses revoked access tokens within about 1 s.
+- **Rotating `KN_IDENTITY_HASH_KEY` invalidates every app secret.** The verifiers are HMACs
+  under that key, and there is no second key: after a rotation every confidential app answers
+  `invalid_client` until an admin mints it a new secret. Plan a rotation with each app's owner,
+  or mint new secrets right after the restart. Migrated bcrypt rows are not affected until their
+  first good check rehashes them.

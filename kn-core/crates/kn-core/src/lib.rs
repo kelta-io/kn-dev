@@ -17,6 +17,7 @@ pub mod collections;
 mod concurrency;
 pub mod config;
 pub mod config_git;
+pub mod connected_apps;
 pub mod edge;
 pub mod extensions;
 pub mod flow_events;
@@ -756,6 +757,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         module_ui.clone(),
         isolated_ui.clone(),
         internal_calls,
+        connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

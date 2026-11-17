@@ -7,6 +7,7 @@ import { CollectionDeleteDialog } from '../blocks/pages/collections/actions.tsx'
 import { DeadLetterDiscardDialog, DeadLetterReplayDialog } from '../blocks/pages/modules/deadLetters.tsx';
 import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/actions.tsx';
 import { SETUP_MESSAGES } from '../i18n.ts';
+import { ConnectedAppGrantsDialog, ConnectedAppSecretsDialog } from './connectedApps.tsx';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
@@ -104,5 +105,27 @@ export const deadLetterDiscardAction: RecordAction & { readonly messages: Messag
   labelKey: 'setup.modules.deadLetter.discard',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_MODULES === true,
   Dialog: DeadLetterDiscardDialog,
+  messages: SETUP_MESSAGES,
+};
+
+/**
+ * `core.connected-apps.secrets` and `core.connected-apps.grants` (kn-dev spec p5/08 C26): an app's
+ * secrets and grants, through the issuer. Both need `MANAGE_CONNECTED_APPS`; a public app has no
+ * secret (C6 `PUBLIC_CLIENT`), so its secrets action is hidden.
+ */
+export const connectedAppSecretsAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.connected-apps.secrets',
+  labelKey: 'core.connectedApps.secretsAction',
+  visible: ({ permissions, record }) =>
+    permissions.systemPermissions.MANAGE_CONNECTED_APPS === true && record.attributes.clientType !== 'public',
+  Dialog: ConnectedAppSecretsDialog,
+  messages: SETUP_MESSAGES,
+};
+
+export const connectedAppGrantsAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.connected-apps.grants',
+  labelKey: 'core.connectedApps.grantsAction',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_CONNECTED_APPS === true,
+  Dialog: ConnectedAppGrantsDialog,
   messages: SETUP_MESSAGES,
 };

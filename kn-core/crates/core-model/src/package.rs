@@ -500,6 +500,11 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/email-suppressions.json",
         include_str!("../../../metadata/system/collections/email-suppressions.json"),
     ),
+    // Kn-dev spec p5/08: the tenant's OAuth 2.0 clients.
+    (
+        "collections/connected-apps.json",
+        include_str!("../../../metadata/system/collections/connected-apps.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

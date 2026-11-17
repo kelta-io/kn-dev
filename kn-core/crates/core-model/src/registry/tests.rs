@@ -71,6 +71,7 @@ fn built_from_embedded_package_without_db() {
             "message-templates",
             "auth-methods",
             "email-suppressions",
+            "connected-apps",
         ]
     );
     assert_eq!(registry.package().key(), "core");

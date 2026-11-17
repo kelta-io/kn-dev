@@ -90,6 +90,7 @@ the queue like any job, each seeded as an active `scheduled-jobs` row at its own
 | `core.pats.retention` | `pats-retention`, 03:47 | personal access tokens whose end (revoked, or expired) is before the window; never a live token | `pat.retention.max-age-days` (90), `.dry-run` |
 | `core.quota-usage.retention` | `quota-usage-retention`, 03:53 | `quota_usage` periods that ended before the window, by the key's period in the quota catalog; never a current period | `quota.retention.max-age-days` (400, at least 35; platform and tier), `.dry-run` |
 | `notify.email-log.retention` (kn-notify) | `email-log-retention`, 04:07 | `SENT` and `FAILED` email-log rows created before the window | `notify.log-retention.max-age-days` (90), `.dry-run` |
+| `kn-identity.authorization.retention` (kn-identity) | `authorization-retention`, 03:59 | grants whose `expires_at` is before the window, revoked or not, with their tokens; never a grant whose refresh family is still live (kn-dev spec p5/08 C24) | `identity.grant-retention.max-age-days` (30), `.dry-run` (true) |
 
 - **Arming.** Every type starts dry-run: a run selects what it would delete and deletes nothing.
   Read a dry run's `output.matched`, then turn the type's `.dry-run` off for a tenant (or for the

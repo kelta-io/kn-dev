@@ -4,12 +4,16 @@
 // the generic record blocks. No type has its own page: a new type gets an editor without code.
 // Writes go through the generic record API (`/api/{type}`): the server's pipeline authorizes,
 // validates and versions each one, and a stale write is a 409 the record form resolves.
-import { RecordDetail, RecordForm, RecordList, type RouteNames } from '@kn/blocks';
+// `actions` names record actions (such as kn-dev spec p5/08's `core.connected-apps.*`) shown as
+// buttons above an item's form; each one's `visible` hides it, and the server stays the authority.
+// `readOnlyFields` names fields the form never holds (a system-maintained id) shown above it.
+import { type RecordAction, RecordDetail, RecordForm, RecordList, type RouteNames, useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
-import { useApi } from '@kn/sdk/react';
-import { ErrorMessage, Skeleton, useT } from '@kn/ui';
+import { fieldValue } from '@kn/sdk';
+import { useApi, useCollectionDefinition, useRecord } from '@kn/sdk/react';
+import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ConfigHistory } from './ConfigHistory.tsx';
 
 interface ConfigType {
@@ -21,6 +25,12 @@ interface ConfigType {
 }
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
+const NO_ACTIONS: readonly string[] = [];
+/** A read-only field's value as text: these are ids and names, never a formatted value. */
+const shownValue = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+const keys = (value: unknown): readonly string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : NO_ACTIONS;
 
 export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   const t = useT();
@@ -28,6 +38,8 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   const configType = text(props.configType);
   const id = text(props.id);
   const creating = props.mode === 'new';
+  const actions = keys(props.actions);
+  const readOnlyFields = keys(props.readOnlyFields);
   const listRoute = text(props.listRoute) ?? '';
   const routes: RouteNames = {
     list: listRoute,
@@ -63,6 +75,8 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
           id={id}
           creating={creating}
           routes={routes}
+          actions={actions}
+          readOnlyFields={readOnlyFields}
         />
       )}
     </div>
@@ -76,9 +90,20 @@ interface EditorProps {
   readonly id: string | undefined;
   readonly creating: boolean;
   readonly routes: RouteNames;
+  readonly actions: readonly string[];
+  readonly readOnlyFields: readonly string[];
 }
 
-function Editor({ configType, title, readOnly, id, creating, routes }: EditorProps): ReactNode {
+function Editor({
+  configType,
+  title,
+  readOnly,
+  id,
+  creating,
+  routes,
+  actions,
+  readOnlyFields,
+}: EditorProps): ReactNode {
   if (id === undefined && !creating) {
     return (
       <div data-testid="config-list">
@@ -93,6 +118,9 @@ function Editor({ configType, title, readOnly, id, creating, routes }: EditorPro
   }
   return (
     <>
+      {id === undefined || (actions.length === 0 && readOnlyFields.length === 0) ? null : (
+        <ConfigItemHeader configType={configType} id={id} actions={actions} readOnlyFields={readOnlyFields} />
+      )}
       <div data-testid="config-form">
         {readOnly && id !== undefined ? (
           <RecordDetail collection={configType} id={id} routes={routes} actions={[]} />
@@ -101,6 +129,72 @@ function Editor({ configType, title, readOnly, id, creating, routes }: EditorPro
         )}
       </div>
       {id === undefined ? null : <ConfigHistory configType={configType} id={id} readOnly={readOnly} />}
+    </>
+  );
+}
+
+/**
+ * Above an item's form: its `readOnlyFields` (fields the form never holds, such as a
+ * system-maintained id) as text, and the record actions the blocks provider has as buttons,
+ * one dialog open at a time.
+ */
+function ConfigItemHeader({
+  configType,
+  id,
+  actions,
+  readOnlyFields,
+}: {
+  readonly configType: string;
+  readonly id: string;
+  readonly actions: readonly string[];
+  readonly readOnlyFields: readonly string[];
+}): ReactNode {
+  const t = useT();
+  const { recordActions, permissions } = useBlocks();
+  const item = useRecord(configType, id);
+  const schema = useCollectionDefinition(configType, { enabled: readOnlyFields.length > 0 });
+  const [open, setOpen] = useState<RecordAction | null>(null);
+  const record = item.data?.record;
+  if (record === undefined) {
+    return null;
+  }
+  const shown = actions.flatMap((key) => {
+    const action = recordActions[key];
+    return action === undefined || action.visible?.({ collection: configType, record, permissions }) === false
+      ? []
+      : [action];
+  });
+  const fields = (schema.data?.fields ?? []).filter((field) => readOnlyFields.includes(field.name));
+  const Dialog = open?.Dialog;
+  return (
+    <>
+      {fields.length === 0 ? null : (
+        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm" data-testid="config-read-only-fields">
+          {fields.map((field) => (
+            <div key={field.name} className="contents">
+              <dt className="text-muted-fg">{field.displayName ?? field.name}</dt>
+              <dd className="font-mono" data-testid={`config-field-${field.name}`}>
+                {shownValue(fieldValue(record, field.name))}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {shown.length === 0 ? null : (
+        <div className="flex flex-wrap gap-2" data-testid="config-record-actions">
+          {shown.map((action) => (
+            <Button
+              key={action.key}
+              variant="secondary"
+              onClick={() => setOpen(action)}
+              testId={`record-action-${action.key}`}
+            >
+              {t(action.labelKey)}
+            </Button>
+          ))}
+        </div>
+      )}
+      {Dialog === undefined ? null : <Dialog collection={configType} record={record} close={() => setOpen(null)} />}
     </>
   );
 }

@@ -368,6 +368,10 @@ fn no_raw_profile_read_for_delegated() {
         "core-authz/src/tenant_edge.rs",
         // A trigger's writer without pinned permissions; a delegated write is always pinned.
         "core-authz/src/trigger_permission.rs",
+        // Kn-dev spec p5/08 C13: the writer's bound on an app's `permissions`, a change that
+        // needs an `oidc` session first (C3a), so a delegated request never reaches it; and
+        // `covers`, a named user for kn-identity's internal read.
+        "core-modules/src/connected_apps.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",

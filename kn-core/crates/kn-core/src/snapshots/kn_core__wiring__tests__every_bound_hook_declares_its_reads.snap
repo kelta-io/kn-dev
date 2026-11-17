@@ -14,6 +14,8 @@ users on write status: users.status
 users on write userType: users.userType
 users on write username: users.email
 users on write username: users.username
+users on AnyUpdate: profiles.name
+users on AnyUpdate: users.profileId
 users on AnyUpdate: users.status
 users on AnyUpdate: users.userType
 users on Delete: users.userType
@@ -24,6 +26,7 @@ profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
+profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
@@ -408,6 +411,7 @@ profile-object-permissions on write profileId: profiles.isSystem
 profile-object-permissions on write profileId: profiles.name
 profile-object-permissions on write profileId: profiles.servicePrincipal
 profile-object-permissions on AnyUpdate: profile-object-permissions.profileId
+profile-object-permissions on AnyUpdate: profiles.name
 profile-object-permissions on AnyUpdate: profiles.servicePrincipal
 profile-object-permissions on Delete: collections.name
 profile-object-permissions on Delete: profile-object-permissions.collectionId
@@ -428,6 +432,7 @@ profile-field-permissions on write profileId: profile-field-permissions.profileI
 profile-field-permissions on write profileId: profiles.name
 profile-field-permissions on write profileId: profiles.servicePrincipal
 profile-field-permissions on AnyUpdate: profile-field-permissions.profileId
+profile-field-permissions on AnyUpdate: profiles.name
 profile-field-permissions on AnyUpdate: profiles.servicePrincipal
 profile-field-permissions on Delete: collections.name
 profile-field-permissions on Delete: fields.collectionId
@@ -901,3 +906,15 @@ auth-methods on AnyUpdate: auth-methods.mfa
 auth-methods on AnyUpdate: auth-methods.provider
 auth-methods on AnyUpdate: auth-methods.userTypes
 auth-methods on Delete: auth-methods.name
+connected-apps on write name: connected-apps.name
+connected-apps on write permissions: connected-apps.permissions
+connected-apps on AnyUpdate: connected-apps.active
+connected-apps on AnyUpdate: connected-apps.clientType
+connected-apps on AnyUpdate: connected-apps.displayName
+connected-apps on AnyUpdate: connected-apps.grantTypes
+connected-apps on AnyUpdate: connected-apps.name
+connected-apps on AnyUpdate: connected-apps.permissions
+connected-apps on AnyUpdate: connected-apps.principalId
+connected-apps on AnyUpdate: connected-apps.redirectUris
+connected-apps on AnyUpdate: connected-apps.scopes
+connected-apps on Delete: connected-apps.name
