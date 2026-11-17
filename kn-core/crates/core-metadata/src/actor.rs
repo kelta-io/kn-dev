@@ -33,6 +33,9 @@ pub enum Amr {
     /// A delegated token (kn-dev spec p5/01 C12): a module acting for the caller. Every rule
     /// that refuses or limits [`Amr::Pat`] binds it too.
     Delegated,
+    /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17): a
+    /// person acts through an app. Every rule that refuses or limits [`Amr::Pat`] binds it too.
+    App,
 }
 
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.

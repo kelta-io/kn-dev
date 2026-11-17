@@ -41,6 +41,10 @@ pub const AMR_SERVICE: &str = "service";
 /// The `amr` of a delegated token (kn-dev spec p5/01 C14): a module's install acting for `sub`.
 pub const AMR_DELEGATED: &str = "delegated";
 
+/// The `amr` of a user token issued to a connected app by the code flow (kn-dev spec p5/08 C17):
+/// a person acts through an app, so every rule written `amr != "oidc"` binds it.
+pub const AMR_APP: &str = "app";
+
 /// The credential an assertion names (kn-dev spec p2/02 E10, p5/01 C13).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Credential<'a> {

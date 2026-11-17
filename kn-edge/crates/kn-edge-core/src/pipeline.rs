@@ -1840,6 +1840,12 @@ impl Edge {
             // Every module path, a miss included, is `403` (spec p4/06 C10).
             return Err(refused("delegated-module-route", EdgeError::AccessDenied));
         }
+        if auth_method == AuthMethod::App && (ws || route.kind == Kind::Sse || route.acts_for.is_some()) {
+            // Kn-dev spec p5/08 C17: an app's user token never opens the realtime socket nor a
+            // stream, and never makes a module act for the user: no assertion names its
+            // credential (kn-service pairs `cjti` with `oidc` only).
+            return Err(refused("app-stream", EdgeError::AccessDenied));
+        }
         if ws && auth_method == AuthMethod::Service {
             // A module subscribes through its install, never over the realtime socket (kn-dev
             // spec p4/02 C18).
@@ -1932,7 +1938,7 @@ impl Edge {
             user: token.user,
             amr,
             actor,
-            held: if actor.is_some() {
+            held: if actor.is_some() || auth_method == AuthMethod::App {
                 Held::Delegated
             } else {
                 Held::AccessToken {
