@@ -262,7 +262,24 @@ export async function setEnabled(request: APIRequestContext, client: Client, ins
   expect(patched.status, show(patched)).toBe(200);
 }
 
-/** `PATCH /api/tenant-modules/{id}` `{settings}`; asserts `200`. */
+/** The install's own settings values (`tenant-modules` `settings`, spec p4/04 C20). */
+export async function settingsOf(request: APIRequestContext, client: Client, installId: string): Promise<Record<string, unknown>> {
+  const read = await call(request, client, 'GET', `/api/tenant-modules/${installId}`);
+  expect(read.status, show(read)).toBe(200);
+  const settings = resourceOf(read).attributes.settings;
+  return isRecord(settings) ? settings : {};
+}
+
+/** The newest install consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3). */
+export async function installApply(request: APIRequestContext, client: Client): Promise<Record<string, unknown>> {
+  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}&filter%5Boperation%5D=install&sort=-createdAt&page%5Bsize%5D=1`);
+  expect(listed.status, show(listed)).toBe(200);
+  const rows = resourcesOf(listed);
+  expect(rows.length, show(listed)).toBe(1);
+  return rows[0].attributes;
+}
+
+/** `PATCH /api/tenant-modules/{id}` `{settings}` (it replaces the whole object, spec p4/04 C20); asserts `200`. */
 export async function setSettings(request: APIRequestContext, client: Client, installId: string, settings: Record<string, unknown>): Promise<void> {
   const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {
     data: { type: 'tenant-modules', id: installId, attributes: { settings } },
@@ -284,7 +301,8 @@ export interface Scratch {
 /** Creates a user collection with text fields `fields` and waits until its record route answers. */
 export async function scratchCollection(request: APIRequestContext, client: Client, name: string, fields: readonly string[]): Promise<Scratch> {
   const created = await call(request, client, 'POST', '/api/collections', {
-    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}` } },
+    // `ownerScope: NONE` (spec p2/25 R1): every reader with the grant sees every row, whoever made it.
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ownerScope: 'NONE' } },
   });
   expect(created.status, show(created)).toBe(201);
   const id = resourceOf(created).id;

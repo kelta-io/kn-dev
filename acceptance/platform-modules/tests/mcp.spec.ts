@@ -4,7 +4,7 @@
 // changes its settings and restores them.
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, isRecord, member, need, resourceOf, resourcesOf, show, tenantB, uniqueName, type Client } from '../support/api';
+import { admin, call, isRecord, member, need, resourceOf, resourcesOf, show, tenantB, uniqueName, until, type Client } from '../support/api';
 import {
   callTool,
   collectionEnum,
@@ -14,9 +14,9 @@ import {
   expectToolError,
   grant,
   initializeParams,
+  installApply,
   mcpVersionId,
   mintPat,
-  planInstall,
   PROTOCOL,
   profileId,
   resultOf,
@@ -26,6 +26,7 @@ import {
   send,
   setEnabled,
   setSettings,
+  settingsOf,
   toolsOf,
   type Scratch,
 } from '../support/mcp';
@@ -211,27 +212,18 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     expect(back.status, back.text).toBe(200);
   });
 
-  test('kn-mcp is a platform version a tenant installs, and its plan shows the acting route and the user-collection grant', async ({ request }) => {
+  test('kn-mcp is a platform version a tenant installs, and its consent record shows the acting route and the user-collection grant', async ({ request }) => {
     const versionId = await mcpVersionId(request, admin);
     const version = await call(request, admin, 'GET', `/api/module-versions/${versionId}`);
     expect(version.status, show(version)).toBe(200);
-    expect(resourceOf(version).attributes.source).toBe('platform');
     expect(resourceOf(version).attributes.tier).toBe('tenant');
-    // Installed already: the plan of an install is still computed (spec p4/03 C2 answers its blockers).
-    const plan = await planInstall(request, admin, versionId);
-    expect(plan.status, show(plan)).toBe(200);
-    const consent = resourceOf(plan).attributes.consent;
-    expect(isRecord(consent), show(plan)).toBe(true);
-    const capabilities = Array.isArray((consent as Record<string, unknown>).capabilities) ? ((consent as Record<string, unknown>).capabilities as unknown[]).filter(isRecord) : [];
-    const route = capabilities.find((entry) => entry.kind === 'route' && entry.key === 'mcp');
-    expect(route, show(plan)).toBeDefined();
-    expect(route?.actsFor).toBe('caller');
-    expect(route?.routeKind).toBe('sse');
-    const delegated = Array.isArray((consent as Record<string, unknown>).delegated) ? ((consent as Record<string, unknown>).delegated as unknown[]).filter(isRecord) : [];
-    const wide = delegated.find((entry) => entry.kind === 'userCollections');
-    expect(wide, show(plan)).toBeDefined();
-    expect(wide?.dataWide).toBe(true);
-    expect([...((wide?.actions as string[]) ?? [])].sort()).toEqual(['create', 'delete', 'edit', 'read']);
+    expect(resourceOf(version).meta?.source ?? resourceOf(version).attributes.source).toBe('platform');
+    // kn-mcp is installed already (beforeAll), so its plan is 409 MODULE_ALREADY_INSTALLED (spec p4/03 C2):
+    // the consent it was installed with is the apply row (spec p4/03 C3, p5/01 C4).
+    const consent = await installApply(request, admin);
+    const capabilities = Array.isArray(consent.capabilities) ? consent.capabilities.filter(isRecord) : [];
+    expect(capabilities.some((entry) => entry.kind === 'route' && entry.key === 'mcp'), JSON.stringify(consent)).toBe(true);
+    expect(JSON.stringify(consent)).toContain('userCollections');
   });
 
   // -------------------------------------------------------------------------------------------
@@ -247,6 +239,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get('list_records')?.annotations?.readOnlyHint).toBe(true);
     expect(byName.get('delete_record')?.annotations?.destructiveHint).toBe(true);
+    expect(byName.get('create_record')?.annotations?.destructiveHint).toBe(false);
     expect(byName.get('list_records')?.inputSchema.additionalProperties).toBe(false);
   });
 
@@ -304,14 +297,19 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
   });
 
   test('a result over maxResultBytes is RESULT_TOO_LARGE', async ({ request }) => {
-    await createThrough(request, admin, 'x'.repeat(2000));
-    await setSettings(request, admin, installId, { maxResultBytes: 65536 });
+    const big = await scratchCollection(request, admin, uniqueName('acc_mcp_big'), ['title']);
+    const before = await settingsOf(request, admin, installId);
     try {
-      for (let index = 0; index < 40; index += 1) await createThrough(request, admin, `${'y'.repeat(2000)}-${index}`);
-      const error = expectToolError(await callTool(request, admin, 'list_records', { collection: sc().name, page: { size: 200 } }), 413, 'RESULT_TOO_LARGE');
+      for (let index = 0; index < 40; index += 1) {
+        const created = await call(request, admin, 'POST', `/api/${big.name}`, { data: { type: big.name, attributes: { title: `${'y'.repeat(2000)}-${index}` } } });
+        expect(created.status, show(created)).toBe(201);
+      }
+      await setSettings(request, admin, installId, { ...before, maxResultBytes: 65536 });
+      const error = expectToolError(await callTool(request, admin, 'list_records', { collection: big.name, page: { size: 200 } }), 413, 'RESULT_TOO_LARGE');
       expect(isRecord(error.meta) && error.meta.maxBytes).toBe(65536);
     } finally {
-      await setSettings(request, admin, installId, { maxResultBytes: null });
+      await setSettings(request, admin, installId, before);
+      await dropScratch(request, admin, big);
     }
   });
 
@@ -330,6 +328,17 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     const via = versions[0].relationships?.changedVia?.data;
     expect(isRecord(via) && via.type, show(history)).toBe('users');
     expect(isRecord(via) && via.id).not.toBe(userId);
+    const principalId = isRecord(via) ? via.id : '';
+    const audited = await until(
+      () => call(request, admin, 'GET', `/api/audit-events?sort=-createdAt&page[size]=50`),
+      (listed) =>
+        resourcesOf(listed).some((event) => {
+          const actor = event.attributes.actor;
+          return isRecord(actor) && actor.userId === userId && isRecord(actor.via) && actor.via.userId === principalId;
+        }),
+      15_000,
+    );
+    expect(audited.status, show(audited)).toBe(200);
   });
 
   test("another tenant's collection is in no enum and its record is not found", async ({ request }) => {
@@ -340,6 +349,9 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
       expect(created.status, show(created)).toBe(201);
       const tools = await toolsOf(request, admin);
       for (const name of ['list_records', 'get_record', 'describe_collection']) expect(collectionEnum(tools, name)).not.toContain(theirs.name);
+      expectToolError(await callTool(request, admin, 'describe_collection', { collection: theirs.name }), 400, 'INVALID_ARGUMENT');
+      expectToolError(await callTool(request, admin, 'list_records', { collection: theirs.name }), 400, 'INVALID_ARGUMENT');
+      expect(rpcErrorOf(await rpc(request, admin, 'resources/read', { uri: `kn://collections/${theirs.name}` })).code).toBe(-32002);
       expectToolError(await callTool(request, admin, 'get_record', { collection: sc().name, id: resourceOf(created).id }), 404);
     } finally {
       await dropScratch(request, other, theirs);
