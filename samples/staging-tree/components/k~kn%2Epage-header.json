@@ -1,0 +1,55 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "The title is the page's one h1, focusable by script so the shell moves focus to it on navigation.",
+    "pattern": "heading"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "PageHeader"
+  },
+  "description": "The page's h1 with a description and actions.",
+  "displayName": "Page header",
+  "events": [],
+  "icon": "layout-grid",
+  "key": "kn.page-header",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "title": {
+        "title": "Title",
+        "type": "string",
+        "x-kn-order": 0
+      },
+      "titleTestId": {
+        "description": "The h1's data-testid.",
+        "title": "Title test id",
+        "type": "string",
+        "x-kn-order": 1
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "Buttons beside the title.",
+      "multiple": true,
+      "name": "actions"
+    },
+    {
+      "description": "Text under the title.",
+      "multiple": false,
+      "name": "description"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

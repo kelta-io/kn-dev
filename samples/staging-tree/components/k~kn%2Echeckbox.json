@@ -1,0 +1,66 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Toggles the checkbox.",
+        "keys": "Space"
+      }
+    ],
+    "notes": "role=\"checkbox\" with aria-checked; give it a label.",
+    "pattern": "checkbox"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Checkbox"
+  },
+  "description": "A checkbox on Radix Checkbox.",
+  "displayName": "Checkbox",
+  "events": [
+    {
+      "description": "The user toggled the control.",
+      "name": "checkedChange",
+      "payloadSchema": {
+        "type": "boolean"
+      }
+    }
+  ],
+  "icon": "check",
+  "key": "kn.checkbox",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "checked": {
+        "title": "Checked",
+        "type": "boolean",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      },
+      "disabled": {
+        "default": false,
+        "title": "Disabled",
+        "type": "boolean",
+        "x-kn-order": 1
+      },
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "x-kn-order": 3
+      },
+      "required": {
+        "default": false,
+        "title": "Required",
+        "type": "boolean",
+        "x-kn-order": 2
+      }
+    },
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,16 @@
+{
+  "audit": false,
+  "category": "cache",
+  "description": "Drop one cache entry on every process that holds it.",
+  "displayName": "Cache entry invalidated",
+  "name": "kn.cache.invalidated",
+  "payloadSchema": "cache-invalidated.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "tenant-or-platform",
+  "since": "p1/05",
+  "stream": "KN_INVAL",
+  "subject": "kn.inval.<cache>.<key>. Spec p1/06 adds kn.inval.principal.<userId> (cache principal, key the user id)",
+  "triggerable": false
+}

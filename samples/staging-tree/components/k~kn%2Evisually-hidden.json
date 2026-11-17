@@ -1,0 +1,35 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Not focusable; screen readers read the text in place.",
+    "pattern": "none"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "VisuallyHidden"
+  },
+  "description": "Text that only screen readers read.",
+  "displayName": "Visually hidden",
+  "events": [],
+  "icon": "square",
+  "key": "kn.visually-hidden",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The hidden text.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

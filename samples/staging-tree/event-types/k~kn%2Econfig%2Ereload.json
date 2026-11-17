@@ -1,0 +1,16 @@
+{
+  "audit": false,
+  "category": "config",
+  "description": "An operator asked every process to rebuild one cached config type wholesale (kn config refresh); handlers take it as a reloaded delivery.",
+  "displayName": "Configuration reload requested",
+  "name": "kn.config.reload",
+  "payloadSchema": "config-reload.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "tenant-or-platform",
+  "since": "p2/41",
+  "stream": "KN_CONFIG",
+  "subject": "kn.config.reload",
+  "triggerable": false
+}

@@ -1,0 +1,37 @@
+{
+  "audit": true,
+  "category": "session",
+  "description": "A rotated refresh token was presented again; its session ended and every grant bound to it was revoked.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "clientId": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "grantsRevoked": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "clientId",
+      "grantsRevoked"
+    ],
+    "type": "object"
+  },
+  "displayName": "Refresh token reused",
+  "lane": "containment",
+  "name": "token.reuse-detected",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-identity"
+  ],
+  "scope": "tenant",
+  "severity": "warning",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.token.reuse-detected",
+  "triggerable": false
+}

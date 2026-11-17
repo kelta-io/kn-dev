@@ -1,0 +1,45 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Closes the dialog.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
+    "pattern": "dialog"
+  },
+  "category": "actions",
+  "description": "A record action on a user: mints a one-time sign-in link the admin hands over.",
+  "displayName": "Create sign-in link",
+  "events": [],
+  "icon": "link",
+  "key": "core.users.sign-in-link",
+  "placements": [
+    "record-action"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "Closes the dialog.",
+        "id": "sign-in-link-close"
+      },
+      {
+        "description": "Copies the link.",
+        "id": "sign-in-link-copy"
+      },
+      {
+        "description": "The minted link.",
+        "id": "sign-in-link-url"
+      }
+    ],
+    "root": "sign-in-link-dialog"
+  },
+  "version": "1.0.0"
+}

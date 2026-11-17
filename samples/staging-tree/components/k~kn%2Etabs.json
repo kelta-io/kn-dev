@@ -1,0 +1,93 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Move and select.",
+        "keys": "Left, Right"
+      },
+      {
+        "action": "Jump to the first or last tab.",
+        "keys": "Home, End"
+      }
+    ],
+    "notes": "A labelled tablist of tabs controlling tabpanels.",
+    "pattern": "tabs"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Tabs"
+  },
+  "description": "A tab list that switches between panels.",
+  "displayName": "Tabs",
+  "events": [
+    {
+      "description": "The user selected a tab.",
+      "name": "valueChange",
+      "payloadSchema": {
+        "type": "string"
+      }
+    }
+  ],
+  "icon": "folder",
+  "key": "kn.tabs",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "title": "Label",
+        "type": "string",
+        "x-kn-order": 1
+      },
+      "tabs": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            },
+            "testId": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "value"
+          ],
+          "type": "object"
+        },
+        "title": "Tabs",
+        "type": "array",
+        "x-kn-order": 2
+      },
+      "value": {
+        "title": "Value",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "label",
+      "tabs",
+      "value"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The tab panels.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

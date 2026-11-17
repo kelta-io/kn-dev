@@ -1,0 +1,12 @@
+{
+  "category": "Automation & Workflows",
+  "copies": [],
+  "dataActions": [],
+  "description": "Configure approval processes and chains",
+  "displayName": "Manage Approvals",
+  "name": "MANAGE_APPROVALS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 20
+}

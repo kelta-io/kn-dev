@@ -1,0 +1,16 @@
+{
+  "category": "Data & Reporting",
+  "copies": [],
+  "dataActions": [
+    "create",
+    "edit",
+    "delete"
+  ],
+  "description": "Create, edit, and delete all records regardless of sharing rules",
+  "displayName": "Modify All Data",
+  "name": "MODIFY_ALL_DATA",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 30
+}

@@ -1,0 +1,65 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "A labelled nav with an ordered list; aria-current=\"step\" on the current step.",
+    "pattern": "navigation"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Stepper"
+  },
+  "description": "The steps of a flow with the current one marked.",
+  "displayName": "Stepper",
+  "events": [],
+  "icon": "list-ordered",
+  "key": "kn.stepper",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "circleTestIdPrefix": {
+        "description": "Step n's circle gets the data-testid <prefix>n.",
+        "title": "Circle test id prefix",
+        "type": "string",
+        "x-kn-order": 2
+      },
+      "current": {
+        "description": "1-based.",
+        "minimum": 1,
+        "title": "Current",
+        "type": "integer",
+        "x-kn-bindable": true,
+        "x-kn-order": 1
+      },
+      "steps": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "title": "Steps",
+        "type": "array",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "current",
+      "steps"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

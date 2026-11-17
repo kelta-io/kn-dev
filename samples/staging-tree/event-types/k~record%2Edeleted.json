@@ -1,0 +1,16 @@
+{
+  "audit": false,
+  "category": "record",
+  "description": "A record was deleted through the write pipeline.",
+  "displayName": "Record deleted",
+  "name": "record.deleted",
+  "payloadSchema": "record-changed.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "tenant",
+  "since": "p1/05",
+  "stream": "KELTA_RECORDS",
+  "subject": "kelta.record.changed.<tenantId>.<collectionName>",
+  "triggerable": false
+}

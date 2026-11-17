@@ -1,0 +1,35 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Text that labels the items after it; not focusable.",
+    "pattern": "none"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "MenuLabel"
+  },
+  "description": "A heading inside a menu.",
+  "displayName": "Menu label",
+  "events": [],
+  "icon": "menu",
+  "key": "kn.menu-label",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The label text.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

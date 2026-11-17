@@ -1,0 +1,49 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Closes an open dialog.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "One h1, the page title; focus moves to it after navigation. The new token's dialog is a WAI-ARIA dialog that returns focus to its opener.",
+    "pattern": "none"
+  },
+  "category": "pages",
+  "description": "The signed-in user's personal access tokens: create one, copy it once, revoke it.",
+  "displayName": "API tokens",
+  "events": [],
+  "icon": "key",
+  "key": "shell.api-tokens",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "Shows a new token once, with Copy.",
+        "id": "api-token-created-dialog"
+      },
+      {
+        "description": "Shown when the user has no token.",
+        "id": "api-tokens-empty"
+      },
+      {
+        "description": "The user's tokens.",
+        "id": "api-tokens-table"
+      },
+      {
+        "description": "Opens the create dialog.",
+        "id": "create-api-token-button"
+      }
+    ],
+    "root": "api-tokens-page"
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,58 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "A pure layout.",
+    "pattern": "none"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Stack"
+  },
+  "description": "Lays its children out in a row or a column with a gap.",
+  "displayName": "Stack",
+  "events": [],
+  "icon": "layers",
+  "key": "kn.stack",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "direction": {
+        "default": "column",
+        "enum": [
+          "column",
+          "row"
+        ],
+        "title": "Direction",
+        "x-kn-order": 0
+      },
+      "gap": {
+        "default": 3,
+        "enum": [
+          1,
+          2,
+          3,
+          4,
+          6
+        ],
+        "title": "Gap",
+        "type": "integer",
+        "x-kn-order": 1
+      }
+    },
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The items.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,239 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Moves through search, filters, sortable headers, rows' links and actions, and the pager.",
+        "keys": "Tab"
+      },
+      {
+        "action": "On a header, sorts by its column; on a row's link, opens its record.",
+        "keys": "Enter"
+      }
+    ],
+    "notes": "The table is labelled by the collection's name; sorted headers carry aria-sort; the results region is aria-busy while it loads; the pager is a labelled nav.",
+    "pattern": "table"
+  },
+  "category": "data",
+  "codeExport": {
+    "module": "@kn/blocks",
+    "name": "RecordList"
+  },
+  "description": "A collection's records with server-side search, filters, sort, pagination and row actions. Its own h1 is the collection's name.",
+  "displayName": "Record list",
+  "events": [],
+  "icon": "table",
+  "key": "kn.record-list",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "collection": {
+        "title": "Collection",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0,
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "collections"
+        }
+      },
+      "columns": {
+        "description": "Field names; default the display field, then up to seven others without the audit fields.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Columns",
+        "type": "array",
+        "uniqueItems": true,
+        "x-kn-order": 2
+      },
+      "filters": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "control": {
+              "enum": [
+                "select",
+                "text",
+                "toggle"
+              ]
+            },
+            "field": {
+              "type": "string"
+            },
+            "filterValue": {
+              "description": "The value the filter sends (any JSON value)."
+            },
+            "label": {
+              "type": "string"
+            },
+            "op": {
+              "description": "A query operator the field's type accepts.",
+              "type": "string"
+            },
+            "options": {
+              "description": "A select's options; the first is the default.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "filterValue": {
+                    "description": "The value this option sends; an option without one adds no filter."
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label",
+                  "value"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "whenOff": {
+              "description": "A toggle's value when off; on adds no filter."
+            }
+          },
+          "required": [
+            "control",
+            "field",
+            "label",
+            "op"
+          ],
+          "type": "object"
+        },
+        "title": "Filters",
+        "type": "array",
+        "x-kn-order": 3
+      },
+      "routes": {
+        "additionalProperties": false,
+        "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "edit": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "list": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "new": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "title": "Routes",
+        "type": "object",
+        "x-kn-order": 1
+      },
+      "rowActions": {
+        "items": {
+          "enum": [
+            "delete",
+            "edit"
+          ]
+        },
+        "title": "Row actions",
+        "type": "array",
+        "uniqueItems": true,
+        "x-kn-order": 4
+      }
+    },
+    "required": [
+      "collection",
+      "routes"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "The delete confirmation's confirm button.",
+        "id": "confirm-dialog-confirm"
+      },
+      {
+        "description": "The table of records.",
+        "id": "data-table"
+      },
+      {
+        "description": "A row's delete action.",
+        "id": "delete-button-{index}"
+      },
+      {
+        "description": "A row's edit action.",
+        "id": "edit-button-{index}"
+      },
+      {
+        "description": "Shown when there are no records.",
+        "id": "empty-state"
+      },
+      {
+        "description": "The load error, with Retry.",
+        "id": "error-message"
+      },
+      {
+        "description": "A filter control.",
+        "id": "filter-{field}"
+      },
+      {
+        "description": "A column header; a button that sorts.",
+        "id": "header-{field}"
+      },
+      {
+        "description": "Opens the new route; hidden when the caller may not create.",
+        "id": "new-button"
+      },
+      {
+        "description": "The pager.",
+        "id": "pagination"
+      },
+      {
+        "description": "A row; a click opens the detail route.",
+        "id": "row-{index}"
+      },
+      {
+        "description": "Searches the display field.",
+        "id": "search-input"
+      }
+    ],
+    "root": "record-list"
+  },
+  "version": "1.0.0"
+}

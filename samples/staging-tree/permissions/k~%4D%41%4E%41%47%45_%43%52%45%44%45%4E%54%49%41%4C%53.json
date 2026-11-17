@@ -1,0 +1,12 @@
+{
+  "category": "Integration & API",
+  "copies": [],
+  "dataActions": [],
+  "description": "Create, rotate and delete stored credentials",
+  "displayName": "Manage Credentials",
+  "name": "MANAGE_CREDENTIALS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 30
+}

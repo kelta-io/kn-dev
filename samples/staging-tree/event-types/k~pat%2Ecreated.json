@@ -1,0 +1,31 @@
+{
+  "audit": true,
+  "category": "api-token",
+  "description": "A personal access token was minted.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "expiresAt": {
+        "format": "date-time",
+        "type": "string"
+      }
+    },
+    "required": [
+      "expiresAt"
+    ],
+    "type": "object"
+  },
+  "displayName": "API token created",
+  "lane": "ordinary",
+  "name": "pat.created",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "tenant",
+  "severity": "info",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.pat.created",
+  "triggerable": false
+}

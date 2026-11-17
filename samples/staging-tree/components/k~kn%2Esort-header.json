@@ -1,0 +1,59 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Sorts by the column.",
+        "keys": "Enter, Space"
+      }
+    ],
+    "notes": "The sorted header carries aria-sort.",
+    "pattern": "columnheader"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "SortHeader"
+  },
+  "description": "A column header whose button sorts by the column.",
+  "displayName": "Sort header",
+  "events": [
+    {
+      "description": "The user asked to sort by the column.",
+      "name": "sort",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "arrow-up-down",
+  "key": "kn.sort-header",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "direction": {
+        "enum": [
+          "ascending",
+          "descending",
+          "none"
+        ],
+        "title": "Direction",
+        "x-kn-order": 1
+      },
+      "label": {
+        "title": "Label",
+        "type": "string",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "direction",
+      "label"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

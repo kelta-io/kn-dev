@@ -1,0 +1,157 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Moves to Edit, the More actions menu button and each editable field's button.",
+        "keys": "Tab"
+      },
+      {
+        "action": "On a field, opens its control; in the control, saves (Ctrl+Enter in a multi-line control).",
+        "keys": "Enter"
+      },
+      {
+        "action": "Cancels an inline edit or closes the menu.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "The display value is the h1; fields are a description list; More actions is a WAI-ARIA menu button; Delete confirms in an alertdialog.",
+    "pattern": "none"
+  },
+  "category": "data",
+  "codeExport": {
+    "module": "@kn/blocks",
+    "name": "RecordDetail"
+  },
+  "description": "One record's fields with inline edit, Edit and Delete, and the record actions a route offers. Its own h1 is the record's display value.",
+  "displayName": "Record detail",
+  "events": [],
+  "icon": "file",
+  "key": "kn.record-detail",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "actions": {
+        "description": "Record action keys shown under More actions.",
+        "items": {
+          "type": "string",
+          "x-kn-ref": {
+            "by": "key",
+            "onDelete": "restrict",
+            "scope": "tenant",
+            "type": "components"
+          }
+        },
+        "title": "Record actions",
+        "type": "array",
+        "uniqueItems": true,
+        "x-kn-order": 3
+      },
+      "collection": {
+        "title": "Collection",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0,
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "collections"
+        }
+      },
+      "id": {
+        "title": "Record id",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 1
+      },
+      "routes": {
+        "additionalProperties": false,
+        "description": "The names of the sibling list, detail, new and edit routes; the shell fills their `collection` and `id` parameters.",
+        "properties": {
+          "detail": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "edit": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "list": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          },
+          "new": {
+            "type": "string",
+            "x-kn-ref": {
+              "by": "key",
+              "onDelete": "restrict",
+              "scope": "tenant",
+              "type": "ui-routes"
+            }
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "title": "Routes",
+        "type": "object",
+        "x-kn-order": 2
+      }
+    },
+    "required": [
+      "collection",
+      "id",
+      "routes"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "The delete confirmation's confirm button.",
+        "id": "confirm-dialog-confirm"
+      },
+      {
+        "description": "The Delete item of the More actions menu.",
+        "id": "delete-button"
+      },
+      {
+        "description": "Opens the edit route; hidden when the caller may not edit.",
+        "id": "edit-button"
+      },
+      {
+        "description": "The load error, with Retry.",
+        "id": "error-message"
+      },
+      {
+        "description": "The list of fields.",
+        "id": "field-values"
+      },
+      {
+        "description": "A field's value with its inline edit button, or its control while editing.",
+        "id": "inline-field-{field}"
+      }
+    ],
+    "root": "record-detail"
+  },
+  "version": "1.0.0"
+}

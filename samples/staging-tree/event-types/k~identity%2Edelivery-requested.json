@@ -1,0 +1,16 @@
+{
+  "audit": false,
+  "category": "identity",
+  "description": "Private durable identity work; no credentials or email content.",
+  "displayName": "identityDeliveryRequested",
+  "name": "identity.delivery-requested",
+  "payloadSchema": "identity-delivery-requested.v1.schema.json",
+  "producers": [
+    "kn-identity"
+  ],
+  "scope": "tenant",
+  "since": "p2/17",
+  "stream": "KN_IDENTITY_WORK",
+  "subject": "kn.identity.delivery-requested.<tenantId>",
+  "triggerable": false
+}

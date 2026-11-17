@@ -1,0 +1,106 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Searches after the debounce.",
+        "keys": "Typing"
+      },
+      {
+        "action": "Opens the list.",
+        "keys": "Down"
+      },
+      {
+        "action": "Move through the options.",
+        "keys": "Up, Down"
+      },
+      {
+        "action": "Chooses the active option.",
+        "keys": "Enter"
+      },
+      {
+        "action": "Closes the list.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "The WAI-ARIA combobox pattern: role=combobox, aria-expanded, aria-activedescendant, a listbox of options. Emptying the text clears the value. The options come from the code-only search prop.",
+    "pattern": "combobox"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Combobox"
+  },
+  "description": "A text input that searches options as the user types and picks one value.",
+  "displayName": "Combobox",
+  "events": [
+    {
+      "description": "Focus left the input.",
+      "name": "blur",
+      "payloadSchema": null
+    },
+    {
+      "description": "The user chose an option, or emptied the text (null).",
+      "name": "change",
+      "payloadSchema": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    }
+  ],
+  "icon": "search",
+  "key": "kn.combobox",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "debounceMs": {
+        "default": 300,
+        "minimum": 0,
+        "title": "Debounce (ms)",
+        "type": "integer",
+        "x-kn-order": 4
+      },
+      "disabled": {
+        "default": false,
+        "title": "Disabled",
+        "type": "boolean",
+        "x-kn-order": 3
+      },
+      "placeholder": {
+        "title": "Placeholder",
+        "type": "string",
+        "x-kn-order": 2
+      },
+      "selectedLabel": {
+        "description": "The selected value's label, shown while the list is closed.",
+        "title": "Selected label",
+        "type": [
+          "string",
+          "null"
+        ],
+        "x-kn-order": 1
+      },
+      "value": {
+        "title": "Value",
+        "type": [
+          "string",
+          "null"
+        ],
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "value"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

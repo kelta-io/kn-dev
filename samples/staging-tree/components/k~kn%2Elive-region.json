@@ -1,0 +1,47 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "role=\"status\" (polite) or an assertive live region.",
+    "pattern": "status"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "LiveRegion"
+  },
+  "description": "Announces a message to screen readers without moving focus.",
+  "displayName": "Live region",
+  "events": [],
+  "icon": "info",
+  "key": "kn.live-region",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "message": {
+        "title": "Message",
+        "type": "string",
+        "x-kn-order": 0
+      },
+      "politeness": {
+        "default": "polite",
+        "enum": [
+          "assertive",
+          "polite"
+        ],
+        "title": "Politeness",
+        "x-kn-order": 1
+      }
+    },
+    "required": [
+      "message"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

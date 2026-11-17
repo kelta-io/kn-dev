@@ -1,0 +1,29 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Each toast is role=\"status\" (polite) inside a labelled notifications region; toasts never take focus.",
+    "pattern": "status"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Toaster"
+  },
+  "description": "Where toasts appear; the shell renders one.",
+  "displayName": "Toaster",
+  "events": [],
+  "icon": "info",
+  "key": "kn.toaster",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

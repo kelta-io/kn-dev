@@ -1,0 +1,78 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Cycles inside the dialog.",
+        "keys": "Tab"
+      },
+      {
+        "action": "Closes it; focus returns to the opener.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "aria-modal, labelled by the title, described by the description; focus is trapped while open.",
+    "pattern": "dialog"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Dialog"
+  },
+  "description": "A modal dialog with a title, a description, content and footer buttons.",
+  "displayName": "Dialog",
+  "events": [
+    {
+      "description": "The dialog asks to open or close (Escape, the close button).",
+      "name": "openChange",
+      "payloadSchema": {
+        "type": "boolean"
+      }
+    }
+  ],
+  "icon": "layers",
+  "key": "kn.dialog",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "description": {
+        "title": "Description",
+        "type": "string",
+        "x-kn-order": 2
+      },
+      "open": {
+        "title": "Open",
+        "type": "boolean",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      },
+      "title": {
+        "title": "Title",
+        "type": "string",
+        "x-kn-order": 1
+      }
+    },
+    "required": [
+      "open",
+      "title"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The dialog's content.",
+      "multiple": true,
+      "name": "children"
+    },
+    {
+      "description": "Buttons at the bottom.",
+      "multiple": true,
+      "name": "footer"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

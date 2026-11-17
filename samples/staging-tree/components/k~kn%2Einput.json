@@ -1,0 +1,80 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Edits the text.",
+        "keys": "Typing"
+      }
+    ],
+    "notes": "A native input; give it a visible label (Field does).",
+    "pattern": "textbox"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Input"
+  },
+  "description": "A single-line text input with the catalog's look.",
+  "displayName": "Input",
+  "events": [
+    {
+      "description": "Focus left the input.",
+      "name": "blur",
+      "payloadSchema": null
+    },
+    {
+      "description": "The text changed.",
+      "name": "change",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "pencil",
+  "key": "kn.input",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "disabled": {
+        "default": false,
+        "title": "Disabled",
+        "type": "boolean",
+        "x-kn-order": 2
+      },
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "x-kn-order": 5
+      },
+      "placeholder": {
+        "title": "Placeholder",
+        "type": "string",
+        "x-kn-order": 1
+      },
+      "readOnly": {
+        "default": false,
+        "title": "Read only",
+        "type": "boolean",
+        "x-kn-order": 3
+      },
+      "required": {
+        "default": false,
+        "title": "Required",
+        "type": "boolean",
+        "x-kn-order": 4
+      },
+      "value": {
+        "title": "Value",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

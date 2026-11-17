@@ -1,0 +1,23 @@
+{
+  "audit": true,
+  "category": "platform",
+  "description": "A tenant was provisioned.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "required": [],
+    "type": "object"
+  },
+  "displayName": "Tenant created",
+  "name": "tenant.created",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "platform",
+  "severity": "info",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.platform.tenant.created",
+  "triggerable": false
+}

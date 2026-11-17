@@ -1,0 +1,44 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Labelled by its tab.",
+    "pattern": "tabpanel"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "TabsPanel"
+  },
+  "description": "One tab's panel.",
+  "displayName": "Tabs panel",
+  "events": [],
+  "icon": "folder",
+  "key": "kn.tabs-panel",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "value": {
+        "title": "Value",
+        "type": "string",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "value"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The panel's content.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

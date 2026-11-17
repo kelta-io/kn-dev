@@ -1,0 +1,12 @@
+{
+  "category": "User & Group Management",
+  "copies": [],
+  "dataActions": [],
+  "description": "Define delegated-admin scopes for scoped user management",
+  "displayName": "Manage Delegated Admins",
+  "name": "MANAGE_DELEGATED_ADMINS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 40
+}
