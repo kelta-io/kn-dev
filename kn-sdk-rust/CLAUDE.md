@@ -1,11 +1,16 @@
 # kn-sdk-rust — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo.
+`kn-sdk-rust/` is a directory of the kn-dev monorepo (kn-dev spec ops/monorepo). The platform guide
+is the root [`CLAUDE.md`](../CLAUDE.md): read it first. Git, CI and releases follow the root guide
+and [`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to the SDK.
+Paths below are relative to `kn-sdk-rust/` unless they start at the kn-dev root.
 
 **Security paths** (`crates/kn-service/src/assertion.rs`, `crates/kn-service/src/internal.rs`,
-`crates/kn-config/src/lib.rs`, `crates/kn-egress/`, `crates/kn-jose/` (among them `src/system_call.rs`, kn-dev spec p4/07 C9), `crates/kn-module/`, `crates/kn-routes/`, `crates/kn-js-engine/` and its build `scripts/build-wasm-guests.sh` (kn-dev spec p4/11), `.github/`; see `.github/CODEOWNERS`): human review, never
-auto-merge. Check a PR that touches them ~10 minutes after creating it.
+`crates/kn-config/src/lib.rs`, `crates/kn-revocation/`, `crates/kn-egress/`, `crates/kn-jose/` (among them `src/system_call.rs`, kn-dev spec p4/07 C9), `crates/kn-module/`, `crates/kn-routes/`, `crates/kn-js-engine/` and its build `scripts/build-wasm-guests.sh` (kn-dev spec p4/11); the list is the root `.github/security-paths.yaml`): human review; auto-merge waits for it:
+the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 10).
+
+**The mirror.** `kelta-io/kn-sdk-rust` is a read-only release mirror, written by the SDK release
+(Releases, below) from `mirror/`'s templates. It takes no PRs: changes go to kn-dev.
 
 ## Package map
 
@@ -21,7 +26,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 | `crates/kn-nats` | `Nats` (connection, `Publisher` impl), `PlatformEvent`/`EventContext`, `streams` (`StreamDecl`, `CORE_STREAMS`, `provision`, `check`; `audit`: `KN_AUDIT`'s no-expiry WorkQueue), `work` (`Work`, `WorkHandler`: an explicit-ack pull consumer with redelivery, nak delay, handler timeout and a dead letter on the last delivery, spec p1/05, p2/11), `buckets` (`KvDecl`, `KN_REVOCATIONS`, `CORE_BUCKETS`, `provision`, `check`), `Nats::connects` (changes on every reconnect), `check_tenant`, `Broadcast`, `StaleFilter`, `ConsumerMetrics`, `config` (`ConfigChanged`, `ConfigRegistry`, `ConfigDelivery`, `ConfigDispatcher`, `ConfigSubscription::with_backstop`, `local_echo`; `ConfigReload`, `RELOAD_SUBJECT`, `reload_message`, `enqueue_reload`/`enqueue_platform_reload`: `kn.config.reload`, a `Reloaded` delivery to one collection's handlers, spec p2/41), `testing` (`NatsServer` (a container per test), `SharedNats` (one JetStream account of the host's shared server per test), `config_delivery`, `reloaded_delivery`, `requested_reload_delivery`) | p1/05, p1/04, p1/10, p2/41 |
 | `crates/kn-jsonapi` | JSON:API 1.1 for every API route (agent guide rule 2): `negotiate` (`Policy`: families, implementation parameters, `ext`; `check_accept` `406`, `check_content_type` `415`, `admit` `400`; `Negotiate`, the tower layer), `QueryParams` (the admitted parameters, an extractor), `document` (`Resource`, `Relationship`, `Identifier`, `Document`, `ErrorObject`/`Source`, `errors`, `render`, `Rendered`: the one renderer, `application/vnd.api+json` and `jsonapi.version` `1.1`), `links` (`LinkBuilder`: `/{slug}/api/…` percent-encoded, `page_links`, `page_meta`), `check` (the document validator services use in tests) | p2/40 |
 | `crates/kn-routes` | the edge route table (`RouteTable`, `Route`, `RoutesFile`, `Pattern`) and the one validator `kn migrate` and kn-edge share (`validate`, `ApiPrefixes`, `top_level_segments`; a `ws` route is GET-only, a service target, auth `required`, cors `edge`, spec p2/02 E1; a `guest` route is `core`-owned, tenant-scoped, untagged `admin`, spec p2/25; an owner is a package name or `module:<moduleId>`, the only owner with a colon; the handler `module-routes`: at most one route, `tenant: true`, a path ending `/**`, kn-dev spec p4/06 C3, C9; the base `isolated-ui` (`Base::IsolatedUi`, the isolated host of `edge.isolated-ui.origin`, kn-dev spec p4/14 C3): a `core` route, `tenant: true`, methods `GET`/`HEAD` only, target `kn-core`, auth `public`, no `forwardCredentials`, cors `upstream`, kind `http`, profile `isolated-ui`; a module route is never on it); `module` (kn-dev spec p4/06 C1, C3, C4: `check`/`check_value` of a module version's `module-routes.json`, every `FileProblem` with kn-protocol's `constraint` and a JSON `pointer`; `ModuleRoutesFile`/`ModuleRoute`/`Access`; `compile(module_id, &file)`, the derived routes sorted by id: owner `module:<moduleId>`, target `kn-core`, cors `edge`, profile `module`, `readMs` `timeoutMs + 5000`, a stream's `idleMs` the maximum; `check_set` over a tenant's installs, in core's apply; `check_document` over the tenant document's flat `moduleRoutes`, in the edge; `find`: the best match for a path and method). `Service` names `kn-cli` (kn-cli's static files, kn-dev spec p5/19 C25), `kn-core`, `kn-identity`, `kn-notify` and `kn-shell`, and stays closed: a module route targets `kn-core`, and the edge has no module upstream (C12); `policies` (the route-check Cedar schema, a copy of kn-protocol's `cedar/edge-route.cedarschema`, and `compile`: strict validation; the `route` action's context `{amr}` (`oidc`, `pat` or `service`, spec p2/01, kn-dev spec p4/02): an evaluator must set it, or the request does not validate) | p1/10, p2/01, p2/25, kn-dev p4/06, p4/14, p5/19 |
-| `crates/kn-audit` | audit events: `AuditEvent::builder`, `AuditEnvelope`, `details` (typed `details`, `problems_for(producer)` against the catalog), `catalog` (64 entries, kn-protocol's file vendored; the module entries of kn-dev spec p4/01 C20, p4/02 C16, C25, p4/03 C31 (`tenant-module.*`) and p4/04 C20, C31 (`tenant-module.degraded`, `.recovered`, `.settings-changed`; `vault-credential.read`'s module fields, C24); `audit.retention-applied`, kn-dev spec p3/04 C10; `config-git.push-requested`, `config-git.content-sent`, `config-git.pushed`, kn-dev spec p3/15 C14; `FileEntry`'s `triggerable`, `read_permission` and `input_schema`, kn-dev spec p3/09 C2), `digest`, `AuditQueue` with `enqueue` / `enqueue_decided` / `enqueue_platform` / `enqueue_intake`, `CapacityView` (lanes, storage states, member limit; memory only), `PendingStore`, `pending::PendingPass` over a `PassSource`, `receipts` (the lookup's wire form), `check_received` (the writer's semantic check), `testing` (pending DDL) | p2/11 |
+| `crates/kn-audit` | audit events: `AuditEvent::builder`, `AuditEnvelope`, `details` (typed `details`, `problems_for(producer)` against the catalog), `catalog` (64 entries, kn-protocol's `schemas/events/event-types.v1.yaml` read through the link `catalog/event-types.v1.yaml`; the module entries of kn-dev spec p4/01 C20, p4/02 C16, C25, p4/03 C31 (`tenant-module.*`) and p4/04 C20, C31 (`tenant-module.degraded`, `.recovered`, `.settings-changed`; `vault-credential.read`'s module fields, C24); `audit.retention-applied`, kn-dev spec p3/04 C10; `config-git.push-requested`, `config-git.content-sent`, `config-git.pushed`, kn-dev spec p3/15 C14; `FileEntry`'s `triggerable`, `read_permission` and `input_schema`, kn-dev spec p3/09 C2), `digest`, `AuditQueue` with `enqueue` / `enqueue_decided` / `enqueue_platform` / `enqueue_intake`, `CapacityView` (lanes, storage states, member limit; memory only), `PendingStore`, `pending::PendingPass` over a `PassSource`, `receipts` (the lookup's wire form), `check_received` (the writer's semantic check), `testing` (pending DDL) | p2/11 |
 | `crates/kn-egress` | the outbound guard for a destination a tenant chose (kn-dev spec p3/05 C18): `Egress::send(&Policy, Request, Limits)` (`https` only, no userinfo, `net.egress.allowed-ports`; one lookup through `Lookup`, every address checked as itself and, for IPv6, as the IPv4 it embeds, against `net.egress.denied-cidrs`, Teredo refused; an exact `host:port` of `net.egress.allowed-hosts` skips both checks; connects only to the checked addresses; no proxy, no redirect, no pooled connection; connect and total timeouts and the body cap), `Egress::send_streaming(&Policy, Request, StreamLimits)` (the same guard; answers at the response head within `head`; `Streamed::body` yields each chunk unbuffered and ends with one `Err` at the `idle` timeout between chunks, the optional `total` deadline or the `max_body` cap counted while streaming; a `Content-Length` over the cap is refused first) and `Egress::upgrade` (an HTTP/1.1 upgrade request under the same guard and address pinning: `Upgrade::Switched` gives the `101`'s raw headers and the connection as `UpgradedIo`, and the caller checks `Sec-WebSocket-Accept`, the subprotocol and extensions itself; any other status is `Upgrade::Answered`, a streamed answer; kn-dev spec p4/06 C14), `EgressError::code` (the credential-test codes), `Policy`/`Cidr`, `Roots` (webpki plus `KN_TLS_EXTRA_CA_FILE`, `EXTRA_CA_VAR` for a service's `ServiceVars`; `client_config`, `extra` for another TLS stack). A security path (CODEOWNERS) | kn-dev p3/05, p4/06 |
 | `crates/kn-jose` | ES256 and RS256 JWS on `aws-lc-rs` for the calls the platform signs (kn-dev spec p4/02, p4/07): `SigningKey` (`generate`: a P-256 key and its PKCS#8 as `Secret<Vec<u8>>` to seal; `from_pkcs8`; the `kid` is the RFC 7638 thumbprint, derived from the private key), `jwk` (`PublicKey`, `KeySet`: M3's usable keys of a JWK set, 64 KiB cap, and the document core serves), `jws` (`decode`, `check_header`: `typ`, then `alg` `ES256` before any key lookup, no `crit`, a `kid`), `cache` (`JwksCache` over a `KeySource`, spec p1/10 → Keys: staleness, unknown-`kid` single flight at most once per `Intervals::min_refresh`, a failed fetch keeps the old set, `KeyLookup::Unavailable` `503`), `call` (`CallClaims::bind`/`sign`, `normalize_base_url`, `path_escapes`: C7–C10; `RouteClaim` (`key`, `url`, `client` on a public route), `CallSubject::route`, `is_route_path`, `CallClaims::route_matches_path`: the `route` claim of a route call, kn-dev spec p4/06 C14; a native module's base, kn-dev spec p4/07 C15: `native_base`/`native_module_id`/`is_native_base` (`kn-native://<module id>`), `native_request_url` (`htu`: the native base and what follows the native address), `CallClaims::bind_platform` (the one platform-scope call, `POST /credential-tests/{type}`: `scope: "platform"`, no `tenant_id`/`tenant_slug`, which are `Option`s), `USER_TYPE_SYSTEM`/`SOURCE_PORT`: a port call's `caller`), `verify` (`CallVerifier`: a module's M1–M12 and M14 in order (M14, kn-dev spec p4/06 C15: a `route` claim exactly on a call at or below `{base path}/routes`, after M12), `VerifiedCall::route`, `ReplayGuard` (async, boxed `AdmitFuture`, `admit -> Result<Admitted, Refused>`: `Seen` is M12's `401`, `Full` is `CallError::Unavailable` `503`; `MemoryReplayGuard::new(bound)`, default `DEFAULT_MAX_REPLAY_ENTRIES` 100000, evicts only expired entries, kn-dev spec p4/10 C10; `verify` and `verify_with` are async); a native base as the audience (kn-dev spec p4/07 C18): no `Kn-Access-Token` or `ath` (M10), then after M14 M13's claims part, `scope` only on a native credential test (`VerifiedCall::is_platform_scope`), the tenant claims everywhere else, a native `sub` its module id; tests run kn-protocol's `module-call-vectors.json`, vendored in `tests/fixtures/`), `grant` (core's principal grant request: `GrantClaims::sign`, `grant::verify` for kn-identity, C20), `system_call` (kn-dev spec p4/07 C9: the `Kn-System-Call` of core's `POST /internal/port-calls`, RS256 with kn-identity's access-token ring, `aud` the fixed `kn-internal://kn-core/internal/port-calls`; kn-identity signs with `SystemCallKey::from_pkcs1_der` and `system_call::sign` or `SystemCallClaims::bind`/`sign`; core checks S1–S9 with `SystemCallVerifier` (`admit`: S1, S2 before any key lookup; async `finish` and `verify_with`, answering `SystemCallError::{Refused, Unavailable}` (a full replay guard is `503`); `finish` with the key it found for `kid`, or `verify_with` an `RsaKeySet`; the `jti` in a `ReplayGuard`), answering `VerifiedSystemCall { sub, tenant_id, .. }`; tests run kn-protocol's `system-call-vectors.json`, vendored in `tests/fixtures/`, and reproduce its token byte for byte). A security path (CODEOWNERS) | kn-dev p4/02, p4/06, p4/07 |
 | `crates/kn-extension` | the Rust guest SDK of the WIT world `kn:extension/write@1.0.0` (kn-dev spec p4/11): `Extension` (`before_save`, `before_delete`, `validate`, each with a default: allow, no problems), `export!`, `Write` (`before`/`after`/`settings` as `serde_json::Value`), `Problem`, `SaveVerdict`, `DeleteVerdict`, `records::get`/`find` and `ReadError`, `log`; wit-bindgen's output in `bindings` (the WIT is read in place: `wit/` is a link to kn-protocol's `wit/`). Its own version (`0.1.0`), not the workspace's (→ Guest crates). The conformance stubs `stub/` (`kn-extension-stub.wasm`) and `stub-net/` (`kn-extension-net.wasm`, imports `wasi:sockets`) are members too, built for `wasm32-wasip2` with the profile `wasm-guest` | kn-dev p4/11 |
@@ -68,7 +73,7 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
   envelope; it takes `PayloadTooLarge` for the limit), else a bare `413`.
 - **Collation `C`** (spec p1/08 X10). `migrate`'s role-contract check and `serve`'s schema check
   refuse a database whose collation or ctype is not `C`; `TestDatabase::provision` refuses a
-  test cluster that is not (kn-dev `scripts/test-db.sh up` makes one).
+  test cluster that is not (`scripts/test-db.sh up` at the kn-dev root makes one).
 - **Knobs are settings, read live.** A library that takes a runtime knob takes it as
   `impl Into<kn_config::Live<T>>` and reads it at each use (`RelaySettings`,
   `BroadcastSettings`, `Timings`, `TxTimeouts`); a fixed value converts with `.into()`. Only
@@ -191,8 +196,11 @@ auto-merge. Check a PR that touches them ~10 minutes after creating it.
 
 ## Tests
 
-`/verify` runs everything. kn-db's integration tests (`crates/kn-db/src/tests.rs`) need
-Postgres and PgBouncer: `eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"` first. Each test gets
+Run cargo from the kn-dev root, one crate at a time (`-p <crate>`), never the whole workspace
+locally: `python3 scripts/affected.py --base origin/main` prints what a change affects. CI runs the
+SDK as the `sdk` test shard of the root `.github/workflows/ci.yml`. kn-db's integration tests
+(`crates/kn-db/src/tests.rs`) need Postgres and PgBouncer: `eval "$(scripts/test-db.sh up)"` at the
+kn-dev root first. Each test gets
 its own `#[sqlx::test(migrations = false)]` database, provisioned by
 `kn_db::testing::TestDatabase`. Unit tests sit next to the code (`#[cfg(test)] mod tests`);
 `kn_service::testing::TestProcess` runs a `Process` on a loopback port with a signal channel.
@@ -203,9 +211,9 @@ kn-outbox's integration tests (`crates/kn-outbox/tests/it.rs`) use `TestOutbox` 
 double, or a real NATS server; kn-nats' tests start `NatsServer` (Docker, `nats-server -js`,
 published on the network gateway like the CI databases). kn-outbox's dev-dependency on kn-nats
 is a cycle Cargo allows. `tests/crash.rs` is the crash suite (spec p1/05 C1–C3): `#[ignore]`, so
-pull requests skip it. `.github/workflows/nightly.yml` runs it every night at 03:37 UTC and on
-demand (`gh workflow run nightly.yml`): the org template with `run-ignored: only` runs every
-ignored test of the workspace, and `.config/nextest.toml` runs each crash scenario alone. Locally,
+pull requests skip it. The root `.github/workflows/nightly.yml` runs it every night at 03:37 UTC
+and on demand (`gh workflow run nightly.yml`): it runs every test of the workspace, the ignored
+ones too, and the root `.config/nextest.toml` runs each crash scenario alone. Locally,
 after `test-db.sh up`: `cargo nextest run -p kn-outbox --test crash --run-ignored only`. Its child
 processes are the test binary itself (`KN_OUTBOX_CRASH_ROLE`). A new `#[ignore]`d test runs in
 the nightly job too. The queue tables' shape is the insta snapshot
@@ -254,22 +262,27 @@ when there is no creds file. No `stop`/`kill`/`restart`: a test of an outage kee
 
 ## Releases
 
-The Phase 2 release hold ended 2026-11-06 (Craig). After a merge to `main`, tag it (`vX.Y.Z`,
-the workspace version) and create the GitHub release; consumers pin that tag. Pin an exact
-commit only for something unreleased. CI runs `cargo semver-checks`
-against the latest tag, so a breaking change needs a major (or, before 1.0, minor) bump.
+In-tree crates (kn-core, kn-identity, kn-edge, kn-notify, `kn`) use the SDK through path
+dependencies, so an SDK change reaches them in the same commit. A release is needed only for
+out-of-tree modules (kn-dev spec ops/monorepo D9). Every crate under `crates/` keeps its own
+`version`, all equal (0.40.0 at the move); the guest crates keep theirs (Guest crates, below).
 
-**The wasm guests are release assets** (kn-dev spec p4/11): after the tag, build them from the
-tagged commit and attach them, so kn-core vendors the engine and the stubs from the release:
+`.github/workflows/sdk-release.yml` releases the SDK. Dispatch it on `main` twice: the first run
+opens the version bump PR; after that PR merges, the second runs `cargo semver-checks`, exports and
+tests the mirror tree (`scripts/monorepo/export.sh`), tags kn-dev `sdk-rust/v<version>`, pushes the
+commit `mirror: kn-dev@<sha>` and tag `v<version>` to `kelta-io/kn-sdk-rust`, and tags the
+`kn-conformance` and `kn-module-stub` images `:<version>`. Out-of-tree modules pin
+`git = "https://github.com/kelta-io/kn-sdk-rust", tag = "vX.Y.Z"`. CI's `SDK semver` job runs
+`cargo semver-checks` against the last `sdk-rust/v*` tag, so a breaking change needs a major (or,
+before 1.0, minor) bump. CI's `SDK mirror` job builds and tests the export on every PR that
+affects the SDK.
 
-```bash
-git checkout vX.Y.Z && scripts/build-wasm-guests.sh all
-diff target/wasm-guests/kn-js-engine.wasm.sha256 crates/kn-js-engine/kn-js-engine.wasm.sha256
-gh release upload vX.Y.Z target/wasm-guests/*.wasm target/wasm-guests/*.wasm.sha256
-```
-
-The engine's digest is the committed one, and the stubs' digests move only when `kn-extension`,
-a stub, the root lock file's entries for them or the toolchain do.
+**The wasm guests** (kn-dev spec p4/11) are not release assets. kn-core
+(`kn-core/crates/core-wasm/engine/`) and kn-sdk-web (`kn-sdk-web/packages/extension/engine/`)
+commit a copy of the engine, and CI fails unless each copy is the build of
+`crates/kn-js-engine/kn-js-engine.wasm.sha256`. A change that moves the engine copies it to both in
+the same PR. The stubs' digests move only when `kn-extension`, a stub, the root lock file's entries
+for them or the toolchain do.
 
 NATS connection readiness: `Nats::wait_connected` checks the client's actual state on events
 and a bounded timer, within the caller's original deadline. In async-nats 0.51 the Connected
@@ -286,7 +299,7 @@ caller connection deadlines remain unchanged; container restart keeps its chosen
 
 ## Phase 2 API-prefix contract
 
-`kn_routes::ApiPrefixes::contract()` parses the vendored kn-protocol ownership list once.
+`kn_routes::ApiPrefixes::contract()` parses kn-protocol's ownership list once.
 Map values are package owner names, including future services not represented by the current
 `Service` enum. Both edge and migrate must validate against this same list; Core's reserved
 collection names use its keys. `crates/kn-routes/public-api` is a link to kn-protocol's
@@ -294,7 +307,7 @@ collection names use its keys. `crates/kn-routes/public-api` is a link to kn-pro
 fields, names, duplicate/unsorted segments and empty descriptions.
 
 The source workspace version is 0.16.0 because the public map's value type changed from
-`Service` to `String`. Consumers pin one tag or exact commit for all shared SDK crates.
+`Service` to `String`. An out-of-tree consumer pins one mirror tag for all SDK crates.
 
 `HttpLayers::set_timeout(Live<Duration>)` reads the timeout on every request. Build the live
 value from `Settings::live_platform()` when configuring the source itself: that view holds a
@@ -320,7 +333,7 @@ handlers alone restore state. Nats weakly holds callbacks, so dropping the ownin
 removes its hook. Callbacks must remain short and never perform remote I/O.
 
 Source version 0.18.0 adds the closed `ColumnType::TextArray` variant for p2/15. This
-extends an exhaustively matchable enum; Consumers pin one SDK tag or exact source for all
+extends an exhaustively matchable enum; an out-of-tree consumer pins one mirror tag for all
 crates.
 
 ## P2/17 prepared security transactions
@@ -439,15 +452,15 @@ variant change public types, so the workspace version is 0.32.0.
 sandbox**: they compile to WebAssembly and run inside it, never in a host process. Source
 version 0.34.0 adds them; no other crate changes.
 
-- **Layout.** `kn-extension` and its two stubs are members of the root workspace, so `/verify`
-  builds, lints and tests them for the build machine. There, wit-bindgen's imports are stubs (a
+- **Layout.** `kn-extension` and its two stubs are members of the root workspace, so the `sdk`
+  shard builds, lints and tests them for the build machine. There, wit-bindgen's imports are stubs (a
   host function panics) and `export!` only checks the type, so an extension's own logic is
   unit-tested without a host. The stubs are built as guests with the root profile `wasm-guest`
   (`panic = "abort"`, LTO, one codegen unit). They are members, not workspaces of their own,
   because cargo hashes the absolute path of a path dependency outside the workspace into every
   symbol: the stub's digest would differ per checkout. The engine **is** a workspace of its own
-  (`Cargo.toml` → `exclude`), with its own `Cargo.lock` and release profile: it depends on no
-  crate of this repo, and its `host/` links wasmtime.
+  (the root `Cargo.toml` → `exclude`), with its own `Cargo.lock` and release profile: it depends
+  on no crate of the workspace, and its `host/` links wasmtime.
 - **The lint rule.** The workspace's `unsafe_code = "forbid"` binds every host crate. A guest
   cannot keep it: wit-bindgen's output is `unsafe` (the canonical ABI's raw pointers and exported
   `extern "C"` functions). So a guest crate sets its own `[lints]` with `unsafe_code = "deny"` and
@@ -460,15 +473,16 @@ version 0.34.0 adds them; no other crate changes.
   workspace's. A component's digest covers the version of every crate in it (it is part of the
   symbol names), so a guest SDK that moved with every release would move every module's digest
   with it. Bump `kn-extension` (semver) only when the crate changes.
-- **Build and test.** `scripts/build-wasm-guests.sh [stubs|engine|all]` builds into
-  `target/wasm-guests/`, reproducibly: the pinned toolchain, `--locked`, remapped paths, wasi-sdk
-  by digest. `scripts/build-wasm-guests.sh clippy` lints the guest workspaces, and
-  `cargo test --release --locked --manifest-path crates/kn-js-engine/Cargo.toml -p kn-js-engine-host`
-  runs the built engine and stubs in wasmtime (`KN_WASM_GUESTS` names another directory). The
-  root `/verify` does not run these (its skill lists them); `.github/workflows/wasm-guests.yml`
-  does, on every PR that touches a guest, a root manifest or lock file, the toolchain or
-  `deny.toml`: two builds in two directories with one digest, the engine's equal to the committed
-  one, then clippy, the tests, and `cargo deny` on the engine's workspace.
+- **Build and test** (from the kn-dev root). `kn-sdk-rust/scripts/build-wasm-guests.sh
+  [stubs|engine|all]` builds into `target/wasm-guests/`, reproducibly: the pinned toolchain,
+  `--locked`, remapped paths, wasi-sdk by digest. `kn-sdk-rust/scripts/build-wasm-guests.sh clippy`
+  lints the guest workspaces, and `cargo test --release --locked --manifest-path
+  kn-sdk-rust/crates/kn-js-engine/Cargo.toml -p kn-js-engine-host` runs the built engine and stubs
+  in wasmtime (`KN_WASM_GUESTS` names another directory). The shards do not run these; the root
+  `ci.yml`'s `Wasm guests` job does, on every PR that touches a guest, a stub, the engine's vendored
+  copy, a root manifest or lock file, the toolchain or `deny.toml`: two builds in two directories
+  with one digest, the engine's equal to the committed one, then clippy, the tests, and `cargo deny`
+  on the engine's workspace.
 - **The engine's digest is committed** (`crates/kn-js-engine/kn-js-engine.wasm.sha256`). A change
   that moves it (the engine's source, its lock file, the toolchain, wasi-sdk, the WIT) commits the
   new one in the same PR, or CI fails. `crates/kn-js-engine/BUILD.md` lists the inputs and what
@@ -486,10 +500,10 @@ no other crate's public API changes (0.33.0's async, bounded kn-jose replay guar
   kn-protocol's directories and files (kn-dev spec ops/monorepo D6; `monorepo/symlinks.txt`); the SDK
   mirror export dereferences them. The typify
   types in `kn-module/src/protocol/generated.rs` are checked in; a test regenerates and compares.
-- **Images.** `.github/workflows/images.yml` calls kn-dev's `rust-ci.yml` twice with `image: true`
-  and `image-context: ../..` (each Dockerfile builds from the workspace root): on a `v*` tag it
-  pushes `ghcr.io/kelta-io/kn-conformance` and `ghcr.io/kelta-io/kn-module-stub` as `:<version>`
-  and `:<commit>`. Locally: `docker build -f crates/kn-conformance/Dockerfile .`.
+- **Images.** The root `ci.yml`'s `Images` job builds each Dockerfile with the kn-dev root as its
+  context and, on a push to `main`, pushes `ghcr.io/kelta-io/kn-conformance` and
+  `ghcr.io/kelta-io/kn-module-stub` as `:<commit>`; the SDK release adds `:<version>`. Locally,
+  from the kn-dev root: `docker build -f kn-sdk-rust/crates/kn-conformance/Dockerfile .`.
 - **The kit's own test.** `kn_conformance::tests::stub_passes_every_check` runs every check
   against the stub in process; `each_check_fails_against_a_module_that_breaks_it` breaks one
   property per case. A change to the stub, a check or the protocol runs both.

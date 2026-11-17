@@ -78,7 +78,7 @@ spec 05's `events.outbox.*` in kn-identity's namespace.
 - **Dead rows:** `kn_outbox::dead::{list_in, replay_in, discard_in}` with
   `store::outbox_schema()`, in a `PlatformTx`. The operator command is kn-dev's
   `kn outbox dead` naming the schema `identity`, next to core's (spec 09b → kn-identity's outbox →
-  Operations). It is built in kn-dev's `kn`, not in this repo. Replaying a marker after its
+  Operations). It is built in `kn` (the kn-dev root's `kn/`), not in kn-identity's crates. Replaying a marker after its
   `expiresAtMs` is harmless: the edge drops it at `expiresAtMs`.
 
 ## Tests
@@ -89,4 +89,4 @@ spec 05's `events.outbox.*` in kn-identity's namespace.
 | (Storage) the schema's conventions | `it::outbox::identity_schema_follows_the_conventions` (`check_catalog` on `identity`, with `catalog_exceptions_in`) |
 | C18 `identity_outbox::it::bucket_failure_stalls_only_the_identity_relay` | `it::outbox::bucket_failure_stalls_only_the_identity_relay`: NATS 2.11 with core's streams and no `KN_REVOCATIONS`; kn-identity's relay and a second kn-outbox `Relay` over core's tables (`public`, as kn-core runs it) on the same database and NATS. Core's three events reach `KN_INVAL` while the marker stays in `identity.outbox` with no dead row; once the bucket exists the marker drains and `j.<jti>` holds spec 10's value |
 | C18 `identity_revocation::it::markers_are_enqueued_in_the_revoking_tx` | `it::revoke::markers_are_enqueued_in_the_revoking_tx` |
-| C18 `kn::tests::identity_markers_are_relayed` | kn-dev `kn` (not this repo) |
+| C18 `kn::tests::identity_markers_are_relayed` | `kn/` (not kn-identity's crates) |

@@ -148,7 +148,7 @@ output needs it. `write.capability` picks a behavior and `write.settings` carrie
 
 ```bash
 rustup target add wasm32-wasip2
-crates/core-wasm/tests/guest/build.sh     # writes tests/probe.wasm and tests/probe.wasm.sha256
+kn-core/crates/core-wasm/tests/guest/build.sh   # writes tests/probe.wasm and tests/probe.wasm.sha256
 ```
 
 CI does not rebuild it; `the_probe_is_the_vendored_build` checks the vendored file against its
@@ -163,9 +163,10 @@ are driven by hand (`Epoch::Manual`, `Sandbox::tick`, a manual `Clock`). The one
 
 ## JavaScript (`js.rs`)
 
-- `engine/kn-js-engine.wasm` is kn-sdk-rust's `crates/kn-js-engine`, vendored with its `sha256`
-  and the tag that built it (`engine/SOURCE`). `Sandbox::start` recomputes the digest and refuses
-  to start on a mismatch. CI's `engine-provenance` rebuilds it from that tag and compares.
+- `engine/kn-js-engine.wasm` is the build of `kn-sdk-rust/crates/kn-js-engine/`, vendored with its
+  `sha256` (`engine/kn-js-engine.wasm.sha256`). `Sandbox::start` recomputes the digest and refuses
+  to start on a mismatch. CI's `Wasm guests` job rebuilds the engine to its committed digest, and
+  the `Guards` step "kn-core's vendored JS engine is the SDK's build" fails if this copy differs.
 - The engine is compiled once per process, on the compile pool, when the first bundle needs it,
   through the same linker as a module's component. It has no host function a component lacks.
 - `Sandbox::compile_bundle(source, pinned, world, BundleLimits, Share)` is a sandboxed engine call:

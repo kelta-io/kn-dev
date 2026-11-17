@@ -178,7 +178,7 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   the layers endpoint beside a core registry that has not applied a write:
   `internal_layers_answer_a_write_core_has_not_applied`, `consumer_ahead_of_core_keeps_the_write`).
   Its timing tests (`cold_load_p99`, `two_instances_see_write_within_budget`) run with no other
-  test beside them (`.config/nextest.toml`).
+  test beside them (the root `.config/nextest.toml`).
 - `seed::defaults_match_appendix_a` pins every seeded default to spec Appendix A: a new
   definition adds its row there.
 

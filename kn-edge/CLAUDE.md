@@ -1,13 +1,14 @@
 # kn-edge — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. The slice spec is
-[`kn-dev/specs/p1/10-edge.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/10-edge.md).
+`kn-edge/` is a directory of the kn-dev monorepo (kn-dev spec ops/monorepo). The platform guide is
+the root [`CLAUDE.md`](../CLAUDE.md): read it first. Git, CI and releases follow the root guide and
+[`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-edge. Paths
+below are relative to `kn-edge/` unless they start at the kn-dev root. The slice spec is
+[`specs/p1/10-edge.md`](../specs/p1/10-edge.md).
 
-**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's Phase 4 exception
-(kn-dev `CLAUDE.md` rule 10) permits merging by squash auto-merge after every required check is
-green; the PR body identifies security paths. Restore the ordinary human-review/auto-merge
-restriction when the Phase 4 gate passes.
+**Security path** (rule 10). All of `kn-edge/` is listed in the root
+`.github/security-paths.yaml`, so every PR that touches it gets Craig's review and never
+auto-merges.
 
 ## Package map
 
@@ -132,13 +133,13 @@ It decides nothing itself.
   `upstream_keepalive_pool_size × threads`), `max_retries = 2` (one retry), the grace fields
   inert.
 
-## Rules of this repo
+## Rules of kn-edge
 
 - **Pingora only in `crates/kn-edge`.** No Pingora type in kn-edge-core's API or dependencies:
-  CI's `Pingora fork` job fails otherwise. A Pingora upgrade replaces the adapter, nothing else.
+  the root test `kn_edge_core_has_no_pingora_dependency` (`kn/tests/monorepo.rs`) fails otherwise. A Pingora upgrade replaces the adapter, nothing else.
 - **Every Pingora crate comes from the fork** `kelta-io/pingora`, through `[patch.crates-io]` in
-  the workspace root (kn-dev's `kn` carries the same table). Never add a Pingora crate without
-  its patch line. A Pingora bump needs the fork rebased and `proxy_it::smuggling_corpus` green
+  the kn-dev root `Cargo.toml`, the one workspace (`kn/tests/pingora_fork.rs` reads the lock
+  file). Never add a Pingora crate without its patch line. A Pingora bump needs the fork rebased and `proxy_it::smuggling_corpus` green
   ([`docs/pingora.md`](docs/pingora.md)). There is no tokio cap.
 - **Build Pingora's `ServerConf` in code.** Never load a Pingora YAML file:
   `deny.toml` ignores the `unsafe-libyaml` advisory on that ground.
@@ -176,18 +177,22 @@ It decides nothing itself.
 
 ## Test commands
 
+From the kn-dev root, one crate at a time (never the whole workspace locally;
+`python3 scripts/affected.py --base origin/main` prints what a change affects):
+
 ```bash
 cargo fmt --all --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo nextest run --workspace --all-features
-cargo test --doc --workspace
+cargo clippy --locked --all-targets --all-features -p kn-edge-core -p kn-edge -- -D warnings
+cargo nextest run --locked --all-features -p kn-edge-core -p kn-edge
+cargo test --locked --doc -p kn-edge-core -p kn-edge
 cargo deny check
+cargo nextest run --locked -p kn --test pingora_fork --test monorepo   # the fork and the seam
 ```
 
 The NATS tests (`revocation::tests::*`, `startup::tests::*`, kn-edge's `smoke` and
 `shutdown_it`) start their own NATS 2.11 container through `kn_nats::testing::NatsServer`
-(Docker). Stub upstreams run on loopback. CI runs the org template with `nats: true`, plus the
-`Pingora fork` job (`.github/workflows/ci.yml`).
+(Docker). Stub upstreams run on loopback. CI runs these crates as the `edge` shard of the root
+`.github/workflows/ci.yml`, with NATS; the fork and seam tests run in the `kn` shard.
 
 kn-edge's integration tests (`crates/kn-edge/tests/`, harness in `tests/common/mod.rs`):
 
@@ -208,7 +213,7 @@ cargo nextest run -p kn-edge --test proxy_it          # the adapter, in process
 cargo nextest run -p kn-edge --test smoke --test shutdown_it   # the binary (Docker for NATS)
 ```
 
-## Image and releases
+## Image
 
 The image build holds an exclusive target-cache mount through source-input refresh, Cargo
 build and binary copy. All context files except cached target artifacts get fresh mtimes, so
@@ -219,29 +224,17 @@ by default) as a static musl binary on distroless, plus busybox's `wget` for a c
 it exposes 8080. A split install and kn-dev's split and gate stacks run it; `distribution.yaml` pins
 it by digest.
 
-- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
-  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-edge:<version>` (the tag
-  without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
-  prints the digest. The package is private: pulling it needs a token with `read:packages`.
-- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
-  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
-  reuse a tag (`git ls-remote --tags origin` first).
-- **Into the platform:** a tag changes nothing that runs until kn-dev pins it. First a pin-only
-  kn-dev PR moves the tag in `kn/Cargo.toml` (the all-in-one `kn` image, which kn-dev's `main`
-  publishes); then `python3 scripts/distribution.py pin` in a second kn-dev PR records this
-  image's tag, commit and digest in `distribution.yaml`. That PR's merge runs kn-dev's gate
-  (`gate.yml`) on both topologies with the pinned images (kn-dev `CLAUDE.md` → `distribution.yaml`).
-- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
-  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`; the Pingora fork is
-  public); CI forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git
-  dependency adds its mount line in the same PR as its deploy key.
-- **Locally**, with your own GitHub key in the agent or a token:
+- **CI:** the root `ci.yml`'s `Images` job builds it with the kn-dev root as the context and, on a
+  push to `main` that changed its inputs, pushes `ghcr.io/kelta-io/kn-edge:<commit sha>`. The
+  service has no version or tag of its own: a platform release (`release.yml`, kn-dev spec
+  ops/monorepo D8) is one kn-dev commit plus its image digests.
+- **No private dependencies:** every input is in the tree or on crates.io (the Pingora fork is
+  public), so the build needs no SSH key and no token.
+- **Locally**, from the kn-dev root:
 
 ```bash
-docker build --ssh default -t kn-edge .
-GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-edge .
+docker build -f kn-edge/Dockerfile -t kn-edge .
 ```
-
 
 ## Phase 2 edge knobs
 
@@ -255,7 +248,7 @@ Upstream resolution reads `edge.upstream.dns-ttl-seconds` per connection; zero b
 answers. The settings client's timeout follows `edge.internal-call.timeout-ms` through a weak
 live platform view. NATS drain receives only the remaining process shutdown budget. Route
 validation reads `kn_routes::ApiPrefixes::contract()`, shared with migrate and reserved names.
-The SDK dependency is one tag, for every crate.
+The SDK crates are path dependencies of the one workspace.
 
 ## P2/14 principal binding prerequisite
 
@@ -266,21 +259,7 @@ bounded refresh obtains the current binding; another race or refresh failure den
 policy/current-grant compilation remains pending; this increment does not claim P2/14 or
 acceptance completion. No Phase2 tags/releases.
 
-## Candidate build metadata (p2/39)
-
-The authenticated Docker build captures actual locked all-features Cargo metadata before
-compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.json` via
-`--output type=local,dest=<private-evidence-dir>`; it is excluded from the final runtime image.
-Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
-main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
-New tags/releases remain held until all Phase 2 work and its full gate are complete.
-
-The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
-verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
-package token and existing read-only dependency keys, emits a unique candidate transport tag
-and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
-that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
-created. Actual hosted publication and full candidate-gate validation remain separate checks.
+## P2/14 closed admission and startup order
 
 P2/14 closed tenant admission emits the existing bounded internal `authz.error` audit event
 with a static stage. Snapshot unavailability records only ready/usable, installed/minimum
@@ -375,7 +354,8 @@ and `RATE_LIMIT_UNAVAILABLE` are spec 18's codes.
 
 The edge's
 part is the `cip` claim and the `access.denied` reporter; core's `POST /internal/audit-events`
-stores what it sends (kn-core vendors this package's `edge.audit.*` settings). kn-audit's builder
+stores what it sends (kn-core reads this package's `edge.audit.*` settings in place, through its
+`modules` link). kn-audit's builder
 validates each event, and `audit::tests::details_schema_matches_catalog` holds the edge to the
 catalog. The `authz.denied` line stays, one per denial: it is telemetry beside the coalesced event.
 

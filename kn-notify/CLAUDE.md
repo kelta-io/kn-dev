@@ -1,12 +1,19 @@
 # kn-notify — agent guide
 
-Read [kn-dev/CLAUDE.md](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md) first.
-The approved behavior is [Phase 2 slice 07](https://github.com/kelta-io/kn-dev/blob/main/specs/p2/07-notify-minimal.md).
+`kn-notify/` is a directory of the kn-dev monorepo (kn-dev spec ops/monorepo). Read the root
+[`CLAUDE.md`](../CLAUDE.md) first. Git, CI and releases follow the root guide and
+[`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-notify.
+Paths below are relative to `kn-notify/` unless they start at the kn-dev root.
+The approved behavior is [Phase 2 slice 07](../specs/p2/07-notify-minimal.md).
+
+**Security path** (rule 10). All of `kn-notify/` is listed in the root
+`.github/security-paths.yaml`, so every PR that touches it gets Craig's review and never
+auto-merges.
 
 - kn-notify is a native module on module protocol v2 (spec p4/07). Its manifest and package
-  (`crates/kn-notify/module/`, vendored from kn-protocol `modules/kn-notify/`) are registered by
+  (`crates/kn-notify/module/`, a link to kn-protocol `modules/kn-notify/`) are registered by
   its own `migrate` step `seed-notify-module`; kn-core carries no copy. Message templates are
-  core's (`message-templates`, read over core's internal route). This repo owns the runtime
+  core's (`message-templates`, read over core's internal route). kn-notify owns the runtime
   `notify` schema, delivery work stream, SMTP adapter and email log.
 - Every tenant statement uses a `TenantTx` with an explicit tenant predicate. Queue one message
   and its outbox work in one transaction. Only the outbox relay publishes to NATS.
@@ -23,25 +30,36 @@ The approved behavior is [Phase 2 slice 07](https://github.com/kelta-io/kn-dev/b
 - Runtime knobs are settings with actual readers, not new bootstrap variables. `serve` checks
   schema/stream/readiness; only `migrate` creates schema/streams. Shutdown shares the process
   deadline and leaves unfinished work recoverable by lease expiry.
-- Preserve one Cargo source reference for every SDK crate and every Core crate: released tags.
-  Release after a merge: the package `version` is the tag; tag `v<version>` on the merge commit
-  and `gh release create v<version> --verify-tag` with one line of notes. The tag push runs CI's
-  `Image` job, which pushes `ghcr.io/kelta-io/kn-notify:<version>`.
-- Verify formatting, Clippy, workspace tests, doctests and cargo-deny. Delivery integration
+- The SDK and core crates are path dependencies of the one kn-dev workspace: a change to
+  either reaches kn-notify in the same commit. The service has no version or tag of its own; the
+  root `ci.yml`'s `Images` job pushes `ghcr.io/kelta-io/kn-notify:<commit sha>` on a push to
+  `main` that changed its inputs, and a platform release (`release.yml`, kn-dev spec ops/monorepo
+  D8) is one kn-dev commit plus its image digests.
+- Verify formatting, Clippy, tests, doctests and cargo-deny. Delivery integration
   tests use real Postgres/NATS and a local test SMTP server; acceptance uses Mailpit in both
   topologies. Never label unrun runtime checks successful.
 - Docker's target cache is `sharing=locked`; refresh copied source/manifests inside that same
   locked RUN before building/copying the binary. Source labels cannot prove a stale binary.
 
-Source-candidate builds capture `cargo metadata --locked --all-features --format-version 1`
-in the existing authenticated, locked-cache build step. The scratch `candidate-metadata`
-target exports only `cargo-metadata.json`; the final distroless runtime excludes this proof
-and all temporary Git/SSH configuration. The publisher verifies the exported source graph
-against this exact commit's lock before retaining immutable image evidence.
+## Test commands
+
+From the kn-dev root (never the whole workspace locally; `python3 scripts/affected.py --base
+origin/main` prints what a change affects). CI runs the crate as the `notify` shard of the root
+`.github/workflows/ci.yml`, with Postgres and NATS.
+
+```bash
+eval "$(scripts/test-db.sh up)"   # Postgres + PgBouncer, exports DATABASE_URL
+cargo fmt --all --check
+cargo clippy --locked --all-targets -p kn-notify -- -D warnings
+cargo nextest run --locked -p kn-notify
+cargo test --locked --doc -p kn-notify
+cargo deny check
+docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or token
+```
 
 ## The tenant's brand in mail (spec p5/02 C17)
 
-[Spec p5/02](https://github.com/kelta-io/kn-dev/blob/main/specs/p5/02-sign-in-methods.md) C17.
+[Spec p5/02](../specs/p5/02-sign-in-methods.md) C17.
 
 - Core's template read (`message-template-variants.v1`) carries `brand: {logoUrl, primaryColor}`
   (`core_client::Templates::brand`); an answer without it, from an older core, is both `null`.
@@ -61,7 +79,7 @@ against this exact commit's lock before retaining immutable image evidence.
 
 ## SMTP authentication through the vault (spec p3/05, security path)
 
-[Spec p3/05](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/05-credentials-vault.md) C14,
+[Spec p3/05](../specs/p3/05-credentials-vault.md) C14,
 C17. `src/smtp.rs`, `src/core_client.rs` (`smtp_login`), `src/credential_test.rs`, `src/tls.rs`
 and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS review.
 
@@ -92,7 +110,7 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   p4/07 C23): a platform-scope native call (`scope: platform`; a tenant call is `401` with no
   body; `503` until admitted). The request (`credentialType: smtp-login`, `properties.host`,
   `properties.username`, `secret.password`, `timeoutMs` 1000–30000) is checked against the
-  vendored `smtp-login` bounds; a bad one is `400 INVALID_PAYLOAD` with a static detail. With
+  `smtp-login` bounds of `records/credential-types.json`; a bad one is `400 INVALID_PAYLOAD` with a static detail. With
   `notify.smtp.tls` `none` it answers `TLS_REQUIRED` without connecting; else it connects to
   `properties.host` on `notify.smtp.port` with the TLS rules above, EHLO, AUTH, NOOP, QUIT within
   `timeoutMs`. Answer `200 {status, code, durationMs}` with `Cache-Control: no-store`: `OK`,
@@ -106,25 +124,18 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   `records/credential-types.json` (`smtp-login`: `host` binding and `username` properties,
   `password` secret; `credential_types.rs`), `records/job-types.json` and
   `records/scheduled-jobs.json` (spec p3/04), `records/flow-tools.json` (spec p3/10) and
-  `routes.json`, byte-identical to kn-protocol.
+  `routes.json`. There is one copy of each file.
 - **Tests**: `delivery::it` (vault auth, `tls none`, STARTTLS not offered, bad certificate,
   core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
   in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
   `localhost` certificate in `tests/fixtures/*.test-only.pem`.
-- **Pins**: kn-sdk-rust v0.37.2 and kn-core v0.55.0 (spec p4/07's native modules, seeder step
-  and module-call JWKS; spec p3/04's retention types, the module job
-  port and `core.flow-runs.retention`; spec p3/08's wait states; spec p3/09's event triggers;
-  spec p3/15's git connector; spec p3/06's record tools; spec p3/11's approvals; spec p3/14's
-  inbound webhooks; spec p3/10's module tool port; spec p3/07's record triggers; spec p3/12's
-  approvals in the app; spec p4/02's service authentication method, signing rings, signed calls
-  and service principals; spec p4/01's manifest v2; spec p4/03's install and consent).
 
 ## Email log retention (spec p3/04, p4/07)
 
-[Spec p3/04](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/04-retention.md) C14, C15.
+[Spec p3/04](../specs/p3/04-retention.md) C14, C15.
 
-- **The job type.** `notify.email-log.retention` (`src/retention.rs`, vendored
-  `records/job-types.json`, owner `module:kn-notify`; seeded row `email-log-retention`, 04:07 UTC,
+- **The job type.** `notify.email-log.retention` (`src/retention.rs`,
+  `records/job-types.json` through the link, owner `module:kn-notify`; seeded row `email-log-retention`, 04:07 UTC,
   in `records/scheduled-jobs.json`) deletes `SENT` and `FAILED` rows of `notify.email_message`
   created before `notify.log-retention.max-age-days` (1–3650, 90). `QUEUED` and `SENDING` rows are
   delivery work and stay at any age. It runs like core's retention types: dry-run until
@@ -146,7 +157,7 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
 
 ## The email action (spec p3/10, p4/07)
 
-[Spec p3/10](https://github.com/kelta-io/kn-dev/blob/main/specs/p3/10-email-step.md) C1–C14.
+[Spec p3/10](../specs/p3/10-email-step.md) C1–C14.
 Not a security path: SMTP authentication and the vault are unchanged.
 
 - **The action.** `email` is the manifest's one action (`runtime: native`; the flow tool
@@ -181,7 +192,7 @@ Not a security path: SMTP authentication and the vault are unchanged.
 
 ## Core's signed calls (spec p4/07, security path)
 
-[Spec p4/07](https://github.com/kelta-io/kn-dev/blob/main/specs/p4/07-ports-notify.md) C15, C18,
+[Spec p4/07](../specs/p4/07-ports-notify.md) C15, C18,
 C22, C24, C27. `src/module_calls.rs` and `src/ports.rs` are security paths: CODEOWNERS review.
 
 - **Routes** (`api::modules`, under `module_calls::BASE_PATH` `/modules/kn-notify`, on the split

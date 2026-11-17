@@ -1,17 +1,17 @@
 # kn-cli — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. Spec: kn-dev
+Shared rules: the root [`CLAUDE.md`](../CLAUDE.md) of kn-dev, the monorepo this directory lives
+in (spec ops/monorepo). Read it first: git, CI and releases are there. This file adds what is
+specific to `kn-cli/`. Spec: kn-dev
 `specs/p5/19-kn-cli-foundation.md` (sign-in, profiles, the token store, `api`, the binaries and
 the image). The user-facing guide is [`README.md`](README.md).
 
-**Security paths** (`.github/CODEOWNERS`, rule 10): `src/auth/**` (sign-in, refresh, sign-out),
+**Security paths** (rule 10; the list is kn-dev's `.github/security-paths.yaml`): `src/auth/**` (sign-in, refresh, sign-out),
 `src/credentials/**` (the token store), `src/update/**` (self-update), `src/http/**` (the one
 HTTP client: no redirect, timeouts, redaction), `src/commands/api.ts` (it sends the session's
 token where a person asks), `docker/entrypoint.sh`, `nginx.conf`, `install.sh`, `Dockerfile`,
-`scripts/` (the binaries' build), `package.json`, `pnpm-lock.yaml` and `.github/`. A PR touching
-one names it in its body, needs Craig's review and never gets auto-merge. Everything else
-auto-merges. Adding or bumping a dependency touches a manifest: its own small PR.
+`scripts/` (the binaries' build), `package.json` and the root `pnpm-lock.yaml`. A PR touching
+one names it in its body, needs Craig's review and never gets auto-merge. Adding or bumping a dependency touches a manifest: its own small PR.
 
 ## Map
 
@@ -57,22 +57,29 @@ The edge serves `/cli/**` on the Kelta origin (route `cli.files`, upstream `kn-c
 
 ## Build and test
 
+Node 24, pnpm 10 and Bun (`.bun-version`) are pinned at the kn-dev root. There is one pnpm
+workspace and one `pnpm-lock.yaml`, at the root: install there. The `pnpm run` lines run in
+`kn-cli/`, or from the root as `pnpm --filter kn-cli run <script>`.
+
 | Command | Does |
 |---|---|
-| `pnpm install` | Installs, including the pinned Bun (`bun` devDependency = `.bun-version`) |
+| `pnpm install --frozen-lockfile` (at the root) | Installs, including the pinned Bun (`bun` devDependency = the root `.bun-version`) |
 | `pnpm run test` | Vitest with coverage on Node, then `docker/entrypoint.test.sh` and `install.test.sh` |
 | `pnpm run typecheck`, `pnpm run lint` | `tsc`, Biome |
 | `pnpm run build` | This machine's binary in `dist/host/` and the smoke |
 | `pnpm run binaries` | Every target in `dist/cli/` (the image's layout) |
-| `GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-cli .` | The image |
+| `docker build -f kn-cli/Dockerfile -t kn-cli .` (at the root) | The image: the root is the context, `Dockerfile.dockerignore` admits its inputs (spec ops/monorepo D10) |
 
-CI (`.github/workflows/ci.yml`): the org TypeScript template (`ts-ci.yml`: Biome, typecheck,
-tests, build, audit, the image, pushed as `ghcr.io/kelta-io/kn-cli:<version>` on a `v*` tag)
-and the `Binaries` job (C21): the three targets, the smoke on `linux-x64` and on `linux-arm64`
-under QEMU (it registers QEMU on the node when the node has none), and darwin-arm64's signature.
+CI is kn-dev's one `.github/workflows/ci.yml` (spec ops/monorepo D7): the `TypeScript` job (Biome,
+typecheck, tests, build, audit on a lock change) and the `CLI binaries` job (C21): the three
+targets, the smoke on `linux-x64` and on `linux-arm64` under QEMU (it registers QEMU on the node
+when the node has none), and darwin-arm64's signature. On a push to main its `Images` job pushes
+the image as `ghcr.io/kelta-io/kn-cli:<commit>`.
 
-A release: bump `package.json`'s `version`, merge, tag `v<version>` on that commit. A build from
-an untagged commit is `0.0.0-dev+<commit>` and `kelta update` refuses to replace it.
+kn-cli has no tags or releases of its own. The platform release (kn-dev `release.yml`) pins the
+image by digest in `distribution.yaml`, with the binaries' files. The binary's version comes from a
+`v<semver>` tag on the commit (`releaseVersion`). A build from a commit without one is
+`0.0.0-dev+<commit>` and `kelta update` refuses to replace it.
 
 ## Run against a local stack
 

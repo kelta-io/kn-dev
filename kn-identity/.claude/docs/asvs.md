@@ -24,12 +24,13 @@ chapter, so it is not used. The external ASVS L2 review stays the Phase 7 gate (
   ```
 
 - `requirements`: one entry per id, in the same order, saying what holds it:
-  - `tests`: tests of this workspace, as `<package>::<module path>::<fn>` (nextest's binary id and
-    test name), such as `kn-identity::it::code_reuse_revokes_the_grant`;
-  - `external`: tests or CI checks of another `kn-*` repo, as `<repo>: <name>` (`kn-core`,
-    `kn-dev`, `kn-sdk-rust`; the black-box suites are kn-dev's `acceptance/`);
-  - `files`: in-repo documents or configuration (the documentation requirements, the lint and
-    ban lists);
+  - `tests`: tests of the crates under `kn-identity/crates/`, as `<package>::<module path>::<fn>`
+    (nextest's binary id and test name), such as `kn-identity::it::code_reuse_revokes_the_grant`;
+  - `external`: tests or CI checks outside kn-identity, as `<repo>: <name>` (`kn-core`,
+    `kn-dev`, `kn-sdk-rust`: the names of the former repos, now kn-dev's directories and, for
+    `kn-dev`, its root; the black-box suites are kn-dev's `acceptance/`);
+  - `files`: documents or configuration, as paths from the kn-dev root (the documentation
+    requirements, the lint and ban lists);
   - `planned`: what is missing and who delivers it (a slice or phase), or `Unscheduled: …` when no
     slice owns it yet: Craig decides those;
   - `notApplicable`: why the requirement cannot apply to kn-identity; it stands alone. Craig
@@ -40,8 +41,8 @@ chapter, so it is not used. The external ASVS L2 review stays the Phase 7 gate (
 
 ## The `asvs-map` check
 
-The `asvs-map` crate (`crates/asvs-map`) has no code; its tests are the check, so
-`ci / Quality Gate` runs it with the workspace (`cargo nextest run -p asvs-map`). It fails when:
+The `asvs-map` crate (`crates/asvs-map`) has no code; its tests are the check, so CI's
+`identity` shard runs it (`cargo nextest run -p asvs-map`, under `Quality Gate`). It fails when:
 
 - the chapters are not spec Q15's, a chapter's id count differs from the release's (a second
   copy in the test), an id is malformed, repeated, or has no section title;
@@ -49,7 +50,7 @@ The `asvs-map` crate (`crates/asvs-map`) has no code; its tests are the check, s
 - an entry holds nothing, an empty text, or `notApplicable` next to anything else, or an
   external name of an unknown repo;
 - a named file does not exist;
-- a named test does not exist in the workspace, or is `#[ignore]`d (CI's default run skips it).
+- a named test does not exist under `kn-identity/crates/`, or is `#[ignore]`d (CI's default run skips it).
   The check finds tests by parsing each crate's module tree from `src/lib.rs` (`syn`): a function
   with an attribute whose last segment is `test`.
 
