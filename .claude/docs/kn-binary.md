@@ -41,7 +41,11 @@ spec p1/10) runs the edge in front of core and identity:
   `POST /ports/kn-notify.send/send`, `POST /credential-tests/smtp-login`) join the listener. Core
   calls each as a signed native call (`aud` `kn-native://kn-notify`, no `Kn-Access-Token`), and
   kn-notify verifies it with core's module-call ring from `GET /internal/modules/module-call-jwks`;
-  kn-notify serves no `/internal/**` route and accepts `KN_INTERNAL_TOKEN` on none (C24). An
+  kn-notify serves no `/internal/**` route and accepts `KN_INTERNAL_TOKEN` on none (C24).
+  kn-identity is the second native module (kn-dev spec p5/08 C24):
+  `kn-identity=http://127.0.0.1:<port>/modules/kn-identity`, where its
+  `POST /jobs/authorization.retention` joins the listener, verified the same way
+  (`kn/tests/identity.rs › core_runs_identity_retention_as_a_native_job`). An
   explicit `KN_NATIVE_MODULE_URLS` is refused (`78`), and `KN_NOTIFY_INTERNAL_URL` is declared by no
   service any more, so it is refused as an unknown `KN_*` name
   (`kn::serve::tests::native_module_urls_are_the_loopback_and_explicit_is_refused`).

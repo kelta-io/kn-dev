@@ -17,14 +17,16 @@ use super::history_it::{fields, tracked};
 use super::jobs::{RETENTION, drain, job, run_now, runs, seeded, settings, workers};
 use super::*;
 
-/// Every core retention type and its seeded job row (spec p3/04 §1, C2).
-const SEEDED_ROWS: [(&str, &str); 6] = [
+/// Every core retention type and its seeded job row (spec p3/04 §1, C2), and kn-identity's, which
+/// the platform package installs in every tenant (kn-dev spec p5/08 C24).
+const SEEDED_ROWS: [(&str, &str); 7] = [
     ("job-runs-retention", "core.job-runs.retention"),
     ("flow-runs-retention", "core.flow-runs.retention"),
     ("history-retention", "core.history.retention"),
     ("audit-retention", "core.audit.retention"),
     ("pats-retention", "core.pats.retention"),
     ("quota-usage-retention", "core.quota-usage.retention"),
+    ("authorization-retention", "kn-identity.authorization.retention"),
 ];
 
 fn bounds(dry_run: bool, batch_size: u64, max_batches: u64) -> Bounds {

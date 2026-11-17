@@ -17,11 +17,13 @@
 //!   route call ([`call::RouteCall`]) and what a module's answer becomes ([`route_answer`]).
 //! - Spec p4/07: the port broker and `POST /{slug}/api/port-calls` ([`ports`]); native module
 //!   calls at their native addresses ([`native`]).
+//! - Kn-dev spec p5/08: a connected app's grants and service principal ([`connected_apps`]).
 
 pub mod actions;
 pub mod admission;
 pub mod api;
 pub mod call;
+pub mod connected_apps;
 pub mod contributors;
 pub mod dead;
 pub mod dead_api;

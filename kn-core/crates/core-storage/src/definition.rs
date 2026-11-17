@@ -291,6 +291,7 @@ impl UserCollection {
             read_only: false,
             module_write: None,
             writable_by: None,
+            native_write: None,
             field_grants: true,
             tenancy: Tenancy::Tenant,
             kind: Kind::Data,

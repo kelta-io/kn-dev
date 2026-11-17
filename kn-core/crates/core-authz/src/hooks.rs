@@ -50,6 +50,10 @@ pub const MANAGED_BY_GIT: &str = "config.managed-by-git";
 pub const CONFIG_MANAGED_BY_GIT: &str = "CONFIG_MANAGED_BY_GIT";
 /// The code of a change that needs a signed-in session.
 pub const DESTRUCTIVE_NEEDS_SESSION: &str = "DESTRUCTIVE_NEEDS_SESSION";
+/// The access hook of `connected-apps` (kn-dev spec p5/08 C3a).
+pub const CONNECTED_APP_SESSION: &str = "connected-app-session";
+/// The code of an app change that needs a signed-in admin (C3a).
+pub const CONNECTED_APP_NEEDS_SESSION: &str = "CONNECTED_APP_NEEDS_SESSION";
 
 /// Binds [`SettingAccess`] and [`PatConsent`]: bind after the permission hook, and before any
 /// delete guard, so a refusal here never reads as `409 CONFIRMATION_REQUIRED`.
@@ -61,6 +65,10 @@ pub fn bind(builder: HooksBuilder, registry: &SystemCollectionRegistry, settings
         SETTING_ACCESS,
         Arc::new(SettingAccess(settings.clone())),
     );
+    let builder = match registry.get(CONNECTED_APPS) {
+        Some(_) => builder.access(CONNECTED_APPS, CONNECTED_APP_SESSION, Arc::new(ConnectedAppSession)),
+        None => builder,
+    };
     registry
         .collections()
         .iter()
@@ -110,7 +118,8 @@ fn on_service_token(context: &HookContext<'_>) -> bool {
         .user_authorization
         .and_then(trusted_evidence)
         .is_some_and(|evidence| {
-            evidence.is_user(*tenant_id, *user_id) && matches!(evidence.amr_of(), Amr::Service | Amr::Delegated)
+            evidence.is_user(*tenant_id, *user_id)
+                && matches!(evidence.amr_of(), Amr::Service | Amr::Delegated | Amr::App)
         })
 }
 
@@ -224,6 +233,12 @@ impl AccessHook for PatConsent {
             if access == Access::Delete || personal(&context) {
                 return Ok(());
             }
+            // Kn-dev spec p5/08 C3a: an app's create and update are ConnectedAppSession's to
+            // decide: a widening write needs a session whatever the tenant's setting says, and the
+            // kill switch (`active: false`) admits a PAT. Its delete keeps the guard below.
+            if context.collection.name() == CONNECTED_APPS {
+                return Ok(());
+            }
             let apply = context.pipeline.apply().is_some();
             let session = on_session(&context);
             match consent(context.actor, apply, session, context.collection, stored, body) {
@@ -283,6 +298,73 @@ pub async fn require_session_or_consent(
         return Ok(());
     }
     PatConsent(settings.clone()).require(context, tx).await
+}
+
+/// The connected-apps collection (kn-dev spec p5/08).
+const CONNECTED_APPS: &str = "connected-apps";
+
+/// The attributes of an app whose change widens what it may do (kn-dev spec p5/08 C3a).
+const APP_WIDENING: [&str; 5] = ["clientType", "grantTypes", "redirectUris", "scopes", "permissions"];
+
+/// Kn-dev spec p5/08 C3a: only a signed-in admin widens an app. A user's create, and an update
+/// that changes [`APP_WIDENING`] against the stored row or sets `active: true` on an inactive app,
+/// needs `amr` `oidc`, on the resource routes and under an apply alike, whatever
+/// [`DESTRUCTIVE_BY_PAT`] says: `403` [`CONNECTED_APP_NEEDS_SESSION`]. `active: false` (the kill
+/// switch) and a rename admit a PAT; a delete keeps [`PatConsent`]'s guard. Platform writers
+/// (`CONNECTED_APPS` pruning a deleted collection's grants) and platform admins pass.
+#[derive(Debug, Default)]
+pub struct ConnectedAppSession;
+
+/// Whether a write of `body` over `stored` widens the app (C3a).
+pub fn widens_app(access: Access, stored: Option<&Record>, body: Option<&Record>) -> bool {
+    match access {
+        Access::Delete => false,
+        Access::Create => true,
+        Access::Update => {
+            let Some(body) = body else {
+                return false;
+            };
+            let changed = |name: &str| {
+                body.get(name)
+                    .is_some_and(|value| stored.and_then(|s| s.get(name)) != Some(value))
+            };
+            APP_WIDENING.iter().any(|name| changed(name))
+                || (body.get("active") == Some(&Value::Bool(true))
+                    && stored.and_then(|s| s.get("active")) != Some(&Value::Bool(true)))
+        }
+    }
+}
+
+impl AccessHook for ConnectedAppSession {
+    fn check<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        access: Access,
+        stored: Option<&'a Record>,
+        body: Option<&'a Record>,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        Box::pin(async move {
+            if !matches!(context.actor, Actor::User { .. }) || !widens_app(access, stored, body) {
+                return Ok(());
+            }
+            if on_session(&context) {
+                return Ok(());
+            }
+            Err(WriteError::Refused {
+                code: CONNECTED_APP_NEEDS_SESSION,
+                detail: "Creating or widening a connected app needs a signed-in session".to_owned(),
+            })
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        APP_WIDENING
+            .iter()
+            .chain(["active"].iter())
+            .map(|name| StoredRead::new(Trigger::Field((*name).to_owned()), collection.name(), name))
+            .collect()
+    }
 }
 
 /// Whether [`ManagedByGit`] reaches this write at all (R13, R14): only a user's write outside an

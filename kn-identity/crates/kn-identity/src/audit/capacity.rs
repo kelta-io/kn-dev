@@ -121,7 +121,8 @@ mod tests {
 
     /// C15 (containment): the lane's one anonymous entry is reuse; every other containment entry
     /// of this source is `password.changed` or `claim-link.revoked`, whose self-acted events draw
-    /// on `ordinary`.
+    /// on `ordinary`, or an admin's or the reconcile's end of a connected app's access (kn-dev spec
+    /// p5/08 C22: `connected-app.secret-deleted`, `.grant-revoked`, `.grants-revoked`).
     #[test]
     fn only_reuse_is_anonymous_in_containment() {
         let containment: Vec<&str> = kn_audit::catalog::ENTRIES
@@ -131,9 +132,16 @@ mod tests {
             .collect();
         assert_eq!(
             containment.iter().copied().collect::<std::collections::BTreeSet<_>>(),
-            ["claim-link.revoked", "password.changed", "token.reuse-detected"]
-                .into_iter()
-                .collect()
+            [
+                "claim-link.revoked",
+                "connected-app.grant-revoked",
+                "connected-app.grants-revoked",
+                "connected-app.secret-deleted",
+                "password.changed",
+                "token.reuse-detected"
+            ]
+            .into_iter()
+            .collect()
         );
     }
 }

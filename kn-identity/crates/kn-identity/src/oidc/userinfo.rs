@@ -42,6 +42,19 @@ pub struct Bearer {
 /// (kn-dev spec p4/02 C21, p5/01 C12) never authenticates here, whatever it holds
 /// (`routes::tests::no_bearer_route_admits_delegated`).
 pub fn verify_bearer(keys: &SigningKeys, issuer: &str, token: &str, now: Timestamp) -> Result<Bearer, Refused> {
+    verify_bearer_of(keys, issuer, token, now, false)
+}
+
+/// [`verify_bearer`], and with `admit_app` also a connected app's user token (`auth_method`
+/// `app`, kn-dev spec p5/08 C17): only userinfo admits one; the password change and the claim
+/// links never do.
+pub fn verify_bearer_of(
+    keys: &SigningKeys,
+    issuer: &str,
+    token: &str,
+    now: Timestamp,
+    admit_app: bool,
+) -> Result<Bearer, Refused> {
     let claims = keys
         .verify(Typ::AccessToken, token)
         .map_err(|_| Refused::InvalidToken)?;
@@ -49,7 +62,12 @@ pub fn verify_bearer(keys: &SigningKeys, issuer: &str, token: &str, now: Timesta
     if str_of("iss") != Some(issuer) {
         return Err(Refused::InvalidToken);
     }
-    if str_of("auth_method") != Some(crate::oidc::claims::AUTH_METHOD_INTERNAL) || claims.get("act").is_some() {
+    let user_token = match str_of("auth_method") {
+        Some(crate::oidc::claims::AUTH_METHOD_INTERNAL) => true,
+        Some(crate::oidc::claims::AUTH_METHOD_APP) => admit_app,
+        _ => false,
+    };
+    if !user_token || claims.get("act").is_some() {
         return Err(Refused::InvalidToken);
     }
     let exp = claims.get("exp").and_then(Value::as_i64).ok_or(Refused::InvalidToken)?;
@@ -181,7 +199,7 @@ pub async fn userinfo(
     };
     let mut response = match bearer_of(&headers, &body) {
         None => refused(None),
-        Some(token) => match verify_bearer(&state.keys, &ctx.issuer, &token, state.clock.now()) {
+        Some(token) => match verify_bearer_of(&state.keys, &ctx.issuer, &token, state.clock.now(), true) {
             Err(_) => refused(Some("invalid_token")),
             Ok(bearer) => match check(&state, &ctx, &bearer).await {
                 Ok(answer) => json_no_store(StatusCode::OK, &answer),

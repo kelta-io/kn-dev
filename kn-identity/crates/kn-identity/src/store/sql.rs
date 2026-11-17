@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 use crate::util::sha256;
 
+pub mod apps;
+
 /// The user id an unknown login reads, so every attempt reads a credential row (finding 8).
 pub const NO_USER: Uuid = Uuid::from_u128(0);
 
@@ -673,9 +675,10 @@ pub async fn insert_grant(
         .map_or(grant.access_expires_at, |r| r.expires_at.max(grant.access_expires_at));
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
-         auth_time, acr, expires_at, refresh_expires_at, updated_at) \
+         auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
-         to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now())",
+         to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
+         CASE WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END)",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -1032,9 +1035,10 @@ pub async fn insert_service_grant(
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-         created_at, updated_at) \
+         created_at, updated_at, grant_type) \
          VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
-         to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now())",
+         to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now(), \
+         'jwt-bearer')",
     )
     .bind(id)
     .bind(tenant)
@@ -1218,10 +1222,10 @@ pub async fn insert_delegated_grant(
     let tenant = tx.tenant().as_uuid();
     sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
-         created_at, updated_at, actor_user_id, source_type, source_ref) \
+         created_at, updated_at, actor_user_id, source_type, source_ref, grant_type) \
          VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
          to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now(), \
-         $7, $8, $9)",
+         $7, $8, $9, 'jwt-bearer')",
     )
     .bind(id)
     .bind(tenant)

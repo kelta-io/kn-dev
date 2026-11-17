@@ -47,6 +47,7 @@ pub struct CoreState {
     module_ui: core_modules::ui_files::UiFiles,
     isolated_ui: core_modules::isolated_ui::IsolatedUi,
     internal_calls: crate::internal::InternalCalls,
+    connected_apps: crate::connected_apps::AppsState,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -79,6 +80,7 @@ impl CoreState {
         module_ui: core_modules::ui_files::UiFiles,
         isolated_ui: core_modules::isolated_ui::IsolatedUi,
         internal_calls: crate::internal::InternalCalls,
+        connected_apps: crate::connected_apps::AppsState,
     ) -> Self {
         Self {
             layers,
@@ -101,7 +103,14 @@ impl CoreState {
             module_ui,
             isolated_ui,
             internal_calls,
+            connected_apps,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::connected_apps::AppsState {
+    fn from_ref(state: &CoreState) -> Self {
+        state.connected_apps.clone()
     }
 }
 
@@ -249,6 +258,8 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_modules::publish::add(routes);
     let routes = core_modules::ports::add(routes);
     let routes = crate::internal::add(routes);
+    // Kn-dev spec p5/08 C4: kn-identity's read of connected apps.
+    let routes = crate::connected_apps::add(routes);
     let routes = core_modules::tasks_api::add(routes);
     let routes = crate::module_signing::add(routes);
     let routes = crate::module_routes::add(routes);

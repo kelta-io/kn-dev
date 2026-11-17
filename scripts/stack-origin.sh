@@ -46,10 +46,12 @@
 #                    `edge.isolated-ui.origin` set to `module-ui.localhost` on STACK_ORIGIN's
 #                    scheme and port, the isolated module UI host (spec p4/14 C21).
 #                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
-#                    stand-in (compose/mailpit-relay.yaml, spec p5/12), and the telemetry
-#                    backends' URLs `observability.traces.query-url` (http://lgtm:3200) and
-#                    `observability.logs.query-url` (http://lgtm:3100) (compose/lgtm.yaml,
-#                    spec p5/17 C32).
+#                    stand-in (compose/mailpit-relay.yaml, spec p5/12), `sns-fixture:8444`
+#                    there and in notify.feedback.ses.cert-hosts, with `sns-fixture` in
+#                    notify.feedback.ses.cert-subjects: the SNS fixture (spec p5/13 Annex B),
+#                    and the telemetry backends' URLs `observability.traces.query-url`
+#                    (http://lgtm:3200) and `observability.logs.query-url` (http://lgtm:3100)
+#                    (compose/lgtm.yaml, spec p5/17 C32).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -291,6 +293,27 @@ if ((KN_PHASE >= 4)); then
 fi
 if ((KN_PHASE >= 5)); then
   allow_egress mailpit-relay:587
+fi
+
+# add_to_list <key> <entry>: adds the entry to a list setting's platform value, keeping its
+# entries; a value that lists it is not written.
+add_to_list() {
+  read_setting "$1" "$WORK/list"
+  if jq -e --arg e "$2" '.data.attributes.value | index($e)' "$WORK/list" >/dev/null; then
+    say "$1 already lists $2"
+  else
+    jq -c --arg e "$2" '(.data.attributes.value // []) + [$e]' "$WORK/list" >"$WORK/list.next"
+    write_setting "$1" "$WORK/list.next"
+    say "added $2 to $1"
+  fi
+}
+
+# The SNS fixture (spec p5/13 Annex B): its private address, its host as a certificate host and
+# its name as a signing certificate's subject. kn-notify's defaults stay listed.
+if ((KN_PHASE >= 5)); then
+  allow_egress sns-fixture:8444
+  add_to_list notify.feedback.ses.cert-hosts sns-fixture:8444
+  add_to_list notify.feedback.ses.cert-subjects sns-fixture
 fi
 
 # The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32):

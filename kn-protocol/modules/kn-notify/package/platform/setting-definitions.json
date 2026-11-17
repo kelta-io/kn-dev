@@ -525,6 +525,146 @@
         "tenant"
       ],
       "exposure": "admin"
+    },
+    {
+      "key": "notify.feedback.ses.topic-arns",
+      "label": "SES feedback topics",
+      "description": "The Amazon SNS topics whose bounce and complaint notifications this workspace accepts (kn-dev spec p5/13 C15). Subscribe each topic over HTTPS to {platform.public-base-url}/{workspace}/notify/ses-feedback. Empty: every notification is refused with 403. A guard setting: a personal access token cannot change it.",
+      "category": "email",
+      "schema": {
+        "type": "array",
+        "maxItems": 20,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^arn:aws(-[a-z]+)*:sns:[a-z0-9-]+:[0-9]{12}:[A-Za-z0-9_-]{1,256}$"
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_EMAIL_RELAY",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-hosts",
+      "label": "SNS certificate hosts",
+      "description": "The hosts an SNS signing certificate and a subscription confirmation may be fetched from (kn-dev spec p5/13 C16): a literal host[:port] in which {region} stands for one region label such as us-west-2; no other wildcard. A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 260
+        }
+      },
+      "default": [
+        "sns.{region}.amazonaws.com",
+        "sns.{region}.amazonaws.com.cn"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-subjects",
+      "label": "SNS certificate names",
+      "description": "The DNS names an SNS signing certificate must carry in a subject alternative name (kn-dev spec p5/13 C17). A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 10,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "format": "hostname",
+          "maxLength": 253
+        }
+      },
+      "default": [
+        "sns.amazonaws.com"
+      ],
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.min-signature-version",
+      "label": "SNS minimum signature version",
+      "description": "The lowest SNS SignatureVersion accepted (kn-dev spec p5/13 C17): 1 is RSA with SHA-1, 2 with SHA-256. A guard setting.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "enum": [
+          1,
+          2
+        ]
+      },
+      "default": 2,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "notify.feedback.ses.cert-timeout-ms",
+      "label": "SNS fetch timeout",
+      "description": "The deadline of an SNS signing certificate fetch and of a subscription confirmation (kn-dev spec p5/13 C17, C18).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 500,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.feedback.ses.cert-cache-seconds",
+      "label": "SNS certificate cache",
+      "description": "How long each replica keeps a fetched SNS signing certificate (kn-dev spec p5/13 C17).",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "notify.feedback.ses.max-age-seconds",
+      "label": "SNS message maximum age",
+      "description": "The oldest SNS message accepted, by its Timestamp (kn-dev spec p5/13 C14, C20); keep the subscription's delivery retries within it.",
+      "category": "notify",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 604800
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

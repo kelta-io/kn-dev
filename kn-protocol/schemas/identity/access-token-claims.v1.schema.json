@@ -15,7 +15,7 @@
     "profile_id": { "type": "string", "format": "uuid" },
     "profile_name": { "type": "string" },
     "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE"] },
-    "auth_method": { "enum": ["internal", "service", "delegated"] },
+    "auth_method": { "enum": ["internal", "service", "delegated", "app"] },
     "act": {
       "type": "object",
       "required": ["sub"],

@@ -17,6 +17,7 @@ pub mod collections;
 mod concurrency;
 pub mod config;
 pub mod config_git;
+pub mod connected_apps;
 pub mod edge;
 pub mod extensions;
 pub mod flow_events;
@@ -620,6 +621,13 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 issuer_base: tokens.issuer_base.clone(),
             })
             .as_ref(),
+        // Kn-dev spec p5/13 C24: the native modules' record routes, on the tenant write pipeline.
+        internal::module_records::ModuleRecords::new(
+            db.clone(),
+            pipeline.clone(),
+            tenants.clone(),
+            internal_token.clone(),
+        ),
     );
     // Kn-dev spec p4/05 C11: the delivery handler of every install's consumer.
     module_deliveries.set_handler(module_deliveries::DeliveryHandler::new(
@@ -756,6 +764,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         module_ui.clone(),
         isolated_ui.clone(),
         internal_calls,
+        connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

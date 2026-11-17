@@ -40,31 +40,31 @@ const PLATFORM: Actor = Actor::Platform(core_metadata::PlatformWriter::TESTING);
 
 /// One provisioned tenant.
 #[derive(Clone, Debug)]
-struct T {
-    id: TenantId,
-    slug: &'static str,
-    admin: Uuid,
+pub(crate) struct T {
+    pub(crate) id: TenantId,
+    pub(crate) slug: &'static str,
+    pub(crate) admin: Uuid,
 }
 
 impl T {
-    fn uuid(&self) -> Uuid {
+    pub(crate) fn uuid(&self) -> Uuid {
         self.id.as_uuid()
     }
 }
 
 /// Two tenants (`a`'s admin holds the only grant) and the core process serving them.
-struct Harness {
-    tdb: TestDatabase,
+pub(crate) struct Harness {
+    pub(crate) tdb: TestDatabase,
     db: Db,
     registry: Arc<SystemCollectionRegistry>,
     pipeline: Pipeline,
     grants: Grants,
     emitter: Emitter,
-    a: T,
-    b: T,
+    pub(crate) a: T,
+    pub(crate) b: T,
     running: Running,
     http: reqwest::Client,
-    nats: kn_nats::Nats,
+    pub(crate) nats: kn_nats::Nats,
     _server: Arc<NatsHost>,
 }
 
@@ -182,7 +182,7 @@ async fn provisioned_tenant(tdb: &TestDatabase, slug: &'static str) -> T {
 }
 
 impl Harness {
-    async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
+    pub(crate) async fn new(pool: PgPoolOptions, connect: PgConnectOptions) -> Self {
         Self::with_pool_limit(pool, connect, None).await
     }
 
@@ -388,7 +388,7 @@ impl Harness {
         self.call(Method::GET, path, tenant, Some(user), None).await
     }
 
-    async fn internal(
+    pub(crate) async fn internal(
         &self,
         method: Method,
         path: &str,
@@ -553,7 +553,7 @@ async fn read(response: reqwest::Response) -> (StatusCode, Value) {
     (status, body)
 }
 
-fn code(body: &Value) -> &str {
+pub(crate) fn code(body: &Value) -> &str {
     body["errors"][0]["code"].as_str().unwrap_or_default()
 }
 
@@ -2586,7 +2586,13 @@ fn create_body(collection: &str, attributes: Value) -> Value {
 }
 
 impl Harness {
-    async fn post(&self, tenant: &T, user: Uuid, collection: &str, attributes: Value) -> (StatusCode, Value) {
+    pub(crate) async fn post(
+        &self,
+        tenant: &T,
+        user: Uuid,
+        collection: &str,
+        attributes: Value,
+    ) -> (StatusCode, Value) {
         let body = create_body(collection, attributes);
         self.call(
             Method::POST,
@@ -2612,7 +2618,7 @@ impl Harness {
         self.call(Method::PATCH, &path, tenant, Some(user), Some(body)).await
     }
 
-    async fn delete(&self, tenant: &T, user: Uuid, collection: &str, id: &str) -> (StatusCode, Value) {
+    pub(crate) async fn delete(&self, tenant: &T, user: Uuid, collection: &str, id: &str) -> (StatusCode, Value) {
         let path = api_path(tenant, &format!("{collection}/{id}"));
         self.call(Method::DELETE, &path, tenant, Some(user), None).await
     }
@@ -3163,6 +3169,7 @@ mod tenant_documents;
 mod apply_prereqs;
 mod approvals;
 mod auth_methods;
+mod connected_apps;
 mod request_evidence;
 
 mod event_triggers;
@@ -3180,6 +3187,7 @@ mod config_export;
 mod config_git;
 mod config_plan;
 mod delegated;
+mod email_suppressions;
 mod lifecycle_builds;
 mod member_quotas;
 mod message_templates;

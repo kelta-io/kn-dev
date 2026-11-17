@@ -9,6 +9,14 @@ use opentelemetry::metrics::{Counter, ObservableGauge};
 
 use crate::store::revoke::Reason;
 
+/// The connected-app counters (kn-dev spec p5/08 C23).
+pub const CONNECTED_APP_METRICS: [&str; 4] = [
+    "kn_identity_connected_app_tokens_total",
+    "kn_identity_connected_app_secret_checks_total",
+    "kn_identity_connected_apps_reload_failed_total",
+    "kn_identity_connected_app_revocations_total",
+];
+
 struct Instruments {
     refresh: Counter<u64>,
     grants_revoked: Counter<u64>,
@@ -18,6 +26,10 @@ struct Instruments {
     service_tokens: Counter<u64>,
     delegated_tokens: Counter<u64>,
     core_keys_failed: Counter<u64>,
+    app_tokens: Counter<u64>,
+    app_secret_checks: Counter<u64>,
+    apps_reload_failed: Counter<u64>,
+    app_revocations: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
 
@@ -60,6 +72,22 @@ fn instruments() -> &'static Instruments {
             core_keys_failed: meter
                 .u64_counter("kn_identity_core_keys_refresh_failed_total")
                 .with_description("Failed or unusable reads of core's principal-grant keys")
+                .build(),
+            app_tokens: meter
+                .u64_counter(CONNECTED_APP_METRICS[0])
+                .with_description("Connected-app token answers, by grant type and outcome")
+                .build(),
+            app_secret_checks: meter
+                .u64_counter(CONNECTED_APP_METRICS[1])
+                .with_description("Connected-app secret checks, by scheme and outcome")
+                .build(),
+            apps_reload_failed: meter
+                .u64_counter(CONNECTED_APP_METRICS[2])
+                .with_description("Failed reloads of a tenant's connected apps")
+                .build(),
+            app_revocations: meter
+                .u64_counter(CONNECTED_APP_METRICS[3])
+                .with_description("Connected-app grants revoked, by reason")
                 .build(),
             _core_keys_age: meter
                 .f64_observable_gauge("kn_identity_core_keys_age_seconds")
@@ -129,4 +157,58 @@ pub fn core_keys_refresh_failed() {
 pub fn core_keys_loaded() {
     let _ = instruments();
     *CORE_KEYS_LOADED.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+}
+
+/// One connected-app token answer (kn-dev spec p5/08 C23): `grant_type` `authorization_code`,
+/// `refresh_token` or `client_credentials`; `outcome` `issued` or the RFC 6749 error.
+pub fn connected_app_token(grant_type: &'static str, outcome: &'static str) {
+    instruments().app_tokens.add(
+        1,
+        &[
+            KeyValue::new("grant_type", grant_type),
+            KeyValue::new("outcome", outcome),
+        ],
+    );
+}
+
+/// One check of a presented app secret: `scheme` `hmac-sha256` or `bcrypt`; `outcome` `ok`,
+/// `mismatch` or `busy`.
+pub fn connected_app_secret_check(scheme: &'static str, outcome: &'static str) {
+    instruments()
+        .app_secret_checks
+        .add(1, &[KeyValue::new("scheme", scheme), KeyValue::new("outcome", outcome)]);
+}
+
+/// A tenant's apps failed to reload; the registry kept the apps it had.
+pub fn connected_apps_reload_failed() {
+    instruments().apps_reload_failed.add(1, &[]);
+}
+
+/// One connected-app grant revoked, by its reason.
+pub fn connected_app_revocation(reason: &'static str) {
+    instruments().app_revocations.add(1, &[KeyValue::new("reason", reason)]);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// C23: the four connected-app counters exist under their names, and recording one never
+    /// panics before or after the meter provider is set.
+    #[test]
+    fn connected_app_metrics_are_registered() {
+        assert_eq!(
+            CONNECTED_APP_METRICS,
+            [
+                "kn_identity_connected_app_tokens_total",
+                "kn_identity_connected_app_secret_checks_total",
+                "kn_identity_connected_apps_reload_failed_total",
+                "kn_identity_connected_app_revocations_total",
+            ]
+        );
+        connected_app_token("client_credentials", "issued");
+        connected_app_secret_check("hmac-sha256", "ok");
+        connected_apps_reload_failed();
+        connected_app_revocation(Reason::GrantLimit.as_str());
+    }
 }

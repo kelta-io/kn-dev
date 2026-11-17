@@ -1,0 +1,82 @@
+{
+  "name": "email-suppressions",
+  "displayName": "Email suppressions",
+  "description": "Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.",
+  "table": "email_suppression",
+  "kind": "data",
+  "displayField": "address",
+  "naturalKey": [
+    "address"
+  ],
+  "readPermission": [
+    "VIEW_SETUP"
+  ],
+  "writePermission": [
+    "CUSTOMIZE_APPLICATION"
+  ],
+  "nativeWrite": {
+    "module": "kn-notify",
+    "fields": [
+      "address",
+      "reason",
+      "message",
+      "feedbackId",
+      "detail"
+    ]
+  },
+  "fields": [
+    {
+      "name": "address",
+      "type": "EMAIL",
+      "required": true,
+      "unique": true,
+      "immutable": true,
+      "validation": {
+        "maxLength": 254,
+        "pattern": "^[^A-Z]*$"
+      },
+      "description": "The suppressed address, lower case."
+    },
+    {
+      "name": "reason",
+      "type": "STRING",
+      "required": true,
+      "default": "MANUAL",
+      "enum": [
+        "UNSUBSCRIBE",
+        "BOUNCE",
+        "COMPLAINT",
+        "MANUAL"
+      ],
+      "description": "Why mail stops: BOUNCE stops every message, the others bulk mail only."
+    },
+    {
+      "name": "message",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36
+      },
+      "description": "The email message an unsubscribe came from."
+    },
+    {
+      "name": "feedbackId",
+      "type": "STRING",
+      "column": "feedback_id",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The relay's feedback id of a bounce or complaint."
+    },
+    {
+      "name": "detail",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The bounce subtype or complaint type; never an address."
+    }
+  ]
+}

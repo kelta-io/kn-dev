@@ -1,0 +1,565 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next connected-app secrets and grants
+  version: 1.0.0
+  description: 'kn-identity''s connected-app routes on the issuer base (kn-dev spec p5/08 C6, C7, C20,
+
+    C21). Every route is session-only (`amr` `oidc`; a PAT, a service or a delegated token is
+
+    `403`) and needs `MANAGE_CONNECTED_APPS` in the tenant, read from core''s principal. An app
+
+    is read from core at the call, so a secret can be minted right after the app''s create.
+
+    Another tenant''s app, secret or grant, and a grant of a platform client, are `404`. No answer
+
+    holds a secret (but the mint''s), a verifier, a token, a `jti` or a hash. Every answer is
+
+    `Cache-Control: no-store`. Documents are `schemas/jsonapi/document.schema.json`; codes are in
+
+    `errors.yaml`.
+
+    '
+paths:
+  /{slug}/connected-app-secrets:
+    post:
+      operationId: mintConnectedAppSecret
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: 'Mints a client secret (`kcs_` and 43 base64url characters) for a confidential app. The
+
+        answer is the one place the secret appears; it is never logged, traced or audited.
+
+        `expiresAt` defaults to now + `identity.connected-apps.secret-default-days` and must be in
+
+        the future and at most now + `identity.connected-apps.secret-max-days`. Two live secrets are
+
+        `SECRET_LIMIT_REACHED`; an expired one''s slot is reused (the mint deletes it).
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - relationships
+                  properties:
+                    type:
+                      const: connected-app-secrets
+                    attributes:
+                      type: object
+                      additionalProperties: false
+                      properties:
+                        expiresAt:
+                          type: string
+                          format: date-time
+                    relationships:
+                      type: object
+                      required:
+                      - connectedApp
+                      properties:
+                        connectedApp:
+                          $ref: '#/components/schemas/AppRelationship'
+      responses:
+        '201':
+          description: 'The secret, shown once (`Location`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`).'
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+            Location:
+              schema:
+                type: string
+                format: uri
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: '#/components/schemas/MintedSecretData'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: A malformed body, or `expiresAt` out of bounds (at `/data/attributes/expiresAt`).
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, no `MANAGE_CONNECTED_APPS`, or `CONSENT_EXCEEDS_CALLER` (the app holds
+            a grant the caller does not).
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such app in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: '#/components/responses/Error'
+          description: '`PUBLIC_CLIENT`, `SECRET_LIMIT_REACHED` or `TYPE_CONFLICT`.'
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+    get:
+      operationId: listConnectedAppSecrets
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: The app's secrets, oldest first, an expired one included until it is deleted. Never the secret
+        or its verifier.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/connectedApp'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The secrets.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/SecretResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`filter[connectedApp]` is missing, or an unknown filter.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such app in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+  /{slug}/connected-app-secrets/{id}:
+    get:
+      operationId: getConnectedAppSecret
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The secret's resource, without the secret.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/SecretResource'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such secret in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+    delete:
+      operationId: deleteConnectedAppSecret
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: The token endpoint refuses the secret at once. Tokens already issued stay valid; revoking them
+        is `DELETE /connected-app-grants/{id}`'s job.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Deleted.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such secret in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+  /{slug}/connected-app-grants:
+    get:
+      operationId: listConnectedAppGrants
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: 'The app''s grants, newest first (`sort=-createdAt`, the only sort): one per machine token, one per
+
+        user sign-in. `filter[active]=true` keeps grants not revoked whose `expiresAt` is in the
+
+        future. Pages by cursor: `page[after]` (the cursor `links.next` carries; newest first by
+
+        `createdAt`, then id) and `page[size]` (1–100, default 25). `page[number]` is `400`.
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/connectedApp'
+      - name: filter[active]
+        in: query
+        schema:
+          enum:
+          - 'true'
+          - 'false'
+      - name: sort
+        in: query
+        schema:
+          const: -createdAt
+      - name: page[after]
+        in: query
+        description: The cursor of the previous page's `links.next`; absent for the first page.
+        schema:
+          type: string
+      - name: page[size]
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: One page of grants, with `links` (`self`, `first`, and `next`, null on the last page) and `meta.page.size`.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/GrantResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`filter[connectedApp]` is missing; an unknown filter or sort, `page[number]`, a malformed `page[after]` or a `page[size]` out of range.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such app in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+  /{slug}/connected-app-grants/{id}:
+    get:
+      operationId: getConnectedAppGrant
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The grant.
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/GrantResource'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No grant of a connected app of the caller's tenant (a platform client's grant included).
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+    delete:
+      operationId: revokeConnectedAppGrant
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: Revokes the grant by the revoke procedure (`admin-revoke`); the edge refuses its access tokens
+        within about 1 s and a refresh family ends. An already revoked grant is `204` too.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Revoked.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Not an OIDC session, or no `MANAGE_CONNECTED_APPS`.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No grant of a connected app of the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    connectedApp:
+      name: filter[connectedApp]
+      in: query
+      required: true
+      description: The app's id (the `connected-apps` item's).
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    AppRelationship:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - id
+          properties:
+            type:
+              const: connected-apps
+            id:
+              type: string
+              format: uuid
+    SecretAttributes:
+      type: object
+      required:
+      - hint
+      - createdAt
+      - expiresAt
+      - lastUsedAt
+      properties:
+        hint:
+          type:
+          - string
+          - 'null'
+          description: The secret's last four characters; null on a migrated secret.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        lastUsedAt:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: The last good check, stamped at most once an hour.
+    SecretResource:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      - relationships
+      properties:
+        type:
+          const: connected-app-secrets
+        id:
+          type: string
+          format: uuid
+        attributes:
+          allOf:
+          - $ref: '#/components/schemas/SecretAttributes'
+          - not:
+              required:
+              - secret
+        relationships:
+          type: object
+          properties:
+            connectedApp:
+              $ref: '#/components/schemas/AppRelationship'
+    MintedSecretData:
+      type: object
+      required:
+      - data
+      properties:
+        data:
+          type: object
+          required:
+          - type
+          - id
+          - attributes
+          properties:
+            type:
+              const: connected-app-secrets
+            id:
+              type: string
+              format: uuid
+            attributes:
+              allOf:
+              - $ref: '#/components/schemas/SecretAttributes'
+              - type: object
+                required:
+                - secret
+                properties:
+                  secret:
+                    type: string
+                    pattern: ^kcs_[A-Za-z0-9_-]{43}$
+                    description: Shown once; never logged.
+    GrantResource:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      - relationships
+      properties:
+        type:
+          const: connected-app-grants
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          required:
+          - grantType
+          - scope
+          - createdAt
+          - lastIssuedAt
+          - expiresAt
+          - revokedAt
+          - revokeReason
+          properties:
+            grantType:
+              enum:
+              - client_credentials
+              - authorization_code
+            scope:
+              type: array
+              items:
+                type: string
+            createdAt:
+              type: string
+              format: date-time
+            lastIssuedAt:
+              type:
+              - string
+              - 'null'
+              format: date-time
+            expiresAt:
+              type: string
+              format: date-time
+            revokedAt:
+              type:
+              - string
+              - 'null'
+              format: date-time
+            revokeReason:
+              type:
+              - string
+              - 'null'
+        relationships:
+          type: object
+          required:
+          - connectedApp
+          - user
+          properties:
+            connectedApp:
+              type: object
+              properties:
+                data:
+                  oneOf:
+                  - type: 'null'
+                  - $ref: '#/components/schemas/AppRelationship/properties/data'
+            user:
+              type: object
+              description: The app principal for a machine token, the person for a user token.
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - id
+                  properties:
+                    type:
+                      const: users
+                    id:
+                      type: string
+                      format: uuid
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

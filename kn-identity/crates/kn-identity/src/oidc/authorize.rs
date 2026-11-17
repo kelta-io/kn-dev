@@ -100,15 +100,26 @@ fn claims_well_formed(raw: &str) -> bool {
         .all(|member| object.get(*member).is_none_or(Value::is_object))
 }
 
-/// Steps 1 and 2: the request of `pairs` for tenant `slug`.
+/// Steps 1 and 2: the request of `pairs` for tenant `slug`, for a platform client.
 pub fn check(pairs: &[(String, String)], slug: &str, values: &Values) -> Result<AuthRequest, AuthError> {
+    check_with(pairs, slug, values, &|_| None)
+}
+
+/// Steps 1 and 2: the request of `pairs` for tenant `slug`. `apps` resolves a `client_id` that is
+/// not in `identity.clients` to one of the tenant's active connected apps (kn-dev spec p5/08 C9).
+pub fn check_with(
+    pairs: &[(String, String)],
+    slug: &str,
+    values: &Values,
+    apps: &dyn Fn(&str) -> Option<Client>,
+) -> Result<AuthRequest, AuthError> {
     let page = |_| AuthError::Page(NOT_VALID);
     let client_id = single(pairs, "client_id").map_err(page)?.filter(|v| !v.is_empty());
     let redirect_uri = single(pairs, "redirect_uri").map_err(page)?.filter(|v| !v.is_empty());
     let (Some(client_id), Some(redirect_uri)) = (client_id, redirect_uri) else {
         return Err(AuthError::Page(NOT_VALID));
     };
-    let Some(client) = values.client(client_id) else {
+    let Some(client) = values.client(client_id).or_else(|| apps(client_id)) else {
         return Err(AuthError::Page(NOT_VALID));
     };
     if !clients::redirect_allowed(&client, slug, redirect_uri) {
@@ -405,7 +416,9 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
     if raw.len() > values.max_request_bytes() {
         return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID);
     }
-    let request = match check(&pairs(raw), &ctx.tenant.slug, &values) {
+    let tenant = ctx.id();
+    let apps = |id: &str| state.connected_apps.client(tenant, id);
+    let request = match check_with(&pairs(raw), &ctx.tenant.slug, &values, &apps) {
         Ok(request) => request,
         Err(AuthError::Page(message)) => return tenant_pages(state, &ctx, headers).await.sign_in_error(message),
         Err(AuthError::Redirect {

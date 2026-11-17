@@ -1159,7 +1159,10 @@ async fn create_tenant(
     let user_id = caller.principal.user_id;
     let initiator = match caller.amr {
         Some(kn_service::assertion::Amr::Oidc) => core_events::invitations::Initiator::Oidc { tenant_id, user_id },
-        Some(kn_service::assertion::Amr::Pat) => core_events::invitations::Initiator::Pat { tenant_id, user_id },
+        // An app's user token is held like a PAT (kn-dev spec p5/08 C17).
+        Some(kn_service::assertion::Amr::Pat | kn_service::assertion::Amr::App) => {
+            core_events::invitations::Initiator::Pat { tenant_id, user_id }
+        }
         // A service principal never provisions a tenant (spec p4/02 C18: it holds no
         // platform-admin grant and reaches no session-only route).
         Some(kn_service::assertion::Amr::Service) => {

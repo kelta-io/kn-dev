@@ -11,6 +11,7 @@ pub mod claim;
 pub mod cli;
 pub mod clients;
 pub mod config;
+pub mod connected_apps;
 pub mod core_client;
 pub mod core_keys;
 pub mod delegation;
@@ -25,6 +26,7 @@ pub mod pages;
 pub mod password;
 pub mod preflight;
 pub mod registry;
+pub mod retention;
 pub mod routes;
 pub mod service_token;
 pub mod session;
@@ -107,6 +109,7 @@ pub fn service(
         core_timeout,
     )?);
     let core_keys = core_keys::cache(core.clone());
+    let job_calls = retention::JobCalls::new(core.clone());
     let kv_timeout = {
         let settings = settings.clone();
         Live::from_fn(move || settings.platform().kv_timeout())
@@ -116,6 +119,7 @@ pub fn service(
     // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
     let trace_keys = keys.clone();
     let tenants = Tenants::new(core.clone());
+    let connected_apps = connected_apps::ConnectedApps::new(core.clone());
     if identity.direct_login_allowed {
         tracing::warn!(
             target: "security",
@@ -133,8 +137,10 @@ pub fn service(
         internal_token: bootstrap.internal_token.clone(),
         settings: settings.clone(),
         tenants: tenants.clone(),
+        connected_apps: connected_apps.clone(),
         core,
         core_keys: core_keys.clone(),
+        job_calls: job_calls.clone(),
         delivery_key: delivery::crypto::Key::derive(&bootstrap.encryption_key)?,
         notify: delivery::notify::Client::of_identity(
             identity.core_url.clone(),
@@ -162,7 +168,15 @@ pub fn service(
         routes = routes.merge(internal::routes(state.clone()))?;
     }
     let reloaded = Arc::new(tokio::sync::Notify::new());
-    let dispatcher = wiring::dispatcher(&settings, &tenants, reloaded.clone(), &state.hasher, &core_keys);
+    let dispatcher = wiring::dispatcher(
+        &settings,
+        &tenants,
+        reloaded.clone(),
+        &state.hasher,
+        &core_keys,
+        &job_calls,
+    )
+    .on(connected_apps::CONFIG, wiring::connected_apps_handler(state.clone()));
     let (settings_load, settings_events) = wiring::settings_tasks(
         nats.clone(),
         settings.clone(),
@@ -188,6 +202,7 @@ pub fn service(
         .startup_task(wiring::outbox_partitions(db.clone(), outbox.clone()))
         .startup_task(wiring::audit_partitions(db.clone(), audit.outbox().clone()))
         .startup_task(settings_load)
+        .startup_task(wiring::connected_apps_load(state.clone()))
         .background_task(settings_events)
         .background_task(wiring::outbox_relay(&db, outbox, nats.clone(), &settings))
         .background_task(wiring::audit_relay(

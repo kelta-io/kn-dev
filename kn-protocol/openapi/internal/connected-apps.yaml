@@ -1,0 +1,100 @@
+# Internal connected-app reads (kn-dev spec p5/08 C4). Never routed by the edge (it answers 404 for
+# `/internal/**`). Caller: kn-identity only: its app registry (C9) and the secret mint (C6).
+openapi: 3.1.0
+info:
+  title: Kelta Next internal connected apps
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. kn-identity bounds each call by `identity.core-call.timeout-ms` (rule 8),
+    and reads at most 1 MiB of a page and 64 KiB of one row.
+
+    Core reads each tenant's apps in that tenant's own `TenantTx` (rule 4) and answers with
+    `Cache-Control: no-store`. A row never holds a secret or `permissions`. kn-identity reloads a
+    tenant's apps only in its `ConfigChanged` handler for `connected-apps` (rule 3).
+paths:
+  /internal/connected-apps:
+    get:
+      operationId: listInternalConnectedApps
+      summary: Every routable tenant's apps, or one tenant's, by tenant id then app id.
+      parameters:
+        - name: filter[tenant]
+          in: query
+          required: false
+          schema: { type: string, format: uuid }
+        - name: page[after]
+          in: query
+          required: false
+          description: The previous page's `next`, `<tenantId>.<appId>`.
+          schema: { type: string, maxLength: 73 }
+        - name: page[size]
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 500, default: 500 }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: One page of apps.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [data, next]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 500
+                    items: { $ref: '../../schemas/internal/connected-app.v1.schema.json' }
+                  next:
+                    description: The cursor of the next page; null on the last one.
+                    type: [string, 'null']
+        '400':
+          description: A query core cannot read (a kn-identity bug).
+        '401':
+          description: A missing or wrong internal token.
+  /internal/connected-apps/{tenantId}/{appId}:
+    get:
+      operationId: getInternalConnectedApp
+      summary: One app, and whether a user's grants cover the app's.
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: appId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: caller
+          in: query
+          required: false
+          description: A user of the tenant; the answer then holds `callerCovers`.
+          schema: { type: string, format: uuid }
+      security:
+        - internalToken: []
+      responses:
+        '200':
+          description: The app.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/connected-app.v1.schema.json' }
+        '400':
+          description: A malformed id or query.
+        '401':
+          description: A missing or wrong internal token.
+        '404':
+          description: No such app, or the tenant is not routable.
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer

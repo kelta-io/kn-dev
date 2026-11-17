@@ -250,6 +250,9 @@ details! {
     "module-principal.resumed" => ModulePrincipalResumed { install_id: Uuid }
     /// `module-principal.retired`.
     "module-principal.retired" => ModulePrincipalRetired { install_id: Uuid }
+    /// `module-record.written` (kn-dev spec p5/13 C24): a native module's record write through
+    /// core's internal module-record routes; `provenance` is `module:<id>`.
+    "module-record.written" => ModuleRecordWritten { provenance: String, collection: String, record_id: Uuid, outcome: String }
     /// `service-token.issued` (kn-dev spec p4/02 C25), coalesced per principal.
     "service-token.issued" => ServiceTokenIssued {
         jti: Uuid,
@@ -361,6 +364,51 @@ details! {
         plan_digest: Option<String>,
         code: String,
     }
+    /// `connected-app-principal.created` (kn-dev spec p5/08 C14): the app's service principal, its
+    /// service profile and its grants (`permissions` plus `API_ACCESS`), named as
+    /// `module-principal.created`'s.
+    "connected-app-principal.created" => ConnectedAppPrincipalCreated { app_id: Uuid, name: String, profile_id: Uuid, grants: Vec<String> }
+    /// `connected-app-principal.grants-changed`: the grants a `permissions` change added and removed.
+    "connected-app-principal.grants-changed" => ConnectedAppPrincipalGrantsChanged { app_id: Uuid, added: Vec<String>, removed: Vec<String> }
+    /// `connected-app-principal.suspended`.
+    "connected-app-principal.suspended" => ConnectedAppPrincipalSuspended { app_id: Uuid }
+    /// `connected-app-principal.resumed`.
+    "connected-app-principal.resumed" => ConnectedAppPrincipalResumed { app_id: Uuid }
+    /// `connected-app-principal.retired`.
+    "connected-app-principal.retired" => ConnectedAppPrincipalRetired { app_id: Uuid }
+    /// `connected-app.secret-created` (kn-dev spec p5/08 C22): the secret's id, last 4 characters
+    /// and expiry, never the secret or its verifier.
+    "connected-app.secret-created" => ConnectedAppSecretCreated { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
+    /// `connected-app.secret-deleted`: the same members as `connected-app.secret-created`.
+    "connected-app.secret-deleted" => ConnectedAppSecretDeleted { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
+    /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
+    /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
+    "connected-app.token-issued" => ConnectedAppTokenIssued {
+        app_id: Uuid,
+        client_id: String,
+        grant_id: Uuid,
+        jti: Uuid,
+        grant_type: String,
+        scope: Vec<String>,
+        exp: String,
+        subject_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `connected-app.token-refused` (kn-dev spec p5/08 C22), coalesced per app and reason: the
+    /// OAuth error code and the reason.
+    "connected-app.token-refused" => ConnectedAppTokenRefused {
+        app_id: Uuid,
+        client_id: String,
+        error: String,
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `connected-app.grant-revoked` (kn-dev spec p5/08 C21): one grant, its user and the reason.
+    "connected-app.grant-revoked" => ConnectedAppGrantRevoked { app_id: Uuid, grant_id: Uuid, user_id: Uuid, reason: String }
+    /// `connected-app.grants-revoked` (kn-dev spec p5/08 C10, C12): one sweep's reason and count.
+    "connected-app.grants-revoked" => ConnectedAppGrantsRevoked { app_id: Uuid, reason: String, count: u64 }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {

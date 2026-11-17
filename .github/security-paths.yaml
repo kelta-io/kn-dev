@@ -33,6 +33,9 @@ paths:
   - path: /compose/mailpit-relay/
     spec: p5/12
     reason: "the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept"
+  - path: /acceptance/platform-modules/support/certs/
+    spec: p5/13
+    reason: "the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS"
   - path: /kn-core/crates/core-authz/
     spec: rule 10
     reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."
@@ -63,6 +66,15 @@ paths:
   - path: /kn-core/crates/core-identity-data/src/pats.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
+  - path: /kn-core/crates/core-identity-data/src/connected_apps.rs
+    spec: p5/08
+    reason: "an app's clientId and the combination rules that keep a public client from client_credentials (C2, C3)"
+  - path: /kn-core/crates/core-identity-data/src/connected_apps/
+    spec: p5/08
+    reason: "the tests of the app rules (C2, C3)"
+  - path: /kn-core/crates/kn-core/src/connected_apps.rs
+    spec: p5/08
+    reason: "kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)"
   - path: /kn-core/crates/core-settings/src/authz.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"
@@ -213,6 +225,12 @@ paths:
   - path: /kn-protocol/modules/kn-observability/ui/
     spec: p5/17
     reason: "the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26)."
+  - path: /kn-notify/crates/kn-notify/src/unsubscribe/
+    spec: p5/13
+    reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"
+  - path: /kn-notify/crates/kn-notify/src/feedback/
+    spec: p5/13
+    reason: "the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list"
   - path: /kn-protocol/wit/
     spec: p4/11
     reason: "Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths)."

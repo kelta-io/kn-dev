@@ -26,8 +26,8 @@
       "description": "The signed-in user's id; present only when the request carried a verified credential."
     },
     "amr": {
-      "enum": ["oidc", "pat", "service", "delegated"],
-      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user), or a delegated token (`delegated`, kn-dev spec p5/01 C14: `sub` the caller, `act` the install's principal acting for them). A rule that refuses or limits `pat` refuses or limits `service` and `delegated` too: each is written as `amr != oidc`."
+      "enum": ["oidc", "pat", "service", "delegated", "app"],
+      "description": "How the credential was verified: an OIDC access token from a sign-in (`oidc`), a personal access token (`pat`), a service principal's access token (`service`, kn-dev spec p4/02 C23: an access token whose `auth_method` is `service`, for a `SERVICE` user), or a delegated token (`delegated`, kn-dev spec p5/01 C14: `sub` the caller, `act` the install's principal acting for them), or a connected app's user token (`app`, kn-dev spec p5/08 C17: a person acting through an app). A rule that refuses or limits `pat` refuses or limits `service`, `delegated` and `app` too: each is written as `amr != oidc`."
     },
     "act": {
       "type": "string",

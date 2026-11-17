@@ -159,6 +159,14 @@ pub struct Variant {
     pub variables: Value,
     /// History version captured by the send.
     pub version: i64,
+    /// Whether the recipient may not decline this mail (kn-dev spec p5/13 C2): `false` is bulk
+    /// mail, which carries the unsubscribe headers and an unsubscribe stops. Absent from a core
+    /// older than spec p5/13: `true`, as every template was.
+    #[serde(default = "transactional")]
+    pub transactional: bool,
+}
+fn transactional() -> bool {
+    true
 }
 /// The tenant's brand as core sends it (kn-dev spec p5/02 C17); the caller re-checks both
 /// values (`template::Brand::checked`) before they reach the render context.
@@ -195,6 +203,90 @@ impl std::io::Write for SchemaBytes {
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
     }
+}
+
+/// The collection of core's package that holds the tenant's suppressed addresses (kn-dev spec
+/// p5/13 C1), opened to this module by its `nativeWrite` attribute.
+pub const SUPPRESSIONS: &str = "email-suppressions";
+const RECORDS_RESPONSE_MAX: usize = 64 * 1024;
+
+/// Why an address gets no mail (kn-dev spec p5/13 C1, C3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    /// A recipient's unsubscribe: bulk mail only.
+    Unsubscribe,
+    /// A permanent bounce: all mail.
+    Bounce,
+    /// A spam complaint: bulk mail only.
+    Complaint,
+    /// An admin's entry: bulk mail only.
+    Manual,
+}
+impl Reason {
+    /// The stored value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unsubscribe => "UNSUBSCRIBE",
+            Self::Bounce => "BOUNCE",
+            Self::Complaint => "COMPLAINT",
+            Self::Manual => "MANUAL",
+        }
+    }
+    fn of(value: &str) -> Option<Self> {
+        Some(match value {
+            "UNSUBSCRIBE" => Self::Unsubscribe,
+            "BOUNCE" => Self::Bounce,
+            "COMPLAINT" => Self::Complaint,
+            "MANUAL" => Self::Manual,
+            _ => return None,
+        })
+    }
+    /// Whether this reason stops a message that is (`bulk`) or is not bulk mail (C3).
+    pub fn stops(self, bulk: bool) -> bool {
+        bulk || self == Self::Bounce
+    }
+}
+
+/// The outcome of an upsert of a suppression (C5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Outcome {
+    /// No entry matched: one was created.
+    Created,
+    /// An entry with the same or a wider-scoped reason was there.
+    Unchanged,
+    /// An entry of a narrower reason became `BOUNCE`.
+    Widened,
+}
+
+/// A suppression to add (C5). `message`, `feedback_id` and `detail` are the system-maintained
+/// fields; none holds an address.
+pub struct Suppression<'a> {
+    /// The address, lower-cased by the caller.
+    pub address: &'a str,
+    /// Its reason.
+    pub reason: Reason,
+    /// The message an unsubscribe came from.
+    pub message: Option<Uuid>,
+    /// SES's `feedbackId`.
+    pub feedback_id: Option<&'a str>,
+    /// The bounce subtype or complaint type.
+    pub detail: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct Records {
+    records: Vec<RecordReason>,
+}
+#[derive(Deserialize)]
+struct RecordReason {
+    reason: String,
+}
+#[derive(Deserialize)]
+struct Upserted {
+    #[serde(rename = "id")]
+    _id: Uuid,
+    outcome: Outcome,
 }
 
 /// A reusable transport; every method performs a fresh Core request, with no result cache.
@@ -500,6 +592,118 @@ impl Client {
             return Err(Error::Response);
         }
         Ok(Some(value))
+    }
+    async fn post<T: DeserializeOwned>(
+        &self,
+        url: Url,
+        body: &Value,
+        timeout: Duration,
+        max: usize,
+    ) -> Result<Option<T>, Error> {
+        if timeout.is_zero() {
+            return Err(Error::Arguments);
+        }
+        tokio::time::timeout(timeout, async {
+            let response = self
+                .http
+                .post(url)
+                .bearer_auth(self.token.expose())
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(body).map_err(|_| Error::Arguments)?)
+                .send()
+                .await
+                .map_err(|_| Error::Transport)?;
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                return Ok(None);
+            }
+            if !response.status().is_success() {
+                return Err(Error::Status);
+            }
+            let bytes = Self::body(response, max).await?;
+            serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(|_| Error::Response)
+        })
+        .await
+        .map_err(|_| Error::Timeout)?
+    }
+    /// The reason `address` (already lower-cased) is suppressed in the tenant, if it is (kn-dev
+    /// spec p5/13 C3): core's `lookups` on `email-suppressions` (C24), which compares with ASCII
+    /// case folded. A tenant core does not route is an error, as no send reaches here for one.
+    pub async fn suppression(
+        &self,
+        tenant: Uuid,
+        address: &str,
+        timeout: Duration,
+    ) -> Result<Option<Reason>, Error> {
+        let url = self.url(&[
+            "internal",
+            "tenants",
+            &tenant.to_string(),
+            "module-records",
+            SUPPRESSIONS,
+            "lookups",
+        ])?;
+        let body = serde_json::json!({"field": "address", "value": address});
+        let records: Records = self
+            .post(url, &body, timeout, RECORDS_RESPONSE_MAX)
+            .await?
+            .ok_or(Error::Status)?;
+        // One record per address (C1); the widest reason wins if a race left two.
+        let reasons = records
+            .records
+            .iter()
+            .map(|record| Reason::of(&record.reason).ok_or(Error::Response))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(reasons
+            .iter()
+            .copied()
+            .find(|reason| *reason == Reason::Bounce)
+            .or_else(|| reasons.first().copied()))
+    }
+    /// Adds `entry` once (C5): a new record, nothing, or a narrower reason widened to `BOUNCE`.
+    /// `None` when core does not route the tenant.
+    pub async fn suppress(
+        &self,
+        tenant: Uuid,
+        entry: &Suppression<'_>,
+        timeout: Duration,
+    ) -> Result<Option<Outcome>, Error> {
+        let url = self.url(&[
+            "internal",
+            "tenants",
+            &tenant.to_string(),
+            "module-records",
+            SUPPRESSIONS,
+            "upserts",
+        ])?;
+        let mut create = serde_json::Map::new();
+        create.insert("address".to_owned(), entry.address.into());
+        create.insert("reason".to_owned(), entry.reason.as_str().into());
+        if let Some(message) = entry.message {
+            create.insert("message".to_owned(), message.to_string().into());
+        }
+        if let Some(feedback) = entry.feedback_id {
+            create.insert("feedbackId".to_owned(), feedback.into());
+        }
+        if let Some(detail) = entry.detail {
+            create.insert("detail".to_owned(), detail.into());
+        }
+        let widen = (entry.reason == Reason::Bounce).then(|| {
+            let mut set = create.clone();
+            set.remove("address");
+            serde_json::json!({
+                "when": {"field": "reason", "in": ["UNSUBSCRIBE", "COMPLAINT", "MANUAL"]},
+                "set": set,
+            })
+        });
+        let body = serde_json::json!({
+            "match": {"field": "address", "value": entry.address},
+            "create": create,
+            "widen": widen,
+        });
+        let answer: Option<Upserted> = self.post(url, &body, timeout, RECORDS_RESPONSE_MAX).await?;
+        Ok(answer.map(|answer| answer.outcome))
     }
 }
 

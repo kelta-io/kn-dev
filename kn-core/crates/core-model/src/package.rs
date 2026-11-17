@@ -494,6 +494,17 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "records/auth-methods.json",
         include_str!("../../../metadata/system/records/auth-methods.json"),
     ),
+    // Kn-dev spec p5/13 C1: the addresses mail is no longer sent to; written by admins and, through
+    // the internal module-record routes, by the native module its `nativeWrite` names (C24).
+    (
+        "collections/email-suppressions.json",
+        include_str!("../../../metadata/system/collections/email-suppressions.json"),
+    ),
+    // Kn-dev spec p5/08: the tenant's OAuth 2.0 clients.
+    (
+        "collections/connected-apps.json",
+        include_str!("../../../metadata/system/collections/connected-apps.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

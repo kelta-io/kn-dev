@@ -174,6 +174,17 @@
           "pattern": "^[a-z][a-z0-9-]*$",
           "type": "string"
         },
+        "nativeWrite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeWrite"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The native distribution module that writes the records through core's internal\nmodule-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own\npackage only. Absent: the routes refuse the collection."
+        },
         "naturalKey": {
           "description": "The fields that identify a record across installs; default `[\"name\"]` when a `name`\nfield exists. A reference field contributes its target's natural key.",
           "items": {
@@ -644,6 +655,31 @@
           "type": "string"
         }
       ]
+    },
+    "NativeWrite": {
+      "additionalProperties": false,
+      "description": "A native distribution module's write access to a core-package collection (kn-dev spec p5/13\nC24): the module that writes through core's internal module-record routes and the fields it may\nwrite. Declared by core's own package only; any other package that holds it is refused.",
+      "properties": {
+        "fields": {
+          "description": "The fields the module may match on and write; each a declared field of the collection.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "module": {
+          "description": "The module id: the provenance of every write (`module:<id>`).",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "module",
+        "fields"
+      ],
+      "type": "object"
     },
     "OnDelete": {
       "description": "What deleting a reference's target does to the referencing item (spec p2/08 → Guards).",
@@ -1535,6 +1571,130 @@
               }
             ],
             "root": null
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_CONNECTED_APPS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a connected app: lists its grants, newest first, and revokes one after a confirm.",
+          "displayName": "Connected app's grants",
+          "events": [],
+          "icon": "shield",
+          "key": "core.connected-apps.grants",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Shows only the active grants.",
+                "id": "connected-app-grants-active"
+              },
+              {
+                "description": "Confirms the revoke of a grant.",
+                "id": "connected-app-grant-revoke-confirm"
+              },
+              {
+                "description": "Closes the dialog.",
+                "id": "connected-app-grants-close"
+              },
+              {
+                "description": "Shown when the app has no grant.",
+                "id": "connected-app-grants-empty"
+              },
+              {
+                "description": "Loads the next page of grants.",
+                "id": "connected-app-grants-more"
+              },
+              {
+                "description": "The app's grants, newest first.",
+                "id": "connected-app-grants-table"
+              }
+            ],
+            "root": "connected-app-grants-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_CONNECTED_APPS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "A record action on a connected app: lists, creates and deletes its client secrets; a new secret is shown once.",
+          "displayName": "Connected app's secrets",
+          "events": [],
+          "icon": "key",
+          "key": "core.connected-apps.secrets",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Opens the create form.",
+                "id": "connected-app-secret-create"
+              },
+              {
+                "description": "Creates a secret.",
+                "id": "connected-app-secret-create-submit"
+              },
+              {
+                "description": "The new secret, shown once, with its copy button.",
+                "id": "connected-app-secret-created"
+              },
+              {
+                "description": "Confirms the delete of a secret.",
+                "id": "connected-app-secret-delete-confirm"
+              },
+              {
+                "description": "Closes the dialog.",
+                "id": "connected-app-secrets-close"
+              },
+              {
+                "description": "Shown when the app has no secret.",
+                "id": "connected-app-secrets-empty"
+              },
+              {
+                "description": "The app's secrets, oldest first.",
+                "id": "connected-app-secrets-table"
+              }
+            ],
+            "root": "connected-app-secrets-dialog"
           },
           "version": "1.0.0"
         },
@@ -3469,6 +3629,22 @@
           "propsSchema": {
             "additionalProperties": false,
             "properties": {
+              "actions": {
+                "description": "Record action keys shown as buttons above an item's form.",
+                "items": {
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "components"
+                  }
+                },
+                "title": "Record actions",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 6
+              },
               "configType": {
                 "description": "The config type; a route binds it to its path parameter.",
                 "title": "Config type",
@@ -3512,6 +3688,16 @@
                   "type": "ui-routes"
                 }
               },
+              "readOnlyFields": {
+                "description": "Fields shown as values above an item's form, such as a system-maintained id.",
+                "items": {
+                  "type": "string"
+                },
+                "title": "Read-only fields",
+                "type": "array",
+                "uniqueItems": true,
+                "x-kn-order": 7
+              },
               "recordRoute": {
                 "title": "Item route",
                 "type": "string",
@@ -3536,7 +3722,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.0.0"
+          "version": "1.1.0"
         },
         {
           "a11y": {
@@ -14172,7 +14358,8 @@
                   "jwt",
                   "pat",
                   "service",
-                  "delegated"
+                  "delegated",
+                  "app"
                 ],
                 "type": "string"
               },
@@ -16087,6 +16274,56 @@
         {
           "audit": true,
           "category": "module",
+          "description": "A native distribution module created or widened a record through core's internal module-record routes; the actor is `system` and `provenance` names the module (kn-dev spec p5/13 C24).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "created",
+                  "widened"
+                ],
+                "type": "string"
+              },
+              "provenance": {
+                "description": "`module:<id>`: the collection's `nativeWrite.module`.",
+                "maxLength": 70,
+                "pattern": "^module:[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "recordId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "provenance",
+              "collection",
+              "recordId",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module record written",
+          "lane": "ordinary",
+          "name": "module-record.written",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/13",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-record.written"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "kn-identity minted an access token for a service principal through the internal grant. Coalesced per principal over `identity.service-tokens.audit-window-seconds` (kn-dev spec p4/02 C25).",
           "detailsSchema": {
             "additionalProperties": false,
@@ -17418,6 +17655,602 @@
           "since": "p4/03",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.tenant-module.apply-refused"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app's service principal and its service profile `connected-app-<app id>` were created, with the app's `permissions` plus `API_ACCESS` as grants, in the write that first gave the app `client_credentials` (kn-dev spec p5/08 C14). The target is the principal.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "grants": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "name": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "profileId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "name",
+              "profileId",
+              "grants"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app principal created",
+          "lane": "ordinary",
+          "name": "connected-app-principal.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app-principal.created"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app's `permissions` change replaced its service principal's grants; names the grants added and removed (kn-dev spec p5/08 C14).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "added": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "removed": {
+                "items": {
+                  "maxLength": 300,
+                  "type": "string"
+                },
+                "maxItems": 750,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "appId",
+              "added",
+              "removed"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app principal grants changed",
+          "lane": "ordinary",
+          "name": "connected-app-principal.grants-changed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app-principal.grants-changed"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app went inactive or lost `client_credentials`: its service principal became INACTIVE and its machine tokens end (kn-dev spec p5/08 C14).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app principal suspended",
+          "lane": "containment",
+          "name": "connected-app-principal.suspended",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app-principal.suspended"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app is active with `client_credentials` again: its service principal became ACTIVE; no old token revives (kn-dev spec p5/08 C14).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app principal resumed",
+          "lane": "ordinary",
+          "name": "connected-app-principal.resumed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app-principal.resumed"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app was deleted: its service principal became INACTIVE for good and is kept so records and history keep naming it (kn-dev spec p5/08 C14).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app principal retired",
+          "lane": "containment",
+          "name": "connected-app-principal.retired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app-principal.retired"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A user created a client secret for a connected app (kn-dev spec p5/08 C6, C22). The target is the app; the details name the secret by id and `hint`, never the secret or its verifier.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "hint": {
+                "maxLength": 4,
+                "type": "string"
+              },
+              "secretId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "secretId",
+              "hint",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app secret created",
+          "lane": "ordinary",
+          "name": "connected-app.secret-created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.secret-created"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A connected app's client secret was deleted: by a user, or by the reconcile when the app is gone (kn-dev spec p5/08 C7, C10, C22). The target is the app.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "expiresAt": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "hint": {
+                "maxLength": 4,
+                "type": "string"
+              },
+              "secretId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "secretId",
+              "hint",
+              "expiresAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app secret deleted",
+          "lane": "containment",
+          "name": "connected-app.secret-deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.secret-deleted"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "kn-identity issued a connected app's access token: a machine token or a user token (kn-dev spec p5/08 C12, C22). The target is the app; `user` is the subject. Coalesced per app and subject over `identity.connected-apps.audit-window-seconds`, with `repeats`; the grant rows keep each issue. Never holds a token.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "exp": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "grantId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "grantType": {
+                "enum": [
+                  "authorization_code",
+                  "refresh_token",
+                  "client_credentials"
+                ],
+                "type": "string"
+              },
+              "jti": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "items": {
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "subjectId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "grantId",
+              "jti",
+              "grantType",
+              "scope",
+              "exp",
+              "subjectId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app token issued",
+          "lane": "ordinary",
+          "name": "connected-app.token-issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.token-issued"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "The token endpoint refused a request whose `client_id` is one of the tenant's connected apps (kn-dev spec p5/08 C22): the OAuth error and the reason. A refusal for any other `client_id` writes no entry. The target is the app. Coalesced per app and reason, with `repeats`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "error": {
+                "enum": [
+                  "invalid_client",
+                  "invalid_grant",
+                  "unauthorized_client",
+                  "invalid_scope",
+                  "invalid_request"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 64,
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "error",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app token refused",
+          "lane": "ordinary",
+          "name": "connected-app.token-refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.token-refused"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "An admin revoked one grant of a connected app: its access tokens end and a refresh family ends (kn-dev spec p5/08 C21). The target is the grant; `user` is the grant's user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "grantId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "maxLength": 32,
+                "type": "string"
+              },
+              "userId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "grantId",
+              "userId",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app grant revoked",
+          "lane": "containment",
+          "name": "connected-app.grant-revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.grant-revoked"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "One reconcile sweep, or a machine issue over `identity.connected-apps.max-live-machine-grants`, revoked live grants of a connected app (kn-dev spec p5/08 C10, C12): the reason and the count. The target is the app.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "count": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "reason": {
+                "enum": [
+                  "client-deleted",
+                  "client-inactive",
+                  "client-changed",
+                  "grant-limit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "appId",
+              "reason",
+              "count"
+            ],
+            "type": "object"
+          },
+          "displayName": "Connected app grants revoked",
+          "lane": "containment",
+          "name": "connected-app.grants-revoked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/08",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.connected-app.grants-revoked"
         }
       ]
     },
@@ -19005,7 +19838,7 @@
           }
         },
         {
-          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.",
+          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.",
           "name": "path",
           "required": true,
           "type": "STRING",
@@ -19974,6 +20807,57 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "OAuth clients that call the API: machine apps with their own grants, and apps that act for a signed-in user",
+          "enabled": true,
+          "icon": "link",
+          "name": "core.connected-apps",
+          "path": "/connected-apps",
+          "permissions": [
+            "MANAGE_CONNECTED_APPS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 35,
+          "target": {
+            "kind": "view",
+            "ref": "core.connected-apps"
+          },
+          "title": "Connected apps"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.connected-apps.new",
+          "path": "/connected-apps/new",
+          "permissions": [
+            "MANAGE_CONNECTED_APPS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connected-apps.new"
+          },
+          "title": "New connected app"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.connected-apps.edit",
+          "path": "/connected-apps/:id",
+          "permissions": [
+            "MANAGE_CONNECTED_APPS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.connected-apps.edit"
+          },
+          "title": "Connected app"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "enabled": true,
           "name": "core.security-audit.event",
           "path": "/security-audit/:id",
@@ -19989,6 +20873,47 @@
             "ref": "core.security-audit.event"
           },
           "title": "Audit event"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Addresses mail is no longer sent to, and why",
+          "enabled": true,
+          "icon": "mail",
+          "name": "core.email-suppressions",
+          "path": "/email-suppressions",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 65,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.email-suppressions"
+          },
+          "title": "Email suppressions"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-suppressions.entry",
+          "path": "/email-suppressions/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.email-suppressions.entry"
+          },
+          "title": "Email suppression"
         },
         {
           "area": "setup",
@@ -21303,6 +22228,12 @@
     {
       "collection": "ui-messages",
       "records": [
+        {
+          "area": "setup",
+          "key": "connectedApp.actor",
+          "locale": "en",
+          "text": "App: {name}"
+        },
         {
           "area": "app",
           "key": "core.activity.approvalDecision.APPROVED",
@@ -23681,6 +24612,282 @@
           "key": "core.configGit.unknownDestination",
           "locale": "en",
           "text": "The repository is not shown: reading credentials needs the permission to view or manage them."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.actions",
+          "locale": "en",
+          "text": "Actions"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.activeOnly",
+          "locale": "en",
+          "text": "Active grants only"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.confirmDelete",
+          "locale": "en",
+          "text": "Confirm delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.confirmRevoke",
+          "locale": "en",
+          "text": "Confirm revoke"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.consentExceedsCaller",
+          "locale": "en",
+          "text": "You cannot do this: the app holds grants you do not hold."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.copied",
+          "locale": "en",
+          "text": "Secret copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.copy",
+          "locale": "en",
+          "text": "Copy"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.copyFailed",
+          "locale": "en",
+          "text": "The secret could not be copied"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.copyNow",
+          "locale": "en",
+          "text": "Copy this secret now. It will not be shown again."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.create",
+          "locale": "en",
+          "text": "Create secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.createFailed",
+          "locale": "en",
+          "text": "The secret was not created"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.createSubmit",
+          "locale": "en",
+          "text": "Create"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.created",
+          "locale": "en",
+          "text": "Created"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.delete",
+          "locale": "en",
+          "text": "Delete"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.deleteFailed",
+          "locale": "en",
+          "text": "The secret was not deleted"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.done",
+          "locale": "en",
+          "text": "Done"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.expired",
+          "locale": "en",
+          "text": "Expired"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.expires",
+          "locale": "en",
+          "text": "Expires"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.expiresOn",
+          "locale": "en",
+          "text": "Expires on"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.expiresOnHint",
+          "locale": "en",
+          "text": "Leave blank for the default lifetime."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.expiryInvalid",
+          "locale": "en",
+          "text": "Enter a valid date."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.failed",
+          "locale": "en",
+          "text": "Something went wrong"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantType",
+          "locale": "en",
+          "text": "Grant type"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantsAction",
+          "locale": "en",
+          "text": "Grants"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantsDescription",
+          "locale": "en",
+          "text": "The tokens this app was issued. Revoking a grant ends its tokens."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantsEmpty",
+          "locale": "en",
+          "text": "No grants."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantsLoadFailed",
+          "locale": "en",
+          "text": "The grants could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.grantsTitle",
+          "locale": "en",
+          "text": "Connected app grants"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.hint",
+          "locale": "en",
+          "text": "Secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.lastIssued",
+          "locale": "en",
+          "text": "Last issued"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.lastUsed",
+          "locale": "en",
+          "text": "Last used"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.more",
+          "locale": "en",
+          "text": "Load more"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.never",
+          "locale": "en",
+          "text": "Never"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.publicClient",
+          "locale": "en",
+          "text": "A public app has no client secret."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.revoke",
+          "locale": "en",
+          "text": "Revoke"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.revokeFailed",
+          "locale": "en",
+          "text": "The grant was not revoked"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.revoked",
+          "locale": "en",
+          "text": "Revoked"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.scope",
+          "locale": "en",
+          "text": "Scope"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secret",
+          "locale": "en",
+          "text": "Client secret"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretLimit",
+          "locale": "en",
+          "text": "This app already has two live secrets. Delete one before you create another."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretsAction",
+          "locale": "en",
+          "text": "Client secrets"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretsDescription",
+          "locale": "en",
+          "text": "This app's client secrets. A new secret is shown only once."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretsEmpty",
+          "locale": "en",
+          "text": "No client secrets yet."
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretsLoadFailed",
+          "locale": "en",
+          "text": "The secrets could not be loaded"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.secretsTitle",
+          "locale": "en",
+          "text": "Client secrets"
+        },
+        {
+          "area": "setup",
+          "key": "core.connectedApps.user",
+          "locale": "en",
+          "text": "Acts for"
         },
         {
           "area": "setup",
@@ -30397,6 +31604,118 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "connected-apps",
+                  "columns": [
+                    "name",
+                    "displayName",
+                    "clientType",
+                    "grantTypes",
+                    "clientId",
+                    "active"
+                  ],
+                  "routes": {
+                    "detail": "core.connected-apps.edit",
+                    "list": "core.connected-apps",
+                    "new": "core.connected-apps.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The OAuth clients of this workspace: their type, client id and whether they are active.",
+          "displayName": "Connected apps",
+          "name": "core.connected-apps",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "connected-apps",
+                  "listRoute": "core.connected-apps",
+                  "mode": "new",
+                  "newRoute": "core.connected-apps.new",
+                  "recordRoute": "core.connected-apps.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The connected app form.",
+          "displayName": "New connected app",
+          "name": "core.connected-apps.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "actions": [
+                    "core.connected-apps.secrets",
+                    "core.connected-apps.grants"
+                  ],
+                  "configType": "connected-apps",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.connected-apps",
+                  "newRoute": "core.connected-apps.new",
+                  "readOnlyFields": [
+                    "clientId",
+                    "principalId"
+                  ],
+                  "recordRoute": "core.connected-apps.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One connected app: its client id, form, secrets, grants and history.",
+          "displayName": "Connected app",
+          "name": "core.connected-apps.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "record-detail",
                 "kind": "component",
                 "props": {
@@ -30420,6 +31739,111 @@
           "description": "The audit event screen.",
           "displayName": "Audit event",
           "name": "core.security-audit.event",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "email-suppressions",
+                  "columns": [
+                    "address",
+                    "reason",
+                    "detail",
+                    "createdAt"
+                  ],
+                  "defaultSort": "-createdAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "reason",
+                      "label": "Reason",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "UNSUBSCRIBE",
+                          "value": "UNSUBSCRIBE"
+                        },
+                        {
+                          "label": "BOUNCE",
+                          "value": "BOUNCE"
+                        },
+                        {
+                          "label": "COMPLAINT",
+                          "value": "COMPLAINT"
+                        },
+                        {
+                          "label": "MANUAL",
+                          "value": "MANUAL"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "text",
+                      "field": "address",
+                      "label": "Address",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.email-suppressions.entry",
+                    "list": "core.email-suppressions"
+                  },
+                  "title": "Email suppressions"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Addresses mail is no longer sent to, and why",
+          "displayName": "Email suppressions",
+          "name": "core.email-suppressions",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "email-suppressions",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.email-suppressions.entry",
+                    "list": "core.email-suppressions"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The email suppression screen.",
+          "displayName": "Email suppression",
+          "name": "core.email-suppressions.entry",
           "published": true
         },
         {
@@ -37517,6 +38941,13 @@
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
           "type": "JSON"
+        },
+        {
+          "default": true,
+          "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).",
+          "name": "transactional",
+          "required": true,
+          "type": "BOOLEAN"
         }
       ],
       "moduleWrite": "user",
@@ -37653,6 +39084,221 @@
             "PORTAL"
           ]
         }
+      ]
+    },
+    {
+      "description": "Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.",
+      "displayField": "address",
+      "displayName": "Email suppressions",
+      "fields": [
+        {
+          "description": "The suppressed address, lower case.",
+          "immutable": true,
+          "name": "address",
+          "required": true,
+          "type": "EMAIL",
+          "unique": true,
+          "validation": {
+            "maxLength": 254,
+            "pattern": "^[^A-Z]*$"
+          }
+        },
+        {
+          "default": "MANUAL",
+          "description": "Why mail stops: BOUNCE stops every message, the others bulk mail only.",
+          "enum": [
+            "UNSUBSCRIBE",
+            "BOUNCE",
+            "COMPLAINT",
+            "MANUAL"
+          ],
+          "name": "reason",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The email message an unsubscribe came from.",
+          "name": "message",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        },
+        {
+          "column": "feedback_id",
+          "description": "The relay's feedback id of a bounce or complaint.",
+          "name": "feedbackId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The bounce subtype or complaint type; never an address.",
+          "name": "detail",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        }
+      ],
+      "kind": "data",
+      "name": "email-suppressions",
+      "nativeWrite": {
+        "fields": [
+          "address",
+          "reason",
+          "message",
+          "feedbackId",
+          "detail"
+        ],
+        "module": "kn-notify"
+      },
+      "naturalKey": [
+        "address"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "email_suppression",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
+      ]
+    },
+    {
+      "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
+      "displayField": "displayName",
+      "displayName": "Connected apps",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+          }
+        },
+        {
+          "description": "The name people see; also the app principal's displayName. Null: the name.",
+          "name": "displayName",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "What the app is for.",
+          "name": "description",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 1000
+          }
+        },
+        {
+          "access": true,
+          "description": "confidential: holds a secret; public: a native or CLI client that cannot (RFC 8252), which never uses client_credentials. Immutable.",
+          "enum": [
+            "confidential",
+            "public"
+          ],
+          "name": "clientType",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "access": true,
+          "description": "The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials.",
+          "name": "grantTypes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": [],
+          "description": "The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app.",
+          "name": "redirectUris",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.",
+          "name": "scopes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "default": 900,
+          "description": "The lifetime of the app's access and ID tokens, in seconds.",
+          "name": "accessTokenTtlSeconds",
+          "required": true,
+          "type": "INTEGER",
+          "validation": {
+            "maxValue": 3600.0,
+            "minValue": 300.0
+          }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.",
+          "name": "active",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": {},
+          "description": "The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant.",
+          "name": "permissions",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
+          "name": "clientId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 30
+          }
+        },
+        {
+          "description": "The app's SERVICE user, created when the app first gets client_credentials; managed only by the app.",
+          "name": "principalId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        }
+      ],
+      "immutableFields": [
+        "clientType"
+      ],
+      "name": "connected-apps",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "MANAGE_CONNECTED_APPS"
+      ],
+      "table": "connected_app",
+      "writePermission": [
+        "MANAGE_CONNECTED_APPS"
       ]
     },
     {

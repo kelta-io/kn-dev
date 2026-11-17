@@ -21,6 +21,8 @@
 /acceptance/modules/support/certs/ @cklinker
 # spec p5/12: the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept
 /compose/mailpit-relay/ @cklinker
+# spec p5/13: the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS
+/acceptance/platform-modules/support/certs/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /kn-core/crates/core-authz/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -41,6 +43,12 @@
 /kn-core/crates/core-identity-data/src/users.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-identity-data/src/pats.rs @cklinker
+# spec p5/08: an app's clientId and the combination rules that keep a public client from client_credentials (C2, C3)
+/kn-core/crates/core-identity-data/src/connected_apps.rs @cklinker
+# spec p5/08: the tests of the app rules (C2, C3)
+/kn-core/crates/core-identity-data/src/connected_apps/ @cklinker
+# spec p5/08: kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)
+/kn-core/crates/kn-core/src/connected_apps.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-settings/src/authz.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -141,6 +149,10 @@
 /kn-observability/ui/ @cklinker
 # spec p5/17: the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26).
 /kn-protocol/modules/kn-observability/ui/ @cklinker
+# spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
+/kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
+# spec p5/13: the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list
+/kn-notify/crates/kn-notify/src/feedback/ @cklinker
 # spec p4/11: Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths).
 /kn-protocol/wit/ @cklinker
 # spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through, the module UI SDK (spec p4/08 C19: `@kn/mfe-vite` decides what a bundle

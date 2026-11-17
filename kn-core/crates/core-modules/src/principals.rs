@@ -1,13 +1,14 @@
-//! A module install's service principal (kn-dev spec p4/02 C14–C16, C25). **Security path**
-//! (CODEOWNERS; kn-dev CLAUDE.md rule 10).
+//! A module install's or a connected app's service principal (kn-dev spec p4/02 C14–C16, C25;
+//! spec p5/08 C14: [`Owner`]). **Security path** (CODEOWNERS; kn-dev CLAUDE.md rule 10).
 //!
 //! One principal per install: a `SERVICE` user (no email, no username, no credential) holding its
 //! own service profile `module-<install id>` (`servicePrincipal: true`), whose grants are the
 //! version's declared `permissions` plus `API_ACCESS`. [`Principals`] is the only writer of them:
 //! every write goes through the pipeline in the install's `TenantTx` as
-//! `Actor::Platform(PlatformWriter::MODULE_HOST)`, so validation, history, the outbox and the
-//! bundle recompile run as for any write, and the `users` and `profiles` hooks refuse every other
-//! writer with `403 MANAGED_BY_MODULE`. A principal is never deleted: retired is a flag, and a
+//! `Actor::Platform(PlatformWriter::MODULE_HOST)` (an app's as `CONNECTED_APPS`, its profile
+//! `connected-app-<app id>`), so validation, history, the outbox and the bundle recompile run as
+//! for any write, and the `users` and `profiles` hooks refuse every other writer with
+//! `403 MANAGED_BY_MODULE` (`MANAGED_BY_CONNECTED_APP`). A principal is never deleted: retired is a flag, and a
 //! retired principal never resumes.
 //!
 //! Mechanism only: each name must resolve in the tenant's catalog, collections and fields, but
@@ -24,7 +25,6 @@ use core_model::kernel::{COLLECTIONS, FIELDS, PROFILES, USERS};
 use kn_audit::Target;
 use kn_db::TenantTx;
 use kn_outbox::PendingReceipt;
-use serde::Serialize;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -175,6 +175,107 @@ pub struct Install<'a> {
     pub correlation_id: Option<&'a str>,
 }
 
+/// A principal's owner (kn-dev spec p5/08 C14): who writes it, how its profile is named and what
+/// its audit entries say. A module install's ([`Install`]) and a connected app's ([`App`]); each
+/// writes only its own principals (the `users` and `profiles` hooks check it by the profile's name).
+pub trait Owner {
+    /// The platform writer every write runs as.
+    fn writer(&self) -> PlatformWriter;
+    /// The request that changes the owner, for the writes' and audit entries' correlation.
+    fn correlation_id(&self) -> Option<&str>;
+    /// The service profile's name.
+    fn profile_name(&self) -> String;
+    /// The service profile's description.
+    fn profile_description(&self) -> String;
+    /// The principal's name when the given one cleans to nothing.
+    fn fallback_name(&self) -> &str;
+    /// The audit event family: `module-principal` or `connected-app-principal`.
+    fn family(&self) -> &'static str;
+    /// The details member that names the owner: `installId` or `appId`, plus what `created` adds.
+    fn identity(&self, created: bool) -> Map<String, Value>;
+}
+
+impl Owner for Install<'_> {
+    fn writer(&self) -> PlatformWriter {
+        PlatformWriter::MODULE_HOST
+    }
+
+    fn correlation_id(&self) -> Option<&str> {
+        self.correlation_id
+    }
+
+    fn profile_name(&self) -> String {
+        format!("module-{}", self.id)
+    }
+
+    fn profile_description(&self) -> String {
+        format!("Service profile of an install of module {}", self.module_id)
+    }
+
+    fn fallback_name(&self) -> &str {
+        self.module_id
+    }
+
+    fn family(&self) -> &'static str {
+        "module-principal"
+    }
+
+    fn identity(&self, created: bool) -> Map<String, Value> {
+        let mut map = Map::new();
+        map.insert("installId".into(), json!(self.id));
+        if created {
+            map.insert("moduleId".into(), json!(self.module_id));
+        }
+        map
+    }
+}
+
+/// The connected app a principal belongs to (kn-dev spec p5/08 C14).
+#[derive(Clone, Copy, Debug)]
+pub struct App<'a> {
+    /// The app's id: the profile is `connected-app-<id>`.
+    pub id: Uuid,
+    /// The app's `name`.
+    pub name: &'a str,
+    /// The write that changes the app, for correlation.
+    pub correlation_id: Option<&'a str>,
+}
+
+impl Owner for App<'_> {
+    fn writer(&self) -> PlatformWriter {
+        PlatformWriter::CONNECTED_APPS
+    }
+
+    fn correlation_id(&self) -> Option<&str> {
+        self.correlation_id
+    }
+
+    fn profile_name(&self) -> String {
+        format!("{}{}", core_identity_data::users::CONNECTED_APP_PROFILE_PREFIX, self.id)
+    }
+
+    fn profile_description(&self) -> String {
+        format!("Service profile of connected app {}", self.name)
+    }
+
+    fn fallback_name(&self) -> &str {
+        self.name
+    }
+
+    fn family(&self) -> &'static str {
+        "connected-app-principal"
+    }
+
+    fn identity(&self, created: bool) -> Map<String, Value> {
+        let mut map = Map::new();
+        map.insert("appId".into(), json!(self.id));
+        if created {
+            map.insert("name".into(), json!(self.name));
+        }
+        map
+    }
+}
+
 /// A principal: its user and its profile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Principal {
@@ -222,29 +323,6 @@ pub enum PrincipalError {
     Write(#[from] WriteError),
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct CreatedDetails<'a> {
-    install_id: Uuid,
-    module_id: &'a str,
-    profile_id: Uuid,
-    grants: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct GrantsChangedDetails {
-    install_id: Uuid,
-    added: Vec<String>,
-    removed: Vec<String>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct InstallDetails {
-    install_id: Uuid,
-}
-
 /// The grants as rows: system names (with `API_ACCESS`), object flags by collection id and
 /// visibility by field id, and the audit names.
 #[derive(Debug, Default)]
@@ -274,8 +352,8 @@ impl Principals {
         Self { pipeline }
     }
 
-    fn request<'a>(install: &Install<'a>) -> Request<'a> {
-        Request::platform(PlatformWriter::MODULE_HOST, install.correlation_id, None)
+    fn request<'a>(owner: &'a impl Owner) -> Request<'a> {
+        Request::platform(owner.writer(), owner.correlation_id(), None)
     }
 
     fn collection(&self, name: &str) -> Result<&Collection, WriteError> {
@@ -291,7 +369,7 @@ impl Principals {
     pub async fn create(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         display_name: &str,
         grants: &Grants,
     ) -> Result<Done<Principal>, PrincipalError> {
@@ -299,8 +377,8 @@ impl Principals {
         let resolved = self.resolve(tx, grants).await?;
         let mut pending = Vec::new();
         let profile = record(json!({
-            "name": format!("module-{}", install.id),
-            "description": format!("Service profile of an install of module {}", install.module_id),
+            "name": install.profile_name(),
+            "description": install.profile_description(),
             "servicePrincipal": true,
         }));
         let written = self
@@ -312,7 +390,7 @@ impl Principals {
         pending.extend(self.write_grants(tx, install, profile_id, &resolved).await?);
         let mut name = service_display_name(display_name);
         if name.is_empty() {
-            name = service_display_name(install.module_id);
+            name = service_display_name(install.fallback_name());
         }
         let user = record(json!({
             "userType": SERVICE,
@@ -329,16 +407,10 @@ impl Principals {
             user_id: id(&written.record)?,
             profile_id,
         };
-        let details = CreatedDetails {
-            install_id: install.id,
-            module_id: install.module_id,
-            profile_id,
-            grants: resolved.names.iter().cloned().collect(),
-        };
-        pending.push(
-            self.audit(tx, install, "module-principal.created", principal, &details)
-                .await?,
-        );
+        let mut details = install.identity(true);
+        details.insert("profileId".into(), json!(profile_id));
+        details.insert("grants".into(), json!(resolved.names.iter().collect::<Vec<_>>()));
+        pending.push(self.audit(tx, install, "created", principal, &details).await?);
         Ok(Done {
             value: principal,
             pending,
@@ -350,7 +422,7 @@ impl Principals {
     pub async fn set_grants(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         principal: &Principal,
         grants: &Grants,
     ) -> Result<Vec<PendingReceipt>, PrincipalError> {
@@ -364,15 +436,10 @@ impl Principals {
         let added: Vec<String> = resolved.names.difference(&before).cloned().collect();
         let removed: Vec<String> = before.difference(&resolved.names).cloned().collect();
         if !added.is_empty() || !removed.is_empty() {
-            let details = GrantsChangedDetails {
-                install_id: install.id,
-                added,
-                removed,
-            };
-            pending.push(
-                self.audit(tx, install, "module-principal.grants-changed", *principal, &details)
-                    .await?,
-            );
+            let mut details = install.identity(false);
+            details.insert("added".into(), json!(added));
+            details.insert("removed".into(), json!(removed));
+            pending.push(self.audit(tx, install, "grants-changed", *principal, &details).await?);
         }
         Ok(pending)
     }
@@ -424,21 +491,15 @@ impl Principals {
     pub async fn suspend(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         principal: &Principal,
     ) -> Result<Vec<PendingReceipt>, PrincipalError> {
         let stored = self.stored(tx, principal).await?;
         if text(&stored, "status") != Some("ACTIVE") {
             return Ok(Vec::new());
         }
-        self.set_status(
-            tx,
-            install,
-            principal,
-            json!({"status": "INACTIVE"}),
-            "module-principal.suspended",
-        )
-        .await
+        self.set_status(tx, install, principal, json!({"status": "INACTIVE"}), "suspended")
+            .await
     }
 
     /// Sets the principal `ACTIVE` again (the install is enabled); no old token revives (C24).
@@ -447,7 +508,7 @@ impl Principals {
     pub async fn resume(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         principal: &Principal,
     ) -> Result<Vec<PendingReceipt>, PrincipalError> {
         let stored = self.stored(tx, principal).await?;
@@ -457,14 +518,8 @@ impl Principals {
         if text(&stored, "status") == Some("ACTIVE") {
             return Ok(Vec::new());
         }
-        self.set_status(
-            tx,
-            install,
-            principal,
-            json!({"status": "ACTIVE"}),
-            "module-principal.resumed",
-        )
-        .await
+        self.set_status(tx, install, principal, json!({"status": "ACTIVE"}), "resumed")
+            .await
     }
 
     /// Sets the principal `INACTIVE` for good and stamps `retiredAt` (the install is uninstalled).
@@ -473,7 +528,7 @@ impl Principals {
     pub async fn retire(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         principal: &Principal,
     ) -> Result<Vec<PendingReceipt>, PrincipalError> {
         let stored = self.stored(tx, principal).await?;
@@ -481,14 +536,43 @@ impl Principals {
             return Ok(Vec::new());
         }
         let body = json!({"status": "INACTIVE", "retiredAt": jiff::Timestamp::now().to_string()});
-        self.set_status(tx, install, principal, body, "module-principal.retired")
-            .await
+        self.set_status(tx, install, principal, body, "retired").await
+    }
+
+    /// Keeps the principal's name equal to its owner's (kn-dev spec p5/08 C14: an app's
+    /// `displayName` or `name`, cleaned as [`Principals::create`] does). Nothing when it already is.
+    pub async fn rename(
+        &self,
+        tx: &mut TenantTx<'_>,
+        owner: &impl Owner,
+        principal: &Principal,
+        display_name: &str,
+    ) -> Result<Vec<PendingReceipt>, PrincipalError> {
+        let stored = self.stored(tx, principal).await?;
+        let mut name = service_display_name(display_name);
+        if name.is_empty() {
+            name = service_display_name(owner.fallback_name());
+        }
+        if text(&stored, "firstName") == Some(name.as_str()) {
+            return Ok(Vec::new());
+        }
+        let written = self
+            .pipeline
+            .update(
+                &mut Tx::Tenant(tx),
+                &Self::request(owner),
+                self.collection(USERS)?,
+                principal.user_id,
+                record(json!({"firstName": name})),
+            )
+            .await?;
+        Ok(written.pending)
     }
 
     async fn set_status(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         principal: &Principal,
         body: Value,
         event: &str,
@@ -504,7 +588,7 @@ impl Principals {
             )
             .await?;
         let mut pending = written.pending;
-        let details = InstallDetails { install_id: install.id };
+        let details = install.identity(false);
         pending.push(self.audit(tx, install, event, *principal, &details).await?);
         Ok(pending)
     }
@@ -644,7 +728,7 @@ impl Principals {
     async fn write_grants(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
+        install: &impl Owner,
         profile: Uuid,
         resolved: &Resolved,
     ) -> Result<Vec<PendingReceipt>, PrincipalError> {
@@ -744,21 +828,22 @@ impl Principals {
 
     /// One `module-*` audit entry about the principal (C25), in the write's transaction. The
     /// actor is the module host's (`system`); the install's request correlates it.
-    async fn audit<D: Serialize>(
+    async fn audit(
         &self,
         tx: &mut TenantTx<'_>,
-        install: &Install<'_>,
-        event: &str,
+        install: &impl Owner,
+        step: &str,
         principal: Principal,
-        details: &D,
+        details: &Map<String, Value>,
     ) -> Result<PendingReceipt, PrincipalError> {
+        let event = format!("{}.{step}", install.family());
         let queue = self
             .pipeline
             .emitter()
             .audit()
             .ok_or_else(|| WriteError::Internal("the module host needs the audit queue".into()))?;
-        let actor = core_metadata::Actor::Platform(PlatformWriter::MODULE_HOST);
-        let built = audit::builder(event, &actor, install.correlation_id, None)
+        let actor = core_metadata::Actor::Platform(install.writer());
+        let built = audit::builder(&event, &actor, install.correlation_id(), None)
             .user(Some(principal.user_id))
             .target(Some(Target::new("user", principal.user_id.to_string(), None)))
             .details(details)

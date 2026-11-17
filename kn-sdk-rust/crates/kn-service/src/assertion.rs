@@ -73,16 +73,21 @@ pub enum Amr {
     /// `delegated`, minted for a caller and an install's service principal, which the assertion
     /// names in `act`. Every rule that limits `pat` limits it too.
     Delegated,
+    /// A user's token issued to a connected app by the code flow (kn-dev spec p5/08 C17):
+    /// kn-identity's access token with `auth_method` `app`. A person acts, but through an app,
+    /// so every rule that limits `pat` limits it too.
+    App,
 }
 
 impl Amr {
-    /// The claim value: `oidc`, `pat`, `service` or `delegated`.
+    /// The claim value: `oidc`, `pat`, `service`, `delegated` or `app`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Oidc => "oidc",
             Self::Pat => "pat",
             Self::Service => "service",
             Self::Delegated => "delegated",
+            Self::App => "app",
         }
     }
 
@@ -93,6 +98,7 @@ impl Amr {
             "pat" => Some(Self::Pat),
             "service" => Some(Self::Service),
             "delegated" => Some(Self::Delegated),
+            "app" => Some(Self::App),
             _ => None,
         }
     }
@@ -423,8 +429,9 @@ impl Verifier {
             (None, None) => (None, None),
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
-                let amr =
-                    Amr::parse(amr).ok_or(AssertionError::Malformed("amr is not oidc, pat, service or delegated"))?;
+                let amr = Amr::parse(amr).ok_or(AssertionError::Malformed(
+                    "amr is not oidc, pat, service, delegated or app",
+                ))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
@@ -1166,6 +1173,43 @@ mod tests {
             .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
             .unwrap();
         assert_eq!(assertion.amr, Some(Amr::Service));
+    }
+
+    /// kn-dev spec p5/08 C17: `app` round-trips, and a value this release does not know fails
+    /// closed.
+    #[test]
+    fn amr_app_round_trips() {
+        let (signer, verifier) = setup();
+        assert_eq!(Amr::parse("app"), Some(Amr::App));
+        assert_eq!(Amr::App.as_str(), "app");
+        let assertion = verify_at(
+            &verifier,
+            &signer.sign_claims(&with(claims(), "amr", json!("app"))),
+            NOW,
+        )
+        .unwrap();
+        assert_eq!(assertion.amr, Some(Amr::App));
+        let with_credential = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
+        assert!(matches!(
+            verify_at(&verifier, &signer.sign_claims(&with_credential), NOW),
+            Err(AssertionError::Malformed(_))
+        ));
+    }
+
+    /// An `amr` this release does not know is refused, never read as another method.
+    #[test]
+    fn unknown_amr_fails_closed() {
+        let (signer, verifier) = setup();
+        for amr in ["App", "api_key", "device"] {
+            assert!(matches!(
+                verify_at(&verifier, &signer.sign_claims(&with(claims(), "amr", json!(amr))), NOW),
+                Err(AssertionError::Malformed(_))
+            ));
+        }
     }
 
     #[test]

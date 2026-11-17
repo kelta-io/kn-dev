@@ -137,6 +137,43 @@ preflight_route!(
     admin_password_resets => CLAIM_LINKS
 );
 
+preflight_route!(
+    /// `OPTIONS /{slug}/connected-app-secrets` (kn-dev spec p5/08 C6, C7).
+    connected_app_secrets => Preflight {
+        methods: "GET, POST",
+        credentials: false,
+    }
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/connected-app-grants` (kn-dev spec p5/08 C20).
+    connected_app_grants => Preflight {
+        methods: "GET",
+        credentials: false,
+    }
+);
+
+/// `OPTIONS I/connected-app-secrets/{id}` and `I/connected-app-grants/{id}` (kn-dev spec p5/08
+/// C7, C20, C21): a read or a delete.
+pub async fn connected_app_item(
+    State(state): State<AppState>,
+    Path((slug, _id)): Path<(String, String)>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
+    answer(
+        &state,
+        &headers,
+        &method,
+        &uri,
+        &slug,
+        Preflight {
+            methods: "GET, DELETE",
+            credentials: false,
+        },
+    )
+}
+
 /// `OPTIONS I/user-delivery-work/{operationId}`: a read-only progress request.
 pub async fn user_delivery_work(
     State(state): State<AppState>,

@@ -99,6 +99,11 @@ pub struct New<'a> {
     pub sent_by: Option<Uuid>,
     /// The flow run whose email step queued it (`source` `flow` only, kn-dev spec p3/10 C12).
     pub flow_run: Option<Uuid>,
+    /// The variant is `transactional: false` (kn-dev spec p5/13 C2): delivery adds the
+    /// unsubscribe headers (C6).
+    pub bulk: bool,
+    /// The suppression that stops it (C3): stored `SUPPRESSED`, with no body and no work.
+    pub suppressed: Option<crate::core_client::Reason>,
 }
 /// A rolling-hour send cap and the mail it counts (kn-dev spec p3/10 C13): each counts its own
 /// source only, so API sends and flow mail never use each other's budget; system mail is uncapped.
@@ -188,18 +193,44 @@ pub async fn rate_delay(
         .then(|| Duration::from_secs(u64::try_from(wait.max(1)).unwrap_or(3600))))
 }
 /// Inserts mail and ID-only work in the same caller transaction. Commit the returned receipt
-/// through Outbox::commit; rollback leaves neither durable mail nor work.
+/// through Outbox::commit; rollback leaves neither durable mail nor work. A suppressed message
+/// (kn-dev spec p5/13 C3) is stored `SUPPRESSED` with no body and no receipt.
 pub async fn enqueue(
     tx: &mut TenantTx<'_>,
     outbox: &Outbox,
     input: New<'_>,
     context: &EventContext,
-) -> Result<(Summary, PendingReceipt), Error> {
+) -> Result<(Summary, Option<PendingReceipt>), Error> {
     let tenant = tx.tenant().as_uuid();
-    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)")
+    let suppressed = input.suppressed.map(crate::core_client::Reason::as_str);
+    let (html, text) = if suppressed.is_some() {
+        (None, None)
+    } else {
+        (
+            Some(input.rendered.html.expose().as_bytes()),
+            input
+                .rendered
+                .text
+                .as_ref()
+                .map(|part| part.expose().as_bytes()),
+        )
+    };
+    sqlx::query("INSERT INTO notify.email_message(id,tenant_id,recipient,template_key,locale,template_version,subject,body_html,body_text,source,idempotency_key,record_type,record_id,sent_by,flow_run_id,module,bulk,status,suppression_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,COALESCE($18,'QUEUED'),$19)")
         .bind(input.id).bind(tenant).bind(input.recipient.expose()).bind(input.template_key).bind(input.locale).bind(input.version)
-        .bind(input.rendered.subject.expose()).bind(input.rendered.html.expose().as_bytes()).bind(input.rendered.text.as_ref().map(|part|part.expose().as_bytes()))
-        .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).bind(input.module).execute(tx.conn()).await?;
+        .bind(input.rendered.subject.expose()).bind(html).bind(text)
+        .bind(input.source).bind(input.idempotency_key).bind(input.record.map(|record|record.0)).bind(input.record.map(|record|record.1)).bind(input.sent_by).bind(input.flow_run).bind(input.module)
+        .bind(input.bulk).bind(suppressed.map(|_| "SUPPRESSED")).bind(suppressed).execute(tx.conn()).await?;
+    if suppressed.is_some() {
+        return Ok((
+            Summary {
+                id: input.id,
+                status: "SUPPRESSED".to_owned(),
+                locale: input.locale.to_owned(),
+                replayed: false,
+            },
+            None,
+        ));
+    }
     let event = PlatformEvent::new(
         "kn.notify.email.queued",
         Some(tenant),
@@ -228,7 +259,7 @@ pub async fn enqueue(
             locale: input.locale.to_owned(),
             replayed: false,
         },
-        pending,
+        Some(pending),
     ))
 }
 
@@ -240,6 +271,8 @@ pub struct Attempt {
     pub fence: i32,
     /// Authenticated source retained for operational transition metrics.
     pub source: String,
+    /// Bulk mail (kn-dev spec p5/13 C2): carries the unsubscribe headers (C6).
+    pub bulk: bool,
     /// Validated recipient.
     pub recipient: Secret<String>,
     /// The committed rendered parts.
@@ -267,7 +300,7 @@ pub async fn claim(
     max_attempts: u32,
 ) -> Result<Claim, Error> {
     let tenant = tx.tenant().as_uuid();
-    let row=sqlx::query("SELECT status,attempts,source,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+    let row=sqlx::query("SELECT status,attempts,source,bulk,recipient,subject,body_html,body_text,(extract(epoch FROM clock_timestamp())*1000)::bigint AS now_ms,(extract(epoch FROM next_attempt_at)*1000)::bigint AS due_ms,(extract(epoch FROM lease_until)*1000)::bigint AS lease_ms FROM notify.email_message WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
         .bind(tenant).bind(id).fetch_optional(tx.conn()).await?;
     let Some(row) = row else {
         return Ok(Claim::Ack);
@@ -282,7 +315,7 @@ pub async fn claim(
         "SENDING" => State::Sending {
             lease_until_ms: row.try_get("lease_ms")?,
         },
-        "SENT" | "FAILED" => State::Terminal,
+        "SENT" | "FAILED" | "SUPPRESSED" => State::Terminal,
         _ => return Err(Error::Integrity),
     };
     match admission(
@@ -319,6 +352,7 @@ pub async fn claim(
                 id,
                 fence,
                 source: row.try_get("source")?,
+                bulk: row.try_get("bulk")?,
                 recipient: Secret::new(row.try_get("recipient")?),
                 rendered: Rendered {
                     subject: Secret::new(row.try_get("subject")?),

@@ -22,6 +22,7 @@ import {
   tenantsDescriptor,
 } from './config.ts';
 import { configGitDescriptor } from './config-git.ts';
+import { connectedAppsGrantsDescriptor, connectedAppsSecretsDescriptor } from './connected-apps.ts';
 import { credentialEditorDescriptor, credentialsTestDescriptor, platformCredentialsDescriptor } from './credentials.ts';
 import { flowDesignerDescriptor, flowRunDescriptor, jobRunsDescriptor } from './flows.ts';
 import {
@@ -86,6 +87,9 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   usersSignInLinkDescriptor,
   usersInviteDescriptor,
   usersResetPasswordDescriptor,
+  // Spec p5/08: the connected-app record actions.
+  connectedAppsSecretsDescriptor,
+  connectedAppsGrantsDescriptor,
   // Spec p2/41: the setup pages as blocks and record actions.
   setupStatsDescriptor,
   setupDirectoryDescriptor,

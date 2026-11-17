@@ -87,6 +87,86 @@
       "auth": "required",
       "cors": "upstream",
       "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-secrets",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-secrets",
+      "methods": [
+        "GET",
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only",
+        "credential-issuance"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-secret",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-secrets/*",
+      "methods": [
+        "GET",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-grants",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-grants",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.connected-app-grant",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/connected-app-grants/*",
+      "methods": [
+        "GET",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
     }
   ]
 }

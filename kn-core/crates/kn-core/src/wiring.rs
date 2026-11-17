@@ -237,6 +237,10 @@ fn bind_authorization(
     let builder = core_metadata::theme::Rules::bind(builder);
     // Kn-dev spec p5/02: the shape, served values, provider and duplicate rules of `auth-methods`.
     let builder = core_metadata::auth_methods::Rules::bind(builder);
+    // Kn-dev spec p5/08: the shape and combinations of `connected-apps`, its `clientId`, then the
+    // grants (C13), the app principal's lifecycle (C14) and the prune of a deleted row's grants.
+    let builder = core_identity_data::connected_apps::bind(builder);
+    let builder = core_modules::connected_apps::bind(builder);
     let builder = core_authz::list_views::Rules::bind(builder, settings);
     let builder = core_metadata::flows::Rules::bind(builder, settings);
     // Spec p3/06 C12: the record tools' literal names, after the definition rules.

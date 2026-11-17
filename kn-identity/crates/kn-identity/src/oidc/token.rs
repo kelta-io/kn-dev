@@ -21,7 +21,8 @@ use crate::store::revoke::{Reason, Selector};
 use crate::store::sql::{self, GrantInsertError, NewGrant, NewRefresh};
 use crate::util::{b64url, ct_eq, hmac_sha256, sha256};
 use crate::web::{
-    AppState, Identity, TenantCtx, cors, oauth_error, pairs, resolve, single, take_secret, temporarily_unavailable,
+    AppState, Identity, TenantCtx, cors, json_no_store, oauth_error, pairs, resolve, single, take_secret,
+    temporarily_unavailable,
 };
 
 /// A token-endpoint failure.
@@ -29,6 +30,8 @@ use crate::web::{
 pub enum TokenError {
     /// `400` with an RFC 6749 error.
     BadRequest(&'static str, &'static str),
+    /// `400` with the RFC 6749 error code alone (kn-dev spec p5/08 C11: no detail beyond the code).
+    Code(&'static str),
     /// `401` `invalid_client` with `WWW-Authenticate: Basic`.
     InvalidClient,
     /// `503` `temporarily_unavailable`.
@@ -40,6 +43,7 @@ impl TokenError {
     pub fn into_response(self) -> Response {
         match self {
             Self::BadRequest(error, description) => oauth_error(StatusCode::BAD_REQUEST, error, description),
+            Self::Code(error) => json_no_store(StatusCode::BAD_REQUEST, &serde_json::json!({ "error": error })),
             Self::InvalidClient => {
                 let mut response = oauth_error(
                     StatusCode::UNAUTHORIZED,
@@ -58,7 +62,7 @@ impl TokenError {
     /// The `outcome` label of `identity_refresh_total` for this failure.
     pub fn outcome(&self) -> &'static str {
         match self {
-            Self::BadRequest(error, _) => error,
+            Self::BadRequest(error, _) | Self::Code(error) => error,
             Self::InvalidClient => "invalid_client",
             Self::Unavailable => "unavailable",
         }
@@ -212,7 +216,10 @@ pub async fn token(
 }
 
 /// Client authentication at the token and revocation endpoints: the named client and whether
-/// it authenticated with a secret (a confidential client).
+/// it authenticated with a secret (a confidential client). A platform client is found first; a
+/// `kca_` client is one of `ctx`'s connected apps (kn-dev spec p5/08 C9), its secret checked
+/// against the app's live secrets in a `TenantTx` ([`crate::connected_apps::secret::check`]). An
+/// unknown, inactive or public app's secret read and HMAC run all the same (C11 (1)).
 ///
 /// # Errors
 ///
@@ -220,39 +227,74 @@ pub async fn token(
 /// repeated `client_id`, `503` when the stored secret cannot be read.
 pub async fn authenticated_client(
     state: &Identity,
+    ctx: &TenantCtx,
     headers: &HeaderMap,
     form: &[(String, String)],
 ) -> Result<(Client, bool), TokenError> {
     let auth = client_auth(headers, form)?;
     let values = state.settings.platform();
-    let client = values.client(&auth.client_id).ok_or(TokenError::InvalidClient)?;
-    let stored = if client.client_type == ClientType::Confidential {
-        let mut tx = state
-            .db
-            .begin_platform("identity client secret")
-            .await
-            .map_err(|_| TokenError::Unavailable)?;
-        let stored = sql::client_secret_hash(&mut tx, &client.client_id)
-            .await
-            .map_err(|_| TokenError::Unavailable)?;
-        tx.commit().await.map_err(|_| TokenError::Unavailable)?;
-        stored
-    } else {
-        None
-    };
-    authenticate(&client, &auth, &state.hash_key, stored.as_ref())?;
-    let with_secret = auth.method.is_some();
-    Ok((client, with_secret))
+    if let Some(client) = values.client(&auth.client_id) {
+        let stored = if client.client_type == ClientType::Confidential {
+            let mut tx = state
+                .db
+                .begin_platform("identity client secret")
+                .await
+                .map_err(|_| TokenError::Unavailable)?;
+            let stored = sql::client_secret_hash(&mut tx, &client.client_id)
+                .await
+                .map_err(|_| TokenError::Unavailable)?;
+            tx.commit().await.map_err(|_| TokenError::Unavailable)?;
+            stored
+        } else {
+            None
+        };
+        authenticate(&client, &auth, &state.hash_key, stored.as_ref())?;
+        let with_secret = auth.method.is_some();
+        return Ok((client, with_secret));
+    }
+    if !crate::connected_apps::is_app_client(&auth.client_id) {
+        return Err(TokenError::InvalidClient);
+    }
+    let client = state.connected_apps.client(ctx.id(), &auth.client_id);
+    match (client, &auth.method) {
+        (Some(client), None) if client.client_type == ClientType::Public => Ok((client, false)),
+        (client, Some((method, secret))) => {
+            let known = client
+                .as_ref()
+                .is_some_and(|c| c.client_type == ClientType::Confidential && c.allows(*method));
+            let scope = ctx.scope().ok_or(TokenError::Unavailable)?;
+            let mut tx = state
+                .db
+                .begin_tenant(&scope)
+                .await
+                .map_err(|_| TokenError::Unavailable)?;
+            let presented = Secret::new(secret.clone());
+            let checked = crate::connected_apps::secret::check(state, &mut tx, &auth.client_id, &presented, known)
+                .await
+                .map_err(|_| TokenError::Unavailable)?;
+            drop(presented);
+            match (checked, client) {
+                (crate::connected_apps::secret::Checked::Matched(_), Some(client)) => {
+                    tx.commit().await.map_err(|_| TokenError::Unavailable)?;
+                    Ok((client, true))
+                }
+                (crate::connected_apps::secret::Checked::Busy, _) => Err(TokenError::Unavailable),
+                _ => Err(TokenError::InvalidClient),
+            }
+        }
+        _ => Err(TokenError::InvalidClient),
+    }
 }
 
 /// Client authentication, then a cookie client's Origin: a cookie client's request carries a
 /// listed Origin, or nothing is read, redeemed or spent (spec 09b → Refresh cookie).
 async fn checked_client(
     state: &Identity,
+    ctx: &TenantCtx,
     headers: &HeaderMap,
     form: &[(String, String)],
 ) -> Result<Client, TokenError> {
-    let (client, _) = authenticated_client(state, headers, form).await?;
+    let (client, _) = authenticated_client(state, ctx, headers, form).await?;
     if client.refresh_token_cookie && !refresh::origin_allowed(state, headers) {
         return Err(TokenError::BadRequest(
             "invalid_request",
@@ -274,15 +316,18 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
     let refresh = match field("grant_type")? {
         Some("authorization_code") => false,
         Some("refresh_token") => true,
+        Some(crate::connected_apps::CLIENT_CREDENTIALS) => {
+            return crate::connected_apps::token::grant(state, ctx, headers, &form).await;
+        }
         None => return Err(TokenError::BadRequest("invalid_request", "grant_type is required.")),
         Some(_) => {
             return Err(TokenError::BadRequest(
                 "unsupported_grant_type",
-                "Only authorization_code and refresh_token are supported.",
+                "Only authorization_code, refresh_token and client_credentials are supported.",
             ));
         }
     };
-    let checked = checked_client(state, headers, &form).await;
+    let checked = checked_client(state, ctx, headers, &form).await;
     if refresh {
         // Every refresh-grant answer counts in `identity_refresh_total`, the refusals before
         // step 2 included; `refresh::grant` counts its own.
@@ -465,8 +510,27 @@ async fn redeem(
         }
         Err(_) => return Err(TokenError::Unavailable),
     }
-    // 6. Commit.
-    tx.commit().await.map_err(|_| TokenError::Unavailable)?;
+    // 6. Commit; a connected app's issue is audited in the same transaction (kn-dev spec p5/08
+    // C22).
+    crate::connected_apps::audit::commit_user_issue(
+        &state.audit,
+        tx,
+        client,
+        &crate::connected_apps::audit::UserIssue {
+            grant_id,
+            jti: tokens.access_jti,
+            grant_type: "authorization_code",
+            scope: &redeemed.grant.scope,
+            exp: tokens.access_expires_at,
+            subject: user,
+        },
+        values.app_audit_window(),
+    )
+    .await
+    .map_err(|_| TokenError::Unavailable)?;
+    if client.app.is_some() {
+        crate::metrics::connected_app_token("authorization_code", "issued");
+    }
     Ok(refresh::token_answer(
         client,
         &refresh::RefreshCookie::of(state, ctx),
@@ -743,8 +807,8 @@ mod tests {
         served.stop().await;
     }
 
-    /// kn-dev spec p4/02 C19: the public token endpoint keeps `authorization_code` and
-    /// `refresh_token` only; a JWT bearer grant there is `unsupported_grant_type`, whatever it
+    /// kn-dev spec p4/02 C19: the public token endpoint keeps `authorization_code`,
+    /// `refresh_token` and (p5/08 C11) `client_credentials` only; a JWT bearer grant there is `unsupported_grant_type`, whatever it
     /// carries, before any client or key is read.
     #[tokio::test]
     async fn jwt_bearer_is_unsupported_on_the_public_endpoint() {
@@ -782,8 +846,8 @@ mod tests {
         served.stop().await;
     }
 
-    /// kn-dev spec p4/02 C19: discovery advertises the two public grants and never the JWT bearer
-    /// grant, which only the internal listener serves.
+    /// kn-dev spec p4/02 C19, p5/08 C11: discovery advertises the three public grants and never the
+    /// JWT bearer grant, which only the internal listener serves.
     #[tokio::test]
     async fn discovery_does_not_advertise_jwt_bearer() {
         use crate::testing::{Served, harness, lazy_db};
@@ -791,7 +855,7 @@ mod tests {
         let document = crate::oidc::discovery_document("https://auth.example.test/acme");
         assert_eq!(
             document["grant_types_supported"],
-            json!(["authorization_code", "refresh_token"])
+            json!(["authorization_code", "refresh_token", "client_credentials"])
         );
         let h = harness(lazy_db()).await;
         let tenant = h.tenant("acme").await;
@@ -805,7 +869,7 @@ mod tests {
         let served_document: serde_json::Value = serde_json::from_str(&body).unwrap();
         assert_eq!(
             served_document["grant_types_supported"],
-            json!(["authorization_code", "refresh_token"])
+            json!(["authorization_code", "refresh_token", "client_credentials"])
         );
         served.stop().await;
     }

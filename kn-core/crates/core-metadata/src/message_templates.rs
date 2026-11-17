@@ -291,12 +291,13 @@ pub async fn read(
     let locales = candidates(&locales.join(",")).ok_or_else(|| {
         WriteError::Internal("Template lookup requires one to three distinct locale candidates".into())
     })?;
-    type Row = (String, String, String, Option<String>, String, Option<i64>);
+    type Row = (String, String, String, Option<String>, String, Option<i64>, bool);
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT m.locale, m.subject, m.html, m.text, m.variables::text, \
           (SELECT max(v.version_number)::bigint FROM record_version v \
            JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
-           WHERE v.tenant_id = $1 AND v.record_id = m.id AND c.name = 'message-templates') \
+           WHERE v.tenant_id = $1 AND v.record_id = m.id AND c.name = 'message-templates'), \
+          m.transactional \
          FROM message_template m WHERE m.tenant_id = $1 AND m.key = $2 AND lower(m.locale) = ANY($3::text[]) \
          ORDER BY lower(m.locale), m.locale, m.id LIMIT 4",
     )
@@ -320,7 +321,7 @@ pub async fn read(
             field.backtrack_limit()
         });
     let mut variants = Vec::with_capacity(rows.len());
-    for (locale, subject, html, text, variables, version) in rows {
+    for (locale, subject, html, text, variables, version, transactional) in rows {
         let version = version
             .filter(|version| *version >= 1)
             .ok_or_else(|| WriteError::Internal("Message template has no committed metadata version".into()))?;
@@ -347,7 +348,8 @@ pub async fn read(
                 retry_after_secs: 1,
             });
         }
-        variants.push(serde_json::json!({"locale":locale,"subject":subject,"html":html,"text":text,"variables":variables,"version":version}));
+        // Kn-dev spec p5/13 C2: a variant with `transactional: false` renders bulk mail.
+        variants.push(serde_json::json!({"locale":locale,"subject":subject,"html":html,"text":text,"variables":variables,"version":version,"transactional":transactional}));
     }
     Ok(Some(serde_json::json!({"key":key,"variants":variants})))
 }
@@ -407,6 +409,20 @@ mod tests {
         .map(|error| (error.field, error.code))
         .collect()
     }
+    /// Kn-dev spec p5/13 C2: `transactional` is a required boolean whose default is `true`, so a
+    /// template written without it (every packaged one) stays transactional; the column's default
+    /// is the same (migration 0094), and the internal read answers it per variant
+    /// (`authz_it::message_templates`).
+    #[test]
+    fn transactional_defaults_true() {
+        let registry = crate::testing::registry_with(&[], Vec::new());
+        let field = registry.get(COLLECTION).unwrap().field("transactional").unwrap();
+        assert_eq!(field.spec.type_key, "BOOLEAN");
+        assert!(field.required);
+        assert_eq!(field.spec.default, Some(json!(true)));
+        assert!(!field.spec.system_maintained);
+    }
+
     #[test]
     fn candidate_lookup_is_required_deduplicated_and_bounded() {
         assert_eq!(

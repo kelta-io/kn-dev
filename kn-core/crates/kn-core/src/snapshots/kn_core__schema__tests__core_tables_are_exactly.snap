@@ -21,6 +21,7 @@ config_apply
 config_git_push
 config_git_save_branch
 config_plan_approval
+connected_app
 credential
 credential_read_window
 credential_secret
@@ -32,6 +33,7 @@ data_record_version
 edge_route
 edge_route_policy
 edge_route_version
+email_suppression
 event_dead_letter
 event_type
 field

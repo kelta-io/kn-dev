@@ -46,14 +46,67 @@ const ANONYMIZED: &str = "ANONYMIZED";
 pub const SERVICE: &str = "SERVICE";
 /// The `userType` values the API accepts: `SERVICE` is the module host's (spec p1/06 R21).
 const API_USER_TYPES: &str = "INTERNAL, PORTAL";
-/// The module host, the one writer of `SERVICE` rows (kn-dev spec p4/02 C14).
-const MODULE_HOST: Actor = Actor::Platform(PlatformWriter::MODULE_HOST);
 
 /// The `403` [`MANAGED_BY_MODULE`] refusal.
 pub fn managed_by_module() -> WriteError {
     WriteError::Refused {
         code: MANAGED_BY_MODULE,
         detail: SERVICE_USER_DETAIL.to_owned(),
+    }
+}
+
+/// The code of a write of a connected app's service principal, its profile or that profile's
+/// grants by any writer but the connected apps writer (kn-dev spec p5/08 C14).
+pub const MANAGED_BY_CONNECTED_APP: &str = "MANAGED_BY_CONNECTED_APP";
+/// Its detail.
+pub const CONNECTED_APP_USER_DETAIL: &str = "Service principals are managed by their connected app";
+/// The name prefix of a connected app's service profile (`connected-app-<app id>`). Only the
+/// connected apps writer creates a service profile, so the prefix names its owner.
+pub const CONNECTED_APP_PROFILE_PREFIX: &str = "connected-app-";
+
+/// The `403` [`MANAGED_BY_CONNECTED_APP`] refusal.
+pub fn managed_by_connected_app() -> WriteError {
+    WriteError::Refused {
+        code: MANAGED_BY_CONNECTED_APP,
+        detail: CONNECTED_APP_USER_DETAIL.to_owned(),
+    }
+}
+
+/// Who owns a service principal (kn-dev spec p4/02 C14, amended by p5/08 C14): each writer writes
+/// only its own principals' rows and profiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrincipalOwner {
+    /// A module install's: written by `MODULE_HOST`.
+    Module,
+    /// A connected app's: written by `CONNECTED_APPS`.
+    ConnectedApp,
+}
+
+impl PrincipalOwner {
+    /// The owner of the service profile named `name`.
+    pub fn of_profile_name(name: &str) -> Self {
+        if name.starts_with(CONNECTED_APP_PROFILE_PREFIX) {
+            Self::ConnectedApp
+        } else {
+            Self::Module
+        }
+    }
+
+    /// The owner `actor` writes for, if it is a principal writer.
+    pub fn of_actor(actor: &Actor) -> Option<Self> {
+        match *actor {
+            Actor::Platform(writer) if writer == PlatformWriter::MODULE_HOST => Some(Self::Module),
+            Actor::Platform(writer) if writer == PlatformWriter::CONNECTED_APPS => Some(Self::ConnectedApp),
+            _ => None,
+        }
+    }
+
+    /// The refusal of a write by anyone else.
+    pub fn refusal(self) -> WriteError {
+        match self {
+            Self::Module => managed_by_module(),
+            Self::ConnectedApp => managed_by_connected_app(),
+        }
     }
 }
 
@@ -330,9 +383,11 @@ impl ValidatorHook for AnonymizedStatus {
     }
 }
 
-/// A `SERVICE` user is a module install's service principal (kn-dev spec p4/02 C14, C15): only
-/// the module host writes one, it has no email and no username, and it holds only a service
-/// profile, which no other user holds. Every other writer gets `403` [`MANAGED_BY_MODULE`] for a
+/// A `SERVICE` user is a module install's or a connected app's service principal (kn-dev spec
+/// p4/02 C14, C15; p5/08 C14): only its owner's writer writes one (`MODULE_HOST` a module's,
+/// `CONNECTED_APPS` an app's, [`PrincipalOwner`]), it has no email and no username, and it holds only a service
+/// profile, which no other user holds. Every other writer gets `403` [`MANAGED_BY_MODULE`] (or
+/// [`MANAGED_BY_CONNECTED_APP`] for an app's principal) for a
 /// write of a `SERVICE` row or a service profile assignment, and `400` `enum` for a create that
 /// names `SERVICE` (the API's list is `INTERNAL`, `PORTAL`). Every other row needs an email.
 #[derive(Debug)]
@@ -342,22 +397,48 @@ fn is_service(record: &Record) -> bool {
     text(record, "userType") == Some(SERVICE)
 }
 
-/// Whether profile `$2` of the tenant is a service profile, and whether it is a delegation profile
-/// (kn-dev spec p5/01 C6).
-const SERVICE_PROFILE: &str = "SELECT service_principal, delegation FROM profile WHERE tenant_id = $1 AND id = $2";
+/// Whether profile `$2` of the tenant is a service profile, whether it is a delegation profile
+/// (kn-dev spec p5/01 C6), and its name (its owner, kn-dev spec p5/08 C14).
+const SERVICE_PROFILE: &str =
+    "SELECT service_principal, delegation, name FROM profile WHERE tenant_id = $1 AND id = $2";
 
-async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<(bool, bool), WriteError> {
+/// A profile as the service rules read it.
+#[derive(Debug, Default)]
+struct ProfileFacts {
+    service: bool,
+    delegation: bool,
+    owner: Option<PrincipalOwner>,
+}
+
+async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<ProfileFacts, WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
-    let query = sqlx::query_as::<_, (bool, bool)>(SERVICE_PROFILE)
+    let query = sqlx::query_as::<_, (bool, bool, String)>(SERVICE_PROFILE)
         .bind(tenant.as_uuid())
         .bind(profile);
     let found = match tx {
         Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
         Tx::PlatformFor(p, _) | Tx::Platform(p) => query.fetch_optional(p.conn()).await?,
     };
-    Ok(found.unwrap_or((false, false)))
+    Ok(
+        found.map_or_else(ProfileFacts::default, |(service, delegation, name)| ProfileFacts {
+            service,
+            delegation,
+            owner: service.then(|| PrincipalOwner::of_profile_name(&name)),
+        }),
+    )
+}
+
+/// The owner of the stored `SERVICE` row `user`: its profile's. A row whose profile is gone is a
+/// module's (the older rule).
+async fn owner_of(tx: &mut Tx<'_, '_>, user: &Record) -> Result<PrincipalOwner, WriteError> {
+    let profile = text(user, "profileId").and_then(|id| Uuid::parse_str(id).ok());
+    let facts = match profile {
+        Some(profile) => service_profile(tx, profile).await?,
+        None => ProfileFacts::default(),
+    };
+    Ok(facts.owner.unwrap_or(PrincipalOwner::Module))
 }
 
 impl ValidatorHook for ServiceUsers {
@@ -369,12 +450,16 @@ impl ValidatorHook for ServiceUsers {
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         Box::pin(async move {
-            let host = *context.actor == MODULE_HOST;
+            let writer = PrincipalOwner::of_actor(context.actor);
             let service = is_service(after);
-            if !host && before.is_some_and(is_service) {
-                return Err(managed_by_module());
+            if let Some(before) = before.filter(|b| is_service(b)) {
+                // Kn-dev spec p5/08 C14: each writer writes only its own principals.
+                let owner = owner_of(tx, before).await?;
+                if writer != Some(owner) {
+                    return Err(owner.refusal());
+                }
             }
-            if !host && service {
+            if writer.is_none() && service {
                 let values = [("values", API_USER_TYPES)];
                 return Ok(vec![FieldError::new("userType", "enum", render("enum", &values))]);
             }
@@ -391,18 +476,21 @@ impl ValidatorHook for ServiceUsers {
             }
             if before.is_none() || written(before, after, "profileId") {
                 let profile = text(after, "profileId").and_then(|id| Uuid::parse_str(id).ok());
-                let (held, delegation) = match profile {
+                let facts = match profile {
                     Some(profile) => service_profile(tx, profile).await?,
-                    None => (false, false),
+                    None => ProfileFacts::default(),
                 };
+                let held = facts.service;
                 // Kn-dev spec p5/01 C6: a delegation profile is held by no user, a principal
                 // included.
-                if delegation {
+                if facts.delegation {
                     let message = "A delegation profile is held by no user".to_owned();
                     return Ok(vec![FieldError::new("profileId", "VALIDATION_FAILED", message)]);
                 }
-                if held && !service {
-                    return Err(managed_by_module());
+                if let Some(owner) = facts.owner
+                    && (!service || writer != Some(owner))
+                {
+                    return Err(owner.refusal());
                 }
                 if service && !held {
                     let message = "A service principal holds its own service profile".to_owned();
@@ -416,10 +504,17 @@ impl ValidatorHook for ServiceUsers {
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
         // The stored kind decides an update; a profile change reads the profile's flag.
         let mut reads = vec![StoredRead::new(Trigger::AnyUpdate, USERS, "userType")];
+        // Kn-dev spec p5/08 C14: a stored `SERVICE` row's owner is its profile's name.
+        reads.push(StoredRead::new(Trigger::AnyUpdate, USERS, "profileId"));
+        reads.extend(StoredRead::each(
+            &Trigger::AnyUpdate,
+            core_model::kernel::PROFILES,
+            &["name"],
+        ));
         reads.extend(StoredRead::each(
             &Trigger::Field("profileId".into()),
             core_model::kernel::PROFILES,
-            &["servicePrincipal", "delegation"],
+            &["servicePrincipal", "delegation", "name"],
         ));
         reads
     }

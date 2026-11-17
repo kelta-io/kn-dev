@@ -576,6 +576,18 @@ codes:
     detail: "This collection already has the most member quotas allowed"
     since: p4/13
     description: "A `member-quotas` write that would make more active member quotas name one collection than `quotas.member.max-per-collection` allows (kn-dev spec p4/13 C5, C20). `source.pointer` is `/data/attributes/collection`, and `meta.limit` the setting's value. Deactivate or delete a quota of that collection first."
+  - code: SECRET_LIMIT_REACHED
+    status: 409
+    title: Conflict
+    detail: "The app already has two live secrets"
+    since: p5/08
+    description: "A `POST I/connected-app-secrets` for an app that holds two live secrets (kn-dev spec p5/08 C6). Delete one first; an expired secret's slot is reused by the mint, which deletes it."
+  - code: PUBLIC_CLIENT
+    status: 409
+    title: Conflict
+    detail: "A public app has no secret"
+    since: p5/08
+    description: "A `POST I/connected-app-secrets` for a `public` connected app (kn-dev spec p5/08 C6): it authenticates with PKCE alone."
   - code: AUTH_METHOD_NOT_SERVED
     status: 400
     title: Bad Request
@@ -1265,6 +1277,25 @@ codes:
     detail: "The telemetry backend's answer is over the maximum"
     since: p5/17
     description: "(kn-dev spec p5/17 C17) The backend's answer is over `observability.query.max-response-bytes`. `meta.backend`."
+  - code: NATIVE_WRITE_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "Collection '<collection>' does not declare nativeWrite"
+    since: p5/13
+    description: "kn-core's internal module-record routes (kn-dev spec p5/13 C24) for a collection core's package does not mark `nativeWrite`, or one that does not exist. Nothing is read or written."
+  - code: FIELD_NOT_NATIVE
+    status: 422
+    title: Unprocessable Entity
+    detail: "Field '<field>' is not one of the collection's nativeWrite fields"
+    source: pointer
+    since: p5/13
+    description: "A module-record lookup or upsert naming a field outside `nativeWrite.fields` (kn-dev spec p5/13 C24). `source.pointer` is `/field`, `/match/field`, `/create/<f>`, `/widen/when/field` or `/widen/set/<f>`. Nothing is written."
+  - code: AMBIGUOUS_MATCH
+    status: 409
+    title: Conflict
+    detail: "More than one record matches"
+    since: p5/13
+    description: "A module-record upsert whose `match` finds two or more records (kn-dev spec p5/13 C24). Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04

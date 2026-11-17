@@ -150,6 +150,7 @@ mod tests {
             Arc::new(tokio::sync::Notify::new()),
             &h.state.hasher,
             keys,
+            &h.state.job_calls,
         );
         let delivery =
             kn_nats::testing::config_delivery(MODULE_SIGNING_KEYS, None, Uuid::now_v7(), ConfigChange::Updated);

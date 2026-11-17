@@ -197,13 +197,21 @@ pub async fn send(
             delay.as_secs().max(1),
         )));
     }
-    let (locale, version, rendered) = match api.render(&input, tenant, &values, !system).await {
+    let crate::api::Prepared {
+        locale,
+        version,
+        rendered,
+        bulk,
+    } = match api.render(&input, tenant, &values, !system).await {
         Ok(rendered) => rendered,
         Err(refusal) => {
             tx.rollback().await.map_err(|_| crate::api::unavailable())?;
             return tools::refusal(refusal).map(refused);
         }
     };
+    let suppressed = api
+        .suppression(tenant.id, &input.recipient, bulk, &values)
+        .await?;
     let (summary, pending) = store::enqueue(
         &mut tx,
         &api.outbox,
@@ -223,6 +231,8 @@ pub async fn send(
                 .map(|record| (record.kind.as_str(), record.id)),
             sent_by,
             flow_run: None,
+            bulk,
+            suppressed,
         },
         &EventContext {
             correlation_id: Some(key.clone()),
@@ -232,10 +242,10 @@ pub async fn send(
     .await
     .map_err(|_| crate::api::unavailable())?;
     api.outbox
-        .commit(tx, vec![pending])
+        .commit(tx, pending.into_iter().collect())
         .await
         .map_err(|_| crate::api::unavailable())?;
-    metrics::transition(source, "QUEUED");
+    metrics::transition(source, metrics::status(&summary));
     Ok(output(&summary))
 }
 

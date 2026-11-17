@@ -12,6 +12,12 @@
 # them back from Tempo and Loki (the `observability.*.query-url` settings stack-origin.sh and
 # fixtures.sh write with KN_PHASE=5).
 #
+# And `sns-fixture` (spec p5/13 Annex B) resolves to this machine, where the Playwright worker's SNS
+# fixture (acceptance/platform-modules/support/sns-fixture.ts) listens on 8444; the same bundle
+# holds its CA. kn-notify, inside `kn`, fetches the signing certificate and the subscription
+# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml)
+# carries only the telemetry export, so its kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
+#
 #   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
 #     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
 x-kn-phase: 5
@@ -24,3 +30,5 @@ services:
     depends_on:
       lgtm:
         condition: service_healthy
+    extra_hosts:
+      - "sns-fixture:host-gateway"

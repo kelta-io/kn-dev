@@ -26,6 +26,9 @@ pub const AUTH_METHOD_SERVICE: &str = "service";
 /// The `auth_method` of a delegated token (kn-dev spec p5/01 C9): a module's install acting for
 /// the signed-in caller, which the assertion carries as `amr` `delegated`.
 pub const AUTH_METHOD_DELEGATED: &str = "delegated";
+/// The `auth_method` of a user token issued to a connected app by the code flow (kn-dev spec
+/// p5/08 C17), which the assertion carries as `amr` `app`.
+pub const AUTH_METHOD_APP: &str = "app";
 
 /// How kn-identity issued an access token: its `auth_method` (kn-dev spec p4/02 C23). Any other
 /// value is refused (check 10), so an unknown method fails closed.
@@ -38,6 +41,8 @@ pub enum AuthMethod {
     /// A delegated token (kn-dev spec p5/01 C14): `sub` the caller, `act.sub` the install's
     /// service principal; `amr` `delegated`.
     Delegated,
+    /// A user token a connected app holds (kn-dev spec p5/08 C17): `sub` the user; `amr` `app`.
+    App,
 }
 
 impl AuthMethod {
@@ -46,6 +51,7 @@ impl AuthMethod {
             AUTH_METHOD_INTERNAL => Some(Self::Internal),
             AUTH_METHOD_SERVICE => Some(Self::Service),
             AUTH_METHOD_DELEGATED => Some(Self::Delegated),
+            AUTH_METHOD_APP => Some(Self::App),
             _ => None,
         }
     }
@@ -57,15 +63,16 @@ impl AuthMethod {
             Self::Internal => crate::assertion::AMR_OIDC,
             Self::Service => crate::assertion::AMR_SERVICE,
             Self::Delegated => crate::assertion::AMR_DELEGATED,
+            Self::App => crate::assertion::AMR_APP,
         }
     }
 
     /// Whether a principal of `user_type` may hold a token of this method as its `sub`:
-    /// `service` needs `SERVICE`, `internal` and `delegated` need `INTERNAL` or `PORTAL`. A
-    /// mismatch is `401`.
+    /// `service` needs `SERVICE`, `internal`, `delegated` and `app` need `INTERNAL` or `PORTAL`.
+    /// A mismatch is `401`.
     pub fn admits(self, user_type: &str) -> bool {
         match self {
-            Self::Internal | Self::Delegated => matches!(user_type, "INTERNAL" | "PORTAL"),
+            Self::Internal | Self::Delegated | Self::App => matches!(user_type, "INTERNAL" | "PORTAL"),
             Self::Service => user_type == "SERVICE",
         }
     }
@@ -865,6 +872,30 @@ mod tests {
         // `Service` in another case is not a method: unknown fails closed.
         assert_eq!(
             with_claims(&s, |c| c["auth_method"] = json!("Service")).await,
+            Err(Refusal::AuthMethod)
+        );
+    }
+
+    /// kn-dev spec p5/08 C17: a connected app's user token verifies with `amr` `app`, and only
+    /// an `INTERNAL` or `PORTAL` principal may hold it.
+    #[tokio::test]
+    async fn auth_method_app_needs_internal_or_portal() {
+        let s = setup().await;
+        let token = with_claims(&s, |c| {
+            c["auth_method"] = json!("app");
+            c["client_id"] = json!("kca_01jz0000000000000000000000");
+        })
+        .await
+        .unwrap();
+        assert_eq!(token.auth_method, AuthMethod::App);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_APP);
+        assert!(AuthMethod::App.admits("INTERNAL"));
+        assert!(AuthMethod::App.admits("PORTAL"));
+        for user_type in ["SERVICE", "GUEST", "internal", ""] {
+            assert!(!AuthMethod::App.admits(user_type), "{user_type}");
+        }
+        assert_eq!(
+            with_claims(&s, |c| c["auth_method"] = json!("App")).await,
             Err(Refusal::AuthMethod)
         );
     }

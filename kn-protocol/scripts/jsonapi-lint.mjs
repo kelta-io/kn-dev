@@ -12,7 +12,7 @@
 //                   response is the error document;
 //   method          the method is `GET`, `POST`, `PATCH` or `DELETE`;
 //   query-parameter every query parameter is a JSON:API family (`include`, `fields[TYPE]`, `sort`,
-//                   `page[number]`, `page[size]`, `filter[…]`) or an implementation parameter whose
+//                   `page[number]`, `page[size]`, `page[after]` (cursor pages), `filter[…]`) or an implementation parameter whose
 //                   name has a character outside `a-z`;
 //   caller          `x-kn-caller` is `member`, `admin` or `platform`;
 //   location        a `201` declares a `Location` header unless `x-kn-no-location` says why.
@@ -48,12 +48,12 @@ const RESERVED_BASES = ['include', 'fields', 'sort', 'page', 'filter']
  */
 export function classifyParameter(name) {
   if (name === 'include' || name === 'sort') return { family: name }
-  if (name === 'page[number]' || name === 'page[size]') return { family: 'page' }
+  if (name === 'page[number]' || name === 'page[size]' || name === 'page[after]') return { family: 'page' }
   if (/^fields\[[^[\]]+\]$/.test(name)) return { family: 'fields' }
   if (/^filter(\[[^[\]]*\])+$/.test(name)) return { family: 'filter' }
   for (const base of RESERVED_BASES) {
     if (name === base || name.startsWith(`${base}[`)) {
-      return { error: `'${name}' is in the reserved family '${base}' but is not one of its members (include, fields[TYPE], sort, page[number], page[size], filter[…])` }
+      return { error: `'${name}' is in the reserved family '${base}' but is not one of its members (include, fields[TYPE], sort, page[number], page[size], page[after], filter[…])` }
     }
   }
   if (!/^[A-Za-z0-9](?:[A-Za-z0-9_-]*[A-Za-z0-9])?$/.test(name)) {

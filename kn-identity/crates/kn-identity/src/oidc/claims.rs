@@ -111,6 +111,20 @@ pub const AUTH_METHOD_SERVICE: &str = "service";
 /// `auth_method` of a delegated token: a caller's token for an install's principal acting for
 /// them (kn-dev spec p5/01 C9).
 pub const AUTH_METHOD_DELEGATED: &str = "delegated";
+/// `auth_method` of a user token a connected app holds (kn-dev spec p5/08 C17): the edge signs
+/// `amr` `app`, which every rule written `amr != oidc` binds.
+pub const AUTH_METHOD_APP: &str = "app";
+/// The one scope that reaches the API for a connected app (kn-dev spec p5/08 C15).
+pub const API_SCOPE: &str = "api";
+
+/// Whether a token of `client` with `scope` carries `aud` `I/api`: a platform client's
+/// `apiAccess`, or for a connected app whether the scope holds `api` (kn-dev spec p5/08 C15).
+pub fn reaches_api(client: &Client, scope: &[String]) -> bool {
+    match client.app {
+        Some(_) => scope.iter().any(|s| s == API_SCOPE),
+        None => client.api_access,
+    }
+}
 
 /// One access token (`at+jwt`): its claims, the absent ones (`null`) left out.
 struct Access<'a> {
@@ -224,6 +238,57 @@ pub fn issue_service(keys: &SigningKeys, issue: &ServiceIssue<'_>) -> ServiceIss
     }
 }
 
+/// What a connected app's machine token needs (kn-dev spec p5/08 C12).
+#[derive(Debug)]
+pub struct MachineIssue<'a> {
+    /// `I`: `{issuer base}/{slug}`.
+    pub issuer: &'a str,
+    /// `tenant_id`.
+    pub tenant_id: Uuid,
+    /// The app principal: no email, `user_type` `SERVICE`.
+    pub subject: &'a Subject,
+    /// `client_id`: the app's `clientId`.
+    pub client_id: &'a str,
+    /// The granted scope.
+    pub scope: &'a [String],
+    /// `iat` (the database clock under the principal's user lock).
+    pub issued_at: Timestamp,
+    /// The app's `accessTokenTtlSeconds`.
+    pub ttl: Duration,
+}
+
+/// A connected app's machine token: [`issue_service`]'s principal token with the app's
+/// `client_id`, the granted scope and the app's lifetime (kn-dev spec p5/08 C12). `aud` is
+/// `["I/api"]` (the scope always holds `api`), `auth_method` `service`.
+pub fn issue_machine(keys: &SigningKeys, issue: &MachineIssue<'_>) -> ServiceIssued {
+    let ttl_seconds = issue.ttl.as_secs().min(MAX_ACCESS_TTL_SECONDS);
+    let subject = Subject {
+        email: None,
+        ..issue.subject.clone()
+    };
+    let (token, jti, exp) = access_token(
+        keys,
+        &Access {
+            issuer: issue.issuer,
+            audience: format!("{}/api", issue.issuer),
+            client_id: issue.client_id,
+            scope: issue.scope,
+            tenant_id: issue.tenant_id,
+            subject: &subject,
+            auth_method: AUTH_METHOD_SERVICE,
+            issued_at: issue.issued_at,
+            ttl_seconds,
+            delegation: None,
+        },
+    );
+    ServiceIssued {
+        access_token: kn_config::Secret::new(token),
+        access_jti: jti,
+        access_expires_at: exp,
+        expires_in: ttl_seconds,
+    }
+}
+
 /// The source of a delegated token, as its `source` claim names it (kn-dev spec p5/01 C9): no
 /// `exp`, since the token's own `exp` is never after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -299,7 +364,7 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
     let client = issue.client;
     let access_ttl = client.access_token_ttl_seconds.min(MAX_ACCESS_TTL_SECONDS);
     let iat = issue.issued_at;
-    let audience = if client.api_access {
+    let audience = if reaches_api(client, issue.scope) {
         format!("{}/api", issue.issuer)
     } else {
         format!("{}/userinfo", issue.issuer)
@@ -314,7 +379,11 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
             scope: issue.scope,
             tenant_id: issue.tenant_id,
             subject: s,
-            auth_method: AUTH_METHOD_INTERNAL,
+            auth_method: if client.app.is_some() {
+                AUTH_METHOD_APP
+            } else {
+                AUTH_METHOD_INTERNAL
+            },
             issued_at: iat,
             ttl_seconds: access_ttl,
             delegation: None,
@@ -363,6 +432,62 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::keys::testing::jwk_set;
+
+    /// kn-dev spec p5/08 C15: an app's token reaches the API exactly when its scope holds `api`;
+    /// a platform client's follows `apiAccess`.
+    #[test]
+    fn aud_follows_the_api_scope() {
+        let tenant = Uuid::now_v7();
+        let mut app =
+            crate::connected_apps::registry::tests::app(tenant, crate::connected_apps::registry::tests::CLIENT);
+        app.scopes = vec!["openid".into(), "api".into()];
+        let client = crate::connected_apps::registry::client_of(&app);
+        let scope = |list: &[&str]| list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert!(reaches_api(&client, &scope(&["openid", "api"])));
+        assert!(!reaches_api(&client, &scope(&["openid"])));
+        assert!(reaches_api(&self::client(true, &[]), &scope(&["openid"])));
+        assert!(!reaches_api(&self::client(false, &[]), &scope(&["openid", "api"])));
+    }
+
+    /// kn-dev spec p5/08 C15: the scope set is closed; at authorize an app's unknown or unlisted
+    /// scope is `invalid_scope`.
+    #[test]
+    fn unknown_scope_is_invalid_scope() {
+        let tenant = Uuid::now_v7();
+        let mut app =
+            crate::connected_apps::registry::tests::app(tenant, crate::connected_apps::registry::tests::CLIENT);
+        app.client_type = crate::clients::ClientType::Public;
+        app.grant_types = vec!["authorization_code".into()];
+        app.scopes = vec!["openid".into(), "api".into()];
+        app.redirect_uris = vec!["https://app.test/cb".into()];
+        let client = crate::connected_apps::registry::client_of(&app);
+        let values = crate::settings::tests::values_with(&[]);
+        let resolve = |id: &str| (id == client.client_id).then(|| client.clone());
+        let pairs = |scope: &str| -> Vec<(String, String)> {
+            [
+                ("client_id", client.client_id.as_str()),
+                ("redirect_uri", "https://app.test/cb"),
+                ("response_type", "code"),
+                ("scope", scope),
+                ("state", "s"),
+                ("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"),
+                ("code_challenge_method", "S256"),
+            ]
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+        };
+        let checked = crate::oidc::authorize::check_with(&pairs("openid api"), "acme", &values, &resolve);
+        assert!(checked.is_ok(), "{:?}", checked.err());
+        for scope in ["openid admin", "openid email"] {
+            match crate::oidc::authorize::check_with(&pairs(scope), "acme", &values, &resolve) {
+                Err(crate::oidc::authorize::AuthError::Redirect { error, .. }) => {
+                    assert_eq!(error, "invalid_scope", "{scope}")
+                }
+                other => panic!("{scope}: {:?}", other.err()),
+            }
+        }
+    }
 
     pub(crate) fn client(api: bool, claims: &[&str]) -> Client {
         serde_json::from_value(json!({

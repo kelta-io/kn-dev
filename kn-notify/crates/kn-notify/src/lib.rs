@@ -8,6 +8,7 @@ pub mod core_client;
 pub mod credential_test;
 pub mod credential_types;
 pub mod delivery;
+pub mod feedback;
 pub mod locale;
 pub mod module_calls;
 pub mod package;
@@ -18,6 +19,7 @@ pub mod store;
 pub mod template;
 pub mod tls;
 pub mod tools;
+pub mod unsubscribe;
 
 pub mod admission;
 pub mod api;
@@ -61,6 +63,7 @@ pub fn service(
     topology: config::Topology,
     binary: &'static str,
     migrate_command: &'static str,
+    keys: Arc<core_protection::FieldKeys>,
 ) -> Result<Service, BoxError> {
     // Kn-dev spec p4/07 C28, D7: the distribution set, read once before core's registry is built
     // (the seed check below compares against it). In `kn serve` core read it already; the same
@@ -97,6 +100,7 @@ pub fn service(
         calls.clone(),
         admission.live(),
         config.tls_roots.clone(),
+        keys.clone(),
     );
     let mut routes = api::public(api.clone());
     if topology == config::Topology::AllInOne {
@@ -135,6 +139,7 @@ pub fn service(
                 settings.clone(),
                 core.clone(),
                 config.tls_roots.clone(),
+                keys,
             )
             .task(),
         )

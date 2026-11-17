@@ -9,7 +9,8 @@
 //!   address unless `KN_CORE_URL` is set (identity's mail goes through core's
 //!   `POST /internal/port-calls` there, spec p4/07 C9, C25), and to Core as kn-notify's native
 //!   address `http://127.0.0.1:<port>/modules/kn-notify` (`KN_NATIVE_MODULE_URLS`, spec p4/07 C16:
-//!   its action, job, port and `smtp-login` credential test are signed native calls, C15). Core's
+//!   its action, job, port and `smtp-login` credential test are signed native calls, C15) and
+//!   kn-identity's `…/modules/kn-identity` (its retention job, kn-dev spec p5/08 C24). Core's
 //!   vault capability route (`/internal/vault/**`, spec p3/05 C14) is an internal route of that
 //!   listener; the edge never forwards `/internal/**` or `/modules/**`.
 //! - Core's outbound TLS roots (`KN_TLS_EXTRA_CA_FILE`, spec p3/05 C18) are read once here.
@@ -102,13 +103,17 @@ impl ServeConfig {
     /// explicit `KN_NATIVE_MODULE_URLS` or `KN_IDENTITY_INTERNAL_URL` is refused.
     fn outbound_on(&self, loopback: &UpstreamUrl) -> Result<kn_core::config::Outbound, BoxError> {
         let notify = loopback.url().join(kn_notify::module_calls::BASE_PATH)?;
-        // Kn-dev spec p5/17 C32: kn-observability's routes join the loopback listener too.
+        // Kn-dev spec p5/08 C24: kn-identity's native job is a module route on the same listener;
+        // its module id is its build name. Kn-dev spec p5/17 C32: kn-observability's routes join
+        // the loopback listener too.
+        let identity = loopback.url().join(kn_identity::retention::BASE_PATH)?;
         let observability = loopback.url().join(kn_observability::wiring::BASE_PATH)?;
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
-                "{}={notify},{}={observability}",
+                "{}={notify},{}={identity},{}={observability}",
                 kn_notify::package::MODULE_ID,
+                kn_identity::BUILD.name,
                 kn_observability::package::MODULE_ID
             )))?,
             principal_tokens: Some(kn_core::config::PrincipalTokens {
@@ -404,6 +409,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             kn_notify::config::Topology::AllInOne,
             BUILD.name,
             MIGRATE_COMMAND,
+            config.field_keys.clone(),
         )?,
         kn_observability::service(
             &config.bootstrap,
@@ -644,20 +650,24 @@ pub(crate) mod tests {
         );
     }
 
-    /// Spec p4/07 C16, p5/17 C32: core reaches kn-notify and kn-observability, the native modules
-    /// `kn` composes, at their module routes on the loopback listener; an explicit `KN_NATIVE_MODULE_URLS` would be ignored, so it
+    /// Spec p4/07 C16: core reaches kn-notify, kn-identity (kn-dev spec p5/08 C24) and
+    /// kn-observability (p5/17 C32), the native modules `kn` composes, at their module routes on
+    /// the loopback listener; an explicit `KN_NATIVE_MODULE_URLS` would be ignored, so it
     /// is refused (exit `78`), naming the variable and never its value.
     #[test]
     fn native_module_urls_are_the_loopback_and_explicit_is_refused() {
         let config = config_from(serve_vars()).unwrap();
         let outbound = config.outbound_on(&loopback()).unwrap();
-        assert_eq!(
-            outbound.native_modules.ids().collect::<Vec<_>>(),
-            ["kn-notify", "kn-observability"]
-        );
+        let mut ids: Vec<&str> = outbound.native_modules.ids().collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["kn-identity", "kn-notify", "kn-observability"]);
         assert_eq!(
             outbound.native_modules.get("kn-notify"),
             Some("http://127.0.0.1:41000/modules/kn-notify")
+        );
+        assert_eq!(
+            outbound.native_modules.get("kn-identity"),
+            Some("http://127.0.0.1:41000/modules/kn-identity")
         );
         assert_eq!(
             outbound.native_modules.get("kn-observability"),
@@ -723,6 +733,7 @@ pub(crate) mod tests {
             "GET /modules/kn-observability/routes/requests",
             "GET /modules/kn-observability/routes/requests/{trace}",
             "GET /modules/kn-observability/routes/logs",
+            "POST /modules/kn-identity/jobs/authorization.retention",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
         }

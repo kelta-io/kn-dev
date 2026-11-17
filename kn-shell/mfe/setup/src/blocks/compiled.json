@@ -252,6 +252,13 @@
     "props": {
       "additionalProperties": false,
       "properties": {
+        "actions": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "configType": {
           "type": "string",
           "x-kn-bindable": true
@@ -270,6 +277,13 @@
         "newRoute": {
           "type": "string"
         },
+        "readOnlyFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "recordRoute": {
           "type": "string"
         }
@@ -282,7 +296,7 @@
       "type": "object"
     },
     "slots": [],
-    "version": "1.0.0"
+    "version": "1.1.0"
   },
   {
     "events": [],
