@@ -5,7 +5,18 @@
 use std::sync::OnceLock;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::{Counter, Histogram};
+
+/// `kn_edge_request_duration_seconds{route,method,status}` (histogram, kn-dev spec p5/17 C8):
+/// from the request head to the last byte of the answer, every answer (the edge's own and the
+/// upstream's). The labels are the metrics route label, the method (`other` outside the
+/// standard ones) and the status; never a tenant, a user or a module route's key.
+pub const REQUEST_DURATION: &str = "kn_edge_request_duration_seconds";
+
+/// The histogram's bucket bounds, in seconds.
+pub const DURATION_BUCKETS: [f64; 14] = [
+    0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0,
+];
 
 /// `kn_edge_requests_total{route,status}`.
 pub const REQUESTS: &str = "kn_edge_requests_total";
@@ -71,6 +82,7 @@ pub const MODULE_ROUTE_LABEL: &str = "module";
 #[derive(Debug)]
 pub struct Metrics {
     requests: Counter<u64>,
+    request_duration: Histogram<f64>,
     auth_refused: Counter<u64>,
     route_table_rejected: Counter<u64>,
     route_policy_rejected: Counter<u64>,
@@ -92,10 +104,19 @@ pub struct Metrics {
 /// The process's counters on the global meter.
 pub fn metrics() -> &'static Metrics {
     static METRICS: OnceLock<Metrics> = OnceLock::new();
-    METRICS.get_or_init(|| {
-        let meter = opentelemetry::global::meter("kn-edge");
-        Metrics {
+    METRICS.get_or_init(|| Metrics::on(&opentelemetry::global::meter("kn-edge")))
+}
+
+impl Metrics {
+    /// The edge's instruments on `meter`.
+    fn on(meter: &opentelemetry::metrics::Meter) -> Self {
+        Self {
             requests: meter.u64_counter(REQUESTS).build(),
+            request_duration: meter
+                .f64_histogram(REQUEST_DURATION)
+                .with_unit("s")
+                .with_boundaries(DURATION_BUCKETS.to_vec())
+                .build(),
             auth_refused: meter.u64_counter(AUTH_REFUSED).build(),
             route_table_rejected: meter.u64_counter(ROUTE_TABLE_REJECTED).build(),
             route_policy_rejected: meter.u64_counter(ROUTE_POLICY_REJECTED).build(),
@@ -113,16 +134,26 @@ pub fn metrics() -> &'static Metrics {
             audit_windows_evicted: meter.u64_counter(AUDIT_WINDOWS_EVICTED).build(),
             module_routes_refused: meter.u64_counter(MODULE_ROUTES_REFUSED).build(),
         }
-    })
-}
+    }
 
-impl Metrics {
     /// One answered request.
     pub fn request(&self, route: &str, status: u16) {
         self.requests.add(
             1,
             &[
                 KeyValue::new("route", route.to_owned()),
+                KeyValue::new("status", i64::from(status)),
+            ],
+        );
+    }
+
+    /// One answered request's duration.
+    pub fn request_duration(&self, route: &str, method: &str, status: u16, seconds: f64) {
+        self.request_duration.record(
+            seconds,
+            &[
+                KeyValue::new("route", route.to_owned()),
+                KeyValue::new("method", method_label(method)),
                 KeyValue::new("status", i64::from(status)),
             ],
         );
@@ -210,8 +241,24 @@ impl Metrics {
     }
 }
 
+/// The method label: a standard method, else `other`, so a client cannot grow the series.
+pub fn method_label(method: &str) -> &'static str {
+    match method {
+        "GET" => "GET",
+        "HEAD" => "HEAD",
+        "POST" => "POST",
+        "PUT" => "PUT",
+        "PATCH" => "PATCH",
+        "DELETE" => "DELETE",
+        "OPTIONS" => "OPTIONS",
+        _ => "other",
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
     use super::*;
 
     #[test]
@@ -244,5 +291,60 @@ mod tests {
         metrics().auth_refused("signature");
         metrics().module_routes_refused();
         metrics().delegated_refused(DELEGATED_MALFORMED);
+    }
+
+    /// kn-dev spec p5/17 C2: every answer is one sample of
+    /// `kn_edge_request_duration_seconds{route,method,status}` (seconds, fixed buckets), with no
+    /// tenant label and a bounded method label.
+    #[test]
+    fn request_duration_histogram() {
+        use opentelemetry::metrics::MeterProvider as _;
+        use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
+        use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
+
+        assert!(REQUEST_DURATION.starts_with("kn_edge_"));
+        assert!(DURATION_BUCKETS.windows(2).all(|pair| pair[0] < pair[1]));
+        let exporter = InMemoryMetricExporter::default();
+        let provider = SdkMeterProvider::builder()
+            .with_reader(PeriodicReader::builder(exporter.clone()).build())
+            .build();
+        let metrics = Metrics::on(&provider.meter("test"));
+        metrics.request_duration("core.api", "GET", 200, 0.012);
+        metrics.request_duration("core.api", "BREW", 404, 0.5);
+        provider.force_flush().unwrap();
+        let finished = exporter.get_finished_metrics().unwrap();
+        let histogram = finished
+            .iter()
+            .flat_map(|resource| resource.scope_metrics())
+            .flat_map(|scope| scope.metrics())
+            .find(|metric| metric.name() == REQUEST_DURATION)
+            .expect("the histogram is exported");
+        assert_eq!(histogram.unit(), "s");
+        let AggregatedMetrics::F64(MetricData::Histogram(data)) = histogram.data() else {
+            panic!("not an f64 histogram");
+        };
+        let points: Vec<_> = data.data_points().collect();
+        assert_eq!(points.len(), 2);
+        for point in &points {
+            assert_eq!(point.bounds().collect::<Vec<_>>(), DURATION_BUCKETS.to_vec());
+            let keys: Vec<_> = point.attributes().map(|kv| kv.key.as_str().to_owned()).collect();
+            assert_eq!(keys.len(), 3, "{keys:?}");
+            for key in ["route", "method", "status"] {
+                assert!(keys.iter().any(|k| k == key), "{key} in {keys:?}");
+            }
+        }
+        let methods: Vec<String> = points
+            .iter()
+            .flat_map(|point| {
+                point
+                    .attributes()
+                    .filter(|kv| kv.key.as_str() == "method")
+                    .map(|kv| kv.value.to_string())
+            })
+            .collect();
+        assert!(
+            methods.contains(&"GET".to_owned()) && methods.contains(&"other".to_owned()),
+            "{methods:?}"
+        );
     }
 }

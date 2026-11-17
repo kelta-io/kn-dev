@@ -11,6 +11,10 @@ license = "MIT"
 [lints]
 workspace = true
 
+[features]
+# Test support: `testing::Traced`. Never enabled outside tests.
+testing = ["opentelemetry_sdk/testing"]
+
 [dependencies]
 futures.workspace = true
 kn-config.workspace = true

@@ -134,6 +134,26 @@ pub struct Reply {
     pub body: Bytes,
     /// Close the downstream connection after writing it.
     pub close: bool,
+    /// What the request's entry span records (kn-dev spec p5/17 C2); set by the pipeline.
+    pub stamp: Box<Stamp>,
+}
+
+/// What the edge learned about a request by the time it answered or forwarded it, for its entry
+/// span (kn-dev spec p5/17 C2): the matched route's id, the tenant its own route plan resolved,
+/// and the user of a bearer token the edge verified for that tenant. Never a header's value.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Stamp {
+    /// The matched route's id (a module route's derived id), once step 7 matched one.
+    pub route: Option<String>,
+    /// The routable tenant of the request's path.
+    pub tenant: Option<Uuid>,
+    /// The user of a credential the edge verified for [`Stamp::tenant`].
+    pub user: Option<Uuid>,
+    /// The request id the edge set (spec p1/08 C4).
+    pub request_id: String,
+    /// The metrics route label (`kn_edge_requests_total{route}`): `-` before step 7, one label
+    /// for every module route (spec p4/06 C21).
+    pub label: String,
 }
 
 /// Header edits on a response: `remove` removes, `set` replaces, `append` adds.
@@ -259,6 +279,8 @@ pub struct ForwardPlan {
     /// The acting principal of a delegated token (the assertion's `act`): the request log
     /// records it beside `amr` `delegated` (kn-dev spec p5/01 C18).
     pub actor: Option<Uuid>,
+    /// The entry span's route, tenant and user (kn-dev spec p5/17 C2).
+    pub stamp: Stamp,
     /// The resolved client address.
     pub client: IpAddr,
     /// How the edge's span relates to the client's trace context.
@@ -529,6 +551,7 @@ struct Answer {
     route_id: String,
     cors: Option<(HeaderMap, HeaderMap)>,
     draining: bool,
+    stamp: Stamp,
 }
 
 fn header(value: &str) -> HeaderValue {
@@ -917,6 +940,13 @@ impl Edge {
         metrics().request(&plan.route_id, status.as_u16());
     }
 
+    /// After every answer, the edge's own or an upstream's: the request's duration, from its head
+    /// to the answer's last byte (`kn_edge_request_duration_seconds`, kn-dev spec p5/17 C8).
+    /// `label` is the answer's [`Stamp::label`].
+    pub fn record_duration(&self, label: &str, method: &str, status: StatusCode, elapsed: std::time::Duration) {
+        metrics().request_duration(label, method, status.as_u16(), elapsed.as_secs_f64());
+    }
+
     /// Step 14 on an edge reply.
     fn finish(&self, answer: &Answer, reply: Reply) -> Decision {
         Decision::Reply(self.finish_reply(answer, reply))
@@ -942,6 +972,11 @@ impl Edge {
             reply.headers.insert(CONNECTION, HeaderValue::from_static("close"));
         }
         metrics().request(&answer.route_id, reply.status.as_u16());
+        reply.stamp = Box::new(Stamp {
+            request_id: answer.request_id.clone(),
+            label: answer.route_id.clone(),
+            ..answer.stamp.clone()
+        });
         reply
     }
 
@@ -1010,6 +1045,7 @@ impl Edge {
             route_id: "-".to_owned(),
             cors: None,
             draining: false,
+            stamp: Stamp::default(),
         };
         let mut reply = render(&error, &answer.request_id, &answer.meta_path, answer.json_api);
         reply.close = true;
@@ -1026,6 +1062,7 @@ impl Edge {
             route_id: "-".to_owned(),
             cors: None,
             draining: phase == Phase::Draining,
+            stamp: Stamp::default(),
         };
         let connection = client_ip::connection_address(head.peer, head.proxy_source);
 
@@ -1166,6 +1203,7 @@ impl Edge {
                 let Some(tenant) = known else {
                     return self.refuse(&answer, &EdgeError::TenantNotFound(slug.clone()));
                 };
+                answer.stamp.tenant = Some(tenant.id);
                 if routing::is_reserved_after_slug(&location.rest) {
                     return self.refuse(&answer, &not_found);
                 }
@@ -1235,6 +1273,7 @@ impl Edge {
         };
         let module_route = derived.is_some();
         let route = derived.as_ref().unwrap_or(&compiled.route);
+        answer.stamp.route = Some(route.id.clone());
         answer.profile.clone_from(&route.response_headers);
         if module_route {
             // One label for every derived route (spec p4/06 C21).
@@ -1281,6 +1320,7 @@ impl Edge {
                         headers: cors::preflight_headers(&origin, &parsed.cors),
                         body: Bytes::new(),
                         close: false,
+                        stamp: Box::default(),
                     };
                     return self.finish(&answer, reply);
                 }
@@ -1318,6 +1358,11 @@ impl Edge {
                 Err(error) => return self.refuse(&answer, &error),
             }
         };
+        // The user of a credential verified for this tenant (kn-dev spec p5/17 C2): `authenticate`
+        // refuses a token of another tenant on a tenant route.
+        if tenant.is_some() {
+            answer.stamp.user = verified.as_ref().map(|v| v.user);
+        }
         drop(pat_claim);
         // The postauth bundle (spec p2/18, Admission item 2): a verified member's tenant work.
         let mut allowance = None;
@@ -1452,10 +1497,15 @@ impl Edge {
             deny_upgrades: route.kind != Kind::Ws,
             retry_idempotent: limits::is_idempotent(&head.method),
             response,
-            request_id: answer.request_id,
+            request_id: answer.request_id.clone(),
             tenant: tenant.as_ref().map(|(_, doc)| doc.id),
             amr: verified.as_ref().map(|v| v.amr),
             actor: verified.as_ref().and_then(|v| v.actor),
+            stamp: Stamp {
+                request_id: answer.request_id.clone(),
+                label: answer.route_id.clone(),
+                ..answer.stamp
+            },
             client,
             trace: client_trace,
             close: answer.draining,
@@ -2299,6 +2349,7 @@ fn robots(method: Method, body: String) -> Reply {
             Bytes::from(body)
         },
         close: false,
+        stamp: Box::default(),
     }
 }
 
@@ -2644,6 +2695,100 @@ mod tests {
         assert_eq!(response.get("x-request-id").unwrap(), request_id);
         // The plan's Debug never prints the assertion.
         assert!(!format!("{forwarded:?}").contains(forwarded.assertion().unwrap()));
+    }
+
+    /// kn-dev spec p5/17 C2: a forwarded request's stamp names the route, the tenant the route
+    /// plan resolved, the verified user and the request id it sends upstream.
+    #[tokio::test]
+    async fn entry_span_attributes() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let head = testing::authorized(&builder, "GET", "/acme/api/users?filter[name]=x", &[]);
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        let stamp = &forwarded.stamp;
+        assert_eq!(stamp.tenant, Some(builder.tenant));
+        assert_eq!(stamp.user, Some(builder.user));
+        assert_eq!(stamp.route.as_deref(), Some(forwarded.route_id.as_str()));
+        assert_eq!(stamp.label, forwarded.route_id);
+        let mut sent = head.headers.clone();
+        forwarded.apply_request_headers(&mut sent);
+        assert_eq!(sent.get("x-request-id").unwrap().to_str().unwrap(), stamp.request_id);
+    }
+
+    /// C2: the edge's own refusal after the tenant resolved carries the tenant (the request log
+    /// shows a tenant its 401s), but no user.
+    #[tokio::test]
+    async fn edge_refusals_carry_the_tenant() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let refused = reply(
+            edge.decide(&testing::head("GET", "/acme/api/users", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(refused.status, 401);
+        assert_eq!(refused.stamp.tenant, Some(builder.tenant));
+        assert_eq!(refused.stamp.user, None);
+        assert!(!refused.stamp.request_id.is_empty());
+    }
+
+    /// C2: an unknown slug resolves no tenant, so its refusal is the platform's.
+    #[tokio::test]
+    async fn unknown_slug_has_no_tenant() {
+        let edge = EdgeBuilder::new().build_loaded().await;
+        let refused = reply(
+            edge.decide(&testing::head("GET", "/nobody/api/users", &[]), Phase::Ready)
+                .await,
+        );
+        assert_eq!(refused.status, 404);
+        assert_eq!(refused.stamp.tenant, None);
+    }
+
+    /// C1, C2: no header the client sends picks the tenant: only the route plan does.
+    #[tokio::test]
+    async fn header_never_sets_the_tenant() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let other = Uuid::now_v7().to_string();
+        let forged: Vec<(&str, &str)> = vec![
+            ("x-tenant-id", &other),
+            ("kn-tenant-id", &other),
+            ("baggage", "kn.tenant.id=forged"),
+            ("tracestate", "kn=forged"),
+        ];
+        let unknown = reply(
+            edge.decide(&testing::head("GET", "/nobody/api/users", &forged), Phase::Ready)
+                .await,
+        );
+        assert_eq!(unknown.stamp.tenant, None);
+        let known = plan(
+            edge.decide(
+                &testing::authorized(&builder, "GET", "/acme/api/users", &forged),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(known.stamp.tenant, Some(builder.tenant));
+    }
+
+    /// C2: a token of another tenant is refused and names no user on the entry span.
+    #[tokio::test]
+    async fn foreign_token_adds_no_user() {
+        let builder = EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let token = builder.token_with(|claims| {
+            claims["tenant_id"] = json!(Uuid::now_v7().to_string());
+        });
+        let bearer = format!("Bearer {token}");
+        let refused = reply(
+            edge.decide(
+                &testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(refused.status, 401);
+        assert_eq!(refused.stamp.tenant, Some(builder.tenant));
+        assert_eq!(refused.stamp.user, None);
     }
 
     #[tokio::test]

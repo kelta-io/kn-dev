@@ -37,8 +37,10 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use tracing_subscriber::{EnvFilter, Registry, reload};
 
 pub mod logs;
-pub mod tenant;
 mod stdout;
+pub mod tenant;
+#[cfg(feature = "testing")]
+pub mod testing;
 
 pub use tenant::{Visible, spawn_detached};
 
@@ -502,4 +504,3 @@ mod tests {
         assert!((ratio.get() - 1.0).abs() < f64::EPSILON, "clamped to 1");
     }
 }
-

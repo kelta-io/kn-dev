@@ -886,9 +886,16 @@ mod tests {
         };
         let keys = signer.keys();
         assert!(keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW));
-        assert!(!keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW + 120), "expired");
+        assert!(
+            !keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW + 120),
+            "expired"
+        );
         assert!(!keys.signed_by_edge(&headers(signer.sign_claims(&with(claims(), "iss", json!("x")))), NOW));
-        assert!(!TestSigner::new().keys().signed_by_edge(&headers(signer.sign_claims(&claims())), NOW));
+        assert!(
+            !TestSigner::new()
+                .keys()
+                .signed_by_edge(&headers(signer.sign_claims(&claims())), NOW)
+        );
         assert!(!keys.signed_by_edge(&HeaderMap::new(), NOW));
     }
 

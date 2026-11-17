@@ -78,7 +78,9 @@ impl Queue {
         let records = self.records.lock().unwrap_or_else(PoisonError::into_inner);
         let (mut records, _) = self
             .ready
-            .wait_timeout_while(records, DELAY, |r| r.len() < BATCH && !self.closed.load(Ordering::Relaxed))
+            .wait_timeout_while(records, DELAY, |r| {
+                r.len() < BATCH && !self.closed.load(Ordering::Relaxed)
+            })
             .unwrap_or_else(PoisonError::into_inner);
         let n = records.len().min(BATCH);
         records.drain(..n).collect()
@@ -284,9 +286,7 @@ mod tests {
     fn log_records_carry_trace_span_and_tenant() {
         let (base, spans, _tracer) = crate::tenant::tests::traced();
         let logs = InMemoryLogExporter::default();
-        let provider = SdkLoggerProvider::builder()
-            .with_simple_exporter(logs.clone())
-            .build();
+        let provider = SdkLoggerProvider::builder().with_simple_exporter(logs.clone()).build();
         let subscriber = base.with(LogLayer::new(&provider, "test"));
         let tenant = Uuid::from_u128(0xa);
         tracing::subscriber::with_default(subscriber, || {
@@ -308,7 +308,10 @@ mod tests {
         );
         assert_eq!(inside.severity_text(), Some("info"));
         assert_eq!(inside.target().map(AsRef::as_ref), Some("kn_telemetry::logs::tests"));
-        assert_eq!(attribute(inside, "kn.tenant.id"), Some(&AnyValue::String(tenant.to_string().into())));
+        assert_eq!(
+            attribute(inside, "kn.tenant.id"),
+            Some(&AnyValue::String(tenant.to_string().into()))
+        );
         assert_eq!(attribute(inside, "count"), Some(&AnyValue::Int(3)));
         assert_eq!(attribute(inside, "kn.visible"), None);
         let visible = &records[1].record;
@@ -323,9 +326,7 @@ mod tests {
     #[test]
     fn tenant_event_marks_visible_and_takes_only_typed_fields() {
         let logs = InMemoryLogExporter::default();
-        let provider = SdkLoggerProvider::builder()
-            .with_simple_exporter(logs.clone())
-            .build();
+        let provider = SdkLoggerProvider::builder().with_simple_exporter(logs.clone()).build();
         let subscriber = tracing_subscriber::registry().with(LogLayer::new(&provider, "test"));
         tracing::subscriber::with_default(subscriber, || {
             crate::tenant_event!(
@@ -341,7 +342,10 @@ mod tests {
         let records = logs.get_emitted_logs().unwrap();
         let event = &records[0].record;
         assert_eq!(attribute(event, "kn.visible"), Some(&AnyValue::Boolean(true)));
-        assert_eq!(attribute(event, "job.id"), Some(&AnyValue::String(Uuid::nil().to_string().into())));
+        assert_eq!(
+            attribute(event, "job.id"),
+            Some(&AnyValue::String(Uuid::nil().to_string().into()))
+        );
         assert_eq!(attribute(event, "attempts"), Some(&AnyValue::Int(2)));
         assert_eq!(event.body(), Some(&AnyValue::String("job run finished".into())));
         assert_eq!(attribute(&records[1].record, "kn.visible"), None);

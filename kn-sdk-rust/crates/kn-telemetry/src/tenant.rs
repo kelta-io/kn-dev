@@ -183,7 +183,9 @@ where
         let ids = (span_context.trace_id(), span_context.span_id());
         let tenancy = {
             let mut extensions = span.extensions_mut();
-            let Some(state) = extensions.get_mut::<SpanTenancy>() else { return };
+            let Some(state) = extensions.get_mut::<SpanTenancy>() else {
+                return;
+            };
             state.otel = Some(ids);
             state.tenancy
         };
@@ -217,6 +219,10 @@ where
 /// When the span already carries a different tenant, the span becomes conflicted: it and its
 /// later descendants export no tenant. A span outside the subscriber (no layer installed) is
 /// left as it is.
+///
+/// Recording starts the span's OpenTelemetry context when it is not started yet. Set a remote
+/// parent (`set_remote_parent`, `OpenTelemetrySpanExt::set_parent`) **before** this call: a
+/// started span takes no parent.
 pub fn record(span: &Span, tenant: Uuid) {
     let conflict = span
         .with_subscriber(|(id, dispatch)| {
@@ -234,6 +240,20 @@ pub fn record(span: &Span, tenant: Uuid) {
                 };
                 (before, state.tenancy, state.otel)
             };
+            // A span never entered yet (the edge's entry span) has no ids: start its context
+            // now, with no extensions held, so the exported span carries the tenant too.
+            let otel = otel.or_else(|| {
+                let cx = tracing_opentelemetry::get_otel_context(id, dispatch)?;
+                let span_context: SpanContext = cx.span().span_context().clone();
+                if !span_context.is_valid() || !span_context.is_sampled() {
+                    return None;
+                }
+                let ids = (span_context.trace_id(), span_context.span_id());
+                let mut extensions = data.extensions_mut();
+                let state = extensions.get_mut::<SpanTenancy>()?;
+                state.otel = Some(ids);
+                Some(ids)
+            });
             if let Some((_, span_id)) = otel {
                 layer.stamps.set(span_id, after);
             }
@@ -412,7 +432,10 @@ pub(crate) mod tests {
         let exporter = InMemorySpanExporter::default();
         let (layer, stamps) = TenantLayer::new();
         let provider = SdkTracerProvider::builder()
-            .with_span_processor(TenantSpanProcessor::new(SimpleSpanProcessor::new(exporter.clone()), stamps))
+            .with_span_processor(TenantSpanProcessor::new(
+                SimpleSpanProcessor::new(exporter.clone()),
+                stamps,
+            ))
             .build();
         let subscriber = tracing_subscriber::registry()
             .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")))
@@ -422,7 +445,10 @@ pub(crate) mod tests {
 
     fn tenant_of(exporter: &InMemorySpanExporter, name: &str) -> Option<String> {
         let spans = exporter.get_finished_spans().unwrap();
-        let span = spans.iter().find(|s| s.name == name).unwrap_or_else(|| panic!("no span {name}"));
+        let span = spans
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("no span {name}"));
         let values: Vec<_> = span
             .attributes
             .iter()
@@ -478,7 +504,11 @@ pub(crate) mod tests {
                 });
             });
         });
-        assert_eq!(tenant_of(&exporter, "root"), Some(a().to_string()), "the parent keeps its own");
+        assert_eq!(
+            tenant_of(&exporter, "root"),
+            Some(a().to_string()),
+            "the parent keeps its own"
+        );
         assert_eq!(tenant_of(&exporter, "unit"), None);
         assert_eq!(tenant_of(&exporter, "below"), None);
         assert!(conflicts() >= before + 2, "both conflicting records count");

@@ -234,7 +234,10 @@ mod tests {
         struct Fields(Arc<Mutex<Vec<(String, String)>>>);
         impl tracing::field::Visit for Fields {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                self.0.lock().unwrap().push((field.name().to_owned(), format!("{value:?}")));
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((field.name().to_owned(), format!("{value:?}")));
             }
         }
         impl<S: Subscriber> Layer<S> for Fields {
@@ -258,7 +261,12 @@ mod tests {
         let names: Vec<&str> = fields.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(
             names,
-            ["message", "kn_telemetry_visible", "http.response.status_code", "duration_ms"]
+            [
+                "message",
+                "kn_telemetry_visible",
+                "http.response.status_code",
+                "duration_ms"
+            ]
         );
         assert!(fields.iter().all(|(_, v)| !v.contains("secret")));
         assert_eq!(fields[2].1, "200");
@@ -272,8 +280,8 @@ mod tests {
         use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
         let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder().build();
-        let subscriber = tracing_subscriber::registry()
-            .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
+        let subscriber =
+            tracing_subscriber::registry().with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
         let _guard = tracing::subscriber::set_default(subscriber);
         let signer = crate::assertion::testing::TestSigner::new();
         let routes = Routes::new().get("/api/trace", || async {
@@ -301,7 +309,8 @@ mod tests {
         let signed = signer.for_request("kn-core", tenant, None, "GET", "/api/trace");
         assert_eq!(call(Some(signed)).await, TRACE);
         assert_ne!(call(None).await, TRACE, "no assertion: a new trace");
-        let foreign = crate::assertion::testing::TestSigner::new().for_request("kn-core", tenant, None, "GET", "/api/trace");
+        let foreign =
+            crate::assertion::testing::TestSigner::new().for_request("kn-core", tenant, None, "GET", "/api/trace");
         assert_ne!(call(Some(foreign)).await, TRACE, "another key: a new trace");
     }
 }

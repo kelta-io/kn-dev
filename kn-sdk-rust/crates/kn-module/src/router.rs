@@ -913,7 +913,9 @@ pub(crate) mod tests {
     {
         fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
             if event.metadata().target() == "kn_module::router" {
-                let tenant = ctx.event_span(event).and_then(|span| kn_telemetry::tenant::of_span_ref(&span));
+                let tenant = ctx
+                    .event_span(event)
+                    .and_then(|span| kn_telemetry::tenant::of_span_ref(&span));
                 self.0.lock().unwrap().push(tenant);
             }
         }

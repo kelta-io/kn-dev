@@ -84,5 +84,5 @@ pub mod testing;
 
 pub use pipeline::{
     Decision, EarlyHead, EarlyRefusal, Edge, EdgeOptions, Failure, ForwardPlan, ListenerSettings, Phase, Reply,
-    RequestHead, ResponseEdits, UpstreamTimeouts, UpstreamVerdict,
+    RequestHead, ResponseEdits, Stamp, UpstreamTimeouts, UpstreamVerdict,
 };

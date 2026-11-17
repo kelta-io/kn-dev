@@ -41,7 +41,11 @@ where
             if let Some(body) = end.strip_suffix('}') {
                 let separator = if body.ends_with('{') { "" } else { "," };
                 let newline = if line.ends_with('\n') { "\n" } else { "" };
-                return write!(writer, "{body}{separator}\"{}\":\"{tenant}\"}}{newline}", tenant::ATTRIBUTE);
+                return write!(
+                    writer,
+                    "{body}{separator}\"{}\":\"{tenant}\"}}{newline}",
+                    tenant::ATTRIBUTE
+                );
             }
         }
         writer.write_str(&line)
