@@ -201,6 +201,15 @@ where
         .map_or((Tenancy::None, None), |t| (t.tenancy, t.otel))
 }
 
+/// The tenant of a span a `tracing` layer holds, if exactly one (a layer cannot use [`current`]:
+/// inside a subscriber callback `tracing` hands out no dispatcher).
+pub fn of_span_ref<S>(span: &tracing_subscriber::registry::SpanRef<'_, S>) -> Option<Uuid>
+where
+    S: for<'a> LookupSpan<'a>,
+{
+    tenancy_of(span).0.tenant()
+}
+
 /// Gives `span` (and every span created inside it afterwards) the tenant `tenant`: the one way a
 /// signal gets a tenant (C1). Call it only with a tenant from a verified source: the edge's route
 /// plan, a verified assertion or module call, a claimed job, a checked consumer delivery.

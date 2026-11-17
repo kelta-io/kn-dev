@@ -3764,6 +3764,7 @@ dependencies = [
  "kn-config",
  "kn-jose",
  "kn-routes",
+ "kn-telemetry",
  "percent-encoding",
  "prettyplease 0.3.0",
  "quote",
