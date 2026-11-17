@@ -1,0 +1,378 @@
+/**
+ * kn-mcp's endpoint and its install (kn-dev specs/p5/14-mcp.md). Not a test file.
+ *
+ * The endpoint is the module route `{base}/modules/kn-mcp` (spec C6): MCP 2025-11-25 Streamable
+ * HTTP, stateless. A `POST` of a JSON-RPC request answers `200 text/event-stream` with one
+ * `message` event holding the response (C8); `post` parses it. Every bearer token sent is in the
+ * run's secret inventory (support/run-secrets.ts).
+ *
+ * `ensureInstalled` installs kn-mcp in the client's tenant through the install API (spec p4/03:
+ * plan, then apply with the plan's digest) when the gate's fixture did not (spec C22).
+ */
+import { expect, type APIRequestContext } from '@playwright/test';
+
+import { call, isRecord, resourceOf, resourcesOf, show, type ApiResult, type Client } from './api';
+import { registerSecret } from './run-secrets';
+
+export const MODULE_ID = 'kn-mcp';
+export const PROTOCOL = '2025-11-25';
+export const ACCEPT = 'application/json, text/event-stream';
+
+/** The endpoint's URL for `client`'s tenant. */
+export function endpoint(client: Client): string {
+  return `${client.base}/modules/${MODULE_ID}`;
+}
+
+export interface McpAnswer {
+  readonly status: number;
+  readonly headers: Record<string, string>;
+  /** The raw body text. */
+  readonly text: string;
+  /** The JSON-RPC message: the one SSE event's data, or the JSON body of an HTTP refusal; null when the body is empty. */
+  readonly message: Record<string, unknown> | null;
+}
+
+/** The `data` of the one `message` event of an SSE body, parsed; null when there is none. */
+function sseMessage(text: string): Record<string, unknown> | null {
+  const events = text.split(/\r?\n\r?\n/).filter((block) => block.split(/\r?\n/).some((line) => line.startsWith('data:')));
+  expect(events.length, `one SSE event in: ${text}`).toBeLessThanOrEqual(1);
+  if (events.length === 0) return null;
+  const data = events[0]
+    .split(/\r?\n/)
+    .filter((line) => line.startsWith('data:'))
+    .map((line) => line.slice(5).replace(/^ /, ''))
+    .join('\n');
+  const parsed: unknown = JSON.parse(data);
+  return isRecord(parsed) ? parsed : null;
+}
+
+export interface SendOptions {
+  readonly method?: 'GET' | 'POST' | 'DELETE';
+  /** The bearer token; `null` sends none. Default: the client's. */
+  readonly token?: string | null;
+  readonly accept?: string;
+  readonly contentType?: string;
+  /** `MCP-Protocol-Version`; `null` sends none. Default: PROTOCOL. */
+  readonly protocolVersion?: string | null;
+  readonly endpointOf?: Client;
+}
+
+/** One HTTP call to the endpoint with `body` as text; asserts nothing. */
+export async function send(request: APIRequestContext, client: Client, body: string | undefined, options: SendOptions = {}): Promise<McpAnswer> {
+  const headers: Record<string, string> = { Accept: options.accept ?? ACCEPT };
+  const token = options.token === undefined ? client.token : options.token;
+  if (token !== null && token !== '') headers.Authorization = `Bearer ${registerSecret(token)}`;
+  if (body !== undefined) headers['Content-Type'] = options.contentType ?? 'application/json';
+  const version = options.protocolVersion === undefined ? PROTOCOL : options.protocolVersion;
+  if (version !== null) headers['MCP-Protocol-Version'] = version;
+  const response = await request.fetch(endpoint(options.endpointOf ?? client), {
+    method: options.method ?? 'POST',
+    headers,
+    data: body,
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
+  const text = await response.text();
+  const responseHeaders = response.headers();
+  let message: Record<string, unknown> | null = null;
+  if (text.trim() !== '') {
+    if ((responseHeaders['content-type'] ?? '').startsWith('text/event-stream')) {
+      message = sseMessage(text);
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(text);
+        message = isRecord(parsed) ? parsed : null;
+      } catch {
+        message = null;
+      }
+    }
+  }
+  return { status: response.status(), headers: responseHeaders, text, message };
+}
+
+let nextId = 1;
+
+/** One JSON-RPC request; asserts the `200` event stream and returns the response message. */
+export async function rpc(
+  request: APIRequestContext,
+  client: Client,
+  method: string,
+  params?: Record<string, unknown>,
+  options: SendOptions = {},
+): Promise<Record<string, unknown>> {
+  const id = nextId++;
+  const message: Record<string, unknown> = { jsonrpc: '2.0', id, method };
+  if (params !== undefined) message.params = params;
+  const answer = await send(request, client, JSON.stringify(message), options);
+  expect(answer.status, `${method}: ${answer.status} ${answer.text}`).toBe(200);
+  expect(answer.headers['content-type'] ?? '', answer.text).toMatch(/^text\/event-stream/);
+  expect(answer.message, answer.text).not.toBeNull();
+  const response = answer.message as Record<string, unknown>;
+  expect(response.jsonrpc).toBe('2.0');
+  expect(response.id).toBe(id);
+  return response;
+}
+
+/** The `result` of a successful JSON-RPC response. */
+export function resultOf(response: Record<string, unknown>): Record<string, unknown> {
+  expect(response.error, JSON.stringify(response)).toBeUndefined();
+  expect(isRecord(response.result), JSON.stringify(response)).toBe(true);
+  return response.result as Record<string, unknown>;
+}
+
+/** The `error` of a failed JSON-RPC response. */
+export function rpcErrorOf(response: Record<string, unknown> | null): { code: number; message: string } {
+  expect(response).not.toBeNull();
+  const error = (response as Record<string, unknown>).error;
+  expect(isRecord(error), JSON.stringify(response)).toBe(true);
+  return error as { code: number; message: string };
+}
+
+export function initializeParams(protocolVersion = PROTOCOL): Record<string, unknown> {
+  return { protocolVersion, capabilities: {}, clientInfo: { name: 'kn-acceptance', version: '1.0.0' } };
+}
+
+export interface Tool {
+  readonly name: string;
+  readonly title?: string;
+  readonly description?: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly annotations?: Record<string, unknown>;
+}
+
+/** `tools/list`'s tools. */
+export async function toolsOf(request: APIRequestContext, client: Client): Promise<Tool[]> {
+  const result = resultOf(await rpc(request, client, 'tools/list'));
+  expect(Array.isArray(result.tools)).toBe(true);
+  return result.tools as Tool[];
+}
+
+/** The `collection` enum of `tool`, or [] when the tool is absent. */
+export function collectionEnum(tools: readonly Tool[], name: string): string[] {
+  const tool = tools.find((entry) => entry.name === name);
+  if (tool === undefined) return [];
+  const properties = tool.inputSchema.properties;
+  if (!isRecord(properties) || !isRecord(properties.collection)) return [];
+  const values = properties.collection.enum;
+  return Array.isArray(values) ? values.map(String) : [];
+}
+
+export interface ToolResult {
+  readonly isError: boolean;
+  readonly structuredContent: Record<string, unknown>;
+  readonly content: unknown[];
+}
+
+/** `tools/call` of `name`; returns the tool result (which may be a tool error). */
+export async function callTool(
+  request: APIRequestContext,
+  client: Client,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<ToolResult> {
+  const result = resultOf(await rpc(request, client, 'tools/call', { name, arguments: args }));
+  return {
+    isError: result.isError === true,
+    structuredContent: isRecord(result.structuredContent) ? result.structuredContent : {},
+    content: Array.isArray(result.content) ? result.content : [],
+  };
+}
+
+/** Asserts a successful tool result; returns its JSON:API document. */
+export function documentOf(result: ToolResult): Record<string, unknown> {
+  expect(result.isError, JSON.stringify(result.structuredContent)).toBe(false);
+  return result.structuredContent;
+}
+
+/** Asserts a tool error with `status` and an error of `code`. */
+export function expectToolError(result: ToolResult, status: number, code?: string): Record<string, unknown> {
+  expect(result.isError, JSON.stringify(result.structuredContent)).toBe(true);
+  expect(result.structuredContent.status, JSON.stringify(result.structuredContent)).toBe(status);
+  const errors = Array.isArray(result.structuredContent.errors) ? result.structuredContent.errors.filter(isRecord) : [];
+  expect(errors.length, JSON.stringify(result.structuredContent)).toBeGreaterThan(0);
+  const match = code === undefined ? errors[0] : errors.find((error) => error.code === code);
+  expect(match, `${code} in ${JSON.stringify(result.structuredContent)}`).toBeDefined();
+  return match as Record<string, unknown>;
+}
+
+// ---------------------------------------------------------------------------------------------
+// The install (spec C1, C22; spec p4/03's API)
+// ---------------------------------------------------------------------------------------------
+
+/** kn-mcp's distribution version as the tenant lists it (`source: platform`). */
+export async function mcpVersionId(request: APIRequestContext, client: Client): Promise<string> {
+  const listed = await call(request, client, 'GET', `/api/module-versions?filter%5BmoduleId%5D=${MODULE_ID}`);
+  expect(listed.status, show(listed)).toBe(200);
+  const versions = resourcesOf(listed).filter((version) => version.attributes.moduleId === MODULE_ID);
+  expect(versions.length, show(listed)).toBeGreaterThan(0);
+  return versions[0].id;
+}
+
+/** kn-mcp's install in the tenant, or null. */
+export async function mcpInstallId(request: APIRequestContext, client: Client): Promise<string | null> {
+  const listed = await call(request, client, 'GET', `/api/tenant-modules?filter%5BmoduleId%5D=${MODULE_ID}`);
+  expect(listed.status, show(listed)).toBe(200);
+  return resourcesOf(listed).find((install) => install.attributes.moduleId === MODULE_ID)?.id ?? null;
+}
+
+function planBody(type: string, versionId: string, extra: Record<string, unknown>): unknown {
+  return {
+    data: {
+      type,
+      attributes: { operation: 'install', ...extra },
+      relationships: { moduleVersion: { data: { type: 'module-versions', id: versionId } } },
+    },
+  };
+}
+
+/** The install plan of kn-mcp; asserts nothing beyond the call. */
+export function planInstall(request: APIRequestContext, client: Client, versionId: string): Promise<ApiResult> {
+  return call(request, client, 'POST', '/api/tenant-module-plans', planBody('tenant-module-plans', versionId, {}));
+}
+
+/** Installs kn-mcp in the client's tenant unless it is installed; returns the install's id and leaves it enabled. */
+export async function ensureInstalled(request: APIRequestContext, client: Client): Promise<string> {
+  const existing = await mcpInstallId(request, client);
+  if (existing !== null) {
+    await setEnabled(request, client, existing, true);
+    return existing;
+  }
+  const versionId = await mcpVersionId(request, client);
+  const plan = await planInstall(request, client, versionId);
+  expect(plan.status, show(plan)).toBe(200);
+  const planned = resourceOf(plan);
+  const applied = await call(
+    request,
+    client,
+    'POST',
+    '/api/tenant-module-applies',
+    planBody('tenant-module-applies', versionId, { planDigest: planned.id, allowDestructive: false }),
+  );
+  expect(applied.status, show(applied)).toBe(201);
+  const installId = await mcpInstallId(request, client);
+  expect(installId, 'kn-mcp is installed').not.toBeNull();
+  return installId as string;
+}
+
+/** `PATCH /api/tenant-modules/{id}` `{enabled}`; asserts `200`. */
+export async function setEnabled(request: APIRequestContext, client: Client, installId: string, enabled: boolean): Promise<void> {
+  const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {
+    data: { type: 'tenant-modules', id: installId, attributes: { enabled } },
+  });
+  expect(patched.status, show(patched)).toBe(200);
+}
+
+/** The install's own settings values (`tenant-modules` `settings`, spec p4/04 C20). */
+export async function settingsOf(request: APIRequestContext, client: Client, installId: string): Promise<Record<string, unknown>> {
+  const read = await call(request, client, 'GET', `/api/tenant-modules/${installId}`);
+  expect(read.status, show(read)).toBe(200);
+  const settings = resourceOf(read).attributes.settings;
+  return isRecord(settings) ? settings : {};
+}
+
+/** The newest install consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3). */
+export async function installApply(request: APIRequestContext, client: Client): Promise<Record<string, unknown>> {
+  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}&filter%5Boperation%5D=install&sort=-createdAt&page%5Bsize%5D=1`);
+  expect(listed.status, show(listed)).toBe(200);
+  const rows = resourcesOf(listed);
+  expect(rows.length, show(listed)).toBe(1);
+  return rows[0].attributes;
+}
+
+/** `PATCH /api/tenant-modules/{id}` `{settings}` (it replaces the whole object, spec p4/04 C20); asserts `200`. */
+export async function setSettings(request: APIRequestContext, client: Client, installId: string, settings: Record<string, unknown>): Promise<void> {
+  const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {
+    data: { type: 'tenant-modules', id: installId, attributes: { settings } },
+  });
+  expect(patched.status, show(patched)).toBe(200);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Scratch data
+// ---------------------------------------------------------------------------------------------
+
+export interface Scratch {
+  readonly id: string;
+  readonly name: string;
+  /** Field name to field id. */
+  readonly fieldIds: Record<string, string>;
+}
+
+/** Creates a user collection with text fields `fields` and waits until its record route answers. */
+export async function scratchCollection(request: APIRequestContext, client: Client, name: string, fields: readonly string[]): Promise<Scratch> {
+  const created = await call(request, client, 'POST', '/api/collections', {
+    // `ownerScope: NONE` (spec p2/25 R1): every reader with the grant sees every row, whoever made it.
+    data: { type: 'collections', attributes: { name, displayName: `Acc ${name}`, ownerScope: 'NONE' } },
+  });
+  expect(created.status, show(created)).toBe(201);
+  const id = resourceOf(created).id;
+  const fieldIds: Record<string, string> = {};
+  for (const field of fields) {
+    const added = await call(request, client, 'POST', '/api/fields', {
+      data: {
+        type: 'fields',
+        attributes: { name: field, displayName: field, fieldType: 'TEXT' },
+        relationships: { collectionId: { data: { type: 'collections', id } } },
+      },
+    });
+    expect(added.status, show(added)).toBe(201);
+    fieldIds[field] = resourceOf(added).id;
+  }
+  const deadline = Date.now() + 60_000;
+  let ready = await call(request, client, 'GET', `/api/${name}?page[size]=1`);
+  while (ready.status !== 200 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    ready = await call(request, client, 'GET', `/api/${name}?page[size]=1`);
+  }
+  expect(ready.status, show(ready)).toBe(200);
+  return { id, name, fieldIds };
+}
+
+/** Deletes a scratch collection; any status is accepted (cleanup). */
+export async function dropScratch(request: APIRequestContext, client: Client, scratch: Scratch | null): Promise<void> {
+  if (scratch !== null) await call(request, client, 'DELETE', `/api/collections/${scratch.id}?confirmDestructive=true`);
+}
+
+/** The id of the tenant's profile named `name`. */
+export async function profileId(request: APIRequestContext, client: Client, name: string): Promise<string> {
+  const listed = await call(request, client, 'GET', `/api/profiles?filter%5Bname%5D=${encodeURIComponent(name)}`);
+  expect(listed.status, show(listed)).toBe(200);
+  const rows = resourcesOf(listed).filter((row) => row.attributes.name === name);
+  expect(rows.length, show(listed)).toBe(1);
+  return rows[0].id;
+}
+
+/** Reference fields of the grant rows, sent as relationships only (spec p2/40 D6). */
+const REFERENCES: Readonly<Record<string, string>> = { profileId: 'profiles', collectionId: 'collections', fieldId: 'fields' };
+
+/** Writes a grant row of `collection` as `client` (asking again for 15 s while busy); returns its id. */
+export async function grant(request: APIRequestContext, client: Client, collection: string, values: Record<string, unknown>): Promise<string> {
+  const attributes: Record<string, unknown> = {};
+  const relationships: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(values)) {
+    const target = REFERENCES[name];
+    if (target === undefined) attributes[name] = value;
+    else relationships[name] = { data: { type: target, id: String(value) } };
+  }
+  const body = { data: { type: collection, attributes, relationships } };
+  const deadline = Date.now() + 15_000;
+  let created = await call(request, client, 'POST', `/api/${collection}`, body);
+  while (created.status === 503 && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    created = await call(request, client, 'POST', `/api/${collection}`, body);
+  }
+  expect(created.status, show(created)).toBe(201);
+  return resourceOf(created).id;
+}
+
+/** Mints a PAT of `client`'s user expiring at `expiresAt`; returns its id and token (registered). */
+export async function mintPat(request: APIRequestContext, client: Client, expiresAt: Date): Promise<{ id: string; token: string }> {
+  const minted = await call(request, client, 'POST', '/api/me/tokens', {
+    data: { type: 'personal-access-tokens', attributes: { name: `acc-mcp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, expiresAt: expiresAt.toISOString() } },
+  });
+  expect(minted.status, show(minted)).toBe(201);
+  const resource = resourceOf(minted);
+  const token = resource.attributes.token;
+  expect(typeof token, show(minted)).toBe('string');
+  return { id: resource.id, token: registerSecret(token as string) };
+}

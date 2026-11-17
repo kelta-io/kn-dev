@@ -5024,6 +5024,7 @@
   docs: []
   tests:
     - "ci-script:ci/mcp-smoke.sh"
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     Today's URLs `/{tenantSlug}/mcp/{profile}` are a black-box contract; PAT auth, stateless.
     planned: slice p5/14
@@ -5181,6 +5182,7 @@
   docs: []
   tests:
     - "ci-script:ci/mcp-smoke.sh"
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     planned: slice p5/14
 
@@ -5235,7 +5237,8 @@
     - "mcp-resource-template:*"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
     planned: slice p5/14
