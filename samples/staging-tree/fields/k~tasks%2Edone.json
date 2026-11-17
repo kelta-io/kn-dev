@@ -1,0 +1,15 @@
+{
+  "active": true,
+  "collectionId": "tasks",
+  "displayName": "Done",
+  "encrypted": false,
+  "fieldOrder": 5,
+  "fieldType": "BOOLEAN",
+  "immutable": false,
+  "name": "done",
+  "required": false,
+  "searchable": false,
+  "systemMaintained": false,
+  "trackHistory": false,
+  "uniqueConstraint": false
+}

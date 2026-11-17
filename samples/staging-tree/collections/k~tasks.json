@@ -1,0 +1,11 @@
+{
+  "active": true,
+  "captureGeo": false,
+  "displayName": "Tasks",
+  "flowAccess": "write",
+  "name": "tasks",
+  "ownerScope": "NONE",
+  "ownerScopeReads": true,
+  "trackHistory": false,
+  "uniqueConstraints": []
+}

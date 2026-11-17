@@ -17,6 +17,16 @@ The gate packs `tasks` with the candidate `kn` for the config suite's sample cas
 |---|---|
 | `tasks` | collections `projects` (`name`, `description`) and `tasks` (`title`, `done`, `due_date`, `project` → `projects`); 2 projects and 3 tasks |
 
+## Staging tree
+
+`staging-tree/` is not a bundle. It is the tree a configuration repository holds (spec
+[p2/37](../specs/p2/37-git-workflow.md) R21, runbook [`docs/config-repo.md`](../docs/config-repo.md)):
+item files only, with no `config-tree.json` (a repository never commits one) and no `seed/`.
+`config-staging.yml` plans and applies it to staging's sample tenant with `--mode full`, then
+checks drift. It holds the `tasks` sample's collections and fields; change one with the other.
+The tenant's `config.managed-by-git` is a guard setting, which a PAT writes only through an
+approved plan, so it is not in the tree: a platform admin sets it to `block` on the tenant.
+
 To change a sample, apply it to an empty tenant, change it there, and export it again with the
 same roots (`projects`, `tasks`, closure `dependants-with-dependencies`): the tree's
 `config-tree.json` seals every file, so a hand edit is refused.
