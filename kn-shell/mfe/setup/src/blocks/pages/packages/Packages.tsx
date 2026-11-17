@@ -321,7 +321,7 @@ export function Packages({ props }: ViewComponentProps): ReactNode {
   const block = applyBlock(planned?.plan ?? null, stale, ticked);
 
   return (
-    <div data-testid="packages-page" className="flex flex-col gap-4 p-4">
+    <div data-testid="packages-page" className="flex flex-col gap-4">
       <PageHeader title={t('core.packages.title')} description={t('core.packages.description')} />
       <Section title={t('core.packages.install')}>
         <div className="flex flex-col gap-3">
