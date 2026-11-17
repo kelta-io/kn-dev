@@ -4862,10 +4862,10 @@
 - id: ai.chat
   name: "AI chat assistant (SSE streaming, history)"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/chat"
@@ -4888,10 +4888,10 @@
 - id: ai.config
   name: "AI settings (model, enablement)"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/config"
@@ -4908,10 +4908,10 @@
 - id: ai.usage
   name: "AI token usage ledger"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/usage"
@@ -4926,10 +4926,10 @@
 - id: ai.proposals
   name: "AI proposals and AI page generation"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/proposals/{id}/apply"
@@ -4944,10 +4944,10 @@
 - id: ai.agents
   name: "Governed AI agents"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:GET /api/ai/agents"
@@ -4971,10 +4971,10 @@
 - id: ai.flow-generation
   name: "AI flow generation"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:ai:POST /api/ai/flows/generate"
@@ -4987,10 +4987,10 @@
 - id: ai.semantic-search
   name: "Semantic search / RAG over VECTOR fields"
   area: ai
-  decision: later
+  decision: drop
   decisionSource: reviewed
-  why: "0 requests in 30 days"
-  target: { repo: kn-ai, phase: null }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-ai is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:worker:POST /api/{collection}/semantic-search"
@@ -6214,10 +6214,10 @@
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
   area: analytics
-  decision: later
-  decisionSource: draft
-  why: "1 tenant, 6 reports; dashboards query collections directly"
-  target: { repo: kn-analytics, phase: null }
+  decision: drop
+  decisionSource: reviewed
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:reports"
@@ -6244,10 +6244,10 @@
 - id: analytics.dashboards
   name: "Dashboards: widgets, data API, tree apply, viewer"
   area: analytics
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-analytics, phase: 6 }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:dashboards"
@@ -6284,10 +6284,10 @@
 - id: analytics.analytics-hub
   name: "Analytics hub (admin) and end-user analytics viewer"
   area: analytics
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-analytics, phase: 6 }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "ui-route:/:tenantSlug/analytics"
@@ -6307,10 +6307,10 @@
 - id: analytics.superset
   name: "Embedded analytics (Superset)"
   area: analytics
-  decision: change
+  decision: drop
   decisionSource: reviewed
-  why: "Superset embed becomes an optional provider of kn-analytics instead of a built-in integration"
-  target: { repo: kn-analytics, phase: 6 }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: complete
   owns:
     - "endpoint:worker:GET /api/superset/dashboards"
@@ -6328,10 +6328,10 @@
 - id: analytics.capture
   name: "Analytics event capture and retention"
   area: analytics
-  decision: change
+  decision: drop
   decisionSource: reviewed
-  why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
-  target: { repo: kn-analytics, phase: 6 }
+  why: "Craig 2026-11-17: \"There is no need to complete kn-ai or kn-analytics either. not sure i want those features any longer\". kn-analytics is not planned (ROADMAP → Decisions)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:analytics-events"

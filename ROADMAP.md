@@ -20,6 +20,11 @@ passes. After each move Craig decides whether to continue.
 prod tenant runs the external Rust billing module and the JAR path is gone. Slice 9's protocol,
 its `kelta-module` Rust SDK crate and the Rust billing module (9f) are the seeds of this project.
 
+**Decision (Craig, 2026-11-17): `kn-ai` and `kn-analytics` are not planned.** "There is no need
+to complete kn-ai or kn-analytics either. not sure i want those features any longer." Neither
+module is built in any phase; their inventory rows are `drop`. `VECTOR` stays a core storage
+type. Rows stay in the module tables below for history.
+
 **Decisions (2026-10-31):**
 - Identity is written in Rust, gated by the OpenID Foundation conformance suite and SAML
   interop tests. Never auto-merged.
@@ -306,7 +311,7 @@ most become cheap once the foundation exists.
 |---|---|---|---|---|
 | Core | platform | `kn-core` | everything; owns core tables | distribution |
 | System module | platform, always on | `kn-edge`, `kn-identity` | internal API + NATS + private Postgres schema; sees every tenant | distribution |
-| Platform module | platform deploy, per-tenant enable | `kn-notify`, `kn-files`, `kn-ai`, `kn-mcp`, `kn-observability`, `kn-webhooks` | module protocol + platform grants (serve a port to every tenant); optional private schema | distribution; tenant admin enables |
+| Platform module | platform deploy, per-tenant enable | `kn-notify`, `kn-files`, ~~`kn-ai`~~ (not planned, 2026-11-17), `kn-mcp`, `kn-observability`, `kn-webhooks` | module protocol + platform grants (serve a port to every tenant); optional private schema | distribution; tenant admin enables |
 | Tenant module | per tenant | the rest | module protocol only; data through the public API as its service principal | tenant admin, by URL, with consent |
 
 **Data rule:** tenant business data lives in **core collections** shipped as a metadata package,
@@ -350,7 +355,7 @@ one of today's tables.
 | `kn-identity` | system | auth 13k + worker identity bits | OIDC/OAuth 2.1 provider (auth code + PKCE, refresh rotation, client_credentials, end-session), login/consent/MFA pages (TOTP, recovery, SMS OTP) rendered from themed `message-templates`-style identity templates, sign-in options from `auth-methods`, OIDC + SAML federation, magic links + headless portal auth, password policy/reset/history/lockout, sessions in NATS KV, passkeys (`webauthn-rs`), lifetimes and limits from settings, `/auth/direct-login` behind a test setting |
 | `kn-notify` | platform | ~5.6k | SMTP default (SES, Twilio, FCM, APNs, Web Push behind ports), templates + merge fields, suppression, unsubscribe, tracking, in-app notifications + bell; tools `EMAIL_ALERT`, `SEND_NOTIFICATION`, `SEND_SMS`, `SEND_PUSH`; port `notify.send` |
 | `kn-files` | platform | 2.2k | S3-compatible storage, presigned PUT/GET, attachments, notes files, media fields, image transforms, file serving, cleanup on record delete |
-| `kn-ai` | platform | ai 6k + 0.6k / 2.6k | chat (SSE), proposals, governed agents, token ledger, embeddings (local `fastembed` default, hosted via `providers`) + semantic search (`VECTOR` stays a core storage type); port `embeddings.embed`; tools `AI_PROMPT`, `AI_AGENT` |
+| `kn-ai` (**not planned**, Craig 2026-11-17) | platform | ai 6k + 0.6k / 2.6k | chat (SSE), proposals, governed agents, token ledger, embeddings (local `fastembed` default, hosted via `providers`) + semantic search (`VECTOR` stays a core storage type); port `embeddings.embed`; tools `AI_PROMPT`, `AI_AGENT` |
 | `kn-mcp` | platform | mcp 11k | `rmcp` crate; admin + user toolsets at today's URLs; **tools generated from metadata**: per-collection CRUD/query, `apply_*` per config type, exposed flows, module actions; hand-written only for meta operations (export/diff/apply package); today's tool names kept as aliases |
 | `kn-observability` | platform | 2.4k / monitoring pages | monitoring pages (52 e2e cases), request log, metrics API, per-tenant OTLP export |
 | `kn-webhooks` | platform | 0.6k (Svix glue today) | native outbound webhooks: Standard Webhooks signatures, JetStream retries + dead letter (shared engine with module events), endpoint + delivery-log portal as views; replaces Svix |
@@ -359,7 +364,7 @@ one of today's tables.
 | `kn-alerting` | tenant | 3.7k | watch targets, watches, availability matcher (ingest), alert dispatch via `notify.send`, wins, SEO pages, portal signup |
 | `kn-support` | tenant | 7.0k / 1.8k | mailboxes, inbound ingest (SES/HMAC), sanitizer, SLA sweep, replies, templates, auto-reply policy |
 | `kn-campaigns` | tenant | 1.6k / 0.7k | mass email via `notify.send`, throttle, governor |
-| `kn-analytics` | tenant | ~4.6k / 1.3k | reports (CSV, Excel, Typst PDF), dashboards + data API, end-user analytics viewer, analytics capture; Superset embed as an optional provider |
+| `kn-analytics` (**not planned**, Craig 2026-11-17) | tenant | ~4.6k / 1.3k | reports (CSV, Excel, Typst PDF), dashboards + data API, end-user analytics viewer, analytics capture; Superset embed as an optional provider |
 | `kn-documents` | tenant | new (PDF writer today) | `document-templates` (Typst as metadata), flow tool `GENERATE_DOCUMENT`, record action "Generate PDF" |
 | `kn-scim` | tenant | 1.7k | SCIM 2.0 Users/Groups/Discovery |
 | `kn-environments` | tenant | ~2.5k / 2.3k | sandboxes, cloning, four-eyes promotion |
@@ -956,19 +961,19 @@ Modules page with consent; `kn-billing` (9f's Rust module on v2, UI as declarati
 **Phase 5 — Platform modules**: identity complete (sign-in methods, MFA, federation and JIT,
 password recovery and policy, magic link + portal, connected apps and consent, revocation);
 delegated tokens for modules; `kn-mcp`, `kn-observability`, `kn-notify` complete; `kn-cli`
-against the new stack. `kn-files`, `kn-ai`, `kn-webhooks` and SAML are `later` (Craig,
-2026-11-14).
+against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
+2026-11-14); `kn-ai` is not planned (Craig, 2026-11-17).
 - Gate: OIDF conformance (code flow, PKCE, refresh, RP-initiated logout, config) run against the
   gate stack, plus `client_credentials` cases; the Phase 5 identity suites; each module's slice
   tests and `kn-conformance`; `kn-cli` and `kn-mcp` smoke against Kelta Next.
 - Slices: [`specs/p5/README.md`](specs/p5/README.md) (draft, 2026-11-14): slices 01–23, their
   order and design calls. Craig approved it on 2026-11-14 with Q1–Q6 as recommended (its
-  Decisions section): kn-files, kn-ai, kn-webhooks and SAML are `later`; the identity baseline is
+  Decisions section): kn-files, kn-webhooks and SAML are `later` (kn-ai: not planned, 2026-11-17); the identity baseline is
   built, without SMS OTP; no formal OIDF certification; security PRs follow rule 10 as written;
   kn-cli ships for Linux and macOS without code signing.
 
-**Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, analytics,
-SCIM, environments, data-ops, external data. Default to declarative views; a custom component
+**Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
+planned, 2026-11-17), SCIM, environments, data-ops, external data. Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
 
