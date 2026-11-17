@@ -51,8 +51,9 @@ mapfile -t cores < <(containers "$([[ "$AUTHZ_TOPOLOGY" == split ]] && echo kn-c
 if [[ "$AUTHZ_TOPOLOGY" == split ]]; then core_ref="${KN_CORE_IMAGE:?candidate Core digest required}"; else core_ref="${KN_IMAGE:?candidate kn digest required}"; fi
 [[ "$core_ref" == *@sha256:* ]] || { echo 'authz-fault: Core images require candidate digest pins' >&2; exit 1; }
 expected_core="$(docker image inspect --format '{{.Id}}' "$core_ref")"
-if [[ "$AUTHZ_TOPOLOGY" == split ]]; then core_source=https://github.com/kelta-io/kn-core; else core_source=https://github.com/kelta-io/kn-dev; fi
-image_meta "$core_ref" "$core_source" >/dev/null
+# Every platform image is built from the kn-dev monorepo (spec ops/monorepo D8).
+image_source=https://github.com/kelta-io/kn-dev
+image_meta "$core_ref" "$image_source" >/dev/null
 for name in "${cores[@]}"; do
   [[ "$(docker inspect --format '{{.Image}}' "$name")" == "$expected_core" ]] || { echo 'authz-fault: Core image differs from candidate' >&2; exit 1; }
 done
@@ -60,7 +61,7 @@ if [[ "$AUTHZ_TOPOLOGY" == split ]]; then
   : "${KN_EDGE_IMAGE:?candidate Edge digest required}"
   [[ "$KN_EDGE_IMAGE" == *@sha256:* ]] || { echo 'authz-fault: auxiliary images require candidate digest pins' >&2; exit 1; }
   expected_edge="$(docker image inspect --format '{{.Id}}' "$KN_EDGE_IMAGE")"
-  image_meta "$KN_EDGE_IMAGE" https://github.com/kelta-io/kn-edge >/dev/null
+  image_meta "$KN_EDGE_IMAGE" "$image_source" >/dev/null
   export KN_AUTHZ_CORE_A_URL="http://${cores[0]}:8080" KN_AUTHZ_CORE_B_URL="http://${cores[1]}:8080"
   compose+=( -f "$stack_root/compose.split.authz-faults.yaml" --profile authz-faults )
   aux=(kn-authz-edge-a kn-authz-edge-b)
