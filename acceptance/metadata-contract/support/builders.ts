@@ -156,6 +156,31 @@ async function dropProfile(request: APIRequestContext, id: string): Promise<void
   await call(request, 'DELETE', `/api/profiles/${id}`);
 }
 
+const OIDC_CLIENT_ID = 'kelta-acceptance';
+
+/**
+ * Spec p5/06: an inactive `oidc-client` credential with no secret, bound to a new issuer under the
+ * reserved `.invalid` TLD (RFC 2606), which no resolver answers and no egress list holds.
+ */
+async function createOidcFixture(request: APIRequestContext): Promise<{ issuer: string; credential: string; cleanup(): Promise<void> }> {
+  const credential = uniqueName('acc-p506-credential').replaceAll('_', '-').toLowerCase();
+  const issuer = `https://${credential}.invalid/realms/acceptance`;
+  const created = await call(request, 'POST', '/api/credentials', {
+    data: { type: 'credentials', attributes: { name: credential, displayName: 'Acceptance OIDC client', credentialType: 'oidc-client',
+      active: false, properties: { issuer, clientId: OIDC_CLIENT_ID } } },
+  });
+  expect(created.status, `create credential ${credential}: ${show(created)}`).toBe(201);
+  const id = resourceOf(created).id;
+  return {
+    issuer,
+    credential,
+    async cleanup() {
+      const dropped = await call(request, 'DELETE', `/api/credentials/${id}`);
+      expect(dropped.status, show(dropped)).toBe(204);
+    },
+  };
+}
+
 export const builders: Readonly<Record<string, Builder>> = {
   // P2/15 and P2/07 add writable tenant CONFIG collections. Exercise their actual
   // ordinary record contracts in the generic P2/08 validator/graph jobs too.
@@ -437,12 +462,50 @@ export const builders: Readonly<Record<string, Builder>> = {
       return null;
     },
   },
-  // Spec p5/02: one row per kind, and only `password` is served, so no second valid create
-  // exists (`409 AUTH_METHOD_DUPLICATE`). Slice p5/06 replaces this with an `oidc` row on a
-  // provider fixture.
+  // Spec p5/06: a provider on an unreachable issuer (its discovery records an error and nothing
+  // else happens), naming an inactive `oidc-client` credential with no secret. `issuer` is unique
+  // per tenant, and each case deletes what it created before the next body, so one issuer serves
+  // every body of a prepare.
+  'oidc-providers': {
+    async prepare(request) {
+      const fixture = await createOidcFixture(request);
+      const prefix = uniqueName('acc-p506-provider').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance provider', issuer: fixture.issuer,
+          clientId: OIDC_CLIENT_ID, credential: fixture.credential, linkRule: 'never', emailTrust: 'claim' }),
+        async cleanup() {
+          await dropNamed(request, 'oidc-providers', 'name', prefix);
+          await fixture.cleanup();
+        },
+      };
+    },
+  },
+  // Spec p5/02 allows one row per kind and serves only `password`, so its builder had no second
+  // valid create; p5/06 (review finding 1 of p5/02): a disabled `oidc` row on a provider fixture
+  // (above). One row per (`oidc`, provider), and each case deletes its row before the next body,
+  // so one provider serves every body of a prepare.
   'auth-methods': {
-    async prepare() {
-      return null;
+    async prepare(request) {
+      const fixture = await createOidcFixture(request);
+      const provider = uniqueName('acc-p506-idp').replaceAll('_', '-').toLowerCase();
+      const created = await call(request, 'POST', '/api/oidc-providers', {
+        data: { type: 'oidc-providers', attributes: { name: provider, displayName: 'Acceptance provider', issuer: fixture.issuer,
+          clientId: OIDC_CLIENT_ID, credential: fixture.credential, linkRule: 'never', emailTrust: 'claim' } },
+      });
+      expect(created.status, `create provider ${provider}: ${show(created)}`).toBe(201);
+      const providerId = resourceOf(created).id;
+      const prefix = uniqueName('acc-p506-method').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, kind: 'oidc', provider, position: 900, enabled: false, userTypes: ['INTERNAL'] }),
+        async cleanup() {
+          await dropNamed(request, 'auth-methods', 'name', prefix);
+          const dropped = await call(request, 'DELETE', `/api/oidc-providers/${providerId}`);
+          expect(dropped.status, show(dropped)).toBe(204);
+          await fixture.cleanup();
+        },
+      };
     },
   },
   profiles: {
