@@ -3302,6 +3302,7 @@ dependencies = [
  "kn-jose",
  "kn-nats",
  "kn-notify",
+ "kn-observability",
  "kn-outbox",
  "kn-service",
  "p256",
