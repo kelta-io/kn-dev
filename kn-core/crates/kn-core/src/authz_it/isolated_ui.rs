@@ -127,6 +127,46 @@ async fn the_index_loads_one_tenant_tx_per_tenant(pool: PgPoolOptions, connect: 
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 }
 
+/// Tenant `tenant`'s `kn.config.tenant-modules.changed` events in `KN_CONFIG` so far.
+async fn tenant_modules_events(h: &Harness, tenant: &T) -> u64 {
+    use futures::TryStreamExt as _;
+    let subject = kn_nats::config::subject("tenant-modules", Some(tenant.id));
+    let stream = h
+        .nats
+        .jetstream()
+        .get_stream(kn_nats::streams::KN_CONFIG.name)
+        .await
+        .unwrap();
+    let subjects: Vec<(String, usize)> = stream
+        .info_with_subjects(&subject)
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    subjects.iter().map(|(_, count)| *count as u64).sum()
+}
+
+/// Waits (10 s at most) until no `tenant-modules` event of tenant b is in the outbox and
+/// `running`'s index has finished one change delivery for each event published since `before`
+/// (its count was `applied` then).
+async fn caught_up(h: &Harness, running: &Running, before: u64, applied: u64) {
+    let mut admin = h.tdb.admin().await;
+    for _ in 0..100 {
+        let queued: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM outbox WHERE kind LIKE 'kn.config.tenant-modules.%'")
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+        let published = tenant_modules_events(h, &h.b).await - before;
+        if queued == 0 && running.isolated_ui.changes_applied() - applied >= published {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the index never caught up with the tenant-modules events");
+}
+
 /// C7, rule 3: a second process's index changes only on `kn.config.tenant-modules.changed`: an
 /// install reaches it, a direct row change alone does not, a disable through the route does.
 #[sqlx::test(migrations = false)]
@@ -135,9 +175,15 @@ async fn the_index_changes_only_on_the_tenant_modules_event(pool: PgPoolOptions,
     let f = Fixture::new(pool, connect, &settings(&on)).await;
     let second = replica(&f.h).await;
     second.wait_ready().await;
+    let before = tenant_modules_events(&f.h, &f.h.b).await;
+    let applied = second.isolated_ui.changes_applied();
     let (install, ui_sha256) = installed(&f).await;
     let path = frame_path(f.h.b.slug, &ui_sha256);
     becomes(&f.h, &second, &f.h.b, &path, StatusCode::OK).await;
+    // The install's events trail it (the lifecycle notice's settle sends one more): the second
+    // process applies every one before the row changes behind its back, or a late one would
+    // re-read the changed row.
+    caught_up(&f.h, &second, before, applied).await;
 
     // A direct status change, with no event: the second process still serves it.
     let mut admin = f.h.tdb.admin().await;
