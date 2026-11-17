@@ -66,7 +66,7 @@ to `config/`; `extract_acceptance.py` reads this table as `kn-dev:acceptance/con
 | `tests/plan.spec.ts` | `core.storage.schema-migrations`, `core.tenancy.packages` |
 | `tests/apply.spec.ts` | `core.storage.schema-migrations`, `core.tenancy.packages` |
 | `tests/round-trip.spec.ts` | `core.tenancy.packages` |
-| `tests/cli.spec.ts` | `core.tenancy.packages` |
+| `tests/cli.spec.ts` | `core.tenancy.packages`, `cli.metadata-commands` |
 | `tests/bundles.spec.ts` | `core.tenancy.packages`, `core.tenancy.tenant-templates` |
 | `tests/packages-page.spec.ts` | `core.tenancy.packages` |
 
