@@ -135,6 +135,40 @@ async fn an_exported_tree_plans_nothing(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(applied["meta"]["outcome"], "no-changes");
 }
 
+/// Spec p2/08 Tree membership, p2/31 R7: a tenant whose seeded rows of the `readOnly` types read
+/// `modified` (a recorded hash from an older seed, as on an upgraded tenant) still pulls a tree
+/// that plans nothing. Before, the export carried those rows and the plan answered `422
+/// ITEM_NOT_WRITABLE` (kn-dev config-staging).
+#[sqlx::test(migrations = false)]
+async fn stale_seed_hashes_of_read_only_types_leave_the_tree(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    // A full tree holds at least one item: the tenant's own, as staging's `tasks` sample.
+    let mut own = h.tree(&h.a).await.authored();
+    own.add_orders();
+    h.applied(&h.a, &own, json!({})).await;
+    let mut admin = h.tdb.admin().await;
+    let stale = sqlx::query(
+        "UPDATE package_resource SET content_hash = 'stale' WHERE tenant_id = $1 \
+         AND resource_type IN ('activity-sources', 'components', 'event-types', 'permissions')",
+    )
+    .bind(h.a.uuid())
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    assert!(stale.rows_affected() > 0, "the tenant has seeded read-only rows");
+    drop(admin);
+    let tree = h.tree(&h.a).await;
+    let read_only = ["activity-sources/", "components/", "event-types/", "permissions/"];
+    let named: Vec<&str> = tree
+        .paths()
+        .into_iter()
+        .filter(|path| read_only.iter().any(|prefix| path.starts_with(prefix)))
+        .collect();
+    assert!(named.is_empty(), "{named:?}");
+    h.plan_is_empty(&h.a, &tree).await;
+    h.plan_is_empty(&h.a, &tree.authored()).await;
+}
+
 /// R1: without its manifest the same tree is an authored tree, and still plans nothing.
 #[sqlx::test(migrations = false)]
 async fn an_authored_copy_plans_nothing_then_one_edit_applies(pool: PgPoolOptions, connect: PgConnectOptions) {

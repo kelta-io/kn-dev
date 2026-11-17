@@ -73,7 +73,9 @@ test.describe('config items', forSlice('p2/08'), () => {
         expect(fromPackage || it.provenance === 'tenant' || it.provenance === 'platform', where).toBe(true);
         if (!fromPackage) expect(it.modified, `${where}: modified is for package items`).toBe(false);
         if (t.personalField === null) expect(it.personal, where).toBe(false);
-        expect(it.inTree, where).toBe(!it.personal && (it.provenance === 'tenant' || (fromPackage && it.modified)));
+        expect(it.inTree, where).toBe(
+          !it.personal && !t.readOnly && (it.provenance === 'tenant' || (fromPackage && it.modified)),
+        );
         if (t.readOnly) expect(it.provenance, `${where}: a read-only type has no tenant item`).not.toBe('tenant');
       }
     }
