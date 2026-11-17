@@ -961,12 +961,25 @@ async fn observability_routes_answer_through_the_loopback_listener(pool: PgPoolO
         token: access,
     };
     api.ready().await;
+    // The module-call issuer is the platform's public origin; kn-observability builds its
+    // module on the first call after it is set, without a restart.
+    api.platform_setting("platform.public-base-url", json!(common::origin(port)))
+        .await;
 
     for (path, backend) in [
         ("/modules/kn-observability/requests", "traces"),
         ("/modules/kn-observability/logs", "logs"),
     ] {
-        let (status, got) = api.call("GET", path, None).await;
+        // The setting reaches the module through its ConfigChanged follower: `503` until then.
+        let mut answer = api.call("GET", path, None).await;
+        for _ in 0..60 {
+            if answer.0 != 503 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            answer = api.call("GET", path, None).await;
+        }
+        let (status, got) = answer;
         assert_eq!(status, 424, "{path}: {got}");
         assert_eq!(got["errors"][0]["code"], "TELEMETRY_UNAVAILABLE", "{path}: {got}");
         assert_eq!(got["errors"][0]["meta"]["backend"], backend, "{path}: {got}");

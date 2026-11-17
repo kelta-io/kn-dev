@@ -132,6 +132,15 @@ mod tests {
         }
     }
 
+    /// Core's platform credential catalog is all or nothing: one record the vault refuses
+    /// empties it, and every other module's types (kn-notify's `smtp-login`) go with it.
+    #[test]
+    fn the_credential_type_passes_the_vault_catalog() {
+        let seed = seed_module().unwrap();
+        let types = kn_core::vault::types_of(&[seed]).unwrap();
+        assert!(types.get("kn-observability-backend").is_some());
+    }
+
     #[test]
     fn the_version_files_pack_to_the_registered_package() {
         let packed = kn_module::pack::pack(&version_files(), None).unwrap();

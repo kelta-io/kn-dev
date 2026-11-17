@@ -66,19 +66,24 @@ impl Slot {
 }
 
 /// The routes on kn-service's listener, each forwarded to the module router below
-/// [`BASE_PATH`]. `503` until the module is built.
-pub fn routes(slot: Slot) -> Routes {
+/// [`BASE_PATH`]. A call before the module is built builds it first ([`build_module`]: the
+/// issuer may be a setting set after startup); `503` while it cannot be built.
+pub fn routes(parts: Arc<ModuleParts>) -> Routes {
     Routes::new()
         .get(REQUESTS_PATH, forward)
         .get(REQUEST_PATH, forward)
         .get(LOGS_PATH, forward)
         .get(HEALTH_PATH, forward)
-        .with_state(slot)
+        .with_state(parts)
 }
 
-async fn forward(State(slot): State<Slot>, mut request: Request) -> Response {
-    let Some(router) = slot.router() else {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+async fn forward(State(parts): State<Arc<ModuleParts>>, mut request: Request) -> Response {
+    let router = match parts.slot.router() {
+        Some(router) => router,
+        None => match build_module(&parts).map(|()| parts.slot.router()) {
+            Ok(Some(router)) => router,
+            Ok(None) | Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        },
     };
     let path_and_query = request
         .uri()
@@ -289,48 +294,93 @@ impl TenantCheck for SharedTenants {
     }
 }
 
+/// Why the module cannot be built yet.
+#[derive(Debug)]
+pub enum BuildError {
+    /// The initial configuration reload has not completed.
+    Pending,
+    /// `KN_MODULE_ISSUER` is unset and so is `platform.public-base-url`: the module-call issuer
+    /// is unknown until an operator sets it, which needs no restart.
+    NoIssuer,
+    /// The module configuration or build failed.
+    Failed(BoxError),
+}
+
+impl std::fmt::Display for BuildError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Pending => f.write_str("Observability initial configuration reload is pending"),
+            Self::NoIssuer => f.write_str(
+                "platform.public-base-url is not set: the module-call issuer is unknown",
+            ),
+            Self::Failed(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+/// Builds the module once, when the settings loaded and its issuer is known. A second caller
+/// waits for the first; a built module is kept.
+///
+/// # Errors
+/// [`BuildError`]: nothing is built.
+pub fn build_module(parts: &ModuleParts) -> Result<(), BuildError> {
+    let mut refresh = parts
+        .refresh
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if parts.slot.is_built() {
+        return Ok(());
+    }
+    if !(parts.settings.settings().is_loaded() && parts.loaded.load(Ordering::Acquire)) {
+        return Err(BuildError::Pending);
+    }
+    let issuer = if parts.config.has_issuer() {
+        None
+    } else {
+        Some(
+            parts
+                .settings
+                .platform()
+                .module_issuer()
+                .ok_or(BuildError::NoIssuer)?,
+        )
+    };
+    let config = parts
+        .config
+        .module(issuer.as_deref(), &parts.internal_token)
+        .map_err(|error| BuildError::Failed(BoxError::from(error.to_string())))?;
+    let refresh = refresh.take().ok_or_else(|| {
+        BuildError::Failed(BoxError::from("the module build was already attempted"))
+    })?;
+    let module = parts
+        .api
+        .clone()
+        .register(Module::builder(config, crate::package::version_files()))
+        .tenant_check(SharedTenants(parts.tenants.clone()))
+        .key_refresh(refresh)
+        .build()
+        .map_err(|error| BuildError::Failed(BoxError::from(error.to_string())))?;
+    parts.slot.set(module);
+    Ok(())
+}
+
 /// Builds the module once the settings loaded (its issuer may be a setting), then serves it.
+/// Without an issuer the process still becomes ready: the module's routes answer `503` and the
+/// first call after `platform.public-base-url` is set builds it ([`routes`]).
 pub fn module_task(parts: Arc<ModuleParts>) -> StartupTask {
     StartupTask::new(MODULE_TASK, move || {
         let parts = parts.clone();
         async move {
-            if parts.slot.is_built() {
-                return Ok(());
+            match build_module(&parts) {
+                Ok(()) => Ok(()),
+                Err(BuildError::NoIssuer) => {
+                    tracing::warn!(
+                        "platform.public-base-url is not set: kn-observability's routes answer 503 until it is"
+                    );
+                    Ok(())
+                }
+                Err(error) => Err(BoxError::from(error.to_string())),
             }
-            if !(parts.settings.settings().is_loaded() && parts.loaded.load(Ordering::Acquire)) {
-                return Err(BoxError::from(
-                    "Observability initial configuration reload is pending",
-                ));
-            }
-            let issuer = if parts.config.has_issuer() {
-                None
-            } else {
-                Some(parts.settings.platform().module_issuer().ok_or_else(|| {
-                    BoxError::from(
-                        "platform.public-base-url is not set: the module-call issuer is unknown",
-                    )
-                })?)
-            };
-            let config = parts
-                .config
-                .module(issuer.as_deref(), &parts.internal_token)
-                .map_err(|error| BoxError::from(error.to_string()))?;
-            let refresh = parts
-                .refresh
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-                .ok_or_else(|| BoxError::from("the module build was already attempted"))?;
-            let module = parts
-                .api
-                .clone()
-                .register(Module::builder(config, crate::package::version_files()))
-                .tenant_check(SharedTenants(parts.tenants.clone()))
-                .key_refresh(refresh)
-                .build()
-                .map_err(|error| BoxError::from(error.to_string()))?;
-            parts.slot.set(module);
-            Ok(())
         }
     })
 }

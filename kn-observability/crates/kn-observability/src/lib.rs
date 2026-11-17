@@ -86,10 +86,10 @@ pub fn service(
         api,
         tenants,
         refresh: Mutex::new(Some(refresh)),
-        slot: slot.clone(),
+        slot,
     });
     let seed = package::seed_module().map_err(|problems| BoxError::from(problems.join("; ")))?;
-    let mut service = Service::new(SERVICE_NAME, wiring::routes(slot))
+    let mut service = Service::new(SERVICE_NAME, wiring::routes(parts.clone()))
         .timings(wiring::timings(&settings))
         .before_ready_task(wiring::config_task(
             nats.clone(),
