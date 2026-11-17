@@ -1,0 +1,205 @@
+# kn-observability's module routes (kn-dev spec p5/17 C13): the request log, a request's spans and
+# the log viewer. Served by the edge at `/{slug}/modules/kn-observability/…` to every tenant (C20),
+# each call checked for `KN_OBSERVABILITY__READ` (C24) and forwarded by core as a signed native
+# route call. JSON:API 1.1 documents (rule 2); the routes are module routes, not `/api/**`, so the
+# JSON:API lint does not list them. Errors are the JSON:API error document (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next observability
+  version: 1.0.0
+  description: |
+    Every query is scoped to the caller's tenant by the module itself: the tenant is the signed
+    call's, never a parameter, and every backend row is checked against it again (C11, C15).
+
+    A list's filters: `filter[from]`/`filter[to]` (RFC 3339; default `to` now, `from` one hour
+    earlier; `from` < `to`, else `400 INVALID_RANGE`; at most
+    `observability.query.max-range-hours`, else `400 RANGE_TOO_LONG` with `meta.maxHours`). A bad
+    value is `400 INVALID_FILTER` with `source.parameter`; any other or repeated parameter is
+    `400 INVALID_QUERY`. `links.next` carries an opaque cursor bound to the filters and the range
+    (C17). A backend failure is `424` (`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED`,
+    `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend`), never an empty list.
+servers:
+  - url: /{tenantSlug}/modules/kn-observability
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /requests:
+    get:
+      operationId: listRequests
+      summary: The tenant's requests (entry spans), newest first.
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { name: 'filter[method]', in: query, required: false, schema: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] } }
+        - { name: 'filter[status]', in: query, required: false, schema: { type: string, pattern: '^([1-5]xx|[1-5][0-9][0-9])$' }, description: 'A class `1xx`–`5xx`, or a status 100–599.' }
+        - { name: 'filter[path]', in: query, required: false, schema: { type: string, minLength: 1, maxLength: 200 }, description: 'A literal substring of `url.path` (never a pattern).' }
+        - { name: 'filter[route]', in: query, required: false, schema: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,199}$' }, description: 'A route id, exact. The module''s own routes (`module.kn-observability.*`) are listed only when this names one.' }
+        - { name: 'filter[user]', in: query, required: false, schema: { type: string, format: uuid } }
+        - { name: 'filter[requestId]', in: query, required: false, schema: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' } }
+        - { name: 'filter[minDurationMs]', in: query, required: false, schema: { type: number, minimum: 0, maximum: 3600000 } }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { name: sort, in: query, required: false, schema: { const: '-startedAt' }, description: 'The only order: `startedAt` descending, then the entry span id.' }
+      responses:
+        '200':
+          description: A page of requests; `meta.sampleRatio` is the effective trace sample ratio.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/requestList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /requests/{traceId}:
+    get:
+      operationId: getRequest
+      summary: One request's trace, the tenant's spans only.
+      x-kn-caller: admin
+      parameters:
+        - { name: traceId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-Fa-f]{32}$' }, description: 'Either case, answered lower case; all zeros is `400 INVALID_TRACE_ID`.' }
+      responses:
+        '200':
+          description: The trace.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/traceDocument' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404':
+          description: '`REQUEST_NOT_FOUND`: no entry span of the tenant in the trace, decided before the trace is fetched. An unknown and another tenant''s trace answer alike.'
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+        '424': { $ref: '#/components/responses/Error' }
+  /logs:
+    get:
+      operationId: listLogs
+      summary: The tenant's visible log records (`kn.visible`, C7), newest first.
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/from' }
+        - { $ref: '#/components/parameters/to' }
+        - { name: 'filter[level]', in: query, required: false, schema: { enum: [trace, debug, info, warn, error] }, description: That level and above. }
+        - { name: 'filter[service]', in: query, required: false, schema: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' } }
+        - { name: 'filter[traceId]', in: query, required: false, schema: { type: string, pattern: '^[0-9A-Fa-f]{32}$' } }
+        - { name: 'filter[q]', in: query, required: false, schema: { type: string, minLength: 1, maxLength: 200 }, description: A literal substring of the message. }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { $ref: '#/components/parameters/cursor' }
+        - { name: sort, in: query, required: false, schema: { const: '-timestamp' } }
+      responses:
+        '200':
+          description: A page of log records.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/logList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    from: { name: 'filter[from]', in: query, required: false, schema: { type: string, format: date-time } }
+    to: { name: 'filter[to]', in: query, required: false, schema: { type: string, format: date-time } }
+    cursor: { name: 'page[cursor]', in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'Opaque, from `links.next`; bound to the filters and the range (`400 INVALID_FILTER` otherwise).' }
+  responses:
+    Error:
+      description: A JSON:API error document.
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  schemas:
+    requestAttributes:
+      type: object
+      required: [traceId, spanId, requestId, startedAt, durationMs, method, path, route, status, user]
+      properties:
+        traceId: { type: string, pattern: '^[0-9a-f]{32}$' }
+        spanId: { type: string, pattern: '^[0-9a-f]{16}$' }
+        requestId: { type: [string, 'null'] }
+        startedAt: { type: string, description: 'RFC 3339, UTC, milliseconds.' }
+        durationMs: { type: number, description: 'Milliseconds, three decimals.' }
+        method: { type: [string, 'null'] }
+        path: { type: [string, 'null'], description: 'Text written by any caller: render it as text only (C26).' }
+        route: { type: [string, 'null'] }
+        status: { type: [integer, 'null'] }
+        user: { type: [string, 'null'], format: uuid }
+    request:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: requests }
+        id: { type: string, description: The entry span id. }
+        attributes: { $ref: '#/components/schemas/requestAttributes' }
+    requestList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/request' } }
+            meta:
+              type: object
+              properties:
+                sampleRatio: { type: number, minimum: 0, maximum: 1 }
+            links:
+              type: object
+              properties:
+                next: { type: string }
+    span:
+      type: object
+      required: [spanId, parentSpanId, name, service, kind, startedAt, durationMs, status, attributes]
+      properties:
+        spanId: { type: string, pattern: '^[0-9a-f]{16}$' }
+        parentSpanId: { type: [string, 'null'], description: Null when the parent is not among the listed spans. }
+        name: { type: string }
+        service: { type: [string, 'null'] }
+        kind: { enum: [server, client, internal, producer, consumer, unspecified] }
+        startedAt: { type: string }
+        durationMs: { type: number }
+        status: { enum: [ok, error, unset] }
+        attributes: { type: object, description: 'Only the keys `observability.traces.exposed-attributes` lists.' }
+    traceDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [type, id, attributes]
+              properties:
+                type: { const: traces }
+                id: { type: string, pattern: '^[0-9a-f]{32}$' }
+                attributes:
+                  type: object
+                  required: [entries, spans]
+                  properties:
+                    entries:
+                      type: array
+                      items:
+                        allOf:
+                          - { $ref: '#/components/schemas/requestAttributes' }
+                          - { type: object, required: [id], properties: { id: { type: string } } }
+                    spans: { type: array, items: { $ref: '#/components/schemas/span' } }
+    log:
+      type: object
+      required: [type, id, attributes]
+      properties:
+        type: { const: logs }
+        id: { type: string, description: 'Opaque and stable: the timestamp in ns and a hash.' }
+        attributes:
+          type: object
+          required: [timestamp, level, service, message, target, traceId, spanId, attributes]
+          properties:
+            timestamp: { type: string, description: 'RFC 3339, UTC, nine fractional digits.' }
+            level: { enum: [trace, debug, info, warn, error, null] }
+            service: { type: [string, 'null'] }
+            message: { type: string }
+            target: { type: [string, 'null'] }
+            traceId: { type: [string, 'null'] }
+            spanId: { type: [string, 'null'] }
+            attributes: { type: object, description: 'Only the keys `observability.logs.exposed-attributes` lists.' }
+    logList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            data: { type: array, items: { $ref: '#/components/schemas/log' } }

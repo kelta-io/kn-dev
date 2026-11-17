@@ -1,0 +1,65 @@
+{
+  "key": "kn-observability.request-detail",
+  "displayName": "Request detail",
+  "description": "One request: its header facts, its span waterfall and its trace's log lines.",
+  "category": "monitoring",
+  "icon": null,
+  "version": "1.0.0",
+  "placements": ["view"],
+  "bundle": null,
+  "authorPermission": null,
+  "codeExport": null,
+  "propsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "traceId": {
+        "type": "string",
+        "pattern": "^[0-9a-fA-F]{32}$",
+        "title": "Trace id",
+        "description": "The request's trace id, 32 hexadecimal digits."
+      }
+    }
+  },
+  "events": [],
+  "slots": [],
+  "testIds": {
+    "root": null,
+    "parts": [
+      {
+        "id": "kn-observability-empty",
+        "description": "Shown when the trace has no log lines."
+      },
+      {
+        "id": "kn-observability-error",
+        "description": "Shown when the query failed for another reason."
+      },
+      {
+        "id": "kn-observability-log-row",
+        "description": "One log line of the trace."
+      },
+      {
+        "id": "kn-observability-not-found",
+        "description": "Shown when the request is not in the tenant's telemetry."
+      },
+      {
+        "id": "kn-observability-span-row",
+        "description": "One span of the waterfall; it expands to its exposed attributes."
+      },
+      {
+        "id": "kn-observability-unavailable",
+        "description": "Shown when the telemetry backend is unavailable."
+      }
+    ]
+  },
+  "a11y": {
+    "pattern": "tabs",
+    "keyboard": [
+      {
+        "keys": "Enter",
+        "action": "Selects a tab or expands a span."
+      }
+    ],
+    "notes": "Every value is text: no markup, Markdown or auto-linking."
+  }
+}

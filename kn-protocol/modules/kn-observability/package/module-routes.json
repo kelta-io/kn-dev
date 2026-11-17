@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "routes": [
+    {
+      "key": "requests",
+      "path": "/requests",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_OBSERVABILITY__READ",
+      "kind": "http",
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
+    },
+    {
+      "key": "request",
+      "path": "/requests/*",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_OBSERVABILITY__READ",
+      "kind": "http",
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
+    },
+    {
+      "key": "logs",
+      "path": "/logs",
+      "methods": [
+        "GET"
+      ],
+      "auth": "required",
+      "permission": "KN_OBSERVABILITY__READ",
+      "kind": "http",
+      "timeoutMs": 35000,
+      "maxBodyBytes": 1024
+    }
+  ]
+}

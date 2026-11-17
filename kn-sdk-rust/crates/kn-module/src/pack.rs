@@ -22,7 +22,7 @@
 //!   [`check_manifest`] with [`Source::Fetched`] or [`Source::Registered`] gives an author the
 //!   same answer before publishing;
 //! - a `module-routes.json` that `kn_routes::module::check` refuses, or one without a `baseUrl`
-//!   (spec p4/06 C2);
+//!   (spec p4/06 C2) in a version that is not a native platform one (kn-dev spec p5/17 C20);
 //! - a `module-settings.json` that `module-settings.v1` refuses, with two keys alike, or with a
 //!   `default` its `schema` refuses (spec p4/04 C19);
 //! - a UI file whose type is not in spec p4/08 C4's closed table, a `ui-manifest.json` that names
@@ -630,7 +630,7 @@ pub fn pack(files: &VersionFiles, base_url: Option<&str>) -> Result<Packed, Pack
                 detail: p.detail,
             })),
         }
-        if value.get("baseUrl").is_none() {
+        if value.get("baseUrl").is_none() && !native_platform(&value) {
             problems.push(Problem {
                 code: Code::Routes,
                 constraint: None,
@@ -993,6 +993,15 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// A platform-tier version whose every capability is `runtime: native` (kn-dev spec p5/17 C20):
+/// the distribution's own module, called at its native address, whose routes need no `baseUrl`.
+fn native_platform(manifest: &Value) -> bool {
+    manifest.get("tier").and_then(Value::as_str) == Some("platform")
+        && capabilities(manifest)
+            .into_iter()
+            .all(|(_, entry)| entry.get("runtime").and_then(Value::as_str) == Some("native"))
 }
 
 fn source_problems(manifest: &Value, source: Source) -> Vec<Problem> {
@@ -1590,7 +1599,7 @@ mod tests {
         // Routes need a base URL (spec p4/06 C2).
         let mut no_base = minimal_source(json!({}));
         no_base.as_object_mut().unwrap().remove("baseUrl");
-        let refused = pack(&version(&no_base, vec![routes]), None).unwrap_err();
+        let refused = pack(&version(&no_base, vec![routes.clone()]), None).unwrap_err();
         assert!(
             refused
                 .problems
@@ -1598,6 +1607,18 @@ mod tests {
                 .any(|p| p.code == Code::Routes && p.pointer.is_empty()),
             "{refused}"
         );
+        // Kn-dev spec p5/17 C20: a platform version whose capabilities are all native is called at
+        // its native address, so its routes need no base URL; a tenant one still does.
+        let mut native = no_base.clone();
+        native["tier"] = json!("platform");
+        native.as_object_mut().unwrap().remove("actions");
+        native.as_object_mut().unwrap().remove("jobs");
+        native.as_object_mut().unwrap().remove("subscriptions");
+        native.as_object_mut().unwrap().remove("hooks");
+        native.as_object_mut().unwrap().remove("validators");
+        pack(&version(&native, vec![routes.clone()]), None).unwrap();
+        native["tier"] = json!("tenant");
+        assert!(pack(&version(&native, vec![routes.clone()]), None).is_err());
 
         // module-settings.json: valid, then against the schema, a repeated key, a bad default.
         let setting = |key: &str, default: Value| json!({"key": key, "displayName": "Region", "schema": {"type": "string", "maxLength": 4}, "default": default});

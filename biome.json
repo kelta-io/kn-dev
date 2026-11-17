@@ -10,6 +10,7 @@
       "kn-sdk-web/**",
       "kn-shell/**",
       "kn-cli/**",
+      "kn-observability/ui/**",
       "package.json",
       "biome.json",
       "!**/node_modules",

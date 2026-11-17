@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
+members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
 exclude = ["spikes", "gate0", "kn-sdk-rust/crates/kn-js-engine", "kn-core/crates/core-wasm/tests/guest"]
 
 [workspace.package]
@@ -94,6 +94,7 @@ kn-module = {path = "kn-sdk-rust/crates/kn-module"}
 kn-module-stub = {path = "kn-sdk-rust/crates/kn-module-stub"}
 kn-nats = {path = "kn-sdk-rust/crates/kn-nats"}
 kn-notify = {path = "kn-notify/crates/kn-notify"}
+kn-observability = {path = "kn-observability/crates/kn-observability"}
 kn-outbox = {path = "kn-sdk-rust/crates/kn-outbox"}
 kn-rate = {path = "kn-sdk-rust/crates/kn-rate"}
 kn-revocation = {path = "kn-sdk-rust/crates/kn-revocation"}
