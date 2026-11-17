@@ -54,8 +54,8 @@ async fn grant_rows_are_tenant_isolated(pool: PgPoolOptions, connect: PgConnectO
         .unwrap();
     assert_eq!(written.rows_affected(), 0);
     let refused = sqlx::query(
-        "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, updated_at) \
-         VALUES ($1, $2, $3, 'x', '{}', now(), now(), now())",
+        "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, updated_at, \
+         grant_type) VALUES ($1, $2, $3, 'x', '{}', now(), now(), now(), 'password')",
     )
     .bind(Uuid::now_v7())
     .bind(s.tenant)

@@ -7,15 +7,7 @@
 // `actions` names record actions (such as kn-dev spec p5/08's `core.connected-apps.*`) shown as
 // buttons above an item's form; each one's `visible` hides it, and the server stays the authority.
 // `readOnlyFields` names fields the form never holds (a system-maintained id) shown above it.
-import {
-  FieldValue,
-  type RecordAction,
-  RecordDetail,
-  RecordForm,
-  RecordList,
-  type RouteNames,
-  useBlocks,
-} from '@kn/blocks';
+import { type RecordAction, RecordDetail, RecordForm, RecordList, type RouteNames, useBlocks } from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { fieldValue } from '@kn/sdk';
 import { useApi, useCollectionDefinition, useRecord } from '@kn/sdk/react';
@@ -34,6 +26,9 @@ interface ConfigType {
 
 const text = (value: unknown): string | undefined => (typeof value === 'string' && value !== '' ? value : undefined);
 const NO_ACTIONS: readonly string[] = [];
+/** A read-only field's value as text: these are ids and names, never a formatted value. */
+const shownValue = (value: unknown): string =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
 const keys = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : NO_ACTIONS;
 
@@ -140,7 +135,7 @@ function Editor({
 
 /**
  * Above an item's form: its `readOnlyFields` (fields the form never holds, such as a
- * system-maintained id) as values, and the record actions the blocks provider has as buttons,
+ * system-maintained id) as text, and the record actions the blocks provider has as buttons,
  * one dialog open at a time.
  */
 function ConfigItemHeader({
@@ -179,7 +174,7 @@ function ConfigItemHeader({
             <div key={field.name} className="contents">
               <dt className="text-muted-fg">{field.displayName ?? field.name}</dt>
               <dd className="font-mono" data-testid={`config-field-${field.name}`}>
-                <FieldValue field={field} value={fieldValue(record, field.name)} />
+                {shownValue(fieldValue(record, field.name))}
               </dd>
             </div>
           ))}

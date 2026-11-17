@@ -13,7 +13,7 @@ CREATE TABLE connected_app (
     name text NOT NULL CHECK (name ~ '^[a-z0-9][a-z0-9._-]{0,99}$'),
     display_name text CHECK (char_length(display_name) <= 200),
     description text CHECK (char_length(description) <= 1000),
-    type text NOT NULL CHECK (type IN ('confidential', 'public')),
+    client_type text NOT NULL CHECK (client_type IN ('confidential', 'public')),
     grant_types jsonb NOT NULL,
     redirect_uris jsonb NOT NULL DEFAULT '[]'::jsonb,
     scopes jsonb NOT NULL,

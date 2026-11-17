@@ -148,7 +148,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test('impossible combinations are refused at their pointer', async ({ request }) => {
-    expectError(await postApp(request, { type: 'public', grantTypes: ['client_credentials'] }), 400, 'PUBLIC_CLIENT_CREDENTIALS');
+    expectError(await postApp(request, { clientType: 'public', grantTypes: ['client_credentials'] }), 400, 'PUBLIC_CLIENT_CREDENTIALS');
     expectError(await postApp(request, { grantTypes: ['refresh_token'], scopes: ['api'] }), 400, 'REFRESH_NEEDS_CODE');
     expectError(await postApp(request, { grantTypes: ['authorization_code'], scopes: ['openid'] }), 400, 'REDIRECT_URIS');
     expectError(await postApp(request, { grantTypes: ['client_credentials'], redirectUris: [REDIRECT_URI] }), 400, 'REDIRECT_URIS');
@@ -259,7 +259,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test('a public app has no secret', async ({ request }) => {
-    const created = await codeApp(request, { type: 'public' });
+    const created = await codeApp(request, { clientType: 'public' });
     expectError(await postSecret(request, created.id), 409, 'PUBLIC_CLIENT');
   });
 
@@ -605,7 +605,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test("deactivating a code-flow app ends its users' tokens and refresh families", async ({ request, playwright }) => {
-    const created = await codeApp(request, { type: 'public' });
+    const created = await codeApp(request, { clientType: 'public' });
     const tokens = await userTokens(request, playwright, created, 'openid api');
     expect((await api(request, tokens.access, 'GET', '/api/me')).status).toBe(200);
     expect((await patchApp(request, created.id, { active: false })).status).toBe(200);
@@ -618,7 +618,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test("narrowing an app's scopes ends its wider user tokens", async ({ request, playwright }) => {
-    const created = await codeApp(request, { type: 'public' });
+    const created = await codeApp(request, { clientType: 'public' });
     const tokens = await userTokens(request, playwright, created, 'openid api');
     expect((await api(request, tokens.access, 'GET', '/api/me')).status).toBe(200);
     expect((await patchApp(request, created.id, { scopes: ['openid', 'profile'] })).status).toBe(200);
@@ -632,7 +632,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test('a public app refreshes with client_id only', async ({ request, playwright }) => {
-    const created = await codeApp(request, { type: 'public' });
+    const created = await codeApp(request, { clientType: 'public' });
     const verifier = newVerifier();
     const code = codeOf(await authorize(playwright, { clientId: clientIdOf(created), redirectUri: REDIRECT_URI, scope: 'openid api', verifier }));
     const redeemed = await tokenRequest(request, env.issuer, {

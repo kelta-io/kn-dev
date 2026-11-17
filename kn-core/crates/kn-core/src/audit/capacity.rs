@@ -177,7 +177,12 @@ mod tests {
                 "module-principal.retired",
                 "tenant-module.disabled",
                 "tenant-module.uninstalled",
-                "tenant-module.failed"
+                "tenant-module.failed",
+                "connected-app-principal.suspended",
+                "connected-app-principal.retired",
+                "connected-app.secret-deleted",
+                "connected-app.grant-revoked",
+                "connected-app.grants-revoked"
             ]
         );
     }

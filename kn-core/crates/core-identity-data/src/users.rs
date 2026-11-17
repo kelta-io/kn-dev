@@ -399,7 +399,8 @@ fn is_service(record: &Record) -> bool {
 
 /// Whether profile `$2` of the tenant is a service profile, whether it is a delegation profile
 /// (kn-dev spec p5/01 C6), and its name (its owner, kn-dev spec p5/08 C14).
-const SERVICE_PROFILE: &str = "SELECT service_principal, delegation, name FROM profile WHERE tenant_id = $1 AND id = $2";
+const SERVICE_PROFILE: &str =
+    "SELECT service_principal, delegation, name FROM profile WHERE tenant_id = $1 AND id = $2";
 
 /// A profile as the service rules read it.
 #[derive(Debug, Default)]
@@ -420,11 +421,13 @@ async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<ProfileFa
         Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
         Tx::PlatformFor(p, _) | Tx::Platform(p) => query.fetch_optional(p.conn()).await?,
     };
-    Ok(found.map_or_else(ProfileFacts::default, |(service, delegation, name)| ProfileFacts {
-        service,
-        delegation,
-        owner: service.then(|| PrincipalOwner::of_profile_name(&name)),
-    }))
+    Ok(
+        found.map_or_else(ProfileFacts::default, |(service, delegation, name)| ProfileFacts {
+            service,
+            delegation,
+            owner: service.then(|| PrincipalOwner::of_profile_name(&name)),
+        }),
+    )
 }
 
 /// The owner of the stored `SERVICE` row `user`: its profile's. A row whose profile is gone is a
@@ -503,7 +506,11 @@ impl ValidatorHook for ServiceUsers {
         let mut reads = vec![StoredRead::new(Trigger::AnyUpdate, USERS, "userType")];
         // Kn-dev spec p5/08 C14: a stored `SERVICE` row's owner is its profile's name.
         reads.push(StoredRead::new(Trigger::AnyUpdate, USERS, "profileId"));
-        reads.extend(StoredRead::each(&Trigger::AnyUpdate, core_model::kernel::PROFILES, &["name"]));
+        reads.extend(StoredRead::each(
+            &Trigger::AnyUpdate,
+            core_model::kernel::PROFILES,
+            &["name"],
+        ));
         reads.extend(StoredRead::each(
             &Trigger::Field("profileId".into()),
             core_model::kernel::PROFILES,

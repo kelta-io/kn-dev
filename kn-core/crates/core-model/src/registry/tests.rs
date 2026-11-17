@@ -70,6 +70,7 @@ fn built_from_embedded_package_without_db() {
             "tenant-module-dead-letters",
             "message-templates",
             "auth-methods",
+            "connected-apps",
         ]
     );
     assert_eq!(registry.package().key(), "core");

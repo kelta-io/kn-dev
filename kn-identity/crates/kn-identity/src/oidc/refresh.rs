@@ -326,6 +326,20 @@ async fn run(
             asked
         }
     };
+    // 7b. A connected app's grant still fits its app (kn-dev spec p5/08 C10): a scope the app no
+    // longer lists ends the family. A missing or inactive app is no client here (step 1), and
+    // its reconciliation revokes the family.
+    if client.app.is_some() && !grant.scope.iter().all(|s| client.scopes.contains(s)) {
+        revoke(
+            state,
+            ctx,
+            grant.user_id,
+            Selector::Grant(grant.id),
+            Reason::ClientChanged,
+        )
+        .await?;
+        return Err(dead());
+    }
     // 8. The user, from current data; no database lock is held during these calls.
     let subject = match current_subject(state, ctx, grant.user_id, grant.created_at).await {
         Ok(Ok(subject)) => subject,
@@ -400,7 +414,25 @@ async fn run(
     )
     .await
     .map_err(|_| unavailable())?;
-    tx.commit().await.map_err(|_| unavailable())?;
+    crate::connected_apps::audit::commit_user_issue(
+        &state.audit,
+        tx,
+        client,
+        &crate::connected_apps::audit::UserIssue {
+            grant_id: grant.id,
+            jti: tokens.access_jti,
+            grant_type: "refresh_token",
+            scope: &token_scope,
+            exp: tokens.access_expires_at,
+            subject: grant.user_id,
+        },
+        values.app_audit_window(),
+    )
+    .await
+    .map_err(|_| unavailable())?;
+    if client.app.is_some() {
+        crate::metrics::connected_app_token("refresh_token", "issued");
+    }
     // 10. The answer.
     Ok(token_answer(
         client,

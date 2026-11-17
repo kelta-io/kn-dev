@@ -27,7 +27,7 @@ Phase 3 moves the set to a vault credential with rotation without a restart (spe
 |---|---|---|---|
 | Sign ID and access tokens; verify bearer tokens and `id_token_hint` | RS256 (RSASSA-PKCS1-v1_5, SHA-256) | `JWK_SET`: one private key, ≥ 2048 bits, plus public-only keys for rotation | aws-lc-rs |
 | Verify the edge's `Kn-Assertion` | ES256 (P-256, SHA-256) | `KN_ASSERTION_PUBLIC_KEYS` (public keys only) | kn-sdk-rust `kn_service::assertion` |
-| Client-secret check | HMAC-SHA-256, constant-time compare | `KN_IDENTITY_HASH_KEY` (≥ 32 bytes) | aws-lc-rs |
+| Client-secret check (platform clients and connected-app secrets; rotating the key invalidates every app secret, `connected-apps.md` → Operations) | HMAC-SHA-256, constant-time compare | `KN_IDENTITY_HASH_KEY` (≥ 32 bytes) | aws-lc-rs |
 | Store and key codes, claim tokens, request and session ids | SHA-256 | the 256-bit random value | aws-lc-rs |
 | Store passwords | argon2id (`identity.password.argon2`); legacy bcrypt verified, then rehashed | the password | `argon2`, `bcrypt` |
 | Every secret value: session, anonymous and request ids, codes, claim tokens, client secrets | CSPRNG, 32 bytes | — | aws-lc-rs |

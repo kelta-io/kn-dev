@@ -110,3 +110,138 @@ async fn a_label_change_shows_on_both_replicas(pool: PgPoolOptions, connect: PgC
     second.stop();
     first.stop();
 }
+
+/// Kn-dev spec p5/08 C24: core runs kn-identity's `kn-identity.authorization.retention` as a
+/// signed native call to kn-identity's module routes on the loopback listener
+/// (`KN_NATIVE_MODULE_URLS`, which `kn serve` sets), with nothing to configure. Run now on the
+/// seeded row ends `SUCCEEDED` with the sweep's output: dry-run (the default) matches the grant
+/// that expired before the 30-day window and deletes nothing.
+#[sqlx::test(migrations = false)]
+async fn core_runs_identity_retention_as_a_native_job(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = common::database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(common::migrate(&url, &nats).status.success());
+    let port = common::free_port();
+    let token = common::bootstrap_with_claim_link(&url, port);
+    let serve = Serve::ready(&url, &nats, port);
+    let client = Client::new(port);
+    client.claim(&token).await;
+    let (access, _) = client.sign_in().await;
+    let me = client.get_as(&access, &format!("/{SLUG}/api/me")).await;
+    assert_eq!(me.status, 200, "{}", me.body);
+    let principal: Value = serde_json::from_str(&me.body).unwrap();
+    let tenant = uuid::Uuid::parse_str(
+        principal["data"]["relationships"]["tenant"]["data"]["id"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let user = uuid::Uuid::parse_str(principal["data"]["id"].as_str().unwrap()).unwrap();
+
+    // One grant that expired 100 days ago, one that expired 10 days ago (inside the window).
+    let mut inserted = Vec::new();
+    for days in [100, 10] {
+        let id = uuid::Uuid::now_v7();
+        inserted.push(id);
+        sqlx::query(
+            "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
+             updated_at, grant_type) \
+             VALUES ($1, $2, $3, 'retention-test', '{openid}', now() - make_interval(days => $4 + 1), \
+             now() - make_interval(days => $4), now(), 'authorization_code')",
+        )
+        .bind(id)
+        .bind(tenant)
+        .bind(user)
+        .bind(days)
+        .execute(&mut tdb.admin().await)
+        .await
+        .unwrap();
+    }
+
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .build()
+        .unwrap();
+    let base = format!("{}/{SLUG}", common::origin(port));
+    let post = async |path: &str, body: Value| -> Value {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+        loop {
+            let response = http
+                .post(format!("{base}{path}"))
+                .bearer_auth(&access)
+                .header("accept", "application/vnd.api+json")
+                .header("content-type", "application/vnd.api+json")
+                .body(body.to_string())
+                .send()
+                .await
+                .unwrap();
+            let status = response.status();
+            let text = response.text().await.unwrap();
+            if status == 503 && tokio::time::Instant::now() < deadline {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            assert_eq!(status, 201, "{path}: {text}");
+            return serde_json::from_str(&text).unwrap();
+        }
+    };
+    let jobs = client
+        .get_as(
+            &access,
+            &format!("/{SLUG}/api/scheduled-jobs?filter%5Bname%5D=authorization-retention"),
+        )
+        .await;
+    assert_eq!(jobs.status, 200, "{}", jobs.body);
+    let jobs: Value = serde_json::from_str(&jobs.body).unwrap();
+    let job = &jobs["data"][0];
+    assert_eq!(
+        job["attributes"]["jobType"], "kn-identity.authorization.retention",
+        "{jobs}"
+    );
+    // The module issuer (spec p4/02 C8): blank, core signs no native job call (spec p4/07 C15).
+    post(
+        "/api/admin/setting-values",
+        json!({"data":{"type":"setting-values","attributes":{
+            "scope":"platform","key":"platform.public-base-url","value":common::origin(port)}}}),
+    )
+    .await;
+    let queued = post(
+        "/api/job-runs",
+        json!({"data":{"type":"job-runs","attributes":{},"relationships":{
+            "scheduledJob":{"data":{"type":"scheduled-jobs","id":job["id"]}}}}}),
+    )
+    .await;
+    let run = queued["data"]["id"].as_str().unwrap().to_owned();
+
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    let attributes = loop {
+        let read = client.get_as(&access, &format!("/{SLUG}/api/job-runs/{run}")).await;
+        assert_eq!(read.status, 200, "{}", read.body);
+        let read: Value = serde_json::from_str(&read.body).unwrap();
+        let attributes = read["data"]["attributes"].clone();
+        if ["SUCCEEDED", "FAILED", "SKIPPED", "CANCELLED"].contains(&attributes["status"].as_str().unwrap_or("")) {
+            break attributes;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run did not finish: {attributes}"
+        );
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    };
+    assert_eq!(attributes["status"], "SUCCEEDED", "{attributes}");
+    let output = &attributes["output"];
+    assert_eq!(output["dryRun"], true, "{output}");
+    assert_eq!(output["matched"], 1, "{output}");
+    assert_eq!(output["deleted"], 0, "{output}");
+    assert_eq!(output["remaining"], false, "{output}");
+    assert!(output["cutoff"].is_string(), "{output}");
+
+    let (kept,): (i64,) = sqlx::query_as("SELECT count(*) FROM identity.grant WHERE id = ANY($1)")
+        .bind(&inserted)
+        .fetch_one(&mut tdb.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(kept, 2, "a dry run deletes nothing");
+    serve.stop();
+}

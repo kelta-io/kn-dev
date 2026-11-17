@@ -2858,6 +2858,111 @@
     {
       "server": "{issuer}",
       "method": "GET",
+      "path": "/{slug}/connected-app-grants",
+      "operationId": "listConnectedAppGrants",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "filter[active]",
+        "filter[connectedApp]",
+        "page[after]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-grants/{id}",
+      "operationId": "getConnectedAppGrant",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/connected-app-grants/{id}",
+      "operationId": "revokeConnectedAppGrant",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-secrets",
+      "operationId": "listConnectedAppSecrets",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[connectedApp]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/connected-app-secrets",
+      "operationId": "mintConnectedAppSecret",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-secrets/{id}",
+      "operationId": "getConnectedAppSecret",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/connected-app-secrets/{id}",
+      "operationId": "deleteConnectedAppSecret",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
       "path": "/{slug}/user-delivery-work/{operationId}",
       "operationId": "getUserDeliveryWork",
       "caller": "admin",

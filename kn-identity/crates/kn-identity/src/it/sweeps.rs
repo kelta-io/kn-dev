@@ -24,7 +24,7 @@ async fn signed_in(s: &Stack, email: &str) -> SignedIn {
 }
 
 /// A `kn.inval.principal.<userId>` event as core's outbox publishes it.
-fn principal_event(tenant: Uuid, user: Uuid) -> (String, String, Vec<u8>) {
+pub(crate) fn principal_event(tenant: Uuid, user: Uuid) -> (String, String, Vec<u8>) {
     let event = json!({
         "eventId": Uuid::now_v7(),
         "eventType": "kn.cache.invalidated",
@@ -230,6 +230,7 @@ async fn reloaded_applies_the_tenant_rule(pool: PgPoolOptions, connect: PgConnec
         reloaded,
         &s.h.state.hasher,
         &s.h.state.core_keys,
+        &s.h.state.job_calls,
     );
     dispatcher.deliver(kn_nats::testing::reloaded_delivery()).await.unwrap();
     assert!(

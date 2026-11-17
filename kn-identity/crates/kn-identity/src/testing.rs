@@ -63,6 +63,11 @@ pub(crate) struct StubCore {
     grant_key_fetches: AtomicUsize,
     sign_in: Mutex<SignInStub>,
     sign_in_reads: Mutex<Vec<(Uuid, Vec<String>)>>,
+    apps: Mutex<Vec<crate::core_client::ConnectedApp>>,
+    apps_failing: std::sync::atomic::AtomicBool,
+    covers: Mutex<HashMap<Uuid, bool>>,
+    app_reads: Mutex<Vec<(Uuid, Uuid, Option<Uuid>)>>,
+    module_call_keys: Mutex<Vec<u8>>,
 }
 
 /// What the stub answers to the sign-in data read (kn-dev spec p5/02 C7).
@@ -189,6 +194,53 @@ impl StubCore {
 
     pub(crate) fn peak_principal_reads(&self) -> usize {
         self.principal_peak.load(Ordering::SeqCst)
+    }
+
+    /// Adds or replaces a connected app (by tenant and `client_id`), as core's internal read
+    /// answers it (kn-dev spec p5/08 C4).
+    pub(crate) fn put_app(&self, app: crate::core_client::ConnectedApp) {
+        let mut apps = self.apps.lock().unwrap();
+        apps.retain(|a| !(a.tenant_id == app.tenant_id && a.client_id == app.client_id));
+        apps.push(app);
+    }
+
+    /// Removes a connected app.
+    pub(crate) fn remove_app(&self, tenant: Uuid, client_id: &str) {
+        self.apps
+            .lock()
+            .unwrap()
+            .retain(|a| !(a.tenant_id == tenant && a.client_id == client_id));
+    }
+
+    /// The app row of `client_id`.
+    pub(crate) fn connected_app_row(&self, tenant: Uuid, client_id: &str) -> Option<crate::core_client::ConnectedApp> {
+        self.apps
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|a| a.tenant_id == tenant && a.client_id == client_id)
+            .cloned()
+    }
+
+    /// Makes both connected-app reads fail (or succeed again).
+    pub(crate) fn fail_connected_apps(&self, failing: bool) {
+        self.apps_failing.store(failing, Ordering::SeqCst);
+    }
+
+    /// Whether a caller covers the app's grants (`callerCovers`; default `true`).
+    pub(crate) fn set_covers(&self, app: Uuid, covers: bool) {
+        self.covers.lock().unwrap().insert(app, covers);
+    }
+
+    /// Every one-row app read: tenant, app, caller.
+    pub(crate) fn app_reads(&self) -> Vec<(Uuid, Uuid, Option<Uuid>)> {
+        self.app_reads.lock().unwrap().clone()
+    }
+
+    /// Serves `keys` as core's `module-call` JWKS.
+    pub(crate) fn serve_module_call_keys(&self, keys: &[&kn_jose::jws::SigningKey]) {
+        let set = kn_jose::jwk::KeySet::new(keys.iter().map(|k| k.public_key().clone()).collect());
+        *self.module_call_keys.lock().unwrap() = serde_json::to_vec(&set.document()).unwrap();
     }
 
     /// Adds an `ACTIVE` tenant; answers its id.
@@ -539,6 +591,89 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn connected_apps<'a>(
+        &'a self,
+        tenant: Option<Uuid>,
+        after: Option<&'a str>,
+    ) -> BoxFuture<'a, Result<crate::core_client::ConnectedAppPage, CoreError>> {
+        Box::pin(async move {
+            if self.apps_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("stub failing".to_owned()));
+            }
+            let routable: HashSet<Uuid> = self
+                .tenants
+                .lock()
+                .unwrap()
+                .values()
+                .filter(|t| t.is_routable())
+                .map(|t| t.id)
+                .collect();
+            let mut rows: Vec<_> = self
+                .apps
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|a| routable.contains(&a.tenant_id) && tenant.is_none_or(|t| t == a.tenant_id))
+                .cloned()
+                .collect();
+            rows.sort_by_key(|a| (a.tenant_id, a.app_id));
+            // Pages of two, so a test exercises the cursor.
+            let cursor = |a: &crate::core_client::ConnectedApp| format!("{}.{}", a.tenant_id, a.app_id);
+            let start = after.map_or(0, |after| {
+                rows.iter()
+                    .position(|a| cursor(a) == after)
+                    .map_or(rows.len(), |i| i + 1)
+            });
+            let page: Vec<_> = rows.iter().skip(start).take(2).cloned().collect();
+            let next = (start + page.len() < rows.len())
+                .then(|| page.last().map(cursor))
+                .flatten();
+            Ok(crate::core_client::ConnectedAppPage { data: page, next })
+        })
+    }
+
+    fn connected_app(
+        &self,
+        tenant: Uuid,
+        app: Uuid,
+        caller: Option<Uuid>,
+    ) -> BoxFuture<'_, Result<crate::core_client::ConnectedApp, CoreError>> {
+        Box::pin(async move {
+            self.app_reads.lock().unwrap().push((tenant, app, caller));
+            if self.apps_failing.load(Ordering::SeqCst) {
+                return Err(CoreError::Unavailable("stub failing".to_owned()));
+            }
+            let routable = self
+                .tenants
+                .lock()
+                .unwrap()
+                .get(&tenant)
+                .is_some_and(|t| t.is_routable());
+            let found = self
+                .apps
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|a| a.tenant_id == tenant && a.app_id == app)
+                .cloned();
+            let mut found = found.filter(|_| routable).ok_or(CoreError::NotFound)?;
+            if caller.is_some() {
+                found.caller_covers = Some(self.covers.lock().unwrap().get(&app).copied().unwrap_or(true));
+            }
+            Ok(found)
+        })
+    }
+
+    fn module_call_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
+        Box::pin(async move {
+            let body = self.module_call_keys.lock().unwrap().clone();
+            if body.is_empty() {
+                return Ok(bytes::Bytes::from_static(b"{\"keys\":[]}"));
+            }
+            Ok(bytes::Bytes::from(body))
+        })
+    }
+
     fn principal_grant_jwks(&self) -> BoxFuture<'_, Result<bytes::Bytes, CoreError>> {
         Box::pin(async move {
             self.grant_key_fetches.fetch_add(1, Ordering::SeqCst);
@@ -829,6 +964,8 @@ pub(crate) async fn harness_with_notify(
     settings.settings().load().await.unwrap();
     settings.observe();
     let tenants = Tenants::new(core.clone());
+    let connected_apps = crate::connected_apps::ConnectedApps::new(core.clone());
+    connected_apps.load().await.unwrap();
     let kv = Arc::new(MemoryKv::new());
     let signer = TestSigner::new();
     let clock = Arc::new(ManualClock::new());
@@ -841,8 +978,10 @@ pub(crate) async fn harness_with_notify(
         internal_token: Secret::new(INTERNAL_TOKEN.to_owned()),
         settings,
         tenants,
+        connected_apps,
         core: core.clone(),
         core_keys: crate::core_keys::cache(core.clone()),
+        job_calls: crate::retention::JobCalls::new(core.clone()),
         delivery_key: crate::delivery::crypto::Key::derive(&Secret::new([9; 32])).unwrap(),
         notify: notify.unwrap_or_else(|| {
             crate::delivery::notify::Client::of_identity(
@@ -891,6 +1030,21 @@ impl Harness {
             self.state.tenants.load().await.unwrap();
         }
         id
+    }
+
+    /// Puts `app` in core and reloads the app registry the way a `reloaded` delivery would.
+    pub(crate) async fn app(&self, app: crate::core_client::ConnectedApp) {
+        self.core.put_app(app);
+        self.reload_apps().await;
+    }
+
+    /// Reloads every tenant's apps, as a `reloaded` delivery would (no reconcile).
+    pub(crate) async fn reload_apps(&self) {
+        self.state
+            .connected_apps
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
     }
 
     /// A tenant context as a handler gets it (the tenant must be in the registry).

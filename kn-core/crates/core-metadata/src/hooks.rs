@@ -13,6 +13,10 @@
 //! - **defaults** (stage 6, create): fill absent values from data, e.g. slice p1/04's
 //!   `tenancy.default-tier` for `tenants.edition` (C32).
 //! - **validator** (stage 8): field errors, or a refusal (`403`, C23).
+//! - **pre-store** (stage 9a, create and update, after quota; kn-dev spec p5/08 C14): with the
+//!   transaction and the stored row, sets system-maintained values of a record that passed every
+//!   check, writing the rows they name through the pipeline first (an app's service principal),
+//!   so the write's answer carries them. Its events join the write's.
 //! - **rules** (stage 8a, every collection, spec p2/26): the record against the collection's
 //!   validation rules, after the validators and before quota. Every actor but a platform writer.
 //! - **effect** (stage 10b, spec p1/07 review 2026-11-01): after the store, in the same
@@ -24,7 +28,7 @@
 //! - **ownership** (no stage; spec p2/08 → Tree membership): whether the platform owns a row,
 //!   so its provenance is `platform`. The same predicate as the type's `403`, so the two agree.
 //!
-//! Access, normalize, defaults, validator and delete-guard hooks declare the stored fields they
+//! Access, normalize, defaults, validator, pre-store and delete-guard hooks declare the stored fields they
 //! read ([`StoredRead`], spec p2/24 §1): a hook can answer from a field the caller cannot see, so
 //! the bundle compile closes the trigger for that caller. There is no default: a new hook states
 //! its reads, and an empty answer is a reviewed statement.
@@ -163,6 +167,22 @@ pub trait DefaultsHook: Send + Sync {
         tx: &'a mut Tx<'_, '_>,
         record: &'a mut Record,
     ) -> BoxFuture<'a, Result<(), WriteError>>;
+
+    /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
+}
+
+/// Stage 9a, create and update: sets values of a record that passed every check.
+pub trait PreStoreHook: Send + Sync {
+    /// Sets values on `body` (on update the attributes written; `before` the stored row). Returns
+    /// the events of the rows it wrote.
+    fn before_store<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        before: Option<&'a Record>,
+        body: &'a mut Record,
+    ) -> BoxFuture<'a, Result<Vec<PendingReceipt>, WriteError>>;
 
     /// The stored fields this hook reads when bound to `collection` (spec p2/24 §1).
     fn reads(&self, collection: &Collection) -> Vec<StoredRead>;
@@ -311,6 +331,8 @@ pub struct CollectionHooks {
     pub defaults: Vec<(String, Arc<dyn DefaultsHook>)>,
     /// Stage 8.
     pub validators: Vec<(String, Arc<dyn ValidatorHook>)>,
+    /// Stage 9a.
+    pub pre_store: Vec<(String, Arc<dyn PreStoreHook>)>,
     /// Stage 10b.
     pub effects: Vec<(String, Arc<dyn EffectHook>)>,
     /// Before a delete.
@@ -382,6 +404,7 @@ impl Hooks {
         reads.extend(hooks.normalizers.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.extend(hooks.defaults.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.extend(hooks.validators.iter().flat_map(|(_, hook)| hook.reads(collection)));
+        reads.extend(hooks.pre_store.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.extend(hooks.delete_guards.iter().flat_map(|(_, hook)| hook.reads(collection)));
         reads.sort();
         reads.dedup();
@@ -405,6 +428,7 @@ impl Hooks {
             add("normalize", hooks.normalizers.iter().map(|(n, _)| n).collect());
             add("defaults", hooks.defaults.iter().map(|(n, _)| n).collect());
             add("validator", hooks.validators.iter().map(|(n, _)| n).collect());
+            add("pre-store", hooks.pre_store.iter().map(|(n, _)| n).collect());
             add("effect", hooks.effects.iter().map(|(n, _)| n).collect());
             add("delete-guard", hooks.delete_guards.iter().map(|(n, _)| n).collect());
             add("delete-effect", hooks.delete_effects.iter().map(|(n, _)| n).collect());
@@ -472,6 +496,13 @@ impl HooksBuilder {
     #[must_use]
     pub fn defaults(mut self, collection: &str, name: &str, hook: Arc<dyn DefaultsHook>) -> Self {
         self.entry(collection).defaults.push((name.to_owned(), hook));
+        self
+    }
+
+    /// Binds a pre-store hook named `name` to `collection` (stage 9a).
+    #[must_use]
+    pub fn pre_store(mut self, collection: &str, name: &str, hook: Arc<dyn PreStoreHook>) -> Self {
+        self.entry(collection).pre_store.push((name.to_owned(), hook));
         self
     }
 

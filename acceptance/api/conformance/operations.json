@@ -327,6 +327,165 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/module-signing-key-rotations",
+      "operationId": "listModuleSigningKeyRotations",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[purpose]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/module-signing-key-rotations",
+      "operationId": "rotateModuleSigningKey",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-key-rotations/{id}",
+      "operationId": "getModuleSigningKeyRotation",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-keys",
+      "operationId": "listModuleSigningKeys",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[purpose]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-signing-keys/{id}",
+      "operationId": "getModuleSigningKey",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-versions",
+      "operationId": "listPlatformModuleVersions",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[module-versions]",
+        "filter[moduleId]",
+        "filter[source]",
+        "filter[tier]",
+        "filter[withdrawn]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/module-versions",
+      "operationId": "registerModuleVersion",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "getPlatformModuleVersion",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[module-versions]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "updatePlatformModuleVersion",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/module-versions/{id}",
+      "operationId": "deletePlatformModuleVersion",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/platform-admins",
       "operationId": "listPlatformAdmins",
       "caller": "platform",
@@ -375,6 +534,124 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/core/platform-admin.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credential-tests",
+      "operationId": "listPlatformCredentialTests",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[credential]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/platform-credential-tests",
+      "operationId": "createPlatformCredentialTest",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credential-tests/{id}",
+      "operationId": "getPlatformCredentialTest",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credentials",
+      "operationId": "listPlatformCredentials",
+      "caller": "platform",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[name]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/platform-credentials",
+      "operationId": "createPlatformCredential",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "getPlatformCredential",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "updatePlatformCredential",
+      "caller": "platform",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/platform-credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/platform-credentials/{id}",
+      "operationId": "deletePlatformCredential",
+      "caller": "platform",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/platform-credentials.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -821,6 +1098,135 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/approval-assignments",
+      "operationId": "listApprovalAssignments",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[approver]",
+        "filter[collection]",
+        "filter[record]",
+        "filter[request]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-assignments/{id}",
+      "operationId": "getApprovalAssignment",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/approval-assignments/{id}",
+      "operationId": "decideApprovalAssignment",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-requests",
+      "operationId": "listApprovalRequests",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[collection]",
+        "filter[process]",
+        "filter[record]",
+        "filter[status]",
+        "filter[submittedBy]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/approval-requests",
+      "operationId": "createApprovalRequest",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/approval-requests/{id}",
+      "operationId": "getApprovalRequest",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/approval-requests/{id}",
+      "operationId": "updateApprovalRequest",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/approvals.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/collection-definitions",
       "operationId": "listCollectionDefinitions",
       "caller": "member",
@@ -873,6 +1279,458 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/core/collections.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/config-git-pushes",
+      "operationId": "listConfigGitPushes",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[environment]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-git.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/config-git-pushes",
+      "operationId": "createConfigGitPush",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/config-git.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/config-git-pushes/{id}",
+      "operationId": "getConfigGitPush",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/config-git.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-tests",
+      "operationId": "listCredentialTests",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[credential]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/credential-tests",
+      "operationId": "createCredentialTest",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-tests/{id}",
+      "operationId": "getCredentialTest",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-types",
+      "operationId": "listCredentialTypes",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[key]",
+        "filter[owner]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credential-types/{id}",
+      "operationId": "getCredentialType",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credentials",
+      "operationId": "listCredentials",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[active]",
+        "filter[credentialType]",
+        "filter[name]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/credentials",
+      "operationId": "createCredential",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/credentials/{id}",
+      "operationId": "getCredential",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/credentials/{id}",
+      "operationId": "updateCredential",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/credentials/{id}",
+      "operationId": "deleteCredential",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/credentials.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-run-steps/{id}",
+      "operationId": "getFlowRunStep",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs",
+      "operationId": "listFlowRuns",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[collection]",
+        "filter[flow]",
+        "filter[jobRun]",
+        "filter[parentRun]",
+        "filter[record]",
+        "filter[retryOf]",
+        "filter[status]",
+        "filter[test]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-runs",
+      "operationId": "createFlowRun",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/_aggregate",
+      "operationId": "aggregateFlowRuns",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[collection]",
+        "filter[record]"
+      ],
+      "parameters": [
+        {
+          "name": "groupBy",
+          "required": false
+        }
+      ],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/{id}",
+      "operationId": "getFlowRun",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/flow-runs/{id}",
+      "operationId": "cancelFlowRun",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/{id}/signals",
+      "operationId": "listFlowRunSignals",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-runs/{id}/steps",
+      "operationId": "listFlowRunSteps",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[stateName]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-signals",
+      "operationId": "listFlowSignals",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[run]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/flow-signals",
+      "operationId": "createFlowSignal",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/flow-runs.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/flow-signals/{id}",
+      "operationId": "getFlowSignal",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/flow-runs.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -1205,6 +2063,147 @@
     },
     {
       "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-credential-reads",
+      "operationId": "createModuleCredentialRead",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted answer that carries a secret; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-events",
+      "operationId": "createModuleEvent",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-events.yaml",
+      "noLocation": "Nonpersisted answer; the event goes to the stream through the outbox and has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-task-heartbeats",
+      "operationId": "createModuleTaskHeartbeat",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted answer that carries a token; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-tasks/{id}",
+      "operationId": "getModuleTask",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-tasks.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/module-tasks/{id}",
+      "operationId": "completeModuleTask",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-tasks.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-versions",
+      "operationId": "listModuleVersions",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[module-versions]",
+        "filter[moduleId]",
+        "filter[source]",
+        "filter[tier]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/module-versions",
+      "operationId": "fetchModuleVersion",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-versions/{id}",
+      "operationId": "getModuleVersion",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[module-versions]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/module-versions/{id}",
+      "operationId": "deleteModuleVersion",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-versions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
       "method": "GET",
       "path": "/api/notify/email-messages",
       "operationId": "listEmailMessages",
@@ -1218,8 +2217,11 @@
       ],
       "familyParameters": [
         "fields[email-messages]",
+        "filter[flowRun]",
+        "filter[module]",
         "filter[recordType]",
         "filter[record]",
+        "filter[relay]",
         "filter[source]",
         "filter[status]",
         "filter[templateKey]",
@@ -1261,6 +2263,228 @@
       "parameters": [],
       "success": 200,
       "file": "openapi/notify/email-messages.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/port-calls",
+      "operationId": "createPortCall",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/port-calls.yaml",
+      "noLocation": "Nonpersisted answer; a port call is not stored and has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-applies",
+      "operationId": "listTenantModuleApplies",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[moduleId]",
+        "filter[operation]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-applies",
+      "operationId": "applyTenantModulePlan",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-applies/{id}",
+      "operationId": "getTenantModuleApply",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-dead-letter-replays",
+      "operationId": "createTenantModuleDeadLetterReplay",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-events.yaml",
+      "noLocation": "Nonpersisted replay; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-dead-letters",
+      "operationId": "listTenantModuleDeadLetters",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[subscription]",
+        "filter[tenantModule]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-events.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-module-dead-letters/{id}",
+      "operationId": "getTenantModuleDeadLetter",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-events.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/tenant-module-dead-letters/{id}",
+      "operationId": "deleteTenantModuleDeadLetter",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/core/module-events.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-health-checks",
+      "operationId": "createTenantModuleHealthCheck",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-tasks.yaml",
+      "noLocation": "Nonpersisted check; its fresh resource id has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/tenant-module-plans",
+      "operationId": "planTenantModule",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml",
+      "noLocation": "a plan is not stored"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-modules",
+      "operationId": "listTenantModules",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields",
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[{type}]",
+        "filter[enabled]",
+        "filter[moduleId]",
+        "filter[status]",
+        "page[number]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/tenant-modules/{id}",
+      "operationId": "getTenantModule",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[{type}]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/tenant-modules/{id}",
+      "operationId": "updateTenantModule",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/tenant-modules.yaml"
     },
     {
       "server": "/{tenantSlug}",
@@ -1630,6 +2854,111 @@
       "success": 201,
       "file": "openapi/identity/admin.yaml",
       "noLocation": "The link is shown once and has no read URL (spec p2/40 A23)."
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-grants",
+      "operationId": "listConnectedAppGrants",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "filter[active]",
+        "filter[connectedApp]",
+        "page[after]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-grants/{id}",
+      "operationId": "getConnectedAppGrant",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/connected-app-grants/{id}",
+      "operationId": "revokeConnectedAppGrant",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-secrets",
+      "operationId": "listConnectedAppSecrets",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[connectedApp]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/connected-app-secrets",
+      "operationId": "mintConnectedAppSecret",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/connected-app-secrets/{id}",
+      "operationId": "getConnectedAppSecret",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/connected-app-secrets/{id}",
+      "operationId": "deleteConnectedAppSecret",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/connected-apps.yaml"
     },
     {
       "server": "{issuer}",

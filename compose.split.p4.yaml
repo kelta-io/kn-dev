@@ -31,7 +31,9 @@ services:
       # kn-notify is a native module (spec p4/07 C15, C16): core calls its action, job, port and
       # smtp-login credential test as signed calls under /modules/kn-notify on its internal
       # listener.
-      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify
+      # kn-identity is one too, for its retention job (kn-dev spec p5/08 C24), on its internal
+      # listener.
+      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity
     depends_on:
       # Core reads the registry's distribution versions at startup only (spec p4/07 D7), so it
       # starts once kn-notify's migrate registered kn-notify's version (`seed-notify-module`).

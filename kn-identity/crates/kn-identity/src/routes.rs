@@ -23,7 +23,7 @@ use kn_service::{RequestId, RouteEntry, Routes};
 use crate::oidc::{authorize, logout, revocation, signin, token, userinfo};
 use crate::password::{change, forced};
 use crate::web::{AppState, api_error};
-use crate::{claim, direct, oidc, preflight};
+use crate::{claim, connected_apps, direct, oidc, preflight};
 
 /// kn-identity's JSON:API routes (spec p2/40 D1): rule 2 of the agent guide covers them.
 pub const JSON_API_PATHS: &[&str] = &[
@@ -32,6 +32,10 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/user-invitations",
     "/{slug}/admin-password-resets",
     "/{slug}/user-delivery-work/{operationId}",
+    "/{slug}/connected-app-secrets",
+    "/{slug}/connected-app-secrets/{id}",
+    "/{slug}/connected-app-grants",
+    "/{slug}/connected-app-grants/{id}",
 ];
 
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
@@ -97,11 +101,31 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
         "/{slug}/user-delivery-work/{operationId}",
         Credential::NoBearer,
     ),
+    ("POST", "/{slug}/connected-app-secrets", Credential::OidcAssertion),
+    ("GET", "/{slug}/connected-app-secrets", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/connected-app-secrets", Credential::NoBearer),
+    ("GET", "/{slug}/connected-app-secrets/{id}", Credential::OidcAssertion),
+    (
+        "DELETE",
+        "/{slug}/connected-app-secrets/{id}",
+        Credential::OidcAssertion,
+    ),
+    ("OPTIONS", "/{slug}/connected-app-secrets/{id}", Credential::NoBearer),
+    ("GET", "/{slug}/connected-app-grants", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/connected-app-grants", Credential::NoBearer),
+    ("GET", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
+    ("DELETE", "/{slug}/connected-app-grants/{id}", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/connected-app-grants/{id}", Credential::NoBearer),
 ];
 
-/// Neither JSON:API route takes a query parameter.
+/// The JSON:API routes that take no query parameter.
 static NO_QUERY: Policy = Policy::NONE;
 static WORK_QUERY: Policy = Policy::NONE.params(&["tenantId"]);
+/// The secrets list: `filter[connectedApp]` (kn-dev spec p5/08 C7).
+static SECRETS_QUERY: Policy = Policy::NONE.filter();
+/// The grants list: `filter[connectedApp]`, `filter[active]`, `sort=-createdAt`, `page[after]`,
+/// `page[size]` (kn-dev spec p5/08 C20).
+static GRANTS_QUERY: Policy = Policy::NONE.filter().sort().cursor();
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -147,6 +171,45 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
             "/{slug}/user-delivery-work/{operationId}",
             preflight::user_delivery_work,
         )
+        .post_api(
+            "/{slug}/connected-app-secrets",
+            &NO_QUERY,
+            connected_apps::routes::create_secret,
+        )
+        .get_api(
+            "/{slug}/connected-app-secrets",
+            &SECRETS_QUERY,
+            connected_apps::routes::list_secrets,
+        )
+        .options("/{slug}/connected-app-secrets", preflight::connected_app_secrets)
+        .get_api(
+            "/{slug}/connected-app-secrets/{id}",
+            &NO_QUERY,
+            connected_apps::routes::get_secret,
+        )
+        .delete_api(
+            "/{slug}/connected-app-secrets/{id}",
+            &NO_QUERY,
+            connected_apps::routes::delete_secret,
+        )
+        .options("/{slug}/connected-app-secrets/{id}", preflight::connected_app_item)
+        .get_api(
+            "/{slug}/connected-app-grants",
+            &GRANTS_QUERY,
+            connected_apps::routes::list_grants,
+        )
+        .options("/{slug}/connected-app-grants", preflight::connected_app_grants)
+        .get_api(
+            "/{slug}/connected-app-grants/{id}",
+            &NO_QUERY,
+            connected_apps::routes::get_grant,
+        )
+        .delete_api(
+            "/{slug}/connected-app-grants/{id}",
+            &NO_QUERY,
+            connected_apps::routes::delete_grant,
+        )
+        .options("/{slug}/connected-app-grants/{id}", preflight::connected_app_item)
         .method_not_allowed_fallback(method_not_allowed)
 }
 
@@ -225,7 +288,7 @@ mod tests {
         }
     }
 
-    /// Spec p2/40: both JSON:API routes (and any `/api` route, of which there is none) carry a
+    /// Spec p2/40: every JSON:API route (and any `/api` route, of which there is none) carries a
     /// negotiation policy.
     #[test]
     fn api_routes_have_a_policy() {
@@ -236,7 +299,10 @@ mod tests {
         for path in super::JSON_API_PATHS {
             assert!(
                 table.iter().any(|e| e.method
-                    == (if *path == "/{slug}/user-delivery-work/{operationId}" {
+                    == (if *path == "/{slug}/user-delivery-work/{operationId}"
+                        || path.starts_with("/{slug}/connected-app-grants")
+                        || path.ends_with("/{id}")
+                    {
                         "GET"
                     } else {
                         "POST"

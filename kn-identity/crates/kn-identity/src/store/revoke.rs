@@ -70,6 +70,16 @@ pub enum Reason {
     UserInactive,
     /// The tenant left `ACTIVE`.
     TenantInactive,
+    /// The grant's connected app was deleted (kn-dev spec p5/08 C10).
+    ClientDeleted,
+    /// The grant's connected app was set inactive (C10).
+    ClientInactive,
+    /// The connected app no longer allows the grant: a narrower scope, or no refresh (C10).
+    ClientChanged,
+    /// An admin revoked the app grant (C21).
+    AdminRevoke,
+    /// The app passed its cap of live machine grants; the oldest was revoked (C12).
+    GrantLimit,
 }
 
 impl Reason {
@@ -84,6 +94,11 @@ impl Reason {
             Self::AdminReset => "admin-reset",
             Self::UserInactive => "user-inactive",
             Self::TenantInactive => "tenant-inactive",
+            Self::ClientDeleted => "client-deleted",
+            Self::ClientInactive => "client-inactive",
+            Self::ClientChanged => "client-changed",
+            Self::AdminRevoke => "admin-revoke",
+            Self::GrantLimit => "grant-limit",
         }
     }
 }
@@ -322,6 +337,9 @@ impl Revocations {
                 "grant revoked"
             );
             crate::metrics::grant_revoked(grant.reason, grant.markers);
+            if crate::connected_apps::is_app_client(&grant.client_id) {
+                crate::metrics::connected_app_revocation(grant.reason.as_str());
+            }
         }
         grants
     }

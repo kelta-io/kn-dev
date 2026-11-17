@@ -9,7 +9,7 @@
   ],
   "displayField": "displayName",
   "immutableFields": [
-    "type"
+    "clientType"
   ],
   "readPermission": [
     "MANAGE_CONNECTED_APPS"
@@ -47,7 +47,7 @@
       "description": "What the app is for."
     },
     {
-      "name": "type",
+      "name": "clientType",
       "type": "STRING",
       "required": true,
       "enum": [

@@ -117,7 +117,7 @@ export const connectedAppSecretsAction: RecordAction & { readonly messages: Mess
   key: 'core.connected-apps.secrets',
   labelKey: 'core.connectedApps.secretsAction',
   visible: ({ permissions, record }) =>
-    permissions.systemPermissions.MANAGE_CONNECTED_APPS === true && record.attributes.type !== 'public',
+    permissions.systemPermissions.MANAGE_CONNECTED_APPS === true && record.attributes.clientType !== 'public',
   Dialog: ConnectedAppSecretsDialog,
   messages: SETUP_MESSAGES,
 };

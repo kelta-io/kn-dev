@@ -50,9 +50,11 @@ race revokes the grant (`identity.grant` by `code_hash`) and answers `invalid_gr
 older than 300 s, from a purged session, or of a user whose status changed after the session is
 `invalid_grant`.
 
-The public endpoint serves no other grant: any other `grant_type`, the JWT bearer grant
-included, is `400` `unsupported_grant_type` before client authentication, and discovery's
-`grant_types_supported` is `["authorization_code", "refresh_token"]`. A service principal's token
+The public endpoint also serves `client_credentials` for a confidential connected app (kn-dev
+spec p5/08 C11, `connected-apps.md`) and no other grant: any other `grant_type`, the JWT bearer
+grant included, is `400` `unsupported_grant_type` before client authentication, and discovery's
+`grant_types_supported` is `["authorization_code", "refresh_token", "client_credentials"]` and
+`scopes_supported` adds `api`. A service principal's token
 comes from the internal listener's `POST /internal/oauth2/token` (`service-tokens.md`).
 
 ## Tokens and userinfo

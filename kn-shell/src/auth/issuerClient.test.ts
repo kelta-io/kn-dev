@@ -89,7 +89,9 @@ describe('the issuer client', () => {
     }
     const { fetch, calls } = fakeFetch({
       [`${ISSUER}/connected-app-secrets`]: (call) =>
-        call.method === 'POST' ? json(201, { data: { type: 'connected-app-secrets', id: 's1' } }) : json(200, { data: [] }),
+        call.method === 'POST'
+          ? json(201, { data: { type: 'connected-app-secrets', id: 's1' } })
+          : json(200, { data: [] }),
       [`${ISSUER}/connected-app-secrets/s1`]: () => new Response(null, { status: 204 }),
       [`${ISSUER}/connected-app-grants`]: () => json(200, { data: [] }),
       [`${ISSUER}/connected-app-grants/g1`]: () => new Response(null, { status: 204 }),

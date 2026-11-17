@@ -397,8 +397,9 @@ impl Verifier {
             (None, None) => (None, None),
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
-                let amr =
-                    Amr::parse(amr).ok_or(AssertionError::Malformed("amr is not oidc, pat, service, delegated or app"))?;
+                let amr = Amr::parse(amr).ok_or(AssertionError::Malformed(
+                    "amr is not oidc, pat, service, delegated or app",
+                ))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
@@ -1085,9 +1086,18 @@ mod tests {
         let (signer, verifier) = setup();
         assert_eq!(Amr::parse("app"), Some(Amr::App));
         assert_eq!(Amr::App.as_str(), "app");
-        let assertion = verify_at(&verifier, &signer.sign_claims(&with(claims(), "amr", json!("app"))), NOW).unwrap();
+        let assertion = verify_at(
+            &verifier,
+            &signer.sign_claims(&with(claims(), "amr", json!("app"))),
+            NOW,
+        )
+        .unwrap();
         assert_eq!(assertion.amr, Some(Amr::App));
-        let with_credential = with(with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)), "cjti", json!("j-1"));
+        let with_credential = with(
+            with(with(claims(), "amr", json!("app")), "cexp", json!(NOW + 600)),
+            "cjti",
+            json!("j-1"),
+        );
         assert!(matches!(
             verify_at(&verifier, &signer.sign_claims(&with_credential), NOW),
             Err(AssertionError::Malformed(_))

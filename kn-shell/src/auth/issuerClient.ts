@@ -130,7 +130,8 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
   };
   const post = (path: BearerIssuerPath, document: unknown, signal?: AbortSignal): Promise<IssuerAnswer> =>
     send('POST', `${issuer}${path}`, document, signal);
-  const member = (resource: BearerIssuerResource, id: string): string => `${issuer}${resource}/${encodeURIComponent(id)}`;
+  const member = (resource: BearerIssuerResource, id: string): string =>
+    `${issuer}${resource}/${encodeURIComponent(id)}`;
   const collection = (resource: BearerIssuerResource, query: Readonly<Record<string, string>>): string =>
     `${issuer}${resource}?${new URLSearchParams(query).toString()}`;
   return {

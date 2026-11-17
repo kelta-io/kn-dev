@@ -41,6 +41,12 @@
 /kn-core/crates/core-identity-data/src/users.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-identity-data/src/pats.rs @cklinker
+# spec p5/08: an app's clientId and the combination rules that keep a public client from client_credentials (C2, C3)
+/kn-core/crates/core-identity-data/src/connected_apps.rs @cklinker
+# spec p5/08: the tests of the app rules (C2, C3)
+/kn-core/crates/core-identity-data/src/connected_apps/ @cklinker
+# spec p5/08: kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)
+/kn-core/crates/kn-core/src/connected_apps.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-settings/src/authz.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)

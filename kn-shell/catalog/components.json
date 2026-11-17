@@ -2416,6 +2416,16 @@
               "type": "ui-routes"
             }
           },
+          "readOnlyFields": {
+            "description": "Fields shown as values above an item's form, such as a system-maintained id.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Read-only fields",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 7
+          },
           "recordRoute": {
             "title": "Item route",
             "type": "string",

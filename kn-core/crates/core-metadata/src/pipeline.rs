@@ -1478,12 +1478,18 @@ impl Pipeline {
             body.insert("updatedBy".into(), actor_id);
         }
         crate::auto_number::assign(tx, request, collection, &mut body).await?;
+        // 9a: after the id, so a hook can name the row.
+        let mut stored_first = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let context = self.context(collection, request);
+            stored_first.extend(hook.before_store(context, tx, None, &mut body).await?);
+        }
         // 10.
         let sealed = protected.seal(self.field_keys.as_deref(), tenant.map(|t| t.as_uuid()), collection, id)?;
         let stored = store::insert_sealed(tx, collection, &body, &sealed).await?;
         // 10b.
         let own = effects;
-        let mut effects = Vec::new();
+        let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, None, &stored).await?);
@@ -1649,6 +1655,12 @@ impl Pipeline {
             .map_err(|e| self.redacted(request, collection, Write::Update, e))?;
         // 8b.
         self.quota(tx, request, collection, Some(&before), &body).await?;
+        // 9a.
+        let mut stored_first = Vec::new();
+        for (_, hook) in &self.hooks.of(collection.name()).pre_store {
+            let context = self.context(collection, request);
+            stored_first.extend(hook.before_store(context, tx, Some(&before), &mut body).await?);
+        }
         // 9.
         if collection.field("updatedAt").is_some() {
             let tenant = tx.tenant();
@@ -1672,7 +1684,7 @@ impl Pipeline {
             .await?
             .ok_or(WriteError::NotFound)?;
         // 10b.
-        let mut effects = Vec::new();
+        let mut effects = stored_first;
         for (_, hook) in &self.hooks.of(collection.name()).effects {
             let context = self.context(collection, request);
             effects.extend(hook.after_write(context, tx, Some(&before), &stored).await?);

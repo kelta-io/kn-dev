@@ -66,7 +66,7 @@ async fn run(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Strin
     // client authentication.
     let token = take_secret(&mut form, "token");
     // 1. Client authentication.
-    let (client, with_secret) = authenticated_client(state, headers, &form).await?;
+    let (client, with_secret) = authenticated_client(state, ctx, headers, &form).await?;
     let token = token.map_err(|_| TokenError::BadRequest("invalid_request", "A parameter is repeated."))?;
     // 2. The token; for a cookie client, the Origin rule and the cookie.
     let presented = if client.refresh_token_cookie {

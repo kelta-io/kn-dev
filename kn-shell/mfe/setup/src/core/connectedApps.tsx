@@ -299,7 +299,10 @@ export function ConnectedAppSecretsDialog({ record, close }: RecordActionProps):
           />
         )}
         {minted === null ? null : (
-          <div className="flex flex-col gap-2 rounded-md border border-border p-3" data-testid="connected-app-secret-created">
+          <div
+            className="flex flex-col gap-2 rounded-md border border-border p-3"
+            data-testid="connected-app-secret-created"
+          >
             <p className="text-sm">{t('core.connectedApps.copyNow')}</p>
             <Input
               readOnly

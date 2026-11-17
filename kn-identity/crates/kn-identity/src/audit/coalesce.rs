@@ -103,7 +103,8 @@ const REPEAT: &str = "UPDATE identity.audit_window SET observed = observed + 1 \
      WHERE tenant_id = $1 AND key_hash = $2";
 
 const OPEN_WINDOWS: &str = "SELECT count(*) FROM identity.audit_window \
-     WHERE tenant_id = $1 AND NOT aggregate AND event_type <> 'service-token.issued'";
+     WHERE tenant_id = $1 AND NOT aggregate AND event_type <> 'service-token.issued' \
+     AND event_type NOT LIKE 'connected-app.%'";
 
 const OPEN: &str = "INSERT INTO identity.audit_window \
      (window_id, tenant_id, key_hash, event_type, reason, aggregate, login, user_id, target, client_ip, \
@@ -113,7 +114,7 @@ const OPEN: &str = "INSERT INTO identity.audit_window \
      ON CONFLICT (tenant_id, key_hash) DO UPDATE SET observed = identity.audit_window.observed + 1 \
      RETURNING (xmax = 0) AS inserted, (extract(epoch FROM ends_at) * 1000000)::bigint AS ends_at";
 
-fn timestamp(micros: i64) -> kn_audit::Result<Timestamp> {
+pub(crate) fn timestamp(micros: i64) -> kn_audit::Result<Timestamp> {
     Timestamp::from_microsecond(micros).map_err(|_| kn_audit::AuditError::Invalid("a window's deadline"))
 }
 
@@ -217,7 +218,7 @@ impl ServiceTokenIssue {
     }
 }
 
-const OPEN_SERVICE_TOKEN: &str = "INSERT INTO identity.audit_window \
+pub(crate) const OPEN_SERVICE_TOKEN: &str = "INSERT INTO identity.audit_window \
      (window_id, tenant_id, key_hash, event_type, reason, aggregate, login, user_id, target, client_ip, \
       first_event_id, closed_event_id, observed, ends_at, details) \
      VALUES ($1, $2, $3, $4, NULL, false, NULL, $5, $6, NULL, $7, $8, 1, \
@@ -495,9 +496,19 @@ const CLOSE: &str = "DELETE FROM identity.audit_window WHERE tenant_id = $1 AND 
 const EARLIEST: &str = "SELECT (extract(epoch FROM min(ends_at) - clock_timestamp()) * 1000)::bigint \
      FROM identity.audit_window WHERE tenant_id = $1";
 
-fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, AuditEvent)> {
+fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, Option<AuditEvent>)> {
     let window: Uuid = row.try_get("window_id")?;
     let event_type: String = row.try_get("event_type")?;
+    if crate::connected_apps::audit::is_window_type(&event_type) {
+        let observed: i64 = row.try_get("observed")?;
+        let ends = timestamp(row.try_get("ends_at")?)?;
+        let repeats = u64::try_from(observed - 1).unwrap_or(0);
+        let coalescing = Coalescing::closed(window, ends.to_string(), row.try_get("first_event_id")?, false);
+        let event = crate::connected_apps::audit::closed(row, &event_type, coalescing, repeats)?
+            .map(|builder| builder.id(row.try_get("closed_event_id")?).at(ends).build())
+            .transpose()?;
+        return Ok((window, event));
+    }
     let reason: Option<String> = row.try_get("reason")?;
     let aggregate: bool = row.try_get("aggregate")?;
     let login: Option<String> = row.try_get("login")?;
@@ -522,7 +533,7 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, AuditEve
             .at(ends)
             .observations(repeats + 1)
             .build()?;
-        return Ok((window, event));
+        return Ok((window, Some(event)));
     }
     let client = client_ip
         .and_then(|ip| ip.parse::<IpAddr>().ok())
@@ -541,7 +552,7 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, AuditEve
     .client(client)
     .observations(repeats + 1)
     .build()?;
-    Ok((window, event))
+    Ok((window, Some(event)))
 }
 
 /// Closes `tenant`'s windows past their deadline in one transaction, whatever the lane: a closed
@@ -558,8 +569,10 @@ async fn close_tenant(state: &Identity, scope: &kn_db::TenantScope) -> kn_audit:
     let mut staged = Staged::new();
     for row in &rows {
         let (window, event) = closed_event(row)?;
-        let decided: LaneDecided = queue.decide_window_close();
-        staged.enqueue_decided(queue, &mut tx, event, decided).await?;
+        if let Some(event) = event {
+            let decided: LaneDecided = queue.decide_window_close();
+            staged.enqueue_decided(queue, &mut tx, event, decided).await?;
+        }
         sqlx::query(CLOSE).bind(tenant).bind(window).execute(tx.conn()).await?;
     }
     let earliest: Option<i64> = sqlx::query_scalar(EARLIEST).bind(tenant).fetch_one(tx.conn()).await?;

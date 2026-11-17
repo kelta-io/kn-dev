@@ -40,11 +40,15 @@ pub struct Identity {
     pub settings: IdentitySettings,
     /// The tenant registry.
     pub tenants: Tenants,
+    /// Every tenant's connected apps (kn-dev spec p5/08 C9).
+    pub connected_apps: crate::connected_apps::ConnectedApps,
     /// Core's internal API.
     pub core: Arc<dyn CoreApi>,
     /// Core's `principal-grant` keys, which verify the service-token grant request (kn-dev spec
     /// p4/02 C20 (4)).
     pub core_keys: Arc<crate::core_keys::CoreKeys>,
+    /// The verifier of core's native job calls (kn-dev spec p5/08 C24).
+    pub job_calls: Arc<crate::retention::JobCalls>,
     /// Dedicated HKDF-derived AEAD key; never the raw bootstrap master key.
     pub delivery_key: crate::delivery::crypto::Key,
     /// Notify's authenticated private intake, called only outside SQL/locks.
@@ -78,6 +82,17 @@ impl std::fmt::Debug for Identity {
         f.debug_struct("Identity")
             .field("issuer", &self.issuer.as_str())
             .finish_non_exhaustive()
+    }
+}
+
+impl Identity {
+    /// The client `client_id` at `tenant`'s issuer (kn-dev spec p5/08 C9): `identity.clients`
+    /// first, then the tenant's active connected apps.
+    pub fn client(&self, tenant: uuid::Uuid, client_id: &str) -> Option<crate::clients::Client> {
+        self.settings
+            .platform()
+            .client(client_id)
+            .or_else(|| self.connected_apps.client(tenant, client_id))
     }
 }
 

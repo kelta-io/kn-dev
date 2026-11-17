@@ -31,6 +31,8 @@ use crate::web::AppState;
 pub const SETTINGS_LOAD: &str = "settings load";
 /// The background task that applies config events.
 pub const SETTINGS_EVENTS: &str = "settings events";
+/// The startup task that loads every tenant's connected apps (kn-dev spec p5/08 C9).
+pub const CONNECTED_APPS_LOAD: &str = "connected apps";
 /// The startup task that checks the schema is at head.
 pub const SCHEMA_CHECK: &str = "schema check";
 /// The startup task that checks the KV buckets exist.
@@ -125,9 +127,11 @@ pub fn dispatcher(
     reloaded: Arc<Notify>,
     hasher: &Hasher,
     core_keys: &Arc<CoreKeys>,
+    job_calls: &Arc<crate::retention::JobCalls>,
 ) -> ConfigDispatcher {
     let registry = tenants.clone();
     let keys = core_keys.clone();
+    let calls = job_calls.clone();
     let mut dispatcher = ConfigDispatcher::new()
         .on(TENANTS, move |delivery| {
             let (registry, reloaded) = (registry.clone(), reloaded.clone());
@@ -140,8 +144,13 @@ pub fn dispatcher(
             }
         })
         .on(MODULE_SIGNING_KEYS, move |delivery| {
-            let keys = keys.clone();
+            let (keys, calls) = (keys.clone(), calls.clone());
             async move {
+                // Core's `module-call` keys too (kn-dev spec p5/08 C24); a failed refetch keeps
+                // the set, and an unknown `kid` refetches on its own.
+                if let Err(error) = calls.refresh().await {
+                    tracing::warn!(%error, "core's module-call keys were not refetched; the current set is kept");
+                }
                 crate::core_keys::on_config_changed(&keys, &delivery).await?;
                 Ok(())
             }
@@ -161,6 +170,56 @@ pub fn dispatcher(
         });
     }
     dispatcher
+}
+
+/// The `connected-apps` handler (kn-dev spec p5/08 C9, C10): the registry's only mutation, then
+/// the reconcile of every tenant it reloaded.
+pub fn connected_apps_handler(
+    state: AppState,
+) -> impl Fn(
+    kn_nats::config::ConfigDelivery,
+) -> futures::future::BoxFuture<'static, Result<(), kn_nats::config::HandlerError>>
++ Send
++ Sync
++ 'static {
+    move |delivery| {
+        let state = state.clone();
+        Box::pin(async move {
+            let reloaded = state.connected_apps.apply(&delivery).await?;
+            crate::connected_apps::registry::reconcile_after(&state, &reloaded).await;
+            Ok(())
+        })
+    }
+}
+
+/// The startup task `connected apps` (kn-dev spec p5/08 C9): every tenant's apps, then the
+/// reconcile of every routable tenant (a change made while kn-identity was down). Readiness waits
+/// for it; it waits for the tenant registry, which `settings load` reads at the same time.
+pub fn connected_apps_load(state: AppState) -> StartupTask {
+    StartupTask::new(CONNECTED_APPS_LOAD, move || {
+        let state = state.clone();
+        async move { load_and_reconcile_apps(&state).await }
+    })
+}
+
+/// The body of the startup task `connected apps`: load every tenant's apps, wait for the tenant
+/// registry, then reconcile every routable tenant.
+///
+/// # Errors
+///
+/// The apps could not be loaded, or the tenant registry did not load within 30 s.
+pub(crate) async fn load_and_reconcile_apps(state: &crate::web::Identity) -> Result<(), BoxError> {
+    state.connected_apps.load().await?;
+    let mut waited = Duration::ZERO;
+    while !state.tenants.is_loaded() {
+        if waited >= Duration::from_secs(30) {
+            return Err(BoxError::from("the tenant registry is not loaded yet"));
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        waited += Duration::from_millis(100);
+    }
+    crate::connected_apps::registry::reconcile_after(state, &crate::connected_apps::registry::Reloaded::All).await;
+    Ok(())
 }
 
 type Slot = Arc<Mutex<Option<ConfigSubscription>>>;

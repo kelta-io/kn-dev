@@ -277,6 +277,13 @@
         "newRoute": {
           "type": "string"
         },
+        "readOnlyFields": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "recordRoute": {
           "type": "string"
         }

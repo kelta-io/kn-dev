@@ -113,6 +113,34 @@ pub struct Client {
     /// the source of a delegated token. Seeded `true` for `kelta-platform` and `kelta-cli` only.
     #[serde(default)]
     pub first_party: bool,
+    /// The connected app this client was mapped from (kn-dev spec p5/08 C9); none for a client of
+    /// `identity.clients`, which can never set it.
+    #[serde(skip)]
+    pub app: Option<AppLink>,
+}
+
+/// What a client mapped from a connected app keeps of it (kn-dev spec p5/08 C9).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppLink {
+    /// The app's id (the item's).
+    pub app_id: uuid::Uuid,
+    /// Its tenant: an app is a client only at its own tenant's issuer.
+    pub tenant_id: uuid::Uuid,
+    /// Its name, for the audit target.
+    pub name: String,
+    /// The app's `SERVICE` principal, once it has `client_credentials`.
+    pub principal_id: Option<uuid::Uuid>,
+    /// Its grant types.
+    pub grant_types: Vec<String>,
+    /// A public app's literal-loopback `http` redirect URIs match on any port (RFC 8252 §7.3).
+    pub loopback_any_port: bool,
+}
+
+impl AppLink {
+    /// Whether the app lists `grant_type`.
+    pub fn allows_grant(&self, grant_type: &str) -> bool {
+        self.grant_types.iter().any(|g| g == grant_type)
+    }
 }
 
 /// The scopes that only choose what userinfo and the ID token say about the user: none of them
@@ -182,6 +210,10 @@ pub const MODULE_HOST_CLIENT: &str = "kn-module-host";
 /// The client ids kn-identity keeps for itself, compared without case.
 pub const RESERVED_CLIENT_IDS: [&str; 1] = [MODULE_HOST_CLIENT];
 
+/// The prefix of every connected app's `clientId` (kn-dev spec p5/08 C2): no client of
+/// `identity.clients` may start with it, compared without case, so an app id never names one.
+pub const RESERVED_CLIENT_PREFIX: &str = "kca_";
+
 /// Every problem of `clients`, one line each, naming the client id: what the validator hook
 /// refuses (finding 20; spec 09b findings 5 and 16; spec 10 finding 8; spec 11 X16; kn-dev spec
 /// p4/02 C21's reserved ids).
@@ -199,6 +231,11 @@ pub fn problems(clients: &[Client]) -> Vec<String> {
             .any(|reserved| id.eq_ignore_ascii_case(reserved))
         {
             report("the clientId is reserved".into());
+        }
+        if id.len() >= RESERVED_CLIENT_PREFIX.len()
+            && id.as_bytes()[..RESERVED_CLIENT_PREFIX.len()].eq_ignore_ascii_case(RESERVED_CLIENT_PREFIX.as_bytes())
+        {
+            report("the clientId prefix kca_ is reserved for connected apps".into());
         }
         if client.client_type == ClientType::Public {
             if !client.require_pkce {
@@ -341,6 +378,9 @@ pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool
     {
         return true;
     }
+    if client.app.as_ref().is_some_and(|app| app.loopback_any_port) {
+        return loopback_any_port(&client.redirect_uris, redirect_uri);
+    }
     let callback = format!("/{slug}/auth/callback");
     match client.redirect_rule {
         RedirectRule::Exact => false,
@@ -368,6 +408,42 @@ pub fn redirect_allowed(client: &Client, slug: &str, redirect_uri: &str) -> bool
             url.scheme() == "http" && loopback_literal && url.path() == callback && url.query().is_none()
         }
     }
+}
+
+/// A literal-loopback `http` URI (`127.0.0.1` or `[::1]`, written so) as its parts without the
+/// port: the host literal, the path and the query.
+fn loopback_parts(raw: &str) -> Option<(&str, String)> {
+    let url = strict_parse(raw)?;
+    if url.scheme() != "http" {
+        return None;
+    }
+    let authority = raw_authority(raw);
+    let host = if authority.starts_with('[') {
+        authority.split_once(']').map(|(h, _)| &authority[..=h.len()])?
+    } else {
+        authority.rsplit_once(':').map_or(authority, |(h, _)| h)
+    };
+    if !matches!(host, "127.0.0.1" | "[::1]") {
+        return None;
+    }
+    let rest = format!(
+        "{}{}",
+        url.path(),
+        url.query().map(|q| format!("?{q}")).unwrap_or_default()
+    );
+    Some((host, rest))
+}
+
+/// RFC 8252 §7.3 for a public connected app (kn-dev spec p5/08 C9): a registered literal-loopback
+/// `http` URI matches `redirect_uri` on any port; its host literal, path and query must be equal.
+fn loopback_any_port(registered: &[String], redirect_uri: &str) -> bool {
+    let Some(asked) = loopback_parts(redirect_uri) else {
+        return false;
+    };
+    registered
+        .iter()
+        .filter_map(|uri| loopback_parts(uri))
+        .any(|parts| parts == asked)
 }
 
 /// Whether `uri` passes `client`'s post-logout rule (spec p1/09b → Clients, R11, C8). A client
@@ -443,6 +519,37 @@ mod tests {
             "idTokenTtlSeconds": 900,
         }))
         .unwrap()
+    }
+
+    /// kn-dev spec p5/08 C2: no client of `identity.clients` may take the connected apps' prefix,
+    /// in any case; and a client parsed from the setting is never an app's.
+    #[test]
+    fn kca_prefix_is_reserved() {
+        for id in ["kca_01jcx5m8q2r7t9v3w6y8z0a4bc", "KCA_x", "Kca_"] {
+            let mut c = client(RedirectRule::Exact, &["https://rp.example.test/cb"]);
+            c.client_id = id.to_owned();
+            let found = problems(&[c]);
+            assert!(found.iter().any(|p| p.contains("kca_ is reserved")), "{id}: {found:?}");
+        }
+        let mut ok = client(RedirectRule::Exact, &["https://rp.example.test/cb"]);
+        ok.client_id = "kcb_app".to_owned();
+        assert!(problems(&[ok]).is_empty());
+        let parsed: Client = serde_json::from_value(json!({
+            "clientId": "c", "name": "C", "type": "public", "redirectRule": "exact",
+            "redirectUris": ["https://rp.example.test/cb"], "scopes": ["openid"],
+            "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900,
+        }))
+        .unwrap();
+        assert!(parsed.app.is_none());
+        assert!(
+            serde_json::from_value::<Client>(json!({
+                "clientId": "c", "name": "C", "type": "public", "redirectRule": "exact",
+                "redirectUris": ["https://rp.example.test/cb"], "scopes": ["openid"],
+                "accessTokenTtlSeconds": 900, "idTokenTtlSeconds": 900, "app": {},
+            }))
+            .is_err(),
+            "the setting cannot name an app"
+        );
     }
 
     #[test]

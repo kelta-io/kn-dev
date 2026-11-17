@@ -86,7 +86,11 @@ fn client_id_of(bits: u128) -> String {
     for i in 0..26u32 {
         // 26 × 5 = 130 bits: the first character carries the top 3.
         let shift = 125i32 - 5 * i as i32;
-        let index = if shift >= 0 { (bits >> shift) & 31 } else { (bits << -shift) & 31 };
+        let index = if shift >= 0 {
+            (bits >> shift) & 31
+        } else {
+            (bits << -shift) & 31
+        };
         id.push(CROCKFORD[index as usize] as char);
     }
     id
@@ -199,9 +203,10 @@ fn odd_spelling(raw: &str) -> Option<&'static str> {
     if lower.contains("%2f") || lower.contains("%5c") || lower.contains("%2e") {
         return Some("must not hold an encoded slash or dot");
     }
-    let start = raw
-        .split_once("//")
-        .map_or_else(|| scheme.len() + 1, |(s, rest)| s.len() + 2 + rest.find(['/', '?', '#']).unwrap_or(rest.len()));
+    let start = raw.split_once("//").map_or_else(
+        || scheme.len() + 1,
+        |(s, rest)| s.len() + 2 + rest.find(['/', '?', '#']).unwrap_or(rest.len()),
+    );
     let path = raw.get(start..).unwrap_or("").split(['?', '#']).next().unwrap_or("");
     if path.split('/').any(|segment| segment == "." || segment == "..") {
         return Some("must not hold a dot segment");
@@ -231,7 +236,7 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     if !errors.is_empty() {
         return errors;
     }
-    let public = record.get("type").and_then(Value::as_str) == Some("public");
+    let public = record.get("clientType").and_then(Value::as_str) == Some("public");
     let grants = strings(record, "grantTypes");
     let scopes = strings(record, "scopes");
     let code = grants.contains("authorization_code");
@@ -295,9 +300,12 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
         ));
     }
     let permissions = record.get("permissions").unwrap_or(&null);
-    let any = ["system", "objects", "fields"]
-        .iter()
-        .any(|list| permissions.get(list).and_then(Value::as_array).is_some_and(|l| !l.is_empty()));
+    let any = ["system", "objects", "fields"].iter().any(|list| {
+        permissions
+            .get(list)
+            .and_then(Value::as_array)
+            .is_some_and(|l| !l.is_empty())
+    });
     if any && !machine {
         errors.push(FieldError::new(
             "permissions",
@@ -313,7 +321,13 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
 /// implied, and one entry per collection and per field.
 fn permission_shape(permissions: &Value) -> Vec<FieldError> {
     let mut errors = Vec::new();
-    let list = |name: &str| permissions.get(name).and_then(Value::as_array).cloned().unwrap_or_default();
+    let list = |name: &str| {
+        permissions
+            .get(name)
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
     for (i, name) in list("system").iter().enumerate() {
         if name.as_str() == Some("API_ACCESS") {
             errors.push(FieldError::new(
@@ -325,7 +339,11 @@ fn permission_shape(permissions: &Value) -> Vec<FieldError> {
     }
     let mut seen = BTreeSet::new();
     for (i, entry) in list("objects").iter().enumerate() {
-        let collection = entry.get("collection").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let collection = entry
+            .get("collection")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         if !seen.insert(collection.clone()) {
             errors.push(FieldError::new(
                 &format!("permissions/objects/{i}/collection"),
@@ -337,8 +355,16 @@ fn permission_shape(permissions: &Value) -> Vec<FieldError> {
     let mut seen = BTreeSet::new();
     for (i, entry) in list("fields").iter().enumerate() {
         let key = (
-            entry.get("collection").and_then(Value::as_str).unwrap_or_default().to_owned(),
-            entry.get("field").and_then(Value::as_str).unwrap_or_default().to_owned(),
+            entry
+                .get("collection")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            entry
+                .get("field")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
         );
         if !seen.insert(key.clone()) {
             errors.push(FieldError::new(
@@ -393,7 +419,7 @@ impl ValidatorHook for Rules {
 
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         // An update judges the merged record: every attribute the rules read.
-        ["type", "grantTypes", "redirectUris", "scopes", "permissions"]
+        ["clientType", "grantTypes", "redirectUris", "scopes", "permissions"]
             .iter()
             .map(|name| StoredRead::new(Trigger::AnyUpdate, collection.name(), name))
             .collect()

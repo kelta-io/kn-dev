@@ -343,6 +343,47 @@ kn-identity reads the enabled rows through `GET /internal/identity/sign-in/{tena
 (`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data). A tenant with no row at all
 answers `seeded: false` and logs `ERROR` `auth-methods.unseeded`.
 
+## Connected apps (p5/08)
+
+`connected-apps` is a config type keyed by `name` (`clientType` immutable; `type` is a JSON:API
+member), read and written with `MANAGE_CONNECTED_APPS` (setup grade, `serviceGrantable: false`). `clientType`, `grantTypes`,
+`redirectUris`, `scopes`, `active` and `permissions` are access attributes. `clientId` and
+`principalId` are system-maintained: a write that names them is `400 systemMaintained`, and they
+are outside the item form, so each environment an app is applied to gets its own `clientId`. The
+item never holds a secret: kn-identity keeps each secret's verifier (`I/connected-app-secrets`).
+
+- `connected-app-client-id` (core-identity-data) sets `clientId` at create: `kca_` and 26
+  lower-case Crockford base32 characters of 128 random bits, unique across the platform.
+- `connected-app-rules` (core-identity-data) checks the `JSON` attributes against kn-protocol's
+  `schemas/identity/connected-app-*.v1` and the combinations that cannot work (`PUBLIC_CLIENT_CREDENTIALS`,
+  `REFRESH_NEEDS_CODE`, `REDIRECT_URIS`, `MACHINE_NEEDS_API`, `OIDC_SCOPE_NEEDS_CODE`,
+  `PERMISSIONS_NEED_MACHINE`, `API_ACCESS_IMPLIED`), each `400` at its pointer.
+- `connected-app-session` (core-authz, stage 1a) refuses a user's create, a change of `clientType`,
+  `grantTypes`, `redirectUris`, `scopes` or `permissions`, and `active: true` on an inactive app
+  without an `oidc` session: `403 CONNECTED_APP_NEEDS_SESSION`, under an apply too, whatever
+  `config.apply.destructive-by-pat` says. `active: false` and a rename admit a PAT:
+  `pat-consent` leaves an app's create and update to this hook, and keeps its delete.
+- `connected-app-grants` (core-modules) checks a changed `permissions` with the module grant rules
+  (`PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE`, `SYSTEM_COLLECTION_WRITE`,
+  `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`) and bounds a user's write by the writer's own access:
+  `403 CONSENT_EXCEEDS_CALLER` with `meta.grant` for each grant the write adds that the writer
+  does not hold.
+- `connected-app-principal` (core-modules, stage 9a and a delete guard) runs the app principal:
+  the first `client_credentials` creates a `SERVICE` user on the service profile
+  `connected-app-<id>` (grants `permissions` and `API_ACCESS`) and stores its id as `principalId`
+  in the same write; a `permissions` change replaces its grants, a name change renames it,
+  `active` with `client_credentials` resumes it and anything else suspends it; the delete retires
+  it. Every write is `PlatformWriter::CONNECTED_APPS`'s, audited `connected-app-principal.*`.
+  Only that writer writes such a principal, its profile and its grants
+  (`403 MANAGED_BY_CONNECTED_APP` for anyone else).
+- `connected-app-grant-prune` (core-modules, a delete guard of `collections` and `fields`)
+  removes the entries naming the deleted row from every app's `permissions`, as
+  `CONNECTED_APPS`, so each app's history records it.
+
+kn-identity reads apps through `GET /internal/connected-apps` and
+`GET /internal/connected-apps/{tenantId}/{appId}?caller=` (kn-core `connected_apps`), which never
+answer a secret or `permissions`; the one-row read answers `callerCovers` for the secret mint.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

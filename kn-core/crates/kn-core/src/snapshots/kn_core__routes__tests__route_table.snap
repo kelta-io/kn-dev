@@ -169,6 +169,8 @@ DELETE /{slug}/api/tenant-module-dead-letters/{id}
 POST /{slug}/api/module-events
 POST /{slug}/api/port-calls
 POST /internal/port-calls
+GET /internal/connected-apps
+GET /internal/connected-apps/{tenantId}/{appId}
 GET /{slug}/api/module-tasks/{id}
 PATCH /{slug}/api/module-tasks/{id}
 POST /{slug}/api/module-task-heartbeats

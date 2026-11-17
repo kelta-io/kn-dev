@@ -1,5 +1,5 @@
 {
-  "connected-app.actor": "App: {name}",
+  "connectedApp.actor": "App: {name}",
   "core.apiTokens.action": "API tokens",
   "core.apiTokens.actions": "Actions",
   "core.apiTokens.confirmRevoke": "Confirm revoke",

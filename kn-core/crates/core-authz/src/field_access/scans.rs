@@ -125,11 +125,22 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "MODULE_HOST"),
             &[
                 "core-authz/src/package_apply.rs",
-                "core-authz/src/profiles.rs",
                 "core-identity-data/src/users.rs",
                 "core-metadata/src/pipeline.rs",
                 "core-modules/src/health.rs",
                 "core-modules/src/installs/notices.rs",
+                "core-modules/src/principals.rs",
+            ],
+        ),
+        // Kn-dev spec p5/08 C14: an app principal's lifecycle and its grant pruning, the guard
+        // that admits only it on an app's SERVICE user, and the pipeline's maintained fields.
+        // core-authz's service-profile guard names no writer: it asks `PrincipalOwner`.
+        (
+            concat!("PlatformWriter::", "CONNECTED_APPS"),
+            &[
+                "core-identity-data/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "core-modules/src/connected_apps.rs",
                 "core-modules/src/principals.rs",
             ],
         ),
@@ -238,6 +249,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-metadata/src/menus.rs",
             "core-metadata/src/picklists.rs",
             "core-metadata/src/pipeline.rs",
+            // Kn-dev spec p5/08 C4, C13: an app's merged item for its lifecycle and grant rules,
+            // and the internal read's rows, which never hold `permissions` or a secret.
+            "core-modules/src/connected_apps.rs",
             // Kn-dev spec p4/02 C16: a principal's profile, user and grants, and the catalog names
             // its grants resolve; nothing is served.
             "core-modules/src/principals.rs",
@@ -364,6 +378,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // `resolvedSettings` of `tenant-modules`: the install's own state, no record field.
             // Kn-dev spec p4/04 C3, C7: the run's actor type, profile and source for an action call.
             "core-modules/src/actions.rs",
+            // Kn-dev spec p5/08 C4, C13, C15: the grant catalog, the apps naming a dropped row and
+            // the internal read's rows (no `permissions`, no secret); `/api` serves none of them.
+            "core-modules/src/connected_apps.rs",
             // Kn-dev spec p4/05 C3, C20: an install's subscription rows and a package's own
             // `event-types` rows' owners and triggers; `/api` serves no field of a record here.
             "core-modules/src/contributors/event_types.rs",

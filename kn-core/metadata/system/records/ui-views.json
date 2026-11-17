@@ -1517,7 +1517,7 @@
               "columns": [
                 "name",
                 "displayName",
-                "type",
+                "clientType",
                 "grantTypes",
                 "clientId",
                 "active"

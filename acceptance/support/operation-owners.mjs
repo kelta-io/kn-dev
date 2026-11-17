@@ -43,6 +43,7 @@ const OWNERS = [
   [/^\/api\/ui\/(messages|safe\/)/, "p2/41"],
   [/^\/api\/\{collection\}\/_history$/, "p2/30"],
   [/^\/\{slug\}\/(admin-password-resets|user-invitations|user-delivery-work\/)/, "p2/17"],
+  [/^\/\{slug\}\/connected-app-(secrets|grants)(?:\/|$)/, "p5/08"],
 ];
 export function operationOwner(op) {
   if (

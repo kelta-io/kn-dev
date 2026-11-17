@@ -29,6 +29,17 @@ fn session_cookie_name(s: &Stack) -> String {
     format!("__Host-kelta_auth_session-{}", s.tenant)
 }
 
+/// A stack whose admission admits more sign-ins in flight than the defaults (4 per address): an
+/// admitted attempt holds its permit until the failure floor even when it succeeds (spec p2/11 →
+/// Pre-authentication admission), so a test that signs in five times within the floor needs it.
+async fn sign_ins_stack(pool: PgPoolOptions, connect: PgConnectOptions) -> Stack {
+    let values = vec![
+        (crate::settings::ADMISSION_TENANT, serde_json::json!(64)),
+        (crate::settings::ADMISSION_ADDRESS, serde_json::json!(64)),
+    ];
+    stack_with(pool, connect, values, false).await
+}
+
 /// R8, R9, C5, C7: end-session revokes the session's grants (refresh and access), purges the
 /// session, clears both cookies and returns to the client with `state`.
 #[sqlx::test(migrations = false)]
@@ -172,7 +183,7 @@ async fn another_users_hint_keeps_this_browsers_session(pool: PgPoolOptions, con
 /// is this user's or anonymous, never with another user's session cookie or with none.
 #[sqlx::test(migrations = false)]
 async fn end_session_clears_it_only_with_the_session_cookie(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    let s = sign_ins_stack(pool, connect).await;
     s.user_with_password("ada@example.test", PASSWORD).await;
     s.user_with_password("bob@example.test", PASSWORD).await;
     let mut bob = Jar::default();
@@ -427,7 +438,7 @@ async fn sign_out_wins_over_a_concurrent_touch(pool: PgPoolOptions, connect: PgC
 /// self-service password change or a forced change then ended is `invalid_grant` at redemption.
 #[sqlx::test(migrations = false)]
 async fn code_from_an_ended_session_is_invalid_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let s = stack(pool, connect).await;
+    let s = sign_ins_stack(pool, connect).await;
     s.user_with_password("ada@example.test", PASSWORD).await;
     let mut jar = Jar::default();
     let (tokens, _) = s.tokens(&mut jar, "ada@example.test").await;
