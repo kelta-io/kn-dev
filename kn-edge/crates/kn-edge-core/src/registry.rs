@@ -346,7 +346,7 @@ mod tests {
     use http::StatusCode;
     use kn_nats::config::ConfigChange;
     use kn_nats::testing::{config_delivery, reloaded_delivery};
-    use kn_routes::top_level_segments;
+    use kn_routes::{Auth, top_level_segments};
     use serde_json::json;
     use uuid::Uuid;
 
@@ -385,7 +385,46 @@ mod tests {
         let feed = testing::notify_route_feed(8);
         let addresses = upstreams();
         let table = CompiledTable::compile(&feed, &addresses).unwrap();
-        assert_eq!(table.routes().filter(|r| r.route.owner == "kn-notify").count(), 4);
+        // kn-notify's package routes, by id: the JSON:API routes need a credential; the
+        // unsubscribe page and the SES feedback route (kn-dev spec p5/13 C8, C14) are public.
+        let mut owned: Vec<_> = table
+            .routes()
+            .filter(|r| r.route.owner == "kn-notify")
+            .map(|r| (r.route.id.as_str(), r.route.auth))
+            .collect();
+        owned.sort_unstable_by_key(|(id, _)| *id);
+        assert_eq!(
+            owned,
+            [
+                ("notify.api", Auth::Required),
+                ("notify.email-messages.get", Auth::Required),
+                ("notify.email-messages.list", Auth::Required),
+                ("notify.email-messages.send", Auth::Required),
+                ("notify.ses-feedback", Auth::Public),
+                ("notify.unsubscribe", Auth::Public),
+            ]
+        );
+        assert!(
+            table
+                .routes()
+                .filter(|r| r.route.owner == "kn-notify")
+                .all(|r| r.route.target == Target::Service(Service::Notify))
+        );
+        // The public pages match their own routes, never core's.
+        for (rest, method, id) in [
+            (&["notify", "unsubscribe"][..], Method::Get, "notify.unsubscribe"),
+            (&["notify", "unsubscribe"][..], Method::Head, "notify.unsubscribe"),
+            (&["notify", "unsubscribe"][..], Method::Post, "notify.unsubscribe"),
+            (&["notify", "ses-feedback"][..], Method::Post, "notify.ses-feedback"),
+        ] {
+            match table.find(Base::Root, true, false, rest, method) {
+                Found::Route(route) => {
+                    assert_eq!(route.route.id, id);
+                    assert_eq!(route.route.target, Target::Service(Service::Notify));
+                }
+                _ => panic!("{rest:?} {method:?} did not match {id}"),
+            }
+        }
         assert_eq!(
             address(&addresses, Service::Notify).unwrap().authority(),
             "127.0.0.1:18084"
