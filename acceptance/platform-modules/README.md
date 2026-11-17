@@ -20,6 +20,7 @@ their variables; its cases have not run in a gate. The suite is in no gate list:
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
 | `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
+| `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
 
 ## Environment
 
@@ -79,6 +80,12 @@ to `127.0.0.1:<port>` must reach the CLI on the same machine. Each case uses its
 directory with `KN_CREDENTIAL_STORE=file`; no case touches your own `kelta` profiles. Every token the
 CLI stores and every PAT a case mints is registered with the run's secret inventory too.
 
+The CLI command cases (spec p5/21) read the same variables, and also `API_TOKEN` (tenant A's admin,
+which makes their collection, flow and user fixtures and connects through `KN_BASE_URL` and
+`KN_API_TOKEN`), `MEMBER_TOKEN` and `TENANT_B_BASE_URL` / `TENANT_B_TOKEN` (their refusal cases
+skip without them), and `PLATFORM_BASE_URL` / `PLATFORM_TOKEN` as the observability cases do (the
+platform case skips without both; it creates a tenant and decommissions it at the end).
+
 **Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password, the relay login's password
 and the observability cases' query-string canary are registered with the gate run's secret inventory through
 [`support/run-secrets.ts`](support/run-secrets.ts), so the gate's scan finds any of them in the
@@ -104,5 +111,6 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/suppression.spec.ts` | `notify.suppression-unsubscribe` |
 | `tests/ses-feedback.spec.ts` | `notify.ses-feedback`, `notify.suppression-unsubscribe` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
+| `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/tenant-relay.spec.ts` | `notify.tenant-email-settings` |
 | `tests/tenant-relay-ui.spec.ts` | `notify.tenant-email-settings` |
