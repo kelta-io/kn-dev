@@ -176,9 +176,11 @@ jobs:
         run: |
           set -uo pipefail
           out="$RUNNER_TEMP/plan.json"
+          # Actions runs this as `bash -e`: catch the exit code, or a plan with changes (3) ends
+          # the step before it is read.
+          code=0
           kn config plan --base-url "$BASE_URL" --dir "$TREE_PATH" --environment "$ENVIRONMENT" --mode full \
-            --detailed-exitcode --out "$out" > "$RUNNER_TEMP/plan.txt"
-          code=$?
+            --detailed-exitcode --out "$out" > "$RUNNER_TEMP/plan.txt" || code=$?
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" != 0 ] && [ "$code" != 3 ]; then
             echo "::error::kn config plan failed ($code)"
