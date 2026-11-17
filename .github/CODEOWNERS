@@ -21,6 +21,8 @@
 /acceptance/modules/support/certs/ @cklinker
 # spec p5/12: the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept
 /compose/mailpit-relay/ @cklinker
+# spec p5/13: the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS
+/acceptance/platform-modules/support/certs/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /kn-core/crates/core-authz/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
@@ -129,6 +131,10 @@
 /kn-edge/ @cklinker
 # spec p3/05: all of kn-notify (rule 10)
 /kn-notify/ @cklinker
+# spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
+/kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
+# spec p5/13: the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list
+/kn-notify/crates/kn-notify/src/feedback/ @cklinker
 # spec p4/11: Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths).
 /kn-protocol/wit/ @cklinker
 # spec p1/11: Security paths need Craig's review and are never auto-merged (kn-dev CLAUDE.md, rule 10; spec p1/11 Q6): the HTTP client every token passes through, the module UI SDK (spec p4/08 C19: `@kn/mfe-vite` decides what a bundle

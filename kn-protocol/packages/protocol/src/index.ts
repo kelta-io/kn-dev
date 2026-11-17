@@ -2360,7 +2360,7 @@ export type UiManifestRoute = {
     icon?: (string | null);
     /** The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. */
     name: string;
-    /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator. */
+    /** Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator. */
     path: string;
     permissions?: (unknown | null);
     setupCategory?: (string | null);

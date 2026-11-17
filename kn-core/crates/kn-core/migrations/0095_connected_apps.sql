@@ -1,4 +1,4 @@
--- Kelta Next core schema 0094 (kn-dev spec p5/08): `connected_app` is the `connected-apps`
+-- Kelta Next core schema 0095 (kn-dev spec p5/08): `connected_app` is the `connected-apps`
 -- collection, a tenant's OAuth 2.0 clients. The JSON attributes are checked by the hook
 -- `connected-app-rules` against their kn-protocol schemas and the combination rules (C3), never by
 -- a CHECK. The item never holds a secret: kn-identity keeps each secret's verifier (C5).

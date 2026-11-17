@@ -8,12 +8,13 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "to",
     "templateKey",
     "locale",
     "subject",
     "status",
+    "suppressionReason",
     "attempts",
     "lastError",
     "source",
@@ -25,7 +26,7 @@ const FIELDS: [&str; 15] = [
     "sentBy",
     "flowRun",
 ];
-const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,module,relay,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
+const SELECT: &str = "id,recipient,template_key,locale,subject,status,suppression_reason,attempts,last_error,source,module,relay,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
         .with_source(Source::Parameter(name.to_owned()))
@@ -118,7 +119,10 @@ impl Query {
                     return Err(invalid(name, "Filter values must not be empty"));
                 }
                 if values.iter().any(|value| match field {
-                    "status" => !matches!(value.as_str(), "QUEUED" | "SENDING" | "SENT" | "FAILED"),
+                    "status" => !matches!(
+                        value.as_str(),
+                        "QUEUED" | "SENDING" | "SENT" | "FAILED" | "SUPPRESSED"
+                    ),
                     "templateKey" => !crate::admission::key(value),
                     "to" => crate::smtp::address(value).is_none(),
                     "source" | "module" => {
@@ -199,6 +203,7 @@ struct Row {
     locale: String,
     subject: String,
     status: String,
+    suppression_reason: Option<String>,
     attempts: i32,
     last_error: Option<String>,
     source: String,
@@ -228,6 +233,10 @@ impl Row {
             ("locale".to_owned(), json!(self.locale)),
             ("subject".to_owned(), json!(self.subject)),
             ("status".to_owned(), json!(self.status)),
+            (
+                "suppressionReason".to_owned(),
+                json!(self.suppression_reason),
+            ),
             ("attempts".to_owned(), json!(self.attempts)),
             ("lastError".to_owned(), json!(self.last_error)),
             ("source".to_owned(), json!(self.source)),

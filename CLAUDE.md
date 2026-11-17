@@ -131,7 +131,8 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
    Schema in `kn-protocol/` before code; Rust and TS types are generated from it.
 10. **Security paths need Craig's review.** The one list is
     [`.github/security-paths.yaml`](.github/security-paths.yaml): each path with its spec and
-    reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole, kn-core's authz, vault,
+    reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole (kn-notify's unsubscribe
+    token and SNS verifier also by name, spec p5/13), kn-core's authz, vault, internal routes,
     module-host, webhook and wasm paths, kn-sdk-rust's signing, routing and egress crates, the
     listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own
     (`kn/src/serve.rs`, the test CAs, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`

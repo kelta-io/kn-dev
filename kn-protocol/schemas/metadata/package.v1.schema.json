@@ -174,6 +174,17 @@
           "pattern": "^[a-z][a-z0-9-]*$",
           "type": "string"
         },
+        "nativeWrite": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeWrite"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The native distribution module that writes the records through core's internal\nmodule-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own\npackage only. Absent: the routes refuse the collection."
+        },
         "naturalKey": {
           "description": "The fields that identify a record across installs; default `[\"name\"]` when a `name`\nfield exists. A reference field contributes its target's natural key.",
           "items": {
@@ -644,6 +655,31 @@
           "type": "string"
         }
       ]
+    },
+    "NativeWrite": {
+      "additionalProperties": false,
+      "description": "A native distribution module's write access to a core-package collection (kn-dev spec p5/13\nC24): the module that writes through core's internal module-record routes and the fields it may\nwrite. Declared by core's own package only; any other package that holds it is refused.",
+      "properties": {
+        "fields": {
+          "description": "The fields the module may match on and write; each a declared field of the collection.",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "module": {
+          "description": "The module id: the provenance of every write (`module:<id>`).",
+          "pattern": "^[a-z][a-z0-9-]{1,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "module",
+        "fields"
+      ],
+      "type": "object"
     },
     "OnDelete": {
       "description": "What deleting a reference's target does to the referencing item (spec p2/08 → Guards).",
@@ -16238,6 +16274,56 @@
         {
           "audit": true,
           "category": "module",
+          "description": "A native distribution module created or widened a record through core's internal module-record routes; the actor is `system` and `provenance` names the module (kn-dev spec p5/13 C24).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 100,
+                "type": "string"
+              },
+              "outcome": {
+                "enum": [
+                  "created",
+                  "widened"
+                ],
+                "type": "string"
+              },
+              "provenance": {
+                "description": "`module:<id>`: the collection's `nativeWrite.module`.",
+                "maxLength": 70,
+                "pattern": "^module:[a-z][a-z0-9-]{1,62}$",
+                "type": "string"
+              },
+              "recordId": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "provenance",
+              "collection",
+              "recordId",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module record written",
+          "lane": "ordinary",
+          "name": "module-record.written",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/13",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-record.written"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "kn-identity minted an access token for a service principal through the internal grant. Coalesced per principal over `identity.service-tokens.audit-window-seconds` (kn-dev spec p4/02 C25).",
           "detailsSchema": {
             "additionalProperties": false,
@@ -19752,7 +19838,7 @@
           }
         },
         {
-          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.",
+          "description": "Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.",
           "name": "path",
           "required": true,
           "type": "STRING",
@@ -20787,6 +20873,47 @@
             "ref": "core.security-audit.event"
           },
           "title": "Audit event"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "Addresses mail is no longer sent to, and why",
+          "enabled": true,
+          "icon": "mail",
+          "name": "core.email-suppressions",
+          "path": "/email-suppressions",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 65,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.email-suppressions"
+          },
+          "title": "Email suppressions"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.email-suppressions.entry",
+          "path": "/email-suppressions/:id",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.email-suppressions.entry"
+          },
+          "title": "Email suppression"
         },
         {
           "area": "setup",
@@ -31623,6 +31750,111 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
+                  "collection": "email-suppressions",
+                  "columns": [
+                    "address",
+                    "reason",
+                    "detail",
+                    "createdAt"
+                  ],
+                  "defaultSort": "-createdAt",
+                  "filters": [
+                    {
+                      "control": "select",
+                      "field": "reason",
+                      "label": "Reason",
+                      "op": "eq",
+                      "options": [
+                        {
+                          "label": "UNSUBSCRIBE",
+                          "value": "UNSUBSCRIBE"
+                        },
+                        {
+                          "label": "BOUNCE",
+                          "value": "BOUNCE"
+                        },
+                        {
+                          "label": "COMPLAINT",
+                          "value": "COMPLAINT"
+                        },
+                        {
+                          "label": "MANUAL",
+                          "value": "MANUAL"
+                        }
+                      ]
+                    },
+                    {
+                      "control": "text",
+                      "field": "address",
+                      "label": "Address",
+                      "op": "eq"
+                    }
+                  ],
+                  "routes": {
+                    "detail": "core.email-suppressions.entry",
+                    "list": "core.email-suppressions"
+                  },
+                  "title": "Email suppressions"
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Addresses mail is no longer sent to, and why",
+          "displayName": "Email suppressions",
+          "name": "core.email-suppressions",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-detail",
+                "kind": "component",
+                "props": {
+                  "collection": "email-suppressions",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "routes": {
+                    "detail": "core.email-suppressions.entry",
+                    "list": "core.email-suppressions"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-detail"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The email suppression screen.",
+          "displayName": "Email suppression",
+          "name": "core.email-suppressions.entry",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "heading",
                 "kind": "component",
                 "props": {
@@ -38709,6 +38941,13 @@
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json",
           "type": "JSON"
+        },
+        {
+          "default": true,
+          "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).",
+          "name": "transactional",
+          "required": true,
+          "type": "BOOLEAN"
         }
       ],
       "moduleWrite": "user",
@@ -38845,6 +39084,88 @@
             "PORTAL"
           ]
         }
+      ]
+    },
+    {
+      "description": "Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.",
+      "displayField": "address",
+      "displayName": "Email suppressions",
+      "fields": [
+        {
+          "description": "The suppressed address, lower case.",
+          "immutable": true,
+          "name": "address",
+          "required": true,
+          "type": "EMAIL",
+          "unique": true,
+          "validation": {
+            "maxLength": 254,
+            "pattern": "^[^A-Z]*$"
+          }
+        },
+        {
+          "default": "MANUAL",
+          "description": "Why mail stops: BOUNCE stops every message, the others bulk mail only.",
+          "enum": [
+            "UNSUBSCRIBE",
+            "BOUNCE",
+            "COMPLAINT",
+            "MANUAL"
+          ],
+          "name": "reason",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The email message an unsubscribe came from.",
+          "name": "message",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 36
+          }
+        },
+        {
+          "column": "feedback_id",
+          "description": "The relay's feedback id of a bounce or complaint.",
+          "name": "feedbackId",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 200
+          }
+        },
+        {
+          "description": "The bounce subtype or complaint type; never an address.",
+          "name": "detail",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        }
+      ],
+      "kind": "data",
+      "name": "email-suppressions",
+      "nativeWrite": {
+        "fields": [
+          "address",
+          "reason",
+          "message",
+          "feedbackId",
+          "detail"
+        ],
+        "module": "kn-notify"
+      },
+      "naturalKey": [
+        "address"
+      ],
+      "readPermission": [
+        "VIEW_SETUP"
+      ],
+      "table": "email_suppression",
+      "writePermission": [
+        "CUSTOMIZE_APPLICATION"
       ]
     },
     {

@@ -37,6 +37,8 @@ pub struct Worker {
     /// A tenant relay's connector (kn-dev spec p5/12 C6); `None` only when the roots make no
     /// TLS configuration, which fails every tenant attempt `TLS_FAILED`.
     egress: Option<std::sync::Arc<kn_egress::Egress>>,
+    /// The unsubscribe token's key ring (kn-dev spec p5/13 C6, C7).
+    keys: std::sync::Arc<core_protection::FieldKeys>,
 }
 impl Worker {
     /// Constructs the worker; stream provisioning and schema checks are separate startup tasks.
@@ -47,6 +49,7 @@ impl Worker {
         settings: NotifySettings,
         core: core_client::Client,
         roots: Roots,
+        keys: std::sync::Arc<core_protection::FieldKeys>,
     ) -> Self {
         let egress = kn_egress::Egress::new(&roots).ok().map(std::sync::Arc::new);
         Self {
@@ -56,7 +59,38 @@ impl Worker {
             core,
             roots,
             egress,
+            keys,
         }
+    }
+    /// The `List-Unsubscribe` URL of a bulk attempt (kn-dev spec p5/13 C6): the token minted now
+    /// (C7) and never stored, the slug read fresh from core.
+    async fn unsubscribe_link(
+        &self,
+        tenant: uuid::Uuid,
+        attempt: &store::Attempt,
+        values: &crate::settings::Values,
+    ) -> Result<String, crate::delivery::Failure> {
+        use crate::delivery::Failure;
+        let base = values.public_base_url();
+        if base.is_none() {
+            return Err(Failure::UnsubscribeNotConfigured);
+        }
+        let slug = self
+            .core
+            .tenant(tenant, values.core_timeout())
+            .await
+            .ok()
+            .flatten()
+            .map(|found| found.slug)
+            .ok_or(Failure::TenantUnavailable)?;
+        let token = crate::unsubscribe::token::seal(
+            &self.keys,
+            tenant,
+            attempt.id,
+            &attempt.recipient.expose().to_ascii_lowercase(),
+        )
+        .ok_or(Failure::Protocol)?;
+        crate::delivery::unsubscribe_link(base.as_deref(), &slug, &token)
     }
     /// The background task name is part of the service wiring inventory.
     pub fn task(&self) -> kn_service::BackgroundTask {
@@ -186,12 +220,32 @@ impl Worker {
         let relay = values.relay();
         let settings = relay.settings();
         let started = Instant::now();
-        let outcome = match smtp::prepare(
-            &settings,
-            &attempt.recipient,
-            &attempt.rendered,
-            attempt.id,
-        ) {
+        let unsubscribe = if attempt.bulk {
+            Some(
+                self.unsubscribe_link(tenant.as_uuid(), &attempt, &values)
+                    .await,
+            )
+        } else {
+            None
+        };
+        let prepared = match unsubscribe {
+            Some(Err(failure)) => Err(failure),
+            Some(Ok(link)) => smtp::prepare(
+                &settings,
+                &attempt.recipient,
+                &attempt.rendered,
+                attempt.id,
+                Some(&link),
+            ),
+            None => smtp::prepare(
+                &settings,
+                &attempt.recipient,
+                &attempt.rendered,
+                attempt.id,
+                None,
+            ),
+        };
+        let outcome = match prepared {
             Ok(prepared) => {
                 // The credential read and the SMTP session share the lease renewal below.
                 // The relay in effect is chosen per attempt (kn-dev spec p5/12 C3, D5).

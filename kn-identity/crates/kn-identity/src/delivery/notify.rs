@@ -200,7 +200,10 @@ fn confirmed(status: u16, bytes: &[u8]) -> Result<Uuid, Unavailable> {
         _ => return Err(Unavailable),
     };
     if summary.id.is_nil()
-        || !matches!(summary.status.as_str(), "QUEUED" | "SENDING" | "SENT" | "FAILED")
+        || !matches!(
+            summary.status.as_str(),
+            "QUEUED" | "SENDING" | "SENT" | "FAILED" | "SUPPRESSED"
+        )
         || summary.locale.is_empty()
         || summary.locale.len() > 64
     {
@@ -463,6 +466,16 @@ mod tests {
                 .is_err()
         );
         assert!(calls.lock().unwrap().is_empty());
+    }
+
+    /// Kn-dev spec p5/13 C26: an address kn-notify suppressed (a `BOUNCE`) answers `output` with
+    /// status `SUPPRESSED`; that confirms the intent, so it is not retried.
+    #[test]
+    fn suppressed_output_confirms_the_intent() {
+        let message = Uuid::from_u128(5);
+        let mut answer = output(message, false).1;
+        answer["output"]["status"] = "SUPPRESSED".into();
+        assert_eq!(confirmed(200, answer.to_string().as_bytes()).unwrap(), message);
     }
 
     /// Spec p4/07 C25: only `outcome: output` (a queued or replayed message) confirms. An

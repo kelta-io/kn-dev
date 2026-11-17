@@ -1,0 +1,180 @@
+# kn-core's internal record routes for native distribution modules (kn-dev spec p5/13 C24). Never
+# routed by the edge (it answers 404 for `/internal/**`). Plain JSON, like every internal route;
+# errors use the JSON:API error envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal module records
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
+    401 with no body. The token opens the routes and names no caller (spec p5/13 D5): what may be
+    read and written is bounded by the collection instead. Only a collection core's package marks
+    `nativeWrite` (`{module, fields}`, `schemas/metadata/package.v1.schema.json`) is served, and only
+    the fields it lists.
+
+    Checks, in order: the token (`401`, no body); the collection declares `nativeWrite`, else `403
+    NATIVE_WRITE_NOT_DECLARED` (an unknown collection too); the body, else `400 INVALID_PAYLOAD`
+    (a JSON object of the route's members and no other, at most 64 KiB); every field the body names
+    is one of `nativeWrite.fields`, else `422 FIELD_NOT_NATIVE` at its pointer; the tenant is
+    `ACTIVE`, else `404 TENANT_NOT_FOUND`.
+
+    Every write runs core's record pipeline in one tenant transaction as the platform writer
+    `NATIVE_MODULE`: validation (a pattern, a length, an enum, a unique field), the listed
+    `systemMaintained` fields allowed to this writer alone, record events through core's outbox, and
+    one `module-record.written` audit entry (actor `system`, `details.provenance`
+    `module:<nativeWrite.module>`). Grants and field grants do not apply, as to every platform
+    writer. A pipeline refusal answers its usual code (`400 VALIDATION_FAILED` with field codes,
+    `409 UNIQUE_VIOLATION` on a race).
+paths:
+  /internal/tenants/{tenantId}/module-records/{collection}/lookups:
+    post:
+      operationId: lookupModuleRecords
+      summary: The records of a native-write collection whose field equals a value (kn-core).
+      description: |
+        At most 10 records, by id. On a text field the value is compared with ASCII letters
+        case-folded; any other value as it is. Each record is its `id` and every
+        `nativeWrite.fields` member, `null` when unset.
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/tenantId'
+        - $ref: '#/components/parameters/collection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Match' }
+            example: { field: address, value: Ada@Example.com }
+      responses:
+        '200':
+          description: The matching records.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [records]
+                additionalProperties: false
+                properties:
+                  records:
+                    type: array
+                    maxItems: 10
+                    items:
+                      type: object
+                      required: [id]
+                      properties:
+                        id: { type: string, format: uuid }
+                      additionalProperties: true
+              example:
+                records:
+                  - { id: 019a7a10-0000-7000-8000-000000000501, address: ada@example.com, reason: UNSUBSCRIBE, message: 019a7a10-0000-7000-8000-000000000601, feedbackId: null, detail: null }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+  /internal/tenants/{tenantId}/module-records/{collection}/upserts:
+    post:
+      operationId: upsertModuleRecord
+      summary: Creates a record, widens the one that matches, or leaves it (kn-core).
+      description: |
+        Under a transaction lock on the folded match value, so two upserts of one value queue. No
+        record matches `match` (compared as a lookup) → `create` is created: `created`. One matches
+        and `widen` is set and its `when.field` is one of `when.in` → `set` is written onto it:
+        `widened`. Otherwise nothing is written and nothing is emitted: `unchanged`. Two or more
+        match → `409 AMBIGUOUS_MATCH`.
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/tenantId'
+        - $ref: '#/components/parameters/collection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [match, create]
+              additionalProperties: false
+              properties:
+                match: { $ref: '#/components/schemas/Match' }
+                create:
+                  type: object
+                  description: The new record's attributes, field name to value.
+                widen:
+                  oneOf:
+                    - type: object
+                      required: [when, set]
+                      additionalProperties: false
+                      properties:
+                        when:
+                          type: object
+                          required: [field, in]
+                          additionalProperties: false
+                          properties:
+                            field: { type: string }
+                            in: { type: array }
+                        set:
+                          type: object
+                          description: The attributes written onto the matched record.
+                    - type: 'null'
+            example:
+              match: { field: address, value: ada@example.com }
+              create: { address: ada@example.com, reason: BOUNCE, feedbackId: 0100018f-example, detail: Permanent/General }
+              widen:
+                when: { field: reason, in: [UNSUBSCRIBE, COMPLAINT, MANUAL] }
+                set: { reason: BOUNCE, feedbackId: 0100018f-example, detail: Permanent/General }
+      responses:
+        '200':
+          description: What the upsert did, and the record.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, outcome]
+                additionalProperties: false
+                properties:
+                  id: { type: string, format: uuid }
+                  outcome: { enum: [created, unchanged, widened] }
+              example: { id: 019a7a10-0000-7000-8000-000000000501, outcome: widened }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    collection:
+      name: collection
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[a-z][a-z0-9-]*$', maxLength: 100 }
+  schemas:
+    Match:
+      type: object
+      required: [field, value]
+      additionalProperties: false
+      properties:
+        field: { type: string, description: 'One of the collection''s `nativeWrite.fields`.' }
+        value: { description: The value; a string compares with ASCII letters case-folded on a text field. }
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

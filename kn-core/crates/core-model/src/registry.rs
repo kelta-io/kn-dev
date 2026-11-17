@@ -571,6 +571,22 @@ impl SystemCollectionRegistry {
             if !ids.insert(module.key().to_owned()) {
                 return Err(vec![format!("package {} is declared twice", module.key())]);
             }
+            // Kn-dev spec p5/13 C24: `nativeWrite` is core's own package's.
+            let native: Vec<String> = module
+                .collections
+                .iter()
+                .filter(|spec| spec.native_write.is_some())
+                .map(|spec| {
+                    format!(
+                        "package {}: collection {}: nativeWrite is core's package's only",
+                        module.key(),
+                        spec.name
+                    )
+                })
+                .collect();
+            if !native.is_empty() {
+                return Err(native);
+            }
             view.collections.extend(module.collections.iter().cloned());
             for file in &module.records {
                 if let Some(merged) = view
@@ -684,6 +700,7 @@ impl SystemCollectionRegistry {
                 read_only: true,
                 module_write: None,
                 writable_by: None,
+                native_write: None,
                 field_grants: false,
                 tenancy: Tenancy::Tenant,
                 kind: Kind::Config,
@@ -740,6 +757,7 @@ impl SystemCollectionRegistry {
         // Check 9 and the record files.
         check_namespaces(&package, &mut problems);
         check_permissions(&specs, &package, &mut problems);
+        check_native_write(&specs, &mut problems);
         check_catalog(&package, &mut problems);
         let file_keys: BTreeMap<&str, BTreeSet<String>> = package
             .records
@@ -1631,6 +1649,29 @@ fn check_permissions(specs: &[(&CollectionSpec, Origin)], package: &Package, pro
                         spec.name
                     ));
                 }
+            }
+        }
+    }
+}
+
+/// Kn-dev spec p5/13 C24: `nativeWrite` lists distinct declared fields of its collection, none an
+/// audit field. That only core's own package declares it is [`SystemCollectionRegistry::build_with_modules`]'s
+/// check and the module package check's.
+fn check_native_write(specs: &[(&CollectionSpec, Origin)], problems: &mut Vec<String>) {
+    for (spec, _) in specs {
+        let Some(native) = &spec.native_write else { continue };
+        if native.fields.is_empty() {
+            problems.push(format!("collection {}: nativeWrite lists no field", spec.name));
+        }
+        let mut seen = BTreeSet::new();
+        for name in &native.fields {
+            if !seen.insert(name) {
+                problems.push(format!("collection {}: nativeWrite lists {name} twice", spec.name));
+            } else if spec.field(name).is_none() {
+                problems.push(format!(
+                    "collection {}: nativeWrite field {name} is not a field of the collection",
+                    spec.name
+                ));
             }
         }
     }

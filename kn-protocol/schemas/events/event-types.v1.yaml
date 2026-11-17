@@ -898,6 +898,21 @@ eventTypes:
     detailsSchema: {"type": "object", "additionalProperties": false, "required": ["installId"], "properties": {"installId": {"type": "string", "format": "uuid"}}}
     since: p4/02
     examples: [examples/audit.module-principal.retired.json]
+  - eventType: module-record.written
+    displayName: "Module record written"
+    description: "A native distribution module created or widened a record through core's internal module-record routes; the actor is `system` and `provenance` names the module (kn-dev spec p5/13 C24)."
+    category: module
+    payload: audit-event.v1.schema.json
+    subject: kn.audit.<tenantId>.module-record.written
+    stream: KN_AUDIT
+    scope: tenant
+    producers: ["kn-core"]
+    audit: true
+    severity: info
+    lane: ordinary
+    detailsSchema: {"type": "object", "additionalProperties": false, "required": ["provenance", "collection", "recordId", "outcome"], "properties": {"provenance": {"type": "string", "pattern": "^module:[a-z][a-z0-9-]{1,62}$", "maxLength": 70, "description": "`module:<id>`: the collection's `nativeWrite.module`."}, "collection": {"type": "string", "maxLength": 100}, "recordId": {"type": "string", "format": "uuid"}, "outcome": {"type": "string", "enum": ["created", "widened"]}}}
+    since: p5/13
+    examples: [examples/audit.module-record.written.json]
   - eventType: service-token.issued
     displayName: "Service token issued"
     description: "kn-identity minted an access token for a service principal through the internal grant. Coalesced per principal over `identity.service-tokens.audit-window-seconds` (kn-dev spec p4/02 C25)."

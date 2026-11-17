@@ -15,6 +15,11 @@
 //! (`404 TENANT_NOT_FOUND`); then `ports::call`. The answer is `200` with the `port-calls`
 //! result as a plain object and `Cache-Control: no-store`. No rate limit: a system module is the
 //! platform's own code. No body is logged.
+//!
+//! [`module_records`] adds kn-dev spec p5/13 C24's record routes for native modules on the same
+//! state.
+
+pub mod module_records;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -175,6 +180,7 @@ pub struct InternalCalls {
     token: Secret<String>,
     verifier: Option<(SystemCallVerifier, Arc<IdentityKeys>)>,
     replay: Arc<MemoryReplayGuard>,
+    records: module_records::ModuleRecords,
 }
 
 impl std::fmt::Debug for InternalCalls {
@@ -186,14 +192,15 @@ impl std::fmt::Debug for InternalCalls {
 }
 
 impl InternalCalls {
-    /// The route's state: `identity` is where kn-identity's keys are; without it every system
-    /// call is `503`.
+    /// The routes' state: `identity` is where kn-identity's keys are; without it every system
+    /// call is `503`. `records` serves the module-record routes.
     pub fn new(
         modules: ModulesState,
         settings: Settings,
         tenants: TenantRegistry,
         token: Secret<String>,
         identity: Option<&Identity>,
+        records: module_records::ModuleRecords,
     ) -> Self {
         let verifier = identity.and_then(|identity| {
             let verifier = SystemCallVerifier::new(identity.issuer_base.clone(), SKEW_SECONDS).ok()?;
@@ -207,17 +214,21 @@ impl InternalCalls {
             token,
             verifier,
             replay: Arc::new(MemoryReplayGuard::new(MAX_REPLAY_ENTRIES)),
+            records,
         }
     }
 }
 
-/// Adds the route.
+/// Adds the routes.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
     S: Clone + Send + Sync + 'static,
     InternalCalls: FromRef<S>,
 {
-    routes.post(PORT_CALLS_PATH, port_calls)
+    routes
+        .post(PORT_CALLS_PATH, port_calls)
+        .post(module_records::LOOKUPS_PATH, module_records::lookups)
+        .post(module_records::UPSERTS_PATH, module_records::upserts)
 }
 
 fn status_only(status: StatusCode) -> Response {

@@ -497,3 +497,41 @@ async fn sent_by_is_the_caller_claim(pool: PgPoolOptions, connect: PgConnectOpti
     assert_eq!(rows[1].2, None);
     stack.stop().await;
 }
+
+/// Kn-dev spec p5/13 C27: a send to a suppressed recipient outputs `SUPPRESSED`, the run
+/// succeeds, and nothing is queued; an unsubscribe does not stop a transactional template.
+#[sqlx::test(migrations = false)]
+async fn suppressed_send_outputs_suppressed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = Stack::new(pool, connect).await;
+    {
+        let mut list = stack.core.suppressions.lock().unwrap();
+        list.insert(
+            (stack.core.a, "gone@example.com".to_owned()),
+            "BOUNCE".to_owned(),
+        );
+        list.insert(
+            (stack.core.a, "out@example.com".to_owned()),
+            "UNSUBSCRIBE".to_owned(),
+        );
+    }
+    let before = outbox_rows(&stack).await;
+    let stopped = answer(&stack, &call(&stack, case("Gone@Example.com"))).await;
+    assert_eq!(stopped["output"]["status"], "SUPPRESSED", "{stopped}");
+    assert_eq!(outbox_rows(&stack).await, before, "no delivery work");
+    // `case.opened` is transactional: an unsubscribe does not stop it.
+    let sent = answer(&stack, &call(&stack, case("out@example.com"))).await;
+    assert_eq!(sent["output"]["status"], "QUEUED", "{sent}");
+    let mut admin = stack.store.tdb.admin().await;
+    let row: (String, Option<String>, i32, Option<String>) = sqlx::query_as(
+        "SELECT status,suppression_reason,attempts,body_html FROM notify.email_message WHERE id=$1",
+    )
+    .bind(Uuid::parse_str(stopped["output"]["id"].as_str().unwrap()).unwrap())
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        ("SUPPRESSED".to_owned(), Some("BOUNCE".to_owned()), 0, None)
+    );
+    stack.stop().await;
+}

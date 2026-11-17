@@ -268,6 +268,10 @@ impl<'a> Request<'a> {
         if self.actor.may_maintain(collection.name(), field.name()) {
             return true;
         }
+        // Kn-dev spec p5/13 C24: the native module writes the fields its collection lists.
+        if *self.actor == Actor::Platform(PlatformWriter::NATIVE_MODULE) {
+            return native_write_field(collection, field.name());
+        }
         // Kn-dev spec p3/11 C9: an approval's field updates, on a user collection.
         let settable = || {
             collection.origin == core_model::Origin::User
@@ -990,6 +994,7 @@ impl Pipeline {
     /// these first with their pointers; this is the assertion a path that skipped them meets.
     fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
         module_host_scope(request.actor, collection)?;
+        native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
@@ -2154,6 +2159,28 @@ fn module_host_scope(actor: &Actor, collection: &Collection) -> Result<(), Write
     }
     Err(WriteError::Forbidden(format!(
         "The module host does not write {}",
+        collection.name()
+    )))
+}
+
+/// Whether `field` is one `collection`'s `nativeWrite` lists (kn-dev spec p5/13 C24).
+fn native_write_field(collection: &Collection, field: &str) -> bool {
+    collection
+        .spec
+        .native_write
+        .as_ref()
+        .is_some_and(|native| native.fields.iter().any(|name| name == field))
+}
+
+/// Kn-dev spec p5/13 C24: `NATIVE_MODULE`'s scope is closed. It writes only a collection core's
+/// package marks `nativeWrite`; any other write as the native module is refused, whichever path
+/// reached the pipeline. Which members it may send is the internal route's check.
+fn native_module_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::NATIVE_MODULE) || collection.spec.native_write.is_some() {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "A native module does not write {}",
         collection.name()
     )))
 }

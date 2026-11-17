@@ -132,6 +132,15 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "core-modules/src/principals.rs",
             ],
         ),
+        // Kn-dev spec p5/13 C24: the internal module-record routes' writes, and the pipeline's
+        // guard that closes its scope and admits its collection's `nativeWrite` fields.
+        (
+            concat!("PlatformWriter::", "NATIVE_MODULE"),
+            &[
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/internal/module_records.rs",
+            ],
+        ),
         // Kn-dev spec p5/08 C14: an app principal's lifecycle and its grant pruning, the guard
         // that admits only it on an app's SERVICE user, and the pipeline's maintained fields.
         // core-authz's service-profile guard names no writer: it asks `PrincipalOwner`.

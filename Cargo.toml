@@ -72,6 +72,7 @@ form_urlencoded = {version = "1"}
 futures = {version = "0.3"}
 getrandom = {version = "0.3"}
 hmac = {version = "0.13", features = ["zeroize"]}
+html5ever = {version = "0.40"}
 http = {version = "1"}
 http-body = {version = "1"}
 insta = {version = "1.49"}
@@ -123,6 +124,7 @@ reqwest = {version = "0.13", default-features = false}
 rust_decimal = {version = "1", default-features = false, features = ["std"]}
 rustls = {version = "0.23", default-features = false}
 rustls-pki-types = {version = "1.12", features = ["std"]}
+rustls-webpki = {version = "0.103", default-features = false, features = ["std", "aws-lc-rs"]}
 schemars = {version = "1.2"}
 schemars08 = {version = "0.8.22", package = "schemars"}
 sea-query = {version = "1.0.2", default-features = false}

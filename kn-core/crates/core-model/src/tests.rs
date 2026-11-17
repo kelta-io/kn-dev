@@ -65,6 +65,7 @@ fn every_collection_is_served_at_api_name() {
             "user-entitlements",
             "member-quotas",
             "auth-methods",
+            "email-suppressions",
         ]
         .contains(&collection.name())
         {

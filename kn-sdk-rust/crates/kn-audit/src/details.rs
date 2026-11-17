@@ -250,6 +250,9 @@ details! {
     "module-principal.resumed" => ModulePrincipalResumed { install_id: Uuid }
     /// `module-principal.retired`.
     "module-principal.retired" => ModulePrincipalRetired { install_id: Uuid }
+    /// `module-record.written` (kn-dev spec p5/13 C24): a native module's record write through
+    /// core's internal module-record routes; `provenance` is `module:<id>`.
+    "module-record.written" => ModuleRecordWritten { provenance: String, collection: String, record_id: Uuid, outcome: String }
     /// `service-token.issued` (kn-dev spec p4/02 C25), coalesced per principal.
     "service-token.issued" => ServiceTokenIssued {
         jti: Uuid,

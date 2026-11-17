@@ -322,12 +322,14 @@ case "$suite" in
     # acceptance/platform-modules (Phase 5). The tenant relay cases (spec p5/12 → The relay
     # stand-in): tenant A's admin (its PAT and browser sign-in) and member, the relay tenant that no other case writes and its
     # admin, the stand-in's Mailpit API and its one test-only login (compose/mailpit-relay/).
-    # MAILPIT_URL, the platform relay's, comes from gate.sh. Slice p5/23 adds the other slices'
-    # variables when it lists the suite.
+    # MAILPIT_URL, the platform relay's, comes from gate.sh. The suppression and SES feedback
+    # cases (spec p5/13 Annex B) also take tenant B's admin; the SNS fixture runs in the worker
+    # (SNS_FIXTURE_HOST defaults to `sns-fixture`). Slice p5/23 adds the other slices' variables
+    # when it lists the suite.
     [[ -n "${GATE_TENANT_RELAY:-}" ]] || die "kn-platform-modules needs the relay tenant (fixtures.sh with KN_PHASE=5)"
     export API_BASE_URL="$A_BASE"
     probe_common
-    admin_a; member
+    admin_a; member; tenant_b
     pat API_PAT "$A_BASE" kn-gate-platform-modules
     export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"

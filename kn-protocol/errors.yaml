@@ -1226,6 +1226,25 @@ codes:
     detail: "Port '<port>' answered outside the protocol"
     since: p4/07
     description: "A port call whose provider answered a status other than `200`, `502`, `503` and `504`, or a `200` body that is neither `{\"output\": <object>}` nor `{\"error\": {name, cause?}}` (`schemas/modules/port-call.v1.schema.json#/$defs/answer`), or over `modules.ports.max-payload-bytes` (kn-dev spec p4/07 C12). `meta.port`, and `meta.status` (the provider's status) or `meta.reason` (`shape`, `too-large`). The provider's body is never echoed."
+  - code: NATIVE_WRITE_NOT_DECLARED
+    status: 403
+    title: Forbidden
+    detail: "Collection '<collection>' does not declare nativeWrite"
+    since: p5/13
+    description: "kn-core's internal module-record routes (kn-dev spec p5/13 C24) for a collection core's package does not mark `nativeWrite`, or one that does not exist. Nothing is read or written."
+  - code: FIELD_NOT_NATIVE
+    status: 422
+    title: Unprocessable Entity
+    detail: "Field '<field>' is not one of the collection's nativeWrite fields"
+    source: pointer
+    since: p5/13
+    description: "A module-record lookup or upsert naming a field outside `nativeWrite.fields` (kn-dev spec p5/13 C24). `source.pointer` is `/field`, `/match/field`, `/create/<f>`, `/widen/when/field` or `/widen/set/<f>`. Nothing is written."
+  - code: AMBIGUOUS_MATCH
+    status: 409
+    title: Conflict
+    detail: "More than one record matches"
+    since: p5/13
+    description: "A module-record upsert whose `match` finds two or more records (kn-dev spec p5/13 C24). Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04

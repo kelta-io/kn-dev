@@ -933,6 +933,47 @@
       "sortOrder": 0
     },
     {
+      "name": "core.email-suppressions",
+      "path": "/email-suppressions",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.email-suppressions",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Email suppressions",
+      "description": "Addresses mail is no longer sent to, and why",
+      "icon": "mail",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 65
+    },
+    {
+      "name": "core.email-suppressions.entry",
+      "path": "/email-suppressions/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.email-suppressions.entry",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "Email suppression",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.views",
       "path": "/views",
       "target": {

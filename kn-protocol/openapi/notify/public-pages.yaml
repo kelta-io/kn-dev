@@ -1,0 +1,87 @@
+# kn-notify's two public routes that are not JSON:API (kn-dev spec p5/13 C8–C19, rule 2: a
+# shape another standard mandates follows that standard). The unsubscribe page is RFC 8058's
+# one-click target and a browser page; the SES feedback route is SNS's HTTP(S) delivery. Both are
+# `auth: public` edge routes of kn-notify's package (`routes.json`): the edge forwards a `tid`-only
+# assertion and no credential, and no answer has a JSON:API body.
+openapi: 3.1.0
+info:
+  title: Kelta Next notify public pages
+  version: 1.0.0
+  description: |
+    `/{slug}/notify/unsubscribe` takes the sealed token `t` of a bulk mail's `List-Unsubscribe`
+    link (kn-dev spec p5/13 C7). `GET` and `HEAD` never write: they show a confirmation page whose
+    form posts back to the same URL. Any `POST` (RFC 8058's `List-Unsubscribe=One-Click` body, the
+    page's empty form, or anything else of at most 4096 bytes) adds the token's address to the
+    tenant's `email-suppressions` as `UNSUBSCRIBE`; a repeat answers the same and writes nothing
+    new. The pages are the tenant's `notify.unsubscribe.*` message templates in the request's
+    `Accept-Language`, sanitized; a failed template read serves a fixed English page with the same
+    status. Every page answer carries `Content-Type: text/html; charset=utf-8`,
+    `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`,
+    `X-Robots-Tag: noindex` and `Content-Security-Policy: sandbox allow-forms; default-src 'none';
+    style-src 'unsafe-inline'; img-src data:; form-action <this URL without its query>;
+    frame-ancestors 'none'; base-uri 'none'`.
+
+    `/{slug}/notify/ses-feedback` takes SNS messages of the topics the tenant lists in
+    `notify.feedback.ses.topic-arns` (C14–C19). The checks run in this order, each before the
+    certificate is fetched: body at most 512 KiB (`413`), the SNS shape (`400`), the topic pin,
+    the signature version against `notify.feedback.ses.min-signature-version`, the timestamp
+    within `notify.feedback.ses.max-age-seconds` (and at most 300 s ahead), the certificate URL on
+    a host of `notify.feedback.ses.cert-hosts` over `https` (each `403`); then the certificate
+    (chain to the trust roots, a subject of `notify.feedback.ses.cert-subjects`, RSA at least
+    2048 bits; cached `notify.feedback.ses.cert-cache-seconds`) and the signature (`403`). A
+    `SubscriptionConfirmation` is confirmed by one `GET` of its `SubscribeURL` (a listed host,
+    `Action=ConfirmSubscription`, its own `TopicArn`); an `UnsubscribeConfirmation` is never acted
+    on; a `Notification` suppresses each permanently bounced recipient as `BOUNCE` and each
+    complaining one (not `not-spam`) as `COMPLAINT`. Every answer has an empty body and
+    `Cache-Control: no-store`; a `503` has `Retry-After: 1`, and SNS retries it.
+paths:
+  /{slug}/notify/unsubscribe:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+      - { name: t, in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'The unsubscribe token. Missing, tampered, of another tenant, or sealed with a key no longer in the field-key ring: `400`.' }
+    get:
+      operationId: unsubscribePage
+      summary: The confirmation page; writes nothing.
+      parameters:
+        - { name: Accept-Language, in: header, required: false, schema: { type: string } }
+      responses:
+        '200': { description: The confirmation page with its form., content: { text/html: { schema: { type: string } } } }
+        '400': { description: The token is not valid here., content: { text/html: { schema: { type: string } } } }
+        '503': { description: 'Core did not answer. `Retry-After: 60`.', content: { text/html: { schema: { type: string } } } }
+    head:
+      operationId: unsubscribePageHead
+      summary: The `GET` answer's status and headers, without a body.
+      responses:
+        '200': { description: As `GET`. }
+        '400': { description: As `GET`. }
+        '503': { description: As `GET`. }
+    post:
+      operationId: unsubscribe
+      summary: Unsubscribes the token's address (RFC 8058 one-click, or the page's form).
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded: { schema: { type: string, maxLength: 4096 } }
+      responses:
+        '200': { description: Unsubscribed (also on a repeat)., content: { text/html: { schema: { type: string } } } }
+        '400': { description: The token is not valid here; nothing is written., content: { text/html: { schema: { type: string } } } }
+        '413': { description: The body is over 4096 bytes; nothing is written. Empty body. }
+        '503': { description: 'Core did not take the write. `Retry-After: 60`.', content: { text/html: { schema: { type: string } } } }
+  /{slug}/notify/ses-feedback:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    post:
+      operationId: sesFeedback
+      summary: An SNS message of a listed topic.
+      requestBody:
+        required: true
+        content:
+          text/plain: { schema: { type: string, maxLength: 524288, description: 'The SNS message document (SNS posts JSON as `text/plain`).' } }
+          application/json: { schema: { type: object } }
+      responses:
+        '200': { description: 'Suppressed, confirmed, or nothing to do (an unsubscribe confirmation, a transient bounce, a `not-spam` complaint, another event).' }
+        '400': { description: The body is not an SNS message. }
+        '401': { description: No valid edge assertion. }
+        '403': { description: 'Refused: an unlisted topic, a signature version below the minimum, a stale or future timestamp, a certificate URL or `SubscribeURL` not allowed, a certificate or signature that does not verify, or a tenant that is not active.' }
+        '413': { description: The body is over 512 KiB. }
+        '503': { description: 'Not admitted yet, core did not answer, or the certificate fetch is busy. `Retry-After: 1`.' }

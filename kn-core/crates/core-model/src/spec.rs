@@ -104,6 +104,20 @@ pub enum WritableBy {
     Modules,
 }
 
+/// A native distribution module's write access to a core-package collection (kn-dev spec p5/13
+/// C24): the module that writes through core's internal module-record routes and the fields it may
+/// write. Declared by core's own package only; any other package that holds it is refused.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeWrite {
+    /// The module id: the provenance of every write (`module:<id>`).
+    #[schemars(regex(pattern = r"^[a-z][a-z0-9-]{1,62}$"))]
+    pub module: String,
+    /// The fields the module may match on and write; each a declared field of the collection.
+    #[schemars(length(min = 1), extend("uniqueItems" = true))]
+    pub fields: Vec<String>,
+}
+
 /// Which record tools of a flow may use a collection's records (spec p3/06 C12).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -741,6 +755,11 @@ pub struct CollectionSpec {
     /// cascades are not callers' writes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub writable_by: Option<WritableBy>,
+    /// The native distribution module that writes the records through core's internal
+    /// module-record routes, and the fields it may write (kn-dev spec p5/13 C24). Core's own
+    /// package only. Absent: the routes refuse the collection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_write: Option<NativeWrite>,
     /// False: a field grant on this collection is refused `400 fieldGrantsClosed`, because a route
     /// reads or writes its rows with no read scope to enforce one (spec p2/24). Absent: true.
     #[serde(default = "field_grants_default", skip_serializing_if = "is_true")]

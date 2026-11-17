@@ -33,6 +33,7 @@ data_record_version
 edge_route
 edge_route_policy
 edge_route_version
+email_suppression
 event_dead_letter
 event_type
 field

@@ -9,7 +9,9 @@ info:
   description: |
     A send renders a stored template (core's `message-templates`) with the caller's variables and
     queues one mail to one recipient; the answer is the queued `email-messages` resource, which
-    moves to `SENT` or `FAILED` as kn-notify's worker delivers it over SMTP. The same resources
+    moves to `SENT` or `FAILED` as kn-notify's worker delivers it over SMTP. A send to a recipient
+    on the tenant's `email-suppressions` list for that mail answers `201` with status `SUPPRESSED`
+    and `suppressionReason`, and is never sent (kn-dev spec p5/13 C3, D6). The same resources
     are the email log.
 
     Send, in this order: (1) spec p2/40's negotiation and write rules (`406`, `415`, `400`
@@ -43,7 +45,7 @@ paths:
       summary: The email log, newest first.
       x-kn-caller: admin
       parameters:
-        - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list: `QUEUED`, `SENDING`, `SENT`, `FAILED`.' }
+        - { name: 'filter[status]', in: query, required: false, schema: { type: string }, description: 'One status or a comma-separated list: `QUEUED`, `SENDING`, `SENT`, `FAILED`, `SUPPRESSED` (kn-dev spec p5/13 C4).' }
         - { name: 'filter[templateKey]', in: query, required: false, schema: { type: string }, description: One key or a comma-separated list. }
         - { name: 'filter[to]', in: query, required: false, schema: { type: string }, description: 'One address, case-insensitive, or a comma-separated list.' }
         - { name: 'filter[source]', in: query, required: false, schema: { type: string }, description: '`api`, `flow`, `module` or a system module''s id (`kn-identity`); one or a comma-separated list.' }

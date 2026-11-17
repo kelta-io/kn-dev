@@ -376,6 +376,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             kn_notify::config::Topology::AllInOne,
             BUILD.name,
             MIGRATE_COMMAND,
+            config.field_keys.clone(),
         )?,
         edge_service,
     ])

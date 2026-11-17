@@ -335,7 +335,7 @@ async fn dedupe_on_the_idempotency_key(pool: PgPoolOptions, connect: PgConnectOp
 
 /// A tracing writer into one buffer.
 #[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
+pub(crate) struct Captured(pub(crate) Arc<Mutex<Vec<u8>>>);
 
 impl std::io::Write for Captured {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -382,4 +382,31 @@ async fn bodies_are_never_logged(pool: PgPoolOptions, connect: PgConnectOptions)
     ] {
         assert!(!text.contains(secret), "{secret} was logged");
     }
+}
+
+/// Kn-dev spec p5/13 C3: a suppressed port send counts toward the module cap like any created
+/// message, so the cap is no probe of the list.
+#[sqlx::test(migrations = false)]
+async fn suppressed_sends_count_toward_the_module_cap(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let stack = Stack::new(pool, connect).await;
+    {
+        let mut list = stack.core.suppressions.lock().unwrap();
+        for address in ["a@example.com", "b@example.com"] {
+            list.insert((stack.core.a, address.to_owned()), "BOUNCE".to_owned());
+        }
+    }
+    let from = shop(principal(&stack, stack.core.a).await);
+    for address in ["a@example.com", "b@example.com"] {
+        let answer = send(&stack, &from, Uuid::now_v7(), case(address)).await;
+        assert_eq!(answer["output"]["status"], "SUPPRESSED", "{answer}");
+    }
+    let refused = send(&stack, &from, Uuid::now_v7(), case("c@example.com")).await;
+    assert_eq!(
+        refused["error"]["name"], "Notify.LimitExceeded",
+        "{refused}"
+    );
+    stack.stop().await;
 }

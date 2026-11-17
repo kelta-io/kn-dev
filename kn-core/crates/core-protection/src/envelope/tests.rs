@@ -157,6 +157,22 @@ fn key_domains_differ_from_identity() {
     let field = crate::keys::tenant_key(&master, tenant).unwrap();
     assert_ne!(*field.expose(), identity);
     assert_ne!(*field.expose(), master);
+    // Kn-dev spec p5/13 C7: kn-notify's unsubscribe token key is a domain of its own.
+    let ring = FieldKeys::new(master, Vec::new()).unwrap();
+    let token = ring.unsubscribe_token_key(ring.current()).unwrap();
+    assert_ne!(*token.expose(), identity);
+    assert_ne!(*token.expose(), *field.expose());
+    assert_ne!(*token.expose(), master);
+    let mut expected = [0_u8; 32];
+    hkdf::Salt::new(hkdf::HKDF_SHA256, b"kn-notify/unsubscribe/v1")
+        .extract(&master)
+        .expand(&[b"token-key".as_slice()], Len)
+        .unwrap()
+        .fill(&mut expected)
+        .unwrap();
+    assert_eq!(*token.expose(), expected);
+    let other = FieldKeys::new([8; 32], Vec::new()).unwrap();
+    assert!(ring.unsubscribe_token_key(other.current()).is_none());
 }
 
 /// Each failure reason, and a value that opens through a ring entry.

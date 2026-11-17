@@ -1,5 +1,5 @@
 ---
-source: crates/kn-notify/src/api/tests.rs
+source: kn-notify/crates/kn-notify/src/api/tests.rs
 expression: table
 ---
 GET /actuator/health
@@ -17,6 +17,9 @@ GET /{slug}/api/notify/{*path}
 POST /{slug}/api/notify/{*path}
 PATCH /{slug}/api/notify/{*path}
 DELETE /{slug}/api/notify/{*path}
+GET /{slug}/notify/unsubscribe
+POST /{slug}/notify/unsubscribe
+POST /{slug}/notify/ses-feedback
 GET /modules/kn-notify/health
 POST /modules/kn-notify/actions/email
 POST /modules/kn-notify/jobs/email-log.retention
