@@ -7160,6 +7160,8 @@
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › collections list returns flattened JSON rows"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › admin round-trip: collection → field → validation rule → rejected record → delete"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › collections list returns flattened JSON rows"
+    - "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts"
   notes: |
     planned: slice p5/20
 
@@ -7224,6 +7226,8 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › pages list and get return UI pages"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › reports list and get return report definitions"
     - "kn-acc:ui/tests/agent-authoring.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts"
   notes: |
     agent-authoring.spec.ts benchmarks a full tenant UI build in ≤20 HTTP requests with zero 5xx.
     planned: slice p5/20
@@ -7356,8 +7360,10 @@
     - "e2e:admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never carries seed records and --exclude drops list views and dashboards"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export -> diff -> apply --dry-run round-trips against the tenant"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › metadata export never carries seed records and --exclude drops list views and dashboards"
+    - "kn-dev:acceptance/config/tests/cli.spec.ts"
   notes: |
     planned: slice p5/20
+    spec p5/20 D1: export, diff and apply are `kn config export|plan|apply` and `kn config bundle pack` (specs p2/20, p2/31, p2/36); kelta has no metadata group. Promote and sandbox move to kn-environments (Phase 6).
 
 - id: cli.agent-ergonomics
   name: "CLI agent ergonomics: manifest, raw API, docs, local MCP, SDK types"

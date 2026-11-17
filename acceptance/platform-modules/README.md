@@ -6,7 +6,7 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-16):** new with spec p5/17 (draft); slices p5/12's, p5/13's, p5/14's and p5/19's cases
+**Status (2026-11-16):** new with spec p5/17 (draft); slices p5/12's, p5/13's, p5/14's, p5/19's and p5/20's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
 their variables; its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
@@ -22,6 +22,8 @@ their variables; its cases have not run in a gate. The suite is in no gate list:
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
+| `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
+| `tests/cli-config.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: `kelta config <type> list\|get\|schema\|apply\|delete` through the served binary (15 cases) |
 
 ## Environment
 
@@ -87,6 +89,12 @@ which makes their collection, flow and user fixtures and connects through `KN_BA
 skip without them), and `PLATFORM_BASE_URL` / `PLATFORM_TOKEN` as the observability cases do (the
 platform case skips without both; it creates a tenant and decommissions it at the end).
 
+The `kelta config` cases (spec p5/20, `tests/cli-config.spec.ts`) read the same variables and share
+one browser sign-in per worker. The items-form cases (`tests/config-items.spec.ts`) read `API_BASE_URL`
+and `API_TOKEN` (a session, so a destructive apply needs no approval), and optionally `MEMBER_TOKEN`
+and `API_PAT` (their cases skip without them). Both write global picklists, collections and the tenant
+setting `edge.cors.allowed-origin-patterns` named or valued for the run, and remove them.
+
 **Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password, the relay login's password
 and the observability cases' query-string canary are registered with the gate run's secret inventory through
 [`support/run-secrets.ts`](support/run-secrets.ts), so the gate's scan finds any of them in the
@@ -120,5 +128,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
 | `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
+| `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
+| `tests/cli-config.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/tenant-relay.spec.ts` | `notify.tenant-email-settings` |
 | `tests/tenant-relay-ui.spec.ts` | `notify.tenant-email-settings` |

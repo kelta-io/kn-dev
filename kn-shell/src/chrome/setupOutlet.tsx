@@ -61,7 +61,7 @@ export function ChromeOutlet(): ReactNode {
     <>
       <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
         <ManagedByGitBanner mode={managedByGit} />
-        <fieldset data-testid="setup-page" disabled={managedByGit === 'block'} className="m-0 min-w-0 border-0 p-0">
+        <fieldset data-testid="setup-page" disabled={managedByGit === 'block'} className="m-0 min-w-0 border-0 p-6">
           <Outlet />
         </fieldset>
       </main>
