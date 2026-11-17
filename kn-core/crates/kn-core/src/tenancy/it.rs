@@ -813,6 +813,7 @@ async fn anonymized_is_set_only_by_a_platform_writer(pool: PgPoolOptions, connec
     let caller = Actor::User {
         tenant_id: tenant,
         user_id: admin,
+        via: None,
     };
     let user = f.user(&scope, "gone@example.com", None).await;
     let conflict = |result: Result<Record, WriteError>| match result {
@@ -857,6 +858,7 @@ async fn service_user_update_and_delete_refused(pool: PgPoolOptions, connect: Pg
     let caller = Actor::User {
         tenant_id: tenant,
         user_id: admin,
+        via: None,
     };
     let host = Actor::Platform(PlatformWriter::MODULE_HOST);
     let service = record(json!({"id": Uuid::now_v7(), "userType": "SERVICE", "status": "ACTIVE"}));

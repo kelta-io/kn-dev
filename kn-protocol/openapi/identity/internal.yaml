@@ -25,7 +25,7 @@ paths:
   /internal/oauth2/token:
     post:
       operationId: postInternalServiceToken
-      summary: A service principal's access token (RFC 7523 §2.1, kn-dev spec p4/02 C19–C21).
+      summary: A service principal's access token or a delegated token (RFC 7523 §2.1, kn-dev spec p4/02 C19–C21, p5/01 C7–C9).
       description: |
         Caller: kn-core, before a tenant-scoped module call. `KN_INTERNAL_TOKEN` says the caller is
         a platform service; the grant request, a JWT signed with a key of core's `principal-grant`
@@ -51,6 +51,33 @@ paths:
         `service`; no ID token, no refresh token. Its lifetime is
         `identity.service-tokens.ttl-seconds`. The public token endpoint answers a `jwt-bearer`
         grant `400` `unsupported_grant_type`, and discovery does not advertise it.
+
+        **The delegation grant** (kn-dev spec p5/01 C7–C9). The same request, whose `assertion` is a
+        delegation grant request (`schemas/modules/delegation-grant.v1.schema.json`, header `typ`
+        `kn-delegation-grant+jwt`). kn-identity dispatches on `typ` before any key lookup: a
+        `kn-principal-grant+jwt` is checked as above, a `kn-delegation-grant+jwt` as follows, and
+        any other `typ` is `invalid_grant`. Checks (1)–(8) as above; then (9) `act.sub` is a
+        `SERVICE` user of the tenant, `ACTIVE`, not retired, and the principal of
+        `tenant_module_id` (core's principal read answers `tenantModuleId`); (10) `sub` is an
+        `INTERNAL` or `PORTAL` user, `ACTIVE`, other than `act.sub`, and `act` has no nested
+        `act`; (11) the source: an `access-token` source is a live `grant_token` of a grant of
+        `sub` whose `exp` equals `source.exp`, of a client with `firstParty` true, unnarrowed
+        (the client has `apiAccess` and the grant's scope holds only `openid`, `profile` and
+        `email`), and never itself a `kn-module-host` token; a `pat` source is core's to check
+        and its `exp` is taken; a source with less than `min_lifetime` seconds left is refused;
+        (12) the mint, in one transaction under both users' advisory locks (the lower id first),
+        reads both users again, takes `iat` from the database clock (an `iat` before either
+        user's `statusChangedAt` is `503`), finds or makes the one live delegated grant of
+        `(sub, act.sub, source)` and inserts its `grant_token` row with the unique
+        `assertion_jti`. Each refusal is `invalid_grant` with no detail; a core lookup or storage
+        failure is `503`.
+
+        The delegated token is kn-identity's access token with `sub` the caller, `act.sub` the
+        principal, `source` (`{type, jti}` or `{type, id}`), `client_id` `kn-module-host`,
+        `scope` `[]`, `aud` `[I/api]`, the caller's `profile_id`, `profile_name` and `user_type`,
+        and `auth_method` `delegated`; no `email`, `preferred_username` or `sid`, no ID token, no
+        refresh token. Its `exp` is the earlier of `iat + identity.delegated-tokens.ttl-seconds`
+        and the source's `exp`.
       security: [{ internalToken: [] }]
       requestBody:
         required: true
@@ -62,7 +89,10 @@ paths:
               required: [grant_type, assertion]
               properties:
                 grant_type: { const: 'urn:ietf:params:oauth:grant-type:jwt-bearer' }
-                assertion: { type: string, maxLength: 8192, description: "The grant request, a compact JWS." }
+                assertion:
+                  type: string
+                  maxLength: 8192
+                  description: "The grant request, a compact JWS: a principal grant request (`schemas/modules/principal-grant.v1.schema.json`) or a delegation grant request (`schemas/modules/delegation-grant.v1.schema.json`), told apart by its `typ`."
       responses:
         '200':
           description: 'RFC 6749 §5.1, `Cache-Control: no-store`.'
@@ -77,7 +107,7 @@ paths:
                 properties:
                   access_token: { type: string, description: "A secret: never logged or traced." }
                   token_type: { const: Bearer }
-                  expires_in: { type: integer, minimum: 300, maximum: 3600 }
+                  expires_in: { type: integer, minimum: 1, maximum: 3600, description: "A service token: 300–3600. A delegated token: at most 900, and never past its source." }
         '400':
           description: 'RFC 6749 §5.2: `invalid_request` or `invalid_grant`, with no `error_description`.'
           content:

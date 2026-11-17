@@ -251,6 +251,7 @@
         "noticeSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice enqueued (C22); 0 for an install with no `baseUrl`." },
         "deliveredSequence": { "type": "integer", "minimum": 0, "description": "The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled." },
         "grants": { "$ref": "#/$defs/grants" },
+        "delegatedGrants": { "oneOf": [{ "$ref": "#/$defs/grants" }, { "type": "null" }], "description": "(kn-dev spec p5/01 C4, C6) What the module may use for a caller on its acting routes, `API_ACCESS` included, stored in the install's delegation profile (held by no user). Null for a version that declares no `permissions.delegated` and has no acting route." },
         "settings": { "type": "object", "description": "The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object." },
         "resolvedSettings": { "type": "object", "description": "Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only." },
         "health": { "$ref": "#/$defs/health" },

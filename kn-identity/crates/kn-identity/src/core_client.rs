@@ -104,6 +104,13 @@ pub struct Principal {
     /// p4/02 C16); absent for every other principal.
     #[serde(default)]
     pub retired_at: Option<Timestamp>,
+    /// The install whose service principal this is: only on a `SERVICE` principal (kn-dev spec
+    /// p5/01 C8 (9)).
+    #[serde(default)]
+    pub tenant_module_id: Option<Uuid>,
+    /// The install's delegation profile: only on a `SERVICE` principal (kn-dev spec p5/01 C6).
+    #[serde(default)]
+    pub delegation_profile_id: Option<Uuid>,
 }
 
 /// The user type of a module install's service principal (kn-dev spec p4/02 C14).
@@ -119,6 +126,12 @@ impl Principal {
     /// spec p4/02 C20 (9)).
     pub fn is_active_service(&self) -> bool {
         self.status == "ACTIVE" && self.user_type == SERVICE && self.retired_at.is_none()
+    }
+
+    /// `ACTIVE`, `INTERNAL` or `PORTAL`: a caller a delegated token may act for (kn-dev spec p5/01
+    /// C8 (10)).
+    pub fn is_active_person(&self) -> bool {
+        self.status == "ACTIVE" && (self.user_type == "INTERNAL" || self.user_type == "PORTAL")
     }
 
     /// Whether it holds `permission`.

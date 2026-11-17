@@ -35,6 +35,7 @@ fn context() -> EventContext {
 
 fn write<'a>(change: RecordChange<'a>, withheld: &'a [String]) -> RecordWrite<'a> {
     RecordWrite {
+        via: None,
         collection: "orders",
         record_id: uuid(RECORD),
         change,
@@ -232,6 +233,32 @@ fn record_event_names_the_flow_run_and_root_correlation() {
     assert_eq!(slim["payloadOmitted"], json!(true));
     let api = json_of(&write(RecordChange::Created { record: &row }, &[]).payload());
     assert!(api.get("flowRun").is_none());
+}
+
+/// Kn-dev spec p5/01 C17: a delegated write names the install's service principal as `via` after
+/// `approvalRequest`, also in the slim form, while the envelope's `userId` stays the caller; no
+/// other write has the member.
+#[test]
+fn record_event_carries_via() {
+    let row = record(json!({"id": RECORD}));
+    let principal = Uuid::now_v7();
+    let written = RecordWrite {
+        via: Some(principal),
+        ..write(RecordChange::Created { record: &row }, &[])
+    };
+    let event = json_of(&written.event(tenant(), &context()));
+    assert_eq!(event["payload"]["via"], json!(principal.to_string()));
+    assert_eq!(event["userId"], json!(USER));
+    let text = serde_json::to_string(&written.payload()).unwrap();
+    assert!(
+        text.contains(&format!(r#""ownerScoped":false,"via":"{principal}""#)),
+        "{text}"
+    );
+    let slim = json_of(&written.payload().slim());
+    assert_eq!(slim["via"], json!(principal.to_string()));
+    assert_eq!(slim["payloadOmitted"], json!(true));
+    let plain = json_of(&write(RecordChange::Created { record: &row }, &[]).payload());
+    assert!(plain.get("via").is_none());
 }
 
 /// C7: `userId` is the acting principal from the context, whoever created the record.

@@ -487,6 +487,9 @@ pub struct CallOptions {
     pub route_ui: Option<String>,
     /// `true`: a route call's claim has no `ui` (a platform older than spec p4/12).
     pub omit_route_ui: bool,
+    /// `true`: a route call's claim says `actsFor: "caller"` (kn-dev spec p5/01 C10), and its
+    /// token stands for the caller's delegated token.
+    pub acts_for: bool,
     /// More headers, unsigned.
     pub headers: Vec<(HeaderName, HeaderValue)>,
 }
@@ -1091,6 +1094,7 @@ impl TestPlatform {
                     client: None,
                     ui: None,
                     settings: None,
+                    acts_for: None,
                 });
             }
             Fault::TamperMethod => {
@@ -1553,6 +1557,7 @@ impl TestPlatform {
                     .unwrap_or_else(|| format!("{}/{}", self.api_base(), self.install.tenant_slug))
             }),
             settings: (!options.settings.is_empty()).then(|| options.settings.clone()),
+            acts_for: options.acts_for.then_some(kn_jose::call::ActsFor::Caller),
         };
         let mut call = SignedCall::new(method, format!("/routes{path}")).route(route);
         if let Some(query) = query {

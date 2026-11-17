@@ -155,6 +155,21 @@ pub const SERVICE_TOKEN_TTL: &str = "identity.service-tokens.ttl-seconds";
 pub const SERVICE_TOKEN_AUDIT_WINDOW: &str = "identity.service-tokens.audit-window-seconds";
 /// `identity.service-tokens.retention-hours`: how long an expired service token's row is kept (C21).
 pub const SERVICE_TOKEN_RETENTION: &str = "identity.service-tokens.retention-hours";
+/// `identity.delegated-tokens.ttl-seconds`: a delegated token's longest lifetime (kn-dev spec p5/01
+/// C9).
+pub const DELEGATED_TOKEN_TTL: &str = "identity.delegated-tokens.ttl-seconds";
+/// `identity.delegated-tokens.audit-window-seconds`: the coalescing window of
+/// `delegated-token.issued` (C18).
+pub const DELEGATED_TOKEN_AUDIT_WINDOW: &str = "identity.delegated-tokens.audit-window-seconds";
+/// `identity.delegated-tokens.retention-hours`: how long an expired delegated token's row is kept
+/// (C9).
+pub const DELEGATED_TOKEN_RETENTION: &str = "identity.delegated-tokens.retention-hours";
+/// The delegated-token settings: guard settings, platform scope only (kn-dev spec p5/01 C19).
+pub const DELEGATED_TOKEN_SETTINGS: [&str; 3] = [
+    DELEGATED_TOKEN_TTL,
+    DELEGATED_TOKEN_AUDIT_WINDOW,
+    DELEGATED_TOKEN_RETENTION,
+];
 /// `identity.core-keys.refresh-interval-seconds`: the backstop refresh of core's grant keys (C20).
 pub const CORE_KEYS_REFRESH: &str = "identity.core-keys.refresh-interval-seconds";
 /// `identity.core-keys.min-refresh-interval-seconds`: the floor between two refreshes an unknown
@@ -519,6 +534,21 @@ impl Values {
         Duration::from_secs(self.get_u64(SERVICE_TOKEN_RETENTION).saturating_mul(3600))
     }
 
+    /// `identity.delegated-tokens.ttl-seconds`.
+    pub fn delegated_token_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(DELEGATED_TOKEN_TTL))
+    }
+
+    /// `identity.delegated-tokens.audit-window-seconds`.
+    pub fn delegated_token_audit_window(&self) -> Duration {
+        Duration::from_secs(self.get_u64(DELEGATED_TOKEN_AUDIT_WINDOW))
+    }
+
+    /// `identity.delegated-tokens.retention-hours`.
+    pub fn delegated_token_retention(&self) -> Duration {
+        Duration::from_secs(self.get_u64(DELEGATED_TOKEN_RETENTION).saturating_mul(3600))
+    }
+
     /// `identity.core-keys.refresh-interval-seconds`.
     pub fn core_keys_refresh(&self) -> Duration {
         Duration::from_secs(self.get_u64(CORE_KEYS_REFRESH))
@@ -843,6 +873,45 @@ pub(crate) mod tests {
         );
     }
 
+    /// kn-dev spec p5/01 C19: the three delegated-token settings are platform-scope guards with
+    /// the spec's bounds and defaults, and their readers fall back to the default out of bounds.
+    #[test]
+    fn delegated_token_settings_are_guards() {
+        let expected = [
+            (DELEGATED_TOKEN_TTL, 120, 900, 300),
+            (DELEGATED_TOKEN_AUDIT_WINDOW, 60, 86400, 3600),
+            (DELEGATED_TOKEN_RETENTION, 1, 720, 24),
+        ];
+        let all = definitions();
+        for (key, min, max, default) in expected {
+            let d = all
+                .iter()
+                .find(|d| d.key == key)
+                .unwrap_or_else(|| panic!("{key} is defined"));
+            assert!(d.guard, "{key} is a guard setting");
+            assert_eq!(d.allowed_scopes, [Scope::Platform], "{key}");
+            assert_eq!(d.exposure, Exposure::Platform, "{key}");
+            assert_eq!(d.schema["minimum"], json!(min), "{key}");
+            assert_eq!(d.schema["maximum"], json!(max), "{key}");
+            assert_eq!(d.default, json!(default), "{key}");
+        }
+        assert_eq!(
+            DELEGATED_TOKEN_SETTINGS.to_vec(),
+            expected.iter().map(|(key, ..)| *key).collect::<Vec<_>>()
+        );
+        let defaults = values_with(&[]);
+        assert_eq!(defaults.delegated_token_ttl(), Duration::from_secs(300));
+        assert_eq!(defaults.delegated_token_audit_window(), Duration::from_secs(3600));
+        assert_eq!(defaults.delegated_token_retention(), Duration::from_secs(24 * 3600));
+        let changed = values_with(&[(DELEGATED_TOKEN_TTL, json!(120)), (DELEGATED_TOKEN_RETENTION, json!(0))]);
+        assert_eq!(changed.delegated_token_ttl(), Duration::from_secs(120));
+        assert_eq!(
+            changed.delegated_token_retention(),
+            Duration::from_secs(24 * 3600),
+            "out of bounds: the default"
+        );
+    }
+
     #[test]
     fn public_base_url_is_used_only_when_ui_base_url_is_blank() {
         let fallback = values_with(&[(PUBLIC_BASE_URL, json!("https://public.test/"))]);
@@ -1033,6 +1102,7 @@ pub(crate) mod tests {
         assert_eq!(cli.access_token_ttl_seconds, 900);
         assert!(cli.post_logout_redirect_rule.is_none());
         assert!(cli.post_logout_redirect_uris.is_empty());
+        assert!(spa.first_party && cli.first_party, "kn-dev spec p5/01 C8 (11)");
         assert!(clients::problems(&values.clients()).is_empty());
     }
 

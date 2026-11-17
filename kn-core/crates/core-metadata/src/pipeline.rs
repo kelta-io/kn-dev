@@ -117,6 +117,8 @@ struct Approval {
     tenant: kn_db::TenantId,
     /// The acting user: the submitter, the deciding approver or the recalling user.
     user: Uuid,
+    /// The service principal the acting user answered through (kn-dev spec p5/01 C21).
+    via: Option<Uuid>,
 }
 
 /// What [`Request::workflow`] adds to a caller's write.
@@ -203,10 +205,14 @@ impl<'a> Request<'a> {
     /// alone, its history source `APPROVAL` naming the request; stage 4 takes a system-maintained
     /// field of a user collection that the tenant set and no computed kind writes. Scan-pinned to
     /// core-approvals (`approvals_writer_is_used_only_by_its_owner`).
+    ///
+    /// `via` is the service principal the acting user answered through, when a delegated request
+    /// answered (kn-dev spec p5/01 C21): the answer stays the user's, and history names both.
     pub fn approval_outcome(
         request: Uuid,
         tenant: kn_db::TenantId,
         user: Uuid,
+        via: Option<Uuid>,
         correlation_id: Option<&'a str>,
     ) -> Self {
         Self {
@@ -218,7 +224,12 @@ impl<'a> Request<'a> {
             session: None,
             in_cascade: false,
             workflow: None,
-            approval: Some(Approval { request, tenant, user }),
+            approval: Some(Approval {
+                request,
+                tenant,
+                user,
+                via,
+            }),
         }
     }
 
@@ -235,6 +246,17 @@ impl<'a> Request<'a> {
             Some(approval) if approval.tenant == tenant => Some(approval.user),
             Some(_) => None,
             None => self.actor.stamp(tenant),
+        }
+    }
+
+    /// The service principal stamped beside [`Self::stamp`] into `changed_via` and the record
+    /// event's `via` (kn-dev spec p5/01 C17): the actor's ([`Actor::stamp_via`]), or the one an
+    /// approval's acting user answered through. Only ever beside a stamped user.
+    pub fn stamp_via(&self, tenant: kn_db::TenantId) -> Option<Uuid> {
+        match self.approval {
+            Some(approval) if approval.tenant == tenant => approval.via,
+            Some(_) => None,
+            None => self.actor.stamp_via(tenant),
         }
     }
 
@@ -1912,6 +1934,7 @@ impl Pipeline {
                     snapshot: history::data::snapshot(collection, record),
                     changed_fields: changed,
                     changed_by: actor_id,
+                    changed_via: request.stamp_via(tenant),
                     source: request.data_change_source(),
                     flow_run: request.flow_run(),
                     approval_request: request.approval_request(),
@@ -2025,6 +2048,7 @@ impl Pipeline {
             owner_scoped: collection.spec.owner.is_some(),
             flow_run: request.flow_run(),
             approval_request: request.approval_request(),
+            via: tx.tenant().and_then(|tenant| request.stamp_via(tenant)),
         };
         Ok(match tx {
             Tx::Tenant(tx) => self.emitter.emit_record_changed(tx, context, write).await?,

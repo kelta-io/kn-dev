@@ -199,7 +199,7 @@ enum Stepped {
     /// Call a tool, then end the step in a second transaction.
     Call(InlineCall),
     /// Prepare a step tool, then call it and end the step in a second transaction.
-    Step(StepCall),
+    Step(Box<StepCall>),
 }
 
 /// A step tool's call (kn-dev spec p3/06 C7).
@@ -212,6 +212,7 @@ struct StepCall {
     timeout: Duration,
     token: Uuid,
     actor: Option<Uuid>,
+    actor_via: Option<Uuid>,
     root: Uuid,
     flow_id: Option<Uuid>,
     record: Option<Value>,
@@ -392,7 +393,7 @@ impl Inner {
                 }
                 Stepped::Step(call) => {
                     tx.commit().await?;
-                    return self.call_in_step(job, run_id, call).await;
+                    return self.call_in_step(job, run_id, *call).await;
                 }
             },
             Wake::Child(wait) if awaits(&run, wait) => self.wake(&mut tx, run, limits).await?,
@@ -947,7 +948,7 @@ impl Inner {
         let call_id = store::begin_attempt(tx, ctx.run.id, ctx.step_id).await?;
         let token = ctx.run.wake.unwrap_or_default();
         if let Some(tool) = step_tool {
-            return Ok(Stepped::Step(StepCall {
+            return Ok(Stepped::Step(Box::new(StepCall {
                 tool,
                 parameters,
                 written: ctx.state.get("parameters").cloned(),
@@ -956,10 +957,11 @@ impl Inner {
                 timeout,
                 token,
                 actor: ctx.run.actor_id,
+                actor_via: ctx.run.actor_via,
                 root: ctx.run.root(),
                 flow_id: ctx.run.flow_id,
                 record: ctx.raw.get("record").cloned(),
-            }));
+            })));
         }
         let Some(mut tool) = engine else {
             return Ok(Stepped::Done);
@@ -1000,6 +1002,7 @@ impl Inner {
             deadline: until,
             root_run_id: call.root,
             actor: call.actor,
+            actor_via: call.actor_via,
             parameters: &call.parameters,
             written: call.written.as_ref(),
         };
@@ -1123,6 +1126,7 @@ impl Inner {
             deadline: until,
             root_run_id: run.root(),
             actor: run.actor_id,
+            actor_via: run.actor_via,
             parameters: &call.parameters,
             written: None,
         };
@@ -1311,6 +1315,7 @@ impl Inner {
                 trigger: &trigger,
                 input: &input,
                 actor_id: ctx.run.actor_id,
+                actor_via: ctx.run.actor_via,
                 actor_source: "PARENT",
                 parent_run_id: Some(ctx.run.id),
                 root_run_id: ctx.run.root(),
@@ -1402,6 +1407,7 @@ impl Inner {
                 trigger,
                 input: run_state,
                 actor_id: ctx.run.actor_id,
+                actor_via: ctx.run.actor_via,
                 actor_source: "PARENT",
                 parent_run_id: Some(ctx.run.id),
                 root_run_id: ctx.run.root(),

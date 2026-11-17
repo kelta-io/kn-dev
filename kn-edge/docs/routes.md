@@ -205,7 +205,14 @@ kn-dev spec p4/06 (C8–C12). A tenant's installed modules serve routes under
   route reads no credential. `Authorization` and `Cookie` never reach core. A `ws` route is
   admitted as the realtime socket is (above). An `sse` route takes access tokens only (a `klt_`
   token is `401` before any lookup), and its assertion carries `cexp` and `cjti` as a `ws`
-  route's does, so core ends the stream with the credential.
+  route's does, so core ends the stream with the credential. A delegated token (`amr`
+  `delegated`) is `403` on every module path, a miss included (kn-dev spec p5/01 C12).
+- **Acting routes** (kn-dev spec p5/01 C1, C13). A derived route with `actsFor: "caller"`
+  (`Route.acts_for`; only a `required` `http` or `sse` route) has its assertion carry the source
+  credential: `cexp` and `cjti` for an access token, `cexp` and `cpid` (the PAT's id from the
+  `pat-lookup.v1` answer) for a PAT. No other route carries `cpid`. An acting `sse` route admits
+  a PAT, and core ends that stream on the `pid.<id>` marker; every other `sse` route keeps
+  refusing a PAT.
 - **Admission and counting.** Preauth runs before the tenant is known and sees only
   `core.modules.routes`; a `klt_` token there spends `pat-ip` on every module path. The module
   prefix is an API target: the edge's own errors are JSON:API documents, and a verified caller's

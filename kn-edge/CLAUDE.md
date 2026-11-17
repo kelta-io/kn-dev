@@ -22,16 +22,16 @@ auto-merges.
 | `strip`, `client_ip`, `trace` | steps 3–4: the stripped headers, the client address and public scheme, a client `traceparent` as a link only | Forwarding → Stripped headers; Listeners and trust |
 | `routing`, `tenant`, `registry` | steps 5–7: path hygiene, `Host` normalization, the base, the slug; the tenant registry; the route table (`kn_routes` validator + the address check); a tenant's module routes are matched from its document (kn-dev p4/06, below) | Route registry contract; Tenant resolution |
 | `cors`, `limits` | steps 8–9; the upstream timeouts and the retry rule | CORS; Limits |
-| `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal` or `service`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`) | Credentials |
+| `jwks`, `jwt`, `revocation` | step 10: kn-identity's JWKS (`/internal/jwks`), access-token checks (`auth_method` `internal`, `service` or `delegated`, `jwt::AuthMethod`: the token's `amr` is taken from it, never assumed; `service` needs a `SERVICE` principal and `internal` or `delegated` an `INTERNAL` or `PORTAL` one, else `401`; a `ws` route refuses `service` with `403`, kn-dev spec p4/02 C18, C23; check 12, a delegated token's `act` and `source` and the source's `j.`/`pid.` marker, kn-dev spec p5/01 C14, below), the `KN_REVOCATIONS` view (`kn_revocation::RevocationView`; `Revocations::is_revoked(key)`) | Credentials |
 | `upgrade`, `credential`, `forward` | `ws` routes: step 7a's WebSocket upgrade check (`400` before the credential); the credential from `Authorization` or one `kn.bearer.` entry of `Sec-WebSocket-Protocol` (`Offered`, never in `Debug`); the forwarded handshake (`Upgrade`/`Connection` set again, the protocols without the bearer entry, no `Sec-WebSocket-Extensions`) | kn-dev p2/02 E2–E10; [`docs/routes.md`](docs/routes.md) → `ws` routes |
 | `usage` | API-call usage (kn-dev spec p2/06): each forwarded `/{slug}/api/**` request counts for its tenant and UTC day; the `quota usage` task reports the counts in batches to `POST /internal/quota-usage`; [`docs/operations.md`](docs/operations.md) → Quota usage | kn-dev p2/06 → Usage |
 | `pat` | step 10 for a personal access token (kn-dev spec p2/01): shape, the `pat.<sha256>` marker first, the `(tenantId, sha256)` cache over `GET /internal/pats/{tenantId}/{sha256}` (`404` cached briefly, a failed call `503` and never cached), expiry, the batched last-used reports (`POST /internal/pats/last-used`); [`docs/operations.md`](docs/operations.md) → Personal access tokens | kn-dev p2/01 → Edge |
 | `admission` | rate admission (kn-dev spec p2/18): the context supervisor, sequences, the deny memo, the five-echo reply check and the rate headers; [`docs/operations.md`](docs/operations.md) → Rate admission | kn-dev p2/18 |
 | `guest` | guest admission's budgets (kn-dev spec p2/25): the strict `quota.guest-*` reads, the per-tenant in-flight slots, and `GuestLedger`, implemented by `admission::LedgerGuests`; [`docs/operations.md`](docs/operations.md) → Guest admission | kn-dev p2/25 → Budget |
-| `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, or `none` for a guest; `Policies::check_as`); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
-| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat` or `service`, from the credential; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{scriptHashes}` and `{isolatedUiOrigin}` (kn-dev p4/14 C8: the isolated origin or `'none'`, never empty; the edge's own replies always `'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
+| `principal`, `authz` | steps 11–12: the principal cache and its invalidations; the Cedar route check (`kn_routes::policies`) in the context `{amr}` (`oidc`, `pat`, `service` for a module's service principal, `delegated` for a delegated token, or `none` for a guest; `Policies::check_as`; a delegated token's two-sided check is `TenantPolicies::check_delegated`, below); a route tagged `session-only` (kn-dev spec p3/05 C11: the platform credentials) answers only `oidc`, by the seeded policy `pat-no-session-only`, and a route tagged `credential-issuance` only `oidc` too, by `pat-no-credential-issuance` (`amr != "oidc"`, kn-dev spec p4/02 C18) | Principal; Route check |
+| `assertion`, `headers`, `errors` | step 13's `Kn-Assertion` (ES256, kid = RFC 7638 thumbprint; `amr` `oidc`, `pat`, `service` or `delegated`, from the credential, and `act` with `delegated`; `cip` the resolved client address, canonical, on every assertion, kn-dev p2/11 C16; on a `ws` or `sse` route also `cexp`/`cjti`, the token's `exp`/`jti`, kn-dev p2/02 E10, p4/06 C10; on an acting module route the source credential, `cexp` with `cjti` or, for a PAT, `cpid`, kn-dev p5/01 C13); step 14's response-header profiles, their placeholders `{issuerOrigin}`, `{imageOrigins}`, `{scriptHashes}` and `{isolatedUiOrigin}` (kn-dev p4/14 C8: the isolated origin or `'none'`, never empty; the edge's own replies always `'none'`), the response's `Kn-*` strip and, off `cors: upstream` routes, the upstream's `Access-Control-Allow-Origin`; the error document (kn-sdk-rust `kn-jsonapi`) and its media type | Forwarding; Responses; kn-dev p2/09a |
 | `settings`, `clients`, `cache`, `audit`, `metrics` | the `edge.*` definitions and typed readers; core's and kn-identity's internal clients; the TTL cache; security events; meters | Settings; Internal calls; Observability |
-| `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat` or `service`); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
+| `audit::coalesce`, `audit::reporter` | `access.denied` (kn-dev spec p2/11): the volatile windows (first and closed events, a window opens only with a buffer slot; `authMethod` `jwt`, `pat`, `service` or `delegated`, a delegated denial keyed by its actor too); the buffer, the `audit reports` task and the shutdown flush to `POST /internal/audit-events` (retry once, drop new); [`docs/operations.md`](docs/operations.md) → Audit reports | kn-dev p2/11 → Edge reports, Coalescing |
 | `crates/kn-edge-core/package/` | the kn-edge system package: `routes.json`, `route-policies.cedar`, `platform/setting-definitions.json` (compiled in as the settings fallback). A link to kn-protocol `modules/kn-edge/package/` (kn-dev spec ops/monorepo D6): one file each | Route registry contract; Settings |
 | `crates/kn-edge` | the Pingora adapter and the split binary `kn-edge [serve]` (below) | Pingora |
 | `listener` | the public listener as a kn-service `Intake`: its own accept loop, the connection cap, PROXY, Pingora's HTTP/1 session loop, the head deadline and keep-alive wait, the drain; `ServerConf` built in code | Listeners and trust; Limits → Downstream deadlines |
@@ -379,3 +379,35 @@ kn-core's route `cli.files` (`/cli/**`). The service `kn-cli` (`kn_routes::Servi
 kn-sdk-rust v0.39.0) has the optional upstream `KN_CLI_URL`, read in both topologies like
 `KN_SHELL_URL`: a route table naming `kn-cli` compiles without it, and its routes answer `503`
 (`pipeline::tests::an_unset_kn_cli_url_answers_unavailable`, `bootstrap::tests::cli_url_is_optional`).
+
+## P5/01 delegated tokens
+
+kn-dev spec p5/01 C11–C14, C18, C19; [`docs/operations.md`](docs/operations.md) → Delegated tokens.
+
+- `jwt::verify` check 12: `AuthMethod::Delegated` needs `act` (exactly `{sub}`, a UUID other than
+  `sub`) and `source` (`{type: "access-token", jti}` or `{type: "pat", id}`, UUIDs; closed), else
+  `Refusal::Delegation`; any other method carrying either is refused too. The `revoked` closure
+  takes a marker key: the token's `j.<jti>`, then the source's `j.<jti>` or `pid.<id>`
+  (`Refusal::SourceRevoked`).
+- `Edge::authenticate`: a delegated token is `403` on `ws` and `sse` routes and on every module
+  path (`is_module_route` or the `module-routes` handler's miss). Then
+  `Principals::authorize_pair` reads the caller and `act.sub` under their own epochs
+  (`TtlCache::with_epochs`): the actor must be `ACTIVE`, `SERVICE`, `retiredAt` null, `iat` not
+  before its `statusChangedAt`, else `401`. `Principal` reads `retiredAt`, `tenantModuleId` and
+  `delegationProfileId` (`principal.v1`).
+- `TenantPolicies::check_delegated`: `authz::delegated_sides` gives the caller (platform admin
+  off) and the delegation side (the actor's `delegationProfileId`, the caller's `userType`,
+  platform admin off); each side runs both policy sets with `amr` `delegated`; the delegation
+  side's `Profile` entity always holds `API_ACCESS`. No delegation profile is `403`.
+- `assertion::Credential` (`AccessToken`/`Pat`) and `Claims.actor`; `Verified::credential` signs
+  the source on an acting route (`Route.acts_for`), `cjti` on other streams, nothing for a
+  delegated token. An acting `sse` route admits a PAT.
+- `kn_edge_delegated_refused_total{reason}`: `malformed`, `source-revoked`, `actor-inactive`,
+  `subject-inactive`. `ForwardPlan.amr`/`actor` reach the adapter's request span.
+- Tests: `jwt::tests::delegated_*`, `authz::tests::{route_check_decides_both_sides,
+  route_check_uses_the_delegation_profile_not_the_principals, never_platform_admin}`,
+  `audit::coalesce::tests::delegated_is_labelled_delegated`, `assertion::tests::{an_acting_route_signs_the_source,
+  no_other_route_signs_cpid, only_acting_sse_routes_admit_a_pat}`,
+  `pipeline::tests::a_delegated_token_is_refused_on_session_only_module_and_realtime_routes`;
+  fixtures `testing::acting_module_routes`, `FakeCore::add_service_principal`,
+  `EdgeBuilder::delegated_token_with`, `testing::revoke`.

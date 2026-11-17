@@ -1,10 +1,11 @@
 ---
-source: crates/kn-core/src/wiring.rs
+source: kn-core/crates/kn-core/src/wiring.rs
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
 users on write email: users.email
 users on write email: users.username
+users on write profileId: profiles.delegation
 users on write profileId: profiles.isSystem
 users on write profileId: profiles.name
 users on write profileId: profiles.servicePrincipal

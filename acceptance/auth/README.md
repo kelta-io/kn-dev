@@ -12,7 +12,8 @@ write and an audit entry name, what it cannot do, an acting `sse` route with a P
 ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
 type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
 p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) typecheck and list.
-p5/02 is building (2026-11-15: code PRs open, nothing released or pinned); no case of this suite
+p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
+its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 has run against a stack yet.
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,

@@ -1299,6 +1299,7 @@ dependencies = [
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
+ "kn-revocation",
  "kn-routes",
  "kn-service",
  "kn-settings",

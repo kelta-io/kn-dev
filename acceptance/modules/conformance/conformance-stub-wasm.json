@@ -53,6 +53,7 @@
     "health.ok": "skipped",
     "route.raw-body": "skipped",
     "route.ui-claim": "skipped",
+    "route.acts-for": "skipped",
     "route.answer-media": "skipped",
     "route.sse-stream": "skipped",
     "route.ws-handshake": "skipped",

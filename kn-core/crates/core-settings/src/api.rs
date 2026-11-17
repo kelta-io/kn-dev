@@ -114,6 +114,9 @@ pub enum Refusal {
     TenantNotFound(String),
     /// `503`: the caller could not be read (the cause is logged, never sent).
     Unavailable(String),
+    /// `403 FORBIDDEN`: a delegated request whose install, principal or delegation profile does
+    /// not hold (kn-dev spec p5/01 C11): it fails closed.
+    Forbidden,
 }
 
 /// The handlers' state.
@@ -486,6 +489,7 @@ pub(crate) async fn signed_in(state: &ApiState, head: &RequestHead, slug: &str) 
             tracing::error!(%cause, "read the caller");
             Err(request.fail(unavailable("The caller could not be read")))
         }
+        Err(Refusal::Forbidden) => Err(request.fail(forbidden())),
     }
 }
 
@@ -997,6 +1001,7 @@ pub(crate) fn actor(principal: &Principal, target: &Target) -> Actor {
         Target::Tenant(_) | Target::Profile(..) => Actor::User {
             tenant_id: principal.tenant.id(),
             user_id: principal.user_id,
+            via: None,
         },
         _ => Actor::PlatformAdmin {
             user_id: principal.user_id,

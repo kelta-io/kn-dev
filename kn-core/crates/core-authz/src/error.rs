@@ -20,6 +20,9 @@ pub const JSON_API: &str = kn_jsonapi::MEDIA_TYPE;
 /// The title of a field error (spec p1/03 R10).
 pub const VALIDATION_TITLE: &str = "Validation Error";
 
+/// The detail of a delegated request whose install does not hold (kn-dev spec p5/01 C11).
+pub const DELEGATION_REFUSED: &str = "The module cannot act for the caller";
+
 /// One or more JSON:API errors with one status.
 #[derive(Clone, Debug)]
 pub struct ApiError {
@@ -188,6 +191,7 @@ impl From<Refusal> for ApiError {
             Refusal::NoCredential => Self::no_credential(),
             Refusal::TenantNotFound(slug) => Self::tenant_not_found(&slug),
             Refusal::Unavailable(cause) => Self::internal(&cause),
+            Refusal::Forbidden => Self::forbidden(DELEGATION_REFUSED),
         }
     }
 }

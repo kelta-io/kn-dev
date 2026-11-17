@@ -44,6 +44,9 @@ pub struct ToolCall<'a> {
     pub root_run_id: Uuid,
     /// The user the run acts as (C14).
     pub actor: Option<Uuid>,
+    /// The service principal the actor acts through, on a run a delegated request started
+    /// (kn-dev spec p5/01 C21): each step is decided two-sided.
+    pub actor_via: Option<Uuid>,
     /// The task's resolved parameters, checked against the tool's `inputSchema`.
     pub parameters: &'a Value,
     /// The task's `parameters` as its flow version writes them, before resolution: which names

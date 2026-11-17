@@ -33,8 +33,13 @@ fn required(permission: &str) -> Value {
 }
 
 fn version<'a>(version: &'a str, routes: Value) -> Version<'a> {
+    version_of(MODULE, version, routes)
+}
+
+/// [`version`] of the module `id`.
+fn version_of<'a>(id: &'a str, version: &'a str, routes: Value) -> Version<'a> {
     Version {
-        id: MODULE,
+        id,
         version,
         files: vec![json!({
             "path": "module-routes.json",
@@ -76,8 +81,12 @@ struct Call<'a> {
     headers: Vec<(&'a str, &'a str)>,
     body: Option<Vec<u8>>,
     cip: Option<&'a str>,
-    /// `cexp` and `cjti`: what the edge signs on an `sse` or `ws` route.
+    /// `cexp` and `cjti`: what the edge signs on an `sse` or `ws` route, and on an acting route
+    /// for an access token (kn-dev spec p5/01 C13).
     credential: Option<(i64, String)>,
+    /// `cexp` and `cpid`: what the edge signs on an acting route for a PAT (kn-dev spec p5/01
+    /// C13).
+    pat: Option<(i64, Uuid)>,
 }
 
 impl<'a> Call<'a> {
@@ -91,7 +100,23 @@ impl<'a> Call<'a> {
             body: None,
             cip: None,
             credential: None,
+            pat: None,
         }
+    }
+
+    /// An `oidc` call with an access token's `cexp` and `cjti` `jti` (kn-dev spec p5/01 C13).
+    fn acting(method: Method, target: &'a str, user: Uuid, jti: &str) -> Self {
+        let mut call = Self::new(method, target, Some(user));
+        call.credential = Some((now() + 3600, jti.to_owned()));
+        call
+    }
+
+    /// A `pat` call with the PAT's `cexp` and `cpid` (kn-dev spec p5/01 C13).
+    fn with_pat(method: Method, target: &'a str, user: Uuid, id: Uuid) -> Self {
+        let mut call = Self::new(method, target, Some(user));
+        call.amr = "pat";
+        call.pat = Some((now() + 3600, id));
+        call
     }
 
     fn header(mut self, name: &'a str, value: &'a str) -> Self {
@@ -171,11 +196,20 @@ impl Proxy {
             object.insert("cexp".into(), json!(cexp));
             object.insert("cjti".into(), json!(cjti));
         }
+        if let Some((cexp, cpid)) = &call.pat {
+            object.insert("cexp".into(), json!(cexp));
+            object.insert("cpid".into(), json!(cpid));
+        }
         self.f.h.running.signer.sign_claims(&claims)
     }
 
     async fn send(&self, call: Call<'_>) -> reqwest::Response {
-        let path = self.path(call.target);
+        self.send_to(MODULE, call).await
+    }
+
+    /// [`Self::send`] to the module `module` of tenant `b`.
+    async fn send_to(&self, module: &str, call: Call<'_>) -> reqwest::Response {
+        let path = format!("/{}/modules/{module}{}", self.f.h.b.slug, call.target);
         let assertion = self.assertion(&call, &path);
         let mut request = self
             .f
@@ -1679,4 +1713,699 @@ pub(crate) async fn spans_carry_no_query_body_or_header_value(pool: PgPoolOption
     ] {
         assert!(!recorded.contains(canary), "{canary} was recorded");
     }
+}
+
+// --- Kn-dev spec p5/01 C10, C13, R2/R3: acting routes and delegated tokens ---
+
+/// What the identity stand-in answers a delegation grant with: delegated tokens
+/// `{DELEGATED_CANARY}-{n}` living `expires_in` seconds, or a refusal.
+const DELEGATED_CANARY: &str = "p501-delegated-token-canary";
+
+/// The second module of [`Proxy::second`].
+const SECOND: &str = "acc-y";
+
+/// How the stand-in answers a delegation grant.
+#[derive(Clone, Debug)]
+struct Minting {
+    expires_in: u64,
+    refuse: bool,
+    delay: Duration,
+    minted: u64,
+}
+
+/// [`routes`] and the acting ones: `/act` (the default 30 s timeout), `/act-quick` (5 s),
+/// `/act-slow` (60 s) and the event stream `/act-events`.
+fn acting_routes() -> Value {
+    let acting = |extra: Value| {
+        let mut route = json!({ "auth": "required", "permission": "API_ACCESS", "actsFor": "caller" });
+        if let (Some(route), Some(extra)) = (route.as_object_mut(), extra.as_object()) {
+            route.extend(extra.clone());
+        }
+        route
+    };
+    let mut all = routes().as_array().unwrap().clone();
+    all.extend([
+        route("act", "/act", &["GET", "POST"], acting(json!({}))),
+        route(
+            "act-quick",
+            "/act-quick",
+            &["GET"],
+            acting(json!({ "timeoutMs": 5000 })),
+        ),
+        route("act-slow", "/act-slow", &["GET"], acting(json!({ "timeoutMs": 60000 }))),
+        route("act-events", "/act-events", &["GET"], acting(json!({ "kind": "sse" }))),
+    ]);
+    Value::Array(all)
+}
+
+/// The JWS `assertion` of a grant request the identity stand-in received, if any.
+fn grant_assertion(seen: &Seen) -> Option<String> {
+    url::form_urlencoded::parse(&seen.body)
+        .find(|(name, _)| name == "assertion")
+        .map(|(_, value)| value.into_owned())
+}
+
+/// Whether `seen` is a delegation grant request (`typ` `kn-delegation-grant+jwt`).
+fn is_delegation(seen: &Seen) -> bool {
+    grant_assertion(seen)
+        .and_then(|assertion| kn_jose::jws::decode(&assertion, 16_384).ok())
+        .is_some_and(|decoded| decoded.header["typ"] == kn_jose::grant::DELEGATION_TYP)
+}
+
+impl Proxy {
+    /// [`Proxy::with`] on [`acting_routes`], the identity stand-in answering delegation grants
+    /// as `minting` says.
+    async fn acting(
+        pool: PgPoolOptions,
+        connect: PgConnectOptions,
+        settings: &[(&str, &str)],
+    ) -> (Self, Arc<Mutex<Minting>>) {
+        // Fewer `reloaded` deliveries on a loaded host: two missed heartbeats drop every token.
+        let mut all = vec![("events.broadcast.idle-heartbeat-ms", "30000")];
+        all.extend_from_slice(settings);
+        let p = Self::with(pool, connect, &all, acting_routes()).await;
+        let minting = Arc::new(Mutex::new(Minting {
+            expires_in: 300,
+            refuse: false,
+            delay: Duration::ZERO,
+            minted: 0,
+        }));
+        let script = minting.clone();
+        *p.f._identity.respond.lock().unwrap() = Some(Arc::new(move |seen: &Seen| {
+            if !is_delegation(seen) {
+                return None;
+            }
+            let mut minting = script.lock().unwrap();
+            let mut answer = if minting.refuse {
+                let mut answer = Answer::ok(r#"{"error":"invalid_grant"}"#);
+                answer.status = 400;
+                answer
+            } else {
+                minting.minted += 1;
+                super::super::module_calls::token_answer(
+                    &format!("{DELEGATED_CANARY}-{}", minting.minted),
+                    minting.expires_in,
+                )
+            };
+            answer.delay = minting.delay;
+            Some(answer)
+        }));
+        (p, minting)
+    }
+
+    /// A second install, of [`SECOND`] with the same routes; its id.
+    async fn second(&self) -> Uuid {
+        let stored = self.f.stored(&version_of(SECOND, "1.0.0", acting_routes())).await;
+        let (install, _) = self.f.install(&stored).await;
+        assert_eq!(self.f.settled(install).await.status, "active");
+        assert!(
+            self.f
+                .h
+                .running
+                .authorization
+                .settled(self.f.h.b.id, Duration::from_secs(30))
+                .await
+        );
+        install
+    }
+
+    /// The claims of every delegation grant request kn-identity received, oldest first.
+    fn delegations(&self) -> Vec<Value> {
+        self.f
+            ._identity
+            .requests()
+            .iter()
+            .filter(|seen| is_delegation(seen))
+            .filter_map(grant_assertion)
+            .map(|assertion| Value::Object(kn_jose::jws::decode(&assertion, 16_384).unwrap().claims))
+            .collect()
+    }
+
+    /// The process's token client, observed.
+    fn tokens(&self) -> core_modules::token::TokenClient {
+        self.f
+            .h
+            .running
+            .module_routes
+            .calls()
+            .expect("the process makes module calls")
+            .tokens()
+            .clone()
+    }
+
+    /// `user`'s new PAT in tenant `b`, minted through the API with a session; its id.
+    async fn pat(&self, user: Uuid, name: &str) -> Uuid {
+        let expires = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(24);
+        let body = json!({"data": {"type": "personal-access-tokens", "attributes": {"name": name, "expiresAt": expires.to_string()}}});
+        let path = format!("/{}/api/me/tokens", self.f.h.b.slug);
+        let (status, body) = self
+            .f
+            .h
+            .call(Method::POST, &path, &self.f.h.b, Some(user), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        body["data"]["id"].as_str().unwrap().parse().unwrap()
+    }
+
+    /// Revokes `user`'s PAT `id` through the API.
+    async fn revoke_pat(&self, user: Uuid, id: Uuid) {
+        let path = format!("/{}/api/me/tokens/{id}", self.f.h.b.slug);
+        let (status, body) = self
+            .f
+            .h
+            .call(Method::DELETE, &path, &self.f.h.b, Some(user), None)
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    }
+
+    /// Waits up to 10 s for the delegated-token cache to hold `len` entries.
+    async fn cached(&self, len: usize) {
+        let tokens = self.tokens();
+        for _ in 0..100 {
+            if tokens.delegated_len() == len {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(tokens.delegated_len(), len, "the delegated-token cache");
+    }
+
+    /// Waits until every principal invalidation the setup enqueued is relayed, and a second for
+    /// its delivery: a late one would drop tokens a test means to see cached.
+    async fn quiet(&self) {
+        for _ in 0..100 {
+            let mut admin = self.f.h.tdb.admin().await;
+            let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox WHERE kind LIKE 'kn.inval.%'")
+                .fetch_one(&mut admin)
+                .await
+                .unwrap();
+            if queued == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+
+    /// Caches the install's principal token (a plain route call): it goes only on a principal
+    /// invalidation of the install or a `reloaded` delivery, which drops every token.
+    async fn sentinel(&self) {
+        let response = self.send(Call::new(Method::GET, "/plans", Some(self.admin()))).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(!self.tokens().is_empty(), "the principal token is cached");
+    }
+
+    /// Whether [`Self::sentinel`]'s token is still cached: no `reloaded` delivery dropped every
+    /// token since.
+    fn sentinel_kept(&self) -> bool {
+        !self.tokens().is_empty()
+    }
+
+    /// The `kn-access-token` the module received on its last route call.
+    fn last_token(&self) -> Option<String> {
+        self.calls().last().and_then(|seen| seen.header("kn-access-token"))
+    }
+}
+
+pub(crate) async fn an_acting_route_sends_the_delegated_token_not_the_principal_token(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    let principal = p.f.row(p.install).await.unwrap().principal;
+    let jti = Uuid::now_v7().to_string();
+    let call = Call::acting(Method::POST, "/act", p.admin(), &jti).body("application/json", "{}");
+    let cexp = call.credential.clone().unwrap().0;
+    assert_eq!(p.send(call).await.status(), StatusCode::OK);
+    let [seen] = p.calls().try_into().unwrap();
+    let token = seen.header("kn-access-token").unwrap();
+    assert_eq!(token, format!("{DELEGATED_CANARY}-1"));
+    assert_ne!(token, TOKEN_CANARY, "never the principal token");
+    let claims = claims_of(&seen);
+    assert_eq!(
+        claims["ath"],
+        kn_jose::sha256_b64url(&token),
+        "ath binds the delegated token"
+    );
+    assert_eq!(claims["route"]["actsFor"], "caller", "{claims}");
+    assert_eq!(claims["route"]["key"], "act", "{claims}");
+    assert_eq!(claims["caller"]["sub"], p.admin().to_string(), "{claims}");
+    // What core asked kn-identity for: the caller, through the install's principal, bound to the
+    // caller's access token, outliving the route's 30 s timeout.
+    let [grant] = p.delegations().try_into().unwrap();
+    assert_eq!(grant["sub"], p.admin().to_string(), "{grant}");
+    assert_eq!(grant["act"], json!({ "sub": principal }), "{grant}");
+    assert_eq!(grant["tenant_module_id"], p.install.to_string(), "{grant}");
+    assert_eq!(grant["tenant_id"], p.f.h.b.uuid().to_string(), "{grant}");
+    assert_eq!(
+        grant["source"],
+        json!({ "type": "access-token", "jti": jti, "exp": cexp }),
+        "{grant}"
+    );
+    assert_eq!(grant["min_lifetime"], 30, "{grant}");
+    // A route without `actsFor` is unchanged: the principal token, no `actsFor`.
+    assert_eq!(
+        p.send(Call::new(Method::GET, "/plans", Some(p.admin()))).await.status(),
+        StatusCode::OK
+    );
+    let plans = p.calls().pop().unwrap();
+    assert_eq!(plans.header("kn-access-token").as_deref(), Some(TOKEN_CANARY));
+    assert!(claims_of(&plans)["route"].get("actsFor").is_none());
+    assert_eq!(p.delegations().len(), 1, "a plain route asks for no delegated token");
+    // An acting route without the caller's credential claims is `401`, and nothing is sent.
+    let (status, code, body) = p.refused(Call::new(Method::GET, "/act", Some(p.admin()))).await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+        "{body}"
+    );
+    assert_eq!(p.calls().len(), 2);
+}
+
+pub(crate) async fn a_revoked_pat_source_is_401_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    let admin = p.admin();
+    let id = p.pat(admin, "acting").await;
+    assert_eq!(
+        p.send(Call::with_pat(Method::GET, "/act", admin, id)).await.status(),
+        StatusCode::OK
+    );
+    let [grant] = p.delegations().try_into().unwrap();
+    assert_eq!(grant["source"]["type"], "pat", "{grant}");
+    assert_eq!(grant["source"]["id"], id.to_string(), "{grant}");
+    assert_eq!(p.tokens().delegated_len(), 1);
+    p.revoke_pat(admin, id).await;
+    // The table refuses it at once; the `pid.` marker, once core's view holds it, drops the
+    // cached token too.
+    let mut dropped = false;
+    for _ in 0..100 {
+        let (status, code, body) = p.refused(Call::with_pat(Method::GET, "/act", admin, id)).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            "{body}"
+        );
+        if p.tokens().delegated_len() == 0 {
+            dropped = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(dropped, "the revoked PAT's cached token was never dropped");
+    assert_eq!(p.calls().len(), 1, "nothing is sent after the revoke");
+    assert_eq!(p.delegations().len(), 1, "no token is asked for a revoked source");
+}
+
+pub(crate) async fn a_failed_delegation_is_503_and_nothing_is_sent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let settings = [(core_modules::token::TIMEOUT, "500")];
+    let (p, minting) = Proxy::acting(pool, connect, &settings).await;
+    let check = |response: reqwest::Response| async move {
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()["retry-after"], "1");
+        let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert_eq!(body["errors"][0]["code"], "MODULE_TOKEN_UNAVAILABLE", "{body}");
+    };
+    // Refused by kn-identity.
+    minting.lock().unwrap().refuse = true;
+    let jti = Uuid::now_v7().to_string();
+    check(p.send(Call::acting(Method::GET, "/act", p.admin(), &jti)).await).await;
+    assert_eq!(p.delegations().len(), 1);
+    // Past the request's deadline.
+    {
+        let mut minting = minting.lock().unwrap();
+        minting.refuse = false;
+        minting.delay = Duration::from_millis(1500);
+    }
+    check(p.send(Call::acting(Method::GET, "/act", p.admin(), &jti)).await).await;
+    assert!(p.calls().is_empty(), "a call is never sent without its delegated token");
+    assert_eq!(p.tokens().delegated_len(), 0, "a failure caches nothing");
+    // Once kn-identity answers, the call goes.
+    minting.lock().unwrap().delay = Duration::ZERO;
+    assert_eq!(
+        p.send(Call::acting(Method::GET, "/act", p.admin(), &jti))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    assert!(p.last_token().unwrap().starts_with(DELEGATED_CANARY));
+}
+
+/// Attempts of a cache test: a `reloaded` delivery of the invalidation consumer (missed heartbeats
+/// on a loaded host) drops every cached token, which no case can tell from what it checks.
+const CACHE_ATTEMPTS: usize = 5;
+
+pub(crate) async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    let admin = p.admin();
+    let member =
+        p.f.h
+            .user(&p.f.h.b, "member@tenant-b.example.com", "Standard User")
+            .await;
+    let second = p.second().await;
+    p.quiet().await;
+    for attempt in 1..=CACHE_ATTEMPTS {
+        p.tokens().drop_all();
+        p.sentinel().await;
+        let drops = p.tokens().drops();
+        let base = p.delegations().len();
+        let (a, b) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
+        // (install, caller, source): each distinct key mints once, each repeat reuses.
+        let keys: [(&str, Uuid, &str); 4] = [
+            (MODULE, admin, &a),
+            (MODULE, admin, &b),
+            (MODULE, member, &a),
+            (SECOND, admin, &a),
+        ];
+        let mut tokens = Vec::new();
+        for (module, user, jti) in keys {
+            let response = p.send_to(module, Call::acting(Method::GET, "/act", user, jti)).await;
+            assert_eq!(response.status(), StatusCode::OK, "{module} {user} {jti}");
+            tokens.push(p.last_token().unwrap());
+        }
+        let mut repeats = Vec::new();
+        for (module, user, jti) in keys {
+            let response = p.send_to(module, Call::acting(Method::GET, "/act", user, jti)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            repeats.push(p.last_token().unwrap());
+        }
+        // Any drop during the attempt: a `reloaded` delivery, or a setup user's or install's
+        // `kn.inval.principal` delivered late (the outbox is empty before the consumer has seen
+        // it). An acting call can cache the principal token again, so the sentinel alone misses
+        // a drop; the cache's drop count does not.
+        if p.tokens().drops() != drops && attempt < CACHE_ATTEMPTS {
+            continue;
+        }
+        let grants = p.delegations()[base..].to_vec();
+        let seen: Vec<(String, String, String)> = grants
+            .iter()
+            .map(|g| {
+                (
+                    g["tenant_module_id"].as_str().unwrap().to_owned(),
+                    g["sub"].as_str().unwrap().to_owned(),
+                    g["source"]["jti"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        let (first, other) = (p.install.to_string(), second.to_string());
+        assert_eq!(
+            seen,
+            [
+                (first.clone(), admin.to_string(), a.clone()),
+                (first.clone(), admin.to_string(), b.clone()),
+                (first, member.to_string(), a.clone()),
+                (other, admin.to_string(), a.clone()),
+            ],
+            "one mint per key, and repeats mint nothing"
+        );
+        let mut distinct = tokens.clone();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "every key has its own token: {tokens:?}");
+        assert_eq!(repeats, tokens, "each key reuses its own token");
+        assert_eq!(p.tokens().delegated_len(), 4);
+        return;
+    }
+}
+
+pub(crate) async fn the_cache_drops_on_either_users_invalidation_and_on_the_source_marker(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    const HOST: Actor = Actor::Platform(core_metadata::PlatformWriter::MODULE_HOST);
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    let h = &p.f.h;
+    let admin = p.admin();
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let principal = p.f.row(p.install).await.unwrap().principal;
+    p.quiet().await;
+    let send = |user: Uuid, jti: String| {
+        let p = &p;
+        async move {
+            let response = p.send(Call::acting(Method::GET, "/act", user, &jti)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+    };
+    let a = Uuid::now_v7().to_string();
+    for attempt in 1..=CACHE_ATTEMPTS {
+        let tokens = p.tokens();
+        tokens.drop_all();
+        p.sentinel().await;
+        let b = Uuid::now_v7().to_string();
+        send(member, a.clone()).await;
+        send(admin, b.clone()).await;
+        assert_eq!(tokens.delegated_len(), 2);
+        let base = p.delegations().len();
+        // The caller's `kn.inval.principal.<id>`: only the member's token goes.
+        let email = format!("renamed-{attempt}@tenant-b.example.com");
+        h.write_user(&h.b, &PLATFORM, Some(member), json!({ "email": email }))
+            .await
+            .unwrap();
+        for _ in 0..100 {
+            if tokens.delegated_len() <= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let dropped = tokens.delegated_len();
+        // From here to `admin_again` no drop is expected: one would be a late delivery.
+        let drops = tokens.drops();
+        send(member, a.clone()).await;
+        let member_again = p.delegations().len() - base;
+        send(admin, b.clone()).await;
+        let admin_again = p.delegations().len() - base - member_again;
+        let quiet = tokens.drops() == drops;
+        // The source's marker: the next call with it is `401` and drops its token; others stay.
+        p.revoke(&b).await;
+        let mut refused = false;
+        for _ in 0..100 {
+            let response = p.send(Call::acting(Method::GET, "/act", admin, &b)).await;
+            if response.status() == StatusCode::UNAUTHORIZED {
+                refused = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let left = tokens.delegated_len();
+        if (!p.sentinel_kept() || !quiet) && attempt < CACHE_ATTEMPTS {
+            continue;
+        }
+        assert_eq!(dropped, 1, "the member's invalidation drops its token alone");
+        assert_eq!(member_again, 1, "the member's token is minted again");
+        assert_eq!(admin_again, 0, "the admin's is still cached");
+        assert!(refused, "the revoked source was never refused");
+        assert_eq!(left, 1, "only the revoked source's token is dropped");
+        break;
+    }
+    // The principal's `kn.inval.principal.<id>` drops every token of the install.
+    h.write_user(&h.b, &HOST, Some(principal), json!({"status": "INACTIVE"}))
+        .await
+        .unwrap();
+    p.cached(0).await;
+    h.write_user(&h.b, &HOST, Some(principal), json!({"status": "ACTIVE"}))
+        .await
+        .unwrap();
+    let before = p.delegations().len();
+    let mut answered = StatusCode::SERVICE_UNAVAILABLE;
+    for _ in 0..100 {
+        answered = p.send(Call::acting(Method::GET, "/act", member, &a)).await.status();
+        if answered == StatusCode::OK {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(answered, StatusCode::OK);
+    assert!(p.delegations().len() > before, "the member's token is minted again");
+}
+
+pub(crate) async fn the_cache_is_bounded(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let settings = [(core_modules::token::DELEGATED_CACHE_ENTRIES, "100")];
+    let (p, _) = Proxy::acting(pool, connect, &settings).await;
+    for attempt in 1..=CACHE_ATTEMPTS {
+        p.tokens().drop_all();
+        p.sentinel().await;
+        let drops = p.tokens().drops();
+        let base = p.delegations().len();
+        let sources: Vec<String> = (0..101).map(|_| Uuid::now_v7().to_string()).collect();
+        for jti in &sources {
+            let response = p.send(Call::acting(Method::GET, "/act", p.admin(), jti)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+        let full = (p.delegations().len() - base, p.tokens().delegated_len());
+        // The least recently used went first: the first source is minted again, the last is cached.
+        let response = p.send(Call::acting(Method::GET, "/act", p.admin(), &sources[0])).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let evicted = p.delegations().len() - base;
+        let response = p
+            .send(Call::acting(Method::GET, "/act", p.admin(), &sources[100]))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let kept = p.delegations().len() - base;
+        if p.tokens().drops() != drops && attempt < CACHE_ATTEMPTS {
+            continue;
+        }
+        assert_eq!(full, (101, 100), "at most the bound");
+        assert_eq!(evicted, 102, "the evicted source is minted again");
+        assert_eq!(kept, 102, "the most recent source is still cached");
+        assert_eq!(p.tokens().delegated_len(), 100);
+        return;
+    }
+}
+
+pub(crate) async fn a_pat_source_of_another_user_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    let member =
+        p.f.h
+            .user(&p.f.h.b, "member@tenant-b.example.com", "Standard User")
+            .await;
+    let theirs = p.pat(member, "member's").await;
+    for id in [theirs, Uuid::now_v7()] {
+        let (status, code, body) = p.refused(Call::with_pat(Method::GET, "/act", p.admin(), id)).await;
+        assert_eq!(
+            (status, code.as_str()),
+            (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            "{body}"
+        );
+    }
+    assert!(p.calls().is_empty());
+    assert!(p.delegations().is_empty(), "no token is asked for another user's PAT");
+    // The owner's own call goes.
+    assert_eq!(
+        p.send(Call::with_pat(Method::GET, "/act", member, theirs))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+}
+
+pub(crate) async fn a_cached_token_shorter_than_the_route_timeout_is_not_reused(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    let (p, minting) = Proxy::acting(pool, connect, &[]).await;
+    // A 40 s token: more than half its life is left at once, less than `/act-slow`'s 60 s.
+    minting.lock().unwrap().expires_in = 40;
+    let jti = Uuid::now_v7().to_string();
+    for _ in 0..2 {
+        let response = p.send(Call::acting(Method::GET, "/act-slow", p.admin(), &jti)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    let grants = p.delegations();
+    assert_eq!(
+        grants.len(),
+        2,
+        "a token shorter than the route's timeout is not reused"
+    );
+    assert!(grants.iter().all(|g| g["min_lifetime"] == 60), "{grants:?}");
+    // `/act-quick` (5 s) reuses the same 40 s token.
+    let other = Uuid::now_v7().to_string();
+    for _ in 0..2 {
+        let response = p.send(Call::acting(Method::GET, "/act-quick", p.admin(), &other)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+    assert_eq!(p.delegations().len(), 3, "a token that outlives the route is reused");
+    assert_eq!(p.delegations()[2]["min_lifetime"], 5);
+}
+
+pub(crate) async fn the_delegated_token_is_redacted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    let (p, minting) = Proxy::acting(pool, connect, &[]).await;
+    let admin = p.admin();
+    let pat = p.pat(admin, "redacted").await;
+    let lines = Lines::default();
+    let subscriber = tracing_subscriber::registry().with(lines.clone());
+    {
+        let _guard = tracing::subscriber::set_default(subscriber);
+        let jti = Uuid::now_v7().to_string();
+        let call = Call::acting(Method::POST, "/act", admin, &jti).body("application/json", "{}");
+        assert_eq!(p.send(call).await.status(), StatusCode::OK);
+        assert_eq!(
+            p.send(Call::with_pat(Method::GET, "/act", admin, pat)).await.status(),
+            StatusCode::OK
+        );
+        // A refusal logs a `security` line: it holds neither the request nor a token.
+        minting.lock().unwrap().refuse = true;
+        let other = Uuid::now_v7().to_string();
+        assert_eq!(
+            p.send(Call::acting(Method::GET, "/act", admin, &other)).await.status(),
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+    let lines = lines.0.lock().unwrap().clone();
+    assert!(
+        lines.iter().any(|line| line.starts_with("module route call")),
+        "the proxy's span was not captured: {lines:?}"
+    );
+    assert!(
+        lines.iter().any(|line| line.contains("module_token.refused")),
+        "the refusal's security line was not captured: {lines:?}"
+    );
+    let assertions: Vec<String> = p.f._identity.requests().iter().filter_map(grant_assertion).collect();
+    // The three delegation grants, and any principal grant.
+    assert!(assertions.len() >= 3, "{}", assertions.len());
+    let calls: Vec<String> = p
+        .calls()
+        .iter()
+        .filter_map(|seen| seen.header("authorization"))
+        .collect();
+    for line in &lines {
+        assert!(
+            !line.contains(DELEGATED_CANARY),
+            "a delegated token was recorded: {line}"
+        );
+        assert!(!line.contains(TOKEN_CANARY), "a principal token was recorded: {line}");
+        assert!(!line.contains(super::super::module_calls::INTERNAL_TOKEN), "{line}");
+        assert!(!line.contains(crate::testing::INTERNAL_TOKEN), "{line}");
+        for assertion in &assertions {
+            assert!(
+                !line.contains(assertion.as_str()),
+                "a grant request was recorded: {line}"
+            );
+        }
+        for assertion in &calls {
+            let assertion = assertion.strip_prefix("Bearer ").unwrap_or(assertion);
+            assert!(!line.contains(assertion), "a call's assertion was recorded: {line}");
+        }
+    }
+}
+
+pub(crate) async fn a_pat_sse_stream_ends_on_its_pid_marker(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (p, _) = Proxy::acting(pool, connect, &[]).await;
+    p.script(|_| sse("data: hello\n\n", Some(Duration::from_millis(200))));
+    let admin = p.admin();
+    let (ended_pat, kept_pat) = (p.pat(admin, "ends").await, p.pat(admin, "stays").await);
+    let open = |id: Uuid| {
+        let p = &p;
+        async move {
+            let mut response = p.send(Call::with_pat(Method::GET, "/act-events", admin, id)).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let first = tokio::time::timeout(WAIT, response.chunk())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(&first[..], b"data: hello\n\n");
+            response
+        }
+    };
+    let stream = open(ended_pat).await;
+    let mut kept = open(kept_pat).await;
+    // Each stream carries a delegated token minted from its PAT.
+    let grants = p.delegations();
+    assert_eq!(grants.len(), 2);
+    assert_eq!(grants[0]["source"]["id"], ended_pat.to_string());
+    for seen in p.calls() {
+        assert!(seen.header("kn-access-token").unwrap().starts_with(DELEGATED_CANARY));
+    }
+    // The revoke writes `pid.<id>` in its transaction; the stream ends on it.
+    p.revoke_pat(admin, ended_pat).await;
+    let took = ended(stream).await;
+    assert!(took < Duration::from_secs(5), "pid marker: {took:?}");
+    // The other PAT's stream is still open.
+    assert!(
+        tokio::time::timeout(Duration::from_secs(2), kept.chunk())
+            .await
+            .unwrap()
+            .unwrap()
+            .is_some()
+    );
 }

@@ -308,6 +308,7 @@ pub(crate) async fn enter(
     let actor = core_metadata::Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let queue = state
         .pipeline

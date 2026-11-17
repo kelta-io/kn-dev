@@ -9,6 +9,18 @@
 //! 3. enqueue one `KN_REVOCATIONS` marker per token on kn-identity's own outbox
 //!    (`kn_revocation::enqueue_access_revoked`).
 //!
+//! **The delegated cascade** (kn-dev spec p5/01 C16), in the same transaction:
+//!
+//! - every revoke also revokes the lock user's delegated grants whose source is an access token of
+//!   one of the grants it revoked (`source_type` `access-token`, `source_ref` one of their
+//!   `grant_token` rows' `jti`): a sign-out, a refresh reuse or an RFC 7009 revocation ends the
+//!   delegated tokens minted from it. A delegated grant's user is its source's user, so the lock is
+//!   the right one;
+//! - `user-inactive` and `tenant-inactive` by [`Selector::User`] or [`Selector::UserCreatedBefore`]
+//!   also revoke the delegated grants in which the lock user is the acting principal
+//!   (`actor_user_id`). Their user is the caller, not the lock user: the mint holds both users'
+//!   locks, so this lock alone serializes the revoke with every mint the principal is in.
+//!
 //! The caller commits through [`Revocations::commit`], which commits the transaction through the
 //! outbox and then writes one `security` line `grant.revoked` per grant. A rolled-back
 //! transaction leaves no marker and revokes nothing.
@@ -117,6 +129,17 @@ pub struct Revocations {
 
 const UPDATE_GRANT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND user_id = $2 AND id = $4 AND revoked_at IS NULL RETURNING id, client_id";
+/// C16: the lock user's delegated grants minted from an access token of the grants `$4`.
+const UPDATE_SOURCED: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND source_type = 'access-token' AND revoked_at IS NULL \
+     AND source_ref IN (SELECT access_jti::text FROM identity.grant_token WHERE tenant_id = $1 AND grant_id = ANY($4)) \
+     RETURNING id, client_id";
+/// C16: the delegated grants in which the lock user acts, of any caller.
+const UPDATE_ACTING: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND actor_user_id = $2 AND revoked_at IS NULL RETURNING id, client_id, user_id";
+const UPDATE_ACTING_BEFORE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND actor_user_id = $2 AND created_at < to_timestamp($4::double precision / 1000000) \
+     AND revoked_at IS NULL RETURNING id, client_id, user_id";
 const UPDATE_CODE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND user_id = $2 AND code_hash = $4 AND revoked_at IS NULL RETURNING id, client_id";
 const UPDATE_SESSION: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
@@ -174,9 +197,6 @@ impl Revocations {
             Selector::UserCreatedBefore(at) => base(UPDATE_USER_BEFORE).bind(crate::store::sql::micros_f64(at)),
         };
         let rows = query.fetch_all(tx.conn()).await?;
-        if rows.is_empty() {
-            return Ok(0);
-        }
         let mut revoked = Vec::with_capacity(rows.len());
         for row in &rows {
             revoked.push(RevokedGrant {
@@ -186,6 +206,40 @@ impl Revocations {
                 reason,
                 markers: 0,
             });
+        }
+        if !revoked.is_empty() {
+            let own: Vec<Uuid> = revoked.iter().map(|g| g.id).collect();
+            let sourced = base(UPDATE_SOURCED).bind(&own).fetch_all(tx.conn()).await?;
+            for row in &sourced {
+                revoked.push(RevokedGrant {
+                    id: row.try_get("id")?,
+                    user_id: user,
+                    client_id: row.try_get("client_id")?,
+                    reason,
+                    markers: 0,
+                });
+            }
+        }
+        let acting = match (selector, reason) {
+            (Selector::User, Reason::UserInactive | Reason::TenantInactive) => Some(base(UPDATE_ACTING)),
+            (Selector::UserCreatedBefore(at), Reason::UserInactive | Reason::TenantInactive) => {
+                Some(base(UPDATE_ACTING_BEFORE).bind(crate::store::sql::micros_f64(at)))
+            }
+            _ => None,
+        };
+        if let Some(acting) = acting {
+            for row in &acting.fetch_all(tx.conn()).await? {
+                revoked.push(RevokedGrant {
+                    id: row.try_get("id")?,
+                    user_id: row.try_get("user_id")?,
+                    client_id: row.try_get("client_id")?,
+                    reason,
+                    markers: 0,
+                });
+            }
+        }
+        if revoked.is_empty() {
+            return Ok(0);
         }
         let ids: Vec<Uuid> = revoked.iter().map(|g| g.id).collect();
         let tokens = sqlx::query(LIVE_ACCESS)

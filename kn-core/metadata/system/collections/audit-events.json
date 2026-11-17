@@ -61,6 +61,15 @@
       }
     },
     {
+      "name": "actorVia",
+      "type": "LOOKUP",
+      "column": "actor_via_id",
+      "description": "The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise.",
+      "reference": {
+        "collection": "users"
+      }
+    },
+    {
       "name": "actorLogin",
       "type": "STRING",
       "validation": {

@@ -24,7 +24,7 @@
     },
     "caller": {
       "type": "object",
-      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
+      "description": "The user whose action caused the call (C8): information for the module, no authority. The call's token is the principal's whoever caused it, except on an acting route (`route.actsFor`, kn-dev spec p5/01 C10), where it is the caller's delegated token. Slices p4/04–p4/07 decide which calls set it. On a route call (kn-dev spec p4/06 C14) it is set on a `required` route, as `{sub, user_type}` with no `source`, and absent on a `public` one.",
       "required": ["sub", "user_type"],
       "additionalProperties": false,
       "properties": {
@@ -46,7 +46,8 @@
         "url": { "type": "string", "format": "uri", "maxLength": 16384, "description": "The public URL the caller used: `{platform.public-base-url}` followed by the request target (`/{slug}/modules/{moduleId}{rest}` and `?` and the raw query when there is one). For signature schemes that sign the URL." },
         "ui": { "type": "string", "format": "uri", "maxLength": 2048, "pattern": "^https?://[^?#]+$", "description": "(kn-dev spec p4/12 C33) The tenant's shell base: `platform.ui-base-url` (else `platform.public-base-url`) joined with `/{slug}`, with no trailing slash, query or fragment: the base the caller's browser has the shell on, which can differ from the API's origin. A module that sends the caller's browser somewhere and back (a hosted checkout) joins its own return path to it, so the caller never chooses a return URL. On every route call from a core that has it; a module that needs it refuses a call without it." },
         "settings": { "type": "object", "description": "(kn-dev spec p4/12 C8, C9, C14) The install's resolved settings: each key of the installed version's `module-settings.json` with the install's value, else the definition's default, the same object an action's envelope carries (kn-dev spec p4/04 C21). Present exactly when the installed version declares settings. It is signed, so a caller cannot choose it: a route reads its settings here and never from the request." },
-        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." }
+        "client": { "type": "string", "maxLength": 64, "description": "The client address the edge resolved. Only on a `public` route, where the claims carry no `caller`; a `required` route's module never gets the user's address." },
+        "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C10, C20) Present exactly when the matched route declares `actsFor: \"caller\"`: the call's `Kn-Access-Token` (bound by `ath`) is then a delegated token for `caller` (`auth_method` `delegated`, `act.sub` the install's principal), not the principal token. A module refuses (`401`) an acting route's call without it and a call with it on a route it does not mark acting." }
       }
     },
     "claims": {

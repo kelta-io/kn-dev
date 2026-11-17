@@ -92,12 +92,13 @@ pub struct Identity {
 impl Identity {
     /// A run's identity: `actor` in `tenant`, never a platform admin, no `amr`, no client, no
     /// credential, never a guest. Only [`RecordGate::run_identity`] calls it.
-    fn run(tenant: Arc<Tenant>, actor: Uuid) -> Self {
+    fn run(tenant: Arc<Tenant>, actor: Uuid, via: Option<Uuid>) -> Self {
         Self {
             tenant,
             user: Some(User {
                 id: actor,
                 platform_admin: false,
+                via,
             }),
             guest: false,
             credential: None,
@@ -122,6 +123,23 @@ impl Identity {
     pub fn is_service(&self) -> bool {
         self.amr == Some(kn_service::assertion::Amr::Service)
     }
+
+    /// The assertion's `amr`; `None` without a caller.
+    pub fn assertion_amr(&self) -> Option<kn_service::assertion::Amr> {
+        self.amr
+    }
+
+    /// The install principal a delegated request acts through (kn-dev spec p5/01 C11): the
+    /// verified `act` claim, or a run's `actorVia` (C21). `None` on every other identity.
+    pub fn via(&self) -> Option<Uuid> {
+        self.user.and_then(|user| user.via)
+    }
+
+    /// Whether the request is a module acting for its caller (kn-dev spec p5/01): a delegated
+    /// assertion, or a run a delegated request started (C21).
+    pub fn is_delegated(&self) -> bool {
+        self.amr == Some(kn_service::assertion::Amr::Delegated) || self.via().is_some()
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -129,6 +147,8 @@ impl Identity {
 struct User {
     id: Uuid,
     platform_admin: bool,
+    /// The verified `act` claim of a delegated assertion (kn-dev spec p5/01 C11).
+    via: Option<Uuid>,
 }
 
 /// The step 4 result.
@@ -239,8 +259,13 @@ impl RecordGate {
     /// `amr` (every rule that asks counts it as a PAT), no client, no credential. `None` when the
     /// tenant does not answer requests. The record entry checks the actor at each step: an
     /// `ACTIVE` user whose profile holds `API_ACCESS`, else `401`.
-    pub fn run_identity(&self, tenant: kn_db::TenantId, actor: Uuid) -> Option<Identity> {
-        self.auth.routable(tenant).map(|tenant| Identity::run(tenant, actor))
+    ///
+    /// `via` is the run's `actorVia` (kn-dev spec p5/01 C21): a run a delegated request started is
+    /// decided at every step as that request was, the actor and the install's delegation profile.
+    pub fn run_identity(&self, tenant: kn_db::TenantId, actor: Uuid, via: Option<Uuid>) -> Option<Identity> {
+        self.auth
+            .routable(tenant)
+            .map(|tenant| Identity::run(tenant, actor, via))
     }
 
     /// The production Cedar gate; absence of a usable bundle denies rather than filling it.
@@ -288,6 +313,7 @@ fn refusal(refusal: Refusal) -> ApiError {
         Refusal::NoCredential => ApiError::no_credential(),
         Refusal::TenantNotFound(slug) => ApiError::tenant_not_found(&slug),
         Refusal::Unavailable(cause) => ApiError::busy(&cause),
+        Refusal::Forbidden => ApiError::forbidden("act for", "this install"),
     }
 }
 
@@ -307,6 +333,19 @@ impl Gate for RecordGate {
         Box::pin(async move {
             // Kn-dev spec p3/06 C3: a run writes only in its step's transaction.
             if identity.run {
+                return Err(ApiError::forbidden(operation.action(), collection));
+            }
+            // Kn-dev spec p5/01 C11: the view writer's and the security preparation's proofs read
+            // the caller's own profile, so a delegated request never takes them. Their grants
+            // (`CUSTOMIZE_APPLICATION` with a view's ceilings, `MANAGE_USERS`) are refused, never
+            // decided one-sided.
+            if identity.is_delegated()
+                && (prepares(collection)
+                    || matches!(
+                        collection,
+                        crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS | "setting-values"
+                    ))
+            {
                 return Err(ApiError::forbidden(operation.action(), collection));
             }
             if matches!(
@@ -336,6 +375,7 @@ impl Gate for RecordGate {
                     tenant: scope.id(),
                     user: core_metadata::AuthSubject::User(user.id),
                     platform_admin: granted,
+                    via: None,
                     version,
                     amr: identity.amr,
                     pinned: None,
@@ -443,6 +483,7 @@ impl Gate for RecordGate {
                 tenant: scope.id(),
                 user: core_metadata::AuthSubject::User(user.id),
                 platform_admin,
+                via: None,
                 version,
                 amr: identity.amr,
                 pinned: None,
@@ -475,6 +516,11 @@ impl Gate for RecordGate {
             let (Some(views), Some(user), false) = (&self.views, identity.user, identity.run) else {
                 return ViewDecision::Reauthenticate;
             };
+            // The view admission proves the caller's own profile: a module acting for the caller
+            // renders no view (kn-dev spec p5/01 C11).
+            if identity.is_delegated() {
+                return ViewDecision::Denied;
+            }
             let subject = crate::views::Subject {
                 tenant: identity.tenant.id,
                 scope: identity.tenant.scope(),
@@ -501,12 +547,16 @@ impl Gate for RecordGate {
             // while that transaction holds a pooled connection would take a second one, and
             // as many concurrent requests as the pool has connections would each wait for a
             // second until the acquire timeout.
+            let via = crate::caller::delegated_via(&assertion).map_err(refusal)?;
             let user = match assertion.subject {
                 Some(id) => Some(User {
                     id,
-                    platform_admin: principal::grant_held(&self.db, tenant.id, id)
-                        .await
-                        .map_err(|e| ApiError::busy(&e.to_string()))?,
+                    // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+                    platform_admin: via.is_none()
+                        && principal::grant_held(&self.db, tenant.id, id)
+                            .await
+                            .map_err(|e| ApiError::busy(&e.to_string()))?,
+                    via,
                 }),
                 None => None,
             };
@@ -606,8 +656,14 @@ impl Gate for RecordGate {
             let read = principal::read(tx, user.id, user.platform_admin)
                 .await
                 .map_err(|e| ApiError::internal(&e))?;
-            match read {
-                Some(principal) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
+            match (read, user.via) {
+                (Some(principal), None) if principal.status == ACTIVE => Ok(RecordCaller::User(Box::new(principal))),
+                // Kn-dev spec p5/01 C11: the delegated principal is built once, here.
+                (Some(principal), Some(via)) if principal.status == ACTIVE => principal::delegate(tx, principal, via)
+                    .await
+                    .map_err(|e| ApiError::internal(&e))?
+                    .map(|principal| RecordCaller::User(Box::new(principal)))
+                    .ok_or_else(|| ApiError::forbidden("act for", "this install")),
                 _ => Err(ApiError::unauthorized()),
             }
         })
@@ -724,14 +780,7 @@ impl Gate for RecordGate {
                 .with_input(principal.tenant_id, |input| {
                     principal
                         .profile_id
-                        .and_then(|id| input.profiles.get(&id))
-                        .is_some_and(|profile| {
-                            if permission == core_identity_data::me::MANAGE_TENANTS {
-                                principal.platform_admin
-                            } else {
-                                profile.permissions.contains(permission)
-                            }
-                        })
+                        .is_some_and(|_| crate::delegated::holds(input, principal, permission))
                 })
                 .ok_or_else(|| ApiError::busy("authorization snapshot unavailable"));
         }
@@ -766,7 +815,7 @@ impl Gate for RecordGate {
             let mut refreshed = identity.clone();
             if let Some(user) = &mut refreshed.user {
                 // A run never holds the platform-admin grant (kn-dev spec p3/06 D1).
-                if !refreshed.run {
+                if !refreshed.run && user.via.is_none() {
                     user.platform_admin = principal::grant_held(&self.db, refreshed.tenant.id, user.id)
                         .await
                         .map_err(|error| ApiError::busy(&error.to_string()))?;
@@ -807,6 +856,8 @@ impl Gate for RecordGate {
             // A service principal creates no user, so it starts no invitation (spec p4/02 C15a,
             // C18): the create is refused.
             kn_service::assertion::Amr::Service => None,
+            // A module acting for a user starts no invitation (kn-dev spec p5/01 C12).
+            kn_service::assertion::Amr::Delegated => None,
         }
     }
 
@@ -856,6 +907,7 @@ impl Gate for RecordGate {
             RecordCaller::User(principal) => Some(Actor::User {
                 tenant_id: principal.tenant_id,
                 user_id: principal.user_id,
+                via: principal.via(),
             }),
             RecordCaller::Guest { tenant } => Some(Actor::Guest { tenant_id: *tenant }),
             RecordCaller::Anonymous => None,
@@ -874,6 +926,7 @@ fn guest_evidence(
         tenant,
         user: core_metadata::AuthSubject::Guest,
         platform_admin: false,
+        via: None,
         version: snapshot.version,
         amr: None,
         pinned: None,
@@ -898,6 +951,7 @@ pub(crate) fn verified_evidence(
         tenant: principal.tenant_id,
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
+        via: principal.via(),
         version: snapshot.version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -936,6 +990,7 @@ pub(crate) fn apply_evidence(
         tenant: principal.tenant_id,
         user: core_metadata::AuthSubject::User(principal.user_id),
         platform_admin: principal.platform_admin,
+        via: principal.via(),
         version,
         amr,
         pinned: Some(Pinned::of(principal)),
@@ -958,6 +1013,7 @@ pub(crate) fn reset_evidence(
         tenant,
         user: core_metadata::AuthSubject::User(user),
         platform_admin,
+        via: None,
         version,
         amr,
         pinned: None,
@@ -971,6 +1027,9 @@ pub(crate) struct VerifiedUser {
     tenant: kn_db::TenantId,
     user: core_metadata::AuthSubject,
     platform_admin: bool,
+    /// The install principal a delegated request acts through (kn-dev spec p5/01 C11): every
+    /// re-read of the caller in the write applies the delegation again.
+    via: Option<Uuid>,
     version: core_model::AuthorizationVersion,
     amr: Option<kn_service::assertion::Amr>,
     pinned: Option<Pinned>,
@@ -1119,6 +1178,22 @@ impl VerifiedUser {
     pub(crate) fn is_platform_admin(&self) -> bool {
         self.platform_admin
     }
+
+    /// The install principal a delegated request acts through (kn-dev spec p5/01 C11).
+    pub(crate) fn via(&self) -> Option<Uuid> {
+        self.via
+    }
+
+    /// The caller of this evidence as `tx` has it now: [`principal::read_caller`], so a delegated
+    /// request's re-read is two-sided again (kn-dev spec p5/01 C11). `None` for a missing caller
+    /// or a delegation that no longer holds.
+    pub(crate) async fn read_principal(
+        &self,
+        tx: &mut TenantTx<'_>,
+        user: Uuid,
+    ) -> Result<Option<Principal>, sqlx::Error> {
+        principal::read_caller(tx, user, self.platform_admin, self.via).await
+    }
 }
 
 impl core_metadata::UserAuthorization for VerifiedUser {
@@ -1138,6 +1213,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
         match self.amr {
             Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
+            Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }
@@ -1212,7 +1288,7 @@ impl AccessHook for CollectionPermission {
                     Err(refused())
                 };
             }
-            let Actor::User { tenant_id, user_id } = context.actor else {
+            let Actor::User { tenant_id, user_id, .. } = context.actor else {
                 return Ok(());
             };
             let Some(names) = needed(collection, operation) else {
@@ -1227,6 +1303,21 @@ impl AccessHook for CollectionPermission {
                     Some(held) if admits(Some(names), |name| held.contains(name)) => Ok(()),
                     _ => Err(refused()),
                 };
+            }
+            // Kn-dev spec p5/01 C11: a delegated write needs the permission on both sides. The
+            // pinned set is the intersection admission built; the stored read below is the
+            // caller's side as the transaction has it.
+            let delegated = context.user_authorization.and_then(trusted_evidence).map_or(
+                context
+                    .user_authorization
+                    .is_some_and(|e| e.amr() == core_metadata::Amr::Delegated),
+                |evidence| evidence.via.is_some(),
+            );
+            if delegated {
+                let pinned = context.user_authorization.and_then(|e| e.pinned_permissions());
+                if !pinned.is_some_and(|held| admits(Some(names), |name| held.contains(name))) {
+                    return Err(refused());
+                }
             }
             let query = sqlx::query_scalar::<_, bool>(HOLDS_ANY)
                 .bind(tenant_id.as_uuid())
@@ -1267,7 +1358,8 @@ impl core_query::cascade::CascadeAuthority for BundleCascadeAuthority {
             let core_metadata::AuthSubject::User(user) = evidence.user else {
                 return Ok(vec![CascadeScope::Deny; asks.len()]);
             };
-            let principal = principal::read(tx, user, evidence.platform_admin)
+            let principal = evidence
+                .read_principal(tx, user)
                 .await
                 .map_err(core_query::EngineError::internal)?;
             let Some(principal) = principal else {
@@ -1323,7 +1415,7 @@ pub(crate) async fn writer_of(
     let forbidden = || WriteError::Forbidden(forbidden_detail("write", context.collection.name()));
     let (tenant_id, user) = match context.actor {
         Actor::Platform(_) => return Ok(None),
-        Actor::User { tenant_id, user_id } => (*tenant_id, *user_id),
+        Actor::User { tenant_id, user_id, .. } => (*tenant_id, *user_id),
         Actor::Guest { .. } | Actor::PlatformAdmin { .. } => return Err(forbidden()),
     };
     let evidence = context
@@ -1340,7 +1432,8 @@ pub(crate) async fn writer_of(
         let pinned = evidence.pinned.as_ref().ok_or_else(forbidden)?;
         return Ok(Some((pinned.principal.clone(), evidence.version)));
     }
-    let principal = principal::read(tx, user, evidence.platform_admin)
+    let principal = evidence
+        .read_principal(tx, user)
         .await
         .map_err(WriteError::Database)?
         .ok_or_else(forbidden)?;
@@ -1496,7 +1589,7 @@ impl AccessHook for CedarPermission {
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
             let (tenant_id, user) = match context.actor {
-                Actor::User { tenant_id, user_id } => (tenant_id, Some(*user_id)),
+                Actor::User { tenant_id, user_id, .. } => (tenant_id, Some(*user_id)),
                 Actor::Guest { tenant_id } => (tenant_id, None),
                 _ => return Ok(()),
             };
@@ -1543,7 +1636,8 @@ impl AccessHook for CedarPermission {
             } else {
                 read = match user {
                     Some(user) => Some(
-                        principal::read(tenant_tx, user, evidence.platform_admin)
+                        evidence
+                            .read_principal(tenant_tx, user)
                             .await
                             .map_err(WriteError::Database)?
                             .ok_or_else(|| deny("principal-missing"))?,

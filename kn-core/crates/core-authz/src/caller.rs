@@ -173,6 +173,17 @@ impl Authenticator {
         let read = principal::read(&mut tx, user, platform_admin)
             .await
             .map_err(|e| Refusal::Unavailable(e.to_string()))?;
+        // Kn-dev spec p5/01 C11: a delegated request's principal is built here, once, with the
+        // intersected grant set; every later reader of held grants sees only that set.
+        let read = match (read, delegated_via(&assertion)?) {
+            (Some(principal), Some(via)) if principal.status == ACTIVE => Some(
+                principal::delegate(&mut tx, principal, via)
+                    .await
+                    .map_err(|e| Refusal::Unavailable(e.to_string()))?
+                    .ok_or(Refusal::Forbidden)?,
+            ),
+            (read, _) => read,
+        };
         // The durable head, in the same transaction: a change made through another replica is
         // already committed here, whether or not its event has reached this one.
         let head: Option<i64> = if self.authorization.is_some() {
@@ -205,6 +216,16 @@ impl Authenticator {
     }
 }
 
+/// The install principal a verified assertion acts through: the `act` claim of an `amr`
+/// `delegated` assertion (kn-dev spec p5/01 C11, C14), `None` on every other. A delegated
+/// assertion without `act` fails closed (`403`); the verifier refuses one already.
+pub fn delegated_via(assertion: &Assertion) -> Result<Option<uuid::Uuid>, Refusal> {
+    match assertion.amr {
+        Some(kn_service::assertion::Amr::Delegated) => assertion.actor.map(Some).ok_or(Refusal::Forbidden),
+        _ => Ok(None),
+    }
+}
+
 /// The settings API's caller (spec p1/04 → `PrincipalSource`).
 impl PrincipalSource for Authenticator {
     fn authenticated<'a>(
@@ -218,12 +239,7 @@ impl PrincipalSource for Authenticator {
                     .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
                 let permissions = source
                     .with_input(caller.tenant.id, |input| {
-                        caller
-                            .principal
-                            .profile_id
-                            .and_then(|id| input.profiles.get(&id))
-                            .map(|profile| profile.permissions.clone())
-                            .unwrap_or_default()
+                        crate::delegated::held(input, &caller.principal)
                     })
                     .ok_or_else(|| Refusal::Unavailable("authorization bundle unavailable".into()))?;
                 (permissions, Some(evidence))

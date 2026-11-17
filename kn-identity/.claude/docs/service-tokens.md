@@ -173,3 +173,83 @@ discovery_does_not_advertise_jwt_bearer}`, `settings::tests::service_token_setti
 
 kn-core v0.51.0's `platform_user` has no `SERVICE` type yet, so the database tests store an
 `INTERNAL` row and the stub core answers it as `SERVICE`.
+
+## Delegated tokens
+
+Spec: kn-dev `specs/p5/01-delegated-tokens.md` C7 to C9, C12, C16, C18, C19. Code: `delegation.rs`
+(the grant's checks (6) to (12) and the mint), `service_token.rs` (the shared endpoint: (1) to (5)
+and the dispatch on `typ` through kn-jose's `grant::verify_any`), `oidc/claims.rs`
+(`issue_delegated`), `store/sql.rs` (`live_source_token`, `live_delegated_grant`,
+`insert_delegated_grant`), `store/revoke.rs` (the cascade), `audit/coalesce.rs`
+(`observe_delegated_token`), `migrations/0006_delegated_tokens.sql`.
+
+On an acting module route (`actsFor: caller`) core asks for a token with which the install's
+principal acts for the signed-in caller. The request is a `kn-delegation-grant+jwt` on the same
+`POST /internal/oauth2/token`, signed by the same `principal-grant` key; its claims are kn-jose's
+`DelegationClaims` (`sub` the caller, `act.sub` the principal, `tenant_module_id`, `source`,
+`min_lifetime`). Any other `typ` than the two grants is `invalid_grant`, and a nested `act` is
+malformed.
+
+Checks after (5), each `invalid_grant` unless stated: `iss` `kn-core` and `aud` a tenant's
+issuer; the time window; the tenant `ACTIVE` and named by `tenant_id`; `act.sub` core's `ACTIVE`,
+unretired `SERVICE` principal whose `tenantModuleId` is `tenant_module_id`; `sub` an `ACTIVE`
+`INTERNAL` or `PORTAL` user other than `act.sub`; `min_lifetime` 1 to 900. Then the mint, in one
+`TenantTx` under both users' locks (the lower id first): both users read again, the database clock
+not before either `statusChangedAt` (else `503`), and the source:
+
+- `access-token`: a live `grant_token` (not revoked, unexpired, `exp` equal to the request's) of a
+  grant of `sub`, whose client is `firstParty` (`identity.clients[].firstParty`, seeded `true` for
+  `kelta-platform` and `kelta-cli`) and unnarrowed (`Client::is_unnarrowed`: `apiAccess`, and the
+  grant's scope only `openid`, `profile`, `email`), and never a `kn-module-host` token (a service
+  or another delegated token). Checked under the caller's lock, so it serializes with a revoke of
+  the source.
+- `pat`: core's to check; its `exp` is taken.
+
+A source with less than `min_lifetime` seconds left is refused. The token lives the earlier of
+`identity.delegated-tokens.ttl-seconds` and the source's `exp`.
+
+The token: `at+jwt`, `iss` the tenant's issuer, `sub` the caller, `aud` `["{issuer}/api"]`,
+`client_id` `kn-module-host`, `scope` `[]`, the caller's `profile_id`, `profile_name`,
+`user_type`, `auth_method` `delegated`, `act {sub}`, `source` `{type: "access-token", jti}` or
+`{type: "pat", id}`; no email, no ID token, no refresh token.
+
+Storage: an `identity.grant` of `kn-module-host` with `actor_user_id` (the principal),
+`source_type` and `source_ref` (the source `jti` or PAT id, canonical UUID); the CHECK
+`grant_delegation_complete` sets all three or none. One live grant per `(user, actor, source)`
+(`grant_delegated_live`); one made before either user's last status change is revoked
+(`user-inactive`) and replaced. Each mint adds one `grant_token` with the request's
+`assertion_jti`, which refuses a replay.
+
+Ending (C16, `store/revoke.rs`): `user-inactive` or `tenant-inactive` of a user with selector
+`User` or `UserCreatedBefore` also revokes the delegated grants where the user is the actor; as
+`user_id` they are the user's own grants. Revoking any grant also revokes the delegated grants
+whose `access-token` source is one of its tokens. Every revoked grant gets its markers through
+kn-identity's outbox in the same transaction. The sweeps' holder listing (`sql::grant_holders`)
+names actors too.
+
+A delegated token is a bearer nowhere in kn-identity: `routes::CREDENTIALS` classifies every
+public route, and `routes::tests::no_bearer_route_admits_delegated` proves the bearer routes take
+`auth_method` `internal` only (`oidc/userinfo.rs` `verify_bearer`) and that only userinfo and
+revocation verify an access token.
+
+Audit: `delegated-token.issued` (category `module`), coalesced per caller, principal and
+`source.type` over `identity.delegated-tokens.audit-window-seconds`; actor `user` the caller with
+`via {type: module, userId: <principal>}`, target `{type: grant}`, details `tenantModule`,
+`source.type`, `jti`, `exp` (never the source's `jti`). Refusals write the `security` line
+`delegated_token.refused` and count `kn_identity_delegated_tokens_total{outcome}`; a request
+refused before its `typ` is read counts as a service-token refusal.
+
+Cleanup: `service token cleanup` deletes delegated `grant_token` rows expired more than
+`identity.delegated-tokens.retention-hours` ago and revoked delegated grants left without one
+(`ServiceTokenCleanup::delegated_tokens`, `delegated_grants`).
+
+| Key | Bounds | Default |
+|---|---|---|
+| `identity.delegated-tokens.ttl-seconds` | 120–900 | 300 |
+| `identity.delegated-tokens.audit-window-seconds` | 60–86400 | 3600 |
+| `identity.delegated-tokens.retention-hours` | 1–720 | 24 |
+
+Tests: `delegation::tests::*` (refusals on a lazy pool; the source, the mint, cleanup and audit on
+a migrated database), `delegation::tests::revoke::*` (C16),
+`routes::tests::no_bearer_route_admits_delegated`,
+`settings::tests::delegated_token_settings_are_guards`.

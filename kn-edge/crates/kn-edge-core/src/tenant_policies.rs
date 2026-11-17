@@ -139,6 +139,9 @@ pub enum GuestGate {
     Closed,
 }
 
+/// The permission every API caller needs; on a delegated token's delegation side it always holds.
+const API_ACCESS: &str = "API_ACCESS";
+
 fn refused(message: impl std::fmt::Display) -> CallError {
     CallError::Unavailable(message.to_string().chars().take(1024).collect())
 }
@@ -274,7 +277,16 @@ impl Compiled {
         })
     }
 
-    fn request(&self, principal: &Principal, route: &Route, amr: &str) -> Result<(Request, Entities), CallError> {
+    /// The request of `principal` on `route`. With `grant_set` (a delegated token's delegation
+    /// side, kn-dev spec p5/01 C11) the profile is a grant set that always holds `API_ACCESS`:
+    /// the `Profile` entity is bound with it added.
+    fn request(
+        &self,
+        principal: &Principal,
+        route: &Route,
+        amr: &str,
+        grant_set: bool,
+    ) -> Result<(Request, Entities), CallError> {
         let profile_id = principal
             .profile_id
             .ok_or_else(|| refused("principal has no profile"))?;
@@ -282,6 +294,34 @@ impl Compiled {
             .profiles
             .get(&profile_id)
             .ok_or_else(|| refused("principal profile missing from current snapshot"))?;
+        let implied;
+        let profile = if grant_set && !profile.permissions.contains(API_ACCESS) {
+            let mut permissions = profile.permissions.clone();
+            permissions.insert(API_ACCESS.to_owned());
+            let entity = Entity::new(
+                authz::uid("Profile", &profile_id.to_string()).map_err(refused)?,
+                std::collections::HashMap::from([
+                    (
+                        "tenant".to_owned(),
+                        RestrictedExpression::new_entity_uid(
+                            authz::uid("Tenant", &self.tenant.to_string()).map_err(refused)?,
+                        ),
+                    ),
+                    (
+                        "permissions".to_owned(),
+                        RestrictedExpression::new_set(
+                            permissions.iter().cloned().map(RestrictedExpression::new_string),
+                        ),
+                    ),
+                ]),
+                Default::default(),
+            )
+            .map_err(refused)?;
+            implied = Profile { permissions, entity };
+            &implied
+        } else {
+            profile
+        };
         let mut current = principal.clone();
         current.system_permissions = profile.permissions.iter().cloned().collect();
         if principal.platform_admin {
@@ -895,6 +935,35 @@ impl TenantPolicies {
     /// `503` with `Retry-After: 1`: fail closed, but a client retries a convergence instead of
     /// taking it for a denial (kn-dev spec p2/14 → Convergence window).
     pub fn check(&self, platform: &Policies, route: &Route, principal: &Principal, amr: &str) -> Result<(), EdgeError> {
+        self.decide(platform, route, principal, amr, false)
+    }
+
+    /// The route check of a delegated token (kn-dev spec p5/01 C11, C14): both sides of
+    /// [`authz::delegated_sides`] must permit, each an ordinary decision of both policy sets in
+    /// the context `{amr: "delegated"}`, so every rule written `amr != "oidc"` (`session-only`,
+    /// `credential-issuance`) refuses it. The caller's side first: its denial names the caller's
+    /// missing permission. `API_ACCESS` holds on the delegation side always.
+    pub fn check_delegated(
+        &self,
+        platform: &Policies,
+        route: &Route,
+        caller: &Principal,
+        actor: &Principal,
+    ) -> Result<(), EdgeError> {
+        let (caller_side, delegation_side) = authz::delegated_sides(caller, actor)?;
+        let amr = crate::assertion::AMR_DELEGATED;
+        self.decide(platform, route, &caller_side, amr, false)?;
+        self.decide(platform, route, &delegation_side, amr, true)
+    }
+
+    fn decide(
+        &self,
+        platform: &Policies,
+        route: &Route,
+        principal: &Principal,
+        amr: &str,
+        grant_set: bool,
+    ) -> Result<(), EdgeError> {
         let refused = |reason: &str| {
             audit::authz_error(&route.id, reason);
             EdgeError::AccessDenied
@@ -931,11 +1000,11 @@ impl TenantPolicies {
             .profile_id
             .and_then(|id| compiled.profiles.get(&id))
             .ok_or_else(|| refused("tenant policy current principal profile missing"))?;
-        if !profile.permissions.contains("API_ACCESS") {
-            return Err(EdgeError::InsufficientPermissions("API_ACCESS".into()));
+        if !grant_set && !profile.permissions.contains(API_ACCESS) {
+            return Err(EdgeError::InsufficientPermissions(API_ACCESS.into()));
         }
         let (request, entities) = compiled
-            .request(principal, route, amr)
+            .request(principal, route, amr, grant_set)
             .map_err(|_| refused("tenant policy request binding refused"))?;
         let platform_result = platform
             .with_set(|set| authz::evaluate_request(set, &request, &entities))

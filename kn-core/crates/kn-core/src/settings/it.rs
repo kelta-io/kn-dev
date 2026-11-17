@@ -166,6 +166,7 @@ impl Fixture {
         Actor::User {
             tenant_id: tenant.id(),
             user_id,
+            via: None,
         }
     }
 

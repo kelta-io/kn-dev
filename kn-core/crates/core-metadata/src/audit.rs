@@ -22,7 +22,11 @@ pub const LIMIT_DETAIL: &str = "Too many audited actions: try again later";
 /// `system`.
 pub fn audit_actor(actor: &Actor) -> (AuditActor, Option<PlatformActor>) {
     match actor {
-        Actor::User { user_id, .. } => (AuditActor::user(*user_id), None),
+        // Kn-dev spec p5/01 C18: a delegated request names the module it came through.
+        Actor::User { user_id, via, .. } => (
+            via.map_or_else(|| AuditActor::user(*user_id), |via| AuditActor::user_via(*user_id, via)),
+            None,
+        ),
         Actor::PlatformAdmin {
             user_id,
             home_tenant_id,
@@ -46,7 +50,7 @@ pub fn platform_event_actor(actor: &Actor) -> AuditActor {
             user_id,
             home_tenant_id,
         } => AuditActor::platform_admin_of(home_tenant_id.as_uuid(), *user_id),
-        Actor::User { user_id, tenant_id } => AuditActor::platform_admin_of(tenant_id.as_uuid(), *user_id),
+        Actor::User { user_id, tenant_id, .. } => AuditActor::platform_admin_of(tenant_id.as_uuid(), *user_id),
         Actor::Guest { .. } => AuditActor::anonymous(),
         Actor::Platform(_) => AuditActor::operator(),
     }

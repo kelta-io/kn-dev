@@ -1117,7 +1117,28 @@ impl Compiled {
     /// gives `Some(Deny)` with the owner forbid still a nontrivial residual, so a rule reading
     /// residuals first would admit that caller. A diagnostic error is a refusal, so denied and
     /// diagnosed, including an apparent Allow caused by Cedar skipping an erroring policy.
+    ///
+    /// A delegated request (kn-dev spec p5/01 C11) is decided twice: the caller as themself, then
+    /// the install's delegation profile as a grant set only ([`crate::delegated::side`]). The
+    /// caller's decision holds only where the delegation side allows the action; its rows stay the
+    /// caller's.
     pub fn decide(&self, subject: Subject<'_>, collection: Uuid, action: Action) -> Result<Decision, Refused> {
+        let decided = self.decide_one(subject, collection, action)?;
+        let Subject::User(principal) = subject else {
+            return Ok(decided);
+        };
+        let Some(side) = crate::delegated::side(principal) else {
+            return Ok(decided);
+        };
+        if !decided.allows() {
+            return Ok(decided);
+        }
+        let granted = self.decide_one(Subject::User(&side), collection, action)?.allows();
+        Ok(crate::delegated::conjoin(decided, granted))
+    }
+
+    /// One side's decision: [`Self::decide`] of a request that is not delegated.
+    fn decide_one(&self, subject: Subject<'_>, collection: Uuid, action: Action) -> Result<Decision, Refused> {
         let Some((request, entities)) = self.request(subject, collection, action, RowOwner::Unknown)? else {
             return Ok(Decision::Deny);
         };
@@ -1247,6 +1268,7 @@ mod tests {
             display_name: "Member".into(),
             system_permissions: BTreeMap::new(),
             platform_admin: false,
+            delegation: None,
         }
     }
 

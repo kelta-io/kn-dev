@@ -402,7 +402,7 @@ pub(crate) fn sees_all(inputs: &Inputs, types: &ConfigTypes, kind: &str) -> bool
 enum Exporter {
     /// A user, admitted again in the narrowed snapshot (spec p2/20 R8): the request's caller, or
     /// a queued push's requester (spec p3/15 C4).
-    User(Uuid),
+    User(Uuid, Option<Uuid>),
     /// The drift job's platform writer `jobs.core.config-git.drift` (spec p3/15 C10): every
     /// in-tree item, with no user's admission or read authority.
     Drift,
@@ -425,6 +425,11 @@ pub async fn export_caller(state: &AuthzState, head: &RequestHead) -> Result<Cal
     if !admits(&caller.principal) {
         return Err(ApiError::forbidden(EXPORT_REQUIRED));
     }
+    // Kn-dev spec p5/01 C12: a queued push runs later as its requester, an authority that
+    // outlives a delegated token, so a module never queues one for a caller.
+    if caller.principal.delegation.is_some() {
+        return Err(ApiError::forbidden(crate::error::DELEGATION_REFUSED));
+    }
     Ok(caller)
 }
 
@@ -445,8 +450,9 @@ async fn build(
     deadline: tokio::time::Instant,
 ) -> Result<Tree, ApiError> {
     let principal = match exporter {
-        Exporter::User(user) => {
-            let principal = principal::read(tx, user, frozen.platform_admin)
+        Exporter::User(user, via) => {
+            // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
+            let principal = principal::read_caller(tx, user, frozen.platform_admin, via)
                 .await?
                 .filter(|p| p.status == "ACTIVE")
                 .ok_or_else(ApiError::unauthorized)?;
@@ -600,7 +606,7 @@ async fn snapshot(
     let types = state.config_types.get(state);
     let mut prepared = authority.begin(scope, deadline).await?;
     let user = match exporter {
-        Exporter::User(user) => user,
+        Exporter::User(user, _) => user,
         Exporter::Drift => Uuid::nil(),
     };
     let frozen = platform_facts(&mut prepared, scope.id().as_uuid(), scope.data_schema().as_str(), user).await?;
@@ -644,7 +650,13 @@ pub(crate) async fn export(
     let caller = state.auth.signed_in(&head).await?;
     let request = parse(&bytes)?;
     let scope = caller.tenant.scope();
-    let (tree, frozen) = snapshot(&state, &scope, Exporter::User(caller.principal.user_id), request).await?;
+    let (tree, frozen) = snapshot(
+        &state,
+        &scope,
+        Exporter::User(caller.principal.user_id, caller.principal.via()),
+        request,
+    )
+    .await?;
     respond(&tree, frozen.limit(MAX_RESPONSE_BYTES)?)
 }
 
@@ -657,7 +669,7 @@ pub async fn export_as(
     user: Uuid,
     environment: &str,
 ) -> Result<Tree, ApiError> {
-    let (tree, _) = snapshot(state, scope, Exporter::User(user), whole(environment)?).await?;
+    let (tree, _) = snapshot(state, scope, Exporter::User(user, None), whole(environment)?).await?;
     Ok(tree)
 }
 

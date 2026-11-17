@@ -22,6 +22,8 @@ pub(crate) fn request_span(method: &str) -> Span {
         route = Empty,
         tenant = Empty,
         upstream = Empty,
+        amr = Empty,
+        actor = Empty,
         http.response.status_code = Empty,
     )
 }

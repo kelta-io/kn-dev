@@ -245,8 +245,12 @@ impl LaunchOrRetry {
         record.insert("test".into(), json!(test));
         record.insert("trigger".into(), Start::Launch.to_json());
         record.insert("actorSource".into(), json!("CALLER"));
-        if let Actor::User { user_id, .. } = context.actor {
+        if let Actor::User { user_id, via, .. } = context.actor {
             record.insert("actor".into(), json!(user_id.to_string()));
+            // Kn-dev spec p5/01 C21: a launch by a module acting for the caller runs through it.
+            if let Some(via) = via {
+                record.insert("actorVia".into(), json!(via.to_string()));
+            }
         }
         Ok(())
     }
@@ -280,7 +284,12 @@ impl LaunchOrRetry {
         read.map(Some).ok_or(WriteError::NotFound)
     }
 
-    async fn retry(tx: &mut TenantTx<'_>, record: &mut Record, original: Uuid) -> Result<(), WriteError> {
+    async fn retry(
+        context: &HookContext<'_>,
+        tx: &mut TenantTx<'_>,
+        record: &mut Record,
+        original: Uuid,
+    ) -> Result<(), WriteError> {
         if record.get("record").is_some_and(|r| !r.is_null()) {
             return Err(WriteError::Validation(vec![FieldError::new(
                 "record",
@@ -349,6 +358,15 @@ impl LaunchOrRetry {
             "actor".into(),
             source.actor_id.map_or(Value::Null, |a| json!(a.to_string())),
         );
+        // Kn-dev spec p5/01 C21: a retry keeps its original's module, and a retry a delegated
+        // request asks for runs through the module that asked.
+        let via = match context.actor {
+            Actor::User { via: Some(via), .. } => Some(*via),
+            _ => source.actor_via,
+        };
+        if let Some(via) = via {
+            record.insert("actorVia".into(), json!(via.to_string()));
+        }
         Ok(())
     }
 }
@@ -363,7 +381,7 @@ impl DefaultsHook for LaunchOrRetry {
         async move {
             let tx = tenant_tx(tx)?;
             match id_of(record, "retryOf") {
-                Some(original) => Self::retry(tx, record, original).await?,
+                Some(original) => Self::retry(&context, tx, record, original).await?,
                 None => Self::launch(context, tx, record).await?,
             }
             record.insert("status".into(), json!("QUEUED"));

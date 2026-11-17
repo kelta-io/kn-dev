@@ -289,6 +289,7 @@ fn field_access_agrees_with_cedar() {
         display_name: "Member".into(),
         system_permissions: BTreeMap::new(),
         platform_admin: false,
+        delegation: None,
     };
     for (name, id) in &world.ids {
         let visibility = access.visibility(name);

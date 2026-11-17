@@ -203,5 +203,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "pattern",
     "pointer": "/permissions/objects/0/collection"
+  },
+  "delegated-api-access": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "apiAccessImplied",
+    "pointer": "/permissions/delegated/system/1"
   }
 }

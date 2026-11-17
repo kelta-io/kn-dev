@@ -5,7 +5,8 @@
 //
 // Order: the schema, each violation its own problem (`permission` on a public route is
 // `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
-// are not exactly `POST`, kn-dev spec p4/12 C19); then, on a file the schema accepts, a `key`
+// are not exactly `POST`, kn-dev spec p4/12 C19, and so is `actsFor` on a public or `ws` route,
+// kn-dev spec p5/01 C1); then, on a file the schema accepts, a `key`
 // used twice (`unique`, at the second entry's `key`), a path with a dot segment (`path`, at the
 // entry's `path`; the schema's pattern catches every other malformed path), and two routes a
 // request could match with equal specificity (`ambiguous`, at the later entry). Every problem is
@@ -103,6 +104,7 @@ export function compile(moduleId, file) {
         auth: route.auth,
         ...(route.permission === undefined ? {} : { permission: route.permission }),
         kind,
+        ...(route.actsFor === undefined ? {} : { actsFor: route.actsFor }),
         timeouts,
         maxBodyBytes: route.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES,
         cors: 'edge',

@@ -556,7 +556,7 @@ fn is_unique(error: &sqlx::Error) -> bool {
 /// email or a token.
 pub fn security(actor: &Actor, action: &str, tenant: Uuid, user: Option<Uuid>) {
     let (actor_tenant, actor_user) = match actor {
-        Actor::User { tenant_id, user_id } => (Some(tenant_id.as_uuid()), Some(*user_id)),
+        Actor::User { tenant_id, user_id, .. } => (Some(tenant_id.as_uuid()), Some(*user_id)),
         Actor::PlatformAdmin {
             user_id,
             home_tenant_id,

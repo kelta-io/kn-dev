@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use core_identity_data::me::{MANAGE_TENANTS, Principal, display_name};
+use core_identity_data::me::{Delegation, MANAGE_TENANTS, Principal, display_name};
 use kn_db::{Db, DbError, TenantId, TenantTx};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -128,7 +128,121 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         profile_name,
         system_permissions,
         platform_admin,
+        delegation: None,
     }))
+}
+
+/// The install whose principal `$2` is, and its delegation profile (kn-dev spec p5/01 C6, C8 (9)).
+const SERVICE_INSTALL: &str =
+    "SELECT id, delegation_profile_id FROM tenant_module WHERE tenant_id = $1 AND principal_id = $2";
+
+/// The install a `SERVICE` user is the principal of, and its delegation profile: what the edge and
+/// kn-identity take a delegated token's second side from (kn-dev spec p5/01 C6), server-side and
+/// never from a token. `None` for every other user and for a retired principal's deleted install.
+pub async fn service_install(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<(Uuid, Option<Uuid>)>, sqlx::Error> {
+    sqlx::query_as(SERVICE_INSTALL)
+        .bind(tx.tenant().as_uuid())
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await
+}
+
+/// The delegation profile of an enabled install whose principal `$2` is an `ACTIVE`, unretired
+/// `SERVICE` user: a `delegation` service profile held by no user (kn-dev spec p5/01 C6).
+const DELEGATION_PROFILE: &str = "SELECT p.id FROM tenant_module m \
+     JOIN platform_user u ON u.tenant_id = m.tenant_id AND u.id = m.principal_id \
+     JOIN profile p ON p.tenant_id = m.tenant_id AND p.id = m.delegation_profile_id \
+     WHERE m.tenant_id = $1 AND m.principal_id = $2 AND m.enabled \
+       AND u.user_type = 'SERVICE' AND u.status = 'ACTIVE' AND u.retired_at IS NULL \
+       AND p.service_principal AND p.delegation";
+
+/// A delegation profile's system grants that the catalog still lets a module use for a caller
+/// (kn-dev spec p5/01 C2): a name flagged `delegationGrantable: false` or `platformOnly` is
+/// withheld, as the compile withholds it.
+const DELEGATED_PERMISSIONS: &str = "SELECT g.permission_name, true FROM profile_system_permission g \
+     JOIN permission c ON c.tenant_id = g.tenant_id AND c.name = g.permission_name \
+     WHERE g.tenant_id = $1 AND g.profile_id = $2 AND c.delegation_grantable AND NOT c.platform_only";
+
+/// The system permission the delegation side always holds (kn-dev spec p5/01 C11).
+const API_ACCESS: &str = "API_ACCESS";
+
+/// The two-sided principal of a delegated request (kn-dev spec p5/01 C11): `caller` (read by
+/// [`read`]) acting through the install whose service principal is `via`, the assertion's verified
+/// `act` claim. The one place a delegated request's held grants are made: the system permissions
+/// become those both sides hold (`API_ACCESS` always holds on the delegation side), the
+/// platform-admin flag is `false` whatever the caller holds, and [`Principal::delegation`] names
+/// the delegation profile every object and field decision also asks. The delegation profile comes
+/// from the install, server-side, never from the token. `None` (fail closed, `403`) when `via` is
+/// no enabled install's active principal or the install has no delegation profile.
+pub async fn delegate(
+    tx: &mut TenantTx<'_>,
+    mut caller: Principal,
+    via: Uuid,
+) -> Result<Option<Principal>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    if via == caller.user_id || caller.user_type == "SERVICE" {
+        return Ok(None);
+    }
+    let profile: Option<Uuid> = sqlx::query_scalar(DELEGATION_PROFILE)
+        .bind(tenant)
+        .bind(via)
+        .fetch_optional(tx.conn())
+        .await?;
+    let Some(profile) = profile else {
+        return Ok(None);
+    };
+    let rows: Vec<(String, bool)> = sqlx::query_as(DELEGATED_PERMISSIONS)
+        .bind(tenant)
+        .bind(profile)
+        .fetch_all(tx.conn())
+        .await?;
+    let delegated: std::collections::BTreeSet<String> = rows
+        .into_iter()
+        .filter(|(name, held)| *held && name != MANAGE_TENANTS)
+        .map(|(name, _)| name)
+        .collect();
+    caller.system_permissions = intersect(&caller.system_permissions, &delegated);
+    caller.platform_admin = false;
+    caller.delegation = Some(Delegation {
+        principal_id: via,
+        profile_id: profile,
+    });
+    Ok(Some(caller))
+}
+
+/// The system permissions a delegated request holds (kn-dev spec p5/01 C11): those the caller
+/// holds that the delegation side holds too, where the delegation side always holds `API_ACCESS`.
+/// Never `MANAGE_TENANTS`.
+pub fn intersect(
+    caller: &BTreeMap<String, bool>,
+    delegated: &std::collections::BTreeSet<String>,
+) -> BTreeMap<String, bool> {
+    caller
+        .iter()
+        .filter(|(name, held)| {
+            **held && name.as_str() != MANAGE_TENANTS && (name.as_str() == API_ACCESS || delegated.contains(*name))
+        })
+        .map(|(name, held)| (name.clone(), *held))
+        .collect()
+}
+
+/// [`read`], then [`delegate`] when the request is delegated (`via` the verified `act` claim):
+/// what every request path that reads its caller in the request's transaction calls, so a
+/// delegated request never decides on the caller's raw profile (kn-dev spec p5/01 C11).
+/// `Ok(None)` for a missing user or a delegation that does not hold.
+pub async fn read_caller(
+    tx: &mut TenantTx<'_>,
+    user: Uuid,
+    platform_admin: bool,
+    via: Option<Uuid>,
+) -> Result<Option<Principal>, sqlx::Error> {
+    let Some(principal) = read(tx, user, platform_admin).await? else {
+        return Ok(None);
+    };
+    match via {
+        None => Ok(Some(principal)),
+        Some(via) => delegate(tx, principal, via).await,
+    }
 }
 
 /// Whether `user` of `tenant` holds a grant that is not revoked, read in a `PlatformTx`.
@@ -145,10 +259,15 @@ pub async fn grant_held(db: &Db, tenant: TenantId, user: Uuid) -> Result<bool, D
 }
 
 /// `GET /internal/principals/{tenantId}/{userId}` (kn-protocol `principal.v1`): the granted
-/// names only, never `MANAGE_TENANTS` (finding 15).
-pub fn internal_doc(principal: &Principal) -> Value {
+/// names only, never `MANAGE_TENANTS` (finding 15). `install` is [`service_install`]'s answer: a
+/// `SERVICE` row's `tenantModuleId` and `delegationProfileId` (kn-dev spec p5/01), null otherwise.
+pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>) -> Value {
     let granted: Vec<&str> = principal.granted().collect();
+    let service = principal.user_type == "SERVICE";
+    let install = install.filter(|_| service);
     json!({
+        "tenantModuleId": install.map(|(id, _)| id),
+        "delegationProfileId": install.and_then(|(_, profile)| profile),
         "userId": principal.user_id,
         "tenantId": principal.tenant_id.as_uuid(),
         "email": principal.email,

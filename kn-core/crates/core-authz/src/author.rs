@@ -308,7 +308,7 @@ fn refusal(ask: &Ask) -> FieldError {
 }
 
 async fn held(tx: &mut Tx<'_, '_>, actor: &Actor) -> Result<Option<BTreeSet<String>>, WriteError> {
-    let Actor::User { tenant_id, user_id } = actor else {
+    let Actor::User { tenant_id, user_id, .. } = actor else {
         return Ok(None);
     };
     held_by(tx, *tenant_id, *user_id).await.map(Some)

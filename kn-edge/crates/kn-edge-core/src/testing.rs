@@ -9,7 +9,7 @@
     missing_docs
 )]
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -381,6 +381,40 @@ pub fn module_routes() -> Value {
     serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap()
 }
 
+/// [`module_routes`] and two routes that act for their caller (kn-dev spec p5/01 C1): `act`
+/// (`POST`, `http`) and `stream` (`GET`, `sse`).
+pub fn acting_module_routes() -> Value {
+    let file = kn_routes::module::check_value(&json!({
+        "formatVersion": 1,
+        "routes": [
+            {"key": "plans", "path": "/plans", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
+            {"key": "events", "path": "/events", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "sse"},
+            {"key": "act", "path": "/act", "methods": ["POST"], "auth": "required",
+             "permission": "API_ACCESS", "actsFor": "caller"},
+            {"key": "stream", "path": "/stream", "methods": ["GET"], "auth": "required",
+             "permission": "API_ACCESS", "kind": "sse", "actsFor": "caller"},
+        ]
+    }))
+    .unwrap();
+    serde_json::to_value(kn_routes::module::compile("acc-x", &file)).unwrap()
+}
+
+/// Puts a live marker under `key` (`j.<jti>`, `pat.<sha256>` or `pid.<id>`) in `edge`'s
+/// revocation view, as the follower applies one from `KN_REVOCATIONS`.
+#[cfg(test)]
+pub fn revoke(edge: &Edge, key: &str) {
+    let now = kn_revocation::now_ms();
+    let marker = serde_json::to_vec(&kn_revocation::Marker {
+        revoked_at_ms: now,
+        expires_at_ms: now + 600_000,
+    })
+    .unwrap();
+    edge.revocations()
+        .view()
+        .apply(key, async_nats::jetstream::kv::Operation::Put, &marker, 1, now);
+}
+
 /// The exact Notify route contract from protocol source ea1b39d, appended to the ordinary feed.
 pub fn notify_route_feed(version: i64) -> Value {
     let mut feed = route_feed(version);
@@ -496,6 +530,9 @@ struct CoreState {
     module_routes: HashMap<Uuid, Value>,
     /// User → (the tenant core serves it under, the principal).
     principals: HashMap<Uuid, (Uuid, Principal)>,
+    /// Tenant → its installs' delegation profiles (kn-dev spec p5/01 C6), held by nobody: profile
+    /// → its grants, compiled into the tenant document beside the principals' profiles.
+    delegation_profiles: HashMap<Uuid, BTreeMap<Uuid, BTreeSet<String>>>,
     /// (tenant, sha256) → the token.
     pats: HashMap<(Uuid, String), PatDoc>,
     /// Every last-used batch core accepted.
@@ -569,6 +606,7 @@ impl Default for FakeCore {
                 tenant_policy_docs: HashMap::new(),
                 module_routes: HashMap::new(),
                 principals: HashMap::new(),
+                delegation_profiles: HashMap::new(),
                 pats: HashMap::new(),
                 last_used: Vec::new(),
                 quota_usage: Vec::new(),
@@ -698,6 +736,9 @@ impl FakeCore {
             profile_id: Some(Uuid::now_v7()),
             system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin: false,
+            retired_at: None,
+            tenant_module_id: None,
+            delegation_profile_id: None,
         };
         let mut state = self.state();
         state.principals.insert(user, (tenant, principal));
@@ -737,6 +778,55 @@ impl FakeCore {
     pub fn set_principal_type(&self, user: Uuid, user_type: &str) {
         if let Some(entry) = self.state().principals.get_mut(&user) {
             entry.1.user_type = user_type.to_owned();
+        }
+    }
+
+    /// A module install's `ACTIVE` service principal in `tenant` (kn-dev spec p4/02 C14) whose
+    /// install's delegation profile grants `delegated` (kn-dev spec p5/01 C6); its own profile
+    /// grants `own`. Returns the principal and the delegation profile.
+    pub fn add_service_principal(&self, tenant: Uuid, own: &[&str], delegated: &[&str]) -> (Uuid, Uuid) {
+        let user = self.add_principal(tenant, "ACTIVE", own);
+        let profile = Uuid::now_v7();
+        let mut state = self.state();
+        if let Some(entry) = state.principals.get_mut(&user) {
+            entry.1.user_type = "SERVICE".to_owned();
+            entry.1.tenant_module_id = Some(Uuid::now_v7());
+            entry.1.delegation_profile_id = Some(profile);
+        }
+        state
+            .delegation_profiles
+            .entry(tenant)
+            .or_default()
+            .insert(profile, delegated.iter().map(|p| (*p).to_owned()).collect());
+        *state.tenant_policy_versions.entry(tenant).or_default() += 1;
+        (user, profile)
+    }
+
+    /// Core now answers `user`'s `delegationProfileId` as `profile`.
+    pub fn set_delegation_profile(&self, user: Uuid, profile: Option<Uuid>) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.delegation_profile_id = profile;
+        }
+    }
+
+    /// The service principal `user` was retired at `seconds` (its install was uninstalled).
+    pub fn set_principal_retired(&self, user: Uuid, seconds: i64) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.retired_at = Some(at(seconds));
+        }
+    }
+
+    /// `user`'s status from now on.
+    pub fn set_principal_status(&self, user: Uuid, status: &str) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            status.clone_into(&mut entry.1.status);
+        }
+    }
+
+    /// `user` holds an effective platform-admin grant from now on.
+    pub fn set_principal_platform_admin(&self, user: Uuid, admin: bool) {
+        if let Some(entry) = self.state().principals.get_mut(&user) {
+            entry.1.platform_admin = admin;
         }
     }
 
@@ -1010,7 +1100,7 @@ impl CoreApi for FakeCore {
         let answer = self.down("tenant-policies").and_then(|()| {
             let state = self.state();
             let doc = state.tenant_policy_docs.get(&tenant).cloned().unwrap_or_else(|| {
-                let profiles = state
+                let mut profiles: BTreeMap<Uuid, BTreeSet<String>> = state
                     .principals
                     .values()
                     .filter(|(_, principal)| principal.tenant_id == tenant)
@@ -1028,6 +1118,9 @@ impl CoreApi for FakeCore {
                         })
                     })
                     .collect();
+                if let Some(delegation) = state.delegation_profiles.get(&tenant) {
+                    profiles.extend(delegation.iter().map(|(id, grants)| (*id, grants.clone())));
+                }
                 let mut doc = crate::tenant_policies::test_document(
                     tenant,
                     state.tenant_policy_versions.get(&tenant).copied().unwrap_or(0),
@@ -1505,6 +1598,26 @@ impl EdgeBuilder {
     pub fn token(&self) -> String {
         self.token_with(|_| {})
     }
+
+    /// The claims of a valid delegated token (kn-dev spec p5/01 C9) of the builder's user, acted
+    /// for by `actor`, minted from the access token `source_jti`.
+    pub fn delegated_claims(&self, actor: Uuid, source_jti: Uuid) -> Value {
+        let mut claims = self.claims();
+        claims["auth_method"] = json!("delegated");
+        claims["client_id"] = json!("kn-module-host");
+        claims["scope"] = json!([]);
+        claims["user_type"] = json!("INTERNAL");
+        claims["act"] = json!({"sub": actor.to_string()});
+        claims["source"] = json!({"type": "access-token", "jti": source_jti.to_string()});
+        claims
+    }
+
+    /// A valid delegated token with `change` applied to its claims.
+    pub fn delegated_token_with(&self, actor: Uuid, change: impl FnOnce(&mut Value)) -> String {
+        let mut claims = self.delegated_claims(actor, Uuid::now_v7());
+        change(&mut claims);
+        self.issuer.sign(&self.issuer.header(), &claims)
+    }
 }
 
 /// The JSON of a tenant as `/internal/tenants` serves it.
@@ -1528,6 +1641,9 @@ fn principal_json(principal: &Principal) -> Value {
         "profileId": principal.profile_id,
         "systemPermissions": principal.system_permissions,
         "platformAdmin": principal.platform_admin,
+        "retiredAt": principal.retired_at.map(|at| at.to_string()),
+        "tenantModuleId": principal.tenant_module_id,
+        "delegationProfileId": principal.delegation_profile_id,
     })
 }
 

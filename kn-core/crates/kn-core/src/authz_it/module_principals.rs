@@ -1271,3 +1271,312 @@ async fn lifecycle_is_audited(pool: PgPoolOptions, connect: PgConnectOptions) {
     assert_eq!(changed["removed"], json!([]));
     assert!(!rows.iter().any(|r| r.3.to_string().contains("API_ACCESS")));
 }
+
+// --- Kn-dev spec p5/01 C6: the delegation profile ---
+
+const DELEGATING: &str = "acc-delegating";
+
+impl Harness {
+    /// The delegation profile of install `id` of `tenant` with `grants`, created (`profile`
+    /// `None`) or rewritten as the module host, committed; its id.
+    async fn delegation(&self, tenant: &T, id: Uuid, profile: Option<Uuid>, grants: &Grants) -> Uuid {
+        let mut tx = self.db.begin_tenant(&self.scope(tenant).await).await.unwrap();
+        let done = self
+            .principals()
+            .set_delegated_grants(&mut tx, &install(id), profile, grants)
+            .await
+            .unwrap();
+        self.emitter.outbox().commit(tx, done.pending).await.unwrap();
+        done.value
+    }
+
+    /// `(servicePrincipal, delegation, name)` of profile `id`.
+    async fn profile_flags(&self, id: Uuid) -> (bool, bool, String) {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_as("SELECT service_principal, delegation, name FROM profile WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+
+    /// The users holding profile `id`.
+    async fn holders(&self, id: Uuid) -> i64 {
+        let mut admin = self.tdb.admin().await;
+        sqlx::query_scalar("SELECT count(*) FROM platform_user WHERE profile_id = $1")
+            .bind(id)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    }
+}
+
+/// A validation refusal at `profileId` with the code `VALIDATION_FAILED`.
+fn refused_as_unheld(error: &WriteError) {
+    let WriteError::Validation(errors) = error else {
+        panic!("not a validation refusal: {error:?}");
+    };
+    assert!(
+        errors.iter().any(|e| e.field.as_deref() == Some("profileId")
+            && e.code.as_deref() == Some(core_metadata::error::VALIDATION_FAILED)),
+        "{errors:?}"
+    );
+}
+
+/// An install of [`DELEGATING`] with one acting route and the delegated grant `MANAGE_LISTVIEWS`,
+/// in tenant `b`: the fixture, the install and its principal.
+async fn delegating_install(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) -> (super::module_installs::Fixture, Uuid, Uuid) {
+    let routes = json!({ "formatVersion": 1, "routes": [{
+        "key": "act", "path": "/act", "methods": ["GET"],
+        "auth": "required", "permission": "API_ACCESS", "actsFor": "caller"
+    }]});
+    let version = super::module_installs::Version {
+        id: DELEGATING,
+        version: "1.0.0",
+        files: vec![json!({ "path": "module-routes.json", "content": routes.to_string() })],
+        permissions: json!({
+            "system": [], "objects": [], "fields": [],
+            "delegated": { "system": ["MANAGE_LISTVIEWS"], "objects": [], "fields": [] }
+        }),
+    };
+    let f = super::module_installs::Fixture::new(pool, connect, &[]).await;
+    let stored = f.stored(&version).await;
+    let (install, _) = f.install(&stored).await;
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+    (f, install, row.principal)
+}
+
+/// The install's `delegation_profile_id`.
+async fn delegation_profile_of(h: &Harness, install: Uuid) -> Option<Uuid> {
+    let mut admin = h.tdb.admin().await;
+    sqlx::query_scalar("SELECT delegation_profile_id FROM tenant_module WHERE id = $1")
+        .bind(install)
+        .fetch_optional(&mut admin)
+        .await
+        .unwrap()
+        .flatten()
+}
+
+/// C6: a delegation profile is held by no user: the table's trigger refuses it under any writer,
+/// and the `users` write path refuses it with `VALIDATION_FAILED` for every actor, the module
+/// host and the install's own principal included.
+#[sqlx::test(migrations = false)]
+async fn delegation_profile_has_no_holder(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = Uuid::now_v7();
+    let principal = h.principal(&h.b, id, "Sample sync", &Grants::default()).await;
+    let profile = h.delegation(&h.b, id, None, &system(&["MANAGE_LISTVIEWS"])).await;
+    assert_eq!(
+        h.profile_flags(profile).await,
+        (true, true, format!("module-{id}-delegated"))
+    );
+    assert_eq!(h.held(profile).await, ["API_ACCESS", "MANAGE_LISTVIEWS"]);
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+
+    // The trigger, below every write path.
+    for user in [member, principal.user_id] {
+        let mut admin = h.tdb.admin().await;
+        let refused = sqlx::query("UPDATE platform_user SET profile_id = $1 WHERE id = $2")
+            .bind(profile)
+            .bind(user)
+            .execute(&mut admin)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("a delegation profile is held by no user"), "{refused}");
+    }
+
+    // The `users` write path: an API caller, a platform writer and the module host.
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "users",
+            &member.to_string(),
+            json!({"profileId": profile}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "VALIDATION_FAILED"),
+        "{body}"
+    );
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "users",
+            json!({"email": "new@tenant-b.example.com", "profileId": profile}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "VALIDATION_FAILED"),
+        "{body}"
+    );
+    let refused = h
+        .write_user(&h.b, &PLATFORM, Some(member), json!({"profileId": profile}))
+        .await
+        .unwrap_err();
+    refused_as_unheld(&refused);
+    let refused = h
+        .write_user(&h.b, &HOST, Some(principal.user_id), json!({"profileId": profile}))
+        .await
+        .unwrap_err();
+    refused_as_unheld(&refused);
+    let second = json!({"userType": "SERVICE", "firstName": "Second", "status": "ACTIVE", "profileId": profile});
+    let refused = h.write_user(&h.b, &HOST, None, second).await.unwrap_err();
+    refused_as_unheld(&refused);
+    assert_eq!(h.holders(profile).await, 0);
+}
+
+/// C6: only `PlatformWriter::MODULE_HOST` writes the delegation profile and its grants: a
+/// tenant's admin (a platform admin too) and another platform writer are refused, and its flag is
+/// system-maintained.
+#[sqlx::test(migrations = false)]
+async fn only_module_host_writes_the_delegation_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = Uuid::now_v7();
+    h.principal(&h.a, id, "Sample sync", &Grants::default()).await;
+    let profile = h.delegation(&h.a, id, None, &system(&["MANAGE_LISTVIEWS"])).await;
+    let admin = h.a.admin; // the tenant's admin and a platform admin
+    let path = profile.to_string();
+    for change in [json!({"description": "taken over"}), json!({"name": "Renamed"})] {
+        let (status, body) = h.patch(&h.a, admin, "profiles", &path, change).await;
+        managed(status, &body);
+    }
+    let (status, body) = h.delete(&h.a, admin, "profiles", &path).await;
+    managed(status, &body);
+    let (status, body) = h
+        .patch(&h.a, admin, "profiles", &path, json!({"delegation": false}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "systemMaintained"),
+        "{body}"
+    );
+    let (status, body) = h
+        .post(
+            &h.a,
+            admin,
+            "profiles",
+            json!({"name": "Pretender", "delegation": true}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "systemMaintained"),
+        "{body}"
+    );
+    // Its grant rows.
+    let (status, body) = h
+        .post(
+            &h.a,
+            admin,
+            "profile-system-permissions",
+            json!({"profileId": profile, "permissionName": "VIEW_SETUP"}),
+        )
+        .await;
+    managed(status, &body);
+    let grant: Uuid = {
+        let mut sql = h.tdb.admin().await;
+        sqlx::query_scalar(
+            "SELECT id FROM profile_system_permission WHERE profile_id = $1 AND permission_name = 'MANAGE_LISTVIEWS'",
+        )
+        .bind(profile)
+        .fetch_one(&mut sql)
+        .await
+        .unwrap()
+    };
+    let (status, body) = h
+        .delete(&h.a, admin, "profile-system-permissions", &grant.to_string())
+        .await;
+    managed(status, &body);
+    // Another platform writer through the pipeline.
+    let mut tx = h.db.begin_tenant(&h.scope(&h.a).await).await.unwrap();
+    let request = Request::testing(&PLATFORM, None, None);
+    let refused = h
+        .pipeline
+        .delete(
+            &mut Tx::Tenant(&mut tx),
+            &request,
+            h.registry.get("profile-system-permissions").unwrap(),
+            grant,
+            true,
+        )
+        .await
+        .unwrap_err();
+    refused_as_managed(&refused);
+    tx.rollback().await.unwrap();
+    assert_eq!(h.held(profile).await, ["API_ACCESS", "MANAGE_LISTVIEWS"]);
+    // The module host rewrites it.
+    let again = h.delegation(&h.a, id, Some(profile), &system(&["VIEW_SETUP"])).await;
+    assert_eq!(again, profile);
+    assert_eq!(h.held(profile).await, ["API_ACCESS", "VIEW_SETUP"]);
+    let delegation_profiles = h
+        .count("SELECT count(*) FROM profile WHERE tenant_id = $1 AND delegation", &h.a)
+        .await;
+    assert_eq!(delegation_profiles, 1);
+}
+
+/// C6: an uninstall retires the delegation profile with the principal: its delegated grants go,
+/// no user holds it, and the principal read no longer names it.
+#[sqlx::test(migrations = false)]
+async fn uninstall_retires_the_delegation_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, install, principal) = delegating_install(pool, connect).await;
+    let h = &f.h;
+    let profile = delegation_profile_of(h, install)
+        .await
+        .expect("the install's delegation profile");
+    assert_eq!(h.held(profile).await, ["API_ACCESS", "MANAGE_LISTVIEWS"]);
+    f.applied(&super::module_installs::uninstall_of(install, true), true)
+        .await;
+    assert!(f.row(install).await.is_none(), "the install is gone");
+    let left = h.held(profile).await;
+    assert!(
+        left.iter().all(|grant| grant == "API_ACCESS"),
+        "the delegated grants outlived the uninstall: {left:?}"
+    );
+    assert_eq!(h.holders(profile).await, 0);
+    assert_eq!(
+        h.status_of(principal).await,
+        ("INACTIVE".to_owned(), true),
+        "the principal is retired"
+    );
+    let path = format!("/internal/principals/{}/{principal}", h.b.uuid());
+    let (code, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert!(body["tenantModuleId"].is_null(), "{body}");
+    assert!(body["delegationProfileId"].is_null(), "{body}");
+}
+
+/// C6, C8 (9): `/internal/principals/{tenantId}/{id}` answers a `SERVICE` row's
+/// `tenantModuleId` and `delegationProfileId`, and null for any other user.
+#[sqlx::test(migrations = false)]
+async fn principal_read_answers_delegation_profile_id(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (f, install, principal) = delegating_install(pool, connect).await;
+    let h = &f.h;
+    let profile = delegation_profile_of(h, install)
+        .await
+        .expect("the install's delegation profile");
+    let path = format!("/internal/principals/{}/{principal}", h.b.uuid());
+    let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["userType"], "SERVICE", "{body}");
+    assert_eq!(body["tenantModuleId"], json!(install), "{body}");
+    assert_eq!(body["delegationProfileId"], json!(profile), "{body}");
+    assert_ne!(
+        body["profileId"],
+        json!(profile),
+        "the principal never holds it: {body}"
+    );
+    let path = format!("/internal/principals/{}/{}", h.b.uuid(), h.b.admin);
+    let (status, body) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["tenantModuleId"].is_null(), "{body}");
+    assert!(body["delegationProfileId"].is_null(), "{body}");
+}

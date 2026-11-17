@@ -67,6 +67,33 @@ async fn duplicate_event_is_stored_once(pool: PgPoolOptions, connect: PgConnectO
     assert_eq!(f.count("SELECT count(*) FROM audit_receipt").await, 1);
 }
 
+/// Kn-dev spec p5/01 C18: an event a delegated request caused stores `actor.via`'s principal
+/// in `actor_via_id`; one without `via` stores `NULL`.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_event_stores_actor_via(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect).await;
+    let plain = one(&f).await;
+    settle(&f, &plain).await.unwrap();
+    let principal = Uuid::now_v7();
+    f.enqueue(&f.a, pat_created(f.a.admin)).await;
+    let mut delegated = f.messages(&f.a).await.pop().unwrap();
+    edit(&mut delegated, |body| {
+        body["payload"]["actor"]["via"] = json!({"type": "module", "userId": principal});
+    });
+    settle(&f, &delegated).await.unwrap();
+    assert_eq!(
+        f.count("SELECT count(*) FROM audit_event WHERE actor_via_id IS NULL")
+            .await,
+        1
+    );
+    let stored: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT actor_via_id FROM audit_event WHERE actor_via_id IS NOT NULL")
+            .fetch_all(&mut f.tdb.admin().await)
+            .await
+            .unwrap();
+    assert_eq!(stored, vec![Some(principal)]);
+}
+
 /// A second body under a stored id is refused and overwrites nothing.
 #[sqlx::test(migrations = false)]
 async fn conflicting_replay_is_dead_lettered_without_overwrite(pool: PgPoolOptions, connect: PgConnectOptions) {

@@ -1167,7 +1167,9 @@
         "kn-identity::claim::tests::authz_matrix",
         "kn-identity::internal::tests::jwks_needs_the_internal_token",
         "kn-identity::direct::tests::needs_both_keys",
-        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401"
+        "kn-identity::web::tests::missing_expired_wrong_audience_or_unknown_key_is_401",
+        "kn-identity::routes::tests::no_bearer_route_admits_delegated",
+        "kn-identity::delegation::tests::refuses_a_principal_of_another_install_or_tenant"
       ]
     },
     {
@@ -1246,7 +1248,8 @@
       "id": "V9.2.2",
       "tests": [
         "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token",
-        "kn-identity::keys::tests::signs_and_verifies_with_the_typ_it_was_given"
+        "kn-identity::keys::tests::signs_and_verifies_with_the_typ_it_was_given",
+        "kn-identity::routes::tests::no_bearer_route_admits_delegated"
       ],
       "note": "Access tokens carry typ at+jwt and only they are bearer tokens; an ID token is refused."
     },
@@ -1291,7 +1294,8 @@
     {
       "id": "V10.3.1",
       "tests": [
-        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token"
+        "kn-identity::oidc::userinfo::tests::id_token_is_not_a_bearer_token",
+        "kn-identity::routes::tests::no_bearer_route_admits_delegated"
       ],
       "note": "kn-identity's one protected resource is userinfo: it accepts the access tokens of its own issuer only (aud I/api or I/userinfo, spec 09a Userinfo). The API audience check is the edge's (slice p1/10)."
     },
@@ -1413,7 +1417,8 @@
       "id": "V10.4.11",
       "tests": [
         "kn-identity::oidc::authorize::tests::step_two_errors",
-        "kn-identity::it::refresh::refresh_may_narrow_the_scope_never_widen_it"
+        "kn-identity::it::refresh::refresh_may_narrow_the_scope_never_widen_it",
+        "kn-identity::delegation::tests::refuses_a_third_party_or_narrowed_source"
       ],
       "note": "A scope outside the client's scopes is invalid_scope; a refresh may narrow the grant's scope, never widen it (09b R15)."
     },

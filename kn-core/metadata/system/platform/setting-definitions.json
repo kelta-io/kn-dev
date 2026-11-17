@@ -689,6 +689,23 @@
       "guard": true
     },
     {
+      "key": "modules.delegated-token.cache-entries",
+      "label": "Module delegated token cache entries",
+      "description": "P5/01 C10, C19: how many delegated tokens each replica keeps for acting route calls, keyed by install, caller and source; past it the least recently used entry goes.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 100000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "modules.notices.timeout-ms",
       "label": "Module notice timeout",
       "description": "P4/03 C22: the deadline of one lifecycle notice call (POST {baseUrl}/lifecycle); past it the call is retried.",

@@ -236,14 +236,14 @@ network as `kn-conformance`, with the module's input fixtures on stdin.
 
 | Target | Module | Inputs | Expected (`conformance/<target>.json`) |
 |---|---|---|---|
-| `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 54 pass; `version.ui`, `version.wasm-components` skip |
+| `conformance-stub` | `kn-module-stub-conformance`, main version | `conformance/inputs/conformance-stub.json` (kn-sdk-rust's `crates/kn-module-stub/kn-conformance.json`) | 55 pass; `version.ui`, `version.wasm-components` skip |
 | `conformance-stub-wasm` | the same stub's wasm-only version (`/wasm/kn-module.json`) | none | 4 pass; every call check and the version checks of what it lacks skip |
-| `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 48 pass; the UI, wasm, action, SSE and WebSocket checks skip |
+| `kn-billing` | `kn-billing-conformance` | `conformance/inputs/kn-billing.json` (kn-billing's own `kn-conformance.json`) | 49 pass; the UI, wasm, action, SSE and WebSocket checks skip |
 
 A declared skip prints an `INFO` line, which is no case. Anything else fails: a check that fails
 or errors, an unknown status, a skip the file does not declare, a declared skip that ran, an
 expected check the kit did not report, or one the file does not list. The gate list's count is the
-sum of the targets' passes (106). Before the first target, every secret string of the input
+sum of the targets' passes (108). Before the first target, every secret string of the input
 fixtures is registered in the run's secret inventory (`REGISTER_SECRET`), so a leak of one in a log
 fails the run. A kit, stub or kn-billing release that adds or changes a check updates the expected
 file and the count in the same PR. `acceptance/gate/test/conformance.test.mjs` runs the script

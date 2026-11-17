@@ -48,6 +48,15 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// `details.source` of `delegated-token.issued` (kn-dev spec p5/01 C18): the kind of the caller's
+/// credential the token was minted from, never its `jti` or id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct DelegationSource {
+    /// `access-token` or `pat`.
+    #[serde(rename = "type")]
+    pub source_type: String,
+}
+
 impl Coalescing {
     /// The first event of a window.
     pub fn first(window_id: Uuid, window_ends_at: String, aggregate: bool) -> Self {
@@ -245,6 +254,16 @@ details! {
     "service-token.issued" => ServiceTokenIssued {
         jti: Uuid,
         expires_at: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `delegated-token.issued` (kn-dev spec p5/01 C18), coalesced per caller, principal and
+    /// source type: the install, the kind of source, the last token's `jti` and `exp`.
+    "delegated-token.issued" => DelegatedTokenIssued {
+        tenant_module: Uuid,
+        source: DelegationSource,
+        jti: Uuid,
+        exp: String,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }

@@ -12,6 +12,14 @@
 //! `ConfigChanged` ([`TokenClient::drop_install`], slice 03's handler), on a `reloaded` delivery
 //! and on any `401` from kn-identity. A token minted while an invalidation arrived is used for its
 //! call and never cached. Tokens are [`Secret`] and are never logged.
+//!
+//! Kn-dev spec p5/01 C10: an acting route call takes a **delegated** token instead
+//! ([`TokenClient::delegated`]): a delegation grant request (`kn-delegation-grant+jwt`, the same
+//! ring and route) for the caller through the install's principal, bound to the caller's
+//! credential. Its cache is keyed `(install, caller, source)`, reuses a token while more than half
+//! its lifetime and more than the route's timeout are left, holds at most
+//! `modules.delegated-token.cache-entries` (least recently used first out), and drops an entry on
+//! the same events plus either user's invalidation and the source's revocation marker.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,7 +28,7 @@ use std::time::{Duration, Instant};
 
 use kn_config::Live;
 use kn_config::Secret;
-use kn_jose::grant::{GrantClaims, JWT_BEARER};
+use kn_jose::grant::{DelegationClaims, DelegationRequest, GrantClaims, GrantSource, JWT_BEARER};
 use kn_nats::streams::KN_INVAL;
 use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats};
 use kn_settings::Settings;
@@ -45,6 +53,14 @@ const TIMEOUT_DEFAULT_MS: u64 = 2_000;
 const TIMEOUT_MIN_MS: u64 = 500;
 const TIMEOUT_MAX_MS: u64 = 10_000;
 
+/// The delegated-token cache's bound (kn-dev spec p5/01 C10, C19).
+pub const DELEGATED_CACHE_ENTRIES: &str = "modules.delegated-token.cache-entries";
+
+/// The bound without a readable setting, and its limits.
+const DELEGATED_CACHE_DEFAULT: u64 = 10_000;
+const DELEGATED_CACHE_MIN: u64 = 100;
+const DELEGATED_CACHE_MAX: u64 = 100_000;
+
 /// The largest answer read (C22).
 pub const MAX_ANSWER: usize = 8 * 1024;
 
@@ -68,6 +84,62 @@ pub struct TokenFor<'a> {
     pub tenant_id: Uuid,
     /// That tenant's slug: the grant's `aud` is `{issuer base}/{slug}`.
     pub tenant_slug: &'a str,
+}
+
+/// The caller's credential behind an acting route call (kn-dev spec p5/01 C7, C13): what the
+/// edge signed as `cexp` with `cjti` or `cpid`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// An access token, by its `jti`.
+    AccessToken {
+        /// The token's `jti`.
+        jti: String,
+        /// Its `exp`, Unix seconds.
+        expires_at: i64,
+    },
+    /// A PAT, by its id.
+    Pat {
+        /// The PAT's id.
+        id: Uuid,
+        /// Its `expiresAt`, Unix seconds.
+        expires_at: i64,
+    },
+}
+
+impl Source {
+    /// The source's revocation key: `j.<jti>` or `pid.<id>` (kn-dev spec p5/01 C14, C15).
+    pub fn marker(&self) -> String {
+        match self {
+            Self::AccessToken { jti, .. } => kn_revocation::jwt_key(jti),
+            Self::Pat { id, .. } => kn_revocation::pat_id_key(&id.to_string()),
+        }
+    }
+
+    fn grant(&self) -> GrantSource {
+        match self {
+            Self::AccessToken { jti, expires_at } => GrantSource::AccessToken {
+                jti: jti.clone(),
+                exp: *expires_at,
+            },
+            Self::Pat { id, expires_at } => GrantSource::Pat {
+                id: id.to_string(),
+                exp: *expires_at,
+            },
+        }
+    }
+}
+
+/// Whom a delegated token is for (kn-dev spec p5/01 C10): the caller, through the install.
+#[derive(Clone, Copy, Debug)]
+pub struct DelegatedFor<'a> {
+    /// The install, its principal, its tenant and that tenant's slug.
+    pub install: TokenFor<'a>,
+    /// The caller (`sub`).
+    pub caller: Uuid,
+    /// The caller's credential.
+    pub source: &'a Source,
+    /// The route's `timeoutMs`: the token must outlive it (C9's `min_lifetime`).
+    pub timeout: Duration,
 }
 
 /// Why no token: the module call fails with [`TokenError::code`] and is never sent.
@@ -95,6 +167,7 @@ impl TokenError {
 #[derive(Clone, Debug)]
 pub struct Metrics {
     tokens: Counter<u64>,
+    delegated: Counter<u64>,
     signed: Counter<u64>,
 }
 
@@ -107,6 +180,10 @@ impl Metrics {
                 .u64_counter("kn.module.principal_tokens")
                 .with_description("Principal tokens by outcome: cached, minted, failed (spec p4/02 C26).")
                 .build(),
+            delegated: meter
+                .u64_counter("kn.module.delegated_tokens")
+                .with_description("Delegated tokens by outcome: cached, minted, failed (spec p5/01 C19).")
+                .build(),
             signed: meter
                 .u64_counter("kn.module.calls_signed")
                 .with_description("Assertions signed by purpose (spec p4/02 C26).")
@@ -116,6 +193,10 @@ impl Metrics {
 
     fn token(&self, outcome: &'static str) {
         self.tokens.add(1, &[KeyValue::new("outcome", outcome)]);
+    }
+
+    fn delegated(&self, outcome: &'static str) {
+        self.delegated.add(1, &[KeyValue::new("outcome", outcome)]);
     }
 
     /// One assertion signed with `purpose`'s ring.
@@ -131,6 +212,19 @@ struct Entry {
     expires_at: jiff::Timestamp,
 }
 
+struct DelegatedEntry {
+    principal: Uuid,
+    token: Arc<Secret<String>>,
+    refresh_after: Instant,
+    expires: Instant,
+    /// The last use, for the least-recently-used eviction.
+    used: u64,
+}
+
+/// `(install, caller, source)`, the source by its identity, its revocation key ([`Source::marker`]:
+/// `j.<jti>` or `pid.<id>`), never by its expiry: one credential is one key (kn-dev spec p5/01 C10).
+type DelegatedKey = (Uuid, Uuid, String);
+
 struct Inner {
     http: reqwest::Client,
     endpoint: Url,
@@ -141,6 +235,11 @@ struct Inner {
     metrics: Metrics,
     cache: Mutex<HashMap<Uuid, Entry>>,
     flights: Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>,
+    /// Delegated tokens (kn-dev spec p5/01 C10), bounded by [`DELEGATED_CACHE_ENTRIES`].
+    delegated: Mutex<HashMap<DelegatedKey, DelegatedEntry>>,
+    delegated_flights: Mutex<HashMap<DelegatedKey, Arc<tokio::sync::Mutex<()>>>>,
+    /// The use counter behind [`DelegatedEntry::used`].
+    uses: AtomicU64,
     /// Bumped by every drop: a mint that saw another value is not cached.
     epoch: AtomicU64,
     /// Set once the invalidation consumer is subscribed ([`run`]): until then nothing is cached,
@@ -204,6 +303,9 @@ impl TokenClient {
                 metrics,
                 cache: Mutex::new(HashMap::new()),
                 flights: Mutex::new(HashMap::new()),
+                delegated: Mutex::new(HashMap::new()),
+                delegated_flights: Mutex::new(HashMap::new()),
+                uses: AtomicU64::new(0),
                 epoch: AtomicU64::new(0),
                 following: AtomicBool::new(false),
             }),
@@ -308,12 +410,23 @@ impl TokenClient {
             jiff::Timestamp::now().as_second(),
             Uuid::new_v4().to_string(),
         );
-        let assertion = claims.sign(ring.current()).map_err(|_| TokenError::Signing)?;
+        let assertion = Secret::new(claims.sign(ring.current()).map_err(|_| TokenError::Signing)?);
         self.inner.metrics.signed(Purpose::PrincipalGrant);
+        self.exchange(assertion, who.install, who.principal, "principal").await
+    }
+
+    /// RFC 7523 §2.1 on kn-identity's internal grant route: `assertion` for an access token.
+    async fn exchange(
+        &self,
+        assertion: Secret<String>,
+        install: Uuid,
+        principal: Uuid,
+        kind: &'static str,
+    ) -> Result<(Secret<String>, Duration), TokenError> {
         let body = Secret::new(
             url::form_urlencoded::Serializer::new(String::new())
                 .append_pair("grant_type", JWT_BEARER)
-                .append_pair("assertion", &assertion)
+                .append_pair("assertion", assertion.expose())
                 .finish(),
         );
         drop(assertion);
@@ -334,16 +447,17 @@ impl TokenClient {
                 .map_err(|_| TokenError::Unavailable)?;
             let status = response.status().as_u16();
             if status == 401 {
-                self.drop_install(who.install);
+                self.drop_install(install);
             }
             if status != 200 {
                 tracing::warn!(
                     target: "security",
                     action = "module_token.refused",
-                    install = %who.install,
-                    principal = %who.principal,
+                    install = %install,
+                    principal = %principal,
+                    kind,
                     status,
-                    "kn-identity refused a principal token"
+                    "kn-identity refused a module token"
                 );
                 return Err(TokenError::Unavailable);
             }
@@ -369,26 +483,177 @@ impl TokenClient {
             .map_err(|_| TokenError::Unavailable)?
     }
 
-    fn drop_where(&self, keep: impl Fn(&Uuid, &Entry) -> bool) {
+    fn delegated_bound(&self) -> usize {
+        let bound = self
+            .inner
+            .settings
+            .platform()
+            .u64_or(DELEGATED_CACHE_ENTRIES, DELEGATED_CACHE_DEFAULT)
+            .clamp(DELEGATED_CACHE_MIN, DELEGATED_CACHE_MAX);
+        usize::try_from(bound).unwrap_or(usize::MAX)
+    }
+
+    fn delegated_cached(&self, key: &DelegatedKey, who: &DelegatedFor<'_>) -> Option<Arc<Secret<String>>> {
+        let mut cache = self.inner.delegated.lock().ok()?;
+        let now = Instant::now();
+        let entry = cache.get_mut(key)?;
+        // C10 (4): reused while more than half its lifetime and more than the route's timeout
+        // are left.
+        let usable = entry.principal == who.install.principal
+            && now < entry.refresh_after
+            && entry.expires.saturating_duration_since(now) > who.timeout;
+        if !usable {
+            return None;
+        }
+        entry.used = self.inner.uses.fetch_add(1, Ordering::SeqCst);
+        Some(entry.token.clone())
+    }
+
+    fn delegated_flight(&self, key: &DelegatedKey) -> Arc<tokio::sync::Mutex<()>> {
+        match self.inner.delegated_flights.lock() {
+            Ok(mut flights) => {
+                // Flights of keys no longer cached are dropped once nobody waits on them.
+                flights.retain(|_, flight| Arc::strong_count(flight) > 1);
+                flights.entry(key.clone()).or_default().clone()
+            }
+            Err(_) => Arc::default(),
+        }
+    }
+
+    /// The delegated token of `who` (kn-dev spec p5/01 C7, C10): the caller's, through the
+    /// install's principal, bound to the caller's credential. Cached per `(install, caller,
+    /// source)`; never the principal token.
+    pub async fn delegated(&self, who: &DelegatedFor<'_>) -> Result<Arc<Secret<String>>, TokenError> {
+        let key: DelegatedKey = (who.install.install, who.caller, who.source.marker());
+        if let Some(token) = self.delegated_cached(&key, who) {
+            self.inner.metrics.delegated("cached");
+            return Ok(token);
+        }
+        let flight = self.delegated_flight(&key);
+        let _one = flight.lock().await;
+        if let Some(token) = self.delegated_cached(&key, who) {
+            self.inner.metrics.delegated("cached");
+            return Ok(token);
+        }
+        let epoch = self.inner.epoch.load(Ordering::SeqCst);
+        let started = Instant::now();
+        match self.mint_delegated(who).await {
+            Ok((token, lifetime)) => {
+                self.inner.metrics.delegated("minted");
+                let token = Arc::new(token);
+                if let Ok(mut cache) = self.inner.delegated.lock()
+                    && self.inner.following.load(Ordering::SeqCst)
+                    && self.inner.epoch.load(Ordering::SeqCst) == epoch
+                {
+                    let bound = self.delegated_bound();
+                    while cache.len() >= bound {
+                        let Some(oldest) = cache.iter().min_by_key(|(_, e)| e.used).map(|(k, _)| k.clone()) else {
+                            break;
+                        };
+                        cache.remove(&oldest);
+                    }
+                    cache.insert(
+                        key,
+                        DelegatedEntry {
+                            principal: who.install.principal,
+                            token: token.clone(),
+                            refresh_after: started + lifetime / 2,
+                            expires: started + lifetime,
+                            used: self.inner.uses.fetch_add(1, Ordering::SeqCst),
+                        },
+                    );
+                }
+                Ok(token)
+            }
+            Err(error) => {
+                self.inner.metrics.delegated("failed");
+                Err(error)
+            }
+        }
+    }
+
+    async fn mint_delegated(&self, who: &DelegatedFor<'_>) -> Result<(Secret<String>, Duration), TokenError> {
+        let ring = self
+            .inner
+            .rings
+            .ring(Purpose::PrincipalGrant)
+            .ok_or(TokenError::Signing)?;
+        let caller = who.caller.to_string();
+        let principal = who.install.principal.to_string();
+        let tenant = who.install.tenant_id.to_string();
+        let install = who.install.install.to_string();
+        let aud = audience(&self.inner.issuer_base, who.install.tenant_slug);
+        let claims = DelegationClaims::new(
+            DelegationRequest {
+                caller: &caller,
+                principal: &principal,
+                tenant_id: &tenant,
+                tenant_module_id: &install,
+                audience: &aud,
+                source: who.source.grant(),
+                min_lifetime: min_lifetime(who.timeout),
+            },
+            jiff::Timestamp::now().as_second(),
+            Uuid::new_v4().to_string(),
+        );
+        let assertion = Secret::new(claims.sign(ring.current()).map_err(|_| TokenError::Signing)?);
+        self.inner.metrics.signed(Purpose::PrincipalGrant);
+        self.exchange(assertion, who.install.install, who.install.principal, "delegated")
+            .await
+    }
+
+    /// Drops the delegated tokens whose source's revocation key is `marker` (kn-dev spec p5/01
+    /// C10 (4): the source's marker in core's revocation view).
+    pub fn drop_source(&self, marker: &str) {
+        self.inner.epoch.fetch_add(1, Ordering::SeqCst);
+        if let Ok(mut cache) = self.inner.delegated.lock() {
+            cache.retain(|(_, _, source), _| source != marker);
+        }
+    }
+
+    /// How many drops the cache has seen: every invalidation, `reloaded` delivery, lost
+    /// connection, install drop and source marker counts one, whether or not it removed an entry.
+    /// Read-only; a test reads it to tell a drop it caused from one a late delivery caused.
+    pub fn drops(&self) -> u64 {
+        self.inner.epoch.load(Ordering::SeqCst)
+    }
+
+    /// The number of cached delegated tokens.
+    pub fn delegated_len(&self) -> usize {
+        self.inner.delegated.lock().map(|cache| cache.len()).unwrap_or(0)
+    }
+
+    fn drop_where(
+        &self,
+        keep: impl Fn(&Uuid, &Entry) -> bool,
+        keep_delegated: impl Fn(&DelegatedKey, &DelegatedEntry) -> bool,
+    ) {
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut cache) = self.inner.cache.lock() {
             cache.retain(|install, entry| keep(install, entry));
         }
+        if let Ok(mut cache) = self.inner.delegated.lock() {
+            cache.retain(|key, entry| keep_delegated(key, entry));
+        }
     }
 
-    /// Drops the tokens of `user` (`kn.inval.principal.<userId>`).
+    /// Drops the tokens of `user` (`kn.inval.principal.<userId>`): its principal token, and
+    /// every delegated token where it is the caller or the principal (kn-dev spec p5/01 C10).
     pub fn drop_principal(&self, user: Uuid) {
-        self.drop_where(|_, entry| entry.principal != user);
+        self.drop_where(
+            |_, entry| entry.principal != user,
+            |(_, caller, _), entry| *caller != user && entry.principal != user,
+        );
     }
 
-    /// Drops `install`'s token (its `ConfigChanged`, or a `401` from kn-identity).
+    /// Drops `install`'s tokens (its `ConfigChanged`, or a `401` from kn-identity).
     pub fn drop_install(&self, install: Uuid) {
-        self.drop_where(|id, _| *id != install);
+        self.drop_where(|id, _| *id != install, |(id, _, _), _| *id != install);
     }
 
     /// Drops every token (`reloaded`).
     pub fn drop_all(&self) {
-        self.drop_where(|_, _| false);
+        self.drop_where(|_, _| false, |_, _| false);
     }
 
     /// Marks the cache as following principal invalidations: [`run`] calls it once subscribed; a
@@ -454,9 +719,40 @@ pub async fn run(broadcast: Broadcast, tokens: TokenClient, cancel: Cancellation
         .await;
 }
 
+/// C9's `min_lifetime`: the route's timeout rounded up to whole seconds, at least one.
+fn min_lifetime(timeout: Duration) -> i64 {
+    let seconds = timeout.as_millis().div_ceil(1000).max(1);
+    i64::try_from(seconds).unwrap_or(i64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn min_lifetime_rounds_up() {
+        assert_eq!(min_lifetime(Duration::from_millis(1)), 1);
+        assert_eq!(min_lifetime(Duration::from_millis(1000)), 1);
+        assert_eq!(min_lifetime(Duration::from_millis(1001)), 2);
+        assert_eq!(min_lifetime(Duration::from_secs(30)), 30);
+    }
+
+    #[test]
+    fn a_source_names_its_marker() {
+        let id = Uuid::nil();
+        assert_eq!(
+            Source::AccessToken {
+                jti: "abc".into(),
+                expires_at: 1
+            }
+            .marker(),
+            kn_revocation::jwt_key("abc")
+        );
+        assert_eq!(
+            Source::Pat { id, expires_at: 1 }.marker(),
+            kn_revocation::pat_id_key(&id.to_string())
+        );
+    }
 
     #[test]
     fn the_audience_is_the_tenants_issuer() {

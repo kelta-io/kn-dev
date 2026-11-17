@@ -53,6 +53,7 @@
     "health.ok": "passed",
     "route.raw-body": "passed",
     "route.ui-claim": "passed",
+    "route.acts-for": "passed",
     "route.answer-media": "passed",
     "route.sse-stream": "skipped",
     "route.ws-handshake": "skipped",

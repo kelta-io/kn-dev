@@ -28,5 +28,8 @@
   },
   "hyphenated-wasm": {
     "source": "fetched"
+  },
+  "with-delegated": {
+    "source": "fetched"
   }
 }

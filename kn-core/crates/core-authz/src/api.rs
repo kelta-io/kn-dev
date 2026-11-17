@@ -1165,6 +1165,10 @@ async fn create_tenant(
         Some(kn_service::assertion::Amr::Service) => {
             return Err(ApiError::forbidden("A service principal cannot provision a tenant"));
         }
+        // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+        Some(kn_service::assertion::Amr::Delegated) => {
+            return Err(ApiError::forbidden("A delegated token cannot provision a tenant"));
+        }
         None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
     };
     let context = kn_nats::EventContext {

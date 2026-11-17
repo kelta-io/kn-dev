@@ -1467,6 +1467,20 @@ pub fn not_service_grantable(package: &Package) -> BTreeSet<String> {
         .collect()
 }
 
+/// The permissions of `package` no module may use for a caller: each catalog entry with
+/// `delegationGrantable: false` (kn-dev spec p5/01 C2; an entry without it is grantable). Data,
+/// never a list in code.
+pub fn not_delegation_grantable(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|record| record.get("delegationGrantable").and_then(Value::as_bool) == Some(false))
+        .filter_map(|record| record.get("name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Spec p2/41 R6: no seeded profile that holds `API_ACCESS` and not `VIEW_SETUP` (an ordinary
 /// member's profile) holds a setup-grade permission, so the flag never opens setup to a member.
 pub fn no_ordinary_profile_holds_a_setup_grade_permission(package: &Package) -> Vec<String> {

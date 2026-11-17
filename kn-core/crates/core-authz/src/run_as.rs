@@ -144,7 +144,7 @@ impl ValidatorHook for RunAsCovered {
             let Some(email) = after.get(RUN_AS).and_then(Value::as_str) else {
                 return Ok(Vec::new());
             };
-            let Actor::User { tenant_id, user_id } = context.actor else {
+            let Actor::User { tenant_id, user_id, .. } = context.actor else {
                 return Ok(Vec::new());
             };
             let users = context
@@ -213,7 +213,7 @@ impl ValidatorHook for RetryCovered {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             let retry = before.is_none() && after.get("retryOf").is_some_and(|r| !r.is_null());
-            let Actor::User { tenant_id, user_id } = context.actor else {
+            let Actor::User { tenant_id, user_id, .. } = context.actor else {
                 return Ok(Vec::new());
             };
             let actor = after

@@ -126,6 +126,11 @@
       "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}."
     },
     {
+      "name": "delegatedGrants",
+      "type": "JSON",
+      "description": "What the module may use for a caller on its acting routes, API_ACCESS included: {system, objects, fields} (kn-dev spec p5/01 C4). Null for a version that declares no permissions.delegated and has no acting route."
+    },
+    {
       "name": "settings",
       "type": "JSON",
       "required": true,

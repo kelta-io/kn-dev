@@ -296,6 +296,7 @@ mod tests {
                 .map(|p| ((*p).to_owned(), true))
                 .collect::<BTreeMap<_, _>>(),
             platform_admin: false,
+            delegation: None,
         }))
     }
 
