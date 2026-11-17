@@ -74,7 +74,8 @@ run() {
   : > "$STUB_LOG"
   export RUNNER_TEMP="$work/tmp" GITHUB_OUTPUT="$work/out" GITHUB_STEP_SUMMARY="$work/summary" GITHUB_PATH="$work/path"
   mkdir -p "$RUNNER_TEMP" && : > "$GITHUB_OUTPUT"
-  env PATH="$bin:$PATH" "$@" bash -c "$script" > "$work/stdout" 2>&1
+  # Actions runs a step as `bash -e {0}`; run it the same way, so `-e` is in effect here too.
+  env PATH="$bin:$PATH" "$@" bash -e -c "$script" > "$work/stdout" 2>&1
 }
 verdict() { if run "$@"; then echo pass; else echo fail; fi; }
 
