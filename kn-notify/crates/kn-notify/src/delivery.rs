@@ -67,6 +67,12 @@ pub enum Failure {
     CredentialBindingMismatch,
     /// Core's vault capability did not answer (timeout, transport, `5xx`); retried with backoff.
     VaultUnavailable,
+    /// A tenant relay's port is outside `notify.relay.allowed-ports`, or kn-egress refused its
+    /// address (kn-dev spec p5/12 C5, C6). Permanent: nothing was sent.
+    DestinationBlocked,
+    /// A tenant relay refused the login (`535`) or offers neither AUTH PLAIN nor LOGIN (kn-dev
+    /// spec p5/12 C8). Permanent.
+    RelayAuthRejected,
     /// The relay returned a permanent 5xx status.
     RelayRejected(u16),
     /// The relay returned a transient 4xx status.
@@ -114,6 +120,8 @@ impl Failure {
             Self::CredentialUnavailable | Self::VaultUnavailable => "CREDENTIAL_UNAVAILABLE",
             Self::CredentialNeedsTls => "CREDENTIAL_NEEDS_TLS",
             Self::CredentialBindingMismatch => "CREDENTIAL_BINDING_MISMATCH",
+            Self::DestinationBlocked => "DESTINATION_BLOCKED",
+            Self::RelayAuthRejected => "RELAY_AUTH_REJECTED",
             Self::RelayRejected(_) => "RELAY_REJECTED",
             Self::RelayTemporary(_) => "RELAY_TEMPORARY",
             Self::Connection => "CONNECTION_FAILED",
@@ -135,6 +143,8 @@ impl Failure {
                 "The relay credential is bound to another relay host"
             }
             Self::VaultUnavailable => "The vault did not answer; the attempt is retried",
+            Self::DestinationBlocked => "The relay's address or port is not allowed",
+            Self::RelayAuthRejected => "The relay refused the login",
             Self::RelayRejected(_) => "SMTP relay rejected the message",
             Self::RelayTemporary(_) => "SMTP relay temporarily rejected the message",
             Self::Connection => "SMTP connection failed",

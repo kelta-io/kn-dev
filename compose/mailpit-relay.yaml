@@ -1,0 +1,51 @@
+# The tenant relay stand-in (kn-dev spec p5/12 → The relay stand-in): a second Mailpit that plays a
+# tenant's own SMTP relay, so no test reaches a real one. One definition, which the Phase 5 test
+# overlays include (compose.p5.test.yaml; the split stack's Phase 5 test overlay is slice p5/23's).
+# TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
+#
+#   SMTP   mailpit-relay:587 on the stack's network, STARTTLS required, AUTH required with the one
+#          test-only login in compose/mailpit-relay/auth.test-only.txt (`user:password`, plain).
+#          The certificate is the committed test-only leaf for the host `mailpit-relay`, under a CA
+#          whose name constraint permits that one name (compose/mailpit-relay/gen-certs.sh); the
+#          CA is the third in compose/test-ca-bundle.test-only.pem, which core and Notify trust in
+#          the test stacks. Its address is private, so acceptance/gate/fixtures.sh and
+#          scripts/stack-origin.sh with KN_PHASE=5 add `mailpit-relay:587` to
+#          net.egress.allowed-hosts. Not published.
+#   API    http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026} (port 8025): where the tenant relay
+#          cases read what it received (RELAY_MAILPIT_URL); http://mailpit-relay:8025 from the gate
+#          runner.
+#
+# The image is the platform sink's (compose.p2.yaml, distribution.yaml `mailpit`), by digest.
+x-kn-phase: 5
+
+services:
+  mailpit-relay:
+    image: axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:587
+      MP_SMTP_TLS_CERT: /etc/mailpit-relay/mailpit-relay.test-only.pem
+      MP_SMTP_TLS_KEY: /etc/mailpit-relay/mailpit-relay-key.test-only.pem
+      MP_SMTP_REQUIRE_STARTTLS: "true"
+      MP_SMTP_AUTH_FILE: /etc/mailpit-relay/auth.test-only.txt
+    configs:
+      - source: mailpit-relay-cert
+        target: /etc/mailpit-relay/mailpit-relay.test-only.pem
+      - source: mailpit-relay-key
+        target: /etc/mailpit-relay/mailpit-relay-key.test-only.pem
+      - source: mailpit-relay-auth
+        target: /etc/mailpit-relay/auth.test-only.txt
+    ports:
+      - 127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}:8025
+    healthcheck:
+      test: [CMD, /mailpit, readyz]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+configs:
+  mailpit-relay-cert:
+    file: ./mailpit-relay/certs/mailpit-relay.test-only.pem
+  mailpit-relay-key:
+    file: ./mailpit-relay/certs/mailpit-relay-key.test-only.pem
+  mailpit-relay-auth:
+    file: ./mailpit-relay/auth.test-only.txt

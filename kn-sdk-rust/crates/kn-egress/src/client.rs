@@ -189,6 +189,11 @@ impl Egress {
         self
     }
 
+    /// The resolver, for the TCP connector.
+    pub(crate) fn resolver(&self) -> &dyn Lookup {
+        self.lookup.as_ref()
+    }
+
     /// Sends `request` if `policy` allows its destination, within `limits`.
     pub async fn send(&self, policy: &Policy, request: Request, limits: Limits) -> Result<Response, EgressError> {
         tokio::time::timeout(limits.total, self.send_checked(policy, request, limits))

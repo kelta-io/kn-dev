@@ -19,6 +19,8 @@ use lettre::{
 };
 use std::time::Duration;
 
+pub mod tenant;
+
 /// Relay TLS mode from the validated module setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tls {
@@ -280,6 +282,39 @@ pub async fn attempt(
         ),
     };
     send(settings, roots, login.as_ref(), prepared).await
+}
+
+/// One attempt through the relay in effect (kn-dev spec p5/12 C3): the tenant relay when
+/// `relay` is one, through kn-egress (`egress` `None` fails `TLS_FAILED`), else the platform
+/// relay. A tenant relay's failure is its own: there is no fallback.
+#[allow(clippy::too_many_arguments)]
+pub async fn deliver(
+    relay: &crate::settings::Relay,
+    tenant: uuid::Uuid,
+    egress: Option<&kn_egress::Egress>,
+    roots: &Roots,
+    core: &core_client::Client,
+    core_timeout: Duration,
+    prepared: Prepared,
+) -> Result<String, Failure> {
+    let settings = relay.settings();
+    match relay.tenant() {
+        None => attempt(&settings, roots, core, core_timeout, prepared).await,
+        Some(route) => {
+            let egress = egress.ok_or(Failure::Tls)?;
+            tenant::attempt(
+                &settings,
+                route,
+                tenant,
+                egress,
+                roots,
+                core,
+                core_timeout,
+                prepared,
+            )
+            .await
+        }
+    }
 }
 
 /// Connects, upgrades, authenticates and quits, within `timeout` (the credential test, spec

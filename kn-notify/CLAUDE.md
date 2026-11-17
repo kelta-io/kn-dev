@@ -70,7 +70,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.1.0, so the crate is 2.1.0:
+  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.2.0, so the crate is 2.2.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite and reset) with
   it; without a brand they render as before.
@@ -107,8 +107,8 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   is retried`, with the normal backoff, then `ATTEMPTS_EXHAUSTED`. A relay `535` is the permanent
   `RELAY_REJECTED (535)`. A failed handshake or certificate is `TLS_FAILED` (retried).
 - **`POST /modules/kn-notify/credential-tests/smtp-login`** (core's `smtp-login` test, spec
-  p4/07 C23): a platform-scope native call (`scope: platform`; a tenant call is `401` with no
-  body; `503` until admitted). The request (`credentialType: smtp-login`, `properties.host`,
+  p4/07 C23): a platform-scope native call (`scope: platform`), or since spec p5/12 C11 a tenant
+  call that tests against that tenant's relay (below); `503` until admitted. The request (`credentialType: smtp-login`, `properties.host`,
   `properties.username`, `secret.password`, `timeoutMs` 1000–30000) is checked against the
   `smtp-login` bounds of `records/credential-types.json`; a bad one is `400 INVALID_PAYLOAD` with a static detail. With
   `notify.smtp.tls` `none` it answers `TLS_REQUIRED` without connecting; else it connects to
@@ -129,6 +129,42 @@ and the credential-test handler in `src/api.rs` are security paths: CODEOWNERS r
   core timeout, refusal codes, rotated secret) and `credential_test::it` run against the
   in-process relay and vault stand-in of `src/test_smtp.rs` with the test-only CA and
   `localhost` certificate in `tests/fixtures/*.test-only.pem`.
+
+## The tenant's own relay (spec p5/12, security path)
+
+[Spec p5/12](https://github.com/kelta-io/kn-dev/blob/main/specs/p5/12-tenant-mail-relay.md).
+`src/smtp/tenant.rs`, `core_client::relay_login` and the tenant branch of the credential-test
+handler are security paths: CODEOWNERS review.
+
+- **Settings** (tenant scope, `MANAGE_EMAIL_RELAY`, `guard: true`): `notify.relay.host`, `.port`
+  (587), `.tls` (`starttls`|`tls`, no `none`), `.credential` (a tenant `smtp-login` key) and
+  `.from-address`; the platform's `notify.relay.allowed-ports` (`[465, 587, 2525]`). A tenant has
+  its own relay exactly when `notify.relay.host` is set (`Values::relay`, `Relay::tenant()`);
+  the relay is chosen per attempt from the values then in effect (`ConfigChanged`, rule 3) and a
+  tenant relay failure never falls back to the platform relay.
+- **An attempt** (`smtp::deliver` → `tenant::attempt`), in order: no `from-address` is
+  `RELAY_NOT_CONFIGURED`; a port outside `allowed-ports` is `DESTINATION_BLOCKED` before the
+  vault; then core's `notify.relay` read (`POST /internal/vault/capabilities/notify.relay/reads`,
+  body `{tenantId}` only: core picks the credential and checks the host binding; a `422` is
+  permanent with its code, a timeout or `5xx` transient `CREDENTIAL_UNAVAILABLE`); then the TCP
+  connection through kn-egress `connect_tcp` under the `net.egress.*` policy (refused:
+  `DESTINATION_BLOCKED`; failed: `CONNECTION_FAILED`); TLS as on the platform relay (STARTTLS
+  required, certificate verified against the host); AUTH PLAIN/LOGIN, where `535` or no offered
+  mechanism is `RELAY_AUTH_REJECTED`; no AUTH without a credential. No relay reply text is
+  stored or logged. An egress client that cannot be built fails `TLS_FAILED`.
+- **The log and metrics**: `notify.email_message.relay` (migration `0006`, `platform`|`tenant`,
+  the last attempt's) is the log's `relay` with `filter[relay]`; `notify_delivery_seconds` and
+  `notify_delivery_failures_total` carry the label `relay`.
+- **The credential test for a tenant** (`credential_test::run_tenant`): reads that tenant's
+  `notify.relay.port` and `.tls`, checks the port against `allowed-ports`, and connects through
+  egress like delivery (`DESTINATION_BLOCKED` for a refused port or address).
+- **Tests**: `delivery::it::tenant_relay_*`, `relay_is_chosen_per_attempt`,
+  `a_tenant_relay_failure_never_uses_the_platform_relay`, `a_core_timeout_on_the_relay_read_is_transient`,
+  `a_relay_read_refusal_is_permanent_with_its_code`, `no_auth_without_a_credential`,
+  `relay_offering_no_auth_is_auth_rejected`, `last_error_holds_no_reply_text`;
+  `credential_test::it::tenant_scope_reads_the_tenant_port_and_tls`;
+  `settings::tests::relay_values_follow_config_changed`;
+  `email_log::tests::email_messages_filter_by_relay`.
 
 ## Email log retention (spec p3/04, p4/07)
 

@@ -294,12 +294,10 @@ async fn platform_scope_only_on_credential_tests(pool: PgPoolOptions, connect: P
             "{path}"
         );
     }
-    // The credential test with a tenant is refused (`api::tests` sends the platform one).
+    // The credential test with a tenant is admitted (kn-dev spec p5/12 C11): this body is not a
+    // credential test, so it is `400`, never a send.
     let call = Native::post(crate::api::CREDENTIAL_TEST_PATH, stack.core.a, &body);
-    assert_eq!(
-        status(stack.native(&call)).await,
-        (StatusCode::UNAUTHORIZED, String::new())
-    );
+    assert_eq!(status(stack.native(&call)).await.0, StatusCode::BAD_REQUEST);
     let mut admin = stack.store.tdb.admin().await;
     let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM notify.email_message")
         .fetch_one(&mut admin)

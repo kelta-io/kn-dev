@@ -58,15 +58,22 @@ pub fn transition(source: &str, status: &'static str) {
         ],
     );
 }
-/// One bounded SMTP attempt, regardless of outcome.
-pub fn duration(seconds: f64) {
-    instruments().seconds.record(seconds, &[]);
-}
-/// One categorized failure, containing no untrusted SMTP text.
-pub fn failure(failure: Failure) {
+/// One bounded SMTP attempt, regardless of outcome, by the relay in effect (`platform` or
+/// `tenant`, kn-dev spec p5/12 C9).
+pub fn duration(seconds: f64, relay: &'static str) {
     instruments()
-        .failures
-        .add(1, &[KeyValue::new("kind", failure.code())]);
+        .seconds
+        .record(seconds, &[KeyValue::new("relay", relay)]);
+}
+/// One categorized failure, containing no untrusted SMTP text, by the relay in effect.
+pub fn failure(failure: Failure, relay: &'static str) {
+    instruments().failures.add(
+        1,
+        &[
+            KeyValue::new("kind", failure.code()),
+            KeyValue::new("relay", relay),
+        ],
+    );
 }
 
 /// One malformed private event, discarded without logging its payload or any supplied id.

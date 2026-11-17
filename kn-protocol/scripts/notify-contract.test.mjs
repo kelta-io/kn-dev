@@ -24,17 +24,17 @@ test('notify templates use the shared collection definition and separate permiss
   assert.deepEqual(definition.readPermission, ['VIEW_SETUP'])
   assert.deepEqual(definition.writePermission, ['CUSTOMIZE_APPLICATION'])
   const permissions = read(`${root}/records/permissions.json`)
-  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG'])
+  assert.deepEqual(permissions.records.map(record => record.name), ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY'])
   assert.ok(permissions.records.every(record => !record.platformOnly && record.dataActions.length === 0))
   assert.deepEqual(read(`${root}/records/profile-system-permissions.json`).records, permissions.records.map(record => ({ profileId: 'System Administrator', permissionName: record.name })))
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
 })
 
-test('four English defaults validate with optional firstName and secret action links', () => {
+test('four English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked'])
-  for (const row of seeds.records) {
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'notify.relay_test'])
+  for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
     assert.ok(!row.variables.required.includes('firstName'))
@@ -51,6 +51,33 @@ test('four English defaults validate with optional firstName and secret action l
   }
 })
 
+test('the relay test template has no variables and names the tenant (kn-dev spec p5/12 C12)', () => {
+  const row = read(`${root}/records/message-templates.json`).records.find(record => record.key === 'notify.relay_test')
+  assert.equal(template(row), true, JSON.stringify(template.errors))
+  assert.equal(row.locale, 'en')
+  assert.deepEqual(row.variables, { type: 'object', properties: {}, additionalProperties: false })
+  assert.equal(row.subject, 'Test message from {{ tenant.name }}')
+  assert.match(row.text, /tenant\.name/)
+})
+
+test('the tenant relay is five tenant settings and a platform port list (kn-dev spec p5/12 Annex A)', () => {
+  const definitions = read(`${root}/platform/setting-definitions.json`).records
+  const byKey = Object.fromEntries(definitions.map(row => [row.key, row]))
+  for (const key of ['notify.relay.host', 'notify.relay.port', 'notify.relay.tls', 'notify.relay.credential', 'notify.relay.from-address']) {
+    assert.deepEqual(byKey[key].allowedScopes, ['tenant'], key)
+    assert.equal(byKey[key].exposure, 'admin', key)
+    assert.equal(byKey[key].writePermission, 'MANAGE_EMAIL_RELAY', key)
+    assert.equal(byKey[key].guard, true, key)
+    assert.equal(byKey[key].category, 'email', key)
+  }
+  assert.deepEqual(byKey['notify.relay.tls'].schema.enum, ['starttls', 'tls'])
+  assert.deepEqual(byKey['notify.relay.credential'].schema['x-kn-ref'], { type: 'credentials', by: 'key', scope: 'tenant', onDelete: 'restrict', credentialTypes: ['smtp-login'] })
+  assert.deepEqual(byKey['notify.relay.allowed-ports'].default, [465, 587, 2525])
+  assert.deepEqual(byKey['notify.relay.allowed-ports'].allowedScopes, ['platform'])
+  assert.equal(byKey['notify.from.name'].category, 'email')
+  const types = read(`${root}/records/credential-types.json`).records
+  assert.deepEqual(types.find(row => row.key === 'smtp-login').scopes, ['tenant', 'platform'])
+})
 
 test('notification work carries only the message ID and rejects mail content', () => {
   const queued = ajv.compile(read('schemas/events/notify-email-queued.v1.schema.json'))
@@ -92,7 +119,7 @@ test('GET projections allow exact sparse fields while POST guarantees the comple
   assert.equal(sparse(resource), true, JSON.stringify(sparse.errors))
   assert.equal(created({ jsonapi: { version: '1.1' }, data: resource }), false)
   const full = structuredClone(resource)
-  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', module: null, createdAt: '2026-11-03T08:00:00Z', sentAt: null }
+  full.attributes = { to: 'ada@example.com', templateKey: 'user.invite', locale: 'en', subject: 'Hi', status: 'QUEUED', attempts: 0, lastError: null, source: 'api', module: null, relay: null, createdAt: '2026-11-03T08:00:00Z', sentAt: null }
   full.relationships = { record: { data: null }, sentBy: { data: null }, flowRun: { data: null } }
   assert.equal(created({ jsonapi: { version: '1.1' }, data: full }), true, JSON.stringify(created.errors))
   delete resource.attributes

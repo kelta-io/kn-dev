@@ -34,6 +34,9 @@ pub struct Worker {
     settings: NotifySettings,
     core: core_client::Client,
     roots: Roots,
+    /// A tenant relay's connector (kn-dev spec p5/12 C6); `None` only when the roots make no
+    /// TLS configuration, which fails every tenant attempt `TLS_FAILED`.
+    egress: Option<std::sync::Arc<kn_egress::Egress>>,
 }
 impl Worker {
     /// Constructs the worker; stream provisioning and schema checks are separate startup tasks.
@@ -45,12 +48,14 @@ impl Worker {
         core: core_client::Client,
         roots: Roots,
     ) -> Self {
+        let egress = kn_egress::Egress::new(&roots).ok().map(std::sync::Arc::new);
         Self {
             db,
             js,
             settings,
             core,
             roots,
+            egress,
         }
     }
     /// The background task name is part of the service wiring inventory.
@@ -167,7 +172,10 @@ impl Worker {
         let attempt = match claim {
             store::Claim::Ack => return message.double_ack().await.map_err(|_| Error::Broker),
             store::Claim::Exhausted { source } => {
-                metrics::failure(crate::delivery::Failure::AttemptsExhausted);
+                metrics::failure(
+                    crate::delivery::Failure::AttemptsExhausted,
+                    values.relay().kind(),
+                );
                 metrics::transition(&source, "FAILED");
                 return message.double_ack().await.map_err(|_| Error::Broker);
             }
@@ -186,8 +194,11 @@ impl Worker {
         ) {
             Ok(prepared) => {
                 // The credential read and the SMTP session share the lease renewal below.
-                let future = smtp::attempt(
-                    &settings,
+                // The relay in effect is chosen per attempt (kn-dev spec p5/12 C3, D5).
+                let future = smtp::deliver(
+                    &relay,
+                    tenant.as_uuid(),
+                    self.egress.as_deref(),
                     &self.roots,
                     &self.core,
                     values.core_timeout(),
@@ -208,7 +219,7 @@ impl Worker {
             }
             Err(failure) => Err(failure),
         };
-        metrics::duration(started.elapsed().as_secs_f64());
+        metrics::duration(started.elapsed().as_secs_f64(), relay.kind());
         let mut tx = self
             .db
             .begin_tenant(&scope)
@@ -216,9 +227,15 @@ impl Worker {
             .map_err(|_| Error::Storage)?;
         match outcome {
             Ok(message_id) => {
-                let changed = store::sent(&mut tx, attempt.id, attempt.fence, &message_id)
-                    .await
-                    .map_err(|_| Error::Storage)?;
+                let changed = store::sent(
+                    &mut tx,
+                    attempt.id,
+                    attempt.fence,
+                    &message_id,
+                    relay.kind(),
+                )
+                .await
+                .map_err(|_| Error::Storage)?;
                 tx.commit().await.map_err(|_| Error::Storage)?;
                 if changed {
                     metrics::transition(&attempt.source, "SENT");
@@ -235,18 +252,19 @@ impl Worker {
                     failure,
                     values.max_attempts(),
                     values.backoff(),
+                    relay.kind(),
                 )
                 .await
                 .map_err(|_| Error::Storage)?;
                 tx.commit().await.map_err(|_| Error::Storage)?;
                 match changed {
                     Some(AfterFailure::Failed(reason)) => {
-                        metrics::failure(reason);
+                        metrics::failure(reason, relay.kind());
                         metrics::transition(&attempt.source, "FAILED");
                         message.double_ack().await.map_err(|_| Error::Broker)
                     }
                     Some(AfterFailure::Retry(delay)) => {
-                        metrics::failure(failure);
+                        metrics::failure(failure, relay.kind());
                         metrics::transition(&attempt.source, "QUEUED");
                         nak(&message, delay).await
                     }

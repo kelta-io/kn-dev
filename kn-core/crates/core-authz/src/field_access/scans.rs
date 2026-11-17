@@ -457,6 +457,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p4/04 C24: the credential a module's consent lists, opened for its install.
             "kn-core/src/vault/module_read.rs",
             "kn-core/src/vault/platform.rs",
+            // Kn-dev spec p5/12 C7: the tenant credential `notify.relay.credential` names, opened
+            // for kn-notify's relay login.
+            "kn-core/src/vault/relay.rs",
             "kn-core/src/vault/store.rs",
             // Spec p3/14: the receiver's registry reads each active webhook flow's name and
             // trigger into memory to route deliveries; it answers no field to anyone.

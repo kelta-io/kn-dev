@@ -55,7 +55,8 @@ fn the_embedded_entries_build_the_catalog() {
     assert_eq!(github.binding_names(), BTreeSet::from(["apiBaseUrl", "repository"]));
     let smtp = catalog.get("smtp-login").unwrap();
     assert_eq!(smtp.owner(), "module:kn-notify");
-    assert!(smtp.allows(Scope::Platform) && !smtp.allows(Scope::Tenant));
+    // Kn-dev spec p5/12 C2: a tenant stores its own relay login too.
+    assert!(smtp.allows(Scope::Platform) && smtp.allows(Scope::Tenant));
     assert_eq!(smtp.binding_names(), BTreeSet::from(["host"]));
     assert_eq!(smtp.bindings()[0].normalization, Normalization::Hostname);
     // Spec p3/14 C2: a tenant secret bound to its flow, with no outbound test.

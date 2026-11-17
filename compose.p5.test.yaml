@@ -3,9 +3,14 @@
 # edge predates p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives in a Phase 5 overlay;
 # the shared compose.p5.yaml cannot name `kn`, which the split stack does not run.
 #
+# It also runs the tenant relay stand-in (compose/mailpit-relay.yaml, spec p5/12), which `kn`
+# reaches as `mailpit-relay:587` and trusts through compose/test-ca-bundle.test-only.pem
+# (compose.p4.test.yaml's KN_TLS_EXTRA_CA_FILE).
+#
 #   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
 #     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
 x-kn-phase: 5
+include: [compose/mailpit-relay.yaml]
 services:
   kn:
     environment:

@@ -6,8 +6,10 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-14):** new with spec p5/17 (draft); slices p5/12's, p5/13's and p5/19's cases
-were written with their specs. No slice is built and no case has run. The suite is in no gate list: slice p5/23 adds it to
+**Status (2026-11-16):** new with spec p5/17 (draft); slices p5/12's, p5/13's and p5/19's cases
+were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
+test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
+their variables; its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
 `acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
 
 | File | Spec |

@@ -5,7 +5,8 @@
 //! no-store`. No handler or layer logs a request or an answer body (kn-service's trace span
 //! records the method, route and request id only), and a refusal logs its reason, never a value.
 //!
-//! The one capability is `notify.smtp` (kn-notify's relay login): the platform credential
+//! Two capabilities are served here. `notify.relay` (kn-dev spec p5/12 C7, a tenant's own relay)
+//! is [`super::relay`]. `notify.smtp` is kn-notify's platform relay login: the platform credential
 //! `notify.smtp.credential` names, of type `smtp-login`, only when `notify.smtp.tls` is
 //! `starttls` or `tls` (else `CREDENTIAL_NEEDS_TLS`) and its `host` is `notify.smtp.host` after
 //! normalization (else `CREDENTIAL_BINDING_MISMATCH`). Anything else that keeps the secret from
@@ -160,27 +161,47 @@ pub async fn read(
     if !is_internal_caller(&headers, &state.token) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    if key != NOTIFY_SMTP {
-        return errors(StatusCode::NOT_FOUND, "NOT_FOUND", "No such capability");
-    }
-    if !serde_json::from_slice::<Value>(&body).is_ok_and(|v| v.as_object().is_some_and(serde_json::Map::is_empty)) {
-        return errors(
-            StatusCode::BAD_REQUEST,
-            "INVALID_PAYLOAD",
-            "The request body must be an empty object",
-        );
-    }
-    match notify_smtp(&state).await {
+    let outcome = match key.as_str() {
+        NOTIFY_SMTP => {
+            if !serde_json::from_slice::<Value>(&body)
+                .is_ok_and(|v| v.as_object().is_some_and(serde_json::Map::is_empty))
+            {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be an empty object",
+                );
+            }
+            notify_smtp(&state).await
+        }
+        super::relay::NOTIFY_RELAY => {
+            let Some(request) = super::relay::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be exactly {\"tenantId\"}",
+                );
+            };
+            super::relay::read(&state, &request).await
+        }
+        _ => return errors(StatusCode::NOT_FOUND, "NOT_FOUND", "No such capability"),
+    };
+    let capability = if key == NOTIFY_SMTP {
+        NOTIFY_SMTP
+    } else {
+        super::relay::NOTIFY_RELAY
+    };
+    match outcome {
         Ok(Ok(answer)) => {
-            state.metrics.count(NOTIFY_SMTP, "OK");
+            state.metrics.count(capability, "OK");
             let mut response = (StatusCode::OK, axum::Json(answer)).into_response();
             no_store(&mut response);
             response
         }
         Ok(Err(refusal)) => {
-            state.metrics.count(NOTIFY_SMTP, refusal.code);
+            state.metrics.count(capability, refusal.code);
             tracing::info!(
-                capability = NOTIFY_SMTP,
+                capability,
                 code = refusal.code,
                 reason = refusal.reason,
                 "a capability read was refused"
@@ -188,8 +209,8 @@ pub async fn read(
             errors(StatusCode::UNPROCESSABLE_ENTITY, refusal.code, detail(refusal.code))
         }
         Err(error) => {
-            state.metrics.count(NOTIFY_SMTP, "ERROR");
-            tracing::warn!(capability = NOTIFY_SMTP, %error, "a capability read failed");
+            state.metrics.count(capability, "ERROR");
+            tracing::warn!(capability, %error, "a capability read failed");
             let mut response = errors(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "SERVICE_UNAVAILABLE",

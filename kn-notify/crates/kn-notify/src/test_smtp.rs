@@ -358,6 +358,8 @@ pub(crate) struct Core {
 struct CoreState {
     next: Mutex<Vault>,
     reads: AtomicUsize,
+    /// The `tenantId` of each `notify.relay` read (kn-dev spec p5/12 C7).
+    relay_reads: Mutex<Vec<uuid::Uuid>>,
 }
 impl Core {
     /// Starts the stand-in.
@@ -365,9 +367,14 @@ impl Core {
         let state = Arc::new(CoreState {
             next: Mutex::new(answer),
             reads: AtomicUsize::new(0),
+            relay_reads: Mutex::new(Vec::new()),
         });
         let router = Router::new()
             .route("/internal/vault/capabilities/notify.smtp/reads", post(read))
+            .route(
+                "/internal/vault/capabilities/notify.relay/reads",
+                post(relay_read),
+            )
             .with_state(state.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -388,11 +395,36 @@ impl Core {
     pub(crate) fn reads(&self) -> usize {
         self.state.reads.load(Ordering::SeqCst)
     }
+    /// The tenants of the `notify.relay` reads so far.
+    pub(crate) fn relay_reads(&self) -> Vec<uuid::Uuid> {
+        self.state.relay_reads.lock().unwrap().clone()
+    }
 }
 impl Drop for Core {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+/// `notify.relay`: the body is exactly `{"tenantId"}`; the answer is the same stand-in's.
+async fn relay_read(
+    State(state): State<Arc<CoreState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    if headers
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        != Some(&format!("Bearer {TOKEN}"))
+    {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let object = value.as_object().unwrap();
+    assert_eq!(object.len(), 1, "the request names the tenant only");
+    let tenant = uuid::Uuid::parse_str(object["tenantId"].as_str().unwrap()).unwrap();
+    state.relay_reads.lock().unwrap().push(tenant);
+    answer(&state).await
 }
 
 async fn read(State(state): State<Arc<CoreState>>, headers: HeaderMap, body: String) -> Response {
@@ -405,6 +437,10 @@ async fn read(State(state): State<Arc<CoreState>>, headers: HeaderMap, body: Str
     }
     assert_eq!(body, "{}", "the request names nothing");
     state.reads.fetch_add(1, Ordering::SeqCst);
+    answer(&state).await
+}
+
+async fn answer(state: &CoreState) -> Response {
     let next = state.next.lock().unwrap().clone();
     match next {
         Vault::Login {
@@ -433,4 +469,31 @@ async fn read(State(state): State<Arc<CoreState>>, headers: HeaderMap, body: Str
         }
         Vault::Status(status) => StatusCode::from_u16(status).unwrap().into_response(),
     }
+}
+
+/// Core's `net.egress.*` definitions, which kn-notify reads for a tenant relay (kn-dev spec
+/// p5/12 C5); their defaults deny nothing, so a test relay on loopback is reachable.
+pub(crate) fn egress_definitions() -> Vec<kn_settings::Definition> {
+    let definition = |key: &str, items: &str, default: serde_json::Value| {
+        serde_json::from_value(serde_json::json!({
+            "key": key,
+            "label": key,
+            "category": "net",
+            "schema": {"type": "array", "items": {"type": items}},
+            "default": default,
+            "allowedScopes": ["platform"],
+            "exposure": "platform",
+            "owner": "core",
+        }))
+        .unwrap()
+    };
+    vec![
+        definition(
+            "net.egress.allowed-ports",
+            "integer",
+            serde_json::json!([443]),
+        ),
+        definition("net.egress.allowed-hosts", "string", serde_json::json!([])),
+        definition("net.egress.denied-cidrs", "string", serde_json::json!([])),
+    ]
 }

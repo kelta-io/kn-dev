@@ -45,6 +45,8 @@
 #                    the module fixture (compose.p4.test.yaml, spec p4/01 C24), and
 #                    `edge.isolated-ui.origin` set to `module-ui.localhost` on STACK_ORIGIN's
 #                    scheme and port, the isolated module UI host (spec p4/14 C21).
+#                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
+#                    stand-in (compose/mailpit-relay.yaml, spec p5/12).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -276,13 +278,16 @@ allow_egress() {
   fi
 }
 
-# The GitHub stand-in's and the module fixture's addresses are private, so kn-egress refuses them
+# The GitHub stand-in's, the module fixture's and the relay stand-in's addresses are private, so kn-egress refuses them
 # unless the host and port are listed (spec p3/05 C18, C22; spec p4/01 C24).
 if ((KN_PHASE >= 3)); then
   allow_egress github-stand-in:443
 fi
 if ((KN_PHASE >= 4)); then
   allow_egress module-fixture:8443
+fi
+if ((KN_PHASE >= 5)); then
+  allow_egress mailpit-relay:587
 fi
 
 # The isolated origin (spec p4/14 C21): isolated module UI runs on a host of its own,

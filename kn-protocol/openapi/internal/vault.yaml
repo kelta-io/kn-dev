@@ -13,10 +13,16 @@ info:
     `POST /internal/vault/capabilities/{key}/reads` is served by kn-core on its internal listener
     (the loopback listener in `kn serve`). A capability is code in core: it names the credential
     and the destination from its own source, checks them, opens the secret and answers it once.
-    The one Phase 3 capability is `notify.smtp` (caller: kn-notify, once per delivery attempt
-    that authenticates). An unknown key answers 404. Every answer is `Cache-Control: no-store`,
+    The Phase 3 capability is `notify.smtp` (caller: kn-notify, once per delivery attempt that
+    authenticates through the platform relay). Phase 5 adds `notify.relay` (kn-dev spec p5/12 C7;
+    caller: kn-notify, once per delivery attempt through a tenant's own relay): its body names the
+    tenant (`{"tenantId": "<uuid>"}`) and nothing else; core opens the tenant credential that
+    tenant's `notify.relay.credential` names, only if the tenant is `ACTIVE` and the credential's
+    `host` is the tenant's `notify.relay.host`, and audits `vault-credential.read` in the tenant.
+    An unknown key answers 404. Every answer is `Cache-Control: no-store`,
     and no layer logs a request or an answer body. A read updates the credential's `lastUsedAt`
-    (at most one minute late) and the coalesced audit `platform-credential.read`.
+    (at most one minute late) and the coalesced audit (`platform-credential.read` for
+    `notify.smtp`, `vault-credential.read` in the tenant for `notify.relay`).
 
     A capability may instead be verify-only (kn-dev spec p3/05 C13 as amended by p3/14 C5): it
     takes the material to check and answers verified or refused, never the secret, so it has no
@@ -36,12 +42,15 @@ paths:
         - name: key
           in: path
           required: true
-          schema: { type: string, enum: [notify.smtp] }
+          schema: { type: string, enum: [notify.smtp, notify.relay] }
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/request' }
+            schema:
+              oneOf:
+                - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/request'
+                - $ref: '../../schemas/internal/notify-relay-read.v1.schema.json#/$defs/request'
       responses:
         '200':
           description: The opened credential, for one operation.

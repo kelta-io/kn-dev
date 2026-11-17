@@ -7,14 +7,15 @@
 # module-fixture.mjs), the HTTPS server the Playwright worker runs for the one host
 # `module-fixture` on port 8443:
 #
-# - Trust: `kn`'s outbound TLS trusts a bundle of the two test-only CAs besides the webpki roots
-#   (KN_TLS_EXTRA_CA_FILE, spec p3/05 C18): the GitHub stand-in's and the module fixture's. Each
-#   CA's name constraint permits one name (`github-stand-in`, `module-fixture`), so neither vouches
-#   for any other host. compose/test-ca-bundle.test-only.pem is the two files, concatenated in
-#   that order (kn/tests/compose.rs checks it):
+# - Trust: `kn`'s outbound TLS trusts a bundle of the test-only CAs besides the webpki roots
+#   (KN_TLS_EXTRA_CA_FILE, spec p3/05 C18): the GitHub stand-in's, the module fixture's and, from
+#   spec p5/12, the tenant relay stand-in's (compose/mailpit-relay.yaml, which only Phase 5 test
+#   stacks run). Each CA's name constraint permits one name (`github-stand-in`, `module-fixture`,
+#   `mailpit-relay`), so none vouches for any other host. compose/test-ca-bundle.test-only.pem is
+#   the three files, concatenated in that order (kn/tests/compose.rs checks it):
 #
 #     cat github-stand-in/certs/ca.test-only.pem acceptance/modules/support/certs/ca.test-only.pem \
-#       > compose/test-ca-bundle.test-only.pem
+#       compose/mailpit-relay/certs/ca.test-only.pem > compose/test-ca-bundle.test-only.pem
 #
 # - Name: `module-fixture` resolves to this machine, where the fixture listens. The gate overlay
 #   compose.p4.gate.yaml resets it: in the gate the runner container is `module-fixture` on the

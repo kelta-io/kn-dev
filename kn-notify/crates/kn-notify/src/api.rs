@@ -42,6 +42,8 @@ pub struct Api {
     pub(crate) calls: Arc<module_calls::Calls>,
     admission: Live<bool>,
     roots: tls::Roots,
+    /// A tenant relay's connector, for a tenant credential's test (kn-dev spec p5/12 C11).
+    egress: Option<Arc<kn_egress::Egress>>,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
@@ -77,6 +79,7 @@ impl Api {
         admission: Live<bool>,
         roots: tls::Roots,
     ) -> Arc<Self> {
+        let egress = kn_egress::Egress::new(&roots).ok().map(Arc::new);
         Arc::new(Self {
             db,
             outbox,
@@ -86,6 +89,7 @@ impl Api {
             calls,
             admission,
             roots,
+            egress,
         })
     }
     /// Live shared request-body reader for the service wrapper, including tenant overrides.
@@ -816,26 +820,41 @@ async fn port_send(State(api): State<Arc<Api>>, request: Request) -> Response {
     }
 }
 /// Tests an opened `smtp-login` credential against the relay (kn-dev spec p3/05 C17, p4/07 C23):
-/// only as the platform-scope call (a tenant call is `401`). The body and the relay's replies are
-/// never logged; the answer is `no-store`.
+/// the platform-scope call tests a platform credential against `notify.smtp.*`; a tenant call
+/// (kn-dev spec p5/12 C11) tests the tenant's credential against its `notify.relay.port` and
+/// `.tls`. The body and the relay's replies are never logged; the answer is `no-store`.
 async fn credential_test(State(api): State<Arc<Api>>, request: Request) -> Response {
     let (parts, bytes, call) = match api.module_call(request).await {
         Ok(admitted) => admitted,
         Err(response) => return *response,
     };
-    if call.tenant.is_some() {
-        return module_calls::Refused::Unauthorized.into_response();
-    }
     let context = context(&parts, "");
     let result = async {
-        let values = api.settings.platform();
         let request = credential_test::parse(&bytes)
             .map_err(|detail| ApiError::new(StatusCode::BAD_REQUEST, "INVALID_PAYLOAD", detail))?;
         drop(bytes);
-        let relay = values.relay();
-        let settings = relay.settings();
-        let (code, duration) =
-            credential_test::run(&request, settings.port, settings.tls, &api.roots).await;
+        let (code, duration) = match &call.tenant {
+            None => {
+                let relay = api.settings.platform().relay();
+                let settings = relay.settings();
+                credential_test::run(&request, settings.port, settings.tls, &api.roots).await
+            }
+            Some(tenant) => {
+                let id = TenantId::from_uuid(tenant.id).map_err(|_| unavailable())?;
+                let values = api.settings.tenant(id).await.map_err(|_| unavailable())?;
+                let (port, tls) = values.tenant_relay_transport();
+                let route = values.tenant_route();
+                credential_test::run_tenant(
+                    &request,
+                    port,
+                    tls,
+                    &route,
+                    api.egress.as_deref(),
+                    &api.roots,
+                )
+                .await
+            }
+        };
         Ok::<_, ApiError>(
             (
                 StatusCode::OK,

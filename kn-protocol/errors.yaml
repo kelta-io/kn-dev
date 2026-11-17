@@ -998,7 +998,7 @@ codes:
     title: Unprocessable Content
     detail: "The destination is not allowed"
     since: p4/01
-    description: "A module version's fetch (`POST /api/module-versions`, `POST /api/admin/module-versions`, kn-dev spec p4/01 C11) to a destination `kn-egress` refuses: a port outside `net.egress.allowed-ports`, or a host that resolves to an address in `net.egress.denied-cidrs` (private, loopback, link-local and metadata addresses by default) unless its exact `host:port` is in `net.egress.allowed-hosts`. Nothing was sent and nothing is stored; the tenant's `module-version.fetch-failed` audit event names the host."
+    description: "A module version's fetch (`POST /api/module-versions`, `POST /api/admin/module-versions`, kn-dev spec p4/01 C11) to a destination `kn-egress` refuses: a port outside `net.egress.allowed-ports`, or a host that resolves to an address in `net.egress.denied-cidrs` (private, loopback, link-local and metadata addresses by default) unless its exact `host:port` is in `net.egress.allowed-hosts`. Nothing was sent and nothing is stored; the tenant's `module-version.fetch-failed` audit event names the host. (kn-dev spec p5/12 C5, C8) Also kn-notify's delivery code for a tenant relay it may not reach: a port outside `notify.relay.allowed-ports`, or a host `kn-egress`'s TCP guard refuses; a permanent `FAILED`, before any connection."
   - code: MODULE_FETCH_FAILED
     status: 502
     title: Bad Gateway

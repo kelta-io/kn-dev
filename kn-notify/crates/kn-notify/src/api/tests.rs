@@ -604,11 +604,12 @@ fn smtp_test(password: &str) -> Value {
         "timeoutMs": 1000
     })
 }
-/// kn-dev spec p4/07 C23: the credential test is a platform-scope native call (a tenant call, a
-/// bearer internal token and no assertion are `401` with no body), `no-store`, and never
-/// connects over plaintext.
+/// kn-dev spec p4/07 C23: the credential test is a native call (a bearer internal token and no
+/// assertion are `401` with no body), `no-store`, and never connects over plaintext. A tenant call
+/// (kn-dev spec p5/12 C11) tests against the tenant relay's values: here no `net.egress.*`
+/// policy is loaded, so it is `DESTINATION_BLOCKED` without a connection.
 #[sqlx::test(migrations = false)]
-async fn credential_test_route_is_a_platform_call_no_store_and_never_connects_over_plaintext(
+async fn credential_test_route_is_a_native_call_no_store_and_never_connects_over_plaintext(
     pool: PgPoolOptions,
     connect: PgConnectOptions,
 ) {
@@ -620,18 +621,25 @@ async fn credential_test_route_is_a_platform_call_no_store_and_never_connects_ov
         tenant: None,
         ..Native::post(CREDENTIAL_TEST_PATH, stack.core.a, &body)
     };
-    for refused in [
-        stack
-            .http
-            .post(format!("{}{CREDENTIAL_TEST_PATH}", stack.served.url))
-            .bearer_auth("internal-test-token")
-            .body(body.to_string()),
-        stack.native(&Native::post(CREDENTIAL_TEST_PATH, stack.core.a, &body)),
-    ] {
-        let response = refused.send().await.unwrap();
-        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-        assert!(response.text().await.unwrap().is_empty());
-    }
+    let response = stack
+        .http
+        .post(format!("{}{CREDENTIAL_TEST_PATH}", stack.served.url))
+        .bearer_auth("internal-test-token")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(response.text().await.unwrap().is_empty());
+    let response = stack
+        .native(&Native::post(CREDENTIAL_TEST_PATH, stack.core.a, &body))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let answer = json_response(response).await;
+    assert_eq!(answer["code"], json!("DESTINATION_BLOCKED"), "{answer}");
     let response = stack.native(&platform).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");

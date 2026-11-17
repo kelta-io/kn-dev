@@ -1,6 +1,8 @@
 # P5.12 — Tenant mail relay
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> **Status:** 🔵 Building (2026-11-16: the first PR has the contracts, kn-egress, the `notify.relay`
+> capability, delivery and the login test in kn-notify, and the relay stand-in; the page rows and
+> the block follow in a second PR). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 and Q2 are decided as recommended (§5 → Decisions). Not in the README's list of security slices, but its
 > code PRs touch security paths, so the reviewer bot reads this spec first and each code PR names
 > the paths it touches: kn-notify's SMTP authentication (rule 10), kn-core's vault capabilities
@@ -13,7 +15,7 @@
 > connector), kn-shell (the block `kn.email-test-send`), kn-protocol (schemas, the email log's
 > `relay`, the delivery codes), kn-dev (the relay stand-in in the Phase 5 test overlays,
 > `acceptance/platform-modules/`) · **Extractor session:** the p5/12 extractor session,
-> 2026-11-14 · **Implementer session:** —
+> 2026-11-14 · **Implementer session:** the p5/12 implementer session, 2026-11-16
 > **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -186,6 +188,31 @@ Craig, 2026-11-14: "i will accept your recommendations".
   would let any view send mail and needs a registry of operations. The job needs one form and a
   polled status.
 
+### Implementation calls (the implementer, 2026-11-16)
+
+- **D8. The relay read's audit principal is `system`.** The read has no user: kn-notify reads for
+  the delivery worker. Its read windows are the tenant's (p3/05 C19) and close with config_git's
+  tenant closer, so no second closer runs.
+- **D9. The metric label is on the two delivery metrics that exist.** kn-notify has no
+  `kn_notify_deliveries_total`; `relay` (`platform`|`tenant`) labels `notify_delivery_seconds` and
+  `notify_delivery_failures_total`.
+- **D10. The log's `relay` is the last attempt's.** It is written with the attempt's end (the
+  `sent` or `failed` update), so a message whose relay changed between attempts shows the one that
+  ended it; `null` until an attempt ends (migration `0006`).
+- **D11. The port check is exact and comes before the vault.** A port outside
+  `notify.relay.allowed-ports` never reads the login (C8 step 3), and the same check runs in the
+  tenant login test. kn-egress then checks the address with the same list.
+- **D12. An egress client that cannot be built is `TLS_FAILED`.** It fails only when the TLS roots
+  cannot load, which is a TLS failure, retried like one; it never connects without the guard.
+- **D13. The stand-in is in the all-in-one Phase 5 test overlay only.** `compose.p5.test.yaml`
+  includes `compose/mailpit-relay.yaml`; `kn` already trusts `compose/test-ca-bundle.test-only.pem`,
+  which gains the stand-in's CA third. The split stack has no Phase 5 test overlay yet, and there
+  `kn-notify` also needs the bundle: slice 23 adds both. The login is committed in
+  `compose/mailpit-relay/auth.test-only.txt` (test-only, like the leaf key); `env.sh
+  kn-platform-modules` reads it.
+- **D14. kn-notify's crate is 2.2.0,** the package version kn-protocol's contracts set; kn-egress's
+  connector is additive and needs no SDK version bump in the monorepo.
+
 ### Contradictions with other specs (amended here)
 
 - Spec p2/07 §1 and §4, and spec p3/05 §4, say a tenant relay is a `providers` entry. README design
@@ -231,7 +258,7 @@ Black-box cases are in `acceptance/platform-modules/tests/tenant-relay.spec.ts` 
 | C7 | `kn_core::authz_it::vault::notify_relay_opens_the_named_tenant_credential`, `::notify_relay_refuses_a_binding_mismatch`, `::notify_relay_refuses_an_inactive_or_suspended_tenant`, `::notify_relay_answer_is_no_store_and_unlogged`, `::notify_relay_reads_are_audited_in_the_tenant`, `::notify_relay_takes_no_credential_name` | kn-core integration |
 | C7, C8 | `kn_notify::delivery::it::a_core_timeout_on_the_relay_read_is_transient`, `::a_relay_read_refusal_is_permanent_with_its_code` | kn-notify integration |
 | C8 | `kn_notify::delivery::it::no_auth_without_a_credential`, `::relay_offering_no_auth_is_auth_rejected`, `::last_error_holds_no_reply_text` | kn-notify integration |
-| C9 | `kn_notify::api::tests::email_messages_filter_by_relay`; the deliveries metric's `relay` label | kn-notify |
+| C9 | `kn_notify::email_log::tests::email_messages_filter_by_relay`; the `relay` label on `notify_delivery_seconds` and `notify_delivery_failures_total` | kn-notify |
 | C11 | `kn_notify::credential_test::it::tenant_scope_reads_the_tenant_port_and_tls`, `kn_core::authz_it::vault::a_tenant_smtp_login_test_is_a_tenant_native_call` | kn-notify, kn-core |
 | C14 | kn-shell `email-test-send.test.tsx`: `polls_until_final`, `stops_after_30s`, `hides_send_without_send_email`, `shows_queued_without_view_email_log`, `shows_only_the_code_of_last_error` | kn-shell unit |
 | C13 | `core_modules::package::tests::a_distribution_package_seeds_its_setup_view` (the rows pass spec p4/08 C13's checks) | kn-core |

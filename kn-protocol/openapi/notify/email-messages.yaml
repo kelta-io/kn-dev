@@ -50,6 +50,7 @@ paths:
         - { name: 'filter[module]', in: query, required: false, schema: { type: string }, description: 'The id of the module whose port calls queued the mail (`source` `module`, kn-dev spec p4/07 C22); one or a comma-separated list.' }
         - { name: 'filter[record]', in: query, required: false, schema: { type: string }, description: The id of the record the mail is about. }
         - { name: 'filter[recordType]', in: query, required: false, schema: { type: string }, description: 'The record''s collection name, with `filter[record]`.' }
+        - { name: 'filter[relay]', in: query, required: false, schema: { type: string }, description: '`platform` or `tenant`: the relay that carried the last attempt (kn-dev spec p5/12 C9); one or a comma-separated list.' }
         - { name: 'filter[flowRun]', in: query, required: false, schema: { type: string }, description: 'The id of the flow run whose email steps queued the mail (kn-dev spec p3/10 C12); one or a comma-separated list.' }
         - { name: 'fields[email-messages]', in: query, required: false, schema: { type: string }, description: 'Exactly the named log attributes/relationships; unknown names are INVALID_QUERY. An empty value selects none.' }
         - { name: sort, in: query, required: false, schema: { enum: [createdAt, -createdAt] }, description: 'Default `-createdAt`; ties by `id`.' }

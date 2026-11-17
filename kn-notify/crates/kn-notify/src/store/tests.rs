@@ -241,7 +241,7 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
     tx.commit().await.unwrap();
     let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
     assert!(
-        !sent(&mut tx, id, first.fence, "<stale@example.com>")
+        !sent(&mut tx, id, first.fence, "<stale@example.com>", "platform")
             .await
             .unwrap()
     );
@@ -253,7 +253,8 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
             first.fence,
             Failure::Connection,
             5,
-            Duration::from_secs(60)
+            Duration::from_secs(60),
+            "platform",
         )
         .await
         .unwrap()
@@ -267,7 +268,8 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
             second.fence,
             Failure::Connection,
             5,
-            Duration::from_secs(60)
+            Duration::from_secs(60),
+            "platform",
         )
         .await
         .unwrap(),
@@ -299,7 +301,8 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
             third.fence,
             Failure::RelayRejected(550),
             5,
-            Duration::from_secs(60)
+            Duration::from_secs(60),
+            "platform",
         )
         .await
         .unwrap(),
@@ -325,9 +328,15 @@ async fn active_lease_crash_recovery_is_fenced_and_terminal_states_clear_parts(
         panic!("send")
     };
     assert!(
-        sent(&mut tx, accepted, attempt.fence, "<generated@example.com>")
-            .await
-            .unwrap()
+        sent(
+            &mut tx,
+            accepted,
+            attempt.fence,
+            "<generated@example.com>",
+            "platform"
+        )
+        .await
+        .unwrap()
     );
     tx.commit().await.unwrap();
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM notify.email_message WHERE id=$1 AND status='SENT' AND body_html IS NULL AND body_text IS NULL AND sent_at IS NOT NULL").bind(accepted).fetch_one(&mut admin).await.unwrap();
