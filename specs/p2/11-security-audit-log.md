@@ -197,7 +197,9 @@ order:
   event `userId` and `tenantId` are `null`; on a platform event both are set), `operator`
   (`kn bootstrap`), `system` (the platform's own work), `anonymous` (nobody signed in).
   `actor.login` is set only on `sign-in.failed`: the login as submitted, at most 320 characters,
-  control characters replaced by U+FFFD; `null` on an aggregate window (Coalescing).
+  control characters replaced by U+FFFD; `null` on an aggregate window (Coalescing). Amended by spec [p5/01](../p5/01-delegated-tokens.md) C18:
+  `actor` gains `via` (`{type: "module", userId: <principal id>}` on an event a delegated request
+  causes, else `null`; column `actor_via_id`), and the catalog gains `delegated-token.issued`.
 - **Who the platform admin was.** A tenant event with `actor.type` `platform-admin` also carries
   the required header `Kelta-Audit-Platform-Actor` (`<homeTenantId>:<userId>`, from
   `Actor::PlatformAdmin`, or the caller's verified assertion in kn-identity). It is part of the
