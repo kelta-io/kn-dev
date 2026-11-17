@@ -109,7 +109,7 @@ reason.
    is a row of the `flow.run` job type naming the flow, so one scheduler, one log and one
    pause/resume serve flows, sweeps and module jobs. The designer edits that row. Today's
    `SCRIPT`, `REPORT_EXPORT` and `DATA_EXPORT` job kinds join `job-types` with their engines
-   (scripts: after Phase 4, Q2; reports: `kn-analytics`; data export: `kn-dataops`, Phase 6).
+   (scripts: after Phase 4, Q2; reports: `kn-analytics`, not planned (2026-11-17); data export: `kn-dataops`, Phase 6).
 3. **The flow language stays a States-Language-style JSON document**, Kelta Next's own, specified
    by a JSON Schema in kn-protocol: a converter (Phase 7) maps today's flows onto it, so tenants
    keep their flows. One run-state shape for every trigger (ROADMAP pitfall): a launch's input is

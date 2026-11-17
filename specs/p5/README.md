@@ -237,7 +237,7 @@ reason.
 | `identity.sms-otp` | `later` (Q3) | 0 codes, 0 tenants. SMS is the weakest factor (SIM swap), and its provider costs money per message. TOTP and recovery codes (05) do the job. |
 | `identity.saml-slo` | `later` (Q2) | It needs SAML SSO, which is `later`: 0 SAML IdPs configured. |
 | Part of `mcp.user-automation-tools`: `list_notifications`, `mark_notification_read` | with `notify.in-app-notifications` (`later`) | 0 notifications exist. |
-| Part of `mcp.user-search-tools`: `semantic_search`; part of `cli.record-commands`: `records semantic-search` | with `ai.semantic-search` (`later`, Q1) | Embeddings are kn-ai's. |
+| Part of `mcp.user-search-tools`: `semantic_search`; part of `cli.record-commands`: `records semantic-search` | with `ai.semantic-search` (`later`, Q1) | Embeddings are kn-ai's; kn-ai is not planned (2026-11-17), so these parts are not built. |
 | Part of `cli.metadata-commands`: `promote *`, `sandbox *` | kn-environments (Phase 6) | Promotion and sandboxes are that module's job. |
 | Part of `mcp.resources`: `openapi.json` | with `core.query.openapi` (`later`) | There is no per-tenant OpenAPI yet. |
 | Part of `identity.connected-app-oauth`: `POST /oauth2/introspect` | not built | No caller (spec p1/09a §4). Resource servers verify tokens against the JWKS. |
@@ -250,7 +250,7 @@ named.
 | Item | First consumer | Seam kept |
 |---|---|---|
 | kn-files (attachments, file serving, notes files, media fields, image transforms) | the first moving tenant with attachments (2 tenants, 22 files), Q1 | spec p4/01's `ModuleBlobs` port, a v2 platform module with credential reads and event subscriptions |
-| kn-ai (chat, proposals, agents, embeddings, semantic search, `AI_*` tools) | a tenant that uses AI (0 requests), Q1 | 01's delegated tokens, `flow-tools` of kind `module`, the `vector` storage type |
+| kn-ai (**not planned, Craig 2026-11-17**; was: chat, proposals, agents, embeddings, semantic search, `AI_*` tools) | a tenant that uses AI (0 requests), Q1 | 01's delegated tokens, `flow-tools` of kind `module`, the `vector` storage type |
 | kn-webhooks (outbound webhooks) | a tenant that uses them (8 requests), Q1 | spec p4/05's delivery consumer and dead letter |
 | SAML SSO and SLO; `identity.cookie-same-site: None` | a tenant with a SAML IdP, Q2 | 02's `auth-methods` and 06's broker |
 | SMS OTP; passkeys | a tenant that asks, Q3 | 02's `auth-methods` and 05's MFA step |
@@ -325,6 +325,8 @@ is new:
 
 Product calls only, each with a recommendation. Everything else above is a design call made by
 this plan. Craig decided all six on 2026-11-14 (→ Decisions).
+
+> kn-ai is not planned (Craig, 2026-11-17): everything below that says `later` for kn-ai means never built.
 
 - **Q1. kn-files, kn-ai and kn-webhooks: in Phase 5, or `later`?** ROADMAP's Phase 5 lists all
   three. The inventory's draft decisions put all of their rows at `later`:
