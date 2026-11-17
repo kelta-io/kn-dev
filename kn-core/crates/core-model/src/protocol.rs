@@ -21,7 +21,7 @@ pub const UNIQUE_CONSTRAINTS_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/metadata/unique-constraints.v1.schema.json";
 
 /// The embedded files: (path under kn-protocol's `schemas/`, contents).
-const FILES: [(&str, &str); 28] = [
+const FILES: [(&str, &str); 32] = [
     (
         "metadata/formula.v1.schema.json",
         include_str!("../../../schemas/metadata/formula.v1.schema.json"),
@@ -134,6 +134,23 @@ const FILES: [(&str, &str); 28] = [
     (
         "identity/auth-method-mfa.v1.schema.json",
         include_str!("../../../schemas/identity/auth-method-mfa.v1.schema.json"),
+    ),
+    // Kn-dev spec p5/08: the four JSON fields of `connected-apps`.
+    (
+        "identity/connected-app-grant-types.v1.schema.json",
+        include_str!("../../../schemas/identity/connected-app-grant-types.v1.schema.json"),
+    ),
+    (
+        "identity/connected-app-redirect-uris.v1.schema.json",
+        include_str!("../../../schemas/identity/connected-app-redirect-uris.v1.schema.json"),
+    ),
+    (
+        "identity/connected-app-scopes.v1.schema.json",
+        include_str!("../../../schemas/identity/connected-app-scopes.v1.schema.json"),
+    ),
+    (
+        "identity/connected-app-permissions.v1.schema.json",
+        include_str!("../../../schemas/identity/connected-app-permissions.v1.schema.json"),
     ),
 ];
 

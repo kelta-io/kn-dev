@@ -65,6 +65,69 @@ describe('the issuer client', () => {
       expect(JSON.parse(calls[index]?.body ?? '{}')).toEqual({ data: { type, attributes: { userId: 'user-1' } } });
   });
 
+  it('the connected-app commands carry Authorization only on their resource paths (spec p5/08)', async () => {
+    for (const url of [
+      `${ISSUER}/connected-app-secrets`,
+      `${ISSUER}/connected-app-secrets?filter%5BconnectedApp%5D=app-1`,
+      `${ISSUER}/connected-app-secrets/0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a`,
+      `${ISSUER}/connected-app-grants?filter%5BconnectedApp%5D=app-1&filter%5Bactive%5D=true&page%5Bafter%5D=c1`,
+      `${ISSUER}/connected-app-grants/g-1`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(true);
+    }
+    for (const url of [
+      `${ISSUER}/connected-app-secrets?tenantId=foreign`,
+      `${ISSUER}/connected-app-secrets/s-1?x=1`,
+      `${ISSUER}/connected-app-secrets/s-1/extra`,
+      `${ISSUER}/connected-app-secrets/`,
+      `${ISSUER}/connected-app-secrets/a%2Fb`,
+      `${ISSUER}/connected-app-grantsx`,
+      'https://auth.example.com/other-co/connected-app-grants/g-1',
+      `https://evil.example.com/${SLUG}/connected-app-secrets`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(false);
+    }
+    const { fetch, calls } = fakeFetch({
+      [`${ISSUER}/connected-app-secrets`]: (call) =>
+        call.method === 'POST' ? json(201, { data: { type: 'connected-app-secrets', id: 's1' } }) : json(200, { data: [] }),
+      [`${ISSUER}/connected-app-secrets/s1`]: () => new Response(null, { status: 204 }),
+      [`${ISSUER}/connected-app-grants`]: () => json(200, { data: [] }),
+      [`${ISSUER}/connected-app-grants/g1`]: () => new Response(null, { status: 204 }),
+    });
+    const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
+    await expect(client.listConnectedAppSecrets('app-1')).resolves.toMatchObject({ status: 200 });
+    await expect(client.mintConnectedAppSecret('app-1', '2027-01-01T00:00:00Z')).resolves.toMatchObject({
+      status: 201,
+    });
+    await expect(client.mintConnectedAppSecret('app-1', null)).resolves.toMatchObject({ status: 201 });
+    await expect(client.deleteConnectedAppSecret('s1')).resolves.toMatchObject({ status: 204 });
+    await expect(client.listConnectedAppGrants('app-1', { active: true, after: 'c1' })).resolves.toMatchObject({
+      status: 200,
+    });
+    await expect(client.listConnectedAppGrants('app-1', { active: false })).resolves.toMatchObject({ status: 200 });
+    await expect(client.revokeConnectedAppGrant('g1')).resolves.toMatchObject({ status: 204 });
+    expect(calls.map((c) => [c.method, c.url.replace(ISSUER, '')])).toEqual([
+      ['GET', '/connected-app-secrets?filter%5BconnectedApp%5D=app-1'],
+      ['POST', '/connected-app-secrets'],
+      ['POST', '/connected-app-secrets'],
+      ['DELETE', '/connected-app-secrets/s1'],
+      ['GET', '/connected-app-grants?filter%5BconnectedApp%5D=app-1&filter%5Bactive%5D=true&page%5Bafter%5D=c1'],
+      ['GET', '/connected-app-grants?filter%5BconnectedApp%5D=app-1'],
+      ['DELETE', '/connected-app-grants/g1'],
+    ]);
+    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(Array(7).fill('Bearer tok'));
+    expect(calls.map((c) => c.credentials)).toEqual(Array(7).fill('omit'));
+    expect(calls.map((c) => c.headers.has('Content-Type'))).toEqual([false, true, true, false, false, false, false]);
+    expect(JSON.parse(calls[1]?.body ?? '{}')).toEqual({
+      data: {
+        type: 'connected-app-secrets',
+        attributes: { expiresAt: '2027-01-01T00:00:00Z' },
+        relationships: { connectedApp: { data: { type: 'connected-apps', id: 'app-1' } } },
+      },
+    });
+    expect(JSON.parse(calls[2]?.body ?? '{}').data.attributes).toEqual({});
+  });
+
   it('credentials are included only on the token and revocation endpoints', async () => {
     const now = Date.now();
     const { fetch, calls } = fakeFetch({

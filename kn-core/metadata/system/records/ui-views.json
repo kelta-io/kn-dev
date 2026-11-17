@@ -1490,6 +1490,118 @@
       }
     },
     {
+      "name": "core.connected-apps",
+      "displayName": "Connected apps",
+      "description": "The OAuth clients of this workspace: their type, client id and whether they are active.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "connected-apps",
+              "routes": {
+                "list": "core.connected-apps",
+                "detail": "core.connected-apps.edit",
+                "new": "core.connected-apps.new"
+              },
+              "columns": [
+                "name",
+                "displayName",
+                "type",
+                "grantTypes",
+                "clientId",
+                "active"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.connected-apps.new",
+      "displayName": "New connected app",
+      "description": "The connected app form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "connected-apps",
+              "mode": "new",
+              "listRoute": "core.connected-apps",
+              "recordRoute": "core.connected-apps.edit",
+              "newRoute": "core.connected-apps.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.connected-apps.edit",
+      "displayName": "Connected app",
+      "description": "One connected app: its client id, form, secrets, grants and history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "connected-apps",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.connected-apps",
+              "recordRoute": "core.connected-apps.edit",
+              "newRoute": "core.connected-apps.new",
+              "readOnlyFields": [
+                "clientId",
+                "principalId"
+              ],
+              "actions": [
+                "core.connected-apps.secrets",
+                "core.connected-apps.grants"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.security-audit.event",
       "displayName": "Audit event",
       "description": "The audit event screen.",

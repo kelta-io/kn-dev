@@ -24,6 +24,7 @@ const TABLE_A11Y: ComponentDescriptor['a11y'] = {
 /** `kn.config-editor`: the list, form and history of any config type (spec p2/19 R1–R6, R12). */
 export const configEditorDescriptor: ComponentDescriptor = {
   ...COMMON,
+  version: '1.1.0',
   key: 'kn.config-editor',
   icon: 'settings',
   displayName: 'Config editor',
@@ -56,6 +57,25 @@ export const configEditorDescriptor: ComponentDescriptor = {
       listRoute: { type: 'string', title: 'List route', 'x-kn-ref': routeRef, 'x-kn-order': 3 },
       recordRoute: { type: 'string', title: 'Item route', 'x-kn-ref': routeRef, 'x-kn-order': 4 },
       newRoute: { type: 'string', title: 'New item route', 'x-kn-ref': routeRef, 'x-kn-order': 5 },
+      actions: {
+        type: 'array',
+        title: 'Record actions',
+        description: "Record action keys shown as buttons above an item's form.",
+        items: {
+          type: 'string',
+          'x-kn-ref': { type: 'components', by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        },
+        uniqueItems: true,
+        'x-kn-order': 6,
+      },
+      readOnlyFields: {
+        type: 'array',
+        title: 'Read-only fields',
+        description: "Fields shown as values above an item's form, such as a system-maintained id.",
+        items: { type: 'string' },
+        uniqueItems: true,
+        'x-kn-order': 7,
+      },
     },
     required: ['configType', 'listRoute', 'recordRoute'],
     additionalProperties: false,

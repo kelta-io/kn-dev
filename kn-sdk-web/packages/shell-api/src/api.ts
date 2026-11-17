@@ -103,6 +103,19 @@ export interface Issuer {
   inviteUser(userId: string): Promise<IssuerAnswer>;
   /** Explicit confirmed session-ending password reset. */
   resetUserPassword(userId: string): Promise<IssuerAnswer>;
+  /** An app's secrets, oldest first; never a secret's value (kn-dev spec p5/08 C7). */
+  listConnectedAppSecrets(appId: string): Promise<IssuerAnswer>;
+  /** Mints an app secret (spec p5/08 C6): `201` carries `secret` in this answer only. */
+  mintConnectedAppSecret(appId: string, expiresAt: string | null): Promise<IssuerAnswer>;
+  /** Deletes an app secret (spec p5/08 C7); `204`. */
+  deleteConnectedAppSecret(secretId: string): Promise<IssuerAnswer>;
+  /** One page of an app's grants, newest first (spec p5/08 C20); `after` is `links.next`'s cursor. */
+  listConnectedAppGrants(
+    appId: string,
+    page: { readonly active: boolean; readonly after?: string | undefined },
+  ): Promise<IssuerAnswer>;
+  /** Revokes an app grant (spec p5/08 C21); `204`. */
+  revokeConnectedAppGrant(grantId: string): Promise<IssuerAnswer>;
 }
 
 export interface ChromeSlotsProps {

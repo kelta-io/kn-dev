@@ -135,9 +135,9 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
   });
 
   test('a write that names clientId is refused', async ({ request }) => {
-    expectError(await postApp(request, { clientId: 'kca_00000000000000000000000000' }), 400, 'readOnly', '/data/attributes/clientId');
+    expectError(await postApp(request, { clientId: 'kca_00000000000000000000000000' }), 400, 'systemMaintained', '/data/attributes/clientId');
     const created = await app(request);
-    expectError(await patchApp(request, created.id, { clientId: 'kca_00000000000000000000000000' }), 400, 'readOnly', '/data/attributes/clientId');
+    expectError(await patchApp(request, created.id, { clientId: 'kca_00000000000000000000000000' }), 400, 'systemMaintained', '/data/attributes/clientId');
   });
 
   test('a member without MANAGE_CONNECTED_APPS cannot create an app', async ({ request }) => {

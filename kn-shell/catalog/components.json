@@ -310,6 +310,130 @@
             "keys": "Escape"
           }
         ],
+        "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_CONNECTED_APPS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action on a connected app: lists its grants, newest first, and revokes one after a confirm.",
+      "displayName": "Connected app's grants",
+      "events": [],
+      "icon": "shield",
+      "key": "core.connected-apps.grants",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shows only the active grants.",
+            "id": "connected-app-grants-active"
+          },
+          {
+            "description": "Confirms the revoke of a grant.",
+            "id": "connected-app-grant-revoke-confirm"
+          },
+          {
+            "description": "Closes the dialog.",
+            "id": "connected-app-grants-close"
+          },
+          {
+            "description": "Shown when the app has no grant.",
+            "id": "connected-app-grants-empty"
+          },
+          {
+            "description": "Loads the next page of grants.",
+            "id": "connected-app-grants-more"
+          },
+          {
+            "description": "The app's grants, newest first.",
+            "id": "connected-app-grants-table"
+          }
+        ],
+        "root": "connected-app-grants-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "A WAI-ARIA dialog that returns focus to the More actions menu.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_CONNECTED_APPS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "A record action on a connected app: lists, creates and deletes its client secrets; a new secret is shown once.",
+      "displayName": "Connected app's secrets",
+      "events": [],
+      "icon": "key",
+      "key": "core.connected-apps.secrets",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Opens the create form.",
+            "id": "connected-app-secret-create"
+          },
+          {
+            "description": "Creates a secret.",
+            "id": "connected-app-secret-create-submit"
+          },
+          {
+            "description": "The new secret, shown once, with its copy button.",
+            "id": "connected-app-secret-created"
+          },
+          {
+            "description": "Confirms the delete of a secret.",
+            "id": "connected-app-secret-delete-confirm"
+          },
+          {
+            "description": "Closes the dialog.",
+            "id": "connected-app-secrets-close"
+          },
+          {
+            "description": "Shown when the app has no secret.",
+            "id": "connected-app-secrets-empty"
+          },
+          {
+            "description": "The app's secrets, oldest first.",
+            "id": "connected-app-secrets-table"
+          }
+        ],
+        "root": "connected-app-secrets-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
         "notes": "Returns focus to the record action menu; the result is a live status with its code, never the destination's answer.",
         "pattern": "dialog"
       },
@@ -2233,6 +2357,22 @@
       "propsSchema": {
         "additionalProperties": false,
         "properties": {
+          "actions": {
+            "description": "Record action keys shown as buttons above an item's form.",
+            "items": {
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "components"
+              }
+            },
+            "title": "Record actions",
+            "type": "array",
+            "uniqueItems": true,
+            "x-kn-order": 6
+          },
           "configType": {
             "description": "The config type; a route binds it to its path parameter.",
             "title": "Config type",
@@ -2300,7 +2440,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

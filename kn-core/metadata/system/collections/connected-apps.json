@@ -1,0 +1,133 @@
+{
+  "name": "connected-apps",
+  "displayName": "Connected apps",
+  "description": "OAuth 2.0 clients a tenant registers (kn-dev spec p5/08): machine apps that call the API with client_credentials as their own service principal, and code-flow apps that act for a signed-in user. clientId and principalId are core's; a secret is minted in kn-identity and never stored here.",
+  "table": "connected_app",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "type"
+  ],
+  "readPermission": [
+    "MANAGE_CONNECTED_APPS"
+  ],
+  "writePermission": [
+    "MANAGE_CONNECTED_APPS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100,
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,99}$"
+      },
+      "description": "The natural key."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 200
+      },
+      "description": "The name people see; also the app principal's displayName. Null: the name."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 1000
+      },
+      "description": "What the app is for."
+    },
+    {
+      "name": "type",
+      "type": "STRING",
+      "required": true,
+      "enum": [
+        "confidential",
+        "public"
+      ],
+      "access": true,
+      "description": "confidential: holds a secret; public: a native or CLI client that cannot (RFC 8252), which never uses client_credentials. Immutable."
+    },
+    {
+      "name": "grantTypes",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-grant-types.v1.schema.json",
+      "description": "The OAuth 2.0 grants the app may use: authorization_code, refresh_token (needs authorization_code), client_credentials."
+    },
+    {
+      "name": "redirectUris",
+      "type": "JSON",
+      "required": true,
+      "default": [],
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
+      "description": "The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app."
+    },
+    {
+      "name": "scopes",
+      "type": "JSON",
+      "required": true,
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
+      "description": "The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code."
+    },
+    {
+      "name": "accessTokenTtlSeconds",
+      "type": "INTEGER",
+      "required": true,
+      "default": 900,
+      "validation": {
+        "minValue": 300.0,
+        "maxValue": 3600.0
+      },
+      "description": "The lifetime of the app's access and ID tokens, in seconds."
+    },
+    {
+      "name": "active",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token."
+    },
+    {
+      "name": "permissions",
+      "type": "JSON",
+      "required": true,
+      "default": {},
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-permissions.v1.schema.json",
+      "description": "The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant."
+    },
+    {
+      "name": "clientId",
+      "type": "STRING",
+      "systemMaintained": true,
+      "unique": true,
+      "validation": {
+        "maxLength": 30
+      },
+      "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree."
+    },
+    {
+      "name": "principalId",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36
+      },
+      "description": "The app's SERVICE user, created when the app first gets client_credentials; managed only by the app."
+    }
+  ]
+}

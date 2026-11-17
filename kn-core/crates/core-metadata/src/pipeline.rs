@@ -990,6 +990,7 @@ impl Pipeline {
     /// these first with their pointers; this is the assertion a path that skipped them meets.
     fn admit(&self, request: &Request<'_>, collection: &Collection, write: Option<Write>) -> Result<(), WriteError> {
         module_host_scope(request.actor, collection)?;
+        connected_apps_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2141,6 +2142,22 @@ fn module_host_scope(actor: &Actor, collection: &Collection) -> Result<(), Write
     }
     Err(WriteError::Forbidden(format!(
         "The module host does not write {}",
+        collection.name()
+    )))
+}
+
+/// kn-dev spec p5/08 C13, C14: `CONNECTED_APPS`' scope is closed too. It writes an app's service
+/// principal ([`MODULE_HOST_PRINCIPAL`]'s collections) and the app's own row (`principalId`, the
+/// pruned `permissions`); any other write as it is refused.
+fn connected_apps_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::CONNECTED_APPS) {
+        return Ok(());
+    }
+    if collection.name() == "connected-apps" || MODULE_HOST_PRINCIPAL.contains(&collection.name()) {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The connected apps writer does not write {}",
         collection.name()
     )))
 }

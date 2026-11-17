@@ -1,5 +1,6 @@
 // The issuer client (spec p1/11 and p2/17): explicit authenticated password,
-// claim-link and delivery commands. Discovery, the token
+// claim-link and delivery commands, and the connected-app secret and grant commands (kn-dev spec
+// p5/08 C6, C7, C20, C21). Discovery, the token
 // and revocation endpoints and end-session go through oauth4webapi with `oidcFetch`, which
 // includes credentials only on the token and revocation endpoints.
 import type { ShellConfig } from '../boot/config.ts';
@@ -13,6 +14,15 @@ export const BEARER_ISSUER_PATHS = [
   '/admin-password-resets',
 ] as const;
 export type BearerIssuerPath = (typeof BEARER_ISSUER_PATHS)[number];
+
+/**
+ * The issuer's JSON:API resources (spec p5/08) that receive `Authorization`: the collection path,
+ * with only the query parameters `RESOURCE_QUERY` names, or one member by an id segment.
+ */
+export const BEARER_ISSUER_RESOURCES = ['/connected-app-secrets', '/connected-app-grants'] as const;
+export type BearerIssuerResource = (typeof BEARER_ISSUER_RESOURCES)[number];
+const RESOURCE_QUERY = new Set(['filter[connectedApp]', 'filter[active]', 'page[after]', 'page[size]']);
+const MEMBER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export interface IssuerClientDeps {
   readonly fetch: typeof fetch;
@@ -37,6 +47,36 @@ export interface IssuerClient {
   inviteUser(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** Revoke sessions and queue a single-use password reset after explicit confirmation. */
   resetUserPassword(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `GET {issuer}/connected-app-secrets?filter[connectedApp]=` (spec p5/08 C7): never a secret. */
+  listConnectedAppSecrets(appId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `POST {issuer}/connected-app-secrets` (spec p5/08 C6); 201 carries the secret, once. */
+  mintConnectedAppSecret(appId: string, expiresAt: string | null, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `DELETE {issuer}/connected-app-secrets/{id}` (spec p5/08 C7); 204. */
+  deleteConnectedAppSecret(secretId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `GET {issuer}/connected-app-grants` (spec p5/08 C20), newest first, one cursor page. */
+  listConnectedAppGrants(appId: string, page: ConnectedAppGrantPage, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `DELETE {issuer}/connected-app-grants/{id}` (spec p5/08 C21); 204. */
+  revokeConnectedAppGrant(grantId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+}
+
+/** One page of an app's grants: `filter[active]=true` when `active`, after the cursor `after`. */
+export interface ConnectedAppGrantPage {
+  readonly active: boolean;
+  readonly after?: string | undefined;
+}
+
+/** `true` when `url` is a resource path of `BEARER_ISSUER_RESOURCES` under `issuerPath`. */
+function isBearerResource(target: URL, issuerPath: string): boolean {
+  for (const resource of BEARER_ISSUER_RESOURCES) {
+    const base = `${issuerPath}${resource}`;
+    if (target.pathname === base) {
+      return [...target.searchParams.keys()].every((key) => RESOURCE_QUERY.has(key));
+    }
+    if (target.pathname.startsWith(`${base}/`)) {
+      return target.search === '' && MEMBER_ID.test(target.pathname.slice(base.length + 1));
+    }
+  }
+  return false;
 }
 
 /** `true` when `url` is one of the bearer paths of this workspace's issuer, exactly. */
@@ -50,28 +90,32 @@ export function mayCarryBearer(url: string, config: ShellConfig, slug: string): 
   }
   return (
     target.origin === issuer.origin &&
-    target.search === '' &&
-    BEARER_ISSUER_PATHS.some((path) => target.pathname === `${issuer.pathname}${path}`)
+    ((target.search === '' && BEARER_ISSUER_PATHS.some((path) => target.pathname === `${issuer.pathname}${path}`)) ||
+      isBearerResource(target, issuer.pathname))
   );
 }
 
 export function createIssuerClient(config: ShellConfig, slug: string, deps: IssuerClientDeps): IssuerClient {
   const issuer = tenantIssuer(config.issuerBase, slug);
-  const post = async (path: BearerIssuerPath, document: unknown, signal?: AbortSignal): Promise<IssuerAnswer> => {
-    const url = `${issuer}${path}`;
-    const headers = new Headers({
-      Accept: 'application/vnd.api+json',
-      'Content-Type': 'application/vnd.api+json',
-    });
+  const send = async (
+    method: 'GET' | 'POST' | 'DELETE',
+    url: string,
+    document: unknown,
+    signal?: AbortSignal,
+  ): Promise<IssuerAnswer> => {
+    const headers = new Headers({ Accept: 'application/vnd.api+json' });
+    if (document !== undefined) {
+      headers.set('Content-Type', 'application/vnd.api+json');
+    }
     const token = deps.accessToken();
     if (token !== undefined && mayCarryBearer(url, config, slug)) {
       headers.set('Authorization', `Bearer ${token}`);
     }
     const timeout = AbortSignal.timeout(deps.timeoutMs());
     const response = await deps.fetch(url, {
-      method: 'POST',
+      method,
       headers,
-      body: JSON.stringify(document),
+      ...(document === undefined ? {} : { body: JSON.stringify(document) }),
       credentials: 'omit',
       redirect: 'error',
       signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
@@ -84,6 +128,11 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
     }
     return { status: response.status, body, requestId: response.headers.get('X-Request-Id') };
   };
+  const post = (path: BearerIssuerPath, document: unknown, signal?: AbortSignal): Promise<IssuerAnswer> =>
+    send('POST', `${issuer}${path}`, document, signal);
+  const member = (resource: BearerIssuerResource, id: string): string => `${issuer}${resource}/${encodeURIComponent(id)}`;
+  const collection = (resource: BearerIssuerResource, query: Readonly<Record<string, string>>): string =>
+    `${issuer}${resource}?${new URLSearchParams(query).toString()}`;
   return {
     changePassword: (currentPassword, newPassword, signal) =>
       post(
@@ -97,5 +146,35 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
       post('/user-invitations', { data: { type: 'user-invitations', attributes: { userId } } }, signal),
     resetUserPassword: (userId, signal) =>
       post('/admin-password-resets', { data: { type: 'admin-password-resets', attributes: { userId } } }, signal),
+    listConnectedAppSecrets: (appId, signal) =>
+      send('GET', collection('/connected-app-secrets', { 'filter[connectedApp]': appId }), undefined, signal),
+    mintConnectedAppSecret: (appId, expiresAt, signal) =>
+      send(
+        'POST',
+        `${issuer}/connected-app-secrets`,
+        {
+          data: {
+            type: 'connected-app-secrets',
+            attributes: expiresAt === null ? {} : { expiresAt },
+            relationships: { connectedApp: { data: { type: 'connected-apps', id: appId } } },
+          },
+        },
+        signal,
+      ),
+    deleteConnectedAppSecret: (secretId, signal) =>
+      send('DELETE', member('/connected-app-secrets', secretId), undefined, signal),
+    listConnectedAppGrants: (appId, page, signal) =>
+      send(
+        'GET',
+        collection('/connected-app-grants', {
+          'filter[connectedApp]': appId,
+          ...(page.active ? { 'filter[active]': 'true' } : {}),
+          ...(page.after === undefined ? {} : { 'page[after]': page.after }),
+        }),
+        undefined,
+        signal,
+      ),
+    revokeConnectedAppGrant: (grantId, signal) =>
+      send('DELETE', member('/connected-app-grants', grantId), undefined, signal),
   };
 }
