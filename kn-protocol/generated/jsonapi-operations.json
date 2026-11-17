@@ -2221,6 +2221,7 @@
         "filter[module]",
         "filter[recordType]",
         "filter[record]",
+        "filter[relay]",
         "filter[source]",
         "filter[status]",
         "filter[templateKey]",

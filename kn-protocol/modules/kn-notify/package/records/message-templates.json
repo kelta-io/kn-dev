@@ -114,6 +114,19 @@
         ],
         "additionalProperties": false
       }
+    },
+    {
+      "key": "notify.relay_test",
+      "locale": "en",
+      "name": "Mail settings test",
+      "subject": "Test message from {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<h2>Your mail settings work</h2><p>This test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.</p></body></html>",
+      "text": "Your mail settings work\n\nThis test message from {{ tenant.name }} was delivered with the workspace's current mail settings. No action is needed.",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ]
 }

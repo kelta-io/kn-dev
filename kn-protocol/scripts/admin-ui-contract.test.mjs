@@ -105,7 +105,7 @@ test('every permission states setupGrade; the four ordinary ones are not setup-g
   assert.equal(setupGrade, true)
   assert.equal(check(without), false)
   const notify = read('modules/kn-notify/package/records/permissions.json').records
-  assert.deepEqual(Object.fromEntries(notify.map((row) => [row.name, row.setupGrade])), { SEND_EMAIL: false, VIEW_EMAIL_LOG: true })
+  assert.deepEqual(Object.fromEntries(notify.map((row) => [row.name, row.setupGrade])), { SEND_EMAIL: false, VIEW_EMAIL_LOG: true, MANAGE_EMAIL_RELAY: true })
 })
 
 test('a component may name its author permission and mark a written prop', () => {
