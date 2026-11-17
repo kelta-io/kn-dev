@@ -20,3 +20,13 @@ minimumReleaseAge: 10080
 # Dependencies whose install scripts run: kn-cli's `bun` (its binaries build, spec p5/19).
 onlyBuiltDependencies:
   - bun
+
+# `pnpm audit --prod` exceptions (ts-ci's audit step). Each names the advisory, why it cannot
+# reach a running platform, and when to remove it. Nothing else may be ignored here.
+auditConfig:
+  ignoreGhsas:
+    # picomatch <=4.0.7 ReDoS (no patched release). It reaches the prod graph only through vite,
+    # a peerDependency of kn-sdk-web/packages/mfe-vite (the module build plugin): it runs at build
+    # time on the developer's own globs, and no served bundle or image contains it. Remove when a
+    # patched picomatch is released and vite takes it.
+    - GHSA-fc5q-39xc-vjpf
