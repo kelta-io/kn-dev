@@ -81,6 +81,9 @@ jobs:
       group: config-plan-${{ inputs.environment }}-${{ github.event.workflow_run.head_sha || github.sha }}
       cancel-in-progress: false
     permissions:
+      # The Environments check reads each Environment's deployment branch policy (GET
+      # /repos/{repo}/environments/{name}), which the job's token reaches only with actions: read.
+      actions: read
       contents: read
       packages: read
       pull-requests: write
