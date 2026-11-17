@@ -19,10 +19,17 @@ info:
     tenant (`{"tenantId": "<uuid>"}`) and nothing else; core opens the tenant credential that
     tenant's `notify.relay.credential` names, only if the tenant is `ACTIVE` and the credential's
     `host` is the tenant's `notify.relay.host`, and audits `vault-credential.read` in the tenant.
+    kn-dev spec p5/06 C3 adds `identity.oidc-client` (caller: kn-identity, once per federated
+    callback, right before the token request): its body names the tenant and an `oidc-providers`
+    row (`{"tenantId": "<uuid>", "provider": "<name>"}`); core opens the `oidc-client` credential
+    that row names, only if the tenant is `ACTIVE`, the provider is ready, an enabled `oidc` method
+    names it and the credential's `issuer` and `clientId` equal the row's, and audits
+    `vault-credential.read` in the tenant (consumer `kn-identity`, principal `system`).
     An unknown key answers 404. Every answer is `Cache-Control: no-store`,
     and no layer logs a request or an answer body. A read updates the credential's `lastUsedAt`
     (at most one minute late) and the coalesced audit (`platform-credential.read` for
-    `notify.smtp`, `vault-credential.read` in the tenant for `notify.relay`).
+    `notify.smtp`, `vault-credential.read` in the tenant for `notify.relay` and
+    `identity.oidc-client`).
 
     A capability may instead be verify-only (kn-dev spec p3/05 C13 as amended by p3/14 C5): it
     takes the material to check and answers verified or refused, never the secret, so it has no
@@ -42,7 +49,7 @@ paths:
         - name: key
           in: path
           required: true
-          schema: { type: string, enum: [notify.smtp, notify.relay] }
+          schema: { type: string, enum: [notify.smtp, notify.relay, identity.oidc-client] }
       requestBody:
         required: true
         content:
@@ -51,6 +58,7 @@ paths:
               oneOf:
                 - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/request'
                 - $ref: '../../schemas/internal/notify-relay-read.v1.schema.json#/$defs/request'
+                - $ref: '../../schemas/internal/oidc-client-read.v1.schema.json#/$defs/request'
       responses:
         '200':
           description: The opened credential, for one operation.

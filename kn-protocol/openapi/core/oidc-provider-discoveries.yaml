@@ -1,0 +1,103 @@
+# Rediscovery of an OpenID Provider (kn-dev spec p5/06 C4). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next OIDC provider discovery
+  version: 1.0.0
+  description: |
+    `oidc-providers` is a config type served by the generic record routes
+    (`openapi/core/records.yaml`), with the computed attribute `redirectUri`. Its discovered
+    attributes are system-maintained: only discovery writes them. A discovery is enqueued (queue
+    kind `core.oidc-discovery`) when a provider is created, when its `issuer` changes, and by this
+    action route. Discovery fetches `<issuer>/.well-known/openid-configuration` through the
+    outbound guard `kn-egress` after the write commits, and writes `discoveryStatus`,
+    `discoveryError` and, on success, the endpoints. A failure keeps the last good endpoints of
+    the same issuer.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/oidc-provider-discoveries:
+    post:
+      operationId: createOidcProviderDiscovery
+      x-kn-caller: admin
+      x-kn-no-location: An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own.
+      summary: Discovers a provider's endpoints again (`MANAGE_USERS`).
+      description: 'Checks, in order: the caller may read `oidc-providers` and the provider named by the relationship `provider` (`404` otherwise, another tenant''s included); the caller may update it (`403`); a request for the same provider within `federation.discovery.min-interval-seconds` of the last one is `429 OIDC_DISCOVERY_TOO_SOON` with `Retry-After`. Then, in one transaction, it records the request and enqueues the discovery, and answers `202` with `meta.discoveryStatus` `pending`. Nothing is fetched before the answer.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  additionalProperties: false
+                  required: [type, relationships]
+                  properties:
+                    type: { const: oidc-provider-discoveries }
+                    relationships:
+                      type: object
+                      additionalProperties: false
+                      required: [provider]
+                      properties:
+                        provider:
+                          type: object
+                          additionalProperties: false
+                          required: [data]
+                          properties:
+                            data:
+                              type: object
+                              additionalProperties: false
+                              required: [type, id]
+                              properties:
+                                type: { const: oidc-providers }
+                                id: { type: string, format: uuid }
+      responses:
+        '202':
+          description: The discovery is queued. The document has no primary data (`data` is null) and `meta.discoveryStatus` `pending`.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  required: [meta]
+                  properties:
+                    data: { type: 'null' }
+                    meta:
+                      type: object
+                      required: [discoveryStatus]
+                      properties:
+                        discoveryStatus: { const: pending }
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

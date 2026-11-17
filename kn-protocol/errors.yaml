@@ -612,6 +612,54 @@ codes:
     detail: "The tenant must keep at least one enabled sign-in method for INTERNAL users"
     since: p5/02
     description: "A transaction that writes `auth-methods` (a record write, a config apply, a package load, a reset or provisioning) and would commit with no enabled method whose `userTypes` holds `INTERNAL`, kn-dev spec p5/02 C3. Checked once on the transaction's end state, under the tenant's config fence, so a replace or a swap passes. `meta.userType` is `INTERNAL`. A config plan shows it as `blockedBy` on each `auth-methods` step."
+  - code: AUTH_METHOD_PROVIDER_REQUIRED
+    status: 400
+    title: Bad Request
+    detail: "This kind of sign-in method needs a provider"
+    since: p5/06
+    description: "An `auth-methods` write of a kind that signs in through a provider (`oidc`) without `provider`, kn-dev spec p5/06. `source.pointer` is `/data/attributes/provider`."
+  - code: AUTH_METHOD_PROFILE_UNKNOWN
+    status: 400
+    title: Bad Request
+    detail: "No profile has this name"
+    since: p5/06
+    description: "An `auth-methods` write whose `profiles` names a profile the tenant does not have, kn-dev spec p5/06 C15. `source.pointer` is `/data/attributes/profiles/<i>`."
+  - code: OIDC_PROVIDER_ISSUER_INVALID
+    status: 400
+    title: Bad Request
+    detail: "The issuer is an https URL with a host and no userinfo, query or fragment"
+    since: p5/06
+    description: "An `oidc-providers` write whose `issuer` is not a WHATWG URL with scheme `https`, a host, and no userinfo, query or fragment, kn-dev spec p5/06 C1. `source.pointer` is `/data/attributes/issuer`."
+  - code: OIDC_PROVIDER_CLIENT_ID_INVALID
+    status: 400
+    title: Bad Request
+    detail: "The client id holds no control character"
+    since: p5/06
+    description: "An `oidc-providers` write whose `clientId` holds a control character, kn-dev spec p5/06 C1. `source.pointer` is `/data/attributes/clientId`."
+  - code: OIDC_PROVIDER_SCOPE_OPENID
+    status: 400
+    title: Bad Request
+    detail: "The scopes hold openid"
+    since: p5/06
+    description: "An `oidc-providers` write whose `scopes` do not hold `openid`, kn-dev spec p5/06 C1. `source.pointer` is `/data/attributes/scopes`."
+  - code: OIDC_PROVIDER_CREDENTIAL_TYPE
+    status: 400
+    title: Bad Request
+    detail: "The credential is not of type oidc-client"
+    since: p5/06
+    description: "An `oidc-providers` write whose `credential` names a tenant credential of a type other than `oidc-client`, kn-dev spec p5/06 C1, C3. `source.pointer` is `/data/attributes/credential`. A credential that does not exist is the reference guard's `reference`."
+  - code: OIDC_PROVIDER_DUPLICATE_ISSUER
+    status: 409
+    title: Conflict
+    detail: "Another OIDC provider of the tenant has this issuer"
+    since: p5/06
+    description: "An `oidc-providers` write whose `issuer` another provider of the tenant already has, byte for byte, kn-dev spec p5/06 C1. `meta.existing` is the other row's `name`."
+  - code: OIDC_DISCOVERY_TOO_SOON
+    status: 429
+    title: Too Many Requests
+    detail: "This provider was discovered moments ago"
+    since: p5/06
+    description: "`POST /api/oidc-provider-discoveries` for a provider whose last requested discovery is less than `federation.discovery.min-interval-seconds` old, kn-dev spec p5/06 C4. `Retry-After` gives the seconds left."
   - code: TIER_IN_USE
     status: 409
     title: Conflict

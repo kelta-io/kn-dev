@@ -2267,6 +2267,20 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/oidc-provider-discoveries",
+      "operationId": "createOidcProviderDiscovery",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/oidc-provider-discoveries.yaml",
+      "noLocation": "An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/port-calls",
       "operationId": "createPortCall",
       "caller": "member",
