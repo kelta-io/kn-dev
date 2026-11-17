@@ -11909,6 +11909,15 @@
           "type": "LOOKUP"
         },
         {
+          "column": "actor_via_id",
+          "description": "The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise.",
+          "name": "actorVia",
+          "reference": {
+            "collection": "users"
+          },
+          "type": "LOOKUP"
+        },
+        {
           "description": "The typed login, on sign-in.failed only.",
           "name": "actorLogin",
           "type": "STRING",
@@ -12567,6 +12576,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -12794,6 +12825,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -13243,6 +13296,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -13428,6 +13503,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -13626,6 +13723,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -13827,6 +13946,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -13970,7 +14111,8 @@
                 "enum": [
                   "jwt",
                   "pat",
-                  "service"
+                  "service",
+                  "delegated"
                 ],
                 "type": "string"
               },
@@ -14137,6 +14279,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -14427,6 +14591,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -15919,6 +16105,107 @@
         {
           "audit": true,
           "category": "module",
+          "description": "kn-identity minted a delegated token: an access token for a signed-in caller with an install's service principal acting for them (RFC 8693 `act`), on core's delegation grant request for an acting module route (kn-dev spec p5/01 C7–C9, C18). The actor is the caller with `via` the principal; the target is the delegated grant. Coalesced per caller, principal and source type over `identity.delegated-tokens.audit-window-seconds`, with `repeats`. Never holds a token or the source's `jti` or id.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "exp": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "jti": {
+                "description": "The delegated token's own `jti`, never the source's.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "source": {
+                "additionalProperties": false,
+                "properties": {
+                  "type": {
+                    "enum": [
+                      "access-token",
+                      "pat"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "type": "object"
+              },
+              "tenantModule": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenantModule",
+              "source",
+              "jti",
+              "exp"
+            ],
+            "type": "object"
+          },
+          "displayName": "Delegated token issued",
+          "lane": "ordinary",
+          "name": "delegated-token.issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/01",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.delegated-token.issued"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "A signing ring rotated: by the schedule, the platform admin's route or `kn modules keys rotate` (kn-dev spec p4/02 C3, C25). Names the keys, never a private key.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -16318,6 +16605,28 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -16524,6 +16833,28 @@
                     "format": "uuid",
                     "type": [
                       "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
                       "null"
                     ]
                   }
@@ -17712,6 +18043,12 @@
           "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row.",
           "name": "serviceGrantable",
           "type": "BOOLEAN"
+        },
+        {
+          "default": true,
+          "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.",
+          "name": "delegationGrantable",
+          "type": "BOOLEAN"
         }
       ],
       "immutableFields": [
@@ -17731,6 +18068,7 @@
         {
           "category": "Application Setup",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "View the setup and configuration area",
           "displayName": "View Setup",
           "name": "VIEW_SETUP",
@@ -17741,6 +18079,7 @@
         {
           "category": "Application Setup",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Modify application metadata, collections, and fields",
           "displayName": "Customize Application",
           "name": "CUSTOMIZE_APPLICATION",
@@ -17752,6 +18091,7 @@
         {
           "category": "Application Setup",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Fetch, install, upgrade and remove modules. A module acts with the grants you consent to.",
           "displayName": "Manage Modules",
           "name": "MANAGE_MODULES",
@@ -17763,6 +18103,7 @@
         {
           "category": "User & Group Management",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Create, edit, and deactivate user accounts",
           "displayName": "Manage Users",
           "name": "MANAGE_USERS",
@@ -17774,6 +18115,7 @@
         {
           "category": "User & Group Management",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Create and manage public and private groups",
           "displayName": "Manage Groups",
           "name": "MANAGE_GROUPS",
@@ -17785,6 +18127,7 @@
         {
           "category": "User & Group Management",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Configure organization-wide sharing defaults",
           "displayName": "Manage Sharing",
           "name": "MANAGE_SHARING",
@@ -17796,6 +18139,7 @@
         {
           "category": "User & Group Management",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Define delegated-admin scopes for scoped user management",
           "displayName": "Manage Delegated Admins",
           "name": "MANAGE_DELEGATED_ADMINS",
@@ -17807,6 +18151,7 @@
         {
           "category": "Automation & Workflows",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Create and modify flows and scheduled jobs. Admin-grade: a flow acts as other users.",
           "displayName": "Manage Workflows",
           "name": "MANAGE_WORKFLOWS",
@@ -17818,6 +18163,7 @@
         {
           "category": "Automation & Workflows",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Define approval processes and free stuck requests. Admin-grade: a process writes fields on submitted records within its author's rights, and its approvers read records owner scope would hide.",
           "displayName": "Manage Approvals",
           "name": "MANAGE_APPROVALS",
@@ -17828,6 +18174,7 @@
         {
           "category": "Data & Reporting",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Create and manage public list views",
           "displayName": "Manage List Views",
           "name": "MANAGE_LISTVIEWS",
@@ -17840,6 +18187,7 @@
           "dataActions": [
             "read"
           ],
+          "delegationGrantable": true,
           "description": "View all records regardless of sharing rules",
           "displayName": "View All Data",
           "name": "VIEW_ALL_DATA",
@@ -17854,6 +18202,7 @@
             "edit",
             "delete"
           ],
+          "delegationGrantable": false,
           "description": "Create, edit, and delete all records regardless of sharing rules",
           "displayName": "Modify All Data",
           "name": "MODIFY_ALL_DATA",
@@ -17864,6 +18213,7 @@
         {
           "category": "Integration & API",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Configure OAuth and third-party integrations",
           "displayName": "Manage Connected Apps",
           "name": "MANAGE_CONNECTED_APPS",
@@ -17875,6 +18225,7 @@
         {
           "category": "Integration & API",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "Access the platform through its API",
           "displayName": "API Access",
           "name": "API_ACCESS",
@@ -17885,6 +18236,7 @@
         {
           "category": "Integration & API",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Create, rotate and delete stored credentials",
           "displayName": "Manage Credentials",
           "name": "MANAGE_CREDENTIALS",
@@ -17896,6 +18248,7 @@
         {
           "category": "Integration & API",
           "dataActions": [],
+          "delegationGrantable": true,
           "description": "See stored credentials' names and metadata, never their secrets",
           "displayName": "View Credentials",
           "name": "VIEW_CREDENTIALS",
@@ -17906,6 +18259,7 @@
         {
           "category": "Platform",
           "dataActions": [],
+          "delegationGrantable": false,
           "description": "Provision tenants and run the platform. Held only through the platform-admin grant",
           "displayName": "Manage Tenants",
           "name": "MANAGE_TENANTS",
@@ -34939,6 +35293,16 @@
           "type": "LOOKUP"
         },
         {
+          "column": "actor_via",
+          "description": "The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise.",
+          "name": "actorVia",
+          "reference": {
+            "collection": "users"
+          },
+          "systemMaintained": true,
+          "type": "LOOKUP"
+        },
+        {
           "description": "Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5).",
           "name": "actorSource",
           "systemMaintained": true,
@@ -36621,6 +36985,11 @@
           "type": "JSON"
         },
         {
+          "description": "The consented delegated grants: {system, objects, fields} (kn-dev spec p5/01 C4). Null when the version declares none and has no acting route, and on an uninstall.",
+          "name": "delegatedGrants",
+          "type": "JSON"
+        },
+        {
           "description": "The consented egress hosts.",
           "name": "egress",
           "required": true,
@@ -36816,6 +37185,11 @@
           "description": "The service principal's current grants, API_ACCESS included: {system, objects, fields}.",
           "name": "grants",
           "required": true,
+          "type": "JSON"
+        },
+        {
+          "description": "What the module may use for a caller on its acting routes, API_ACCESS included: {system, objects, fields} (kn-dev spec p5/01 C4). Null for a version that declares no permissions.delegated and has no acting route.",
+          "name": "delegatedGrants",
           "type": "JSON"
         },
         {
@@ -37881,6 +38255,23 @@
           "schema": {
             "maximum": 10000,
             "minimum": 500,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 10000,
+          "description": "P5/01 C10, C19: how many delegated tokens each replica keeps for acting route calls, keyed by install, caller and source; past it the least recently used entry goes.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.delegated-token.cache-entries",
+          "label": "Module delegated token cache entries",
+          "schema": {
+            "maximum": 100000,
+            "minimum": 100,
             "type": "integer"
           }
         },

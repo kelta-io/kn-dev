@@ -128,6 +128,9 @@
             },
             "refreshTokenCookie": {
               "type": "boolean"
+            },
+            "firstParty": {
+              "type": "boolean"
             }
           }
         },
@@ -162,7 +165,8 @@
           ],
           "refreshTokens": true,
           "postLogoutRedirectRule": "redirect-origin",
-          "refreshTokenCookie": true
+          "refreshTokenCookie": true,
+          "firstParty": true
         },
         {
           "clientId": "kelta-cli",
@@ -180,7 +184,8 @@
           "idTokenTtlSeconds": 1800,
           "apiAccess": true,
           "idTokenClaims": [],
-          "refreshTokens": true
+          "refreshTokens": true,
+          "firstParty": true
         }
       ],
       "allowedScopes": [
@@ -1150,6 +1155,57 @@
       "key": "identity.service-tokens.retention-hours",
       "label": "Service token row retention",
       "description": "How long after a service token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p4/02 C21).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 720
+      },
+      "default": 24,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.delegated-tokens.ttl-seconds",
+      "label": "Delegated token lifetime",
+      "description": "The longest lifetime of a delegated token: an access token kn-identity mints for a signed-in caller and a module install's service principal together, on core's delegation grant request (kn-dev spec p5/01 C9). A token never outlives its source credential. The minimum covers the longest module route timeout (module-routes.v1 `timeoutMs`, 120 s), so a route call never outlives its token. Read at each mint.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 120,
+        "maximum": 900
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.delegated-tokens.audit-window-seconds",
+      "label": "Delegated token audit window",
+      "description": "The window over which kn-identity coalesces the audit entry `delegated-token.issued` per caller, principal and source type, with `repeats` (kn-dev spec p5/01 C18).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.delegated-tokens.retention-hours",
+      "label": "Delegated token row retention",
+      "description": "How long after a delegated token's expiry the background task `service token cleanup` keeps its `grant_token` row (kn-dev spec p5/01 C9).",
       "category": "identity",
       "schema": {
         "type": "integer",

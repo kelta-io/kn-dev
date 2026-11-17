@@ -1624,7 +1624,7 @@ findings:
     kinds: [blocker]
     detail: "Permission '<name>' cannot be granted to a module"
     since: p4/03
-    description: "A declared permission a service principal may not hold (kn-dev spec p4/03 C9): `meta.reason` is `catalog` (its catalog entry sets `serviceGrantable: false`) or `system-write` (it is in a system collection definition's `writePermission`, or its `dataActions` holds `create`, `edit` or `delete`; `meta.collections` names them). The rule reads the compiled catalog and definitions."
+    description: "A declared permission a service principal may not hold (kn-dev spec p4/03 C9): `meta.reason` is `catalog` (its catalog entry sets `serviceGrantable: false`) or `system-write` (it is in a system collection definition's `writePermission`, or its `dataActions` holds `create`, `edit` or `delete`; `meta.collections` names them), or `delegated` (a `permissions.delegated` name whose catalog entry sets `delegationGrantable: false` or `platformOnly: true`, kn-dev spec p5/01 C2; `pointer` is under `/permissions/delegated`). The rule reads the compiled catalog and definitions."
   - code: SYSTEM_COLLECTION_WRITE
     kinds: [blocker]
     detail: "A module cannot write system collection '<collection>'"
@@ -1745,6 +1745,11 @@ findings:
     detail: "The module adopts the tenant's '<type>' '<key>'"
     since: p4/03
     description: "A package row the tenant already has with no package provenance: the row is kept unchanged and becomes the install's `ADOPTED` row, which the module never writes (kn-dev spec p4/03 C8). `meta.type`, `meta.key` and `meta.file`."
+  - code: DELEGATED_UNUSED
+    kinds: [warning]
+    detail: "The version declares delegated grants but no route acts for its callers"
+    since: p5/01
+    description: "The manifest has `permissions.delegated` and the package's `module-routes.json` has no route with `actsFor` (kn-dev spec p5/01 C2): nothing uses the delegated grants. `pointer` is `/permissions/delegated`."
   - code: KEPT_TENANT_EDIT
     kinds: [warning]
     detail: "The tenant's edit of '<type>' '<key>' is kept"

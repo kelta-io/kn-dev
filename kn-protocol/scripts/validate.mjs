@@ -168,12 +168,14 @@ if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.err
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
 // The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
-const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued'])
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued', 'delegated-token.issued'])
 function auditEventProblems(event, entry) {
   const { actor, user, target, client, details } = event.payload ?? {}
   const problems = []
   if (actor?.login !== null && event.eventType !== 'sign-in.failed') problems.push('actor.login is set only on sign-in.failed')
   if (actor?.type === 'user' && !actor.userId) problems.push('actor.type user has a userId')
+  if (actor?.via != null && actor?.type !== 'user') problems.push('actor.via is set only on a user actor (kn-dev spec p5/01 C18)')
+  if (actor?.via != null && actor.via.userId === actor.userId) problems.push('actor.via names another user than the actor')
   if (actor?.type === 'user' && event.userId !== actor.userId) problems.push('the envelope userId is the user actor')
   if (actor?.type !== 'user' && event.userId !== null) problems.push('the envelope userId is null unless a user of the tenant acted')
   if (entry.scope === 'tenant' && (actor?.userId !== null || actor?.tenantId !== null) && actor?.type !== 'user') {
