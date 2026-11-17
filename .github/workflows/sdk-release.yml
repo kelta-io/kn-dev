@@ -275,9 +275,8 @@ jobs:
         with:
           # The export's catalog-version test (K8) reads the last kn-sdk-web/v* or sdk-web/v*
           # tag's tree: a shallow checkout without tags makes every descriptor look unreleased.
-          # As sdk-mirror-check.yml: the history, without old blobs.
+          # As sdk-mirror-check.yml: the whole history, every blob (no lazy fetch to fail).
           fetch-depth: 0
-          filter: blob:none
       - uses: actions/setup-python@v6
         timeout-minutes: 3
         with:
