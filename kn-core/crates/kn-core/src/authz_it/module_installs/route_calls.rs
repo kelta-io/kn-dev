@@ -2052,7 +2052,7 @@ pub(crate) async fn a_failed_delegation_is_503_and_nothing_is_sent(pool: PgPoolO
 
 /// Attempts of a cache test: a `reloaded` delivery of the invalidation consumer (missed heartbeats
 /// on a loaded host) drops every cached token, which no case can tell from what it checks.
-const CACHE_ATTEMPTS: usize = 3;
+const CACHE_ATTEMPTS: usize = 5;
 
 pub(crate) async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPoolOptions, connect: PgConnectOptions) {
     let (p, _) = Proxy::acting(pool, connect, &[]).await;
@@ -2066,6 +2066,7 @@ pub(crate) async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPool
     for attempt in 1..=CACHE_ATTEMPTS {
         p.tokens().drop_all();
         p.sentinel().await;
+        let drops = p.tokens().drops();
         let base = p.delegations().len();
         let (a, b) = (Uuid::now_v7().to_string(), Uuid::now_v7().to_string());
         // (install, caller, source): each distinct key mints once, each repeat reuses.
@@ -2087,10 +2088,11 @@ pub(crate) async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPool
             assert_eq!(response.status(), StatusCode::OK);
             repeats.push(p.last_token().unwrap());
         }
-        // A setup user's or install's `kn.inval.principal` delivered late (the outbox is empty
-        // before the consumer has seen it) drops only that key's entry: the sentinel stays, but a
-        // repeat mints again. Retry it as a `reloaded` delivery is retried.
-        if (!p.sentinel_kept() || repeats != tokens) && attempt < CACHE_ATTEMPTS {
+        // Any drop during the attempt: a `reloaded` delivery, or a setup user's or install's
+        // `kn.inval.principal` delivered late (the outbox is empty before the consumer has seen
+        // it). An acting call can cache the principal token again, so the sentinel alone misses
+        // a drop; the cache's drop count does not.
+        if p.tokens().drops() != drops && attempt < CACHE_ATTEMPTS {
             continue;
         }
         let grants = p.delegations()[base..].to_vec();
@@ -2165,10 +2167,13 @@ pub(crate) async fn the_cache_drops_on_either_users_invalidation_and_on_the_sour
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let dropped = tokens.delegated_len();
+        // From here to `admin_again` no drop is expected: one would be a late delivery.
+        let drops = tokens.drops();
         send(member, a.clone()).await;
         let member_again = p.delegations().len() - base;
         send(admin, b.clone()).await;
         let admin_again = p.delegations().len() - base - member_again;
+        let quiet = tokens.drops() == drops;
         // The source's marker: the next call with it is `401` and drops its token; others stay.
         p.revoke(&b).await;
         let mut refused = false;
@@ -2181,7 +2186,7 @@ pub(crate) async fn the_cache_drops_on_either_users_invalidation_and_on_the_sour
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let left = tokens.delegated_len();
-        if !p.sentinel_kept() && attempt < CACHE_ATTEMPTS {
+        if (!p.sentinel_kept() || !quiet) && attempt < CACHE_ATTEMPTS {
             continue;
         }
         assert_eq!(dropped, 1, "the member's invalidation drops its token alone");
@@ -2218,6 +2223,7 @@ pub(crate) async fn the_cache_is_bounded(pool: PgPoolOptions, connect: PgConnect
     for attempt in 1..=CACHE_ATTEMPTS {
         p.tokens().drop_all();
         p.sentinel().await;
+        let drops = p.tokens().drops();
         let base = p.delegations().len();
         let sources: Vec<String> = (0..101).map(|_| Uuid::now_v7().to_string()).collect();
         for jti in &sources {
@@ -2234,7 +2240,7 @@ pub(crate) async fn the_cache_is_bounded(pool: PgPoolOptions, connect: PgConnect
             .await;
         assert_eq!(response.status(), StatusCode::OK);
         let kept = p.delegations().len() - base;
-        if !p.sentinel_kept() && attempt < CACHE_ATTEMPTS {
+        if p.tokens().drops() != drops && attempt < CACHE_ATTEMPTS {
             continue;
         }
         assert_eq!(full, (101, 100), "at most the bound");

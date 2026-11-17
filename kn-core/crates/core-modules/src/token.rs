@@ -221,8 +221,9 @@ struct DelegatedEntry {
     used: u64,
 }
 
-/// `(install, caller, source)`.
-type DelegatedKey = (Uuid, Uuid, Source);
+/// `(install, caller, source)`, the source by its identity, its revocation key ([`Source::marker`]:
+/// `j.<jti>` or `pid.<id>`), never by its expiry: one credential is one key (kn-dev spec p5/01 C10).
+type DelegatedKey = (Uuid, Uuid, String);
 
 struct Inner {
     http: reqwest::Client,
@@ -523,7 +524,7 @@ impl TokenClient {
     /// install's principal, bound to the caller's credential. Cached per `(install, caller,
     /// source)`; never the principal token.
     pub async fn delegated(&self, who: &DelegatedFor<'_>) -> Result<Arc<Secret<String>>, TokenError> {
-        let key: DelegatedKey = (who.install.install, who.caller, who.source.clone());
+        let key: DelegatedKey = (who.install.install, who.caller, who.source.marker());
         if let Some(token) = self.delegated_cached(&key, who) {
             self.inner.metrics.delegated("cached");
             return Ok(token);
@@ -606,8 +607,15 @@ impl TokenClient {
     pub fn drop_source(&self, marker: &str) {
         self.inner.epoch.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut cache) = self.inner.delegated.lock() {
-            cache.retain(|(_, _, source), _| source.marker() != marker);
+            cache.retain(|(_, _, source), _| source != marker);
         }
+    }
+
+    /// How many drops the cache has seen: every invalidation, `reloaded` delivery, lost
+    /// connection, install drop and source marker counts one, whether or not it removed an entry.
+    /// Read-only; a test reads it to tell a drop it caused from one a late delivery caused.
+    pub fn drops(&self) -> u64 {
+        self.inner.epoch.load(Ordering::SeqCst)
     }
 
     /// The number of cached delegated tokens.
