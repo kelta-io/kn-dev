@@ -17,11 +17,11 @@
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: 3d2457abf39004a9921c51ad5bba478b28d6b808523a510dd775e32470c0ee6d
- * permissions: 14e9099d83bce6fc6062ac31d36adc9cb23f96b20ad45c060a5251cd284c1f83
+ * permissions: c10228824b1dfb267bd4a524e4f77f3f73ed9630867534e4209a5c7014ae4edb
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
- * profiles: 3d77a40d2a9dae31cde7a6e538ce15d3d32e8b1e1493f0e94d796132d9dcfdae
+ * profiles: 6340a77118020b045e6edc6746d42d172a799a19cc0441b9fd53723c39efa34e
  * scheduled-jobs: 385edbe5c8621120d9b54c737a1d40267bd6cce1a431647ed98a75f5a638693e
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 0a8df7d4ada500dc64eb8d3018171313350fff3995bc9732847f1182aa228bdc
@@ -3409,6 +3409,12 @@ export interface PermissionsAttributes {
    * @default true
    */
   readonly serviceGrantable: boolean | null;
+  /**
+   * delegationGrantable
+   * False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row.
+   * @default true
+   */
+  readonly delegationGrantable: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -3688,6 +3694,13 @@ export interface ProfilesAttributes {
    * @default false
    */
   readonly servicePrincipal: boolean | null;
+  /**
+   * delegation
+   * Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it.
+   * @readOnly true
+   * @default false
+   */
+  readonly delegation: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
