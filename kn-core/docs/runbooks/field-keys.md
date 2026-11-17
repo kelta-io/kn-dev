@@ -57,9 +57,10 @@ a tenant with only secrets `status` alone shows it.
 ## Who holds the key
 
 Each service reads its own `KELTA_ENCRYPTION_KEY`. `kn-core` uses it for fields, and kn-identity for
-sealed delivery intents (spec p2/17), which have no ring. kn-notify reads it at bootstrap and uses
-nothing derived from it; kn-edge does not read it. No value sealed by one service is opened by
-another, so in a split install `kn-core` rotates alone. That needs a value per service:
+sealed delivery intents (spec p2/17), which have no ring. kn-notify derives the unsubscribe token key
+from its ring (kn-dev spec p5/13 C7: salt `kn-notify/unsubscribe/v1`) and opens only the tokens it
+sealed; kn-edge does not read it. No value sealed by one service is opened by another, so in a split
+install `kn-core` and kn-notify each rotate their own ring. That needs a value per service:
 `compose.split.yaml` shares one anchor, so an install copying it must split it first, or follow
 step 3. All-in-one `kn` is one process with one variable, so step 3 applies to it.
 
@@ -74,7 +75,11 @@ step 3. All-in-one `kn` is one process with one variable, so step 3 applies to i
    a `keyId` a held key matches, put that key in the ring first. Run `protection rewrap --to-kid
    <K2's kid>`, then `status`, until `status` exits `0`. Rows that stay behind are handled below;
    nothing else ends this step.
-6. Remove K1 from the ring, then run `status` again: a line with K1's `kid` (a late write, a restored
+6. Wait at least 30 days after step 4 before removing K1, and never rotate twice within 30 days
+   (kn-dev spec p5/13 C7): the one-click unsubscribe links in bulk mail sealed under K1 open only
+   while K1 is in kn-notify's ring, and `status` counts rows, not mailed links, so nothing shows
+   them. On a split install, kn-notify's `KELTA_ENCRYPTION_KEY_PREVIOUS` keeps K1 as long.
+   Remove K1 from the ring, then run `status` again: a line with K1's `kid` (a late write, a restored
    backup) puts K1 back and returns to step 5. A key that must still read legacy values stays in the
    ring until Phase 7 ends, unless it is compromised. Keep K1 in cold storage until no live row or
    kept backup carries its `kid`.

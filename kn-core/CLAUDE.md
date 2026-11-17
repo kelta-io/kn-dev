@@ -909,3 +909,30 @@ guest refusal in `read_scope::cedar_access`, `menu_counts` and `author::FlowLaun
 - A new platform write takes a `PlatformWriter` constant, never a label.
 - A collection whose rows a route serves without a read scope sets `fieldGrants: false`.
 - Test sites use `Request::testing` and `Admissions::testing_open` (feature `testing`).
+
+## Native-module record routes (kn-dev spec p5/13 C24, security path)
+
+[Spec p5/13](../specs/p5/13-suppression-unsubscribe-feedback.md) C1, C2, C24, D5, D7.
+
+- **`nativeWrite`** (`CollectionSpec::native_write`, `{module, fields}`; kn-protocol's package
+  schema): a collection of core's own package only (core-model `build_with_modules` and
+  core-modules `check` refuse it elsewhere), every listed field one of the collection's. Today one
+  collection: `email-suppressions` (`metadata/system/collections/email-suppressions.json`, table
+  `email_suppression`, migration `0094`; `address` immutable, lower case, unique; read `VIEW_SETUP`,
+  write `CUSTOMIZE_APPLICATION`; list view and record page seeded in `ui-routes.json` and
+  `ui-views.json`). `message-templates.transactional` (BOOLEAN, default `true`, migration `0094`)
+  is served on the internal template read's variants.
+- **The routes** (`src/internal/module_records.rs`, through `InternalCalls`; kn-protocol
+  `openapi/internal/module-records.yaml`): `POST /internal/tenants/{id}/module-records/{collection}/lookups`
+  (`{field, value}` → `{records: [...]}`, at most 10, ASCII case folded on text) and `…/upserts`
+  (`{match, create, widen?}` → `{id, outcome: created|unchanged|widened}`, a transaction lock on the
+  folded match value), behind `KN_INTERNAL_TOKEN`. In order: `401` (no body), `403
+  NATIVE_WRITE_NOT_DECLARED`, `400 INVALID_PAYLOAD`, `422 FIELD_NOT_NATIVE`, `404 TENANT_NOT_FOUND`
+  (not `ACTIVE`), `409 AMBIGUOUS_MATCH`. A write runs the record pipeline in one `TenantTx` as
+  `PlatformWriter::NATIVE_MODULE` (`native-module`), which may set only the collection's
+  `nativeWrite` fields; record events go through the outbox; each write is audited
+  `module-record.written` (actor `system`, `provenance: module:<id>`). An `unchanged` upsert writes,
+  emits and audits nothing. No Rust names a module or the collection outside test fixtures.
+- **Tests**: `internal::tests::module_records::*` (the six of the spec's test map),
+  `authz_it::email_suppressions::email_suppressions_address_pattern_refuses_upper_case`,
+  `core_metadata::message_templates::tests::transactional_defaults_true`.

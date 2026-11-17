@@ -85,12 +85,18 @@ pub(crate) async fn add(
             sent_by: None,
             flow_run: None,
             module: None,
+            bulk: false,
+            suppressed: None,
         },
         &EventContext::default(),
     )
     .await
     .unwrap();
-    stack.outbox.commit(tx, vec![pending]).await.unwrap();
+    stack
+        .outbox
+        .commit(tx, pending.into_iter().collect())
+        .await
+        .unwrap();
     id
 }
 #[sqlx::test(migrations = false)]
@@ -167,6 +173,8 @@ async fn atomic_outbox_replay_and_tenant_isolation(pool: PgPoolOptions, connect:
             sent_by: None,
             flow_run: None,
             module: None,
+            bulk: false,
+            suppressed: None,
         },
         &EventContext::default(),
     )
@@ -410,12 +418,18 @@ async fn concurrent_public_enqueues_cannot_exceed_rolling_cap(
                 sent_by: None,
                 flow_run: None,
                 module: None,
+                bulk: false,
+                suppressed: None,
             },
             &EventContext::default(),
         )
         .await
         .unwrap();
-        stack.outbox.commit(tx, vec![pending]).await.unwrap();
+        stack
+            .outbox
+            .commit(tx, pending.into_iter().collect())
+            .await
+            .unwrap();
         true
     });
     assert_eq!(

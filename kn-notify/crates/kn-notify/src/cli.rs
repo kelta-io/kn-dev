@@ -2,7 +2,8 @@
 use crate::config::{Config, Topology, VARS};
 use clap::{Parser, Subcommand};
 use kn_config::{Bootstrap, DatabaseBootstrap, EXIT_CONFIG, NatsBootstrap};
-use std::process::ExitCode;
+use kn_core::config::FieldKeys;
+use std::{process::ExitCode, sync::Arc};
 /// `kn-notify [serve|migrate]`.
 #[derive(Debug, Parser)]
 #[command(name = "kn-notify", version)]
@@ -26,7 +27,7 @@ impl Cli {
     }
 }
 /// Shared bootstrap and module parsing aggregate every error before binding a listener.
-pub fn read_split() -> Result<(Bootstrap, Config), ExitCode> {
+pub fn read_split() -> Result<(Bootstrap, Config, Arc<FieldKeys>), ExitCode> {
     let bootstrap = Bootstrap::from_env_with(&[VARS]);
     let vars = std::env::vars().collect();
     let config = Config::from_vars(
@@ -35,10 +36,19 @@ pub fn read_split() -> Result<(Bootstrap, Config), ExitCode> {
         bootstrap.as_ref().map_or(8080, |b| b.server_port),
         None,
     );
-    match (bootstrap, config) {
-        (Ok(b), Ok(c)) => Ok((b, c)),
-        (b, c) => {
-            for errors in [b.err(), c.err()].into_iter().flatten() {
+    // The unsubscribe token's key ring (kn-dev spec p5/13 C7): core's field-key ring, with
+    // `KELTA_ENCRYPTION_KEY_PREVIOUS` read as core reads it.
+    let keys = bootstrap
+        .as_ref()
+        .ok()
+        .map(|b| kn_core::config::field_keys_from_env(b.encryption_key.expose()).map(Arc::new));
+    match (bootstrap, config, keys) {
+        (Ok(b), Ok(c), Some(Ok(k))) => Ok((b, c, k)),
+        (b, c, k) => {
+            for errors in [b.err(), c.err(), k.and_then(Result::err)]
+                .into_iter()
+                .flatten()
+            {
                 for line in errors.to_string().lines() {
                     eprintln!("config error: {line}");
                 }
@@ -93,7 +103,7 @@ pub fn main() -> ExitCode {
     match cli.command() {
         Command::Migrate => migrate(),
         Command::Serve => {
-            let (bootstrap, config) = match read_split() {
+            let (bootstrap, config, keys) = match read_split() {
                 Ok(c) => c,
                 Err(code) => return code,
             };
@@ -104,6 +114,7 @@ pub fn main() -> ExitCode {
                     Topology::Split,
                     crate::BUILD.name,
                     crate::migrate::MIGRATE_COMMAND,
+                    keys.clone(),
                 )?])
             })
         }
@@ -177,6 +188,7 @@ mod wiring_tests {
                 topology,
                 crate::BUILD.name,
                 crate::migrate::MIGRATE_COMMAND,
+                Arc::new(FieldKeys::new([7; 32], Vec::new()).unwrap()),
             )
             .unwrap();
             assert_eq!(service.name(), crate::SERVICE_NAME);

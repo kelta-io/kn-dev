@@ -342,3 +342,27 @@ fn a_distribution_package_seeds_its_setup_view() {
         "{kinds:?}"
     );
 }
+
+/// Kn-dev spec p5/13 C24: `nativeWrite` is core's own package's; a module package that declares it
+/// on a collection is refused, whatever its tier.
+#[test]
+fn native_write_is_core_only() {
+    let collection = json!({
+        "name": "acme-items",
+        "displayName": "Items",
+        "table": "acme_item",
+        "nativeWrite": {"module": "acme-example", "fields": ["name"]},
+        "fields": [{"name": "name", "type": "STRING"}],
+    })
+    .to_string();
+    let bytes = document(&[
+        ("package.json", manifest("acme-example")),
+        ("collections/acme-items.json", collection),
+    ]);
+    for (tier, source) in [(Tier::Tenant, Source::Fetched), (Tier::System, Source::Seed)] {
+        let problem = check(&bytes, "acme-example", "1.0.0", tier, source, 10).unwrap_err();
+        assert_eq!(problem.code(), "STRUCTURE");
+        assert_eq!(problem.entry(), Some("collections/acme-items.json"));
+        assert!(problem.detail().contains("nativeWrite"), "{}", problem.detail());
+    }
+}

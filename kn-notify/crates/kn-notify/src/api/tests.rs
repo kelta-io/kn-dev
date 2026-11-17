@@ -32,6 +32,76 @@ pub(crate) struct Core {
     pub(crate) jwks_reads: AtomicUsize,
     /// While set, the set answers 503.
     pub(crate) jwks_down: AtomicBool,
+    /// `email-suppressions` (kn-dev spec p5/13 C24): (tenant, address) → reason.
+    pub(crate) suppressions: Mutex<std::collections::BTreeMap<(Uuid, String), String>>,
+    /// The upsert bodies core received, in order.
+    pub(crate) upserts: Mutex<Vec<Value>>,
+    /// While set, the module-record routes answer 503.
+    pub(crate) records_down: AtomicBool,
+}
+async fn record_lookups(
+    State(core): State<Arc<Core>>,
+    Path((tenant, collection)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if core.records_down.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    assert_eq!(collection, "email-suppressions");
+    assert_eq!(body["field"], "address");
+    let address = body["value"].as_str().unwrap().to_ascii_lowercase();
+    let records: Vec<Value> = core
+        .suppressions
+        .lock()
+        .unwrap()
+        .get(&(tenant, address.clone()))
+        .map(|reason| json!({"id": Uuid::nil(), "address": address, "reason": reason}))
+        .into_iter()
+        .collect();
+    Json(json!({"records": records})).into_response()
+}
+async fn record_upserts(
+    State(core): State<Arc<Core>>,
+    Path((tenant, collection)): Path<(Uuid, String)>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    if !authorized(&headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if core.records_down.load(Ordering::SeqCst) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    assert_eq!(collection, "email-suppressions");
+    core.upserts.lock().unwrap().push(body.clone());
+    let address = body["match"]["value"].as_str().unwrap().to_owned();
+    let reason = body["create"]["reason"].as_str().unwrap().to_owned();
+    let mut all = core.suppressions.lock().unwrap();
+    let outcome = match all.get(&(tenant, address.clone())).cloned() {
+        None => {
+            all.insert((tenant, address), reason);
+            "created"
+        }
+        Some(old) => {
+            let widens = body["widen"]["when"]["in"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|value| value == &json!(old)));
+            if widens {
+                all.insert(
+                    (tenant, address),
+                    body["widen"]["set"]["reason"].as_str().unwrap().to_owned(),
+                );
+                "widened"
+            } else {
+                "unchanged"
+            }
+        }
+    };
+    Json(json!({"id": Uuid::nil(), "outcome": outcome})).into_response()
 }
 async fn module_call_jwks(State(core): State<Arc<Core>>, headers: HeaderMap) -> Response {
     if !authorized(&headers) {
@@ -107,6 +177,21 @@ async fn templates(
     // A tenant template without a secret variable, for the email step (kn-dev spec p3/10).
     if key == "case.opened" {
         return Json(json!({"key":key,"variants":[{"locale":"en","subject":"Case {{ number }}","html":"<p>Case {{ number }} for {{ recipient.email }}</p>","text":null,"variables":{"type":"object","properties":{"number":{"type":"string"}},"required":["number"],"additionalProperties":false},"version":3}]})).into_response();
+    }
+    // A bulk tenant template (kn-dev spec p5/13 C2).
+    if key == "news.weekly" {
+        return Json(json!({"key":key,"variants":[{"locale":"en","subject":"News","html":"<p>News</p>","text":null,"variables":{"type":"object","properties":{},"additionalProperties":false},"version":1,"transactional":false}]})).into_response();
+    }
+    // The unsubscribe pages (C10): English and German, `de` with a hostile body.
+    if let Some(page) = key.strip_prefix("notify.unsubscribe.") {
+        let locales = query.unwrap_or_default();
+        let mut variants = vec![
+            json!({"locale":"en","subject":format!("{page} <b>&</b>"),"html":format!("<p>en {page} {{{{ tenant.name }}}}</p>"),"text":null,"variables":{"type":"object","properties":{},"additionalProperties":false},"version":1}),
+        ];
+        if locales.contains("de") {
+            variants.push(json!({"locale":"de","subject":format!("de {page}"),"html":"<p>de</p><script>alert(1)</script><meta http-equiv=\"refresh\" content=\"0;url=https://evil.example.com\"><form action=\"https://evil.example.com\"><input name=\"x\"></form><a href=\"javascript:alert(1)\" onclick=\"x()\">j</a><a href=\"https://ok.example.com\" style=\"color:red\">ok</a><img src=\"https://evil.example.com/p.png\"><img src=\"data:image/png;base64,AA==\">","text":null,"variables":{"type":"object","properties":{},"additionalProperties":false},"version":1}));
+        }
+        return Json(json!({"key":key,"variants":variants})).into_response();
     }
     if key != "user.invite" {
         return StatusCode::NOT_FOUND.into_response();
@@ -300,6 +385,9 @@ impl Stack {
             module_keys: Mutex::new(Vec::new()),
             jwks_reads: AtomicUsize::new(0),
             jwks_down: AtomicBool::new(false),
+            suppressions: Mutex::new(std::collections::BTreeMap::new()),
+            upserts: Mutex::new(Vec::new()),
+            records_down: AtomicBool::new(false),
         });
         let (module_key, _) = kn_jose::SigningKey::generate().unwrap();
         core.module_keys
@@ -311,6 +399,14 @@ impl Stack {
             .route("/internal/principals/{tenant}/{user}", get(principal))
             .route("/internal/message-templates/{tenant}/{key}", get(templates))
             .route("/internal/modules/module-call-jwks", get(module_call_jwks))
+            .route(
+                "/internal/tenants/{id}/module-records/{collection}/lookups",
+                axum::routing::post(record_lookups),
+            )
+            .route(
+                "/internal/tenants/{id}/module-records/{collection}/upserts",
+                axum::routing::post(record_upserts),
+            )
             .with_state(core.clone());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -382,6 +478,7 @@ impl Stack {
             calls,
             Live::from_fn(move || flag.load(Ordering::Acquire)),
             crate::tls::Roots::webpki(),
+            test_keys(),
         );
         let served = Served::start(api.clone()).await;
         Self {
@@ -440,6 +537,24 @@ impl Stack {
                 "kn-assertion",
                 self.signer
                     .for_request(aud, tenant, Some(user), method.as_str(), path),
+            )
+    }
+    /// A request to a public route (kn-dev spec p5/13 C13): the edge's `tid`-only assertion.
+    pub(crate) fn public(
+        &self,
+        method: Method,
+        path_and_query: &str,
+        tenant: Uuid,
+    ) -> reqwest::RequestBuilder {
+        self.http
+            .request(
+                method.clone(),
+                format!("{}{path_and_query}", self.served.url),
+            )
+            .header(
+                "kn-assertion",
+                self.signer
+                    .for_request(AUDIENCE, tenant, None, method.as_str(), path_and_query),
             )
     }
     pub(crate) async fn stop(self) {
@@ -1107,4 +1222,9 @@ async fn a_repeated_run_id_is_safe(pool: PgPoolOptions, connect: PgConnectOption
         [("SENT".to_owned(), 1)]
     );
     stack.stop().await;
+}
+
+/// The field-key ring of the stand-in (kn-dev spec p5/13 C7).
+pub(crate) fn test_keys() -> Arc<core_protection::FieldKeys> {
+    Arc::new(core_protection::FieldKeys::new([7; 32], Vec::new()).unwrap())
 }

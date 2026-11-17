@@ -38,6 +38,7 @@ fn prepared(settings: &Settings<'_>) -> smtp::Prepared {
         &Secret::new("ada@example.com".to_owned()),
         &rendered,
         uuid::Uuid::now_v7(),
+        None,
     )
     .unwrap()
 }
@@ -254,8 +255,14 @@ async fn attempt_and_record(
         panic!("claim");
     };
     tx.commit().await.unwrap();
-    let prepared =
-        smtp::prepare(settings, &attempt.recipient, &attempt.rendered, attempt.id).unwrap();
+    let prepared = smtp::prepare(
+        settings,
+        &attempt.recipient,
+        &attempt.rendered,
+        attempt.id,
+        None,
+    )
+    .unwrap();
     let failure = smtp::attempt(settings, &trusted(), &core.client, core_timeout, prepared)
         .await
         .unwrap_err();
@@ -454,6 +461,7 @@ async fn deliver(
             text: None,
         },
         uuid::Uuid::now_v7(),
+        None,
     )?;
     smtp::deliver(
         &relay,
@@ -777,6 +785,7 @@ async fn last_error_holds_no_reply_text(pool: PgPoolOptions, connect: PgConnectO
         &attempt.recipient,
         &attempt.rendered,
         attempt.id,
+        None,
     )
     .unwrap();
     let failure = smtp::deliver(

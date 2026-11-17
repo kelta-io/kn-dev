@@ -72,7 +72,8 @@ test('the tool schemas are in the p1/04 subset and take exactly the five members
   assert.equal(tool.$defs.input.properties.variables['x-kn-widget'], 'template-variables')
   assert.equal(tool.$defs.input.properties.variables['x-kn-template-from'], 'templateKey')
   assert.ok(output({ id: '019a4b2c-3d4e-7f50-8a61-000000001006', status: 'QUEUED', locale: 'en' }))
-  assert.ok(!output({ id: 'x', status: 'SUPPRESSED', locale: 'en' }), 'no suppression in Phase 3')
+  assert.ok(output({ id: '019a4b2c-3d4e-7f50-8a61-000000001006', status: 'SUPPRESSED', locale: 'en' }), 'a suppressed send (kn-dev spec p5/13 C27)')
+  assert.ok(!output({ id: 'x', status: 'BOUNCED', locale: 'en' }), 'the closed status list')
 })
 
 test('owner is core for a core tool, module:<id> for a module action and absent on a flow row; no port kind (C2; p4/07 C30)', () => {

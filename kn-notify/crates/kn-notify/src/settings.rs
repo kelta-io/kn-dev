@@ -250,6 +250,46 @@ impl Values {
         let base = base.trim().trim_end_matches('/');
         (!base.is_empty()).then(|| format!("{base}/api/modules"))
     }
+    /// `platform.public-base-url` without a trailing `/`, or `None` while blank: the root of
+    /// the unsubscribe link (kn-dev spec p5/13 C6).
+    pub fn public_base_url(&self) -> Option<String> {
+        let base: String = self.view.get(PUBLIC_BASE_URL).ok()?;
+        let base = base.trim().trim_end_matches('/');
+        (!base.is_empty()).then(|| base.to_owned())
+    }
+    /// `notify.feedback.ses.topic-arns`: the tenant's SNS topics (kn-dev spec p5/13 C15).
+    pub fn feedback_topics(&self) -> Vec<String> {
+        self.get("notify.feedback.ses.topic-arns")
+    }
+    /// `notify.feedback.ses.cert-hosts` (C16).
+    pub fn feedback_cert_hosts(&self) -> Vec<String> {
+        self.get("notify.feedback.ses.cert-hosts")
+    }
+    /// `notify.feedback.ses.cert-subjects` (C17).
+    pub fn feedback_cert_subjects(&self) -> Vec<String> {
+        self.get("notify.feedback.ses.cert-subjects")
+    }
+    /// `notify.feedback.ses.min-signature-version` (C17): `1` or `2`.
+    pub fn feedback_min_signature_version(&self) -> u64 {
+        self.number("notify.feedback.ses.min-signature-version")
+    }
+    /// `notify.feedback.ses.cert-timeout-ms` (C17): the certificate and confirmation fetches.
+    pub fn feedback_cert_timeout(&self) -> Duration {
+        Duration::from_millis(self.number("notify.feedback.ses.cert-timeout-ms"))
+    }
+    /// `notify.feedback.ses.cert-cache-seconds` (C17).
+    pub fn feedback_cert_cache(&self) -> Duration {
+        Duration::from_secs(self.number("notify.feedback.ses.cert-cache-seconds"))
+    }
+    /// `notify.feedback.ses.max-age-seconds` (C14).
+    pub fn feedback_max_age(&self) -> Duration {
+        Duration::from_secs(self.number("notify.feedback.ses.max-age-seconds"))
+    }
+    /// The `net.egress.*` policy for the SNS fetches (C17, C18): `None` while a value does not
+    /// parse, which refuses every fetch.
+    pub fn egress_policy(&self) -> Option<kn_egress::Policy> {
+        self.tenant_route().policy
+    }
     /// An `at-most-inherited` cap: the tenant's value, never above the inherited one.
     fn capped(&self, key: &str) -> u64 {
         let effective = self.number(key);
@@ -474,8 +514,8 @@ mod tests {
     #[test]
     fn compiled_package_has_all_reviewed_defaults() {
         let definitions = definitions();
-        // 22, and kn-dev spec p5/12 Annex A's six relay settings.
-        assert_eq!(definitions.len(), 28);
+        // 22, kn-dev spec p5/12 Annex A's six relay settings and p5/13's seven feedback ones.
+        assert_eq!(definitions.len(), 35);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
@@ -602,6 +642,49 @@ mod tests {
             view: View::new(Arc::new(registry), Some(Arc::new(snapshot))),
             compiled: Arc::new(fallback_registry()),
         }
+    }
+    /// Kn-dev spec p5/13 C21: the feedback settings, their scopes and defaults.
+    #[test]
+    fn feedback_settings_definitions() {
+        use kn_settings::Scope;
+        let definitions = definitions();
+        let find = |key: &str| {
+            definitions
+                .iter()
+                .find(|definition| definition.key == key)
+                .unwrap()
+        };
+        let topics = find("notify.feedback.ses.topic-arns");
+        assert!(topics.allows(Scope::Tenant) && topics.guard);
+        assert_eq!(topics.write_permission, "MANAGE_EMAIL_RELAY");
+        for key in [
+            "notify.feedback.ses.cert-hosts",
+            "notify.feedback.ses.cert-subjects",
+            "notify.feedback.ses.min-signature-version",
+            "notify.feedback.ses.cert-timeout-ms",
+            "notify.feedback.ses.cert-cache-seconds",
+            "notify.feedback.ses.max-age-seconds",
+        ] {
+            let definition = find(key);
+            assert!(!definition.allows(Scope::Tenant), "{key}");
+            // The trust settings are guards; the timeouts and ages are not.
+            let trust = !key.ends_with("-ms") && !key.ends_with("-seconds");
+            assert_eq!(definition.guard, trust, "{key}");
+        }
+        let values = Values::of_registry(Registry::fallback(Vec::new()));
+        assert!(values.feedback_topics().is_empty());
+        assert_eq!(
+            values.feedback_cert_hosts(),
+            [
+                "sns.{region}.amazonaws.com",
+                "sns.{region}.amazonaws.com.cn"
+            ]
+        );
+        assert_eq!(values.feedback_cert_subjects(), ["sns.amazonaws.com"]);
+        assert_eq!(values.feedback_min_signature_version(), 2);
+        assert_eq!(values.feedback_cert_timeout(), Duration::from_secs(5));
+        assert_eq!(values.feedback_cert_cache(), Duration::from_secs(3600));
+        assert_eq!(values.feedback_max_age(), Duration::from_secs(3600));
     }
     #[test]
     fn tenant_can_only_lower_hourly_cap_even_for_legacy_stored_values() {

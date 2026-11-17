@@ -89,6 +89,13 @@
       "required": true,
       "description": "Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.",
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/settings/definition-schema.v1.schema.json"
+    },
+    {
+      "name": "transactional",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2)."
     }
   ]
 }

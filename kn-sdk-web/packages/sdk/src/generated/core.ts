@@ -4440,7 +4440,7 @@ export interface UiRoutesAttributes {
   readonly name: string;
   /**
    * path
-   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.
+   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.
    * @maxLength 200
    */
   readonly path: string;
@@ -4523,7 +4523,7 @@ export interface UiRoutesCreate {
     readonly name: string;
   /**
    * path
-   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.
+   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.
    * @maxLength 200
    */
     readonly path: string;
@@ -4599,7 +4599,7 @@ export interface UiRoutesUpdate {
     readonly name?: string;
   /**
    * path
-   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator.
+   * Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator.
    * @maxLength 200
    */
     readonly path?: string;

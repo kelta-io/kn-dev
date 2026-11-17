@@ -70,7 +70,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.3.0, so the crate is 2.3.0:
+  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.4.0, so the crate is 2.4.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite and reset) with
   it; without a brand they render as before.
@@ -172,13 +172,76 @@ handler are security paths: CODEOWNERS review.
   kn-protocol's `notify-contract.test.mjs` and kn-core's
   `core_modules::package::tests::a_distribution_package_seeds_its_setup_view` check the rows.
 
+## Suppression, one-click unsubscribe and SES feedback (spec p5/13, security path)
+
+[Spec p5/13](../specs/p5/13-suppression-unsubscribe-feedback.md); operators:
+[`docs/runbooks/feedback.md`](docs/runbooks/feedback.md). `src/unsubscribe/` (the token and the
+pages) and `src/feedback/` (the SNS verifier) are security paths: CODEOWNERS review.
+
+- **The list** is core's system collection `email-suppressions` (address lower case, unique;
+  reason `UNSUBSCRIBE`|`BOUNCE`|`COMPLAINT`|`MANUAL`). kn-notify reads and writes it only through
+  core's internal module-record routes (`core_client::suppression`, `::suppress`: `POST
+  /internal/tenants/{id}/module-records/email-suppressions/lookups|upserts`, internal token,
+  `notify.core-call.timeout-ms`). A `BOUNCE` upsert widens another reason; nothing else changes an
+  entry.
+- **The check** (`api::suppression`, in every send path: API, port, action) runs after the render:
+  core's template answer carries `transactional` (default true); bulk is `!transactional`.
+  `Reason::stops(bulk)`: `BOUNCE` stops all mail, the others bulk only. A stopped message is stored
+  `SUPPRESSED` (migration `0007`: `suppression_reason`, `bulk`), `attempts` 0, no bodies, no outbox
+  event, answered `201` (port and action output `status: SUPPRESSED`) and counted toward the caps.
+  A failed lookup is `503`. Retention deletes `SUPPRESSED` rows like `SENT` and `FAILED`.
+- **The headers** (`smtp::prepare`): a bulk attempt gets `List-Unsubscribe: <{public base}/{slug}/
+  notify/unsubscribe?t=…>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`; the token is
+  minted per attempt (`worker`, `delivery::unsubscribe_link`), never stored. A blank
+  `platform.public-base-url` fails `UNSUBSCRIBE_NOT_CONFIGURED` (permanent); a failed tenant read
+  `TENANT_UNAVAILABLE` (retried).
+- **The token** (`unsubscribe::token`): AES-256-GCM-SIV under `FieldKeys::unsubscribe_token_key`
+  (HKDF of the ring's master, salt `kn-notify/unsubscribe/v1`, info `token-key`), random 12-byte
+  nonce, AAD `kn-notify/unsubscribe/v1`; `base64url(1 ‖ kid(8) ‖ nonce ‖ sealed)`, at most 460
+  characters. It names the tenant, the message and the address; any failure to open is invalid.
+  `cli::read_split` and `kn serve` pass the ring (`Arc<FieldKeys>`) to `service`.
+- **`GET`/`HEAD`/`POST /{slug}/notify/unsubscribe?t=`** (`unsubscribe::page`, `::unsubscribe`;
+  edge route `notify.unsubscribe`, `auth: public`, profile `notify-page`): the tid-only assertion,
+  then an `ACTIVE` tenant of the path's slug, then a token of that tenant. `GET`/`HEAD` never write;
+  any `POST` (≤ 4096 bytes, else an empty `413`) upserts `UNSUBSCRIBE`. Pages: the tenant's
+  `notify.unsubscribe.{confirm,done,invalid,unavailable}` templates in the `Accept-Language`
+  variant, the subject text-escaped, the HTML through ammonia's allowlist (`sanitize`), else the
+  fixed English page; `400` invalid, `503` + `Retry-After: 60` unavailable. kn-notify sets every
+  page header itself, the CSP's `form-action` built from the public base (`headers`).
+- **`POST /{slug}/notify/ses-feedback`** (`feedback::ses_feedback`; edge route
+  `notify.ses-feedback`, `auth: public`): empty answers. In order: ≤ 512 KiB (`413`), the SNS shape
+  (`400`), the tenant's `notify.feedback.ses.topic-arns` (`403`), the signature version against
+  `min-signature-version`, the timestamp within `max-age-seconds` (and ≤ 300 s ahead), the
+  `SigningCertURL` (`cert_url`: `https`, a `cert-hosts` entry, `{region}` one label, path
+  `/SimpleNotificationService-*.pem`), each `403` before any fetch; then the certificate
+  (`signature::Certs`: through kn-egress under the platform `net.egress.*` policy, ≤ 16 KiB, single
+  flight, at most 4 fetches at once (`503` beyond), 32 entries, a failure remembered 60 s; the chain
+  to kn-notify's roots (webpki plus `KN_TLS_EXTRA_CA_FILE`), a SAN DNS name of `cert-subjects`,
+  RSA ≥ 2048) and the signature (`403`). Then: a `SubscriptionConfirmation` fetches its checked
+  `SubscribeURL` once; an `UnsubscribeConfirmation` is logged; a `Notification` upserts each
+  permanent-bounce recipient `BOUNCE` and each complaint recipient (not `not-spam`) `COMPLAINT`
+  (`parse_event`: at most 100, valid addresses only). A failed upsert is `503` + `Retry-After: 1`.
+- **Metrics**: `notify_unsubscribe_requests_total{method, outcome}`,
+  `notify_feedback_messages_total{type, outcome}`, `notify_messages_total{status="SUPPRESSED"}`.
+  No label or log line carries a tenant, an address, a topic or a token.
+- **Tests**: `unsubscribe::token::tests`, `unsubscribe::tests` (headers, locale, fixed page,
+  escaping, sanitizing, `503`, no logged address or token), `feedback::cert_url::tests`,
+  `feedback::signature::tests` (fixture-signed v1/v2 vectors with the test-only
+  `tests/fixtures/sns-*.test-only.pem` chain, key length, chain, subject, the cache),
+  `feedback::tests`, `delivery::tests::bulk_without_public_base_url_fails_unsubscribe_not_configured`,
+  `smtp::tests::bulk_mail_carries_one_click_unsubscribe`, `tools::it::suppressed_send_outputs_suppressed`,
+  `ports::it::suppressed_sends_count_toward_the_module_cap`, `settings::tests::feedback_settings_definitions`,
+  `metrics::tests::no_tenant_or_address_label`. The `api::tests` stand-in core serves the two
+  module-record routes, the bulk template `news.weekly` and the page templates. The black-box cases
+  are `acceptance/platform-modules/tests/{suppression,ses-feedback}.spec.ts`.
+
 ## Email log retention (spec p3/04, p4/07)
 
 [Spec p3/04](../specs/p3/04-retention.md) C14, C15.
 
 - **The job type.** `notify.email-log.retention` (`src/retention.rs`,
   `records/job-types.json` through the link, owner `module:kn-notify`; seeded row `email-log-retention`, 04:07 UTC,
-  in `records/scheduled-jobs.json`) deletes `SENT` and `FAILED` rows of `notify.email_message`
+  in `records/scheduled-jobs.json`) deletes `SENT`, `FAILED` and `SUPPRESSED` rows of `notify.email_message`
   created before `notify.log-retention.max-age-days` (1–3650, 90). `QUEUED` and `SENDING` rows are
   delivery work and stay at any age. It runs like core's retention types: dry-run until
   `notify.log-retention.dry-run` is off; oldest first in batches of core's `retention.batch-size`,

@@ -84,6 +84,7 @@ pub fn prepare(
     recipient: &Secret<String>,
     rendered: &Rendered,
     message: uuid::Uuid,
+    unsubscribe: Option<&str>,
 ) -> Result<Prepared, Failure> {
     if reserved_recipient(recipient.expose()) {
         return Err(Failure::ReservedRecipient);
@@ -123,6 +124,25 @@ pub fn prepare(
             HeaderName::new_from_ascii_str("Auto-Submitted"),
             "auto-generated".to_owned(),
         ));
+    // Bulk mail's one-click unsubscribe (kn-dev spec p5/13 C6, RFC 8058). The URL is built by
+    // `delivery::unsubscribe_link` from a base URL and a base64url token.
+    let builder = match unsubscribe {
+        Some(url) => {
+            if url.contains(['\r', '\n', '<', '>']) {
+                return Err(Failure::Protocol);
+            }
+            builder
+                .raw_header(HeaderValue::new(
+                    HeaderName::new_from_ascii_str("List-Unsubscribe"),
+                    format!("<{url}>"),
+                ))
+                .raw_header(HeaderValue::new(
+                    HeaderName::new_from_ascii_str("List-Unsubscribe-Post"),
+                    "List-Unsubscribe=One-Click".to_owned(),
+                ))
+        }
+        None => builder,
+    };
     let html = SinglePart::builder()
         .header(ContentType::TEXT_HTML)
         .body(rendered.html.expose().clone());
@@ -368,6 +388,7 @@ mod tests {
             &Secret::new("ada@example.com".to_owned()),
             &rendered(),
             uuid::Uuid::nil(),
+            None,
         )
         .unwrap();
         let mime = String::from_utf8(mail.message.formatted()).unwrap();
@@ -377,6 +398,37 @@ mod tests {
         assert!(mime.contains("multipart/alternative"));
         assert!(mime.contains("text/plain"));
         assert!(mime.contains("text/html"));
+        assert!(!mime.contains("List-Unsubscribe"));
+    }
+    #[test]
+    fn bulk_mail_carries_one_click_unsubscribe() {
+        let link = "https://kelta.example.com/acme/notify/unsubscribe?t=abc_-";
+        let mail = prepare(
+            &settings(),
+            &Secret::new("ada@example.com".to_owned()),
+            &rendered(),
+            uuid::Uuid::nil(),
+            Some(link),
+        )
+        .unwrap();
+        let mime = String::from_utf8(mail.message.formatted()).unwrap();
+        assert!(mime.contains(&format!("List-Unsubscribe: <{link}>")));
+        assert!(mime.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
+        for bad in [
+            "https://x.example.com/\r\nBcc: y",
+            "https://x.example.com/>",
+        ] {
+            assert!(matches!(
+                prepare(
+                    &settings(),
+                    &Secret::new("ada@example.com".to_owned()),
+                    &rendered(),
+                    uuid::Uuid::nil(),
+                    Some(bad)
+                ),
+                Err(Failure::Protocol)
+            ));
+        }
     }
     #[test]
     fn encoded_mime_limit_and_configuration_fail_before_network() {
@@ -384,12 +436,12 @@ mod tests {
         let mut settings = settings();
         settings.max_bytes = 10;
         assert!(matches!(
-            prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil()),
+            prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil(), None),
             Err(Failure::TooLarge)
         ));
         settings.host = None;
         assert!(matches!(
-            prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil()),
+            prepare(&settings, &recipient, &rendered(), uuid::Uuid::nil(), None),
             Err(Failure::RelayNotConfigured)
         ));
         assert!(matches!(
@@ -397,7 +449,8 @@ mod tests {
                 &settings,
                 &Secret::new("ada@sub.invalid".to_owned()),
                 &rendered(),
-                uuid::Uuid::nil()
+                uuid::Uuid::nil(),
+                None
             ),
             Err(Failure::ReservedRecipient)
         ));
@@ -420,6 +473,7 @@ mod tests {
             &Secret::new("ada@example.com".to_owned()),
             &rendered(),
             uuid::Uuid::nil(),
+            None,
         )
         .unwrap();
         assert_eq!(

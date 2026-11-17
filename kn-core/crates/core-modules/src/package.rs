@@ -275,6 +275,16 @@ pub fn check(
     if package.key() != id {
         return Err(Problem::IdMismatch);
     }
+    // Kn-dev spec p5/13 C24: `nativeWrite` is core's own package's, never a module's.
+    if let Some(spec) = package.collections.iter().find(|spec| spec.native_write.is_some()) {
+        return Err(Problem::Structure {
+            entry: Some(format!("collections/{}.json", spec.name)),
+            detail: format!(
+                "collections/{}.json: nativeWrite is declared by core's own package only",
+                spec.name
+            ),
+        });
+    }
     Ok(Checked { files, package, routes })
 }
 

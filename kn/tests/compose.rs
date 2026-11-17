@@ -47,6 +47,10 @@ const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 /// test overlays trust (the stand-in's, then the fixture's, then, spec p5/12, the relay
 /// stand-in's).
 const FIXTURE_CA: &str = "acceptance/modules/support/certs/ca.test-only.pem";
+/// Spec p5/13 Annex B: the SNS fixture's test-only CA, its one host and the entry that resolves it.
+const SNS_CA: &str = "acceptance/platform-modules/support/certs/ca.test-only.pem";
+const SNS_HOST: &str = "sns-fixture";
+const SNS_HOST_ENTRY: &str = "sns-fixture:host-gateway";
 /// Spec p5/12 → The relay stand-in: its definition, its test-only CA and its one host.
 const RELAY_FILE: &str = "compose/mailpit-relay.yaml";
 const RELAY_CA: &str = "compose/mailpit-relay/certs/ca.test-only.pem";
@@ -1332,15 +1336,16 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let stand_in = std::fs::read_to_string(root().join(STAND_IN_CA)).unwrap();
     let fixture = std::fs::read_to_string(root().join(FIXTURE_CA)).unwrap();
     let relay = std::fs::read_to_string(root().join(RELAY_CA)).unwrap();
+    let sns = std::fs::read_to_string(root().join(SNS_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}{relay}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, then {RELAY_CA} (compose.p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}{sns}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, then {SNS_CA} (compose.p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        3,
+        4,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1442,6 +1447,44 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
             "{name}: only the Phase 5 test overlay runs {SERVICE}"
         );
     }
+}
+
+/// Spec p5/13 Annex B: only the all-in-one Phase 5 test overlay resolves `sns-fixture`, on `kn`
+/// (whose kn-notify fetches from it), and no file names it otherwise; its CA permits that one
+/// name, and no CA key is committed beside it.
+#[test]
+fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
+    const OVERLAY: &str = "compose.p5.test.yaml";
+    for name in compose_files() {
+        let named = mentions_of(&load(&name), SNS_HOST);
+        if name == OVERLAY {
+            assert_eq!(
+                named,
+                [("services.kn.extra_hosts.0".to_owned(), SNS_HOST_ENTRY.to_owned())],
+                "{name}"
+            );
+        } else {
+            assert!(named.is_empty(), "{name} names the SNS fixture: {named:?}");
+        }
+    }
+    let dir = root().join(SNS_CA);
+    let mut files: Vec<String> = std::fs::read_dir(dir.parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "ca.test-only.pem",
+            "sns-fixture-key.test-only.pem",
+            "sns-fixture.test-only.pem",
+            "sns-signing-key.test-only.pem",
+            "sns-signing.test-only.pem"
+        ],
+        "the CA's key is never written there (gen-certs.sh)"
+    );
+    assert!(!std::fs::read_to_string(dir).unwrap().contains("PRIVATE KEY"));
 }
 
 /// Spec p4/01 C24: no install resolves the module fixture or trusts the bundle. Only the Phase 4

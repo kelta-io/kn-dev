@@ -19,6 +19,8 @@ async fn templates_are_fresh_versioned_tenant_scoped_and_validated(pool: PgPoolO
     let (status, initial) = h.internal(Method::GET, &internal, Some(TOKEN), None).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(initial["variants"][0]["version"], 1);
+    // Kn-dev spec p5/13 C2: a template saved without `transactional` is transactional.
+    assert_eq!(initial["variants"][0]["transactional"], true);
     let original = initial["variants"][0]["subject"].clone();
     for token in [None, Some("wrong")] {
         let (status, body) = h

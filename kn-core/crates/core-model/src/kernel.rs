@@ -143,6 +143,7 @@ fn collection(name: &str, display_name: &str, table: &str, kind: Kind, fields: V
         read_only: false,
         module_write: None,
         writable_by: None,
+        native_write: None,
         field_grants: true,
         tenancy: Tenancy::Tenant,
         kind,

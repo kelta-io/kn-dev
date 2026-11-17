@@ -103,6 +103,8 @@ MODULE_FIXTURE_HOST=module-fixture:8443
 # the relay stand-in's SMTP as kn-notify reaches it (compose/mailpit-relay.yaml).
 TENANT_RELAY=gate-relay
 RELAY_STAND_IN_HOST=mailpit-relay:587
+SNS_FIXTURE_NAME=sns-fixture
+SNS_FIXTURE_HOST=sns-fixture:8444
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -272,6 +274,21 @@ allow_egress_host() {
   hosts="$(jq -c --arg h "$1" '(.data.attributes.value // []) + [$h]' "$WORK/egress")" \
     || die "net.egress.allowed-hosts holds no list"
   put_setting net.egress.allowed-hosts "$hosts"
+}
+
+# add_to_list <key> <entry>: adds the entry to the platform value of a list setting, keeping the
+# entries it holds; a value that lists it is not written (spec p5/13 Annex B).
+add_to_list() {
+  local status entries
+  status="$(api platform "$WORK/list" GET "$PLATFORM_BASE" "/api/admin/settings/$1")"
+  [[ "$status" == 200 ]] || die "GET $1 answered $status $(errors_of "$WORK/list")"
+  if jq -e --arg e "$2" '.data.attributes.value | index($e)' "$WORK/list" >/dev/null; then
+    step "$1 already lists $2"
+    return 0
+  fi
+  entries="$(jq -c --arg e "$2" '(.data.attributes.value // []) + [$e]' "$WORK/list")" \
+    || die "$1 holds no list"
+  put_setting "$1" "$entries"
 }
 
 b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
@@ -475,6 +492,10 @@ if ((KN_PHASE >= 4)); then
 fi
 if ((KN_PHASE >= 5)); then
   allow_egress_host "$RELAY_STAND_IN_HOST"
+  # Spec p5/13 Annex B: kn-notify fetches the SNS fixture's signing certificate and confirmations.
+  allow_egress_host "$SNS_FIXTURE_HOST"
+  add_to_list notify.feedback.ses.cert-hosts "$SNS_FIXTURE_HOST"
+  add_to_list notify.feedback.ses.cert-subjects "$SNS_FIXTURE_NAME"
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"

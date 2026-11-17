@@ -490,6 +490,48 @@ pub async fn find_by(
     rows.iter().map(|r| to_record(collection, r)).collect()
 }
 
+/// At most `limit` records of `collection` whose `field` equals `value`, by id; on a `string` or
+/// `text` field the two compare with ASCII letters case-folded (kn-dev spec p5/13 C24: a native
+/// module's lookup), any other byte as it is.
+pub async fn find_folded(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    field: &str,
+    value: &Value,
+    limit: usize,
+) -> Result<Vec<Record>, WriteError> {
+    const UPPER: &str = "'ABCDEFGHIJKLMNOPQRSTUVWXYZ'";
+    const LOWER: &str = "'abcdefghijklmnopqrstuvwxyz'";
+    let field = collection
+        .field(field)
+        .ok_or_else(|| WriteError::Internal(format!("{} has no field {field}", collection.name())))?;
+    let mut qb = QueryBuilder::new(format!(
+        "SELECT {} FROM {} AS t",
+        row_json(collection),
+        table_of(tx, collection)?
+    ));
+    push_where(&mut qb, tx, collection)?;
+    push_shared(&mut qb, collection);
+    let text = matches!(field.storage(), StorageType::String | StorageType::Text) && !field.config().many;
+    match value {
+        Value::String(value) if text => {
+            qb.push(format!(
+                " AND translate(t.{}, {UPPER}, {LOWER}) = ",
+                quote(&field.column)
+            ));
+            qb.push_bind(value.to_ascii_lowercase());
+        }
+        _ => {
+            qb.push(format!(" AND t.{} = ", quote(&field.column)));
+            push_value(&mut qb, field, value)?;
+        }
+    }
+    qb.push(" ORDER BY t.\"id\" LIMIT ");
+    qb.push_bind(i64::try_from(limit).unwrap_or(i64::MAX));
+    let rows: Vec<String> = on_conn!(tx, |conn| qb.build_query_scalar().fetch_all(conn).await)?;
+    rows.iter().map(|r| to_record(collection, r)).collect()
+}
+
 /// Every record of `collection` in the transaction's tenant, by id.
 pub async fn list(tx: &mut Tx<'_, '_>, collection: &Collection) -> Result<Vec<Record>, WriteError> {
     let mut qb = QueryBuilder::new(format!(

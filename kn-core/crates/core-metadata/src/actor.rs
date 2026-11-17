@@ -83,6 +83,7 @@ enum Purpose {
     UiReset,
     Approvals,
     ModuleHost,
+    NativeModule,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -170,6 +171,11 @@ impl PlatformWriter {
     /// A module install's service principal: its `SERVICE` user, its service profile and that
     /// profile's grants (kn-dev spec p4/02 C14–C16; core-modules). The only writer of them.
     pub const MODULE_HOST: Self = Self(Purpose::ModuleHost);
+    /// A native distribution module's record writes through core's internal module-record routes
+    /// (kn-dev spec p5/13 C24; kn-core): only a collection core's package marks `nativeWrite`, and
+    /// only its listed fields, which it may supply even when `systemMaintained`
+    /// ([`crate::Request`]'s maintained-field check reads them from the collection).
+    pub const NATIVE_MODULE: Self = Self(Purpose::NativeModule);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -186,6 +192,7 @@ impl PlatformWriter {
             Purpose::UiReset => "ui-reset",
             Purpose::Approvals => "approvals",
             Purpose::ModuleHost => "module-host",
+            Purpose::NativeModule => "native-module",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -203,6 +210,7 @@ impl PlatformWriter {
             Purpose::UiReset => &Actor::Platform(Self::UI_RESET),
             Purpose::Approvals => &Actor::Platform(Self::APPROVALS),
             Purpose::ModuleHost => &Actor::Platform(Self::MODULE_HOST),
+            Purpose::NativeModule => &Actor::Platform(Self::NATIVE_MODULE),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -220,6 +228,7 @@ impl PlatformWriter {
             Self::UI_RESET,
             Self::APPROVALS,
             Self::MODULE_HOST,
+            Self::NATIVE_MODULE,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -238,7 +247,8 @@ impl PlatformWriter {
             | Purpose::PackageInstall
             | Purpose::Converter
             | Purpose::UiReset
-            | Purpose::ModuleHost => false,
+            | Purpose::ModuleHost
+            | Purpose::NativeModule => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -253,6 +263,9 @@ impl PlatformWriter {
             // A user collection's fields are `Request::approval_outcome`'s (C9).
             Purpose::Approvals => APPROVAL_FIELDS,
             Purpose::ModuleHost => MODULE_HOST_FIELDS,
+            // A collection's `nativeWrite.fields` (kn-dev spec p5/13 C24): the pipeline's check
+            // reads them from the collection, which this name-only check does not hold.
+            Purpose::NativeModule => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

@@ -131,6 +131,7 @@ async fn committed_outbox_reaches_smtp_and_parts_clear_before_ack(
         settings,
         no_core(),
         crate::tls::Roots::webpki(),
+        crate::api::tests::test_keys(),
     );
     let worker_stop = CancellationToken::new();
     let cancel = worker_stop.clone();
@@ -238,6 +239,7 @@ async fn abandoned_live_lease_defers_work_then_recovers_after_expiry(
         settings,
         no_core(),
         crate::tls::Roots::webpki(),
+        crate::api::tests::test_keys(),
     );
     worker.deliver(message).await.unwrap();
     let mut stream = js.get_stream(queue::NAME).await.unwrap();
@@ -301,6 +303,7 @@ async fn broker_outage_does_not_stop_the_worker(pool: PgPoolOptions, connect: Pg
         settings,
         no_core(),
         crate::tls::Roots::webpki(),
+        crate::api::tests::test_keys(),
     );
     let stop = CancellationToken::new();
     let token = stop.clone();
