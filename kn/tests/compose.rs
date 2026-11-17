@@ -1820,7 +1820,7 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
         ("compose.p5.test.yaml", &["kn"]),
         (
             "compose.split.p5.test.yaml",
-            &["kn-core", "kn-edge", "kn-identity", "kn-notify", "kn-observability"],
+            &["kn-core", "kn-edge", "kn-identity", "kn-notify"],
         ),
     ];
     let shared = load(FILE);

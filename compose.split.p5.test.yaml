@@ -2,7 +2,9 @@
 # split test stacks: the telemetry backends (compose/lgtm.yaml) and OTEL_EXPORTER_OTLP_ENDPOINT on
 # every platform service, so each one exports its spans, metrics and logs to http://lgtm:4318 and
 # kn-observability reads them back from Tempo and Loki. Only the platform's own processes get the
-# endpoint (spec C33); the migrate jobs export nothing.
+# endpoint (spec C33); the migrate jobs export nothing. kn-observability joins the split stack
+# (compose.split.p5.yaml, KN_OBSERVABILITY_IMAGE) once distribution.yaml pins its image: a compose
+# file may read only the image variables `scripts/distribution.py env` exports.
 #
 #   docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
 #     -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
@@ -24,8 +26,5 @@ services:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
   kn-notify:
-    environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
-  kn-observability:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318

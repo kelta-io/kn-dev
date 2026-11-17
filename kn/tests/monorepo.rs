@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 /// The binaries that become images (spec ops/monorepo D8).
-const IMAGE_BINARIES: &[&str] = &["kn", "kn-core", "kn-identity", "kn-edge", "kn-notify"];
+const IMAGE_BINARIES: &[&str] = &["kn", "kn-core", "kn-identity", "kn-edge", "kn-notify", "kn-observability"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf()
@@ -70,7 +70,7 @@ fn one_cargo_graph() {
         );
         areas.push(dir);
     }
-    for area in ["kn-sdk-rust", "kn-core", "kn-identity", "kn-edge", "kn-notify"] {
+    for area in ["kn-sdk-rust", "kn-core", "kn-identity", "kn-edge", "kn-notify", "kn-observability"] {
         let dir = root.join(area);
         for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {
             assert!(!dir.join(f).exists(), "{area}/{f}: one of each lives at the repo root");

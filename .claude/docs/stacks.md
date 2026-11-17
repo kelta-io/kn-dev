@@ -366,9 +366,10 @@ Spec p5/17 C32, C33 → the telemetry backends: `compose/lgtm.yaml` defines `lgt
 on 3200, Loki on 3100, on the stack's network only, no published port. `compose.p5.test.yaml`
 (all-in-one) and `compose.split.p5.test.yaml` (split, layered after `compose.split.p5.yaml`)
 include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platform's own services
-only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`, `kn-observability`).
-`compose.split.p5.yaml` runs `kn-observability` (`KN_OBSERVABILITY_IMAGE`) and names it in
-`KN_NATIVE_MODULE_URLS` on `kn-core`. `scripts/stack-origin.sh` with `KN_PHASE=5` (which
+only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`). The split stack gets
+`kn-observability` (`KN_OBSERVABILITY_IMAGE`, and its entry in `kn-core`'s `KN_NATIVE_MODULE_URLS`)
+once `distribution.yaml` pins its image: a compose file reads only the variables
+`scripts/distribution.py env` exports. `scripts/stack-origin.sh` with `KN_PHASE=5` (which
 `fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
 `observability.logs.query-url` = `http://lgtm:3100`, writing nothing when they already hold them.
 No other file runs `lgtm` or sets the endpoint

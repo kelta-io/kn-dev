@@ -36,6 +36,7 @@ kn-edge-core = {workspace = true}
 kn-identity = {workspace = true}
 kn-identity-admin = {workspace = true}
 kn-notify = {workspace = true}
+kn-observability = {workspace = true}
 kn-nats = {workspace = true}
 kn-service = {workspace = true}
 # `kn config bundle`: a bundle is gzip (spec p2/36).

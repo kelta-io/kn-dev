@@ -43,6 +43,7 @@ pub const DECLARED_VARS: &[ServiceVars] = &[
     kn_core::config::VARS,
     kn_identity::config::VARS,
     kn_notify::config::VARS,
+    kn_observability::config::VARS,
     kn_edge_core::bootstrap::VARS,
 ];
 
@@ -51,6 +52,7 @@ pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
     (kn_core::BUILD.name, kn_core::SERVICE_NAMES),
     (kn_identity::BUILD.name, kn_identity::SERVICE_NAMES),
     (kn_notify::BUILD.name, kn_notify::SERVICE_NAMES),
+    (kn_observability::BUILD.name, kn_observability::SERVICE_NAMES),
     (kn_edge::BUILD.name, EDGE_SERVICE_NAMES),
 ];
 
@@ -70,13 +72,17 @@ pub fn migrations() -> Vec<Migrations> {
 /// `KN_REVOCATIONS`), then identity's `provision-identity-buckets` (spec p1/09a; from p1/09b it
 /// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`), then kn-notify's
 /// `provision-notify-stream` and `seed-notify-module` (spec p4/07 C27: kn-notify registers its own
-/// module version, `origin: distribution`, through kn-core's `module_seed`). The edge has no
+/// module version, `origin: distribution`, through kn-core's `module_seed`), then
+/// kn-observability's `seed-module` (spec p5/17 C9). The edge has no
 /// schema and no step of its own: core's steps write its routes, route policies and settings
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
     let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name, segments);
     steps.extend(kn_identity::migrate::steps(nats.clone(), BUILD.name));
     steps.extend(kn_notify::migrate::steps(nats, BUILD.name));
+    // Kn-dev spec p5/17 C9, C28: kn-observability has no schema; `seed-module` registers its
+    // version, after kn-notify's.
+    steps.extend(kn_observability::migrate::steps());
     steps
 }
 
@@ -97,6 +103,24 @@ mod tests {
     use kn_service::Service;
 
     use super::*;
+
+    /// Spec p5/17 C32: kn-observability is a split binary of its own and a service of `kn`, its
+    /// variables are declared, and its `seed-module` step runs after kn-notify's.
+    #[tokio::test]
+    async fn observability_is_a_split_binary_and_a_service() {
+        assert!(
+            SPLIT_BINARIES
+                .iter()
+                .any(|(binary, names)| *binary == kn_observability::BUILD.name
+                    && *names == kn_observability::SERVICE_NAMES)
+        );
+        assert!(DECLARED_VARS.iter().any(|vars| vars.service == kn_observability::config::VARS.service));
+        let wired: Vec<String> = serve::tests::wired_services()
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect();
+        assert!(wired.iter().any(|name| name == kn_observability::SERVICE_NAME), "{wired:?}");
+    }
 
     #[tokio::test]
     async fn all_in_one_runs_the_union_of_split_services() {
@@ -248,11 +272,12 @@ mod tests {
         );
     }
 
-    /// Spec p4/07 C27: core's steps come first, from `provision-streams`, and kn-notify's
-    /// `seed-notify-module` runs last, right after `provision-notify-stream`, so kn-notify's
-    /// version is registered once core's seed and identity's buckets exist.
+    /// Spec p4/07 C27: core's steps come first, from `provision-streams`, then kn-notify's
+    /// `seed-notify-module` right after `provision-notify-stream`, so kn-notify's version is
+    /// registered once core's seed and identity's buckets exist; kn-observability's
+    /// `seed-module` runs last (spec p5/17 C32).
     #[test]
-    fn steps_end_with_notify_registering_its_own_version() {
+    fn steps_end_with_the_modules_registering_their_own_versions() {
         let nats = kn_config::NatsBootstrap::from_vars([("NATS_URL", "nats://nats:4222")])
             .unwrap()
             .nats;
@@ -260,11 +285,12 @@ mod tests {
         assert_eq!(names.first(), Some(&kn_core::migrate::PROVISION_STREAMS), "{names:?}");
         assert!(names.contains(&kn_core::module_seed::SEED_STEP), "{names:?}");
         assert_eq!(
-            names[names.len() - 3..],
+            names[names.len() - 4..],
             [
                 kn_identity::migrate::PROVISION_BUCKETS,
                 kn_notify::migrate::PROVISION_STREAM,
                 kn_notify::migrate::SEED_MODULE,
+                kn_observability::migrate::SEED_MODULE,
             ],
             "{names:?}"
         );
