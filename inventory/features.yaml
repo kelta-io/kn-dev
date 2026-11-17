@@ -4311,8 +4311,9 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC provider › *"
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC sign-in › *"
     - "kn-acc:ui/tests/admin/customization/oidc-providers.spec.ts"
+    - "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts"
   notes: |
-    planned: slice p5/06
+    planned: slice p5/06 (spec reviewed, specs/p5/06-oidc-federation.md)
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
 
 - id: identity.saml-sso
@@ -7249,10 +7250,12 @@
     - "cli-command:flows webhook-url"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts"
   notes: |
     finding: no CLI smoke test covers the 13 flow commands.
     planned: slice p5/21
+    spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17): flow runs as `kelta flow-runs`; definitions, publish, versions and webhook-url are slice p5/20's `flows` config type (spec p3/02 C4, p3/14 C14).
 
 - id: cli.record-commands
   name: "CLI record commands"
@@ -7280,8 +7283,10 @@
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › --raw returns the JSON:API envelope"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › destructive command without --yes is refused off-TTY with exit 2"
     - "kn-acc:ui/tests/admin/cli-smoke.spec.ts › kelta CLI smoke › records list works against a system collection with pagination"
+    - "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts"
   notes: |
     planned: slice p5/21
+    spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17). Not built here: `records bulk` waits for `core.query.atomic-operations` (later); `records semantic-search` moved out with `ai.semantic-search`.
 
 - id: cli.admin-commands
   name: "CLI admin commands: users, tokens, limits, tenants, audit, notifications"
@@ -7312,10 +7317,12 @@
     - "cli-command:notifications list"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts"
   notes: |
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
     planned: slice p5/21
+    spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17). Not built here: `users portal-invite` (slice p5/10), `notifications list` (with `notify.in-app-notifications`, later), `tenants bootstrap-token` (replaced by claim links, spec §4).
 
 - id: cli.metadata-commands
   name: "CLI metadata, promotion and sandbox commands"
