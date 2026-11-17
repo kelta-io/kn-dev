@@ -86,7 +86,10 @@ dist() { "$PY" "$ROOT/scripts/distribution.py" --file "$DIST" "$@"; }
 phase_matches() {
   local selected
   selected="$(dist get phase)" || die "cannot read distribution phase" 2
-  [[ "$selected" == "$PHASE" ]] || die "distribution phase $selected differs from gate phase $PHASE" 2
+  [[ "$selected" =~ ^[1-9][0-9]*$ ]] || die "distribution phase $selected is not a phase number" 2
+  # An earlier phase's list may run on a later pin: phase n's cases still hold at phase n+1. A gate
+  # phase above the distribution's would run cases the pinned images were never built for.
+  ((PHASE <= selected)) || die "gate phase $PHASE is above distribution phase $selected" 2
   # D7.7: the tests are this checkout's; a current-form platform is this commit or an earlier one.
   local commit
   if commit="$(dist get platform.commit 2>/dev/null)"; then
