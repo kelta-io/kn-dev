@@ -284,8 +284,12 @@ computed property of each item, so slice 20 exports by rule and never by type li
 - **`personal`**: stays in the item shape and is always `false` (spec p2/22 C10): the items API and
   the graph never list a row with a non-null value in the type's `x-kn-personal` field, because a
   row's privacy must hold against `VIEW_SETUP`. G2 skips a personal dependant.
-- **`inTree`** = not `personal` and (provenance `tenant`, or a package provenance with
-  `modified`). `platform` items are never in the tree: they follow the item that made them.
+- **`inTree`** = not `personal`, of a writable type (not `readOnly`), and (provenance `tenant`,
+  or a package provenance with `modified`). `platform` items are never in the tree: they follow
+  the item that made them. A `readOnly` type's rows never are either (amended 2026-11-16): a tree
+  names only what a plan may write (spec p2/31 R7), and a seeded catalog row reads `modified` when
+  its seed changed after install, which no tenant edit caused. Before, `kn config pull` wrote such
+  rows and the full plan of the pulled tree answered `422 ITEM_NOT_WRITABLE`.
 - **Setting values** are `setting-values` items: tenant-scope values are in the tree, except
   `protected` and platform-exposure values, which are platform-managed (spec p2/31 C14), and
   values of a `local` definition, which are the environment's own (spec p3/15 C2); profile
