@@ -151,7 +151,8 @@ jobs:
       - uses: ./.github/actions/rust-setup
         timeout-minutes: 10
         with:
-          tools: cargo-semver-checks
+          # The export runs the mirror's tests with nextest (scripts/monorepo/export.sh).
+          tools: cargo-semver-checks,cargo-nextest
       - name: semver-checks against the last SDK release
         timeout-minutes: 30
         run: |
