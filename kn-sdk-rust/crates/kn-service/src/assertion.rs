@@ -255,6 +255,74 @@ impl AssertionKeys {
     fn get(&self, kid: &str) -> Option<&VerifyingKey> {
         self.keys.iter().find(|(listed, _)| listed == kid).map(|(_, key)| key)
     }
+
+    /// Steps 1–4: the header once, a compact ES256 JWS with a listed `kid`, its signature.
+    fn signed_claims(&self, headers: &HeaderMap) -> Result<Claims, AssertionError> {
+        // 1. Exactly one header value.
+        let mut values = headers.get_all(HEADER).iter();
+        let (Some(value), None) = (values.next(), values.next()) else {
+            return Err(AssertionError::Missing);
+        };
+        let token = value.to_str().map_err(|_| AssertionError::Malformed("not ASCII"))?;
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(AssertionError::Malformed("too long"));
+        }
+
+        // 2. Compact JWS, ES256, with a kid.
+        let mut parts = token.split('.');
+        let (Some(header_b64), Some(payload_b64), Some(signature_b64), None) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+        else {
+            return Err(AssertionError::Malformed("not a compact JWS"));
+        };
+        let header_json = decode_part(header_b64)?;
+        let payload_json = decode_part(payload_b64)?;
+        let signature_bytes = decode_part(signature_b64)?;
+        let header: JoseHeader = serde_json::from_slice(&header_json)
+            .map_err(|_| AssertionError::Malformed("header is not a JOSE header"))?;
+        if header.alg != "ES256" {
+            return Err(AssertionError::Malformed("alg is not ES256"));
+        }
+        if header.crit.is_some() {
+            return Err(AssertionError::Malformed("crit is not supported"));
+        }
+        let kid = header
+            .kid
+            .filter(|kid| !kid.is_empty())
+            .ok_or(AssertionError::Malformed("no kid"))?;
+
+        // 3. A listed key.
+        let key = self.get(&kid).ok_or(AssertionError::UnknownKey)?;
+
+        // 4. The signature over `header.payload`.
+        let signature = Signature::from_slice(&signature_bytes).map_err(|_| AssertionError::BadSignature)?;
+        let signing_input = &token[..header_b64.len() + 1 + payload_b64.len()];
+        key.verify(signing_input.as_bytes(), &signature)
+            .map_err(|_| AssertionError::BadSignature)?;
+
+        let claims: Claims = serde_json::from_slice(&payload_json)
+            .map_err(|_| AssertionError::Malformed("claims are not of the expected types"))?;
+        Ok(claims)
+    }
+
+    /// Whether the request carries an assertion the edge signed with a listed key, issued by the
+    /// edge and inside its lifetime (steps 1–5 and 7–9; the audience, the tenant and the target
+    /// are the handler's [`Verifier::verify`]). The listener asks it before a request's span
+    /// starts, so only an edge-forwarded request's `traceparent` joins the edge's trace (kn-dev
+    /// spec p5/17 C3).
+    pub fn signed_by_edge(&self, headers: &HeaderMap, now_unix: i64) -> bool {
+        let Ok(claims) = self.signed_claims(headers) else {
+            return false;
+        };
+        let (Some(iat), Some(exp)) = (claims.iat, claims.exp) else {
+            return false;
+        };
+        claims.iss.as_deref() == Some(ISSUER)
+            && exp >= iat
+            && exp.saturating_sub(iat) <= MAX_LIFETIME_SECS
+            && now_unix <= exp.saturating_add(CLOCK_SKEW_SECS)
+            && iat <= now_unix.saturating_add(CLOCK_SKEW_SECS)
+    }
 }
 
 impl fmt::Debug for AssertionKeys {
@@ -310,50 +378,8 @@ impl Verifier {
         uri: &Uri,
         now_unix: i64,
     ) -> Result<Assertion, AssertionError> {
-        // 1. Exactly one header value.
-        let mut values = headers.get_all(HEADER).iter();
-        let (Some(value), None) = (values.next(), values.next()) else {
-            return Err(AssertionError::Missing);
-        };
-        let token = value.to_str().map_err(|_| AssertionError::Malformed("not ASCII"))?;
-        if token.len() > MAX_TOKEN_BYTES {
-            return Err(AssertionError::Malformed("too long"));
-        }
-
-        // 2. Compact JWS, ES256, with a kid.
-        let mut parts = token.split('.');
-        let (Some(header_b64), Some(payload_b64), Some(signature_b64), None) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            return Err(AssertionError::Malformed("not a compact JWS"));
-        };
-        let header_json = decode_part(header_b64)?;
-        let payload_json = decode_part(payload_b64)?;
-        let signature_bytes = decode_part(signature_b64)?;
-        let header: JoseHeader = serde_json::from_slice(&header_json)
-            .map_err(|_| AssertionError::Malformed("header is not a JOSE header"))?;
-        if header.alg != "ES256" {
-            return Err(AssertionError::Malformed("alg is not ES256"));
-        }
-        if header.crit.is_some() {
-            return Err(AssertionError::Malformed("crit is not supported"));
-        }
-        let kid = header
-            .kid
-            .filter(|kid| !kid.is_empty())
-            .ok_or(AssertionError::Malformed("no kid"))?;
-
-        // 3. A listed key.
-        let key = self.keys.get(&kid).ok_or(AssertionError::UnknownKey)?;
-
-        // 4. The signature over `header.payload`.
-        let signature = Signature::from_slice(&signature_bytes).map_err(|_| AssertionError::BadSignature)?;
-        let signing_input = &token[..header_b64.len() + 1 + payload_b64.len()];
-        key.verify(signing_input.as_bytes(), &signature)
-            .map_err(|_| AssertionError::BadSignature)?;
-
-        let claims: Claims = serde_json::from_slice(&payload_json)
-            .map_err(|_| AssertionError::Malformed("claims are not of the expected types"))?;
+        // 1.–4.
+        let claims = self.keys.signed_claims(headers)?;
 
         // 5. Issuer. 6. Audience, as one string.
         if claims.iss.as_deref() != Some(ISSUER) {
@@ -452,6 +478,13 @@ impl Verifier {
             Some(Ok(address)) => Some(address),
             Some(Err(_)) => return Err(AssertionError::Malformed("cip is not an address")),
         };
+
+        // The verified tenant and user stamp the request's span (kn-dev spec p5/17 C3).
+        let span = tracing::Span::current();
+        kn_telemetry::tenant::record(&span, tenant);
+        if let Some(subject) = subject {
+            span.record("kn.user.id", tracing::field::display(subject));
+        }
 
         Ok(Assertion {
             tenant,
@@ -807,6 +840,56 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(HEADER, HeaderValue::from_str(token).unwrap());
         headers
+    }
+
+    /// kn-dev spec p5/17 C3: the verified tenant and user stamp the span the handler runs in.
+    #[test]
+    fn verified_tid_stamps_the_request_span() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let subscriber = tracing_subscriber::registry().with(kn_telemetry::tenant::TenantLayer::for_tests());
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("http.request", kn.user.id = tracing::field::Empty);
+            let _entered = span.enter();
+            let signer = TestSigner::new();
+            let verifier = Verifier::new(signer.keys(), AUD);
+            verify_at(&verifier, &signer.sign_claims(&claims()), NOW).unwrap();
+            assert_eq!(kn_telemetry::tenant::current(&span), Some(tenant()));
+            let child = tracing::info_span!("child");
+            assert_eq!(kn_telemetry::tenant::current(&child), Some(tenant()));
+        });
+    }
+
+    #[test]
+    fn unverified_request_has_no_tenant() {
+        use tracing_subscriber::layer::SubscriberExt as _;
+        let subscriber = tracing_subscriber::registry().with(kn_telemetry::tenant::TenantLayer::for_tests());
+        tracing::subscriber::with_default(subscriber, || {
+            let span = tracing::info_span!("http.request");
+            let _entered = span.enter();
+            let signer = TestSigner::new();
+            let verifier = Verifier::new(signer.keys(), "kn-identity");
+            assert!(verify_at(&verifier, &signer.sign_claims(&claims()), NOW).is_err());
+            let other = TestSigner::new();
+            let verifier = Verifier::new(other.keys(), AUD);
+            assert!(verify_at(&verifier, &signer.sign_claims(&claims()), NOW).is_err());
+            assert_eq!(kn_telemetry::tenant::current(&span), None);
+        });
+    }
+
+    #[test]
+    fn signed_by_edge_checks_the_signature_issuer_and_lifetime() {
+        let signer = TestSigner::new();
+        let headers = |token: String| {
+            let mut headers = HeaderMap::new();
+            headers.insert(HEADER, HeaderValue::from_str(&token).unwrap());
+            headers
+        };
+        let keys = signer.keys();
+        assert!(keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW));
+        assert!(!keys.signed_by_edge(&headers(signer.sign_claims(&claims())), NOW + 120), "expired");
+        assert!(!keys.signed_by_edge(&headers(signer.sign_claims(&with(claims(), "iss", json!("x")))), NOW));
+        assert!(!TestSigner::new().keys().signed_by_edge(&headers(signer.sign_claims(&claims())), NOW));
+        assert!(!keys.signed_by_edge(&HeaderMap::new(), NOW));
     }
 
     fn verify_at(verifier: &Verifier, token: &str, now: i64) -> Result<Assertion, AssertionError> {
