@@ -29,7 +29,6 @@ level = "warn"
 priority = -1
 
 [workspace.dependencies]
-ammonia = {version = "4"}
 arc-swap = {version = "1"}
 argon2 = {version = "0.6"}
 async-nats = {version = "0.51", default-features = false}
@@ -73,6 +72,7 @@ form_urlencoded = {version = "1"}
 futures = {version = "0.3"}
 getrandom = {version = "0.3"}
 hmac = {version = "0.13", features = ["zeroize"]}
+html5ever = {version = "0.40"}
 http = {version = "1"}
 http-body = {version = "1"}
 insta = {version = "1.49"}

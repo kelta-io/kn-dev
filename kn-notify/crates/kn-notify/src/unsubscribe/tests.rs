@@ -192,6 +192,29 @@ async fn page_html_is_sanitized(pool: PgPoolOptions, connect: PgConnectOptions) 
         "<a rel=\"noopener noreferrer\">r</a>"
     );
     assert_eq!(sanitize("<style>p{}</style><p>t</p>"), "<p>t</p>");
+    // D19: a scheme hidden by controls, an unclosed element, a stray end tag, comments,
+    // entities and a raw-text element's content.
+    assert_eq!(
+        sanitize("<a href=\" java\tscript:x()\">j</a><a href=\"\tHTTPS://ok.example.com\">o</a>"),
+        "<a rel=\"noopener noreferrer\">j</a><a href=\"\tHTTPS://ok.example.com\" rel=\"noopener noreferrer\">o</a>"
+    );
+    assert_eq!(
+        sanitize("<div><b>x</p></div><i>open"),
+        "<div><b>x</b></div><i>open</i>"
+    );
+    assert_eq!(
+        sanitize("<!-- c --><p onclick=\"x()\">&lt;&amp;</p>"),
+        "<p>&lt;&amp;</p>"
+    );
+    assert_eq!(
+        sanitize("<textarea><p>t</p></textarea><title>x</title><noscript><b>n</b></noscript>ok"),
+        "ok"
+    );
+    assert_eq!(
+        sanitize("<img src=\"https://evil.example.com/p.png\" alt=\"a&quot;b\">"),
+        "<img alt=\"a&quot;b\">"
+    );
+    assert_eq!(sanitize("<form><input name=\"x\">kept</form>"), "kept");
     stack.stop().await;
 }
 

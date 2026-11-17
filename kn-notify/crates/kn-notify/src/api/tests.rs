@@ -899,14 +899,25 @@ async fn owned_prefix_fallback_is_audited_and_does_not_shadow_core(
         .map(|(prefix, _)| prefix.as_str())
         .collect();
     assert_eq!(owned, ["notify"]);
+    // Every route but the two public pages (C8, C14) is under the owned prefix.
     for entry in routes.table() {
         assert!(
             entry
                 .path
                 .starts_with(&format!("/{{slug}}/api/{}", owned[0]))
+                || ["/{slug}/notify/unsubscribe", "/{slug}/notify/ses-feedback"]
+                    .contains(&entry.path),
+            "{}",
+            entry.path
         );
     }
-    let paths: Vec<_> = routes.table().iter().map(|entry| entry.path).collect();
+    // The public pages are HTML and SNS, not JSON:API (rule 2): no field policy.
+    let paths: Vec<_> = routes
+        .table()
+        .iter()
+        .map(|entry| entry.path)
+        .filter(|path| path.starts_with("/{slug}/api/"))
+        .collect();
     kn_service::check_api_routes_have_a_policy(&routes, &paths).unwrap();
     let normalized: Vec<_> = routes
         .table()

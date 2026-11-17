@@ -12,6 +12,7 @@ license = "MIT"
 workspace = true
 
 [dependencies]
+html5ever.workspace = true
 kn-config.workspace = true
 kn-egress.workspace = true
 kn-template.workspace = true
@@ -69,7 +70,6 @@ base64.workspace = true
 # The unsubscribe token's key ring (kn-dev spec p5/13 C7).
 core-protection.workspace = true
 # The unsubscribe pages' template HTML (kn-dev spec p5/13 C10).
-ammonia.workspace = true
 # A tenant relay's TLS from connect over kn-egress's stream (kn-dev spec p5/12 C4).
 tokio-rustls.workspace = true
 

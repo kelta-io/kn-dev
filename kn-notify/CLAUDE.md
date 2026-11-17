@@ -205,7 +205,7 @@ pages) and `src/feedback/` (the SNS verifier) are security paths: CODEOWNERS rev
   then an `ACTIVE` tenant of the path's slug, then a token of that tenant. `GET`/`HEAD` never write;
   any `POST` (≤ 4096 bytes, else an empty `413`) upserts `UNSUBSCRIBE`. Pages: the tenant's
   `notify.unsubscribe.{confirm,done,invalid,unavailable}` templates in the `Accept-Language`
-  variant, the subject text-escaped, the HTML through ammonia's allowlist (`sanitize`), else the
+  variant, the subject text-escaped, the HTML through `sanitize`'s allowlist (html5ever's tokenizer, D19), else the
   fixed English page; `400` invalid, `503` + `Retry-After: 60` unavailable. kn-notify sets every
   page header itself, the CSP's `form-action` built from the public base (`headers`).
 - **`POST /{slug}/notify/ses-feedback`** (`feedback::ses_feedback`; edge route

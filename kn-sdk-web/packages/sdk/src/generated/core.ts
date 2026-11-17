@@ -16,7 +16,7 @@
  * job-types: 262466b02cd27399a252f6a9457a3368bab8df8967c0f4ec0a01522777c4b8f1
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
- * message-templates: 3d2457abf39004a9921c51ad5bba478b28d6b808523a510dd775e32470c0ee6d
+ * message-templates: 3f2bdc433f5d1437c425f5af74ad39f117a9c1d475ead5fd8d27e78c88d74206
  * permissions: c10228824b1dfb267bd4a524e4f77f3f73ed9630867534e4209a5c7014ae4edb
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
@@ -27,7 +27,7 @@
  * trigger-types: 0a8df7d4ada500dc64eb8d3018171313350fff3995bc9732847f1182aa228bdc
  * ui-menus: 30fc3dee49f235f5c5a9fbba3128089c6db7ef59547cb4b5b7669194a114c312
  * ui-messages: 334490f4af62451a23a25e5463678abfd34e0e4ab2b177a4d68ff61dce75056a
- * ui-routes: 58d5c745beb1f189bdc295f895b6299d090b3fea0ee2795d0579680191cfe654
+ * ui-routes: 74b01fdea479fe5d43890c7839651f6fd9eb565c721d9716d10f90789015cadf
  * ui-setup-categories: 57e1ebfc52b67638d0eb4f330687e9266d092dfbf92892060783e55f031910b5
  * ui-slot-assignments: 67788571903707f55b9184eb28936aa4631aeea7515ca607bcf17baab307c6aa
  * ui-themes: c0195dbd2e638a3dee71b811178c34fbf76613478b8d88f83ccba6019f350b09
@@ -3235,6 +3235,12 @@ export interface MessageTemplatesAttributes {
    * Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.
    */
   readonly variables: NonNullable<JsonValue>;
+  /**
+   * transactional
+   * False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).
+   * @default true
+   */
+  readonly transactional: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -3292,6 +3298,12 @@ export interface MessageTemplatesCreate {
    * Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.
    */
     readonly variables: NonNullable<JsonValue>;
+  /**
+   * transactional
+   * False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).
+   * @default true
+   */
+    readonly transactional?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -3342,6 +3354,12 @@ export interface MessageTemplatesUpdate {
    * Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots.
    */
     readonly variables?: NonNullable<JsonValue>;
+  /**
+   * transactional
+   * False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2).
+   * @default true
+   */
+    readonly transactional?: boolean | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }

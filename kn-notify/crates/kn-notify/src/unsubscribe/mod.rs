@@ -20,9 +20,14 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::{IntoResponse as _, Response},
 };
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::{
+    BufferQueue, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+    states::RawKind,
+};
 use kn_config::Secret;
 use serde_json::json;
-use std::{borrow::Cow, collections::HashSet, sync::Arc};
+use std::{borrow::Cow, cell::RefCell, sync::Arc};
 use uuid::Uuid;
 
 /// The route (C13).
@@ -385,30 +390,237 @@ pub fn escape(text: &str) -> String {
     out
 }
 
-/// The page's allowlist (C10): no `script`, `style`, `meta`, `base`, `link`, `form`, `input`,
+/// The page's allowlist (C10, D19): no `script`, `style`, `meta`, `base`, `link`, `form`, `input`,
 /// `button`, `iframe`, `object` or `embed`; no `on*` attribute; inline `style` attributes kept;
 /// `href` only `https:`, `http:` or `mailto:`; `img` `src` only `data:`.
+///
+/// A positive allowlist over html5ever's tokenizer: only the elements of [`ALLOWED_TAGS`] and the
+/// attributes of [`allowed_attribute`] are written, every text and attribute value is escaped
+/// again, comments and doctypes are dropped, and the content of a raw-text element (`script`,
+/// `style`, `textarea`, …) is dropped with it. End tags close only elements this output opened,
+/// and every element still open at the end is closed, so the page's own form after the body
+/// cannot be wrapped in a tenant's element.
 pub fn sanitize(html: &str) -> String {
-    let removed = [
-        "script", "style", "meta", "base", "link", "form", "input", "button", "iframe", "object",
-        "embed",
-    ];
-    let mut builder = ammonia::Builder::default();
-    builder
-        .rm_tags(removed)
-        .add_generic_attributes(["style"])
-        .url_schemes(HashSet::from(["https", "http", "mailto", "data"]))
-        .url_relative(ammonia::UrlRelative::Deny)
-        .attribute_filter(|element, attribute, value| {
-            let lower = value.trim_start().to_ascii_lowercase();
-            match (element, attribute) {
-                ("img", "src") => lower.starts_with("data:").then_some(value.into()),
-                (_, "src") => None,
-                (_, "href") => (!lower.starts_with("data:")).then_some(value.into()),
-                _ => Some(value.into()),
+    let tokenizer = Tokenizer::new(Sanitizer::default(), TokenizerOpts::default());
+    let input = BufferQueue::default();
+    input.push_back(StrTendril::from_slice(html));
+    // The sink never returns `Script`, so one feed consumes the whole input.
+    let _ = tokenizer.feed(&input);
+    tokenizer.end();
+    let state = tokenizer.sink.state.take();
+    let mut out = state.out;
+    for name in state.open.iter().rev() {
+        out.push_str("</");
+        out.push_str(name);
+        out.push('>');
+    }
+    out
+}
+
+/// The elements a page may keep; any other tag is dropped and its text kept.
+const ALLOWED_TAGS: &[&str] = &[
+    "a",
+    "abbr",
+    "acronym",
+    "article",
+    "aside",
+    "b",
+    "bdi",
+    "bdo",
+    "blockquote",
+    "br",
+    "caption",
+    "center",
+    "cite",
+    "code",
+    "col",
+    "colgroup",
+    "data",
+    "dd",
+    "del",
+    "details",
+    "dfn",
+    "div",
+    "dl",
+    "dt",
+    "em",
+    "figcaption",
+    "figure",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "hr",
+    "i",
+    "img",
+    "ins",
+    "kbd",
+    "li",
+    "mark",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "q",
+    "rp",
+    "rt",
+    "rtc",
+    "ruby",
+    "s",
+    "samp",
+    "small",
+    "span",
+    "strike",
+    "strong",
+    "sub",
+    "summary",
+    "sup",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "time",
+    "tr",
+    "tt",
+    "u",
+    "ul",
+    "var",
+    "wbr",
+];
+
+/// The allowed elements that never have content or an end tag.
+const VOID_TAGS: &[&str] = &["br", "col", "hr", "img", "wbr"];
+
+/// Elements dropped together with their content, and the tokenizer state their content is in.
+fn dropped_with_content(tag: &str) -> Option<RawKind> {
+    match tag {
+        "script" => Some(RawKind::ScriptData),
+        "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => Some(RawKind::Rawtext),
+        "textarea" | "title" => Some(RawKind::Rcdata),
+        _ => None,
+    }
+}
+
+/// Whether `attribute` with `value` is kept on `tag`. No `on*` attribute is ever on the list.
+fn allowed_attribute(tag: &str, attribute: &str, value: &str) -> bool {
+    match (tag, attribute) {
+        (_, "lang" | "title" | "dir" | "style") => true,
+        ("a", "href") => {
+            let url = url_prefix(value);
+            ["https:", "http:", "mailto:"]
+                .iter()
+                .any(|scheme| url.starts_with(scheme))
+        }
+        ("a", "hreflang") => true,
+        ("img", "src") => url_prefix(value).starts_with("data:"),
+        ("img", "alt" | "width" | "height") => true,
+        ("td" | "th", "colspan" | "rowspan" | "align") => true,
+        ("col" | "colgroup", "span" | "align") => true,
+        ("ol", "start") => true,
+        _ => false,
+    }
+}
+
+/// A URL's first characters as a browser reads its scheme: leading spaces and controls trimmed,
+/// tabs and line breaks removed, lower case.
+fn url_prefix(value: &str) -> String {
+    value
+        .trim_start_matches(|c: char| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .take(8)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+#[derive(Default)]
+struct SanitizerState {
+    out: String,
+    /// The allowed, non-void elements this output opened and has not closed.
+    open: Vec<String>,
+    /// The raw-text element whose content is being dropped.
+    dropping: Option<String>,
+}
+
+#[derive(Default)]
+struct Sanitizer {
+    state: RefCell<SanitizerState>,
+}
+
+impl TokenSink for Sanitizer {
+    type Handle = ();
+
+    fn process_token(&self, token: Token, _line: u64) -> TokenSinkResult<()> {
+        let mut state = self.state.borrow_mut();
+        match token {
+            Token::TagToken(tag) => {
+                let name: &str = tag.name.as_ref();
+                if let Some(dropping) = &state.dropping {
+                    if tag.kind == TagKind::EndTag && name == dropping {
+                        state.dropping = None;
+                    }
+                    return TokenSinkResult::Continue;
+                }
+                match tag.kind {
+                    TagKind::StartTag => {
+                        if let Some(kind) = dropped_with_content(name) {
+                            if !tag.self_closing {
+                                state.dropping = Some(name.to_owned());
+                                return TokenSinkResult::RawData(kind);
+                            }
+                            return TokenSinkResult::Continue;
+                        }
+                        if !ALLOWED_TAGS.contains(&name) {
+                            return TokenSinkResult::Continue;
+                        }
+                        let mut element = format!("<{name}");
+                        for attribute in &tag.attrs {
+                            let key: &str = attribute.name.local.as_ref();
+                            if allowed_attribute(name, key, &attribute.value) {
+                                element
+                                    .push_str(&format!(" {key}=\"{}\"", escape(&attribute.value)));
+                            }
+                        }
+                        if name == "a" {
+                            element.push_str(" rel=\"noopener noreferrer\"");
+                        }
+                        element.push('>');
+                        state.out.push_str(&element);
+                        if !VOID_TAGS.contains(&name) {
+                            state.open.push(name.to_owned());
+                        }
+                    }
+                    TagKind::EndTag => {
+                        if let Some(at) = state.open.iter().rposition(|open| open == name) {
+                            let closed = state.open.split_off(at);
+                            for open in closed.iter().rev() {
+                                state.out.push_str(&format!("</{open}>"));
+                            }
+                        }
+                    }
+                }
             }
-        });
-    builder.clean(html).to_string()
+            Token::CharacterTokens(text) => {
+                if state.dropping.is_none() {
+                    let escaped = escape(&text);
+                    state.out.push_str(&escaped);
+                }
+            }
+            Token::DoctypeToken(_)
+            | Token::CommentToken(_)
+            | Token::NullCharacterToken
+            | Token::EOFToken
+            | Token::ParseError(_) => {}
+        }
+        TokenSinkResult::Continue
+    }
 }
 
 #[cfg(test)]
