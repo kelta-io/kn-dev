@@ -564,7 +564,11 @@ pub fn build(
                 id: *id,
                 record: record.clone(),
                 content: content.clone(),
-                in_tree: in_tree(&provenance, modified, personal) && !platform.platform_managed(&node.kind, record),
+                // Spec p2/08 Tree membership, p2/31 R7: a tree names only what a plan may write, so a
+                // `readOnly` type's rows stay out even when a seed change reads them `modified`.
+                in_tree: in_tree(&provenance, modified, personal)
+                    && collection.is_some_and(|c| !c.spec.read_only)
+                    && !platform.platform_managed(&node.kind, record),
                 provenance,
                 ownership,
                 modified,

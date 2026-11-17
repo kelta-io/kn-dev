@@ -57,7 +57,9 @@ by-id reference (`LOOKUP`, `MASTER_DETAIL`) as its target's natural key.
 
 `core`, `module:<id>` (a `package_resource` row), `platform` (a row an `ownership` hook claims:
 a user collection's audit field rows), else `tenant`. `modified`: the recorded hash is not the
-row's. `inTree` = not personal and (tenant, or a modified package item).
+row's. `inTree` = not personal, of a writable type (not `readOnly`), and (tenant, or a modified
+package item): a tree names only what a plan may write (spec p2/31 R7), so a seeded catalog row
+whose recorded hash is stale stays out.
 
 ## Personal rows (`core_metadata::personal`, `core_authz::personal`)
 

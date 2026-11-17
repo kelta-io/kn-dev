@@ -845,3 +845,36 @@ mod bundles {
         assert!(target.plan_bundle(tree, &current).unwrap().is_empty());
     }
 }
+
+/// Spec p2/08 Tree membership, p2/31 R7: a pulled tree plans clean. A seeded row of a `readOnly`
+/// type whose recorded hash no longer matches (a seed changed after install, as on an upgraded
+/// tenant) reads `modified`, yet a tree may never name it, so the export leaves it out and a full
+/// plan neither refuses it nor deletes it.
+#[test]
+fn a_modified_read_only_row_stays_out_of_the_tree() {
+    let mut world = accounts();
+    world.row(
+        "permissions",
+        "API_ACCESS",
+        json!({"name": "API_ACCESS", "displayName": "API Access", "category": "Integration & API",
+               "sortOrder": 20, "setupGrade": false, "platformOnly": false, "dataActions": []}),
+    );
+    world.package("permissions", "API_ACCESS", "core", true);
+    let item = &world.snapshot().items[&node("permissions", "API_ACCESS")];
+    assert!(item.modified);
+    assert!(!item.in_tree);
+    let tree = world.exported();
+    assert!(!tree.contains_key(&node("permissions", "API_ACCESS")));
+    assert!(world.plan(tree, Mode::Full).unwrap().is_empty());
+    // Named anyway, it is still refused.
+    let named = BTreeMap::from([(
+        node("permissions", "API_ACCESS"),
+        world.snapshot().items[&node("permissions", "API_ACCESS")]
+            .content
+            .clone(),
+    )]);
+    assert!(matches!(
+        world.plan(named, Mode::Merge).unwrap_err(),
+        PlanError::NotWritable(_)
+    ));
+}
