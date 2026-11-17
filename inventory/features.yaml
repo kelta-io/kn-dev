@@ -4311,8 +4311,9 @@
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC provider › *"
     - "kn-acc:identity/tests/oidc-federation.spec.ts › OIDC sign-in › *"
     - "kn-acc:ui/tests/admin/customization/oidc-providers.spec.ts"
+    - "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts"
   notes: |
-    planned: slice p5/06
+    planned: slice p5/06 (spec reviewed, specs/p5/06-oidc-federation.md)
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
 
 - id: identity.saml-sso
