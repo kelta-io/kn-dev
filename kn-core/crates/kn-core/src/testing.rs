@@ -238,6 +238,8 @@ pub(crate) struct Running {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// Its module route proxy, to observe its budgets, never to drive.
     pub(crate) module_routes: crate::module_routes::ModuleRoutes,
+    /// Its isolated module UI index, to observe the change deliveries it finished.
+    pub(crate) isolated_ui: core_modules::isolated_ui::IsolatedUi,
     stop: SignalSender,
     task: JoinHandle<Exit>,
     _stop_on_drop: StopOnDrop,
@@ -679,6 +681,7 @@ impl Running {
             signer,
             authorization: observed.authorization,
             module_routes: observed.module_routes,
+            isolated_ui: observed.isolated_ui,
             _stop_on_drop: StopOnDrop(stop.clone()),
             stop,
             task,

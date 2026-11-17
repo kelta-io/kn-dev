@@ -211,6 +211,8 @@ pub(crate) struct Observed {
     pub(crate) authorization: Arc<core_authz::runtime::TenantAuthorization>,
     /// The module route proxy, for its budgets (`modules.routes.max-buffered-bytes`).
     pub(crate) module_routes: module_routes::ModuleRoutes,
+    /// The isolated module UI index, for the change deliveries its worker finished.
+    pub(crate) isolated_ui: core_modules::isolated_ui::IsolatedUi,
 }
 
 /// [`service_on`], and what a test observes of the running service.
@@ -372,6 +374,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         outbox.clone(),
         auth.clone(),
     );
+    let observed_isolated_ui = isolated_ui.clone();
     let dispatcher = realtime::follow(
         isolated_ui.follow(settings::follow_authorization(
             settings::follow_quotas(
@@ -936,6 +939,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         Observed {
             authorization,
             module_routes: observed_routes,
+            isolated_ui: observed_isolated_ui,
         },
     ))
 }

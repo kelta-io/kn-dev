@@ -34,6 +34,7 @@
 pub mod frame;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use axum::extract::State;
@@ -393,6 +394,8 @@ struct Inner {
     notifier: Option<Notifier>,
     auth: Option<core_authz::Authenticator>,
     jobs: OnceLock<tokio::sync::mpsc::UnboundedSender<Job>>,
+    /// The `tenant-modules` change deliveries the worker finished, see [`IsolatedUi::changes_applied`].
+    changes_applied: AtomicU64,
 }
 
 /// The isolated index, the route's state and the manifest's port (see the module docs).
@@ -443,6 +446,7 @@ impl IsolatedUi {
                 notifier,
                 auth,
                 jobs: OnceLock::new(),
+                changes_applied: AtomicU64::new(0),
             }),
         }
     }
@@ -651,6 +655,13 @@ impl IsolatedUi {
             .on(RELOAD, |_delivery| async { Ok(()) })
     }
 
+    /// How many `tenant-modules` change deliveries (not reloads) the worker has finished, applied
+    /// or failed. Only for tests to observe that the index caught up with the events published so
+    /// far: the worker applies them after the dispatcher returned.
+    pub fn changes_applied(&self) -> u64 {
+        self.inner.changes_applied.load(Ordering::SeqCst)
+    }
+
     /// Hands `job` to the worker, started on the first job. The worker holds the index weakly,
     /// so it ends once the index is dropped.
     fn queue(&self, job: Job) {
@@ -674,7 +685,13 @@ impl IsolatedUi {
     /// The worker's step: one queued delivery. A failure is logged; the index stays as it was.
     async fn run(&self, job: Job) {
         let result = match job {
-            Job::Modules(delivery) => self.apply_and_tell(&delivery).await,
+            Job::Modules(delivery) => {
+                let result = self.apply_and_tell(&delivery).await;
+                if !delivery.is_reloaded() && delivery.requested_reload().is_none() {
+                    self.inner.changes_applied.fetch_add(1, Ordering::SeqCst);
+                }
+                result
+            }
             Job::Tenants(delivery) => self.apply_tenants(&delivery).await,
             Job::Origin => self.apply_origin().await.map(|_| ()),
         };
