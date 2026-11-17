@@ -51,6 +51,11 @@ git show "$commit:$mirror/gitignore" > "$tree/.gitignore"
 # kn-sdk-web/v*) committed and tagged v<version>, then <dir> itself committed on top.
 baseline_git() {
   local dir=$1 tag base
+  # Without the history and tags, no baseline is found and every component reads as new (K8).
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    echo "export: $area's tests need the full history and tags (fetch-depth: 0)" >&2
+    exit 1
+  fi
   tag=$(git tag --list 'sdk-web/v*' --sort=-v:refname | head -1)
   [ -n "$tag" ] || tag=$(git tag --list 'kn-sdk-web/v*' --sort=-v:refname | head -1)
   git -C "$dir" init -q

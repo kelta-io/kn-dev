@@ -173,6 +173,9 @@ jobs:
           done)
           args=()
           for c in "${crates[@]}"; do args+=(--package "$c"); done
+          # As ci.yml: cargo-semver-checks finds each package by walking the tree; the spikes are
+          # not workspace members but reuse SDK crate names (kn-db, kn-outbox).
+          rm -rf spikes
           echo "Comparing ${crates[*]} with $tag"
           cargo semver-checks check-release --baseline-root "$base/$root" "${args[@]}"
           git worktree remove --force "$base"
@@ -267,7 +270,13 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        timeout-minutes: 5
+        timeout-minutes: 10
+        with:
+          # The export's catalog-version test (K8) reads the last kn-sdk-web/v* or sdk-web/v*
+          # tag's tree: a shallow checkout without tags makes every descriptor look unreleased.
+          # As sdk-mirror-check.yml: the history, without old blobs.
+          fetch-depth: 0
+          filter: blob:none
       - uses: actions/setup-python@v6
         timeout-minutes: 3
         with:
