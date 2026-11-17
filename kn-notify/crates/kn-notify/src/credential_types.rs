@@ -63,7 +63,8 @@ mod tests {
         let entry = entry();
         assert_eq!(entry["key"], SMTP_LOGIN);
         assert_eq!(entry["owner"], "module:kn-notify");
-        assert_eq!(entry["scopes"], serde_json::json!(["platform"]));
+        // kn-dev spec p5/12 C2: a tenant stores its own relay login.
+        assert_eq!(entry["scopes"], serde_json::json!(["tenant", "platform"]));
         assert_eq!(entry["testable"], true);
         let properties = &entry["propertiesSchema"]["properties"];
         let secret = &entry["secretSchema"]["properties"];

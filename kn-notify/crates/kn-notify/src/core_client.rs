@@ -15,6 +15,8 @@ const IDENTITY_RESPONSE_MAX: usize = 1024 * 1024;
 const VAULT_RESPONSE_MAX: usize = 64 * 1024;
 /// Core's `notify.smtp` read capability (kn-protocol `openapi/internal/vault.yaml`).
 pub const SMTP_CAPABILITY: &str = "notify.smtp";
+/// Core's `notify.relay` read capability: a tenant's own relay login (kn-dev spec p5/12 C7).
+pub const RELAY_CAPABILITY: &str = "notify.relay";
 
 /// Why the vault did not hand over the relay credential. Holds no body, name or value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -309,17 +311,32 @@ impl Client {
     /// call per delivery attempt, no cache. The request names nothing; core chooses the
     /// credential and checks its binding. The answer's body is never logged or kept.
     pub async fn smtp_login(&self, timeout: Duration) -> Result<crate::smtp::Login, VaultError> {
+        self.login_read(SMTP_CAPABILITY, "{}".to_owned(), timeout)
+            .await
+    }
+    /// Opens `tenant`'s own relay credential through core's `notify.relay` capability (kn-dev
+    /// spec p5/12 C7): one call per attempt, no cache. The request names the tenant only; core
+    /// chooses the credential from the tenant's `notify.relay.credential` and checks its binding
+    /// to `notify.relay.host`.
+    pub async fn relay_login(
+        &self,
+        tenant: Uuid,
+        timeout: Duration,
+    ) -> Result<crate::smtp::Login, VaultError> {
+        let body = serde_json::json!({ "tenantId": tenant }).to_string();
+        self.login_read(RELAY_CAPABILITY, body, timeout).await
+    }
+    async fn login_read(
+        &self,
+        capability: &str,
+        body: String,
+        timeout: Duration,
+    ) -> Result<crate::smtp::Login, VaultError> {
         if timeout.is_zero() {
             return Err(VaultError::Unavailable);
         }
         let url = self
-            .url(&[
-                "internal",
-                "vault",
-                "capabilities",
-                SMTP_CAPABILITY,
-                "reads",
-            ])
+            .url(&["internal", "vault", "capabilities", capability, "reads"])
             .map_err(|_| VaultError::Unavailable)?;
         tokio::time::timeout(timeout, async {
             let response = self
@@ -327,7 +344,7 @@ impl Client {
                 .post(url)
                 .bearer_auth(self.token.expose())
                 .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body("{}")
+                .body(body)
                 .send()
                 .await
                 .map_err(|_| VaultError::Unavailable)?;

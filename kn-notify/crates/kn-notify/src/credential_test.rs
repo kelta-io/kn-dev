@@ -1,6 +1,9 @@
 //! The `smtp-login` credential test (kn-dev spec p3/05 C17, p4/07 C23), served on
-//! `POST /modules/kn-notify/credential-tests/smtp-login` as core's platform-scope native call. Core sends an opened credential; this module
+//! `POST /modules/kn-notify/credential-tests/smtp-login` as core's native call. Core sends an opened credential; this module
 //! connects to its host with the relay's TLS rules, authenticates and quits, and answers a code.
+//! A platform-scope call tests a platform credential against `notify.smtp.port` and `.tls`; a
+//! tenant-scope call tests a tenant credential against the tenant's `notify.relay.port` and
+//! `.tls`, through the port check and kn-egress's connector (kn-dev spec p5/12 C11).
 //! Neither the request nor the relay's reply text is logged, stored or answered.
 use crate::{
     credential_types,
@@ -30,6 +33,8 @@ pub enum Code {
     TlsFailed,
     /// The relay refused the login (SMTP `535`).
     Rejected,
+    /// A tenant relay's port or address is not allowed (kn-dev spec p5/12 C5, C6).
+    DestinationBlocked,
     /// Any other answer.
     UnexpectedAnswer,
 }
@@ -43,6 +48,7 @@ impl Code {
             Self::Timeout => "TIMEOUT",
             Self::TlsFailed => "TLS_FAILED",
             Self::Rejected => "REJECTED",
+            Self::DestinationBlocked => "DESTINATION_BLOCKED",
             Self::UnexpectedAnswer => "UNEXPECTED_ANSWER",
         }
     }
@@ -56,7 +62,8 @@ impl Code {
             Failure::Timeout => Self::Timeout,
             Failure::Tls => Self::TlsFailed,
             Failure::Connection => Self::Unreachable,
-            Failure::RelayRejected(535) => Self::Rejected,
+            Failure::RelayRejected(535) | Failure::RelayAuthRejected => Self::Rejected,
+            Failure::DestinationBlocked => Self::DestinationBlocked,
             _ => Self::UnexpectedAnswer,
         }
     }
@@ -126,6 +133,37 @@ pub async fn run(request: &Request, port: u16, tls: Tls, roots: &Roots) -> (Code
         return (Code::TlsRequired, Duration::ZERO);
     }
     let code = match smtp::verify(port, tls, request.timeout, roots, &request.login).await {
+        Ok(()) => Code::Ok,
+        Err(failure) => Code::of(failure),
+    };
+    (code, started.elapsed())
+}
+
+/// Runs a tenant credential's test (kn-dev spec p5/12 C11): `request.login.host` on the tenant's
+/// `notify.relay.port` with its `notify.relay.tls`, the port in `notify.relay.allowed-ports`,
+/// connected through kn-egress (`egress` `None` fails `TLS_FAILED`).
+pub async fn run_tenant(
+    request: &Request,
+    port: u16,
+    tls: Tls,
+    route: &crate::settings::Route,
+    egress: Option<&kn_egress::Egress>,
+    roots: &Roots,
+) -> (Code, Duration) {
+    let started = Instant::now();
+    let destination = smtp::tenant::Destination {
+        host: &request.login.host,
+        port,
+        tls,
+        route,
+    };
+    let outcome = match egress {
+        None => Err(Failure::Tls),
+        Some(egress) => {
+            smtp::tenant::verify(&destination, egress, roots, request.timeout, &request.login).await
+        }
+    };
+    let code = match outcome {
         Ok(()) => Code::Ok,
         Err(failure) => Code::of(failure),
     };

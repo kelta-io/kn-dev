@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{Postgres, QueryBuilder};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
     "to",
     "templateKey",
     "locale",
@@ -18,13 +18,14 @@ const FIELDS: [&str; 14] = [
     "lastError",
     "source",
     "module",
+    "relay",
     "createdAt",
     "sentAt",
     "record",
     "sentBy",
     "flowRun",
 ];
-const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,module,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
+const SELECT: &str = "id,recipient,template_key,locale,subject,status,attempts,last_error,source,module,relay,record_type,record_id,sent_by,flow_run_id,(extract(epoch FROM created_at)*1000000)::bigint AS created_us,(extract(epoch FROM sent_at)*1000000)::bigint AS sent_us";
 fn invalid(name: &str, text: &str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, "INVALID_QUERY", text)
         .with_source(Source::Parameter(name.to_owned()))
@@ -101,6 +102,7 @@ impl Query {
                         | "to"
                         | "source"
                         | "module"
+                        | "relay"
                         | "record"
                         | "recordType"
                         | "flowRun"
@@ -130,6 +132,7 @@ impl Query {
                         Uuid::parse_str(value).ok().is_none_or(|id| id.is_nil())
                     }
                     "recordType" => !crate::admission::collection(value),
+                    "relay" => !matches!(value.as_str(), "platform" | "tenant"),
                     _ => true,
                 }) {
                     return Err(invalid(name, "Invalid email-message filter value"));
@@ -160,6 +163,7 @@ impl Query {
                 "to" => "lower(recipient)",
                 "source" => "source",
                 "module" => "module",
+                "relay" => "relay",
                 "record" => "record_id::text",
                 "recordType" => "record_type",
                 "flowRun" => "flow_run_id::text",
@@ -199,6 +203,7 @@ struct Row {
     last_error: Option<String>,
     source: String,
     module: Option<String>,
+    relay: Option<String>,
     record_type: Option<String>,
     record_id: Option<Uuid>,
     sent_by: Option<Uuid>,
@@ -227,6 +232,7 @@ impl Row {
             ("lastError".to_owned(), json!(self.last_error)),
             ("source".to_owned(), json!(self.source)),
             ("module".to_owned(), json!(self.module)),
+            ("relay".to_owned(), json!(self.relay)),
             ("createdAt".to_owned(), json!(timestamp(self.created_us)?)),
             (
                 "sentAt".to_owned(),
@@ -358,11 +364,48 @@ mod tests {
             "page[number]=18446744073709551615&page[size]=200",
             "fields[email-messages]=body_html",
             "filter[recordType]=users",
+            "filter[relay]=other",
         ] {
             let params = kn_jsonapi::admit(Some(raw), &POLICY).unwrap();
             assert!(Query::parse(&params, 20, 200).is_err(), "{raw}");
         }
         assert!(kn_jsonapi::admit(Some("include=record"), &POLICY).is_err());
+    }
+    /// kn-dev spec p5/12 C9: the log shows the relay that took the last attempt, and
+    /// `filter[relay]` finds it; a message no relay has tried yet is `null`.
+    #[sqlx::test(migrations = false)]
+    async fn email_messages_filter_by_relay(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let stack = crate::store::tests::setup(pool, connect).await;
+        let platform = crate::store::tests::add(&stack, &stack.a, "api", None).await;
+        let tenant = crate::store::tests::add(&stack, &stack.a, "api", None).await;
+        let untried = crate::store::tests::add(&stack, &stack.a, "api", None).await;
+        let mut admin = stack.tdb.admin().await;
+        for (id, relay) in [(platform, "platform"), (tenant, "tenant")] {
+            sqlx::query("UPDATE notify.email_message SET relay = $2 WHERE id = $1")
+                .bind(id)
+                .bind(relay)
+                .execute(&mut admin)
+                .await
+                .unwrap();
+        }
+        let links = LinkBuilder::new("alpha");
+        let mut tx = stack.db.begin_tenant(&stack.a).await.unwrap();
+        for (relay, id) in [("platform", platform), ("tenant", tenant)] {
+            let raw = format!("filter[relay]={relay}");
+            let params = kn_jsonapi::admit(Some(&raw), &POLICY).unwrap();
+            let query = Query::parse(&params, 20, 200).unwrap();
+            let doc = page(&mut tx, &links, &query).await.unwrap();
+            assert_eq!(doc["meta"]["page"]["total"], 1, "{relay}");
+            assert_eq!(doc["data"][0]["id"], id.to_string());
+            assert_eq!(doc["data"][0]["attributes"]["relay"], relay);
+        }
+        let one = one(&mut tx, untried, &links, &QueryParams::default())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(one["attributes"]["relay"], Value::Null);
+        tx.commit().await.unwrap();
+        stack.db.close().await;
     }
     #[sqlx::test(migrations = false)]
     async fn log_projection_filters_paginates_and_never_exposes_queued_secrets(

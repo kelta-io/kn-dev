@@ -345,17 +345,19 @@ pub async fn renew(
     Ok(sqlx::query("UPDATE notify.email_message SET lease_until=clock_timestamp()+$4::bigint*interval '1 millisecond' WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3 AND lease_until>clock_timestamp()")
         .bind(tenant).bind(id).bind(fence).bind(lease_ms).execute(tx.conn()).await?.rows_affected()==1)
 }
-/// Commits accepted delivery and clears both parts under the attempt fence. False is a lost
+/// Commits accepted delivery and clears both parts under the attempt fence; `relay` is the
+/// relay that carried it (kn-dev spec p5/12 C9). False is a lost
 /// fence, not permission to acknowledge work another worker may still own.
 pub async fn sent(
     tx: &mut TenantTx<'_>,
     id: Uuid,
     fence: i32,
     message_id: &str,
+    relay: &str,
 ) -> Result<bool, Error> {
     let tenant = tx.tenant().as_uuid();
-    Ok(sqlx::query("UPDATE notify.email_message SET status='SENT',sent_at=clock_timestamp(),relay_message_id=$4,lease_until=NULL,last_error=NULL,body_html=NULL,body_text=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
-        .bind(tenant).bind(id).bind(fence).bind(message_id).execute(tx.conn()).await?.rows_affected()==1)
+    Ok(sqlx::query("UPDATE notify.email_message SET status='SENT',sent_at=clock_timestamp(),relay_message_id=$4,relay=$5,lease_until=NULL,last_error=NULL,body_html=NULL,body_text=NULL WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+        .bind(tenant).bind(id).bind(fence).bind(message_id).bind(relay).execute(tx.conn()).await?.rows_affected()==1)
 }
 /// Records only allowlisted failure diagnostics, retains bodies for retry, and atomically clears
 /// them for terminal failure. Returns None if the attempt fence was lost (do not ack).
@@ -366,6 +368,7 @@ pub async fn failed(
     failure: Failure,
     max_attempts: u32,
     backoff: Duration,
+    relay: &str,
 ) -> Result<Option<AfterFailure>, Error> {
     let tenant = tx.tenant().as_uuid();
     let now: i64 =
@@ -386,8 +389,8 @@ pub async fn failed(
             failure.diagnostic(),
         ),
     };
-    let changed=sqlx::query("UPDATE notify.email_message SET status=$4,next_attempt_at=to_timestamp($5::bigint::double precision/1000),lease_until=NULL,last_error=$6,body_html=CASE WHEN $4='FAILED' THEN NULL ELSE body_html END,body_text=CASE WHEN $4='FAILED' THEN NULL ELSE body_text END WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
-        .bind(tenant).bind(id).bind(fence).bind(status).bind(due).bind(diagnostic).execute(tx.conn()).await?.rows_affected()==1;
+    let changed=sqlx::query("UPDATE notify.email_message SET status=$4,next_attempt_at=to_timestamp($5::bigint::double precision/1000),lease_until=NULL,last_error=$6,relay=$7,body_html=CASE WHEN $4='FAILED' THEN NULL ELSE body_html END,body_text=CASE WHEN $4='FAILED' THEN NULL ELSE body_text END WHERE tenant_id=$1 AND id=$2 AND status='SENDING' AND attempts=$3")
+        .bind(tenant).bind(id).bind(fence).bind(status).bind(due).bind(diagnostic).bind(relay).execute(tx.conn()).await?.rows_affected()==1;
     Ok(changed.then_some(outcome))
 }
 

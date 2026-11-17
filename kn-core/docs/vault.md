@@ -103,6 +103,20 @@ and `secret`, with `Cache-Control: no-store`. It refuses with `422`:
 No handler or layer logs a request or answer body. A read sets `lastUsedAt` at most once a minute
 and counts `kn_vault_reads_total{capability, outcome}`.
 
+`notify.relay` (spec p5/12 C7) is the tenant's counterpart:
+`POST /internal/vault/capabilities/notify.relay/reads` (internal token; kn-notify only), body
+exactly `{"tenantId": "<uuid>"}` (an object, no other member; anything else is `400
+INVALID_PAYLOAD`). The request names the tenant, never a credential. In one `TenantTx` of that
+tenant core refuses a tenant that is unknown or not `ACTIVE`, reads the tenant's effective
+`notify.relay.host` and `notify.relay.credential`, opens the tenant credential that setting names
+(active, `smtp-login`, a secret whose envelope opens) and checks its normalized `host` is
+`notify.relay.host`. A failing step is `422 CREDENTIAL_UNAVAILABLE`, the host check `422
+CREDENTIAL_BINDING_MISMATCH`. The answer is `notify.smtp`'s shape, `no-store`; a read sets
+`lastUsedAt`, counts `kn_vault_reads_total{capability="notify.relay"}` and is audited
+`vault-credential.read` in the tenant through the read window (consumer `kn-notify`, principal
+`system`), closed with the tenant's other windows. Since p5/12 C11 a tenant's `smtp-login` test is
+a tenant-scope native call to kn-notify, which tests against that tenant's relay port and TLS.
+
 `flows.webhook` (spec p3/14 C5) is **verify-only**: it takes the material to check and answers
 `Verified` or `Refused`, never the secret. The webhook receiver calls it in process
 (`kn_core::vault::webhook::Capability`) with the flow from the URL: it opens the credential the

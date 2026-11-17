@@ -156,3 +156,82 @@ fn a_request_outside_the_contract_is_refused_without_its_values() {
         assert!(!reason.contains("SECRET") && !reason.contains("kelta"));
     }
 }
+
+/// Kn-dev spec p5/12 C11: a tenant credential's test reads the tenant's `notify.relay.port` and
+/// `notify.relay.tls` (their defaults when unset), checks the port against
+/// `notify.relay.allowed-ports` and connects through kn-egress.
+#[tokio::test]
+async fn tenant_scope_reads_the_tenant_port_and_tls() {
+    use crate::settings::Values;
+    use serde_json::json;
+    let trusted = Roots::with_extra_pem(CA).unwrap();
+    let egress = kn_egress::Egress::new(&trusted).unwrap();
+    let implicit = Relay::start(Mode::Implicit, "PLAIN", Accept::Password("pw-1")).await;
+    let values = |platform: &[(&str, serde_json::Value)], tenant: &[(&str, serde_json::Value)]| {
+        Values::testing(crate::test_smtp::egress_definitions(), platform, tenant)
+    };
+    let tenant = values(
+        &[
+            ("notify.relay.allowed-ports", json!([implicit.port])),
+            // The platform relay's values are not the tenant test's.
+            ("notify.smtp.port", json!(1)),
+            ("notify.smtp.tls", json!("none")),
+        ],
+        &[
+            ("notify.relay.port", json!(implicit.port)),
+            ("notify.relay.tls", json!("tls")),
+        ],
+    );
+    let run = |values: &Values, password: &'static str| {
+        let (port, tls) = values.tenant_relay_transport();
+        let route = values.tenant_route();
+        let egress = &egress;
+        let trusted = &trusted;
+        async move {
+            run_tenant(
+                &request("localhost", password, 5000),
+                port,
+                tls,
+                &route,
+                Some(egress),
+                trusted,
+            )
+            .await
+            .0
+        }
+    };
+    assert_eq!(tenant.tenant_relay_transport(), (implicit.port, Tls::Tls));
+    assert_eq!(run(&tenant, "pw-1").await, Code::Ok);
+    assert_eq!(run(&tenant, "wrong").await, Code::Rejected);
+    let sessions = implicit.sessions(2).await;
+    assert!(
+        sessions
+            .iter()
+            .all(|session| session.encrypted && !session.delivered)
+    );
+    // Unset: port 587 and STARTTLS, and 587 outside the allowed ports is DESTINATION_BLOCKED
+    // before any connection.
+    let unset = values(
+        &[("notify.relay.allowed-ports", json!([implicit.port]))],
+        &[],
+    );
+    assert_eq!(unset.tenant_relay_transport(), (587, Tls::StartTls));
+    assert_eq!(run(&unset, "pw-1").await, Code::DestinationBlocked);
+    // A denied address is DESTINATION_BLOCKED too (kn-egress, C6).
+    let denied = values(
+        &[
+            ("notify.relay.allowed-ports", json!([implicit.port])),
+            ("net.egress.denied-cidrs", json!(["127.0.0.0/8", "::1/128"])),
+        ],
+        &[
+            ("notify.relay.port", json!(implicit.port)),
+            ("notify.relay.tls", json!("tls")),
+        ],
+    );
+    assert_eq!(run(&denied, "pw-1").await, Code::DestinationBlocked);
+    assert_eq!(
+        implicit.settled().await.len(),
+        2,
+        "nothing more reached the relay"
+    );
+}

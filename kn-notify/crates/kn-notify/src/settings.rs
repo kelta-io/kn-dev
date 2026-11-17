@@ -13,8 +13,10 @@ pub fn definitions_json() -> &'static str {
 /// Definition provenance installed by Core.
 pub const OWNER: &str = "module:kn-notify";
 /// The layers actually read by the service, HTTP query renderer, relay and config subscription.
-pub const PREFIXES: [&str; 13] = [
+pub const PREFIXES: [&str; 14] = [
     "notify.",
+    // A tenant relay is reached through kn-egress's TCP connector (kn-dev spec p5/12 C5, C6).
+    "net.egress.",
     "retention.",
     "service.",
     "cache.",
@@ -59,6 +61,52 @@ pub struct Values {
     compiled: Arc<Registry>,
 }
 impl Values {
+    /// Values of `platform` and `tenant` layers over the package's definitions and
+    /// `definitions` (another owner's, such as core's `net.egress.*`), for tests.
+    #[cfg(test)]
+    pub(crate) fn testing(
+        definitions: Vec<Definition>,
+        platform: &[(&str, Value)],
+        tenant: &[(&str, Value)],
+    ) -> Self {
+        use kn_settings::{Layers, PlatformValue, Scope, TenantLayer, TenantSnapshot, TenantValue};
+        let id = TenantId::generate();
+        let mut all = self::definitions();
+        all.extend(definitions);
+        let registry = Registry::from_layers(Layers {
+            definitions: all,
+            values: platform
+                .iter()
+                .map(|(key, value)| PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: (*key).to_owned(),
+                    value: value.clone(),
+                })
+                .collect(),
+            ..Layers::default()
+        });
+        let snapshot = TenantSnapshot::new(
+            id,
+            TenantLayer {
+                tenant_id: id.as_uuid(),
+                edition: None,
+                values: tenant
+                    .iter()
+                    .map(|(key, value)| TenantValue {
+                        scope: Scope::Tenant,
+                        profile_id: None,
+                        key: (*key).to_owned(),
+                        value: value.clone(),
+                    })
+                    .collect(),
+            },
+        );
+        Self {
+            view: View::new(Arc::new(registry), Some(Arc::new(snapshot))),
+            compiled: Arc::new(fallback_registry()),
+        }
+    }
     /// Platform settings for the migration job before Core's HTTP endpoint is available.
     pub fn of_registry(registry: Registry) -> Self {
         Self {
@@ -229,8 +277,70 @@ impl Values {
             .get("users.locale.default")
             .unwrap_or_else(|_| "en_US".to_owned())
     }
-    /// Materializes one attempt's owned SMTP settings; no PII/configuration enters Debug.
+    /// The tenant relay's host (kn-dev spec p5/12): set, the tenant has its own relay.
+    fn tenant_relay_host(&self) -> Option<String> {
+        self.get::<Option<String>>("notify.relay.host")
+            .filter(|host| !host.is_empty())
+    }
+    /// The tenant relay's port and transport (`notify.relay.port`, `notify.relay.tls`): the
+    /// credential test reads them without a host (kn-dev spec p5/12 C11).
+    pub fn tenant_relay_transport(&self) -> (u16, crate::smtp::Tls) {
+        let tls = match self.get::<String>("notify.relay.tls").as_str() {
+            "tls" => crate::smtp::Tls::Tls,
+            _ => crate::smtp::Tls::StartTls,
+        };
+        let port = u16::try_from(self.number("notify.relay.port"))
+            .ok()
+            .filter(|port| *port != 0)
+            .unwrap_or(587);
+        (port, tls)
+    }
+    /// The guard of a tenant relay's destination: `notify.relay.allowed-ports` and the
+    /// `net.egress.*` policy (kn-dev spec p5/12 C5). Values that do not parse refuse every
+    /// destination.
+    pub fn tenant_route(&self) -> Route {
+        let ports: Vec<u16> = self
+            .view
+            .get("notify.relay.allowed-ports")
+            .unwrap_or_else(|_| {
+                self.compiled
+                    .definition("notify.relay.allowed-ports")
+                    .and_then(|definition| serde_json::from_value(definition.default.clone()).ok())
+                    .unwrap_or_default()
+            });
+        let policy = (|| {
+            let egress_ports: Vec<u16> = self.view.get("net.egress.allowed-ports").ok()?;
+            let hosts: Vec<String> = self
+                .view
+                .get("net.egress.allowed-hosts")
+                .unwrap_or_default();
+            let cidrs: Vec<String> = self.view.get("net.egress.denied-cidrs").ok()?;
+            kn_egress::Policy::new(&egress_ports, &hosts, &cidrs).ok()
+        })();
+        Route {
+            allowed_ports: ports,
+            policy,
+        }
+    }
+    /// Materializes one attempt's owned SMTP settings; no PII/configuration enters Debug. With
+    /// a tenant relay (`notify.relay.host` set) every value is the tenant relay's and the From
+    /// address is `notify.relay.from-address`; there is no fallback to the platform relay
+    /// (kn-dev spec p5/12 C3, C10).
     pub fn relay(&self) -> Relay {
+        if let Some(host) = self.tenant_relay_host() {
+            let (port, tls) = self.tenant_relay_transport();
+            return Relay {
+                host: Some(host),
+                port,
+                tls,
+                credential: self.get("notify.relay.credential"),
+                from_address: self.get("notify.relay.from-address"),
+                from_name: self.sender_name(),
+                timeout: self.smtp_timeout(),
+                max_bytes: self.message_bytes(),
+                tenant: Some(self.tenant_route()),
+            };
+        }
         let tls = match self.get::<String>("notify.smtp.tls").as_str() {
             "none" => crate::smtp::Tls::None,
             "tls" => crate::smtp::Tls::Tls,
@@ -242,27 +352,40 @@ impl Values {
             tls,
             credential: self.get("notify.smtp.credential"),
             from_address: self.get("notify.from.address"),
-            from_name: self.get::<Option<String>>("notify.from.name").or_else(|| {
-                self.view.chain("notify.from.name").ok().and_then(|chain| {
-                    chain
-                        .iter()
-                        .filter(|entry| {
-                            entry.scope != "tenant"
-                                && (entry.scope == "default" || entry.set == Some(true))
-                        })
-                        .find_map(|entry| {
-                            entry
-                                .value
-                                .as_ref()
-                                .and_then(Value::as_str)
-                                .map(str::to_owned)
-                        })
-                })
-            }),
+            from_name: self.sender_name(),
             timeout: self.smtp_timeout(),
             max_bytes: self.message_bytes(),
+            tenant: None,
         }
     }
+    /// `notify.from.name`: the tenant's value, else the inherited one.
+    fn sender_name(&self) -> Option<String> {
+        self.get::<Option<String>>("notify.from.name").or_else(|| {
+            self.view.chain("notify.from.name").ok().and_then(|chain| {
+                chain
+                    .iter()
+                    .filter(|entry| {
+                        entry.scope != "tenant"
+                            && (entry.scope == "default" || entry.set == Some(true))
+                    })
+                    .find_map(|entry| {
+                        entry
+                            .value
+                            .as_ref()
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+            })
+        })
+    }
+}
+/// A tenant relay's destination guard (kn-dev spec p5/12 C5).
+pub struct Route {
+    /// `notify.relay.allowed-ports`.
+    pub allowed_ports: Vec<u16>,
+    /// The `net.egress.*` policy; `None` when its values do not parse, which refuses every
+    /// destination.
+    pub policy: Option<kn_egress::Policy>,
 }
 /// Owned snapshot behind the borrowed SMTP adapter settings, without Debug/Serialize.
 pub struct Relay {
@@ -274,8 +397,21 @@ pub struct Relay {
     from_name: Option<String>,
     timeout: Duration,
     max_bytes: usize,
+    tenant: Option<Route>,
 }
 impl Relay {
+    /// The tenant relay's guard, `None` for the platform relay.
+    pub fn tenant(&self) -> Option<&Route> {
+        self.tenant.as_ref()
+    }
+    /// The email log's `relay` (kn-dev spec p5/12 C9).
+    pub fn kind(&self) -> &'static str {
+        if self.tenant.is_some() {
+            "tenant"
+        } else {
+            "platform"
+        }
+    }
     /// SMTP adapter view, borrowed for one attempt.
     pub fn settings(&self) -> crate::smtp::Settings<'_> {
         crate::smtp::Settings {
@@ -336,9 +472,10 @@ impl NotifySettings {
 mod tests {
     use super::*;
     #[test]
-    fn compiled_package_has_all_twenty_one_reviewed_defaults() {
+    fn compiled_package_has_all_reviewed_defaults() {
         let definitions = definitions();
-        assert_eq!(definitions.len(), 22);
+        // 22, and kn-dev spec p5/12 Annex A's six relay settings.
+        assert_eq!(definitions.len(), 28);
         assert!(
             definitions.iter().all(
                 |definition| definition.owner == OWNER && definition.key.starts_with("notify.")
@@ -368,6 +505,56 @@ mod tests {
         );
         assert_eq!(settings.tls, crate::smtp::Tls::StartTls);
         assert_eq!(settings.port, 587);
+        assert_eq!(relay.kind(), "platform");
+        assert_eq!(
+            values.tenant_relay_transport(),
+            (587, crate::smtp::Tls::StartTls)
+        );
+        assert_eq!(values.tenant_route().allowed_ports, [465, 587, 2525]);
+    }
+    /// Kn-dev spec p5/12 C16, rule 3: a tenant's relay values are read through the settings
+    /// client and change only when a `ConfigChanged` delivery drops its snapshot.
+    #[tokio::test]
+    async fn relay_values_follow_config_changed() {
+        use kn_settings::{Layers, Scope, TenantLayer, TenantValue, testing::StaticLayers};
+        let id = TenantId::generate();
+        let layer = |host: Option<&str>| TenantLayer {
+            tenant_id: id.as_uuid(),
+            edition: None,
+            values: host
+                .map(|host| TenantValue {
+                    scope: Scope::Tenant,
+                    profile_id: None,
+                    key: "notify.relay.host".to_owned(),
+                    value: host.into(),
+                })
+                .into_iter()
+                .collect(),
+        };
+        let source = Arc::new(StaticLayers::new(Layers {
+            definitions: definitions(),
+            ..Layers::default()
+        }));
+        source.set_tenant(id, layer(Some("smtp.example.com")));
+        let settings = NotifySettings::new(Settings::new(source.clone(), fallback_registry()));
+        settings.settings().load().await.unwrap();
+        let kind = |values: Values| values.relay().kind();
+        assert_eq!(kind(settings.tenant(id).await.unwrap()), "tenant");
+        source.set_tenant(id, layer(None));
+        assert_eq!(
+            kind(settings.tenant(id).await.unwrap()),
+            "tenant",
+            "a cached snapshot until the broadcast"
+        );
+        settings
+            .settings()
+            .apply(&kn_nats::testing::requested_reload_delivery(
+                "setting-values",
+                Some(id),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(kind(settings.tenant(id).await.unwrap()), "platform");
     }
     fn overridden(platform: u64, tenant: u64, name: Value) -> Values {
         use kn_settings::{Layers, PlatformValue, Scope, TenantLayer, TenantSnapshot, TenantValue};

@@ -267,6 +267,7 @@ async fn attempt_and_record(
         failure,
         5,
         Duration::from_secs(60),
+        "platform",
     )
     .await
     .unwrap();
@@ -390,4 +391,437 @@ async fn a_rotated_secret_is_used_on_the_next_attempt() {
         2,
         "each attempt reads the credential; nothing is cached"
     );
+}
+
+// Kn-dev spec p5/12: a tenant's own relay, reached through kn-egress, always TLS.
+
+use crate::settings::{Relay as RelayValues, Values};
+use serde_json::{Value, json};
+
+const TENANT: uuid::Uuid = uuid::Uuid::from_u128(0x0190_0000_0000_7000_8000_0000_0000_0042);
+
+/// A tenant's values: its relay on `host:port` with `tls`, `notify.relay.allowed-ports` `[port]`,
+/// and a platform relay on `platform_port`.
+fn tenant_values(
+    host: Option<&str>,
+    port: u16,
+    tls: &str,
+    credential: bool,
+    platform_port: u16,
+) -> Values {
+    let mut tenant: Vec<(&str, Value)> = vec![
+        ("notify.relay.port", json!(port)),
+        ("notify.relay.tls", json!(tls)),
+        ("notify.relay.from-address", json!("mail@example.com")),
+    ];
+    if let Some(host) = host {
+        tenant.push(("notify.relay.host", json!(host)));
+    }
+    if credential {
+        tenant.push(("notify.relay.credential", json!("relay-login")));
+    }
+    Values::testing(
+        crate::test_smtp::egress_definitions(),
+        &[
+            ("notify.relay.allowed-ports", json!([port])),
+            ("notify.smtp.host", json!("localhost")),
+            ("notify.smtp.port", json!(platform_port)),
+            ("notify.smtp.tls", json!("none")),
+            ("notify.from.address", json!("platform@example.com")),
+        ],
+        &tenant,
+    )
+}
+
+fn egress() -> kn_egress::Egress {
+    kn_egress::Egress::new(&trusted()).unwrap()
+}
+
+/// One attempt through the relay in effect of `values`.
+async fn deliver(
+    values: &Values,
+    roots: &Roots,
+    core: &Core,
+    core_timeout: Duration,
+) -> Result<String, Failure> {
+    let relay: RelayValues = values.relay();
+    let prepared = smtp::prepare(
+        &relay.settings(),
+        &Secret::new("ada@example.com".to_owned()),
+        &Rendered {
+            subject: Secret::new("Welcome".to_owned()),
+            html: Secret::new("<p>Hello</p>".to_owned()),
+            text: None,
+        },
+        uuid::Uuid::now_v7(),
+    )?;
+    smtp::deliver(
+        &relay,
+        TENANT,
+        Some(&egress()),
+        roots,
+        &core.client,
+        core_timeout,
+        prepared,
+    )
+    .await
+}
+
+/// C4: `starttls` is required STARTTLS: a relay that does not offer it fails `TLS_FAILED` before
+/// any AUTH or message; one that does is encrypted before AUTH.
+#[tokio::test]
+async fn tenant_relay_requires_starttls() {
+    let core = Core::start(login("pw-1")).await;
+    let plain = Relay::start(Mode::Plain { starttls: false }, "PLAIN LOGIN", Accept::Any).await;
+    for credential in [true, false] {
+        let values = tenant_values(Some("localhost"), plain.port, "starttls", credential, 1);
+        assert_eq!(
+            deliver(&values, &trusted(), &core, CORE_TIMEOUT).await,
+            Err(Failure::Tls)
+        );
+    }
+    assert!(
+        plain
+            .sessions(2)
+            .await
+            .iter()
+            .all(|s| !s.auth_attempted && !s.delivered)
+    );
+    let relay = Relay::start(
+        Mode::Plain { starttls: true },
+        "PLAIN LOGIN",
+        Accept::Password("pw-1"),
+    )
+    .await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
+    let sent = deliver(&values, &trusted(), &core, CORE_TIMEOUT).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    let session = relay.sessions(1).await.remove(0);
+    assert!(session.encrypted && session.delivered && session.quit);
+    assert_eq!(session.login, Some(("kelta".to_owned(), "pw-1".to_owned())));
+    assert!(core.relay_reads().iter().all(|tenant| *tenant == TENANT));
+    assert_eq!(core.reads(), 0, "a tenant relay never reads notify.smtp");
+}
+
+/// C4: `tls` is TLS from connect.
+#[tokio::test]
+async fn tenant_relay_tls_from_connect() {
+    let core = Core::start(login("pw-1")).await;
+    let relay = Relay::start(Mode::Implicit, "LOGIN", Accept::Password("pw-1")).await;
+    let values = tenant_values(Some("localhost"), relay.port, "tls", true, 1);
+    let sent = deliver(&values, &trusted(), &core, CORE_TIMEOUT).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    let session = relay.sessions(1).await.remove(0);
+    assert!(session.encrypted && session.delivered);
+    assert_eq!(session.mechanism.as_deref(), Some("LOGIN"));
+    assert_eq!(core.relay_reads(), [TENANT]);
+}
+
+/// C4: the certificate is verified against `notify.relay.host`, with the webpki roots plus the
+/// extra CA file only.
+#[tokio::test]
+async fn tenant_relay_verifies_the_certificate_against_the_host() {
+    let core = Core::start(login("pw-1")).await;
+    let starttls = Relay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let implicit = Relay::start(Mode::Implicit, "PLAIN", Accept::Any).await;
+    for (port, tls) in [(starttls.port, "starttls"), (implicit.port, "tls")] {
+        // The relay's CA is not among the webpki roots.
+        let values = tenant_values(Some("localhost"), port, tls, false, 1);
+        assert_eq!(
+            deliver(&values, &Roots::webpki(), &core, CORE_TIMEOUT).await,
+            Err(Failure::Tls),
+            "{tls}"
+        );
+        // A trusted certificate for another name: `localhost` is not `127.0.0.1`.
+        let values = tenant_values(Some("127.0.0.1"), port, tls, false, 1);
+        assert_eq!(
+            deliver(&values, &trusted(), &core, CORE_TIMEOUT).await,
+            Err(Failure::Tls),
+            "{tls}"
+        );
+    }
+    let mut sessions = starttls.settled().await;
+    sessions.extend(implicit.settled().await);
+    assert!(sessions.iter().all(|s| !s.auth_attempted && !s.delivered));
+}
+
+/// C3, D5: the relay in effect follows the tenant's values at each attempt: with
+/// `notify.relay.host` set it is the tenant's, with its From address; unset, the platform's.
+#[tokio::test]
+async fn relay_is_chosen_per_attempt() {
+    let core = Core::start(login("pw-1")).await;
+    let tenant = Relay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let platform = Relay::start(Mode::Plain { starttls: false }, "PLAIN", Accept::Any).await;
+    let with = tenant_values(
+        Some("localhost"),
+        tenant.port,
+        "starttls",
+        false,
+        platform.port,
+    );
+    let relay = with.relay();
+    assert_eq!(relay.kind(), "tenant");
+    assert_eq!(relay.settings().from_address, Some("mail@example.com"));
+    assert!(
+        deliver(&with, &trusted(), &core, CORE_TIMEOUT)
+            .await
+            .is_ok()
+    );
+    let without = tenant_values(None, tenant.port, "starttls", false, platform.port);
+    let relay = without.relay();
+    assert_eq!(relay.kind(), "platform");
+    assert_eq!(relay.settings().from_address, Some("platform@example.com"));
+    assert!(
+        deliver(&without, &trusted(), &core, CORE_TIMEOUT)
+            .await
+            .is_ok()
+    );
+    assert!(tenant.sessions(1).await[0].delivered);
+    assert!(platform.sessions(1).await[0].delivered);
+}
+
+/// C3, C5, C8: a tenant relay that fails, fails with its code: an unreachable relay, a port
+/// outside `notify.relay.allowed-ports`, a denied address or no From address never reach the
+/// platform relay.
+#[tokio::test]
+async fn a_tenant_relay_failure_never_uses_the_platform_relay() {
+    let core = Core::start(login("pw-1")).await;
+    let platform = Relay::start(Mode::Plain { starttls: false }, "PLAIN", Accept::Any).await;
+    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let values = tenant_values(Some("127.0.0.1"), port, "starttls", false, platform.port);
+    let failure = deliver(&values, &trusted(), &core, CORE_TIMEOUT)
+        .await
+        .unwrap_err();
+    assert_eq!(failure, Failure::Connection);
+    assert!(failure.retryable());
+    // The port outside the allowed ports: before the vault or a connection.
+    let blocked = Values::testing(
+        crate::test_smtp::egress_definitions(),
+        &[
+            ("notify.relay.allowed-ports", json!([587])),
+            ("notify.smtp.host", json!("localhost")),
+            ("notify.smtp.port", json!(platform.port)),
+            ("notify.smtp.tls", json!("none")),
+            ("notify.from.address", json!("platform@example.com")),
+        ],
+        &[
+            ("notify.relay.host", json!("localhost")),
+            ("notify.relay.port", json!(port)),
+            ("notify.relay.credential", json!("relay-login")),
+            ("notify.relay.from-address", json!("mail@example.com")),
+        ],
+    );
+    let failure = deliver(&blocked, &trusted(), &core, CORE_TIMEOUT)
+        .await
+        .unwrap_err();
+    assert_eq!(failure, Failure::DestinationBlocked);
+    assert!(!failure.retryable());
+    assert!(
+        core.relay_reads().is_empty(),
+        "no secret for a blocked destination"
+    );
+    // A denied address (kn-egress, C6).
+    let relay = Relay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let denied = Values::testing(
+        crate::test_smtp::egress_definitions(),
+        &[
+            ("notify.relay.allowed-ports", json!([relay.port])),
+            ("net.egress.denied-cidrs", json!(["127.0.0.0/8", "::1/128"])),
+        ],
+        &[
+            ("notify.relay.host", json!("localhost")),
+            ("notify.relay.port", json!(relay.port)),
+            ("notify.relay.from-address", json!("mail@example.com")),
+        ],
+    );
+    assert_eq!(
+        deliver(&denied, &trusted(), &core, CORE_TIMEOUT).await,
+        Err(Failure::DestinationBlocked)
+    );
+    // No From address: RELAY_NOT_CONFIGURED, never the platform's address.
+    let no_from = Values::testing(
+        crate::test_smtp::egress_definitions(),
+        &[
+            ("notify.from.address", json!("platform@example.com")),
+            ("notify.smtp.host", json!("localhost")),
+        ],
+        &[("notify.relay.host", json!("localhost"))],
+    );
+    assert_eq!(
+        deliver(&no_from, &trusted(), &core, CORE_TIMEOUT).await,
+        Err(Failure::RelayNotConfigured)
+    );
+    assert!(relay.settled().await.is_empty());
+    assert!(
+        platform.settled().await.is_empty(),
+        "the platform relay is never used"
+    );
+}
+
+/// C7, C8: a core timeout or `5xx` on the `notify.relay` read is transient
+/// `CREDENTIAL_UNAVAILABLE`, and nothing reaches the relay.
+#[tokio::test]
+async fn a_core_timeout_on_the_relay_read_is_transient() {
+    let relay = Relay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let core = Core::start(Vault::Hang).await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
+    let started = std::time::Instant::now();
+    let failure = deliver(&values, &trusted(), &core, Duration::from_millis(200))
+        .await
+        .unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the core call is bounded"
+    );
+    assert_eq!(failure, Failure::VaultUnavailable);
+    assert!(failure.retryable());
+    core.answer(Vault::Status(503));
+    assert_eq!(
+        deliver(&values, &trusted(), &core, CORE_TIMEOUT).await,
+        Err(Failure::VaultUnavailable)
+    );
+    assert_eq!(core.relay_reads(), [TENANT, TENANT]);
+    assert!(
+        relay.settled().await.is_empty(),
+        "no SMTP without the secret"
+    );
+}
+
+/// C7, C8: core's refusal is permanent with its code.
+#[tokio::test]
+async fn a_relay_read_refusal_is_permanent_with_its_code() {
+    let relay = Relay::start(Mode::Plain { starttls: true }, "PLAIN", Accept::Any).await;
+    let core = Core::start(Vault::Refuse("CREDENTIAL_UNAVAILABLE")).await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
+    for (code, expected) in [
+        ("CREDENTIAL_UNAVAILABLE", Failure::CredentialUnavailable),
+        (
+            "CREDENTIAL_BINDING_MISMATCH",
+            Failure::CredentialBindingMismatch,
+        ),
+        ("SOMETHING_NEW", Failure::CredentialUnavailable),
+    ] {
+        core.answer(Vault::Refuse(code));
+        let failure = deliver(&values, &trusted(), &core, CORE_TIMEOUT)
+            .await
+            .unwrap_err();
+        assert_eq!(failure, expected);
+        assert_eq!(
+            after_failure(failure, 1, 5, 60),
+            AfterFailure::Failed(expected)
+        );
+    }
+    assert!(
+        relay.settled().await.is_empty(),
+        "no SMTP without the secret"
+    );
+}
+
+/// C8: without `notify.relay.credential` no AUTH is sent and the vault is not asked.
+#[tokio::test]
+async fn no_auth_without_a_credential() {
+    let core = Core::start(login("pw-1")).await;
+    let relay = Relay::start(Mode::Plain { starttls: true }, "PLAIN LOGIN", Accept::Any).await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", false, 1);
+    let sent = deliver(&values, &trusted(), &core, CORE_TIMEOUT).await;
+    assert!(sent.is_ok(), "{sent:?}");
+    let session = relay.sessions(1).await.remove(0);
+    assert!(session.delivered && session.encrypted && !session.auth_attempted);
+    assert!(core.relay_reads().is_empty());
+}
+
+/// C8: a relay that offers neither AUTH PLAIN nor LOGIN is `RELAY_AUTH_REJECTED`, permanent, and
+/// no login is sent.
+#[tokio::test]
+async fn relay_offering_no_auth_is_auth_rejected() {
+    let core = Core::start(login("pw-1")).await;
+    let relay = Relay::start(Mode::Plain { starttls: true }, "XOAUTH2", Accept::Any).await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
+    let failure = deliver(&values, &trusted(), &core, CORE_TIMEOUT)
+        .await
+        .unwrap_err();
+    assert_eq!(failure, Failure::RelayAuthRejected);
+    assert!(!failure.retryable());
+    let session = relay.sessions(1).await.remove(0);
+    assert!(!session.auth_attempted && !session.delivered);
+}
+
+/// C8: a wrong password is `RELAY_AUTH_REJECTED`; `last_error` holds the code and static text,
+/// never the reply, the host, an address or the secret; the log names the relay.
+#[sqlx::test(migrations = false)]
+async fn last_error_holds_no_reply_text(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let stack = store::tests::setup(pool, connect).await;
+    let relay = Relay::start(
+        Mode::Plain { starttls: true },
+        "PLAIN",
+        Accept::Password("other"),
+    )
+    .await;
+    let core = Core::start(login("pw-secret-1")).await;
+    let values = tenant_values(Some("localhost"), relay.port, "starttls", true, 1);
+    let id = store::tests::add(&stack, &stack.a, "api", None).await;
+    let scope = store::scope(stack.a.id());
+    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let store::Claim::Send(attempt) = store::claim(&mut tx, id, Duration::from_secs(60), 5)
+        .await
+        .unwrap()
+    else {
+        panic!("claim");
+    };
+    tx.commit().await.unwrap();
+    let relay_values = values.relay();
+    let prepared = smtp::prepare(
+        &relay_values.settings(),
+        &attempt.recipient,
+        &attempt.rendered,
+        attempt.id,
+    )
+    .unwrap();
+    let failure = smtp::deliver(
+        &relay_values,
+        TENANT,
+        Some(&egress()),
+        &trusted(),
+        &core.client,
+        CORE_TIMEOUT,
+        prepared,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(failure, Failure::RelayAuthRejected);
+    let mut tx = stack.db.begin_tenant(&scope).await.unwrap();
+    let outcome = store::failed(
+        &mut tx,
+        attempt.id,
+        attempt.fence,
+        failure,
+        5,
+        Duration::from_secs(60),
+        relay_values.kind(),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        outcome,
+        Some(AfterFailure::Failed(Failure::RelayAuthRejected))
+    );
+    let (status, error, bodies) = row(&stack, id).await;
+    assert_eq!(status, "FAILED");
+    assert!(!bodies);
+    let error = error.unwrap();
+    assert_eq!(error, "RELAY_AUTH_REJECTED: The relay refused the login");
+    for leak in ["SECRET-REPLY", "localhost", "@", "pw-secret-1", "535"] {
+        assert!(!error.contains(leak), "{leak}");
+    }
+    let relay_column: Option<String> =
+        sqlx::query_scalar("SELECT relay FROM notify.email_message WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut stack.tdb.admin().await)
+            .await
+            .unwrap();
+    assert_eq!(relay_column.as_deref(), Some("tenant"));
+    stack.db.close().await;
 }
