@@ -348,6 +348,19 @@ docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compos
   -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
 ```
 
+Spec p5/12 → The relay stand-in: `compose.p5.test.yaml` includes `compose/mailpit-relay.yaml`, a
+second Mailpit (the platform sink's image, by digest) that plays a tenant's own relay:
+`mailpit-relay:587` with STARTTLS and AUTH required, the one test-only login in
+`compose/mailpit-relay/auth.test-only.txt`, its leaf certificate under a CA that permits only
+`DNS:mailpit-relay` (`compose/mailpit-relay/gen-certs.sh`; the CA is the third in
+`compose/test-ca-bundle.test-only.pem`, which `kn` trusts through `compose.p4.test.yaml`), and its
+API on `127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}`. `scripts/stack-origin.sh` and
+`acceptance/gate/fixtures.sh` with `KN_PHASE=5` add `mailpit-relay:587` to
+`net.egress.allowed-hosts`; `fixtures.sh` also bootstraps the relay tenant `gate-relay`, and
+`acceptance/gate/env.sh kn-platform-modules` hands the suite the relay variables. Only that overlay
+runs it (`kn/tests/compose.rs › only_phase_five_test_stacks_run_the_relay_stand_in`). The split
+stack's Phase 5 test overlay, which must also give `kn-notify` the bundle, is slice p5/23's.
+
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

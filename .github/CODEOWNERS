@@ -19,6 +19,8 @@
 /compose/test-ca-bundle.test-only.pem @cklinker
 # spec p4/15: the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts
 /acceptance/modules/support/certs/ @cklinker
+# spec p5/12: the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept
+/compose/mailpit-relay/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).
 /kn-core/crates/core-authz/ @cklinker
 # spec rule 10: kn-core security path (rule 10)

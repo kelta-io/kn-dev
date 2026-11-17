@@ -43,9 +43,13 @@ const PHASE_THREE_TEST_OVERLAYS: [(&str, &str); 2] = [
 const PHASE_THREE_GATE_OVERLAY: &str = "compose.p3.gate.yaml";
 const STAND_IN_CA_CONTENT: &str = "KN_GATE_GITHUB_STAND_IN_CA";
 
-/// Spec p4/01 C24: the module fixture's test-only CA, and the bundle of the two test CAs the Phase 4
-/// test overlays trust (the stand-in's, then the fixture's).
+/// Spec p4/01 C24: the module fixture's test-only CA, and the bundle of the test CAs the Phase 4
+/// test overlays trust (the stand-in's, then the fixture's, then, spec p5/12, the relay
+/// stand-in's).
 const FIXTURE_CA: &str = "acceptance/modules/support/certs/ca.test-only.pem";
+/// Spec p5/12 → The relay stand-in: its definition, its test-only CA and its one host.
+const RELAY_FILE: &str = "compose/mailpit-relay.yaml";
+const RELAY_CA: &str = "compose/mailpit-relay/certs/ca.test-only.pem";
 const TEST_CA_BUNDLE: &str = "compose/test-ca-bundle.test-only.pem";
 /// The module fixture's one host and the host entry that resolves it on a local test stack.
 const FIXTURE_HOST: &str = "module-fixture";
@@ -1327,15 +1331,16 @@ fn the_phase_three_gate_overlay_publishes_nothing_and_passes_the_ca_by_content()
 fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let stand_in = std::fs::read_to_string(root().join(STAND_IN_CA)).unwrap();
     let fixture = std::fs::read_to_string(root().join(FIXTURE_CA)).unwrap();
+    let relay = std::fs::read_to_string(root().join(RELAY_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA} then {FIXTURE_CA} (compose.p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, then {RELAY_CA} (compose.p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        2,
+        3,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1376,6 +1381,61 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
         assert!(
             file["services"][core].get("volumes").is_none(),
             "{overlay}: the bundle is a config, which a gate overlay can hand over by content"
+        );
+    }
+}
+
+/// Spec p5/12 → The relay stand-in: one Phase 5 definition, the platform sink's Mailpit by digest,
+/// SMTP on 587 with STARTTLS and AUTH required (its committed test-only leaf and login), its API
+/// published on loopback only. Only the all-in-one Phase 5 test overlay includes it, and no other
+/// file runs it; its CA permits `mailpit-relay` alone and no key is committed.
+#[test]
+fn only_phase_five_test_stacks_run_the_relay_stand_in() {
+    const SERVICE: &str = "mailpit-relay";
+    let shared = load(RELAY_FILE);
+    assert_eq!(shared["x-kn-phase"], serde_json::json!(5), "{RELAY_FILE}");
+    assert_eq!(services(&shared), [SERVICE]);
+    let relay = &shared["services"][SERVICE];
+    assert_eq!(
+        relay["image"],
+        load("compose.p2.yaml")["services"]["mailpit"]["image"],
+        "{RELAY_FILE}: the platform sink's image"
+    );
+    assert!(relay["image"].as_str().unwrap().contains("@sha256:"), "by digest");
+    assert_eq!(env(&shared, SERVICE, "MP_SMTP_BIND_ADDR"), "0.0.0.0:587");
+    assert_eq!(env(&shared, SERVICE, "MP_SMTP_REQUIRE_STARTTLS"), "true");
+    for variable in ["MP_SMTP_TLS_CERT", "MP_SMTP_TLS_KEY", "MP_SMTP_AUTH_FILE"] {
+        assert!(!env(&shared, SERVICE, variable).is_empty(), "{variable}");
+    }
+    assert_eq!(
+        relay["ports"],
+        serde_json::json!(["127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}:8025"]),
+        "{RELAY_FILE}: only the API, on loopback"
+    );
+    let ca = std::fs::read_to_string(root().join(RELAY_CA)).unwrap();
+    assert!(!ca.contains("PRIVATE KEY"), "{RELAY_CA}: no CA key is committed");
+    let dir = root().join("compose/mailpit-relay/certs");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        ["ca.test-only.pem", "mailpit-relay-key.test-only.pem", "mailpit-relay.test-only.pem"],
+        "the CA's key is never written there (gen-certs.sh)"
+    );
+
+    for name in compose_files() {
+        let file = load(&name);
+        let runs = includes(&file).contains(&RELAY_FILE.to_owned()) || file["services"].get(SERVICE).is_some();
+        if name == RELAY_FILE {
+            continue;
+        }
+        assert_eq!(
+            runs,
+            name == "compose.p5.test.yaml",
+            "{name}: only the Phase 5 test overlay runs {SERVICE}"
         );
     }
 }

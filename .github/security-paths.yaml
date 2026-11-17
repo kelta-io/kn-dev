@@ -30,6 +30,9 @@ paths:
   - path: /acceptance/modules/support/certs/
     spec: p4/15
     reason: "the module fixture's certificates decide what the Phase 4 test stacks' outbound TLS accepts"
+  - path: /compose/mailpit-relay/
+    spec: p5/12
+    reason: "the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept"
   - path: /kn-core/crates/core-authz/
     spec: rule 10
     reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."

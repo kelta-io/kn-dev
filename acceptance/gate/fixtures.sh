@@ -40,7 +40,11 @@
 # 600 (C24 (4)), so the suite's fetches stay under the per-tenant rate. Before any fixture it waits
 # for the module services' readiness probes (spec p4/15 C8), so a missing service fails here and
 # not case by case; after stack-origin.sh it reads `edge.isolated-ui.origin` back (spec p4/14 C21)
-# and fails unless it is `module-ui.localhost` on the origin's scheme and port.
+# and fails unless it is `module-ui.localhost` on the origin's scheme and port. Phase 5 (spec p5/12
+# → The relay stand-in): the relay tenant `gate-relay`, which no other case writes, so a relay a
+# failed case leaves set never moves another suite's mail (./env.sh kn-platform-modules), and
+# `mailpit-relay:587` in net.egress.allowed-hosts, so kn-notify reaches the relay stand-in
+# (compose/mailpit-relay.yaml).
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -95,6 +99,10 @@ TENANT_GIT=gate-git
 # Phase 3: the GitHub stand-in's API as kn-core reaches it (compose/github-stand-in.yaml).
 GITHUB_STAND_IN_HOST=github-stand-in:443
 MODULE_FIXTURE_HOST=module-fixture:8443
+# Phase 5: the tenant relay cases' tenant (acceptance/platform-modules RELAY_TENANT_BASE_URL) and
+# the relay stand-in's SMTP as kn-notify reaches it (compose/mailpit-relay.yaml).
+TENANT_RELAY=gate-relay
+RELAY_STAND_IN_HOST=mailpit-relay:587
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -422,6 +430,11 @@ if ((KN_PHASE >= 3)); then
   step "first access: tenant $TENANT_GIT (the git connector's)"
   first_access GIT "$TENANT_GIT"
 fi
+RELAY_TENANT_ISSUER='' RELAY_TENANT_USERNAME='' RELAY_TENANT_PASSWORD=''
+if ((KN_PHASE >= 5)); then
+  step "first access: tenant $TENANT_RELAY (the tenant relay's)"
+  first_access RELAY_TENANT "$TENANT_RELAY"
+fi
 A_BASE="$ORIGIN/$TENANT_A"
 A_REDIRECT_URI="http://127.0.0.1:53682/$TENANT_A/auth/callback"
 
@@ -459,6 +472,9 @@ if ((KN_PHASE >= 4)); then
   # Spec p4/01 C24 (4): acceptance/modules fetches about 45 versions as one tenant in under a
   # minute, past the seeded 30 a minute. Its rate case sets that tenant's own value to 1.
   put_setting modules.fetch.max-per-minute 600
+fi
+if ((KN_PHASE >= 5)); then
+  allow_egress_host "$RELAY_STAND_IN_HOST"
 fi
 put_setting edge.cors.allowed-origin-patterns "$(jq -cn --arg o "$CORS_ORIGIN" '[$o]')"
 status="$(api platform "$WORK/clients" GET "$PLATFORM_BASE" /api/admin/settings/identity.clients)"
@@ -550,9 +566,10 @@ FORCED_LOCKOUT_REDIRECT_URI="$(forced FORCED_LOCKOUT_REDIRECT_URI)"
 # --- the file ----------------------------------------------------------------------------------
 
 step "writing $KN_GATE_SECRETS"
-# Phase 3's names join the file only in Phase 3, so an earlier phase's file is what it was.
+# Phase 3's (and Phase 5's) names join the file only from that phase, so an earlier phase's file is what it was.
 later=()
 ((KN_PHASE < 3)) || later+=(TENANT_GIT GIT_ISSUER GIT_USERNAME GIT_PASSWORD)
+((KN_PHASE < 5)) || later+=(TENANT_RELAY RELAY_TENANT_ISSUER RELAY_TENANT_USERNAME RELAY_TENANT_PASSWORD)
 {
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \

@@ -31,6 +31,10 @@
 #                          (default http://localhost:${KN_DEV_GITHUB_PORT:-8027}, a local Phase 3
 #                          test stack's published port; the gate runner is given
 #                          http://github-stand-in:8080, the stack's network).
+#   RELAY_MAILPIT_URL      kn-platform-modules: the tenant relay stand-in's Mailpit API as this host
+#                          reaches it (default http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}, a
+#                          local Phase 5 test stack's published port; the gate runner is given
+#                          http://mailpit-relay:8025).
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
 # is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
@@ -68,7 +72,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-platform-modules)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -314,6 +318,24 @@ case "$suite" in
     export UI_PLATFORM_USERNAME="$GATE_PLATFORM_USERNAME" UI_PLATFORM_PASSWORD="$GATE_PLATFORM_PASSWORD"
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
     export CONFORMANCE_STUB_URL=http://kn-module-stub:8080 KN_BILLING_URL=http://kn-billing:8080 ;;
+  kn-platform-modules)
+    # acceptance/platform-modules (Phase 5). The tenant relay cases (spec p5/12 → The relay
+    # stand-in): tenant A's admin (its PAT and browser sign-in) and member, the relay tenant that no other case writes and its
+    # admin, the stand-in's Mailpit API and its one test-only login (compose/mailpit-relay/).
+    # MAILPIT_URL, the platform relay's, comes from gate.sh. Slice p5/23 adds the other slices'
+    # variables when it lists the suite.
+    [[ -n "${GATE_TENANT_RELAY:-}" ]] || die "kn-platform-modules needs the relay tenant (fixtures.sh with KN_PHASE=5)"
+    export API_BASE_URL="$A_BASE"
+    probe_common
+    admin_a; member
+    pat API_PAT "$A_BASE" kn-gate-platform-modules
+    export UI_BASE_URL="$ORIGIN" UI_TENANT_SLUG="$GATE_TENANT_A" UI_SECURE_ORIGINS=1
+    export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
+    export RELAY_TENANT_BASE_URL="$ORIGIN/$GATE_TENANT_RELAY"
+    mint RELAY_TENANT_TOKEN "$GATE_RELAY_TENANT_ISSUER" "$GATE_RELAY_TENANT_USERNAME" GATE_RELAY_TENANT_PASSWORD
+    relay_login="$(cat "$HERE/../../compose/mailpit-relay/auth.test-only.txt")" || die "no relay stand-in login"
+    export RELAY_USERNAME="${relay_login%%:*}" RELAY_PASSWORD="${relay_login#*:}"
+    export RELAY_MAILPIT_URL="${RELAY_MAILPIT_URL:-http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}}" ;;
   kn-conformance)
     # acceptance/modules/conformance.sh (spec p4/15 C7): the gate's compose command, through which
     # it runs the kit, and the secret inventory its input fixtures' secrets are registered in. It
