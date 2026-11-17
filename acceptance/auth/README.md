@@ -11,7 +11,10 @@ acting module routes, their consent, the delegated token a module receives, what
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
 ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
 type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
-p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) typecheck and list.
+p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and p5/06 (50,
+`tests/oidc-federation.spec.ts`: the config type `oidc-providers`, discovery, the client secret as a
+vault credential, the `oidc` method, the broker flow to Keycloak, federated identities and every
+refusal; added 2026-11-17) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 has run against a stack yet.
@@ -45,6 +48,10 @@ run-secret inventory `support/run-secrets.ts`.
 | `OIDC_USERNAME`, `OIDC_PASSWORD` | p5/02: an ACTIVE internal user of tenant A with a password (the audit case) |
 | `TENANT_B_ISSUER`, `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` | optional (p5/02): a second tenant's issuer, API base and admin token; the tenant-isolation cases skip without them |
 | `CUSTOMIZER_TOKEN` | optional (p5/02): a user's token with `CUSTOMIZE_APPLICATION` and without `MANAGE_USERS`; the identity-copy permission case skips without it |
+| `KEYCLOAK_URL` | p5/06: where the suite reaches Keycloak, the test IdP (default `https://localhost:8443`; the gate runner uses `https://keycloak:8443`). Only these requests accept Keycloak's test-only certificate |
+| `KEYCLOAK_ISSUER_ORIGIN` | p5/06: the origin Keycloak issues (default `https://keycloak:8443`, its fixed `KC_HOSTNAME`); the helper sends each such URL to `KEYCLOAK_URL` |
+| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | p5/06: Keycloak's master-realm admin (the test overlay's local-only literals); every p5/06 case skips without them |
+| `GRANT_HOLDER_EMAIL` | optional (p5/06): the email of a tenant A user with a platform-admin grant and a password; the grant-holder link case skips without it |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -67,6 +74,8 @@ npm ci && KN_PHASE=5 KN_SLICES=p5/04 ALLOW_MUTATION=1 npx playwright test
 | `support/issuer.ts` | p5/08: the environment, JSON:API calls, kn-identity's issuer routes, the token endpoint, JWT reads, a minimal code-flow driver | — |
 | `support/connected-apps.ts` | p5/08's fixtures: apps, secrets, machine tokens, grants, scratch collections, audit entries | — |
 | `tests/connected-apps.spec.ts` | Playwright `request` spec (p5/08) | R1–R7, R9–R12, C1–C3a, C5–C7, C9–C22 |
+| `support/federation.ts` | p5/06: Keycloak's admin API (realms, clients, users), the `oidc-client` credential, providers and `oidc` methods, the federated sign-in driver (start, Keycloak's login, the callback, the code), federated identities, audit reads | — |
+| `tests/oidc-federation.spec.ts` | Playwright `request` spec (p5/06) | R1–R6, R9–R13, C1–C8, C10–C17 |
 
 ## Inventory rows
 
@@ -81,6 +90,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/sign-in-pages.spec.ts` | `identity.password-login` |
 | `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the mcp slices build on) |
 | `tests/connected-apps.spec.ts` | `core.identity-data.connected-apps`, `identity.connected-app-oauth` |
+| `tests/oidc-federation.spec.ts` | `identity.oidc-federation` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
