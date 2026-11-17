@@ -1,0 +1,126 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Edits a native input.",
+        "keys": "Typing"
+      },
+      {
+        "action": "Toggles a checkbox.",
+        "keys": "Space"
+      },
+      {
+        "action": "Open, choose and close a reference's combobox.",
+        "keys": "Down, Enter, Escape"
+      },
+      {
+        "action": "Bold, italic and underline in rich text.",
+        "keys": "Ctrl/Cmd+B, I, U"
+      }
+    ],
+    "notes": "Native inputs with a visible label; description and error by aria-describedby; aria-invalid and aria-required when they apply; a reference is the combobox pattern.",
+    "pattern": "none"
+  },
+  "category": "data",
+  "codeExport": {
+    "module": "@kn/blocks",
+    "name": "FieldControl"
+  },
+  "description": "The input for one field, picked by its field type's renderer.",
+  "displayName": "Field control",
+  "events": [
+    {
+      "description": "Focus left the control.",
+      "name": "blur",
+      "payloadSchema": null
+    },
+    {
+      "description": "The value changed.",
+      "name": "change",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "pencil",
+  "key": "kn.field-control",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "diagnostic": {
+        "description": "The generated resource meta.formulaErrors entry for this field, only when its value is present.",
+        "title": "Formula diagnostic",
+        "type": "object",
+        "x-kn-order": 8
+      },
+      "disabled": {
+        "default": false,
+        "title": "Disabled",
+        "type": "boolean",
+        "x-kn-order": 5
+      },
+      "error": {
+        "title": "Error",
+        "type": [
+          "string",
+          "null"
+        ],
+        "x-kn-order": 3
+      },
+      "field": {
+        "description": "The field as the collection schema serves it (`GET /api/collection-definitions/{name}`).",
+        "title": "Field",
+        "type": "object",
+        "x-kn-order": 0
+      },
+      "filter": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "description": "A reference's filter on the target (field name to value, `eq`).",
+        "title": "Filter",
+        "type": "object",
+        "x-kn-order": 4
+      },
+      "focusOnMount": {
+        "default": false,
+        "title": "Focus on mount",
+        "type": "boolean",
+        "x-kn-order": 6
+      },
+      "id": {
+        "title": "Control id",
+        "type": "string",
+        "x-kn-order": 2
+      },
+      "recordValues": {
+        "description": "Values used by picklist dependency whitelists.",
+        "title": "Current record values",
+        "type": "object",
+        "x-kn-order": 7
+      },
+      "value": {
+        "description": "The control's value: text, a boolean, a reference's id or null, string arrays, or parts.",
+        "title": "Value",
+        "x-kn-bindable": true,
+        "x-kn-order": 1
+      }
+    },
+    "required": [
+      "field",
+      "id",
+      "value"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "The control; a control of several inputs adds `-<part>` for each companion input.",
+        "id": "field-{field}"
+      }
+    ],
+    "root": null
+  },
+  "version": "1.2.0"
+}

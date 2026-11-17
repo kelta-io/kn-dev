@@ -1,0 +1,12 @@
+{
+  "category": "Email",
+  "copies": [],
+  "dataActions": [],
+  "description": "Read the tenant-wide email log without rendered bodies or variables",
+  "displayName": "View email log",
+  "name": "VIEW_EMAIL_LOG",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 20
+}

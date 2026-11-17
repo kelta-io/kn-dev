@@ -1,0 +1,35 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "A native th with scope=\"col\".",
+    "pattern": "columnheader"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "TableHeaderCell"
+  },
+  "description": "A column header cell.",
+  "displayName": "Table header cell",
+  "events": [],
+  "icon": "table",
+  "key": "kn.table-header-cell",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The header's content.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

@@ -1,0 +1,63 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "On the trigger, toggles it.",
+        "keys": "Enter, Space"
+      },
+      {
+        "action": "Closes it.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "A non-modal dialog tied to its trigger.",
+    "pattern": "dialog"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Popover"
+  },
+  "description": "Floating content opened by a trigger.",
+  "displayName": "Popover",
+  "events": [
+    {
+      "description": "The popover opened or closed.",
+      "name": "openChange",
+      "payloadSchema": {
+        "type": "boolean"
+      }
+    }
+  ],
+  "icon": "layers",
+  "key": "kn.popover",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "open": {
+        "title": "Open",
+        "type": "boolean",
+        "x-kn-order": 0
+      }
+    },
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The popover's content.",
+      "multiple": true,
+      "name": "children"
+    },
+    {
+      "description": "The element that opens it (a Button).",
+      "multiple": false,
+      "name": "trigger"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

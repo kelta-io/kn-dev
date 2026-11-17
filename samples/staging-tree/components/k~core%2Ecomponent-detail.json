@@ -1,0 +1,79 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "One h1, the page title; focus moves to it after navigation. Each section is a section with an h2; each table has header cells.",
+    "pattern": "none"
+  },
+  "category": "pages",
+  "description": "One component's descriptor as a reference: summary, import line, props, events, slots, test ids, accessibility and what uses it.",
+  "displayName": "Component detail",
+  "events": [],
+  "icon": "blocks",
+  "key": "core.component-detail",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "description": "The record's id; a route binds it to a path parameter.",
+        "title": "Component id",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "The ARIA pattern, keyboard table and notes.",
+        "id": "component-a11y"
+      },
+      {
+        "description": "The events table.",
+        "id": "component-events"
+      },
+      {
+        "description": "The props table.",
+        "id": "component-props"
+      },
+      {
+        "description": "The slots table.",
+        "id": "component-slots"
+      },
+      {
+        "description": "Key, version, category, placements, description and import line.",
+        "id": "component-summary"
+      },
+      {
+        "description": "The root and part test ids.",
+        "id": "component-test-ids"
+      },
+      {
+        "description": "The config items that depend on the component.",
+        "id": "component-used-by"
+      },
+      {
+        "description": "An event's row.",
+        "id": "event-{name}"
+      },
+      {
+        "description": "A prop's row; a nested prop's name is its dotted path.",
+        "id": "prop-{name}"
+      },
+      {
+        "description": "A slot's row.",
+        "id": "slot-{name}"
+      }
+    ],
+    "root": "component-detail-page"
+  },
+  "version": "1.0.0"
+}

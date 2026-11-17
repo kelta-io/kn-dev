@@ -1,0 +1,42 @@
+{
+  "audit": true,
+  "category": "user",
+  "description": "A user's profile changed.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "from": {
+        "maxLength": 255,
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "to": {
+        "maxLength": 255,
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "from",
+      "to"
+    ],
+    "type": "object"
+  },
+  "displayName": "Profile changed",
+  "lane": "ordinary",
+  "name": "user.profile-changed",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "tenant",
+  "severity": "info",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.user.profile-changed",
+  "triggerable": false
+}

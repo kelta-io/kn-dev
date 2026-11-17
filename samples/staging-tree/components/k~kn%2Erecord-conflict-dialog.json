@@ -1,0 +1,64 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Cycles Close, Keep editing and Reload latest.",
+        "keys": "Tab"
+      },
+      {
+        "action": "Keeps editing.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "Labelled by its title and described by its text.",
+    "pattern": "dialog"
+  },
+  "category": "data",
+  "codeExport": {
+    "module": "@kn/blocks",
+    "name": "RecordConflictDialog"
+  },
+  "description": "Says the record changed since it was loaded: keep editing or reload the latest.",
+  "displayName": "Record conflict dialog",
+  "events": [
+    {
+      "description": "Close the prompt and keep the edits.",
+      "name": "keepEditing",
+      "payloadSchema": null
+    },
+    {
+      "description": "Discard the edits and load the latest version.",
+      "name": "reload",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "refresh",
+  "key": "kn.record-conflict-dialog",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "busy": {
+        "default": false,
+        "title": "Busy",
+        "type": "boolean",
+        "x-kn-order": 1
+      },
+      "open": {
+        "title": "Open",
+        "type": "boolean",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "open"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": "record-conflict-dialog"
+  },
+  "version": "1.0.0"
+}

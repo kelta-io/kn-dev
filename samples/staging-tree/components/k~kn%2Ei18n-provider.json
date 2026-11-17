@@ -1,0 +1,51 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Renders nothing of its own.",
+    "pattern": "none"
+  },
+  "category": "providers",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "I18nProvider"
+  },
+  "description": "Gives the components under it their messages and locale.",
+  "displayName": "Messages provider",
+  "events": [],
+  "icon": "globe",
+  "key": "kn.i18n-provider",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "locale": {
+        "default": "en",
+        "title": "Locale",
+        "type": "string",
+        "x-kn-order": 1
+      },
+      "messages": {
+        "description": "Message key to text, or to plural forms by Intl.PluralRules category.",
+        "title": "Messages",
+        "type": "object",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "messages"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The tree that reads the messages.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

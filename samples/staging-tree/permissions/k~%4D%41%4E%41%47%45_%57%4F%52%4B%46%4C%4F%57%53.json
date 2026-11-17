@@ -1,0 +1,12 @@
+{
+  "category": "Automation & Workflows",
+  "copies": [],
+  "dataActions": [],
+  "description": "Create and modify workflow rules and automations",
+  "displayName": "Manage Workflows",
+  "name": "MANAGE_WORKFLOWS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 10
+}

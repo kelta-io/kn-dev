@@ -1,0 +1,70 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Follows the link.",
+        "keys": "Enter"
+      }
+    ],
+    "notes": "A native link with a real href.",
+    "pattern": "link"
+  },
+  "category": "data",
+  "codeExport": {
+    "module": "@kn/blocks",
+    "name": "RouteLink"
+  },
+  "description": "A link to a route by name; the shell builds its href.",
+  "displayName": "Route link",
+  "events": [
+    {
+      "description": "The link was followed.",
+      "name": "click",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "link",
+  "key": "kn.route-link",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "params": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "title": "Params",
+        "type": "object",
+        "x-kn-bindable": true,
+        "x-kn-order": 1
+      },
+      "route": {
+        "title": "Route",
+        "type": "string",
+        "x-kn-order": 0,
+        "x-kn-ref": {
+          "by": "key",
+          "onDelete": "restrict",
+          "scope": "tenant",
+          "type": "ui-routes"
+        }
+      }
+    },
+    "required": [
+      "route"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The link's content.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

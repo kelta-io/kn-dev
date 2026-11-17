@@ -1,0 +1,86 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Edits the text; Enter adds a line.",
+        "keys": "Typing"
+      }
+    ],
+    "notes": "A native textarea (aria-multiline); give it a visible label.",
+    "pattern": "textbox"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Textarea"
+  },
+  "description": "A multi-line text input with the catalog's look.",
+  "displayName": "Text area",
+  "events": [
+    {
+      "description": "Focus left the text area.",
+      "name": "blur",
+      "payloadSchema": null
+    },
+    {
+      "description": "The text changed.",
+      "name": "change",
+      "payloadSchema": null
+    }
+  ],
+  "icon": "pencil",
+  "key": "kn.textarea",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "disabled": {
+        "default": false,
+        "title": "Disabled",
+        "type": "boolean",
+        "x-kn-order": 3
+      },
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "x-kn-order": 6
+      },
+      "placeholder": {
+        "title": "Placeholder",
+        "type": "string",
+        "x-kn-order": 1
+      },
+      "readOnly": {
+        "default": false,
+        "title": "Read only",
+        "type": "boolean",
+        "x-kn-order": 4
+      },
+      "required": {
+        "default": false,
+        "title": "Required",
+        "type": "boolean",
+        "x-kn-order": 5
+      },
+      "rows": {
+        "minimum": 1,
+        "title": "Rows",
+        "type": "integer",
+        "x-kn-order": 2
+      },
+      "value": {
+        "title": "Value",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

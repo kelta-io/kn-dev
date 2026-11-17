@@ -1,0 +1,106 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "On the trigger, opens the menu.",
+        "keys": "Enter, Space, Down"
+      },
+      {
+        "action": "Move through the items.",
+        "keys": "Up, Down"
+      },
+      {
+        "action": "Chooses the item.",
+        "keys": "Enter"
+      },
+      {
+        "action": "Closes the menu.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "The WAI-ARIA menu button.",
+    "pattern": "menu"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Menu"
+  },
+  "description": "A menu button with a list of actions.",
+  "displayName": "Menu",
+  "events": [],
+  "icon": "menu",
+  "key": "kn.menu",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "align": {
+        "default": "end",
+        "enum": [
+          "end",
+          "start"
+        ],
+        "title": "Align",
+        "x-kn-order": 1
+      },
+      "items": {
+        "description": "Each item's onSelect callback is code only.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "disabled": {
+              "type": "boolean"
+            },
+            "icon": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "testId": {
+              "type": "string"
+            },
+            "tone": {
+              "enum": [
+                "danger"
+              ]
+            }
+          },
+          "required": [
+            "key",
+            "label"
+          ],
+          "type": "object"
+        },
+        "title": "Items",
+        "type": "array",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "Extra content after the items (a radio group, a label).",
+      "multiple": true,
+      "name": "children"
+    },
+    {
+      "description": "The button that opens it; give an icon-only trigger an aria-label.",
+      "multiple": false,
+      "name": "trigger"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

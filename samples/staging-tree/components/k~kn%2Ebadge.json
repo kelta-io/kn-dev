@@ -1,0 +1,48 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Plain text; the tone is never the only signal.",
+    "pattern": "none"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Badge"
+  },
+  "description": "A short status label with a tone.",
+  "displayName": "Badge",
+  "events": [],
+  "icon": "star",
+  "key": "kn.badge",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "tone": {
+        "default": "neutral",
+        "enum": [
+          "danger",
+          "neutral",
+          "primary",
+          "success",
+          "warning"
+        ],
+        "title": "Tone",
+        "x-kn-order": 0
+      }
+    },
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The label.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

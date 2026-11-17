@@ -1,0 +1,12 @@
+{
+  "category": "Email",
+  "copies": [],
+  "dataActions": [],
+  "description": "Submit templated email through the public API",
+  "displayName": "Send email",
+  "name": "SEND_EMAIL",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 10
+}

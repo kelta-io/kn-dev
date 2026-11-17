@@ -1,0 +1,13 @@
+{
+  "actorField": "sentBy",
+  "kind": "entries",
+  "name": "email-messages",
+  "order": 20,
+  "params": {
+    "filter[recordType]": "{collection}",
+    "filter[record]": "{id}"
+  },
+  "path": "/api/notify/email-messages",
+  "timeField": "createdAt",
+  "titleField": "subject"
+}

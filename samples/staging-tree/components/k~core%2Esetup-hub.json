@@ -1,0 +1,89 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Moves focus to the search.",
+        "keys": "/"
+      }
+    ],
+    "notes": "One h1, the page title; focus moves to it after navigation. Each category is a section with an h2.",
+    "pattern": "none"
+  },
+  "category": "pages",
+  "description": "Setup's start page: the setup categories and their routes, search, pinned and recent entries, and counts of chosen collections.",
+  "displayName": "Setup hub",
+  "events": [],
+  "icon": "settings",
+  "key": "core.setup-hub",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "stats": {
+        "description": "Collections whose record count the hub shows.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "collections"
+              }
+            },
+            "filter": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "description": "Field to value, sent as filter[<field>][eq].",
+              "type": "object"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "collection"
+          ],
+          "type": "object"
+        },
+        "title": "Counts",
+        "type": "array",
+        "x-kn-order": 0
+      }
+    },
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "A setup category's section, by category name.",
+        "id": "setup-category-{name}"
+      },
+      {
+        "description": "A setup route's entry, by route name.",
+        "id": "setup-item-{name}"
+      },
+      {
+        "description": "Filters the entries.",
+        "id": "setup-search-input"
+      },
+      {
+        "description": "The counts of params.stats.",
+        "id": "setup-stats"
+      }
+    ],
+    "root": "setup-home-page"
+  },
+  "version": "1.0.0"
+}

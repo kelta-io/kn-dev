@@ -1,0 +1,32 @@
+{
+  "audit": true,
+  "category": "credential",
+  "description": "An open claim link was revoked.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "reason": {
+        "maxLength": 50,
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "reason"
+    ],
+    "type": "object"
+  },
+  "displayName": "Sign-in link revoked",
+  "lane": "containment",
+  "name": "claim-link.revoked",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-identity"
+  ],
+  "scope": "tenant",
+  "severity": "info",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.claim-link.revoked",
+  "triggerable": false
+}

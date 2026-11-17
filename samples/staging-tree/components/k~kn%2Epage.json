@@ -1,0 +1,35 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "A plain container; the page header holds the h1.",
+    "pattern": "none"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Page"
+  },
+  "description": "A page's frame: width, padding and spacing.",
+  "displayName": "Page",
+  "events": [],
+  "icon": "layout-grid",
+  "key": "kn.page",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The page's content.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

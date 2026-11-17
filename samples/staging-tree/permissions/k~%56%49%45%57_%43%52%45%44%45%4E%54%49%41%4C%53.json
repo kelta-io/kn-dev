@@ -1,0 +1,12 @@
+{
+  "category": "Integration & API",
+  "copies": [],
+  "dataActions": [],
+  "description": "See stored credentials' names and metadata, never their secrets",
+  "displayName": "View Credentials",
+  "name": "VIEW_CREDENTIALS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 40
+}

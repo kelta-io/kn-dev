@@ -1,0 +1,59 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Moves through the links.",
+        "keys": "Tab"
+      }
+    ],
+    "notes": "A nav labelled \"Breadcrumb\"; aria-current=\"page\" on the last item.",
+    "pattern": "navigation"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Breadcrumb"
+  },
+  "description": "The trail of pages above the current one.",
+  "displayName": "Breadcrumb",
+  "events": [],
+  "icon": "chevron-right",
+  "key": "kn.breadcrumb",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "description": "Each item's onNavigate callback is code only.",
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "href": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "type": "object"
+        },
+        "title": "Items",
+        "type": "array",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

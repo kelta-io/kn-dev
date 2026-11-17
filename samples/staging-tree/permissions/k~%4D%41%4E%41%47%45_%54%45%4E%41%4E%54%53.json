@@ -1,0 +1,12 @@
+{
+  "category": "Platform",
+  "copies": [],
+  "dataActions": [],
+  "description": "Provision tenants and run the platform. Held only through the platform-admin grant",
+  "displayName": "Manage Tenants",
+  "name": "MANAGE_TENANTS",
+  "platformOnly": true,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 10
+}

@@ -1,0 +1,30 @@
+{
+  "audit": true,
+  "category": "platform",
+  "description": "A user was given the platform-admin grant.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "granteeTenantId": {
+        "format": "uuid",
+        "type": "string"
+      }
+    },
+    "required": [
+      "granteeTenantId"
+    ],
+    "type": "object"
+  },
+  "displayName": "Platform admin granted",
+  "name": "platform-admin.granted",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-core"
+  ],
+  "scope": "platform",
+  "severity": "warning",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.platform.platform-admin.granted",
+  "triggerable": false
+}

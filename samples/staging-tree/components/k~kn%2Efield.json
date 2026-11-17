@@ -1,0 +1,73 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Every control has a visible label; the description and error are tied by aria-describedby, aria-invalid marks an error, and \"required\" is said in text.",
+    "pattern": "group"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Field"
+  },
+  "description": "A labelled form control with its description and error tied to it.",
+  "displayName": "Field",
+  "events": [],
+  "icon": "pencil",
+  "key": "kn.field",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "description": {
+        "title": "Description",
+        "type": [
+          "string",
+          "null"
+        ],
+        "x-kn-order": 2
+      },
+      "error": {
+        "title": "Error",
+        "type": [
+          "string",
+          "null"
+        ],
+        "x-kn-order": 3
+      },
+      "id": {
+        "description": "The control's id; the label, description and error point at it.",
+        "title": "Control id",
+        "type": "string",
+        "x-kn-order": 0
+      },
+      "label": {
+        "title": "Label",
+        "type": "string",
+        "x-kn-order": 1
+      },
+      "required": {
+        "default": false,
+        "title": "Required",
+        "type": "boolean",
+        "x-kn-order": 4
+      }
+    },
+    "required": [
+      "id",
+      "label"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "A render function: the control, given the ids and aria attributes it must carry.",
+      "multiple": false,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

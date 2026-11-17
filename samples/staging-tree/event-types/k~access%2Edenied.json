@@ -1,0 +1,91 @@
+{
+  "audit": true,
+  "category": "access",
+  "description": "The edge's route check denied a signed-in caller. Coalesced per user, route and method.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "authMethod": {
+        "enum": [
+          "jwt",
+          "pat"
+        ],
+        "type": "string"
+      },
+      "coalescing": {
+        "additionalProperties": false,
+        "properties": {
+          "aggregate": {
+            "type": "boolean"
+          },
+          "firstEventId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "incomplete": {
+            "type": "boolean"
+          },
+          "lostRepeats": {
+            "type": "boolean"
+          },
+          "phase": {
+            "enum": [
+              "first",
+              "closed"
+            ],
+            "type": "string"
+          },
+          "windowEndsAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "windowId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "windowId",
+          "phase",
+          "windowEndsAt"
+        ],
+        "type": "object"
+      },
+      "method": {
+        "maxLength": 10,
+        "pattern": "^[A-Z]+$",
+        "type": "string"
+      },
+      "permission": {
+        "maxLength": 100,
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "repeats": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "method",
+      "permission",
+      "authMethod"
+    ],
+    "type": "object"
+  },
+  "displayName": "Access denied",
+  "lane": "intake",
+  "name": "access.denied",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-edge"
+  ],
+  "scope": "tenant",
+  "severity": "warning",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.access.denied",
+  "triggerable": false
+}

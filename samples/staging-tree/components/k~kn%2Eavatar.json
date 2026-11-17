@@ -1,0 +1,45 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "Named by the person's name; the initials are hidden behind it.",
+    "pattern": "img"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Avatar"
+  },
+  "description": "A person's picture, or their initials when there is none.",
+  "displayName": "Avatar",
+  "events": [],
+  "icon": "user",
+  "key": "kn.avatar",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "description": "The accessible name and the source of the initials.",
+        "title": "Name",
+        "type": "string",
+        "x-kn-order": 0
+      },
+      "src": {
+        "format": "uri",
+        "title": "Image URL",
+        "type": "string",
+        "x-kn-order": 1
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

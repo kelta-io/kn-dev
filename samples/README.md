@@ -23,7 +23,10 @@ The gate packs `tasks` with the candidate `kn` for the config suite's sample cas
 [p2/37](../specs/p2/37-git-workflow.md) R21, runbook [`docs/config-repo.md`](../docs/config-repo.md)):
 item files only, with no `config-tree.json` (a repository never commits one) and no `seed/`.
 `config-staging.yml` plans and applies it to staging's sample tenant with `--mode full`, then
-checks drift. It holds the `tasks` sample's collections and fields; change one with the other.
+checks drift. It holds the tenant's seeded items as `kn config pull` writes them (activity sources,
+components, event types, permissions), so a full plan deletes nothing, plus the `tasks` sample's
+collections and fields; change those with `tasks`. Refresh the seeded part with `kn config pull
+--path samples/staging-tree --environment staging` after a pin, then copy `tasks`' items back.
 The tenant's `config.managed-by-git` is a guard setting, which a PAT writes only through an
 approved plan, so it is not in the tree: a platform admin sets it to `block` on the tenant.
 

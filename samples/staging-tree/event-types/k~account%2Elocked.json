@@ -1,0 +1,36 @@
+{
+  "audit": true,
+  "category": "sign-in",
+  "description": "Failed sign-ins reached the lockout threshold.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "failedAttempts": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "lockedUntil": {
+        "format": "date-time",
+        "type": "string"
+      }
+    },
+    "required": [
+      "failedAttempts",
+      "lockedUntil"
+    ],
+    "type": "object"
+  },
+  "displayName": "Account locked",
+  "lane": "ordinary",
+  "name": "account.locked",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-identity"
+  ],
+  "scope": "tenant",
+  "severity": "warning",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.account.locked",
+  "triggerable": false
+}

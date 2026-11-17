@@ -1,0 +1,6 @@
+{
+  "kind": "versions",
+  "name": "record-versions",
+  "order": 10,
+  "path": "/api/{collection}/{id}/_history"
+}

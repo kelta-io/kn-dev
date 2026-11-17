@@ -1,0 +1,12 @@
+{
+  "category": "Integration & API",
+  "copies": [],
+  "dataActions": [],
+  "description": "Configure OAuth and third-party integrations",
+  "displayName": "Manage Connected Apps",
+  "name": "MANAGE_CONNECTED_APPS",
+  "platformOnly": false,
+  "serviceGrantable": true,
+  "setupGrade": false,
+  "sortOrder": 10
+}

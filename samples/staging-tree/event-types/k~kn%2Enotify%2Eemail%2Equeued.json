@@ -1,0 +1,16 @@
+{
+  "audit": false,
+  "category": "notify",
+  "description": "Private delivery work atomically committed with a notification message; IDs only, no outward mail event.",
+  "displayName": "Email queued",
+  "name": "kn.notify.email.queued",
+  "payloadSchema": "notify-email-queued.v1.schema.json",
+  "producers": [
+    "kn-notify"
+  ],
+  "scope": "tenant",
+  "since": "p2/07",
+  "stream": "KN_NOTIFY",
+  "subject": "kn.notify.email.queued.<tenantId>",
+  "triggerable": false
+}

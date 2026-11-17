@@ -1,0 +1,49 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Moves through the controls.",
+        "keys": "Tab"
+      }
+    ],
+    "notes": "A group labelled by its label.",
+    "pattern": "group"
+  },
+  "category": "layout",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Toolbar"
+  },
+  "description": "A labelled row of controls.",
+  "displayName": "Toolbar",
+  "events": [],
+  "icon": "wrench",
+  "key": "kn.toolbar",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "label": {
+        "title": "Label",
+        "type": "string",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "label"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The controls.",
+      "multiple": true,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}

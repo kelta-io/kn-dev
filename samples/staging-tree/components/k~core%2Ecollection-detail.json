@@ -1,0 +1,51 @@
+{
+  "a11y": {
+    "keyboard": [],
+    "notes": "One h1, the page title; focus moves to it after navigation.",
+    "pattern": "none"
+  },
+  "category": "pages",
+  "description": "One collection's settings and its fields, with the field dialog, Edit and Delete.",
+  "displayName": "Collection detail",
+  "events": [],
+  "icon": "database",
+  "key": "core.collection-detail",
+  "placements": [
+    "route"
+  ],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "id": {
+        "description": "The record's id; a route binds it to a path parameter.",
+        "title": "Collection id",
+        "type": "string",
+        "x-kn-bindable": true,
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "type": "object"
+  },
+  "slots": [],
+  "testIds": {
+    "parts": [
+      {
+        "description": "The collection's API name.",
+        "id": "collection-api-name"
+      },
+      {
+        "description": "Deletes the collection after confirmation.",
+        "id": "delete-button"
+      },
+      {
+        "description": "Opens the edit route.",
+        "id": "edit-button"
+      }
+    ],
+    "root": "collection-detail-page"
+  },
+  "version": "1.0.0"
+}

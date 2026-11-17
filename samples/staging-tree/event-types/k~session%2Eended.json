@@ -1,0 +1,36 @@
+{
+  "audit": true,
+  "category": "session",
+  "description": "The user signed out: sessions ended and their grants revoked.",
+  "detailsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "grantsRevoked": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "sessions": {
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "sessions",
+      "grantsRevoked"
+    ],
+    "type": "object"
+  },
+  "displayName": "Signed out",
+  "lane": "ordinary",
+  "name": "session.ended",
+  "payloadSchema": "audit-event.v1.schema.json",
+  "producers": [
+    "kn-identity"
+  ],
+  "scope": "tenant",
+  "severity": "info",
+  "since": "p2/11",
+  "stream": "KN_AUDIT",
+  "subject": "kn.audit.<tenantId>.session.ended",
+  "triggerable": false
+}

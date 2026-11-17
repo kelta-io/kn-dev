@@ -1,0 +1,53 @@
+{
+  "a11y": {
+    "keyboard": [
+      {
+        "action": "Focusing the child shows the tooltip.",
+        "keys": "Tab"
+      },
+      {
+        "action": "Hides it.",
+        "keys": "Escape"
+      }
+    ],
+    "notes": "Tied by aria-describedby; never the only label.",
+    "pattern": "tooltip"
+  },
+  "category": "primitives",
+  "codeExport": {
+    "module": "@kn/ui",
+    "name": "Tooltip"
+  },
+  "description": "A short hint shown on hover and focus of its child.",
+  "displayName": "Tooltip",
+  "events": [],
+  "icon": "info",
+  "key": "kn.tooltip",
+  "placements": [],
+  "propsSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "content": {
+        "title": "Content",
+        "type": "string",
+        "x-kn-order": 0
+      }
+    },
+    "required": [
+      "content"
+    ],
+    "type": "object"
+  },
+  "slots": [
+    {
+      "description": "The element the tooltip describes.",
+      "multiple": false,
+      "name": "children"
+    }
+  ],
+  "testIds": {
+    "parts": [],
+    "root": null
+  },
+  "version": "1.0.0"
+}
