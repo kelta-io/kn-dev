@@ -33,6 +33,12 @@ browser goes to the sign-in form, or straight back with a code when its session 
 (`session_user_check`: the user is still `ACTIVE` and the session is newer than its
 `statusChangedAt`).
 
+`idp_hint=<method name>` (kn-dev spec p5/06) names an offered `oidc` method: after the pending
+request is stored the browser goes straight to that provider (the federation start), skipping
+the sign-in form; an unknown or unready method shows the form. `prompt=login` and `max_age` are
+kept on the pending request and forwarded to the provider, whose `auth_time` must then be fresh
+(`.claude/docs/federation.md`).
+
 ## Sign-in form
 
 `I/login` reads the tenant's sign-in data per request (spec p5/02): its methods, theme and copy.
