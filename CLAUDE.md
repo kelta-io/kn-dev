@@ -58,7 +58,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
 
 | Directory | What |
 |---|---|
-| `kn-core/`, `kn-identity/`, `kn-edge/`, `kn-notify/` | the Rust services (`crates/*`) |
+| `kn-core/`, `kn-identity/`, `kn-edge/`, `kn-notify/`, `kn-observability/` | the Rust services (`crates/*`) |
 | `kn-sdk-rust/` | the module SDK crates, released to the mirror `kelta-io/kn-sdk-rust` |
 | `kn-protocol/` | the contracts: OpenAPI, JSON Schema, AsyncAPI, WIT, module packages |
 | `kn-sdk-web/` | the `@kn/*` packages, released to the mirror `kelta-io/kn-sdk-web` |
@@ -131,8 +131,10 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
    Schema in `kn-protocol/` before code; Rust and TS types are generated from it.
 10. **Security paths need Craig's review.** The one list is
     [`.github/security-paths.yaml`](.github/security-paths.yaml): each path with its spec and
-    reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole, kn-core's authz, vault,
-    module-host, webhook and wasm paths, kn-sdk-rust's signing, routing and egress crates, the
+    reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole, kn-observability's query
+    port, tenant scope, backend credential and UI bundle, kn-core's authz, vault, module-host,
+    webhook and wasm paths, kn-sdk-rust's signing, routing and egress crates and `kn-telemetry`'s
+    tenant context, the
     listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own
     (`kn/src/serve.rs`, the test CAs, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`
     from it and always adds `/.github/` and `/monorepo/`. Never edit CODEOWNERS by hand; a new

@@ -332,7 +332,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   database and recreates it before the kit's run (`kn/tests/compose.rs ›
   the_notify_conformance_replica_shares_no_state_with_the_platform`).
 
-## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`)
+## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`, `compose.split.p5.test.yaml`)
 
 Spec p5/19 C25: the CLI's files. `compose.p5.yaml` (both topologies) runs `kn-cli` from
 `KN_CLI_IMAGE` (a Phase 5 distribution's pin, or a local `docker build` of kn-cli tagged and
@@ -360,6 +360,26 @@ API on `127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}`. `scripts/stack-origin.sh`
 `acceptance/gate/env.sh kn-platform-modules` hands the suite the relay variables. Only that overlay
 runs it (`kn/tests/compose.rs › only_phase_five_test_stacks_run_the_relay_stand_in`). The split
 stack's Phase 5 test overlay, which must also give `kn-notify` the bundle, is slice p5/23's.
+
+Spec p5/17 C32, C33 → the telemetry backends: `compose/lgtm.yaml` defines `lgtm`
+(`grafana/otel-lgtm` by digest, distribution.yaml `infrastructure.lgtm`): OTLP/HTTP on 4318, Tempo
+on 3200, Loki on 3100, on the stack's network only, no published port. `compose.p5.test.yaml`
+(all-in-one) and `compose.split.p5.test.yaml` (split, layered after `compose.split.p5.yaml`)
+include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platform's own services
+only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`, `kn-observability`).
+`compose.split.p5.yaml` runs `kn-observability` (`KN_OBSERVABILITY_IMAGE`) and names it in
+`KN_NATIVE_MODULE_URLS` on `kn-core`. `scripts/stack-origin.sh` with `KN_PHASE=5` (which
+`fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
+`observability.logs.query-url` = `http://lgtm:3100`, writing nothing when they already hold them.
+No other file runs `lgtm` or sets the endpoint
+(`kn/tests/compose.rs › lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`).
+
+```bash
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
+  -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+```
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

@@ -263,7 +263,7 @@ mod tests {
             names,
             [
                 "message",
-                "kn_telemetry_visible",
+                kn_telemetry::tenant::VISIBLE_FIELD,
                 "http.response.status_code",
                 "duration_ms"
             ]

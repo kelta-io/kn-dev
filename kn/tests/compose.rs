@@ -1806,3 +1806,58 @@ fn the_notify_conformance_replica_shares_no_state_with_the_platform() {
         }
     }
 }
+
+/// Spec p5/17 C32, C33: the telemetry backends are one Phase 5 definition, the LGTM image by
+/// digest (distribution.yaml `infrastructure.lgtm`), publishing no port. Only the Phase 5 test
+/// overlays include it, and only they set `OTEL_EXPORTER_OTLP_ENDPOINT`, to it, on platform
+/// services alone: no dev or install stack exports telemetry, and nothing else writes to it.
+#[test]
+fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
+    const FILE: &str = "compose/lgtm.yaml";
+    const SERVICE: &str = "lgtm";
+    const ENDPOINT: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
+    const OVERLAYS: [(&str, &[&str]); 2] = [
+        ("compose.p5.test.yaml", &["kn"]),
+        (
+            "compose.split.p5.test.yaml",
+            &["kn-core", "kn-edge", "kn-identity", "kn-notify", "kn-observability"],
+        ),
+    ];
+    let shared = load(FILE);
+    assert_eq!(shared["x-kn-phase"], serde_json::json!(5), "{FILE}");
+    assert_eq!(services(&shared), [SERVICE]);
+    let image = shared["services"][SERVICE]["image"].as_str().unwrap();
+    assert!(image.contains("@sha256:"), "{FILE}: by digest");
+    let distribution = load("distribution.yaml");
+    assert_eq!(distribution["infrastructure"][SERVICE].as_str(), Some(image), "distribution.yaml pins it");
+    assert!(shared["services"][SERVICE].get("ports").is_none(), "{FILE}: no published port");
+
+    for name in compose_files() {
+        if name == FILE {
+            continue;
+        }
+        let file = load(&name);
+        let overlay = OVERLAYS.iter().find(|(overlay, _)| *overlay == name);
+        let runs = includes(&file).contains(&FILE.to_owned()) || file["services"].get(SERVICE).is_some();
+        assert_eq!(runs, overlay.is_some(), "{name}: only the Phase 5 test overlays run {SERVICE}");
+        let set: Vec<(String, String)> = settings_of(&file, ENDPOINT);
+        match overlay {
+            None => assert!(set.is_empty(), "{name} sets {ENDPOINT}: {set:?}"),
+            Some((_, platform)) => {
+                assert_eq!(file["x-kn-phase"], serde_json::json!(5), "{name}");
+                let mut on: Vec<String> = set
+                    .iter()
+                    .map(|(path, value)| {
+                        assert_eq!(value, "http://lgtm:4318", "{name}: {path}");
+                        path.strip_prefix("services.")
+                            .and_then(|rest| rest.split('.').next())
+                            .unwrap()
+                            .to_owned()
+                    })
+                    .collect();
+                on.sort();
+                assert_eq!(on, *platform, "{name}: the platform's own processes only");
+            }
+        }
+    }
+}

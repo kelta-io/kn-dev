@@ -336,6 +336,8 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
     let job_scheduler = core_jobs::engine::scheduler(db.clone(), tenants.clone(), settings.clone());
     let job_queue = core_jobs::engine::queue();
     let collections = core_storage::UserCollections::new(db.clone(), Arc::new(collections::Scopes(tenants.clone())));
+    // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
+    let trace_keys = verifier.keys();
     let auth = Authenticator::new(verifier, tenants.clone(), db.clone())
         .with_authorization(authorization.clone())
         .with_settings(settings.clone());
@@ -773,6 +775,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         concurrency::limit,
     ));
     let mut service = Service::new(SERVICE_NAME, routes)
+        .trust_trace_context(trace_keys)
         .fallback(
             move |id: kn_service::RequestId, head: core_settings::api::RequestHead| {
                 core_api::routes::not_found(fallback_settings.clone(), id, head)

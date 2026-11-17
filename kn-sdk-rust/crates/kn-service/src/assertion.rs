@@ -361,6 +361,12 @@ impl Verifier {
         }
     }
 
+    /// The keys this verifier trusts, for [`crate::Service::trust_trace_context`].
+    #[must_use]
+    pub fn keys(&self) -> AssertionKeys {
+        AssertionKeys::clone(&self.keys)
+    }
+
     /// Verifies the request's assertion against the system clock. `uri` is the URI the client
     /// sent: under a nested axum router, pass `OriginalUri`, not the stripped one.
     pub fn verify(&self, headers: &HeaderMap, method: &Method, uri: &Uri) -> Result<Assertion, AssertionError> {

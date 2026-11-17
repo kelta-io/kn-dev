@@ -168,6 +168,12 @@ paths:
   - path: /kn-sdk-rust/crates/kn-module/
     spec: rule 10
     reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-telemetry/src/tenant.rs
+    spec: p5/17
+    reason: "the one place a span, a log record or a stdout line gets its tenant, and the conflict rule that hides a mixed signal from every tenant; tenant_event! decides which log lines a tenant may read (kn-dev spec p5/17 C1, C7)."
+  - path: /kn-sdk-rust/crates/kn-service/src/router.rs
+    spec: p5/17
+    reason: "kn-service's request span joins a caller's trace only after the edge's assertion verified (kn-dev spec p5/17 C3)."
   - path: /kn-sdk-rust/crates/kn-routes/
     spec: p4/06
     reason: "kn-routes holds the route table's rules and a module's route checks: what the edge may serve for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9)."

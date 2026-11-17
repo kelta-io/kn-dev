@@ -113,6 +113,8 @@ pub fn service(
     };
     let nats_kv = Arc::new(NatsKv::new(nats.jetstream().clone(), kv_timeout));
     let keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
+    // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
+    let trace_keys = keys.clone();
     let tenants = Tenants::new(core.clone());
     if identity.direct_login_allowed {
         tracing::warn!(
@@ -149,7 +151,7 @@ pub fn service(
         ))),
         attempts: tokio_util::task::TaskTracker::new(),
         hasher: Hasher::new(settings.platform().hash_workers()),
-        verifier: Verifier::new(keys, AUDIENCE),
+        verifier: Verifier::new(keys.clone(), AUDIENCE),
         clock: Arc::new(SystemClock),
         pages: Pages::new(),
         sign_in_log: crate::pages::read::Throttle::default(),
@@ -170,6 +172,7 @@ pub fn service(
     );
     let too_large_state = state.clone();
     let mut service = Service::new(SERVICE_NAME, routes)
+        .trust_trace_context(trace_keys)
         .body_limit(web::body_limit(&state))
         .payload_too_large(
             move |too_large: kn_service::PayloadTooLarge, request_id: kn_service::RequestId, uri: axum::http::Uri| {

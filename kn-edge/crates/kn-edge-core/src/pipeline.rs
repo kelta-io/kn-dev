@@ -2752,7 +2752,7 @@ mod tests {
         let forged: Vec<(&str, &str)> = vec![
             ("x-tenant-id", &other),
             ("kn-tenant-id", &other),
-            ("baggage", "kn.tenant.id=forged"),
+            ("baggage", "tenant=forged"),
             ("tracestate", "kn=forged"),
         ];
         let unknown = reply(
@@ -2768,6 +2768,27 @@ mod tests {
             .await,
         );
         assert_eq!(known.stamp.tenant, Some(builder.tenant));
+    }
+
+    /// C2: the issuer's tenant paths carry the tenant in both topologies: `/<slug>/…` on the
+    /// issuer origin (split) and `/auth/<slug>/…` on the app origin (all-in-one).
+    #[tokio::test]
+    async fn issuer_paths_are_stamped_all_in_one_and_split() {
+        let split = EdgeBuilder::new();
+        let edge = split.build_loaded().await;
+        let head = testing::head("POST", "/acme/token", &[("host", "auth.example.test")]);
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "identity.tenant");
+        assert_eq!(forwarded.stamp.tenant, Some(split.tenant));
+
+        let all_in_one = EdgeBuilder::new().issuer("https://app.example.test/auth");
+        let edge = all_in_one.build_loaded().await;
+        let head = testing::head("POST", "/auth/acme/token", &[]);
+        let forwarded = plan(edge.decide(&head, Phase::Ready).await);
+        assert_eq!(forwarded.route_id, "identity.tenant");
+        assert_eq!(forwarded.stamp.tenant, Some(all_in_one.tenant));
+        let unknown = edge.decide(&testing::head("POST", "/auth/nobody/token", &[]), Phase::Ready).await;
+        assert_eq!(reply(unknown).stamp.tenant, None);
     }
 
     /// C2: a token of another tenant is refused and names no user on the entry span.

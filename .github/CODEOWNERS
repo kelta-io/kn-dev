@@ -111,6 +111,10 @@
 /kn-sdk-rust/crates/kn-jose/ @cklinker
 # spec rule 10: kn-sdk-rust security path (rule 10)
 /kn-sdk-rust/crates/kn-module/ @cklinker
+# spec p5/17: the one place a span, a log record or a stdout line gets its tenant, and the conflict rule that hides a mixed signal from every tenant; tenant_event! decides which log lines a tenant may read (kn-dev spec p5/17 C1, C7).
+/kn-sdk-rust/crates/kn-telemetry/src/tenant.rs @cklinker
+# spec p5/17: kn-service's request span joins a caller's trace only after the edge's assertion verified (kn-dev spec p5/17 C3).
+/kn-sdk-rust/crates/kn-service/src/router.rs @cklinker
 # spec p4/06: kn-routes holds the route table's rules and a module's route checks: what the edge may serve for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9).
 /kn-sdk-rust/crates/kn-routes/ @cklinker
 # spec p4/11: kn-js-engine is the JavaScript engine kn-core vendors and runs for every tenant's modules, and the script is its build: the engine's digest is committed and CI holds the build to it (kn-dev spec p4/11 -> JavaScript, prov
