@@ -5,11 +5,13 @@ trust the code and fix this file in the same PR.
 
 ## Dev stack (`compose.yaml`)
 
-`docker compose up --build --wait` (with `GH_TOKEN=$(gh auth token)` for the build, which reads
-the private `kn-*` repos through the BuildKit secret `github_token`) runs `kn` on Postgres 15
-and NATS. `kn/Dockerfile` builds the image: a static musl binary on distroless, plus busybox's
-`wget` for the healthcheck (`docker build --ssh default -t kn kn/` works too, with your own key
-in the agent).
+`docker compose up --build --wait` runs `kn` on Postgres 15 and NATS. `kn/Dockerfile` builds the
+image from this checkout: a static musl binary on distroless, plus busybox's `wget` for the
+healthcheck. Every platform input is in the tree (spec ops/monorepo D10), so
+`docker build -f kn/Dockerfile -t kn .` from the repo root needs no key or token. `compose.yaml`
+still declares the BuildKit secrets `github_token` and `GIT_AUTH_TOKEN` from `GH_TOKEN`: only the
+module builds of the Phase 4 stacks (kn-billing's private git context, below) read them, so the
+commands below keep `GH_TOKEN=$(gh auth token)` where they build a module.
 
 - **Infrastructure** (`compose/infra.yaml`): `postgres`, `nats` and their volumes, which
   `compose.yaml` and the split stack (below) both `include`, so the two topologies run one
@@ -58,10 +60,9 @@ in the agent).
   `KN_REVOCATIONS` and identity's buckets present, identity's settings loaded from core over the
   loopback listener, and the edge's startup tasks done (its settings, tenants, route table,
   policies, JWKS and revocation view). `stop_grace_period` covers the 30 s shutdown deadline.
-- **`kn-shell`** (spec p1/11): the shell's nginx image, built from the private git context
-  `https://github.com/kelta-io/kn-shell.git#${KN_DEV_SHELL_REF:-v0.12.2}` with the same
-  `GH_TOKEN` (BuildKit secret `GIT_AUTH_TOKEN` for the context, `github_token` for its `@kn/*`
-  git dependencies). Its entrypoint writes `/ui/shell/config.json` from the stack's
+- **`kn-shell`** (spec p1/11): the shell's nginx image, built from this checkout
+  (`context: .`, `dockerfile: kn-shell/Dockerfile`; `kn-shell/Dockerfile.dockerignore` admits only
+  its inputs, and the `@kn/*` packages are the workspace's own), with no token. Its entrypoint writes `/ui/shell/config.json` from the stack's
   `KELTA_AUTH_ISSUER_URI`; it holds no secret and is not published: the edge in `kn` routes `/`,
   `/ui/shell/**` and the `/{slug}/…` pages to it at `KN_SHELL_URL` with the `shell` header
   profile (kn-core's `kn-shell` routes), and answers 502 `UPSTREAM_UNAVAILABLE` while it is down.
@@ -85,7 +86,7 @@ in the agent).
 
 ## Test stack (`compose.test.yaml`)
 
-`GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
+`docker compose -f compose.yaml -f compose.test.yaml up --build --wait`
 runs the dev stack as the `acceptance/` suites need it: the real edge in `kn serve` (spec
 p1/10; the test edge of spec p1/09a §6 is retired).
 
@@ -118,8 +119,8 @@ p1/10; the test edge of spec p1/09a §6 is retired).
   dev key file and neither file sets `KN_ASSERTION_PUBLIC_KEYS` or another key, that the issuer
   base is under `/auth` on the one published port, that `kn-shell` is in the default stack behind
   the edge, and that each test stack's bootstrap writes a claim link with the password variable
-  empty; it checks the split and gate stacks too (below). `kn.yml` runs on changes to any compose
-  file or `compose/`.
+  empty; it checks the split and gate stacks too (below). `ci.yml` runs it
+  (the `kn` test shards) on changes to any compose file or `compose/` (`monorepo/affects.toml`).
 
 ## Split stack (`compose.split.yaml`)
 
@@ -187,9 +188,9 @@ Spec p3/15 C17, C18: the git connector's cases push to a GitHub stand-in, never 
 
 ```bash
 # all-in-one
-GH_TOKEN=$(gh auth token) docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
+docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml \
   -f compose.p3.test.yaml up --build --wait
-# split: Phase 3 images in the *_IMAGE variables (a candidate file's `env`)
+# split: Phase 3 images in the *_IMAGE variables (`eval "$(python3 scripts/distribution.py env)"`)
 docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
   -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml up --wait
 ```
@@ -198,10 +199,10 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   dependency and its state in memory, serves spec p3/15 §7's GitHub paths over HTTPS on 443 for
   the host `github-stand-in`, and the test-only admin API (Annex A) over HTTP on 8080. Its CA,
   `certs/ca.test-only.pem`, permits only `DNS:github-stand-in` (`nameConstraints`), and its key
-  was never written under the repo; `certs/` is a security path (rule 10, CODEOWNERS). The
-  `github-stand-in` workflow runs its `node --test` and `smoke.sh` on each pull request that
-  touches it and pushes `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from `main` (the digest is
-  in the job summary). `github-conformance.yml`, manual and outside the gate, runs
+  was never written under the repo; `certs/` is a security path (rule 10, `.github/security-paths.yaml`).
+  `ci.yml`'s `GitHub stand-in` job runs its `node --test` and `smoke.sh` on each change that
+  touches it, and the `Images` job pushes `ghcr.io/kelta-io/kn-github-stand-in:<commit>` from
+  `main` (the digest is in the job summary). `github-conformance.yml`, manual and outside the gate, runs
   `conformance.mjs` against two scratch github.com repositories with the repository secret
   `KN_GITHUB_CONFORMANCE_TOKEN` and fails unless the transcript equals `conformance/expected.json`.
 - **`compose/github-stand-in.yaml`** (`x-kn-phase: 3`, so released Phase 1 and 2 distributions
@@ -275,15 +276,16 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   - profile `modules`, the modules the stack installs (`--profile modules`):
     - `stripe-mock` (Stripe's API mock, by digest, `distribution.yaml`'s `infrastructure`) listens
       on 12111 on the stack's network and publishes no port; only kn-billing calls it.
-    - `kn-billing`, built from its repo's git context (`KN_DEV_BILLING_REF`, default `v0.2.0`;
+    - `kn-billing`, built from its repo's git context (`KN_DEV_BILLING_REF`, default `v0.2.1`;
       healthy once its probe listener answers `/livez` on 8081; `/readyz` stays 503 until its
-      first call fetches the platform's keys, spec p4/10 C8, gate run 43631074481) with the same `GH_TOKEN` as
-      kn-shell. It runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the
+      first call fetches the platform's keys, spec p4/10 C8, gate run 43631074481) with
+      `GH_TOKEN`: the BuildKit secret `GIT_AUTH_TOKEN` reads the context and `github_token` its
+      kn-sdk-rust git dependency (`compose/modules.yaml`). It runs with `KN_BILLING_STRIPE_API_BASE=http://stripe-mock:12111` and the
       test-only `KN_BILLING_STRIPE_INSECURE_HTTP=true`, keeps its install store on the volume
       `kn-billing-state`, and publishes its own port on `127.0.0.1:${KN_DEV_BILLING_PORT:-8091}`:
       the cases read that address as `KN_BILLING_URL`.
     - `kn-module-stub`, kn-sdk-rust's conformance stub (spec p4/10 C33, C34), built from
-      kn-sdk-rust's git context (`KN_DEV_SDK_REF`, default `v0.37.2`). Its own port is
+      the kn-sdk-rust mirror's git context (`KN_DEV_SDK_REF`, default `v0.37.3`; `compose/modules.yaml`). Its own port is
       `127.0.0.1:${KN_DEV_STUB_PORT:-8092}` (`CONFORMANCE_STUB_URL`). Its image is distroless, so it
       has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/livez` (spec p4/15 C8).
 

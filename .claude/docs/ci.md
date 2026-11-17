@@ -1,14 +1,84 @@
-# CI templates
+# CI
 
 Part of the kn-dev agent guide ([`CLAUDE.md`](../../CLAUDE.md)). If this file and the code disagree,
 trust the code and fix this file in the same PR.
 
-## CI
+Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC sizes named in
+`runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo `arc/README.md` → kelta-io
+sizes). Every job and run step has a `timeout-minutes`.
 
-Every Rust repo calls the org template [`.github/workflows/rust-ci.yml`](../../.github/workflows/rust-ci.yml)
-(spec p1/01). Every kelta-io job, Java and Rust alike, runs on one of three shared homelab ARC
-sizes named in `runs-on`: `kelta-small`, `kelta-medium`, `kelta-large` (homelab-argo
-`arc/README.md` → kelta-io sizes). rust-ci's `Rust` job defaults to `kelta-large`, `Image` to
+## The monorepo's CI (`ci.yml`)
+
+[`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) (spec ops/monorepo D7) runs on every
+pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
+
+- **One required check: `Quality Gate`.** It `needs` every other job. A skipped job passes it; a
+  failed or cancelled job fails it.
+- **`Changes`** runs `scripts/affected.py` (unit tests: `scripts/test_affected.py`) on the diff
+  from the merge base: a PR's base, or on a push the previous main commit. A dispatch has no base,
+  so everything runs. `monorepo/affects.toml` maps every path outside a package: `[everything]`
+  (the root build inputs, `ci.yml`, `.github/actions/**`), `[nothing]` (prose, specs, `.claude/`),
+  `[[path]]` rules to packages, jobs or images; an unmatched file in an area runs that whole area.
+  A symlinked kn-protocol file counts as a change at each link (`monorepo/symlinks.txt`). If the
+  script fails, everything runs. Locally: `python3 scripts/affected.py --base origin/main` (or
+  `--paths <file>…`) prints the same JSON.
+- **`Guards`** always runs: no self-registration, tenant SQL only in `kn-sdk-rust/crates/kn-db`,
+  no vendor script, `SOURCE` file, `git+ssh` dependency or SSH mount (T6), the vendored JS engine
+  equals the SDK's build, the symlink rule (`scripts/symlinks.py --check`), CODEOWNERS generated
+  from `.github/security-paths.yaml` with no GitHub error, actionlint, the timeout rule and the
+  tooling unit tests.
+- **Rust.** `Rust lint` (fmt, clippy `-D warnings` on the affected packages, `cargo deny` on a
+  manifest or lock change); `Rust build` (one `cargo nextest archive` of every package a shard
+  tests); `Rust doc tests`; `Rust tests (<shard>)`, one per affected group of `affects.toml`
+  (`sdk`, `core` in 3 partitions, `identity`, `edge`, `notify`, `kn` in 2), each running its own
+  filter from the archive with the group's `postgres` / `nats` services. kn-core's shard 1 runs
+  the `fast` nextest profile first. All on `kelta-large`, with `sccache` on the homelab's S3 store
+  (`.github/actions/rust-setup`; release images never use it).
+- **SDK.** When a `kn-sdk-rust/` package is affected: `SDK semver` (`cargo semver-checks` against
+  the last `sdk-rust/v*` tag) and `SDK mirror` (`sdk-mirror-check.yml`: both mirror trees export
+  and pass their tests standalone).
+- **TypeScript.** `TypeScript` (`pnpm install --frozen-lockfile`, `biome ci`, `typecheck`, `test`,
+  `build` on the affected `--filter`s, the route-literal check, `pnpm audit` on a lock change);
+  `Browser` (`test:browser` in the Playwright image); `protocol` (`pnpm --filter kn-protocol run
+  check`); `CLI binaries`; `Formula WASM`.
+- **Others:** `Wasm guests`, `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
+  each when its paths change.
+- **Images** (`push: main` and a dispatch on main; never on a PR): `Image (<image>)` builds each
+  image whose inputs are affected, with the repo root as context, labels it
+  `org.opencontainers.image.source`/`.revision` and pushes `ghcr.io/kelta-io/<image>:<commit>`;
+  `Re-tag unchanged images` gives every other image the new `:<commit>` from the previous main
+  commit (`docker buildx imagetools create`), so every main commit has a complete set. Only these
+  jobs get `packages: write`.
+- **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript` or `Browser` that passes
+  uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the key
+  hashes the unit's inputs (`affected.py --markers`). A push to `main` skips a unit whose marker a
+  run of this repository already uploaded; pull requests always run what they affect.
+- **No merge queue, not strict.** Two green PRs can still make `main` red; the main push runs the
+  affected set against the previous commit and catches it. A red main is fixed first.
+- **`nightly.yml`** (03:37 UTC and on demand): every Rust test of the workspace, the `#[ignore]`d
+  ones too (`--run-ignored all`), in `ci.yml`'s shards, plus `pnpm -r test` and `test:browser`.
+  It skips a unit whose `ci-pass-nightly-<key>` marker exists. Its `nightly / Quality Gate` is not
+  required. A slow or Docker-heavy suite is `#[ignore]`d so pull requests skip it.
+- **Other workflows:** `identity-conformance.yml` (OpenID conformance, scheduled),
+  `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml` (manual diagnostics),
+  `sdk-web-release-check.yml` (on `sdk-web/v*` tags), `security-paths.yml` (the `security` label),
+  `distribution.yml`, `gate.yml`, `parity.yml`, `release.yml`, `sdk-release.yml`,
+  `staging-mirror.yml`, `config.yml`, `config-staging.yml`.
+- **Before every push** of a kn-core change, run `kn-core/scripts/precheck.sh` (fmt, the two
+  wiring greps, clippy, the `fast` profile; a few minutes, no Docker) until green, and the tests of
+  the crates you changed (`cargo nextest run -p <crate>`). A failed CI run costs about 30 minutes;
+  the precheck's failures say which command regenerates the file (`KN_UPDATE_DOCS=1 …`,
+  `cargo insta review`, or the owner list to extend).
+- **Test databases:** `eval "$(scripts/test-db.sh up)"` runs CI's PostgreSQL and PgBouncer step on
+  your Docker (`postgres: true`, below, describes what it provides); `scripts/test-db.sh down`
+  removes it. Each checkout or worktree has its own cluster, and `up` replaces only that one; two
+  sessions in one checkout each set their own `KN_TEST_DB_KEY`.
+
+## Org templates for out-of-tree repos
+
+kn-billing and future module repos call the org template
+[`.github/workflows/rust-ci.yml`](../../.github/workflows/rust-ci.yml) (spec p1/01; kept at its path
+by spec ops/monorepo D7.6). rust-ci's `Rust` job defaults to `kelta-large`, `Image` to
 `kelta-medium`, `Changes` and `Quality Gate` to `kelta-small`:
 
 ```yaml
@@ -45,15 +115,10 @@ jobs:
   checks of generated files, snapshots and source scans, so a stale one fails about ten minutes
   in instead of after the full suite; the Tests step runs them again. It is skipped when
   `run-ignored` is not `default`. The same profile is the repo's pre-push check (below).
-- **Before every push** of a Rust repo with a fast profile, run its `scripts/precheck.sh`
-  (fmt, the two wiring greps, clippy, the fast profile; a few minutes, no Docker) until green, and
-  the tests of the crates you changed. A failed CI run costs about 30 minutes; the precheck's
-  failures say which command regenerates the file (`KN_UPDATE_DOCS=1 …`, `cargo insta review`,
-  or the owner list to extend).
 - **Image cache integrity:** `kn/Dockerfile` locks the shared target cache for its entire
   build-and-copy RUN and refreshes build-context inputs before Cargo (excluding the target
   cache). This prevents cross-branch timestamps or concurrent cache writes from selecting a
-  stale local binary. Candidate source labels rely on this build integrity (p2/39).
+  stale local binary. The image's revision label relies on this build integrity.
 - **`image: true`** (spec p1/12, D4): the `Image` job builds the `Dockerfile` in
   `working-directory` (build context `image-context`, default `.`; a workspace crate whose image
   needs the workspace passes `../..`, spec p4/10 C2) on every run that changes the Rust paths, and pushes it to
@@ -75,20 +140,15 @@ jobs:
   `kn_test`, and exports `DATABASE_URL` (the superuser on `kn_test`: the `sqlx::test` master),
   `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
   database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
-  the job dies. Locally, `eval "$(scripts/test-db.sh up)"` runs the same step on your Docker;
-  `scripts/test-db.sh down` removes it. Each checkout or worktree you run it from has its own
-  cluster, and `up` replaces only that one; two sessions in one checkout each set their own
-  `KN_TEST_DB_KEY`.
+  the job dies. `ci.yml` starts the same services with `.github/actions/test-services`.
 - **`nats: true`** starts NATS 2.11 with JetStream on the node's Docker for the Tests step and
   exports `NATS_URL` (`nats://host:port`, no credentials). The container ends after 2 h even if
   the job dies.
 - **Nightly suites:** a slow or Docker-heavy suite is `#[ignore]`d, so pull requests skip it, and
-  a second caller, `.github/workflows/nightly.yml` (`schedule` and `workflow_dispatch`, job
-  `nightly`, `run-ignored: only`), runs every ignored test of the workspace on `main`. Its
-  `nightly / Quality Gate` is not a required check. kn-sdk-rust's runs the kn-outbox crash suite
-  (spec p1/05 C1–C3).
+  a second caller (`schedule` and `workflow_dispatch`, `run-ignored: only`) runs every ignored test
+  of the workspace on `main`. Its `nightly / Quality Gate` is not a required check.
 - **Private crates:** the job token cannot read other private repos. A repo that depends on
-  another `kn-*` repo holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
+  a private repo (kn-billing on the `kelta-io/kn-sdk-rust` mirror) holds the secret `KN_DEPLOY_KEYS`: for each dependency, a line with the
   repo name, then a read-only deploy key of that repo (OpenSSH private key). The template maps
   each key to its repo with `url.insteadOf`. New dependency: add a read-only deploy key to the
   dependency's repo and append the pair to the consumer's secret. With `image: true`, the
@@ -98,7 +158,7 @@ jobs:
   deploy keys reaching a `Dockerfile` by repo name), actionlint and the timeout rule on every
   change under `.github/`.
 
-Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml`](../../.github/workflows/ts-ci.yml)
+An out-of-tree TypeScript repo calls [`.github/workflows/ts-ci.yml`](../../.github/workflows/ts-ci.yml)
 (spec p1/11 Q15) the same way, `uses: kelta-io/kn-dev/.github/workflows/ts-ci.yml@main` with
 `secrets: inherit`, and has the same one required check, `ci / Quality Gate`:
 
@@ -117,7 +177,7 @@ Every TypeScript repo (kn-sdk-web, kn-shell) calls [`.github/workflows/ts-ci.yml
   `test`, `build`, the route-literal check, `pnpm audit --prod --audit-level high`); `Browser`
   (the checkout streamed into the Playwright container on the node's Docker; results uploaded on
   failure); `Image`; `Quality Gate`. Every job and run step has a timeout.
-- **Private packages:** pnpm git dependencies on `kn-*` repos come through `KN_DEPLOY_KEYS`, as
+- **Private packages:** pnpm git dependencies on private repos (the `kelta-io/kn-sdk-web` mirror) come through `KN_DEPLOY_KEYS`, as
   for Rust: each key is mapped for the `https://github.com/`, `ssh://git@github.com/` and
   `git@github.com:` forms of its repo. `Image` loads the keys into an ssh-agent and builds with
   `--ssh default` and `--ssh <repo>=<key>`, so the `Dockerfile` fetches with

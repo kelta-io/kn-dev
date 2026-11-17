@@ -8,11 +8,12 @@ trust the code and fix this file in the same PR.
 `KN_GATE_PHASE` selects the runner's checked `acceptance/gate/p<n>.yaml` (default 1).
 Missing/unsafe phase inputs or mismatched list/suite `KN_PHASE` values fail before stack work.
 The gate phase may be at or below `distribution.yaml`'s phase (an earlier phase's list runs on a
-later pin, as phase 4's on the first phase 5 pin, spec ops/monorepo T12), never above it.
+later pin, as phase 4's on the first phase 5 pin, spec ops/monorepo T12), never above it. From phase
+5 the images are those of one kn-dev commit, `platform.commit`, which must be this checkout's
+`HEAD` or an ancestor of it (spec ops/monorepo D7.7).
 Every host/container verdict command receives the selected list and fixtures receive the
 phase. Later phases use separate compose project/output defaults; Phase 1 keeps its paths.
-Phase 2's cumulative list is `acceptance/gate/p2.yaml` (acceptance/gate README → Source-candidate
-workflow selection); Phase 3's is `acceptance/gate/p3.yaml` (every `p2.yaml` entry at `KN_PHASE=3`,
+Phase 2's cumulative list is `acceptance/gate/p2.yaml`; Phase 3's is `acceptance/gate/p3.yaml` (every `p2.yaml` entry at `KN_PHASE=3`,
 then `kn-automation`; spec p3/16); Phase 4's is `acceptance/gate/p4.yaml` (every `p3.yaml` entry at
 `KN_PHASE=4`, then `kn-modules` and the `kn-conformance` probe; from phase 4 the runner container is
 `module-fixture` on the stack's network and receives `KN_GATE_TEST_CA_BUNDLE`; spec p4/15). At phase 4
@@ -26,14 +27,12 @@ list's count is the sum of the targets' passes, 54 + 4 + 48). On split, `kn-conf
 (`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6). No runner code names a phase: scripts test `KN_PHASE >= n`.
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
-`distribution.yaml` or `candidates/*.yaml`; it outputs the run budget (the list's `timeouts.run`,
-minutes; required in a gate list) and the job budget `2 × run + 45`, the output path (`out/`,
-`out/p<n>/` from phase 2) and whether the Rust toolchain step runs (phase 2 on, or a candidate).
-`acceptance.yml` validates and counts every committed `acceptance/gate/p*.yaml` at its own phase.
-Workflow artifacts/output paths follow the phase, including reuse of topology pairs across
-attempts. Candidate preflight installs Rust 1.99.1 for actual locked Cargo metadata and uses
-`KN_GATE_GH_TOKEN` for private source Actions reads, separately from its own registry token.
-A missing complete phase list fails before credentials, image pulls or stack work.
+`distribution.yaml` inside the checkout; it outputs the run budget (the list's `timeouts.run`,
+minutes; required in a gate list), the job budget `2 × run + 45` and the output path (`out/`,
+`out/p<n>/` from phase 2). `acceptance.yml` validates and counts every committed
+`acceptance/gate/p*.yaml` at its own phase. Workflow artifacts/output paths follow the phase,
+including reuse of topology pairs across attempts. A missing complete phase list fails before
+credentials, image pulls or stack work.
 
 Parity reporting accepts `inventory/gen/parity.py --phase n`: frozen inputs/output use that
 phase's filenames, rows and visible spec changes accumulate through n, and later-phase mappings
@@ -74,7 +73,7 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   selections. Conflicting copies of a run verdict are rejected rather than allowing artifact
   order to overwrite a failure. The merge CLI also requires the requested list's phase/hash;
   historical evidence can be inspected with its matching historical list. Identical duplicate
-  verdicts remain readable. This does not itself complete phase selection or candidate publication.
+  verdicts remain readable.
 - **Locally**: `KN_GATE_LOCAL_IMAGES=1` keeps the `KN_*_IMAGE` you set (images built locally,
   since no local token reads GHCR), skips the pull and the digest comparison and records each
   image's local id; `KN_GATE_PROJECT_PREFIX`, `KN_GATE_OUT` and `KN_GATE_DISTRIBUTION` move the
@@ -88,9 +87,16 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
   token, `actions: read`, lists every attempt's artifacts; without a token only the current
   attempt's), and uploads `p<n>-gate-<run id>-<attempt>` (90 days); it fails unless the gate passed.
-  Secrets: `KN_DEPLOY_KEYS` and `KN_GATE_DEPLOY_KEYS` (for `distribution.py check`), and the
-  optional `KN_NOTIFY_DEPLOY_KEY` and `KN_BILLING_DEPLOY_KEY`, each appended to the key pack only
-  when set (`.claude/docs/distribution.md`); `report` needs none.
+  Secrets: `KN_BILLING_DEPLOY_KEY` and `KN_SDK_RUST_DEPLOY_KEY`, the read-only deploy keys of
+  kn-billing and the kn-sdk-rust mirror that `distribution.py check` reads
+  ([`distribution.md`](distribution.md)); the job's token pulls the GHCR images (`packages: read`);
+  `report` needs none. The topology jobs run on `kelta-large` by default (the dispatch input
+  `runner`).
+- **The installed-package probe's Node SDK** (spec ops/monorepo D9): from phase 2, when the list
+  has the `kn-sdk-node` probe, each run builds and packs `@kn/sdk`'s Node package from this
+  checkout (`scripts/node_sdk_bundle.py`), after proving the SDK's inputs did not change since
+  `platform.commit`. The runner revalidates the bundle and installs it with no GitHub access
+  (`scripts/node_sdk_probe.py`).
 - `scripts/gate_test.sh` runs gate.sh against stubs of `docker`, `timeout` and `curl` (the
   `distribution` workflow runs it, also on a `gate.yml` change): `--retries=0`, `KN_SLICES`
   refused, every command timed, no `playwright install`, leftover removal and teardown, the digest
@@ -102,11 +108,3 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   `reports/p1-parity.md` (one state per topology for each Phase 1 row; `deferred:` notes; the
   client-visible §3 changes). The `parity` workflow regenerates it and fails on a hand edit, on
   a gate that did not pass, or on a red or untested row.
-
-Candidate dependency references (p2/39): `scripts/candidate_sources.py` accepts a full Git
-revision or an already-existing exact upstream tag, peeled with `Sources.peel` to the selected
-full commit. Cargo tag/rev/URL identities must stay uniform through every consumer and actual
-metadata result. For pnpm, only the declared importer specifier may retain the exact tag;
-resolved versions, package keys/resolutions and all nested peer/snapshot refs require the peeled
-full SHA and declared package subdirectory. Released-mode validation is unchanged. See
-[`candidate upstream-tag validation`](../../specs/p2/milestones/candidate-upstream-tag-validation.md).
