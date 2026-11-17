@@ -724,7 +724,8 @@ pub const ENTRIES: &[CatalogEntry] = &[
         scope: Scope::Tenant,
         lane: Some(Lane::Containment),
         producers: &["kn-identity"],
-    },    CatalogEntry {
+    },
+    CatalogEntry {
         name: "federated-identity.linked",
         category: "sign-in",
         severity: Severity::Info,

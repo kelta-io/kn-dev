@@ -391,12 +391,12 @@ details! {
     /// and expiry, never the secret or its verifier.
     "connected-app.secret-created" => ConnectedAppSecretCreated { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
     /// `connected-app.secret-deleted`: the same members as `connected-app.secret-created`.
+    "connected-app.secret-deleted" => ConnectedAppSecretDeleted { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
     /// `federated-identity.linked` (kn-dev spec p5/06 C17): the link, its provider and the proof.
     /// Never the subject.
     "federated-identity.linked" => FederatedIdentityLinked { federated_identity_id: Uuid, provider: String, via: String }
     /// `federated-identity.unlinked` (kn-dev spec p5/06 C14, C17): `reason` `self` or `admin`.
     "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
-    "connected-app.secret-deleted" => ConnectedAppSecretDeleted { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
     /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
     /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
     "connected-app.token-issued" => ConnectedAppTokenIssued {
@@ -552,14 +552,33 @@ mod tests {
                 .unwrap()
         };
         let failed = schema("sign-in.failed");
-        for reason in ["federation-state-invalid", "idp-error", "id-token-invalid", "grant-holder", "link-confirm-failed"] {
-            assert!(failed["properties"]["reason"]["enum"].as_array().unwrap().iter().any(|r| r == reason), "{reason}");
+        for reason in [
+            "federation-state-invalid",
+            "idp-error",
+            "id-token-invalid",
+            "grant-holder",
+            "link-confirm-failed",
+        ] {
+            assert!(
+                failed["properties"]["reason"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r == reason),
+                "{reason}"
+            );
         }
         for member in ["provider", "authMethod", "idpError", "check"] {
             assert!(failed["properties"].get(member).is_some(), "{member}");
         }
         let succeeded = schema("sign-in.succeeded");
-        assert!(succeeded["properties"]["method"]["enum"].as_array().unwrap().iter().any(|m| m == "federation"));
+        assert!(
+            succeeded["properties"]["method"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m == "federation")
+        );
         let linked = FederatedIdentityLinked {
             federated_identity_id: Uuid::nil(),
             provider: "acme".into(),
@@ -569,7 +588,13 @@ mod tests {
             serde_json::to_string(&linked).unwrap(),
             r#"{"federatedIdentityId":"00000000-0000-0000-0000-000000000000","provider":"acme","via":"verified-email"}"#
         );
-        assert!(schema("federated-identity.unlinked")["required"].as_array().unwrap().iter().any(|r| r == "sessionsEnded"));
+        assert!(
+            schema("federated-identity.unlinked")["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r == "sessionsEnded")
+        );
     }
 
     #[test]
