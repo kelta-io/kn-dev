@@ -434,6 +434,11 @@ EXTRA='KN_GATE_PHASE=2' gate preflight
 check "  but not without phase two's list" code_is 2
 check "  and says which list is missing" grep -q 'has no p2.yaml' "$T/stderr"
 mv "$T/p2.yaml.aside" "$phase_root/acceptance/gate/p2.yaml"
+cp "$ROOT/scripts/distribution.py" "$phase_root/scripts/"
+EXTRA='KN_GATE_PHASE=2' gate run split 1
+check "  and a phase two run on it passes" code_is 0
+check "  with phase two's stack, not phase three's" bash -c \
+  'grep -qF -- "-f $1/compose.p2.gate.yaml up" <<<"$0" && ! grep -qF compose.p3 <<<"$0"' "$LOG" "$phase_root"
 EXTRA='KN_GATE_PHASE=3' gate run all-in-one 1
 check "phase three all-in-one: the test overlay comes before the gate overlay" \
   has "-f $phase_root/compose.p2.gate.yaml -f $phase_root/compose.p3.test.yaml -f $phase_root/compose.p3.gate.yaml up"

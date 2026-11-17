@@ -1085,6 +1085,13 @@ def get(data: Any, key: str) -> Any:
     return data
 
 
+def check_gate_phase(distribution: int, gate: int) -> None:
+    """A gate phase runs on a distribution of that phase or a later one (an earlier phase's list on
+    a later pin, as scripts/gate.sh's preflight), never on an earlier one."""
+    if gate > distribution:
+        raise Problem(f"gate phase {gate} is above distribution phase {distribution}")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--file", type=Path, default=DEFAULT_FILE)
@@ -1106,8 +1113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "stack-files":
         try:
-            if distribution_phase(load_file(args.file)) != args.phase:
-                raise Problem("distribution phase differs from the selected gate phase")
+            check_gate_phase(distribution_phase(load_file(args.file)), args.phase)
             print("\n".join(gate_stack_files(ROOT, args.topology, args.phase)))
         except Problem as error:
             print(f"distribution: {error}", file=sys.stderr)
