@@ -1467,6 +1467,11 @@ mod tests {
             let manifest = std::fs::read(dir.join(MANIFEST)).unwrap();
             let document = std::fs::read(dir.join(PACKAGE_DOCUMENT)).unwrap();
             let mut files = files_below(&dir.join("package"), "package");
+            // A native platform module carries its built UI bundle too (kn-dev spec p5/17 C22).
+            let ui = dir.join("ui");
+            if ui.is_dir() {
+                files.extend(files_below(&ui, "ui"));
+            }
             files.push((SOURCE_MANIFEST.to_owned(), source_of(&manifest)));
             let packed = pack(&VersionFiles::from_files(files), None).unwrap_or_else(|e| panic!("{dir:?}: {e}"));
             assert!(
@@ -1482,6 +1487,9 @@ mod tests {
             let tmp = scratch("vector");
             std::fs::write(tmp.join(SOURCE_MANIFEST), source_of(&manifest)).unwrap();
             copy_dir(&dir.join("package"), &tmp.join("package"));
+            if ui.is_dir() {
+                copy_dir(&ui, &tmp.join("ui"));
+            }
             let again = pack(&VersionFiles::from_dir(&tmp).unwrap(), None).unwrap();
             assert_eq!(again.manifest_bytes(), packed.manifest_bytes());
             seen += 1;
