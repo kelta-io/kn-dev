@@ -12,6 +12,8 @@ struct Instruments {
     discarded: Counter<u64>,
     broker: Counter<u64>,
     retention: Counter<u64>,
+    unsubscribe: Counter<u64>,
+    feedback: Counter<u64>,
 }
 fn instruments() -> &'static Instruments {
     static METRICS: OnceLock<Instruments> = OnceLock::new();
@@ -45,8 +47,47 @@ fn instruments() -> &'static Instruments {
                 .u64_counter("kn.retention.rows")
                 .with_description("Retention rows matched and deleted, by job type")
                 .build(),
+            unsubscribe: meter
+                .u64_counter(UNSUBSCRIBE_METRIC)
+                .with_description("Unsubscribe page requests by method and outcome")
+                .build(),
+            feedback: meter
+                .u64_counter(FEEDBACK_METRIC)
+                .with_description("SES feedback messages by SNS type and outcome")
+                .build(),
         }
     })
+}
+/// `notify_unsubscribe_requests_total` (kn-dev spec p5/13 C22).
+pub const UNSUBSCRIBE_METRIC: &str = "notify_unsubscribe_requests_total";
+/// `notify_feedback_messages_total` (kn-dev spec p5/13 C22).
+pub const FEEDBACK_METRIC: &str = "notify_feedback_messages_total";
+/// The labels of one unsubscribe request: no tenant, address or token.
+pub fn unsubscribe_labels(method: &'static str, outcome: &'static str) -> [KeyValue; 2] {
+    [
+        KeyValue::new("method", method),
+        KeyValue::new("outcome", outcome),
+    ]
+}
+/// One unsubscribe request (C22): `method` `GET`, `HEAD` or `POST`; `outcome` `confirm`,
+/// `unsubscribed`, `invalid`, `unavailable` or `too_large`.
+pub fn unsubscribe(method: &'static str, outcome: &'static str) {
+    instruments()
+        .unsubscribe
+        .add(1, &unsubscribe_labels(method, outcome));
+}
+/// The labels of one feedback message: no tenant, address or topic.
+pub fn feedback_labels(kind: &'static str, outcome: &'static str) -> [KeyValue; 2] {
+    [
+        KeyValue::new("type", kind),
+        KeyValue::new("outcome", outcome),
+    ]
+}
+/// One SES feedback message (C22): `type` the SNS type (`unknown` before it parses).
+pub fn feedback(kind: &'static str, outcome: &'static str) {
+    instruments()
+        .feedback
+        .add(1, &feedback_labels(kind, outcome));
 }
 /// One committed transition. Source is the validated service identifier or `api`.
 pub fn transition(source: &str, status: &'static str) {
@@ -57,6 +98,14 @@ pub fn transition(source: &str, status: &'static str) {
             KeyValue::new("status", status),
         ],
     );
+}
+/// The status label of a new message: `QUEUED`, or `SUPPRESSED` (kn-dev spec p5/13 C3).
+pub fn status(summary: &crate::store::Summary) -> &'static str {
+    if summary.status == "SUPPRESSED" {
+        "SUPPRESSED"
+    } else {
+        "QUEUED"
+    }
 }
 /// One bounded SMTP attempt, regardless of outcome, by the relay in effect (`platform` or
 /// `tenant`, kn-dev spec p5/12 C9).
@@ -104,5 +153,34 @@ pub fn retention(job_type: &'static str, matched: u64, deleted: u64) {
                 KeyValue::new("outcome", outcome),
             ],
         );
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Kn-dev spec p5/13 C22: the two new counters carry only static labels.
+    #[test]
+    fn no_tenant_or_address_label() {
+        let names = |labels: &[KeyValue]| {
+            labels
+                .iter()
+                .map(|label| label.key.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(&unsubscribe_labels("POST", "unsubscribed")),
+            ["method", "outcome"]
+        );
+        assert_eq!(
+            names(&feedback_labels("Notification", "suppressed")),
+            ["type", "outcome"]
+        );
+        for label in unsubscribe_labels("GET", "confirm")
+            .iter()
+            .chain(feedback_labels("Notification", "refused_topic").iter())
+        {
+            let value = label.value.as_str();
+            assert!(!value.contains('@') && !value.contains(':'), "{value}");
+        }
     }
 }

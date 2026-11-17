@@ -70,6 +70,7 @@ fn built_from_embedded_package_without_db() {
             "tenant-module-dead-letters",
             "message-templates",
             "auth-methods",
+            "email-suppressions",
         ]
     );
     assert_eq!(registry.package().key(), "core");
@@ -245,6 +246,52 @@ fn modules_cannot_collide_on_collections_or_record_natural_keys() {
             DEFAULT_REGEX_BACKTRACK_LIMIT
         )
         .is_err()
+    );
+}
+
+/// Kn-dev spec p5/13 C24: `nativeWrite` is core's own package's, and lists declared fields only.
+#[test]
+fn native_write_is_core_only_and_names_declared_fields() {
+    let core = package::core_without_platform();
+    let mut module = module_package("Send email");
+    module.collections[0].native_write = Some(crate::NativeWrite {
+        module: "kn-notify".into(),
+        fields: vec!["key".into()],
+    });
+    let problems = SystemCollectionRegistry::build_with_modules(
+        core.clone(),
+        vec![module],
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("nativeWrite is core's package's only")),
+        "{problems:?}"
+    );
+
+    let mut broken = core.clone();
+    let spec = broken
+        .collections
+        .iter_mut()
+        .find(|c| c.name == "email-suppressions")
+        .unwrap();
+    let native = spec.native_write.as_mut().unwrap();
+    native.fields.push("nowhere".into());
+    native.fields.push("address".into());
+    let problems = SystemCollectionRegistry::build(broken, Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap_err();
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("nativeWrite field nowhere is not a field")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|p| p.contains("nativeWrite lists address twice")),
+        "{problems:?}"
     );
 }
 

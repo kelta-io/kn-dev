@@ -89,6 +89,11 @@ pub enum Failure {
     TooLarge,
     /// No retry remains.
     AttemptsExhausted,
+    /// Bulk mail needs `platform.public-base-url` for its unsubscribe link (kn-dev spec p5/13
+    /// C6). Permanent: nothing was sent.
+    UnsubscribeNotConfigured,
+    /// Core did not answer the tenant read the unsubscribe link needs; retried with backoff.
+    TenantUnavailable,
 }
 
 impl Failure {
@@ -110,6 +115,7 @@ impl Failure {
                 | Self::Tls
                 | Self::Protocol
                 | Self::VaultUnavailable
+                | Self::TenantUnavailable
         )
     }
     /// Stable log/API diagnostic category, without addresses, variables or reply text.
@@ -130,6 +136,8 @@ impl Failure {
             Self::Protocol => "RELAY_PROTOCOL",
             Self::TooLarge => "TOO_LARGE",
             Self::AttemptsExhausted => "ATTEMPTS_EXHAUSTED",
+            Self::UnsubscribeNotConfigured => "UNSUBSCRIBE_NOT_CONFIGURED",
+            Self::TenantUnavailable => "TENANT_UNAVAILABLE",
         }
     }
     /// Bounded persisted explanation built exclusively from allowlisted text/numeric codes.
@@ -153,6 +161,12 @@ impl Failure {
             Self::Protocol => "SMTP operation failed",
             Self::TooLarge => "MIME message exceeds the configured byte limit",
             Self::AttemptsExhausted => "Delivery attempts exhausted",
+            Self::UnsubscribeNotConfigured => {
+                "Bulk mail needs platform.public-base-url for its unsubscribe link"
+            }
+            Self::TenantUnavailable => {
+                "Core did not answer the tenant read; the attempt is retried"
+            }
         };
         let status = match self {
             Self::RelayRejected(code) if (500..=599).contains(&code) => Some(code),
@@ -164,6 +178,17 @@ impl Failure {
             None => format!("{}: {explanation}", self.code()),
         }
     }
+}
+
+/// The `List-Unsubscribe` URL of a bulk message (kn-dev spec p5/13 C6):
+/// `{platform.public-base-url}/{slug}/notify/unsubscribe?t={token}`. A blank base URL fails the
+/// attempt permanently, before the relay is contacted.
+pub fn unsubscribe_link(base: Option<&str>, slug: &str, token: &str) -> Result<String, Failure> {
+    let base = base
+        .map(|base| base.trim().trim_end_matches('/'))
+        .filter(|base| !base.is_empty())
+        .ok_or(Failure::UnsubscribeNotConfigured)?;
+    Ok(format!("{base}/{slug}/notify/unsubscribe?t={token}"))
 }
 
 /// A failed attempt either remains queued with backoff or becomes terminal.
@@ -214,6 +239,22 @@ mod it;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bulk_without_public_base_url_fails_unsubscribe_not_configured() {
+        for base in [None, Some(""), Some("  "), Some("/")] {
+            let Err(failure) = super::unsubscribe_link(base, "acme", "tok") else {
+                panic!("{base:?} made a link");
+            };
+            assert_eq!(failure, super::Failure::UnsubscribeNotConfigured);
+            assert!(!failure.retryable());
+            assert_eq!(failure.code(), "UNSUBSCRIBE_NOT_CONFIGURED");
+        }
+        assert_eq!(
+            super::unsubscribe_link(Some("https://kelta.example.com/"), "acme", "tok"),
+            Ok("https://kelta.example.com/acme/notify/unsubscribe?t=tok".to_owned())
+        );
+        assert!(super::Failure::TenantUnavailable.retryable());
+    }
     use super::*;
     #[test]
     fn active_lease_is_deferred_so_a_crash_still_recovers() {

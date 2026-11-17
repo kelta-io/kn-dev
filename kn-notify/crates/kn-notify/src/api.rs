@@ -15,7 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use core_api::{ApiError, Context};
-use kn_config::Live;
+use kn_config::{Live, Secret};
 use kn_db::{Db, TenantId};
 use kn_jsonapi::{LinkBuilder, Policy, QueryParams, Source};
 use kn_nats::EventContext;
@@ -38,15 +38,21 @@ pub struct Api {
     pub(crate) outbox: Outbox,
     core: core_client::Client,
     pub(crate) settings: NotifySettings,
-    verifier: Verifier,
+    pub(crate) verifier: Verifier,
     pub(crate) calls: Arc<module_calls::Calls>,
     admission: Live<bool>,
-    roots: tls::Roots,
-    /// A tenant relay's connector, for a tenant credential's test (kn-dev spec p5/12 C11).
-    egress: Option<Arc<kn_egress::Egress>>,
+    pub(crate) roots: tls::Roots,
+    /// A tenant relay's connector, for a tenant credential's test (kn-dev spec p5/12 C11), and
+    /// the SNS certificate and confirmation fetches (kn-dev spec p5/13 C17, C18).
+    pub(crate) egress: Option<Arc<kn_egress::Egress>>,
+    /// The field-key ring: the unsubscribe token's key domain (kn-dev spec p5/13 C7).
+    pub(crate) keys: Arc<core_protection::FieldKeys>,
+    /// The SNS signing certificates of this replica (C17).
+    pub(crate) certs: crate::feedback::signature::Certs,
 }
 impl Api {
     /// Wires one coherent source graph; startup loads/checks dependencies separately.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         db: Db,
         outbox: Outbox,
@@ -55,6 +61,7 @@ impl Api {
         verifier: Verifier,
         calls: Arc<module_calls::Calls>,
         roots: tls::Roots,
+        keys: Arc<core_protection::FieldKeys>,
     ) -> Arc<Self> {
         Self::new_gated(
             db,
@@ -65,6 +72,7 @@ impl Api {
             calls,
             Live::from_fn(|| true),
             roots,
+            keys,
         )
     }
     /// The process keeps admission closed until every startup check has succeeded.
@@ -78,8 +86,10 @@ impl Api {
         calls: Arc<module_calls::Calls>,
         admission: Live<bool>,
         roots: tls::Roots,
+        keys: Arc<core_protection::FieldKeys>,
     ) -> Arc<Self> {
         let egress = kn_egress::Egress::new(&roots).ok().map(Arc::new);
+        let certs = crate::feedback::certs(egress.clone(), settings.clone());
         Arc::new(Self {
             db,
             outbox,
@@ -90,19 +100,51 @@ impl Api {
             admission,
             roots,
             egress,
+            keys,
+            certs,
         })
+    }
+    /// Whether every startup check passed.
+    pub(crate) fn admitted(&self) -> bool {
+        self.admission.get()
+    }
+    /// Core's client.
+    pub(crate) fn core(&self) -> &core_client::Client {
+        &self.core
+    }
+    /// The tenant of a public route's assertion (kn-dev spec p5/13 C13), when it is `ACTIVE`
+    /// and its slug is the path's: `Ok(None)` when it is not, `Err` when core cannot answer.
+    pub(crate) async fn active_tenant(&self, tenant: Uuid, slug: &str) -> Result<Option<Uuid>, ()> {
+        let found = self
+            .core
+            .tenant(tenant, self.settings.platform().core_timeout())
+            .await
+            .map_err(|_| ())?;
+        Ok(found
+            .filter(|found| found.slug == slug && found.status == "ACTIVE")
+            .map(|found| found.id))
+    }
+    /// The tenant's settings.
+    pub(crate) async fn tenant_values(&self, tenant: Uuid) -> Result<Values, ()> {
+        let typed = TenantId::from_uuid(tenant).map_err(|_| ())?;
+        self.settings.tenant(typed).await.map_err(|_| ())
     }
     /// Live shared request-body reader for the service wrapper, including tenant overrides.
     pub fn body_limit(self: &Arc<Self>) -> kn_service::BodyLimit {
         let api = self.clone();
         kn_service::BodyLimit::per_request(move |parts| {
             let api = api.clone();
+            // The two non-JSON:API routes have their own bounds (kn-dev spec p5/13 C9, C14).
+            let fixed = public_page_limit(parts.uri.path());
             let tenant = api
                 .verifier
                 .verify(&parts.headers, &parts.method, &parts.uri)
                 .ok()
                 .and_then(|assertion| TenantId::from_uuid(assertion.tenant).ok());
             async move {
+                if let Some(fixed) = fixed {
+                    return fixed;
+                }
                 match tenant {
                     Some(tenant) => api
                         .settings
@@ -179,7 +221,7 @@ impl Api {
         tenant: &core_client::Tenant,
         values: &Values,
         refuse_secrets: bool,
-    ) -> Result<(String, i64, template::Rendered), ApiError> {
+    ) -> Result<Prepared, ApiError> {
         let candidates = locale::candidates(
             send.locale.as_deref(),
             &values.user_locale(),
@@ -279,8 +321,42 @@ impl Api {
                 part.into(),
             )]))
         })?;
-        Ok((variant.locale.clone(), variant.version, rendered))
+        Ok(Prepared {
+            locale: variant.locale.clone(),
+            version: variant.version,
+            rendered,
+            bulk: !variant.transactional,
+        })
     }
+    /// The suppression that stops a message to `recipient` (kn-dev spec p5/13 C3): core's
+    /// lookup of the lower-cased address, within `notify.core-call.timeout-ms`; a `BOUNCE` stops
+    /// all mail, any other reason bulk mail only. A failed read fails the send (`503`).
+    pub(crate) async fn suppression(
+        &self,
+        tenant: Uuid,
+        recipient: &Secret<String>,
+        bulk: bool,
+        values: &Values,
+    ) -> Result<Option<core_client::Reason>, ApiError> {
+        let address = recipient.expose().to_ascii_lowercase();
+        let reason = self
+            .core
+            .suppression(tenant, &address, values.core_timeout())
+            .await
+            .map_err(|_| unavailable())?;
+        Ok(reason.filter(|reason| reason.stops(bulk)))
+    }
+}
+/// A rendered send (`Api::render`).
+pub(crate) struct Prepared {
+    /// The variant's locale.
+    pub locale: String,
+    /// The variant's history version.
+    pub version: i64,
+    /// The rendered parts.
+    pub rendered: template::Rendered,
+    /// The variant is `transactional: false` (kn-dev spec p5/13 C2).
+    pub bulk: bool,
 }
 struct Caller {
     tenant_id: TenantId,
@@ -345,6 +421,15 @@ fn context(parts: &Parts, slug: &str) -> Context {
         retry_after_secs: 1,
     }
 }
+/// The body bound of `/{slug}/notify/unsubscribe` and `/{slug}/notify/ses-feedback`.
+fn public_page_limit(path: &str) -> Option<u64> {
+    let (_, tail) = path.strip_prefix('/')?.split_once('/')?;
+    match tail {
+        "notify/unsubscribe" => Some(crate::unsubscribe::MAX_BODY as u64),
+        "notify/ses-feedback" => Some(crate::feedback::MAX_BODY as u64),
+        _ => None,
+    }
+}
 /// The shared process body guard uses the same tenant-relative JSON:API context as handlers.
 pub async fn payload_too_large(
     large: kn_service::PayloadTooLarge,
@@ -352,6 +437,13 @@ pub async fn payload_too_large(
     uri: axum::http::Uri,
 ) -> Response {
     let path = uri.path();
+    if public_page_limit(path).is_some() {
+        // A `413` with no body (kn-dev spec p5/13 C9, C14).
+        if path.ends_with("/unsubscribe") {
+            crate::metrics::unsubscribe("POST", "too_large");
+        }
+        return (StatusCode::PAYLOAD_TOO_LARGE, axum::body::Body::empty()).into_response();
+    }
     let resource = path
         .strip_prefix('/')
         .and_then(|path| path.split_once('/'))
@@ -398,6 +490,11 @@ pub fn public(state: Arc<Api>) -> Routes {
         .patch_api("/{slug}/api/notify/{*path}", &NONE, missing)
         .delete_api("/{slug}/api/notify/{*path}", &NONE, missing)
         .method_not_allowed_fallback(method_not_allowed)
+        // Not JSON:API: RFC 8058's form post and SNS's HTTP delivery (kn-dev spec p5/13 C13).
+        // The GET route answers HEAD too.
+        .get(crate::unsubscribe::PATH, crate::unsubscribe::page)
+        .post(crate::unsubscribe::PATH, crate::unsubscribe::unsubscribe)
+        .post(crate::feedback::PATH, crate::feedback::ses_feedback)
         .with_state(state)
 }
 /// The module protocol (kn-dev spec p4/07 C24), under [`module_calls::BASE_PATH`]: what core's
@@ -537,11 +634,19 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             );
             return Ok(response);
         }
-        let (locale, version, rendered) = api
+        let Prepared {
+            locale,
+            version,
+            rendered,
+            bulk,
+        } = api
             .render(&input, &caller.tenant, &caller.values, false)
             .await?;
+        let suppressed = api
+            .suppression(caller.tenant.id, &input.recipient, bulk, &caller.values)
+            .await?;
         let id = Uuid::now_v7();
-        let (_, pending) = store::enqueue(
+        let (summary, pending) = store::enqueue(
             &mut tx,
             &api.outbox,
             store::New {
@@ -560,6 +665,8 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
                     .map(|record| (record.kind.as_str(), record.id)),
                 sent_by: Some(caller.user),
                 flow_run: None,
+                bulk,
+                suppressed,
             },
             &EventContext {
                 correlation_id: Some(context.request_id.as_str().to_owned()),
@@ -572,10 +679,10 @@ async fn send(State(api): State<Arc<Api>>, Path(slug): Path<String>, request: Re
             .await?
             .ok_or_else(unavailable)?;
         api.outbox
-            .commit(tx, vec![pending])
+            .commit(tx, pending.into_iter().collect())
             .await
             .map_err(|_| unavailable())?;
-        metrics::transition("api", "QUEUED");
+        metrics::transition("api", metrics::status(&summary));
         let mut response = context.document(StatusCode::CREATED, &json!({"data":document}));
         let location = context
             .links
@@ -918,14 +1025,21 @@ impl Api {
             tx.rollback().await.map_err(|_| unavailable())?;
             return Ok(tools::ToolError::LimitExceeded(delay.as_secs().max(1)).answer());
         }
-        let (locale, version, rendered) =
-            match self.render(&input.send, tenant, &values, true).await {
-                Ok(rendered) => rendered,
-                Err(refused) => {
-                    tx.rollback().await.map_err(|_| unavailable())?;
-                    return tools::refusal(refused).map(|error| error.answer());
-                }
-            };
+        let Prepared {
+            locale,
+            version,
+            rendered,
+            bulk,
+        } = match self.render(&input.send, tenant, &values, true).await {
+            Ok(rendered) => rendered,
+            Err(refused) => {
+                tx.rollback().await.map_err(|_| unavailable())?;
+                return tools::refusal(refused).map(|error| error.answer());
+            }
+        };
+        let suppressed = self
+            .suppression(tenant.id, &input.send.recipient, bulk, &values)
+            .await?;
         let record = match &input.link {
             admission::Link::Run => call.record.as_ref(),
             admission::Link::None => None,
@@ -947,6 +1061,8 @@ impl Api {
                 record: record.map(|record| (record.kind.as_str(), record.id)),
                 sent_by: actor,
                 flow_run: Some(call.run_id),
+                bulk,
+                suppressed,
             },
             &EventContext {
                 correlation_id: Some(call.run_id.to_string()),
@@ -956,10 +1072,10 @@ impl Api {
         .await
         .map_err(|_| unavailable())?;
         self.outbox
-            .commit(tx, vec![pending])
+            .commit(tx, pending.into_iter().collect())
             .await
             .map_err(|_| unavailable())?;
-        metrics::transition(tools::SOURCE, "QUEUED");
+        metrics::transition(tools::SOURCE, metrics::status(&summary));
         Ok(tools::output(&summary))
     }
 }

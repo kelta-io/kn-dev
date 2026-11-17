@@ -16,6 +16,10 @@ const TENANT_KEY_SALT: &[u8] = b"kn-core/field-protection/v1";
 const TENANT_KEY_INFO: &[u8] = b"aes-256-gcm\0";
 const KEY_ID_SALT: &[u8] = b"kn-core/field-protection/key-id/v1";
 const KEY_ID_INFO: &[u8] = b"key-id";
+/// kn-notify's unsubscribe token key (kn-dev spec p5/13 C7; spec p2/21 Annex A's domain table).
+pub const UNSUBSCRIBE_SALT: &[u8] = b"kn-notify/unsubscribe/v1";
+/// The info of [`UNSUBSCRIBE_SALT`]'s domain.
+pub const UNSUBSCRIBE_INFO: &[u8] = b"token-key";
 
 /// A key id: the first 8 bytes HKDF gives of a master. Shown as 16 hex digits.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -181,6 +185,13 @@ impl FieldKeys {
         let entry = self.entry(id)?;
         let mut key = [0_u8; 32];
         hkdf_into(entry.master.expose(), salt, info, &mut key).then(|| Secret::new(key))
+    }
+
+    /// kn-notify's unsubscribe token key of the master `id` names (kn-dev spec p5/13 C7): HKDF
+    /// with [`UNSUBSCRIBE_SALT`] and [`UNSUBSCRIBE_INFO`]; `None` when the ring does not hold `id`.
+    /// The master never leaves this module; the token's own sealing is kn-notify's.
+    pub fn unsubscribe_token_key(&self, id: KeyId) -> Option<Secret<[u8; 32]>> {
+        self.domain_key(id, UNSUBSCRIBE_SALT, &[UNSUBSCRIBE_INFO])
     }
 
     /// The tenant key of the current master.

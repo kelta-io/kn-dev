@@ -45,7 +45,7 @@ paths:
             items: { $ref: '../../schemas/notify/message-template.v1.schema.json#/$defs/locale' }
       responses:
         '200':
-          description: The variants.
+          description: The variants, each with its `transactional` (kn-dev spec p5/13 C2; `false` renders bulk mail).
           content:
             application/json:
               schema: { $ref: '../../schemas/internal/message-template-variants.v1.schema.json' }

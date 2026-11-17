@@ -502,6 +502,14 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-core"],
     },
     CatalogEntry {
+        name: "module-record.written",
+        category: "module",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-core"],
+    },
+    CatalogEntry {
         name: "service-token.issued",
         category: "module",
         severity: Severity::Info,
@@ -692,7 +700,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 67);
+        assert_eq!(file.len(), 68);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

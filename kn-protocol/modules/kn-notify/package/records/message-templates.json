@@ -127,6 +127,54 @@
         "properties": {},
         "additionalProperties": false
       }
+    },
+    {
+      "key": "notify.unsubscribe.confirm",
+      "locale": "en",
+      "name": "Unsubscribe page: confirm",
+      "subject": "Unsubscribe",
+      "html": "<p>Confirm that you no longer want {{ tenant.name }}'s newsletters and other optional mail. Account and security mail still reaches you.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.done",
+      "locale": "en",
+      "name": "Unsubscribe page: done",
+      "subject": "You are unsubscribed",
+      "html": "<p>You will no longer receive {{ tenant.name }}'s optional mail.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.invalid",
+      "locale": "en",
+      "name": "Unsubscribe page: invalid link",
+      "subject": "This link does not work",
+      "html": "<p>The unsubscribe link is not valid. Use the link of a recent message from {{ tenant.name }}.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "notify.unsubscribe.unavailable",
+      "locale": "en",
+      "name": "Unsubscribe page: unavailable",
+      "subject": "Try again later",
+      "html": "<p>We could not unsubscribe you just now. Please try the link again in a few minutes.</p>",
+      "variables": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
     }
   ]
 }

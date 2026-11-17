@@ -1,5 +1,5 @@
 //! `notify.email-log.retention` (kn-dev spec p3/04 C14): deletes the tenant's email-log rows whose
-//! delivery ended (`SENT`, `FAILED`) and that were created before
+//! delivery ended (`SENT`, `FAILED`, `SUPPRESSED`: kn-dev spec p5/13 C4) and that were created before
 //! `notify.log-retention.max-age-days`; `QUEUED` and `SENDING` rows are delivery work and stay.
 //! It runs like core's retention types (C4): oldest first, in batches of `retention.batch-size`,
 //! at most `retention.max-batches`, each batch its own `TenantTx` that selects ids through
@@ -22,7 +22,7 @@ const BEFORE_EVERY_ROW: i64 = -31_556_952_000_000_000;
 macro_rules! select {
     () => {
         "SELECT (extract(epoch FROM m.created_at) * 1000000)::bigint, m.id FROM notify.email_message m \
-         WHERE m.tenant_id = $1 AND m.status IN ('SENT','FAILED') \
+         WHERE m.tenant_id = $1 AND m.status IN ('SENT','FAILED','SUPPRESSED') \
            AND m.created_at < timestamptz 'epoch' + $2::bigint * interval '1 microsecond' \
            AND (m.created_at, m.id) > (timestamptz 'epoch' + $3::bigint * interval '1 microsecond', $4) \
          ORDER BY m.created_at, m.id LIMIT $5"
@@ -34,7 +34,7 @@ pub const SELECT: &str = select!();
 pub const SELECT_LOCKED: &str = concat!(select!(), " FOR UPDATE OF m SKIP LOCKED");
 /// Deletes the batch; a row whose status changed since stays.
 pub const DELETE: &str = "DELETE FROM notify.email_message \
-     WHERE tenant_id = $1 AND id = ANY($2) AND status IN ('SENT','FAILED') RETURNING id";
+     WHERE tenant_id = $1 AND id = ANY($2) AND status IN ('SENT','FAILED','SUPPRESSED') RETURNING id";
 /// What a run decided at its start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bounds {

@@ -4642,6 +4642,7 @@
     `EMAIL_ALERT transactional:false` checks suppression and sends List-Unsubscribe; plain `queueEmail` does not.
     planned: slice p5/13
     spec: specs/p5/13-suppression-unsubscribe-feedback.md (reviewed, Craig 2026-11-14; Q1 and Q2 as recommended)
+    built: slice p5/13 (core's `email-suppressions` and `message-templates.transactional`, the native-module record routes; kn-notify's check, `SUPPRESSED`, the one-click headers and the sealed token, the unsubscribe pages; kn-notify 2.4.0, kn-edge 1.5.0). Tests: kn-notify `unsubscribe::tests`, `unsubscribe::token::tests`, `tools::it::suppressed_send_outputs_suppressed`; kn-core `internal::tests::module_records`.
 
 - id: notify.ses-feedback
   name: "SES bounce and complaint webhook"
@@ -4661,6 +4662,7 @@
   notes: |
     planned: slice p5/13
     spec: specs/p5/13-suppression-unsubscribe-feedback.md (reviewed, Craig 2026-11-14; Q1 and Q2 as recommended)
+    built: slice p5/13 (`POST /{slug}/notify/ses-feedback`: the topic pin, the SNS signature through a bounded certificate cache over kn-egress, bounce and complaint suppression; runbook kn-notify `docs/runbooks/feedback.md`). Tests: kn-notify `feedback::signature::tests`, `feedback::cert_url::tests`, `feedback::tests`.
 
 - id: notify.email-alert-action
   name: "Email-alert flow action"

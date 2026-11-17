@@ -59,6 +59,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`tenant-module-dead-letters`](#tenant-module-dead-letters) | `tenant_module_dead_letter` | core package | `log` |
 | [`message-templates`](#message-templates) | `message_template` | core package | `config` |
 | [`auth-methods`](#auth-methods) | `auth_method` | core package | `config` |
+| [`email-suppressions`](#email-suppressions) | `email_suppression` | core package | `data` |
 
 ## `tenants`
 
@@ -528,7 +529,7 @@ UI routes · table `ui_route` · core package · kind `config` · tenancy `tenan
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `name` | `STRING` | `name` | required, unique, ≤ 100 chars, pattern `^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$` | The natural key that pages and redirects refer to. The first segment names the package (core., <module id>.), or tenant. for a tenant's own row. |
-| `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, ui, ws, internal or actuator. |
+| `path` | `STRING` | `path` | required, ≤ 200 chars, pattern `^(/\|(/([a-z0-9][a-z0-9._-]*\|:[a-z][a-zA-Z0-9]*))+)$` | Relative to /{slug}: / or segments, each a literal or a :parameter. The first segment is not api, auth, hooks, login, notify, ui, ws, internal or actuator. |
 | `area` | `STRING` | `area` | required, one of setup, app, portal | Who the route is for: INTERNAL callers get setup and app, PORTAL callers get portal. |
 | `chrome` | `STRING` | `chrome` | required, one of setup, app, none | The frame around the page. |
 | `target` | `JSON` | `target` | required | What the route renders: {kind: component \| redirect \| view, ref, params?} or {kind: external, url, newTab?} (kn-protocol ui-route-target.v1). |
@@ -1322,6 +1323,7 @@ Message templates · table `message_template` · core package · kind `config` �
 | `html` | `TEXT` | `html` | required, ≤ 524288 chars |  |
 | `text` | `TEXT` | `text` | ≤ 524288 chars |  |
 | `variables` | `JSON` | `variables` | required | Object JSON Schema, at most 256KiB compact UTF-8 JSON; x-kn-secret variables cannot appear in subjects. tenant and recipient are reserved render context roots. |
+| `transactional` | `BOOLEAN` | `transactional` | required, default `true` | False: the message is bulk mail, which a suppressed recipient declines (kn-dev spec p5/13 C2). |
 
 ## `auth-methods`
 
@@ -1345,6 +1347,24 @@ Immutable: `name`, `kind`.
 | `userTypes` | `JSON` | `user_types` | required, default `["INTERNAL"]` | The user types this method signs in (1-8, unique, each served). |
 | `provider` | `STRING` | `provider` | ≤ 100 chars | The natural key of the provider row a kind that needs one names. Null for every kind that needs none. |
 | `mfa` | `JSON` | `mfa` | required, default `{"required":"never"}` | The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved. |
+
+## `email-suppressions`
+
+Addresses mail is no longer sent to: unsubscribed, bounced, complained or added by an admin (kn-dev spec p5/13 C1). Every address is lower case, so one entry stands for an address whoever writes it.
+
+Email suppressions · table `email_suppression` · core package · kind `data` · tenancy `tenant` · natural key `address`
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `address` | `EMAIL` | `address` | required, unique, immutable, ≤ 254 chars, pattern `^[^A-Z]*$` | The suppressed address, lower case. |
+| `reason` | `STRING` | `reason` | required, default `"MANUAL"`, one of UNSUBSCRIBE, BOUNCE, COMPLAINT, MANUAL | Why mail stops: BOUNCE stops every message, the others bulk mail only. |
+| `message` | `STRING` | `message` | system-maintained, ≤ 36 chars | The email message an unsubscribe came from. |
+| `feedbackId` | `STRING` | `feedback_id` | system-maintained, ≤ 200 chars | The relay's feedback id of a bounce or complaint. |
+| `detail` | `STRING` | `detail` | system-maintained, ≤ 100 chars | The bounce subtype or complaint type; never an address. |
 
 # Platform resources
 

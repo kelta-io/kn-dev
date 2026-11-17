@@ -7,6 +7,7 @@ core.components userInterface
 core.config-dictionary dataModel
 core.config-git dataModel
 core.credentials administration
+core.email-suppressions administration
 core.flow-runs automation
 core.flows automation
 core.login-history administration

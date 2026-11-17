@@ -59,6 +59,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("ui-reset", false),
         ("approvals", true),
         ("module-host", false),
+        ("native-module", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

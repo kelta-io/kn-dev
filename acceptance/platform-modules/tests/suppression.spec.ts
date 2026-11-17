@@ -210,18 +210,22 @@ test.describe('P5.13 suppression and one-click unsubscribe', forSlice('p5/13'), 
     await waitForMail(request, to);
   });
 
-  test('one record per address: a second create of the same address is 409', async ({ request }) => {
+  test('one record per address: a second create of the same address is 400 VALIDATION_FAILED', async ({ request }) => {
     const to = freshRecipient();
     expect((await addSuppression(request, admin, to)).status).toBe(201);
-    expect((await addSuppression(request, admin, to)).status).toBe(409);
+    const second = await addSuppression(request, admin, to);
+    expect(second.status, show(second)).toBe(400);
+    expect(JSON.stringify(second.body)).toContain('VALIDATION_FAILED');
+    expect(await suppressionsOf(request, admin, to)).toHaveLength(1);
     await clearSuppressions(request, admin, to);
   });
 
-  test('an address with an upper-case letter is refused 422, so one address is one record', async ({ request }) => {
+  test('an address with an upper-case letter is refused 400 VALIDATION_FAILED, so one address is one record', async ({ request }) => {
     const to = freshRecipient();
     const [local, domain] = to.split('@');
     const answer = await addSuppression(request, admin, `${local}@${domain.toUpperCase()}`);
-    expect(answer.status, show(answer)).toBe(422);
+    expect(answer.status, show(answer)).toBe(400);
+    expect(JSON.stringify(answer.body)).toContain('VALIDATION_FAILED');
     expect(await suppressionsOf(request, admin, to)).toEqual([]);
   });
 

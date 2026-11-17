@@ -33,6 +33,9 @@ paths:
   - path: /compose/mailpit-relay/
     spec: p5/12
     reason: "the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept"
+  - path: /acceptance/platform-modules/support/certs/
+    spec: p5/13
+    reason: "the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS"
   - path: /kn-core/crates/core-authz/
     spec: rule 10
     reason: "Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10)."
@@ -186,6 +189,12 @@ paths:
   - path: /kn-notify/
     spec: p3/05
     reason: "all of kn-notify (rule 10)"
+  - path: /kn-notify/crates/kn-notify/src/unsubscribe/
+    spec: p5/13
+    reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"
+  - path: /kn-notify/crates/kn-notify/src/feedback/
+    spec: p5/13
+    reason: "the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list"
   - path: /kn-protocol/wit/
     spec: p4/11
     reason: "Security paths need a human review (kn-dev CLAUDE.md, rule 10; kn-dev spec p4/11 → Security paths)."

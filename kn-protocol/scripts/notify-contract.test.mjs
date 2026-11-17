@@ -33,7 +33,7 @@ test('notify templates use the shared collection definition and separate permiss
 test('four English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'notify.relay_test'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -180,4 +180,29 @@ test('the relay page is a seeded setup view of the package (kn-dev spec p5/12 C1
     }
   }
   assert.ok(keys.every(key => key.startsWith('module.kn-notify.')), 'a module key carries its prefix')
+})
+
+test('the four unsubscribe pages have no variables and are transactional (kn-dev spec p5/13 C10)', () => {
+  const rows = read(`${root}/records/message-templates.json`).records.filter(record => record.key.startsWith('notify.unsubscribe.'))
+  assert.deepEqual(rows.map(row => row.key.split('.').pop()), ['confirm', 'done', 'invalid', 'unavailable'])
+  for (const row of rows) {
+    assert.equal(template(row), true, JSON.stringify(template.errors))
+    assert.equal(row.locale, 'en')
+    assert.deepEqual(row.variables, { type: 'object', properties: {}, additionalProperties: false })
+    assert.ok(!/recipient|<script|<form/.test(row.html + row.subject))
+  }
+})
+
+test('the two public routes are bounded and take no credential (kn-dev spec p5/13 C13)', () => {
+  const routes = read(`${root}/routes.json`).routes
+  const unsubscribe = routes.find(route => route.id === 'notify.unsubscribe')
+  assert.equal(unsubscribe.auth, 'public')
+  assert.equal(unsubscribe.maxBodyBytes, 4096)
+  assert.equal(unsubscribe.responseHeaders, 'notify-page')
+  assert.deepEqual([...unsubscribe.methods].sort(), ['GET', 'HEAD', 'POST'])
+  const feedback = routes.find(route => route.id === 'notify.ses-feedback')
+  assert.equal(feedback.auth, 'public')
+  assert.equal(feedback.maxBodyBytes, 524288)
+  assert.deepEqual(feedback.methods, ['POST'])
+  for (const route of [unsubscribe, feedback]) assert.ok(!route.forwardCredentials)
 })
