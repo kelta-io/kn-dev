@@ -19,6 +19,7 @@ import { SettingsEditor } from './config/SettingsEditor.tsx';
 import { SetupAudit } from './config/SetupAudit.tsx';
 import { Tenants } from './config/Tenants.tsx';
 import { defineBlock } from './define.ts';
+import { EmailTestSend } from './notify/EmailTestSend.tsx';
 import { CollectionHeader } from './pages/collections/CollectionHeader.tsx';
 import { FieldListEditor } from './pages/collections/FieldListEditor.tsx';
 import { ComponentSpec } from './pages/components/ComponentSpec.tsx';
@@ -86,6 +87,9 @@ export const credentialEditorBlock = defineBlock('kn.credential-editor', Credent
 
 // Spec p3/15: the git page.
 export const configGitBlock = defineBlock('kn.config-git', ConfigGit);
+
+// Spec p5/12: kn-notify's relay page.
+export const emailTestSendBlock = defineBlock('kn.email-test-send', EmailTestSend);
 
 // Spec p4/09: the modules pages.
 export const moduleVersionsBlock = defineBlock('kn.module-versions', ModuleVersions);
