@@ -2087,7 +2087,10 @@ pub(crate) async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPool
             assert_eq!(response.status(), StatusCode::OK);
             repeats.push(p.last_token().unwrap());
         }
-        if !p.sentinel_kept() && attempt < CACHE_ATTEMPTS {
+        // A setup user's or install's `kn.inval.principal` delivered late (the outbox is empty
+        // before the consumer has seen it) drops only that key's entry: the sentinel stays, but a
+        // repeat mints again. Retry it as a `reloaded` delivery is retried.
+        if (!p.sentinel_kept() || repeats != tokens) && attempt < CACHE_ATTEMPTS {
             continue;
         }
         let grants = p.delegations()[base..].to_vec();
