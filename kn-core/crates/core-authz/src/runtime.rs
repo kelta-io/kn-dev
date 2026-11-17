@@ -206,6 +206,12 @@ pub async fn write_fence(tx: &mut kn_db::TenantTx<'_>, stamp: AuthorizationVersi
 }
 
 impl TenantAuthorization {
+    /// The system collections this runtime builds bundles from: also the source of the
+    /// setup-grade names (`SystemCollectionRegistry::setup_grade`).
+    pub(crate) fn registry(&self) -> &SystemCollectionRegistry {
+        &self.registry
+    }
+
     /// Explicit service wiring; construction begins closed until follower resynchronization.
     pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
         Self {

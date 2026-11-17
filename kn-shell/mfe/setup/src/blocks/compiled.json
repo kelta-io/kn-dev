@@ -364,6 +364,22 @@
   },
   {
     "events": [],
+    "key": "kn.email-test-send",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "templateKey": {
+          "default": "notify.relay_test",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.field-list-editor",
     "props": {
       "additionalProperties": false,

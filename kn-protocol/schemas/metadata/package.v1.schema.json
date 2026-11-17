@@ -4048,6 +4048,66 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Moves to the recipient input and the Send button.",
+                "keys": "Tab"
+              }
+            ],
+            "notes": "The recipient input is labelled; the outcome is announced in a polite status region; no rendered message content is shown.",
+            "pattern": "form"
+          },
+          "authorPermission": "CUSTOMIZE_APPLICATION",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Sends one message of a template to a recipient (the caller's email by default) through POST /api/notify/email-messages, then reads it once a second for at most 30 seconds and shows its status, the relay that carried it and the code of its last error. Without SEND_EMAIL there is no Send button; without VIEW_EMAIL_LOG it shows queued and reads nothing.",
+          "displayName": "Email test send",
+          "events": [],
+          "icon": "mail",
+          "key": "kn.email-test-send",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "templateKey": {
+                "default": "notify.relay_test",
+                "description": "The message-templates key the test sends. Unset: notify.relay_test.",
+                "title": "Template",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Sends the test message; absent without SEND_EMAIL.",
+                "id": "email-test-send-button"
+              },
+              {
+                "description": "The code that starts the message's last error.",
+                "id": "email-test-send-code"
+              },
+              {
+                "description": "The recipient input; the caller's email by default.",
+                "id": "email-test-send-recipient"
+              },
+              {
+                "description": "The live region: the message's status and relay.",
+                "id": "email-test-send-status"
+              }
+            ],
+            "root": "email-test-send"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "Plain content; its action is a button.",
             "pattern": "none"
@@ -27746,6 +27806,54 @@
           "key": "module.actor",
           "locale": "en",
           "text": "Module: {name}"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.noRelay",
+          "locale": "en",
+          "text": "none yet"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.queued",
+          "locale": "en",
+          "text": "Queued"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.recipient",
+          "locale": "en",
+          "text": "Recipient"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.result",
+          "locale": "en",
+          "text": "Status: {status}. Relay: {relay}."
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.send",
+          "locale": "en",
+          "text": "Send test message"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.sendFailed",
+          "locale": "en",
+          "text": "The test message was not sent"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.sending",
+          "locale": "en",
+          "text": "Sending…"
+        },
+        {
+          "area": "setup",
+          "key": "setup.emailTestSend.stillPending",
+          "locale": "en",
+          "text": "Still not delivered after 30 seconds. Check the email log later."
         },
         {
           "area": "setup",

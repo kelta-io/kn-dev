@@ -70,7 +70,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.2.0, so the crate is 2.2.0:
+  `user.password_changed`, `user.account_locked`; kn-protocol `modules/kn-notify/` 2.3.0, so the crate is 2.3.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite and reset) with
   it; without a brand they render as before.
@@ -165,6 +165,12 @@ handler are security paths: CODEOWNERS review.
   `credential_test::it::tenant_scope_reads_the_tenant_port_and_tls`;
   `settings::tests::relay_values_follow_config_changed`;
   `email_log::tests::email_messages_filter_by_relay`.
+- **The page** (spec p5/12 C13, Annex B): the package's `records/ui-routes.json`, `ui-views.json`
+  and `ui-messages.json` seed the setup view `kn-notify.email-relay` (`/m/kn-notify/email-relay`,
+  hub category `administration`): the `email` settings, a button to `core.credentials` for the
+  `smtp-login` login, and kn-shell's block `kn.email-test-send`, which sends `notify.relay_test`.
+  kn-protocol's `notify-contract.test.mjs` and kn-core's
+  `core_modules::package::tests::a_distribution_package_seeds_its_setup_view` check the rows.
 
 ## Email log retention (spec p3/04, p4/07)
 

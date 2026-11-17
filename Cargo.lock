@@ -3831,7 +3831,7 @@ dependencies = [
 
 [[package]]
 name = "kn-notify"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "async-nats",
  "axum",

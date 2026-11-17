@@ -151,3 +151,33 @@ test('published template schema resolves its embedded recursive resource and rej
   delete incomplete.$defs
   assert.throws(() => compileStandalone(new Ajv({ strict: false }), incomplete), /resolve reference/)
 })
+
+test('the relay page is a seeded setup view of the package (kn-dev spec p5/12 C13, Annex B)', () => {
+  const routes = read(`${root}/records/ui-routes.json`).records
+  assert.equal(routes.length, 1)
+  const [route] = routes
+  assert.equal(route.name, 'kn-notify.email-relay')
+  assert.equal(route.path, '/m/kn-notify/email-relay')
+  assert.equal(route.area, 'setup')
+  assert.equal(route.setupCategory, 'administration')
+  assert.equal(route.title, 'Email relay')
+  assert.deepEqual(route.permissions, ['MANAGE_EMAIL_RELAY', 'VIEW_SETUP'])
+  assert.deepEqual(route.target, { kind: 'view', ref: 'kn-notify.email-relay' })
+  const [view] = read(`${root}/records/ui-views.json`).records
+  assert.equal(view.name, route.target.ref)
+  assert.equal(view.area, 'setup')
+  const nodes = []
+  const walk = list => { for (const node of list) { nodes.push(node); for (const slot of Object.values(node.slots ?? {})) walk(slot) } }
+  walk(view.definition.nodes)
+  const byType = Object.fromEntries(nodes.map(node => [node.type, node]))
+  assert.deepEqual(byType['kn.settings'].props, { category: 'email' })
+  assert.equal(byType['kn.action-button'].props.route, 'core.credentials')
+  assert.deepEqual(byType['kn.email-test-send'].props, { templateKey: 'notify.relay_test' })
+  const keys = read(`${root}/records/ui-messages.json`).records.map(row => row.key)
+  for (const node of nodes) {
+    for (const value of Object.values(node.props)) {
+      if (value && typeof value === 'object' && '$message' in value) assert.ok(keys.includes(value.$message), value.$message)
+    }
+  }
+  assert.ok(keys.every(key => key.startsWith('module.kn-notify.')), 'a module key carries its prefix')
+})

@@ -28,6 +28,15 @@ fn page() -> Record {
     }}))
 }
 
+/// Core's setup-grade names, as a registry built from core's package holds them.
+fn core_grade() -> Vec<String> {
+    core_model::package::core()
+        .map(|package| core_model::registry::setup_grade_permissions(&package))
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
+}
+
 fn view() -> Record {
     record(json!({"name": "tenant.view", "area": "app", "active": true, "published": true}))
 }
@@ -45,6 +54,7 @@ fn codes(after: &Record, others: &[Record]) -> Vec<String> {
         view: (after["target"]["ref"] == "tenant.view").then_some(&view),
         setup_keys: &setup_keys,
         permissions: &permissions,
+        setup_grade: &core_grade(),
     };
     row_errors(None, after, &target_of(after), &facts)
         .iter()
@@ -271,6 +281,7 @@ fn a_new_path_keeps_its_redirects_filled() {
         view: None,
         setup_keys: &setup_keys,
         permissions: &permissions,
+        setup_grade: &core_grade(),
     };
     let errors = dependant_errors(Some(&before), &after, &facts);
     assert_eq!(errors[0].code(), PARAM_UNBOUND);
@@ -292,6 +303,7 @@ fn an_unchanged_target_does_not_check_stored_params() {
         view: None,
         setup_keys: &setup_keys,
         permissions: &permissions,
+        setup_grade: &core_grade(),
     };
     assert!(row_errors(Some(&stored), &stored, &target_of(&stored), &facts).is_empty());
 }
