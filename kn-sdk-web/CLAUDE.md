@@ -1,20 +1,18 @@
 # kn-sdk-web — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. Specs: kn-dev
+Shared rules: the root [`CLAUDE.md`](../CLAUDE.md) of kn-dev, the monorepo this directory lives
+in (spec ops/monorepo). Read it first: git, CI and releases are there. This file adds what is
+specific to `kn-sdk-web/`. Specs: kn-dev
 `specs/p1/11-catalog-shell.md` (Catalog v0), `specs/p2/09-component-catalog.md` (descriptors and
 the generated catalog), `specs/p2/10-sdk.md` (typed records and schema generation), and
 `specs/p4/11-wasm-runtime.md` → Guest SDKs (`@kn/extension`).
 
-**Security paths** (`.github/CODEOWNERS`, shared rule 10): `packages/sdk/src/http/**`,
-`packages/mfe-vite/**` and `packages/shell-api/**` (the module UI SDK, kn-dev spec p4/08 C19),
-`packages/blocks/src/module-route-button/**` (the browser's host check of a module route's
-redirect answer, kn-dev spec p4/12 C20, C30),
-every `package.json`, `pnpm-lock.yaml` and `.github/`. Preserve CODEOWNERS and required
-checks. The shared guide's Phase 2 exception and Craig's explicit green-CI merge authorization
-apply during Phase 2; otherwise these paths require human review. Never merge pending/failing
-checks. Per Craig’s updated 2026-11-03 instruction, larger coherent milestones may be tagged
-and released after their integration tests pass; full Phase 2 completion still requires its gate.
+**Security paths** (shared rule 10; the list is kn-dev's `.github/security-paths.yaml`):
+`packages/sdk/src/http/**`, `packages/mfe-vite/**` and `packages/shell-api/**` (the module UI
+SDK, kn-dev spec p4/08 C19), `packages/blocks/src/module-route-button/**` (the browser's host
+check of a module route's redirect answer, kn-dev spec p4/12 C20, C30), every `package.json`
+here, and the root `pnpm-lock.yaml`. A PR that touches one needs Craig's review and never
+auto-merges. Never merge pending or failing checks.
 
 
 ## Package map
@@ -37,9 +35,11 @@ and released after their integration tests pass; full Phase 2 completion still r
 | `.ladle/` | Ladle config; `DescriptorDoc.tsx`, the reference panel under each story: the descriptors its file names in `meta.components` |
 
 Packages ship TypeScript source (`exports` → `src/index.ts`); the consumer's Vite compiles them.
-kn-shell (and, from Phase 4, a module repo, for `@kn/shell-api` and `@kn/mfe-vite` too) installs them as pnpm git dependencies at a pinned tag (`git+ssh://…/kn-sdk-web.git#vX.Y.Z&path:/packages/ui`),
-with a read-only deploy key in its `KN_DEPLOY_KEYS`. Inside this workspace `@kn/blocks` sees
-`@kn/ui` and `@kn/sdk` as peers (dev: `workspace:*`).
+Inside kn-dev, kn-shell depends on them as `workspace:*`, so it builds against this source in the
+same commit. A module repo outside kn-dev (from Phase 4, for `@kn/shell-api` and `@kn/mfe-vite`
+too) installs them as pnpm git dependencies at a release tag of the mirror
+(`git+ssh://…/kn-sdk-web.git#vX.Y.Z&path:/packages/ui`). `@kn/blocks` sees `@kn/ui` and
+`@kn/sdk` as peers (dev: `workspace:*`).
 
 ## Typed SDK generation (Phase 2 slice 10, foundation)
 
@@ -73,12 +73,12 @@ with a read-only deploy key in its `KN_DEPLOY_KEYS`. Inside this workspace `@kn/
   objects are read only for JSON:API media types. Origins require HTTPS except documented
   loopback hosts. Links require a path-absolute workspace API path or same-origin absolute URL.
   `tokenSession(token, onUnauthorized?)` provides a fixed PAT without refresh/retry. Error-object
-  members derive from the vendored protocol type; query/header caller defects are classified
+  members derive from the `@kn/protocol` type; query/header caller defects are classified
   separately from access and field errors.
 - `schemasFromApi(client)` reads every collection-definitions page with only name/schema/hash
   fields; `schemasFromDir(dir)` reads `*.schema.json` by `x-kn-type`. Directory hashes follow
   core's canonical vectors, preserving numeric source tokens and sorting keys by code point.
-- From the checkout: `pnpm --filter @kn/sdk types -- --schemas <dir> --out <file>` or
+- From the kn-dev root: `pnpm --filter @kn/sdk types -- --schemas <dir> --out <file>` or
   `--base-url https://host/slug --out <file>` (PAT from `KN_TOKEN`, or `--token-env NAME`).
   `--check` never writes output and exits 1 for stale/missing types. Exit 2 is invalid usage
   or a missing token, checked before any request. Node 24 runs erasable TypeScript; publication
@@ -113,7 +113,7 @@ with a read-only deploy key in its `KN_DEPLOY_KEYS`. Inside this workspace `@kn/
   dependency uses the same engine package, not a second implementation. This dependency
   wiring now supports the exported `FormulaEditor`; its parent owns metadata saving. See the blocks README for sample and computed-dependency preview contracts.
 
-- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): neutral canvas and indigo tokens in both themes; tables own their keyboard-scrollable region and sticky header. Keep appearance in primitives so module and block consumers inherit it. The shell can preview sibling sources with `KN_SHELL_LOCAL_SDK` before a release.
+- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): neutral canvas and indigo tokens in both themes; tables own their keyboard-scrollable region and sticky header. Keep appearance in primitives so module and block consumers inherit it. kn-shell builds against this source (`workspace:*`), so a change shows in its next build.
 
 - Strings in catalog JSX are message keys (`useT()`); Biome's `noJsxLiterals` refuses raw text
   in `packages/{ui,blocks}/src/**/*.tsx` (stories and tests excepted).
@@ -185,15 +185,18 @@ types, release).
 
 ## Commands
 
-`/verify` runs everything. Node 24, pnpm 10 (`corepack enable`).
+`/verify` runs everything. Node 24 and pnpm 10 come from the kn-dev root (`.node-version`,
+`packageManager`; `corepack enable`). There is one pnpm workspace and one `pnpm-lock.yaml`, at the
+root: install there. The `pnpm run` lines run in `kn-sdk-web/`, or from the root as
+`pnpm --filter kn-sdk-web run <script>`.
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile   # at the kn-dev root
 pnpm run test            # Vitest (jsdom) with coverage
 pnpm run typecheck       # tsc --noEmit, one config for the workspace
 pnpm run catalog         # regenerate packages/{ui,blocks}/catalog.json from the descriptors
-pnpm run catalog:versions  # K8: component versions against the latest v* tag
-pnpm exec biome check --write .
+pnpm run catalog:versions  # K8: component versions against the latest sdk-web/v* tag
+pnpm exec biome check --write .   # the root biome.json
 pnpm ladle               # the docs: every story, http://localhost:61000
 pnpm run harness         # the story harness in dev (no CSP); `?story=<id>`
 scripts/browser.sh       # browser checks in the pinned Playwright image
@@ -204,13 +207,14 @@ node scripts/extension-stub.ts --write   # then its stub/stub.js and stub.js.sha
 
 ## Releases
 
-Bump every package's `version` and their first-party peer ranges together for this
-milestone. Preserve independent component descriptor versions unless their contracts change.
-Merge the prepared source, pass its milestone integration, then tag `vX.Y.Z` on the
-merge commit (never move a tag). kn-shell then bumps its three git dependencies to the tag
-(a reviewed PR: its manifest is a security path) and regenerates its `catalog/components.json`
-from the two `catalog.json` files (spec p2/09 → Releases and skew). The tag's `catalog.json` files
-are K8's baseline for the next release.
+kn-shell needs no release: it builds against this source. A release is only for consumers outside
+kn-dev (spec ops/monorepo D9, D13). Run kn-dev's `sdk-release.yml` with `sdk: web` on main: the
+first run opens the version PR (every package's `version` and their first-party peer ranges); after
+it merges, the second run exports the mirror (`scripts/monorepo/export.sh kn-sdk-web`), tags kn-dev
+`sdk-web/v<version>`, and pushes the mirror commit and tag `v<version>` to `kelta-io/kn-sdk-web`,
+with `workspace:` ranges rewritten to exact versions. Never move a tag. Preserve independent
+component descriptor versions unless their contracts change. The tag's `catalog.json` files are
+K8's baseline for the next release.
 
 ## Enterprise density
 
@@ -230,14 +234,10 @@ built-ins in the core import graph, compiles a strict NodeNext consumer without 
 and exercises the installed `kn-sdk-types` binary and no-write check mode. This is package
 validation, not the integrated Phase 2 gate. Git/Vite source consumers keep the existing exports.
 
-The main-only manual `node-candidate.yml` workflow verifies the selected full commit's current
-main ancestry and actual TypeScript/Browser CI checkouts, then builds from that exact clean
-source. Its installed-package test retains the same archive it installed only after all
-Node/PAT/ETag, CLI and strict NodeNext checks succeed. The private Actions artifact includes
-that archive, its checksum/clean provenance and source-CI proof. It is retained for 30 days;
-an expired artifact must be rebuilt/reverified, never replaced by a version-only npm package.
-No npm publication, Git tag or release is created. The workflow itself and integrated gate
-must be verified separately; adding the workflow is not candidate or Phase 2 completion.
+The separate `node-candidate.yml` workflow and its cross-repo artifact are gone (spec
+ops/monorepo D9). The gate builds the installed-package probe's Node SDK from its own kn-dev
+checkout (`gate.yml` → The Node SDK's build dependencies). No npm publication, Git tag or release
+is created.
 
 Unreleased component version changes still require the appropriate semver bump. K8 preserves
 released-entry checks against the latest tag; a release-absent entry must have a real committed

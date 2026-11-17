@@ -1,21 +1,22 @@
 # kn-shell — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. Specs: kn-dev
+Shared rules: the root [`CLAUDE.md`](../CLAUDE.md) of kn-dev, the monorepo this directory lives
+in (spec ops/monorepo). Read it first: git, CI and releases are there. This file adds what is
+specific to `kn-shell/`. Specs: kn-dev
 `specs/p1/11-catalog-shell.md` (the shell, its serving, boot and sign-in) and
 `specs/p2/09a-setup-mfe.md` (the setup bundle, the loader, the import map). The bundles in
 depth: [`.claude/docs/bundles.md`](.claude/docs/bundles.md).
 
-**Security paths** (`.github/CODEOWNERS`, rule 10): `src/auth/**` (tokens, sign-in, sign-out,
-the issuer client), `src/boot/**` (the boot state machine, the Trusted Types policy),
-`src/realtime/**` (the realtime socket, which carries the access token: spec p2/02), `index.html`, `docker/entrypoint.sh`, `nginx.conf`, `package.json`, `pnpm-lock.yaml`,
-every workspace package's `package.json` (`mfe/*/`), the module paths of kn-dev spec p4/08
-(`src/pages/viewBlocks.ts`, `src/router/recordActions.tsx`, `src/views/moduleBlocks.tsx`:
-key-to-ref resolution) and `.github/`. `@kn/mfe-vite`, which decides what a bundle loads, is
-kn-sdk-web's now (a security path there): bumping its pin touches `package.json`. A PR touching one says so at the top of its body.
-Until the Phase 2 gate passes it auto-merges once green (kn-dev rule 10, Phase 2 exception);
-after that it needs Craig's review, never gets auto-merge, and is re-checked ~10 minutes after
-creation. Everything else auto-merges. Adding or bumping a dependency touches a manifest: its own small PR.
+**Security paths** (rule 10; the list is kn-dev's `.github/security-paths.yaml`): `src/auth/**`
+(tokens, sign-in, sign-out, the issuer client), `src/boot/**` (the boot state machine, the
+Trusted Types policy), `src/realtime/**` (the realtime socket, which carries the access token:
+spec p2/02), `index.html`, `docker/entrypoint.sh`, `nginx.conf`, `package.json`, every workspace
+package's `package.json` (`mfe/*/`), `scripts/module-scope.mjs`, the module paths of kn-dev spec
+p4/08 (`src/pages/viewBlocks.ts`, `src/router/recordActions.tsx`, `src/views/moduleBlocks.tsx`:
+key-to-ref resolution), and the root `pnpm-lock.yaml`. `@kn/mfe-vite`, which decides what a
+bundle loads, is kn-sdk-web's now (a security path there). A PR touching one says so at the top
+of its body, needs Craig's review and never auto-merges. Adding or bumping a dependency touches a
+manifest: its own small PR.
 
 ## Map
 
@@ -40,7 +41,7 @@ creation. Everything else auto-merges. Adding or bumping a dependency touches a 
 | `src/views/moduleBlocks.tsx` | Module keys in views (kn-dev spec p4/08 C10, a security path): resolution order (the compiled table and registry, then first-party bundles, then a module ref or an isolated ref whose `moduleId` is the key's first segment, kn-dev spec p4/14 C10), a module block's entry from its ref's contract with a component that loads on first render, the per-node `view-node-<id>-module-unavailable` status with Retry (re-read the manifest; same ref, `location.reload()` once), no Retry for a key no ref exposes; `ModuleViewBlocks` gives every `ViewRuntime` the registry and the record-actions provider the module actions its props name |
 | `src/boot/isolated/` | Isolated module UI (kn-dev spec p4/14, a security path under `src/boot/**`): `refs.ts` (the manifest's `isolatedModules`, IL1–IL6, `partitionRefs`, the 32-frame cap), `IsolatedBlock.tsx` (the attribution line and the sandboxed `<iframe>`, Retry as a new element, the ref leaving), `bridge.ts` (the `ui-bridge.v1` host side: handshake, one port per frame, each frame message's checks and limits), `calls.ts` (module route calls through `@kn/sdk`'s `moduleRoute`); `.claude/docs/bundles.md` → Isolated module UI |
 | `src/router/recordActions.tsx` | `WithRecordActions`: a page's record actions, plus the module actions among `moduleKeys`, loaded through the module loader; a first-party action wins, a failed one is left out (a security path) |
-| `@kn/shell-api`, `@kn/mfe-vite` | kn-sdk-web's packages (kn-dev spec p4/08 C19), git dependencies pinned like the other `@kn/*`. `@kn/shell-api`'s root is the module surface (`registerComponent`, workspace, permissions, route table, navigation, collections); first-party members (messages, issuer, chrome parts, `SetupHost`, `ShellApiProvider`) are `@kn/shell-api/setup`. `@kn/mfe-vite`: `knMfe`, `knShellHost` (facades, the import map, `Kn-Script-Hashes`, `virtual:kn-bundle-map`) and the shared list |
+| `@kn/shell-api`, `@kn/mfe-vite` | kn-sdk-web's packages (kn-dev spec p4/08 C19), `workspace:*` like the other `@kn/*`. `@kn/shell-api`'s root is the module surface (`registerComponent`, workspace, permissions, route table, navigation, collections); first-party members (messages, issuer, chrome parts, `SetupHost`, `ShellApiProvider`) are `@kn/shell-api/setup`. `@kn/mfe-vite`: `knMfe`, `knShellHost` (facades, the import map, `Kn-Script-Hashes`, `virtual:kn-bundle-map`) and the shared list |
 | `scripts/module-scope.mjs` | The import map's module scope (C11): after `knShellHost`, one module facade entry per `catalog/module-surface.json` specifier (`shared-module-<name>`, exactly the surface's names) and the refusal stub `shared-module-refused` (throws on evaluation); `"scopes": {"/ui/modules/": …}` maps each surface specifier to its module facade and every other top-level one to the stub; rewrites the `Kn-Script-Hashes` include for the whole map and records the facades in the build info |
 | `catalog/module-surface.json` | A symlink to kn-protocol's `ui/module-surface.json` (kn-dev spec ops/monorepo D6), checked by `check-bundles.test.mjs`; the root `biome.json` keeps the formatter off it |
 | `src/account/` | `ChangePassword.tsx` (`shell.change-password`, through the issuer client), `ApiTokens.tsx` (`shell.api-tokens`: the caller's personal access tokens through `/api/me/tokens`, kn-dev spec p2/01; a minted token lives only in the page's state; its messages, `API_TOKEN_MESSAGES`, sit in the lazy chunk and join the catalog when it renders) |
@@ -56,7 +57,7 @@ creation. Everything else auto-merges. Adding or bumping a dependency touches a 
 | `docker/entrypoint.sh` | Validates `KELTA_AUTH_ISSUER_URI` and `KN_SHELL_CLIENT_ID`, writes `/tmp/kn-shell/config.json`, starts nginx; `docker/entrypoint.test.sh` checks it |
 | `scripts/check-bundles.mjs` | The build checks B1–B6, B8, B9 (B9: no chunk holds a descriptor, kn-dev spec p2/09 S3; B7 is Biome's `noRestrictedImports`), B13 (bundle code reads no `process.env` and holds no bundler `require` shim: the browser has neither, kn-dev spec p3/13 D26), the end-user JavaScript budget, and kn-dev spec p4/08's: B4 (the one module scope, every top-level and surface specifier mapped to a module facade or the stub), B15 (each module facade exports exactly the surface's names) and B16 (the module facades' budget, outside B5); `check-bundles.test.mjs` gives each a failing fixture |
 | `src/descriptors/`, `mfe/setup/src/descriptors/` | The component descriptors (kn-protocol `component.v1`, kn-dev spec p2/09) of the shell's own pages (`shell.*`) and of the setup bundle's blocks and record actions (`kn.*`, `core.*`): a new block or record action key gets its descriptor in the same PR (S1). `authorPermission` (kn-dev spec p2/41 R16) is what an author must hold to place the entry, and `x-kn-writes` marks a prop whose literal value names what the block writes; `mfe/setup/src/descriptors/types.ts` spells both until @kn/sdk's generated types do. No runtime code imports them (Biome `noRestrictedImports`, B9) |
-| `catalog/components.json` | The component catalog of this build, generated by `pnpm run catalog` (`scripts/catalog.mjs`) from `@kn/ui/catalog.json`, `@kn/blocks/catalog.json` and the two descriptor directories: core's `components` record file, sorted by key, canonical pretty form. Committed; kn-protocol copies it at each tag that changes it and kn-core installs the copy (`distribution.py check` compares the pinned pair). `pnpm run build` runs `catalog.mjs --check` first: S1 (every registry key and exposed page or action has a descriptor with the right placement, no orphan, no key in two sources), S2 (fresh, component.v1's rules) and S4 (every seeded component route names a `route` entry); `check-catalog.test.mjs` gives each a failing fixture |
+| `catalog/components.json` | The component catalog of this build, generated by `pnpm run catalog` (`scripts/catalog.mjs`) from `@kn/ui/catalog.json`, `@kn/blocks/catalog.json` and the two descriptor directories: core's `components` record file, sorted by key, canonical pretty form. Committed; the one copy: kn-core's `metadata/system/records/components.json` and kn-protocol's `packages/core/records/components.json` are symlinks to it (kn-dev spec ops/monorepo D6). `pnpm run build` runs `catalog.mjs --check` first: S1 (every registry key and exposed page or action has a descriptor with the right placement, no orphan, no key in two sources), S2 (fresh, component.v1's rules) and S4 (every seeded component route names a `route` entry); `check-catalog.test.mjs` gives each a failing fixture |
 | `nginx.conf` | `/ui/shell/assets/` and `/ui/setup/assets/` immutable (missing: 404), `/ui/setup/ui-manifest.json`, `/ui/shell/config.json` and every page `no-cache`, nothing else under `/ui/`; pages send the build's `Kn-Script-Hashes` include |
 | `Dockerfile` | The image: build on Node, serve on unprivileged nginx, both pinned by digest. The build stage lays out `/etc/kn-shell` with its modes (no `COPY --chmod` into a directory the base image lacks); the last step checks, as the runtime user, that every added path is readable, so a bad image fails its build, not its start |
 
@@ -67,7 +68,7 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 
 ## Idioms
 
-- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. To preview sibling SDK edits before release, build with `KN_SHELL_LOCAL_SDK=/absolute/path/to/kn-sdk-web pnpm run build`; the default still uses pinned dependencies.
+- Shared UI refresh (`kn-dev/specs/ops/ui-refresh.md`): setup's desktop sidebar reads the same permitted route/category metadata as the hub. Shared tokens and primitives own colors, controls and tables. The `@kn/*` packages are `workspace:*`, so an edit in `kn-sdk-web/` shows in the next build here.
 
 - `kn.record-list` rows may set `title`, `defaultSort` and `fixedFilters` (kn-dev spec p2/11 → Pages). `src/router/params.ts` refuses a list with any malformed `fixedFilters` entry, and the page shows `misconfigured-page`: a skipped fixed filter would show more records than the row asks for. A `defaultSort` the list cannot use sends no sort. Without `title` the `h1` stays the collection's name; the row's own `title` is not used, since generic rows such as `core.app.records` have one.
 
@@ -85,7 +86,7 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
   and layout (kn-dev spec p3/13 D1); only `blocks/flows/` uses them, so they load with its chunk.
 - No `eval`, no `new Function`, no `innerHTML`, no inline script or style element, no request to
   a third-party origin. A new library HTML sink goes on the Trusted Types list here and in
-  kn-sdk-web in the same release.
+  kn-sdk-web in the same PR.
 - The API is JSON:API 1.1 (kn-dev spec p2/40), through `@kn/sdk`: a reference field is a
   relationship (read with `fieldValue`, write with `recordWrite` + `resourceBody`), paging is
   `meta.page`, a destructive change is confirmed with `confirmDestructive`, a `fields` record's
@@ -97,16 +98,20 @@ image sets none of them; it sends only `Kn-Script-Hashes`, which the edge reads 
 
 ## Commands
 
-`/verify` runs everything. Node 24 (`.node-version`), pnpm 10 (`packageManager`).
+`/verify` runs everything. Node 24 (`.node-version`) and pnpm 10 (`packageManager`) come from the
+kn-dev root. There is one pnpm workspace and one `pnpm-lock.yaml`, at the root: install there. The
+`pnpm` lines run in `kn-shell/`, or from the root as `pnpm --filter kn-shell run <script>`. The
+image builds from the root, with the root as context (spec ops/monorepo D10;
+`Dockerfile.dockerignore` admits its inputs).
 
 ```bash
-pnpm install
+pnpm install --frozen-lockfile   # at the kn-dev root
 pnpm run test            # Vitest (jsdom) with coverage, check-bundles.test.mjs, docker/entrypoint.test.sh
 pnpm run typecheck
 pnpm exec biome check --write .
 pnpm dev                 # builds the setup bundle once, then Vite on :5173; API to the dev stack's edge (KN_SHELL_DEV_EDGE)
 pnpm run build           # dist/ui/{shell,setup}/ and dist/nginx/, the checks, .gz files
-GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-shell .
+docker build -f kn-shell/Dockerfile -t kn-shell .   # at the kn-dev root
 ```
 
 ## Enterprise density
@@ -114,6 +119,9 @@ GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t 
 The shared UI defaults to a compact enterprise workbench: 13px working text, 32px controls/data rows, 28px secondary actions, full-width work areas and restrained corners. CSS dimension tokens in @kn/ui own density; coarse-pointer devices receive larger controls. Preserve labels, visible focus, keyboard access and metadata-driven navigation. See kn-dev/specs/ops/ui-refresh.md.
 
 ## Phase 2 SDK entries
+
+Since the monorepo move (kn-dev spec ops/monorepo D5) every `@kn/*` dependency is `workspace:*`:
+the pins and candidate workflows below are history.
 
 All four shared SDK subdirectory packages (ui, blocks, sdk and formula) use exact source
 `66c0c812d1340e8af2d2c97344103503ab353faa` (kn-sdk-web PR #60 and #61: `kn.record-list` 1.4.0 with saved
@@ -136,11 +144,8 @@ separate milestones; no Git tag, release or version image alias is created.
 Import client/types/helpers from `@kn/sdk`; context/hooks and `recordKeys` from `@kn/sdk/react`.
 `useCollectionDefinition` replaces `useCollectionSchema`. Both SDK entries have host facades;
 the setup MFE takes the React entry from the import map so its context matches the host.
-All four SDK package dependencies use one exact source commit until a tested release cohort
-replaces these pins. The hold on tags and releases ended 2026-11-06 (kn-dev `CLAUDE.md` →
-Phase 2 delivery and releases): a release bumps `package.json`'s `version` in its own PR, then
-tags that PR's merge commit `v<version>` (a lightweight tag, as `v0.6.1`).
-The opt-in sibling SDK preview aliases both entries explicitly.
+kn-shell has no tags or releases of its own: the platform release (kn-dev `release.yml`) pins
+its image by digest in `distribution.yaml`.
 
 React record hooks take structured `CollectionQuery` inputs and preserve generated record/write
 types. Setup stats use structured filters/paging; record variants retain separate cache entries.
@@ -244,7 +249,7 @@ the render read is the view's own check, so the two intersect.
 
 ## Approvals in the app (Phase 3 slice 12)
 
-The four SDK packages pin kn-sdk-web `98957023032ac15b0c6bfac3b1a22fcc7ee3349b` (PR #71:
+The four SDK packages pinned kn-sdk-web `98957023032ac15b0c6bfac3b1a22fcc7ee3349b` (PR #71:
 `kn.record-list` 1.5.0, `kn.record-detail` 1.4.0, `approvalState`, `$user` filters, the flow
 adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
 
@@ -285,7 +290,7 @@ adapter). Spec `kn-dev/specs/p3/12-approvals-ui.md`.
 
 ## Module UI (Phase 4 slice 08)
 
-Spec `kn-dev/specs/p4/08-module-ui.md`. Every `@kn/*` package pins kn-sdk-web
+Spec `kn-dev/specs/p4/08-module-ui.md`. Every `@kn/*` package pinned kn-sdk-web
 `3a7471cc121ce9985eb42c37ea823f58b366350e` (PR #75 moved `@kn/shell-api` and `@kn/mfe-vite`
 there; #76 ships `@kn/mfe-vite`'s JavaScript for a git install; #78 adds the `ViewBlocks` part).
 
@@ -316,8 +321,8 @@ there; #76 ships `@kn/mfe-vite`'s JavaScript for a git install; #78 adds the `Vi
 ## Isolated module UI (Phase 4 slice 14)
 
 Spec `kn-dev/specs/p4/14-isolated-module-ui.md`. It needs kn-sdk-web v0.10.0 or later (`@kn/sdk`'s
-`moduleRoute`, `@kn/shell-api/isolated`, the vendored `ui-bridge.v1` and its vectors); the pin is
-under Module route buttons, below.
+`moduleRoute`, `@kn/shell-api/isolated`, `ui-bridge.v1` and its vectors, read from kn-protocol through
+symlinks).
 
 - A tenant version's UI (the manifest's `isolatedModules`) renders only in a sandboxed frame on the
   isolated origin, behind the bridge: `.claude/docs/bundles.md` → Isolated module UI.
@@ -330,7 +335,7 @@ under Module route buttons, below.
 
 ## Module route buttons (Phase 4 slice 12)
 
-Spec `kn-dev/specs/p4/12-billing.md` C20, C34. Every `@kn/*` package pins kn-sdk-web v0.11.2
+Spec `kn-dev/specs/p4/12-billing.md` C20, C34. Every `@kn/*` package pinned kn-sdk-web v0.11.2
 (`07c59cbbeca07c1cd04519c39c41a2ecab177349`). v0.11.1 added the catalog block
 `kn.module-route-button` (`@kn/blocks` `ModuleRouteButton`; `catalog/components.json` has its
 entry).

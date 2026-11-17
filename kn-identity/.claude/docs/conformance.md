@@ -31,9 +31,10 @@ passes only when each of its WARNING conditions is accepted.
 
 ## How it runs
 
-kn-identity's CI cannot fetch kn-dev, so it cannot build the all-in-one `kn` binary or the edge.
-`crates/kn-identity-conformance` stands in for both. It is test only: no image is built from
-it, and only `conformance/run.sh` runs it.
+`crates/kn-identity-conformance` stands in for the all-in-one `kn` binary and the edge. It was
+built when kn-identity was its own repo and its CI could not fetch kn-dev, and it stays. It is
+test only: no image is built from it, and only `conformance/run.sh`
+runs it.
 
 `conformance/run.sh <binary> <out dir>` runs everything as containers on one throwaway Docker
 network. Each container and the network carries an expiry label: the script removes them on
@@ -160,13 +161,12 @@ All by digest. Bump the suite release, both digests and the commit together.
 
 ## CI
 
-`.github/workflows/conformance.yml` runs nightly (03:17 UTC) and on `workflow_dispatch`, on
-`kn-runner`. Its steps:
-1. the template's private crate access step (the existing `KN_DEPLOY_KEYS`);
-2. Rust;
-3. `cargo build -p kn-identity-conformance`;
-4. `conformance/run.sh`;
-5. upload of `conformance-out/` as the artifact `conformance-<run id>`, even on failure.
+The kn-dev root's `.github/workflows/identity-conformance.yml` runs nightly (03:17 UTC) and on
+`workflow_dispatch`, on `kelta-medium`. Its steps:
+1. Rust (the root `rust-setup` action; no deploy keys: every input is in the tree);
+2. `cargo build --locked -p kn-identity-conformance`;
+3. `kn-identity/conformance/run.sh`;
+4. upload of `conformance-out/` as the artifact `conformance-<run id>`, even on failure.
 
 The job and every step have a timeout. The job is not a required check.
 
@@ -222,8 +222,9 @@ Basic plan: 35 modules.
 | `oidcc-claims-essential` | `EnsureUserInfoContainsName` | Userinfo ignored the `claims` parameter although discovery said `claims_parameter_supported: true`. | Discovery says `false`; the warning stays (the suite checks it regardless) and is accepted by name for this module only. |
 
 `updated_at` comes from core's lookup answer (`updatedAt`, kn-protocol `user-lookup.v1`), which
-kn-core serves from the release after `v0.16.0`. Until kn-identity pins that release, the
-harness's core omits it, so `oidcc-scope-profile` and `oidcc-alternate-happy-flow` still fail
-the gate on `updated_at`.
+kn-core serves from the release after `v0.16.0`. At this run kn-identity still pinned an older
+kn-core, so the harness's core omitted it, and `oidcc-scope-profile` and
+`oidcc-alternate-happy-flow` failed the gate on `updated_at`. The harness now builds kn-core
+from the same tree.
 
 Not run: the 3 basic modules that need dynamic registration, which is not offered (spike e §2.4).

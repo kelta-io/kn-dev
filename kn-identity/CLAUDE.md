@@ -1,14 +1,15 @@
 # kn-identity — agent guide
 
-Shared rules for every `kn-*` repo: [`kn-dev/CLAUDE.md`](https://github.com/kelta-io/kn-dev/blob/main/CLAUDE.md).
-Read it first. This file adds what is specific to this repo. The slice specs are
-[`kn-dev/specs/p1/09a-identity-core.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09a-identity-core.md)
-and
-[`kn-dev/specs/p1/09b-identity-sessions.md`](https://github.com/kelta-io/kn-dev/blob/main/specs/p1/09b-identity-sessions.md).
+`kn-identity/` is a directory of the kn-dev monorepo (kn-dev spec ops/monorepo). The platform guide
+is the root [`CLAUDE.md`](../CLAUDE.md): read it first. Git, CI and releases follow the root guide
+and [`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-identity.
+Paths below are relative to `kn-identity/` unless they start at the kn-dev root. The slice specs
+are [`specs/p1/09a-identity-core.md`](../specs/p1/09a-identity-core.md) and
+[`specs/p1/09b-identity-sessions.md`](../specs/p1/09b-identity-sessions.md).
 
-**Security repo** (shared rule 10). CODEOWNERS applies to every path. Craig's temporary Phase 2
-exception permits merging after every required check is green; the PR body identifies security
-paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2 gate passes.
+**Security path** (rule 10). All of `kn-identity/` is listed in the root
+`.github/security-paths.yaml`, so every PR that touches it gets Craig's review and never
+auto-merges.
 
 ## Package map
 
@@ -43,9 +44,9 @@ paths. Restore the ordinary human-review/auto-merge restriction when the Phase 2
 | `it`, `it/*` | integration tests over a migrated database and the served routes (`Stack`): `it::refresh`, `it::revoke`, `it::store`, `it::outbox`, `it::sessions`, `it::logout`, `it::password`, `it::sweeps`, `it::secrets`, `it::delivery`, `it::delivery::faults` | p1/09a §6; p1/09b §6 |
 | `pages`, `templates/` | the seeded sign-in, claim, change-password, message, signed-out and sign-out error pages (autoescaped) and their security headers; per render the tenant's look and copy: `pages::read` (the sign-in data read per request, fail closed or open, throttled logs), `pages::theme` (re-checked tokens, `#kn-theme`, logo, CSP hashes and `img-src`), `pages::copy` (`ui-messages` keys, the embedded package copy, locale normalization); `.claude/docs/pages.md` | p1/09a → Security headers; p1/09b C7, C16; p5/02 |
 | `crates/kn-identity-admin` | `kn bootstrap` (`bootstrap::main`/`run`: first `kn_core::module_seed::load_distribution`, the registry's distribution set, as core's serve and commands load it, so a module that registered itself, such as kn-notify, is in the package hash; `bootstrap_works_after_a_non_core_module_registered`) and `kn identity-client-secret` (`clients::main`/`set_secret`); only kn-dev's `kn` links it, through `kn/src/identity_commands.rs`, which only parses arguments | p1/09a → Bootstrap, Clients; p4/07 C28 |
-| `docs/asvs.json`, `crates/asvs-map` | the OWASP ASVS 5.0.0 L2 map (every id of Q15's chapters → tests, files, planned or not applicable) and its check: tests only, run by `ci / Quality Gate` | p1/09a Q15; `.claude/docs/asvs.md` |
+| `docs/asvs.json`, `crates/asvs-map` | the OWASP ASVS 5.0.0 L2 map (every id of Q15's chapters → tests, files, planned or not applicable) and its check: tests only, run in CI's `identity` shard (under `Quality Gate`) | p1/09a Q15; `.claude/docs/asvs.md` |
 | `crates/kn-identity-conformance` | test only, never deployed: the OpenID conformance harness `kn-identity-conformance` (`migrate`, `bootstrap`, `seed-clients`, `client-secret`, `serve`: core and identity in one process behind `edge`, a TLS test edge signing `Kn-Assertion` with a per-process `TestSigner`) | p1/09a Q2 |
-| `conformance/` | `run.sh` (the whole run on a throwaway Docker network: the Basic, RP-Initiated Logout and Config OP plans), `pins.env` (every image and the suite's runner commit), the suite's `clients.json`, `plan-config.json` and `expected-skips.json`, `first_sign_in.py` (the bootstrap admin's forced change before the plans), `summarize.py` (the gate); `.github/workflows/conformance.yml` runs it nightly and on demand | p1/09a Q2; p1/09b Q17 |
+| `conformance/` | `run.sh` (the whole run on a throwaway Docker network: the Basic, RP-Initiated Logout and Config OP plans), `pins.env` (every image and the suite's runner commit), the suite's `clients.json`, `plan-config.json` and `expected-skips.json`, `first_sign_in.py` (the bootstrap admin's forced change before the plans), `summarize.py` (the gate); the root `.github/workflows/identity-conformance.yml` runs it nightly and on demand | p1/09a Q2; p1/09b Q17 |
 
 Deep dives in [`.claude/docs/`](.claude/docs/): `oidc.md`, `pages.md` (sign-in methods, the
 tenant theme and copy on every page, fail closed), `keys.md`, `passwords.md`,
@@ -94,7 +95,7 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
 - Every `/{slug}/…` route reads the tenant only from the edge's `Kn-Assertion` (audience
   `kn-identity`); the URL's slug must be that tenant's.
 
-## Rules of this repo
+## Rules of kn-identity
 
 - **No secret in a log, a snapshot, a commit or a PR.** Server-only values are `Secret<T>`
   (no `Serialize`): password hashes, token and code hashes, the client-secret hash, the hash key,
@@ -120,7 +121,8 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
   (`CoreSegments::new(Some(issuer.path()))`, spec p1/10 Q7), as kn-core's own `service()` does.
 - **Equal work for every sign-in failure**: one argon2id and one bcrypt verification, then the
   failure floor `identity.sign-in.min-failure-ms` plus jitter. A change to `password/` or
-  `oidc/signin.rs` keeps `it::failure_timing_is_equal` green (it runs alone, `.config/nextest.toml`).
+  `oidc/signin.rs` keeps `it::failure_timing_is_equal` green (it runs alone, the root
+  `.config/nextest.toml`).
 - **Every remote call is bounded**: core calls by `identity.core-call.timeout-ms` (core's
   `principal-grant` JWKS also by a 64 KiB answer cap), a port call by the attempt's budget
   (`identity.delivery.call-timeout-ms`, also sent as `timeoutMs`) and a 16 KiB answer cap, KV calls by
@@ -135,13 +137,13 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
   browser calls from the app origin with a bearer token or a JSON body also gets its `OPTIONS`
   route in `preflight`.
 - **Add a bootstrap variable** only when spec p1/04 Q14 allows one: its constant and `VarSpec`
-  join `config::VARS` (the test `the_declaration_lists_every_variable` lists them), and kn-dev's
-  `kn` needs no change.
+  join `config::VARS` (the test `the_declaration_lists_every_variable` lists them), and `kn`
+  needs no change.
 - **Keep `docs/asvs.json` true** (`.claude/docs/asvs.md`): a renamed or removed test fails the
   `asvs-map` check until its entry follows; a test that holds an ASVS requirement joins that
   entry; a change that closes a `planned` entry replaces it with its tests.
 - **Add a migration**: `crates/kn-identity/migrations/<head + 1>_<description>.sql`, the
-  conventions of kn-core `docs/schema.md` (tenant tables: `tenant_id`, `tenant_isolation`, RLS
+  conventions of `kn-core/docs/schema.md` (tenant tables: `tenant_id`, `tenant_isolation`, RLS
   forced). Never edit an applied file.
 
 - **Keep the conformance job true.** A change to discovery, `authorize`, the sign-in or change
@@ -153,41 +155,44 @@ revocation endpoint, markers and their bound), `locking.md` (the user lock and w
 
 ## Test commands
 
+From the kn-dev root, one crate at a time (never the whole workspace locally;
+`python3 scripts/affected.py --base origin/main` prints what a change affects):
+
 ```bash
-eval "$(~/GitHub/kn-dev/scripts/test-db.sh up)"   # Postgres + PgBouncer, exports DATABASE_URL
+eval "$(scripts/test-db.sh up)"   # Postgres + PgBouncer, exports DATABASE_URL
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo nextest run --workspace                      # or cargo test --workspace
-cargo test --workspace --doc
+cargo clippy --locked --all-targets -p kn-identity -p kn-identity-admin -p kn-identity-conformance -p asvs-map -- -D warnings
+cargo nextest run --locked -p kn-identity -p kn-identity-admin -p kn-identity-conformance -p asvs-map
+cargo test --locked --doc -p kn-identity -p kn-identity-admin
 cargo deny check
-~/GitHub/kn-dev/scripts/test-db.sh down
+scripts/test-db.sh down
 ```
 
 OpenID conformance (Docker, git, openssl, python3; about 4 minutes; output in `conformance-out/`,
-never committed):
+never committed), from the kn-dev root:
 
 ```bash
 cargo build --locked -p kn-identity-conformance
-conformance/run.sh target/debug/kn-identity-conformance conformance-out
+kn-identity/conformance/run.sh target/debug/kn-identity-conformance conformance-out
 ```
 
 The NATS tests (`it::provisions_identity_buckets`, `it::nats_kv_*`, `it::sweep_runs_at_start_*`,
 `it::sessions::nats_listing_*`, `it::sweeps::reloaded_*`, `it::sweeps::tenant_reactivated_*`,
 `it::outbox::bucket_failure_stalls_only_the_identity_relay`)
-start their own NATS 2.11 container through `kn_nats::testing::NatsServer` (Docker). CI runs the
-org template with `postgres: true` and `nats: true`. `nightly.yml` runs the `#[ignore]`d tests
-(`it::failure_rate_is_equal`, spec p2/11 → Equal timing; not a required check). `conformance.yml` runs the OpenID
-conformance plans nightly and on demand (not a required check; `.claude/docs/conformance.md`).
+start their own NATS 2.11 container through `kn_nats::testing::NatsServer` (Docker). CI runs
+these crates as the `identity` shard of the root `.github/workflows/ci.yml`, with Postgres. The
+root `nightly.yml` runs the whole workspace with the `#[ignore]`d tests
+(`it::failure_rate_is_equal`, spec p2/11 → Equal timing; not a required check).
+`identity-conformance.yml` runs the OpenID conformance plans nightly and on demand (not a
+required check; `.claude/docs/conformance.md`).
 
 ## Dependencies
 
-kn-sdk-rust and kn-core are private git dependencies pinned by tag in the workspace `Cargo.toml`.
-They move together: the kn-core tag must build on the same kn-sdk-rust tag, so the build links one
-`kn_service`, `kn_db` and `kn_config`. CI reads them
-with the deploy keys in the `KN_DEPLOY_KEYS` secret (read-only keys titled `kn-identity-ci` on
-each). kn-dev's `kn` pins this repo by tag and reads it with its own deploy key.
+kn-sdk-rust and kn-core are path dependencies of the one kn-dev workspace (root `Cargo.toml`), so
+the build links one `kn_service`, `kn_db` and `kn_config`, and a change to either reaches
+kn-identity in the same commit. `kn` links this directory's crates the same way.
 
-## Image and releases
+## Image
 
 The image build holds an exclusive target-cache mount through source-input refresh, Cargo
 build and binary copy. All context files except cached target artifacts get fresh mtimes, so
@@ -198,27 +203,16 @@ another branch's newer fingerprints cannot select stale local code (kn-dev p2/39
 compose healthcheck; it exposes 8080 and the internal 8081. A split install and kn-dev's split and
 gate stacks run it; `distribution.yaml` pins it by digest.
 
-- **CI** (kn-dev `rust-ci.yml` with `image: true`): the `Image` job builds it on every run that
-  changes the Rust paths and, on a `v*` tag, pushes `ghcr.io/kelta-io/kn-identity:<version>` (the tag
-  without its `v`: `v1.2.3` pushes `:1.2.3`) and `:<commit sha>` (the full sha); the job summary
-  prints the digest. The package is private: pulling it needs a token with `read:packages`.
-- **A release:** a PR bumps `version` in the workspace `Cargo.toml` (and `Cargo.lock`); after it
-  merges, `git tag v<version>` on that merge commit and `git push origin v<version>`. Never move or
-  reuse a tag (`git ls-remote --tags origin` first).
-- **Into the platform:** a tag changes nothing that runs until kn-dev pins it. First a pin-only
-  kn-dev PR moves the tag in `kn/Cargo.toml` (the all-in-one `kn` image, which kn-dev's `main`
-  publishes); then `python3 scripts/distribution.py pin` in a second kn-dev PR records this
-  image's tag, commit and digest in `distribution.yaml`. That PR's merge runs kn-dev's gate
-  (`gate.yml`) on both topologies with the pinned images (kn-dev `CLAUDE.md` → `distribution.yaml`).
-- **Private dependencies** reach the build over SSH or a token, never kept in a layer. The `RUN`
-  that builds mounts one `type=ssh` id per private `kn-*` repo (`kn-sdk-rust`, `kn-core`); CI
-  forwards each deploy key of `KN_DEPLOY_KEYS` under its repo's name. A new private git dependency
-  adds its mount line in the same PR as its deploy key.
-- **Locally**, with your own GitHub key in the agent or a token:
+- **CI:** the root `ci.yml`'s `Images` job builds it with the kn-dev root as the context and, on a
+  push to `main` that changed its inputs, pushes `ghcr.io/kelta-io/kn-identity:<commit sha>`. The
+  service has no version or tag of its own: a platform release (`release.yml`, kn-dev spec
+  ops/monorepo D8) is one kn-dev commit plus its image digests.
+- **No private dependencies:** every input is in the tree or on crates.io, so the build needs no
+  SSH key and no token.
+- **Locally**, from the kn-dev root:
 
 ```bash
-docker build --ssh default -t kn-identity .
-GH_TOKEN=$(gh auth token) docker build --secret id=github_token,env=GH_TOKEN -t kn-identity .
+docker build -f kn-identity/Dockerfile -t kn-identity .
 ```
 
 ## Phase 2 live operational settings
@@ -238,19 +232,3 @@ to `platform.public-base-url`.
 
 Admin environment entry points accept service declarations through `main_with` and
 `Config::from_env_with`/`from_vars_with`; `run` continues to consume an already parsed Config.
-
-## Candidate build metadata (p2/39)
-
-The authenticated Docker build captures actual locked all-features Cargo metadata before
-compiling. The `candidate-metadata` scratch target exports only `cargo-metadata.json` via
-`--output type=local,dest=<private-evidence-dir>`; it is excluded from the final runtime image.
-Candidate tooling must compare all Git SourceIDs to the exact source Cargo.lock, alongside
-main ancestry, exact-source CI and OCI provenance. This export alone is not a gate verdict.
-New tags/releases remain held until all Phase 2 work and its full gate are complete.
-
-The main-only manual `source-candidate.yml` workflow calls the pinned shared publisher after
-verifying exact-source main ancestry and actual Rust CI checkouts. It uses this repository's
-package token and existing read-only dependency keys, emits a unique candidate transport tag
-and retains current-attempt Cargo/OCI/source evidence privately for 30 days. Select a source
-that includes the `candidate-metadata` Docker target. No version alias, Git tag or release is
-created. Actual hosted publication and full candidate-gate validation remain separate checks.

@@ -8,21 +8,19 @@ trust the code and fix this file in the same PR.
 `kn/` is the cargo package of the all-in-one `kn` binary (spec p1/01): every service in one
 process for dev, CI and small installs. It wires the same `service()` values as the split
 binaries; `kn::services()` is the only list, and a test asserts it equals the union of
-`kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. Dependencies are
-pinned git tags of the `kn-*` repos (the versions `distribution.yaml` will list); CI reads them
-with the deploy keys in `KN_DEPLOY_KEYS` (kn-sdk-rust, kn-core, kn-identity and kn-edge; Phase 2 adds a separate read-only Notify key). The
-Pingora fork `kelta-io/pingora` is public: `kn/Cargo.toml` carries kn-edge's `[patch.crates-io]`
-table (`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.rs` fails unless
+`kn::SPLIT_BINARIES`. A new service crate joins both lists in the same PR. `kn` is a member of the root Cargo
+workspace and depends on the service crates by path (spec ops/monorepo D4). The Pingora fork
+`kelta-io/pingora` is public: the root `Cargo.toml` carries its `[patch.crates-io]` table
+(`[patch]` applies only in a workspace root), and `kn/tests/pingora_fork.rs` fails unless the root
 `Cargo.lock` takes every Pingora crate from the fork (spec p1/10 → Pingora), under the one
 required check.
 
-**The `kn` image** (spec p1/12, D4): `kn.yml` calls `rust-ci.yml` with `image: true`,
-`image-name: kn` and `image-push: main`, so every push to `main` that changes `kn`'s paths
-pushes `ghcr.io/kelta-io/kn:<commit sha>` (the digest is in the job summary); pull requests only
-build it. `kn/Dockerfile` reads the private repos through the deploy keys forwarded under their
-names (one `type=ssh` mount each: kn-sdk-rust, kn-core, kn-identity, kn-edge), a default agent,
-or the BuildKit secret `github_token` (the dev stack). A new private dependency adds its mount
-line with its deploy key.
+**The `kn` image** (spec p1/12, D4; spec ops/monorepo D8, D10): `ci.yml`'s `Images` job builds
+`kn/Dockerfile` with the repo root as context on every push to `main` that affects `kn`, and
+pushes `ghcr.io/kelta-io/kn:<commit sha>` (the digest is in the job summary); a main push that does
+not affect it re-tags the previous commit's image. Pull requests build no image.
+`kn/Dockerfile.dockerignore` admits only the workspace's Rust inputs, and the build needs no SSH
+key and no token: `docker build -f kn/Dockerfile -t kn .`.
 
 **`kn serve`** (`kn/src/serve.rs`, a security path: it builds the edge's trust; spec p1/01 Q10,
 spec p1/10) runs the edge in front of core and identity:

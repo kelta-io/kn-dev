@@ -106,12 +106,14 @@ theme (no style, no logo) and logs `ERROR theme.invalid` with the theme's name, 
 - Every user-visible string is a `ui-messages` key under `module.kn-identity.`, and the code
   names it as a `copy::Key`.
 - `package/records/ui-messages.json` is kn-protocol's
-  `modules/kn-identity/package/records/ui-messages.json`, byte for byte. It is embedded:
+  `modules/kn-identity/package/records/ui-messages.json`, read through the link `package`. It is
+  embedded:
   - It is the fallback when the read fails.
   - It fills in any key the data lacks, one key at a time.
 - A plural map reads as its `other` form.
 - `{tenant}` is filled with the tenant display name. Every text is plain and autoescaped.
 - API error `detail`s use the packaged `en` text (`Key::en`, `Message::en`).
-- A new key goes into kn-protocol first (`node scripts/module-packages.mjs && npm run check`) and
-  is then re-vendored. `pages::tests::packaged_copy_equals_the_package` fails if a template or a
+- A new key goes into kn-protocol (`kn-protocol/modules/kn-identity/package/`), which `package` links
+  to, so there is nothing to copy (kn-dev spec ops/monorepo D6). After the edit, run
+  `node scripts/module-packages.mjs && pnpm run check` in `kn-protocol/`. `pages::tests::packaged_copy_equals_the_package` fails if a template or a
   `Key` constant names a key the package lacks.

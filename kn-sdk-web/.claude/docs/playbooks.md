@@ -8,8 +8,8 @@
    and `<Name>.test.tsx`.
 4. `scripts/browser.sh`: if a CSP or Trusted Types violation appears, the primitive uses an HTML
    sink. Add its static string to `harness/trustedTypes.ts` **and** kn-shell's
-   `src/boot/trustedTypes.ts` in the same release (a security PR in kn-shell), or pick another
-   implementation.
+   `src/boot/trustedTypes.ts` in the same PR (a security PR: kn-shell `src/boot/`), or pick
+   another implementation.
 
 ## Add or change a component (spec p2/09)
 1. Export it from `src/index.ts`, then add `src/descriptors/<kebab name>.ts` (`kn.<kebab name>`,
@@ -21,9 +21,10 @@
    `version`; a removal, a newly required prop or a narrowed type or enum raises the major
    (`pnpm run catalog:versions`).
 4. `pnpm run catalog`; commit the descriptor and both `catalog.json` files.
-5. Release; then kn-shell bumps the tag and regenerates `catalog/components.json`, kn-protocol
-   copies it, kn-core vendors it (spec p2/09 → Releases and skew; `distribution.py check` fails
-   on a skew).
+5. In the same PR, regenerate kn-shell's `catalog/components.json` (`pnpm --filter kn-shell run
+   catalog`). It is the one copy: kn-core's `metadata/system/records/components.json` and
+   kn-protocol's `packages/core/records/components.json` are symlinks to it (spec ops/monorepo D6).
+   kn-shell's build fails on a stale file (`catalog.mjs --check`).
 
 ## Add a field renderer
 1. The renderer key is data (kn-core `field-types` records). Add the key to `RENDERERS`
@@ -42,8 +43,9 @@ the kn-protocol change, run `node scripts/sdk-core-types.ts` and `node scripts/m
 --write`, then `pnpm run typecheck` and `pnpm run test`.
 
 ## Release
-1. Bump `version` in the three `package.json` files (a security PR: manifests).
-2. After it merges, tag `vX.Y.Z` on the merge commit (`git ls-remote --tags origin` first; never
-   move a tag).
-3. kn-shell bumps its three git dependencies to the tag (a reviewed PR: its manifest is a
-   security path).
+Only for consumers outside kn-dev: kn-shell builds against this source (spec ops/monorepo D9).
+1. On main, run kn-dev's `sdk-release.yml` with `sdk: web` and the `version`. It opens the version
+   PR (every package's `version` and first-party peer ranges; a security PR: manifests).
+2. After it merges, run it again. It exports the mirror (`scripts/monorepo/export.sh kn-sdk-web`),
+   tags kn-dev `sdk-web/v<version>`, and pushes the mirror commit and tag `v<version>` to
+   `kelta-io/kn-sdk-web`. Never move a tag.

@@ -6,7 +6,7 @@
 | Stories under the shell CSP | Playwright over the story harness | `tests/browser/stories.spec.ts` | `scripts/browser.sh`, CI Browser job |
 | Visual baselines | Playwright `toHaveScreenshot` | `tests/browser/stories.spec.ts-snapshots/` | same |
 | Descriptors (spec p2/09) | Vitest + the TypeScript compiler API, ajv 2020 | `packages/{ui,blocks}/src/descriptors/descriptors.test.ts` (K1–K4, K6, through `scripts/descriptor-suite.tsx`), `scripts/catalog.test.ts` (K5), `scripts/catalog-versions.test.ts` (K8) | `pnpm run test` |
-| No descriptor in runtime code | Biome `noRestrictedImports`; `scripts/check-harness.ts` | `biome.json`; `tests/browser/harness.spec.ts` | `biome ci`, `pnpm run build`, Browser job |
+| No descriptor in runtime code | Biome `noRestrictedImports`; `scripts/check-harness.ts` | kn-dev's root `biome.json`; `tests/browser/harness.spec.ts` | `biome ci`, `pnpm run build`, Browser job |
 
 - **K3** builds a TypeScript program of the package's `src/index.ts` and compares each
   descriptor with its component's props: every schema prop exists with a compatible type and the
@@ -16,8 +16,9 @@
 - **K4** renders every story of a file that names components (`meta.components`) and checks each
   `data-testid` is a listed descriptor's root or part, or a literal the story or its providers
   pass; a descriptor with a root must render it.
-- **K8** reads `catalog.json` at the latest `v*` tag (`git fetch --depth=1` of the tags when the
-  checkout has none, as CI's shallow one). A release without catalogs is an empty released baseline. Unreleased entries must begin
+- **K8** reads `catalog.json` at the latest SDK release tag: `sdk-web/v*`, before the first
+  monorepo release the imported `kn-sdk-web/v*`, and `v*` in the mirror (`git fetch --depth=1` of
+  the tags when the checkout has none, as CI's shallow one). A release without catalogs is an empty released baseline. Unreleased entries must begin
   at1.0.0 in actual first-parent catalog history and obey semver on every later public transition
   and working-tree edit. Missing/shallow history is fetched explicitly or fails closed. Temporary
   Git-repository canaries cover introduction, no-bump/breaking changes, synthetic merges and
@@ -42,6 +43,6 @@
 
 `packages/blocks/src/view-runtime/ViewRuntime.test.tsx` runs the real client over a scripted
 `fetch` whose calls the test answers one by one, so it can land a late response after an abort.
-`corpus.test.ts` runs kn-protocol's `view-corpus.v1.json` (vendored in `packages/sdk/src/schemas/`)
+`corpus.test.ts` runs kn-protocol's `view-corpus.v1.json` (a symlink in `packages/sdk/src/schemas/`)
 on the client's structural checks. Formula tests load the shipped WASM through
 `formula/src/transport.ts`, since `@kn/formula`'s Node entry cannot read its file URL under jsdom.

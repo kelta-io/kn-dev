@@ -91,7 +91,7 @@ fetches, preloads or imports an isolated file and never adds the isolated origin
    (`BRIDGE_LIMITS` from `@kn/shell-api/isolated`): `resize` clamped and 30/s, `emit` declared
    events only and 20/s (to the node's `on` handler), `navigate` to `<moduleId>.` routes of the
    route table with the person's focus in the frame, one per focus. `bridge.test.ts` runs
-   kn-protocol's vectors (vendored in `@kn/sdk`'s `src/schemas/`).
+   kn-protocol's vectors (symlinks in `@kn/sdk`'s `src/schemas/`).
 5. **Calls** (C15, `src/boot/isolated/calls.ts`): the path grammar first (`BRIDGE_NOT_ALLOWED`),
    then `@kn/sdk`'s `moduleRoute` on `/{slug}/modules/<ref's moduleId>[path]`, at most four in
    flight; the reply carries the status (a module's `401` too), `content-type`,
@@ -184,7 +184,7 @@ shell (`knShellHost` → `dist/ui/shell/`, the include, `.kn-build/shell.json`),
   the source in `pnpm run build`; `scripts/check-bundles.test.mjs` gives each a failing fixture.
 - A new shared import: if the specifier is on the shared list, the facade grows by itself. A new
   specifier is a change to kn-sdk-web's `packages/mfe-vite/src/shared.ts` (a security path there),
-  then a pin bump here. A first-party member of the shell is imported from `@kn/shell-api/setup`.
+  in the same PR (`@kn/mfe-vite` is `workspace:*`). A first-party member of the shell is imported from `@kn/shell-api/setup`.
 
 Picklist setup uses the catalog renderer keys to show a compact source/options editor in the
 field dialog and collection wizard. Local rows edit exact stored values, labels, optional colors
@@ -192,13 +192,13 @@ and active state; shared sources use the tenant list name. Empty/duplicate value
 colors show an inline error. Source edits preserve existing dependency mappings, whose advanced
 configuration remains in the generic config browser. Create sends `picklist` with the field;
 PATCH preserves it while changing labels or other field properties. Record controls and display
-labels come from the same SDK metadata contract. All four SDK source dependencies stay on one
-exact commit during the Phase 2 release hold.
+labels come from the same SDK metadata contract. All four SDK dependencies are `workspace:*`
+(kn-dev spec ops/monorepo D5).
 
 
 Formula integration adds `@kn/formula` to the shared host specifiers and the sibling-source
 preview alias. It has no React or WASM initialization at import: only explicit preview loads
-its transport and WASM asset. The four SDK subdirectory dependencies pin one source commit;
+its transport and WASM asset. The four SDK dependencies are `workspace:*`;
 this wiring prerequisite does not implement field setup or complete slice16 acceptance.
 
 

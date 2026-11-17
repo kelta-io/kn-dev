@@ -1,29 +1,32 @@
-# Kelta Next — Agent Guide (all `kn-*` repos)
+# Kelta Next — Agent Guide
 
 Kelta Next rebuilds today's Kelta (`kelta-io/kelta`, "the reference") as a Rust core plus
-modules and a micro-frontend shell. Every `kn-*` repo links here; each repo's own `CLAUDE.md`
-adds its package map, idioms and test commands. The plan is [`ROADMAP.md`](ROADMAP.md). If this
-guide and the code disagree, trust the code and fix this guide in the same PR.
+modules and a micro-frontend shell. The platform is one repository, `kelta-io/kn-dev` (Repository
+layout, below). Each top-level directory's own `CLAUDE.md` adds its package map, idioms and test
+commands. Out-of-tree module repos (`kn-billing` and later ones) link here too. The plan is
+[`ROADMAP.md`](ROADMAP.md). If this guide and the code disagree, trust the code and fix this guide
+in the same PR.
 
 ---
 
 ## Operating procedure (every slice)
 
-1. **Find the slice spec** in `kn-dev/specs/<phase>/<slice>.md`. No spec, no code: the spec
+1. **Find the slice spec** in `specs/<phase>/<slice>.md`. No spec, no code: the spec
    comes first (see Spec workflow).
-2. **Read the inventory rows** it covers (`kn-dev/inventory/features.yaml`) and the contracts in
-   `kn-protocol`.
+2. **Read the inventory rows** it covers (`inventory/features.yaml`) and the contracts in
+   `kn-protocol/`.
 3. **Build from the spec, the contracts and the tests.** Open the reference code only to answer
    a question the spec leaves open; then fix the spec in the same PR.
 4. **Test.** Every rule in the spec's test map has a passing test: black-box rules in
-   kn-dev `acceptance/`, internal rules as unit tests in the repo.
-5. **Update docs in the same PR**: the repo's `CLAUDE.md` / `.claude/docs/`, the spec's status
-   line, the inventory rows the slice turns green.
-6. **Verify** with the repo's `/verify` until fully green. Before every push, run the repo's
-   `scripts/precheck.sh` where it has one (`.claude/docs/ci.md` → Before every push): CI reports
-   a stale generated file or allow-list only after a 30-minute run.
-7. **Commit + PR** (conventional commits). Security repos: never auto-merge, except during
-   Phase 2 (rule 10).
+   `acceptance/`, internal rules as unit tests beside the code.
+5. **Update docs in the same PR**: the directory's `CLAUDE.md` / `.claude/docs/`, the spec's
+   status line, the inventory rows the slice turns green.
+6. **Verify** until fully green: the directory's `/verify` where it has one, and the tests of the
+   affected set (`python3 scripts/affected.py --base origin/main`). Before every push of a kn-core
+   change, run `kn-core/scripts/precheck.sh` (`.claude/docs/ci.md` → Before every push): CI
+   reports a stale generated file or allow-list only after a 30-minute run.
+7. **Commit + PR** (conventional commits), one PR in `kelta-io/kn-dev` per change. A PR that
+   touches a security path waits for Craig's review (rule 10).
 
 ## Spec workflow
 
@@ -46,6 +49,40 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
   Java in Rust syntax.
 
 ---
+
+## Repository layout
+
+One repository, `kelta-io/kn-dev` (spec [ops/monorepo](specs/ops/monorepo.md)). Each former
+platform repo is a top-level directory named as the repo, with its own `CLAUDE.md`,
+`.claude/docs/` and `Dockerfile`:
+
+| Directory | What |
+|---|---|
+| `kn-core/`, `kn-identity/`, `kn-edge/`, `kn-notify/` | the Rust services (`crates/*`) |
+| `kn-sdk-rust/` | the module SDK crates, released to the mirror `kelta-io/kn-sdk-rust` |
+| `kn-protocol/` | the contracts: OpenAPI, JSON Schema, AsyncAPI, WIT, module packages |
+| `kn-sdk-web/` | the `@kn/*` packages, released to the mirror `kelta-io/kn-sdk-web` |
+| `kn-shell/`, `kn-cli/` | the micro-frontend shell and the CLI |
+| `kn/` | the all-in-one binary that links every service ([`kn-binary.md`](.claude/docs/kn-binary.md)) |
+| `acceptance/`, `specs/`, `inventory/`, `reports/` | the black-box suites, the specs, the inventory, the gate evidence |
+| `compose*.yaml`, `compose/`, `github-stand-in/`, `clock-provider/` | the stacks and their test services |
+| `scripts/`, `monorepo/`, `schemas/` | the tooling, the affected-set map and symlink list, the distribution schema |
+
+- **One Cargo workspace** at the root: one `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
+  `deny.toml` and `.config/nextest.toml`. Platform crates depend on each other by path. The only
+  git source is `kelta-io/pingora` in `[patch.crates-io]`. Build and test with `-p <crate>` from
+  the root; a whole-workspace `target/` is too big for a local disk.
+- **One pnpm workspace** at the root (`pnpm-workspace.yaml`, one `pnpm-lock.yaml`, one
+  `biome.json`): `@kn/*` packages depend on each other as `workspace:*`. The acceptance suites stay
+  npm packages with their own lockfiles.
+- **No vendored copies.** Code reads `kn-protocol/` in place, mostly through symlinks. Every
+  symlink is listed in `monorepo/symlinks.txt` (spec ops/monorepo D6). A generated contract is
+  written straight into `kn-protocol/` and checked by diff in the same PR.
+- `git log -- <dir>/` is a former repo's history. Its old tags are `<dir>/vX`;
+  `monorepo/import.json` maps each old commit.
+- Out of the monorepo: `kn-billing` and every future module (they build on released SDK tags of
+  the mirrors), and `kelta-io/pingora`, a fork. `kelta-io/pingora` has no required check, so its
+  PRs are merged by hand once their checks pass.
 
 ## Critical rules (do not violate)
 
@@ -90,91 +127,26 @@ guide and the code disagree, trust the code and fix this guide in the same PR.
    the registry, never a hand-kept list.
 8. **Every remote call has an enforced timeout**, and every event goes through the
    transactional outbox. A crash between commit and publish must not lose an event.
-9. **Contracts first.** A cross-repo interface is OpenAPI / JSON Schema in `kn-protocol` before
-   code; Rust and TS types are generated from it.
-10. **Security repos** (`kn-identity`, `kn-edge`, `kn-core` authz and module-host paths
-    (`crates/core-authz/`, and `crates/core-modules/` for spec p4/01 and p4/02), among them a run's identity `RecordGate::run_identity` and the `WORKFLOW` change source
-    `Request::workflow` (`crates/core-metadata/src/pipeline.rs`), spec p3/06, and the record tools
-    that use them, `crates/kn-core/src/record_tools.rs` and `record_tools/`;
-    `kn-files` presign; kn-shell `src/auth/**`, `src/boot/**`, `src/realtime/**`, `index.html`,
-    `docker/entrypoint.sh`, `nginx.conf` and its runtime dependency manifests (`package.json`,
-    `pnpm-lock.yaml`); the CLI, spec p5/19: kn-cli `src/auth/**`, `src/credentials/**`,
-    `src/update/**`, `src/http/**`, `src/commands/api.ts`, `docker/entrypoint.sh`, `nginx.conf`,
-    `install.sh`, its binary build (`Dockerfile`, `scripts/`) and dependency manifests, kn-edge's
-    `kn-cli` upstream (`KN_CLI_URL`) and kn-identity's seeded `kelta-cli` client; kn-sdk-web `packages/sdk/src/http/**` and its dependency manifests, spec
-    p1/11; module UI, spec p4/08: kn-core `crates/core-api/src/ui_manifest.rs` (the `moduleBundles`
-    builder), kn-shell `src/pages/viewBlocks.ts`, `src/router/recordActions.tsx` and
-    `src/views/moduleBlocks.tsx` (key-to-ref resolution), kn-sdk-web `packages/mfe-vite/**` and
-    `packages/shell-api/**`; kn-dev `kn/src/identity_commands.rs`, spec p1/09a, and `kn/src/serve.rs`, the edge's
-    trust in `kn serve`, spec p1/10; the credentials vault, spec p3/05: kn-core's sealing, store
-    and read capabilities (`crates/core-vault/`, `crates/core-protection/src/vault.rs`,
-    `crates/kn-core/src/vault/`), kn-sdk-rust's outbound guard `crates/kn-egress`, and kn-notify's
-    SMTP authentication; the git connector, spec p3/15: the `config.git` capability and the GitHub
-    client (kn-core `crates/kn-core/src/vault/config_git.rs`, `crates/core-config-git/`), and
-    kn-dev's `github-stand-in/certs/`, the CA the Phase 3 test stacks trust, and the Phase 4 test
-    stacks' trust: `compose/test-ca-bundle.test-only.pem` and the module fixture's
-    `acceptance/modules/support/certs/` (spec p4/15); inbound webhooks,
-    spec p3/14: the receiver (kn-core `crates/kn-core/src/webhooks.rs`,
-    `crates/core-flows/src/webhooks.rs` and its `signature.rs`) and the verify-only `flows.webhook`
-    capability (`crates/kn-core/src/vault/webhook.rs`, `crates/core-vault/src/capabilities.rs`);
-    the module host, spec p4/02: kn-core `crates/core-modules/` (the signing rings, the module
-    call client, service principals and their token client; spec p4/04: call admission, the
-    breaker, the action and job calls, the module task routes) and spec p4/04's `modules.credential`
-    read `crates/kn-core/src/vault/module_read.rs`, the module signing keys' routes,
-    rotation and `kn modules keys` runner `crates/kn-core/src/module_signing.rs` and
-    `module_signing/`, their protection commands `crates/kn-core/src/protection/module_keys.rs`,
-    `crates/core-identity-data/src/signin.rs`, `users.rs` and `pats.rs` (`SERVICE` rows, the
-    sign-in lookup, PAT issuance), and the wasm sandbox, spec p4/11: kn-core `crates/core-wasm/` and kn-protocol `wit/**`, module routes (spec p4/06:
-    kn-core `crates/kn-core/src/module_routes.rs`, `module_routes/` and
-    `crates/kn-core/src/edge/internal.rs`, kn-sdk-rust `crates/kn-routes/`), ports between modules
-    (spec p4/07: kn-core `crates/core-modules/src/ports.rs`, the port broker, and `native.rs`, the
-    native call and its signing; the internal port-call route, which decides who is a system caller,
-    `crates/kn-core/src/internal.rs` and `internal/`; kn-sdk-rust `crates/kn-jose/src/system_call.rs`;
-    kn-notify's module-call verification `crates/kn-notify/src/module_calls.rs` and its port
-    `crates/kn-notify/src/ports.rs` (the caller's tier, the secret-variable refusal); kn-identity's
-    delivery client `crates/kn-identity/src/delivery/notify.rs`; and the native address `kn serve`
-    hands core in `kn/src/serve.rs`), kn-sdk-rust `crates/kn-jose/`, `crates/kn-service/src/assertion.rs` and `crates/kn-module/`
-    (spec p4/10), and billing, spec p4/12: kn-billing `crates/kn-billing/src/webhook/` and
-    `crates/kn-billing/src/stripe/credential.rs` (the Stripe signature check and the secret's
-    handling), `crates/kn-billing/src/routes/` (acting only for the caller, return URLs) and
-    `crates/kn-billing/src/config.rs` (the `KN_BILLING_STRIPE_INSECURE_HTTP` gate); kn-sdk-web
-    `packages/blocks/src/module-route-button/` (the browser's redirect host check); kn-core's
-    `writableBy: module` clamp in `crates/core-authz/` and the route claim's `ui` and `settings`
-    members (already under `crates/kn-core/src/module_routes*` and kn-sdk-rust `crates/kn-jose/`)):
-    CODEOWNERS +
-    required human review, never auto-merge. kn-dev's own security paths are listed in
-    `.github/security-paths.yaml`; `scripts/codeowners.py` generates `.github/CODEOWNERS` from it,
-    and `security-paths.yml` labels a PR that touches one `security` and turns its auto-merge off
-    (spec ops/monorepo D11),
-    although other kn-dev PRs are. Auto-merge has appeared on security PRs unasked before:
-    check the PR ~10 minutes after creating it.
-    **Exception (Craig, 2026-11-01): pin-only bumps.** A PR whose only change is the `tag` of
-    `kelta-io/kn-*` git dependencies in `Cargo.toml` (plus the package `version` and comments)
-    and the matching `Cargo.lock`, with every check green, is merged without Craig's review:
-    `scripts/pin-only.sh <owner/repo> <pr> && gh pr merge <pr> --repo <owner/repo> --squash`.
-    Security repos keep auto-merge disabled; whoever merges runs the script first. A code
-    change needed to build on the new pin is not pin-only: it goes in its own reviewed PR.
-    **The Phase 1 exception has ended.** It let security PRs merge by squash auto-merge without
-    human review until slice p1/12's gate passed. The gate passed on 2026-11-02 (kn-dev
-    `gate.yml` run 41391314036; `reports/p1-parity.md`), so the exception lapsed.
-    **The Phase 2 exception has ended.** It (Craig, 2026-11-02) let security PRs merge by
-    squash auto-merge once every required check was green, without human review, until Phase
-    2's gate passed. The gate passed on 2026-11-11 (kn-dev `gate.yml` run 42879191033;
-    `reports/p2-parity.md`). The Phase 3 exception below took over without a gap, so
-    `allow_auto_merge` stays on for kn-identity and kn-edge. `kelta-io/pingora` has no required
-    check, so its PRs are merged by hand once their checks pass.
-    **The Phase 3 exception has ended.** It (Craig, 2026-11-09: "keep going until phase 3 is
-    complete. auto approve everything") approved Phase 3 specs without Craig's review and let
-    security PRs merge as under the Phase 2 exception until Phase 3 was complete. Craig closed
-    Phase 3 on 2026-11-12 without a passing gate run ("just pass phase 3 gate as complete. we
-    will catch anything in phase 4"; spec p3/16 §9). The Phase 4 exception below took over
-    without a gap, so `allow_auto_merge` stays on for kn-identity and kn-edge.
-    **The Phase 4 exception has ended.** It (Craig, 2026-11-11: "Auto-approve everything")
-    approved Phase 4 specs without Craig's review and let security PRs merge by squash auto-merge
-    once every required check was green. Craig closed Phase 4 on 2026-11-15: gate run 43779487588
-    was "the last gate run I am allowing. lets start on phase 5 work". `allow_auto_merge` is off
-    for kn-identity and kn-edge, and the rule above applies again: from Phase 5, every security
-    PR gets Craig's review and never auto-merges.
+9. **Contracts first.** An interface between services, modules or clients is OpenAPI / JSON
+   Schema in `kn-protocol/` before code; Rust and TS types are generated from it.
+10. **Security paths need Craig's review.** The one list is
+    [`.github/security-paths.yaml`](.github/security-paths.yaml): each path with its spec and
+    reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole, kn-core's authz, vault,
+    module-host, webhook and wasm paths, kn-sdk-rust's signing, routing and egress crates, the
+    listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own
+    (`kn/src/serve.rs`, the test CAs, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`
+    from it and always adds `/.github/` and `/monorepo/`. Never edit CODEOWNERS by hand; a new
+    security path is a new entry in the list, in the PR that adds the code.
+    - **Enforced by the ruleset.** kn-dev's `protect-main` ruleset requires a code owner's review
+      on a PR that touches a listed path, dismisses it on a later push, and has no bypass actors.
+      Every other PR needs no review. Agents open PRs as the GitHub App `kelta-agents`
+      (`scripts/agent-gh-token.sh`), so Craig's approval counts.
+    - `security-paths.yml` labels such a PR `security` and turns its auto-merge off. Auto-merge
+      stays enabled repo-wide: on a security PR it waits for the approval anyway.
+    - Every security PR gets Craig's review and never merges on its own. The per-phase exceptions
+      that let security PRs auto-merge (Phases 1–4) and the pin-only exception have all ended;
+      their history is in [`docs/history.md`](docs/history.md).
+    - kn-billing keeps its own security paths and CODEOWNERS in its repo (spec p4/12).
 
 ## Pitfalls carried over from the reference
 
@@ -208,40 +180,67 @@ to the JSON:API error envelope. `jiff` for time, `rust_decimal` for money, UUIDv
 `tokio` `JoinSet` + `CancellationToken` for graceful shutdown. `tracing` + OTLP for traces, logs
 and metrics. Full library list: `ROADMAP.md` → Library picks.
 
-## Phase 2 delivery and releases
+## CI
 
-User instruction (2026-11-02): continue Phase 2 implementation, validation and green-CI merges.
-**The hold on tags and releases ended 2026-11-06 (Craig):** tag and release after a merge, as each
-repo's guide says; kn-sdk-rust v0.18.0 is the first. Use exact source commits only for
-unreleased cross-repo integration.
+One workflow, [`.github/workflows/ci.yml`](.github/workflows/ci.yml), on every PR and every push to
+`main` ([`ci.md`](.claude/docs/ci.md)):
+
+- **Affected set.** The `Changes` job runs `scripts/affected.py`: the packages that own a changed
+  file plus their reverse dependencies, mapped through `monorepo/affects.toml`. Only the affected
+  jobs run: Rust lint, build and test shards, TypeScript, Browser, protocol, acceptance, and the
+  others. Prose and specs run `Guards` only; a root build input runs everything.
+- **One required check: `Quality Gate`.** A skipped job passes it; a failed or cancelled job
+  fails it.
+- **Main.** A push to `main` runs the affected set against the previous main commit, skips units
+  that already passed at the same inputs (pass markers), and builds and pushes the images
+  (`ghcr.io/kelta-io/<image>:<commit>`). There is no merge queue and the check is not strict, so
+  two green PRs can still make `main` red. **A red main is fixed first:** the session whose PR
+  turned it red reverts or fixes forward before anything else merges.
+- **Nightly.** `nightly.yml` runs the whole workspace, `#[ignore]`d tests included. Its
+  `nightly / Quality Gate` is not required.
+- The org templates `rust-ci.yml`, `ts-ci.yml` and `module-conformance.yml` stay for out-of-tree
+  module repos.
+
+## Releases
+
+- **A platform version is one kn-dev commit plus its image digests**: `distribution.yaml`
+  ([`distribution.md`](.claude/docs/distribution.md)). Services have no versions or tags of their
+  own, and nothing is pinned between platform parts.
+- **Platform release:** `release.yml` (dispatch on `main`) takes a commit whose
+  `distribution.yaml` gate passed, tags it `platform/v<YYYY>.<M>.<n>`, adds
+  `:platform-v<version>` to every pinned image and opens the PR that writes `platform.version`.
+  The `phase-N` tags stay as they are.
+- **Module SDK release:** `sdk-release.yml` (dispatch on `main`, `sdk: rust` or `web`, twice
+  with the same version: first it opens the version PR, then after that merges it releases). It
+  tags kn-dev `sdk-rust/v<version>` or `sdk-web/v<version>`, exports the SDK with
+  `scripts/monorepo/export.sh`, and pushes a `mirror: kn-dev@<sha>` commit and tag `v<version>`
+  to the mirror `kelta-io/kn-sdk-rust` or `kelta-io/kn-sdk-web`. The mirrors are read-only: they
+  take no issues or PRs. A release is needed only for out-of-tree modules; the platform uses SDK
+  changes in the same commit. If `main` moves during the run, it fails: dispatch it again.
 
 ## Git rules
 
 - Never commit to `main`. Cut every branch from a freshly fetched `main`.
 - Branches `feature/…`, `fix/…`, `chore/…`, `docs/…`; conventional commits
-  (`<type>(<scope>): <description>`).
+  (`<type>(<scope>): <description>`). The scope is usually the directory or area.
+- One change is one PR, across every directory it touches: a contract, its generated types and
+  their consumers land together.
 - Before pushing a follow-up commit, check the PR is still open: a push after a squash-merge
   never reaches `main`.
-
-## Cross-repo discipline
-
-Protocol change → `kn-protocol` release → SDK release → consumers bump via Renovate. The
-full-stack run always uses the pinned `distribution.yaml` in `kn-dev`
-([`.claude/docs/distribution.md`](.claude/docs/distribution.md)).
+- The repo is large: `git clone --filter=blob:none` keeps a fresh clone fast.
 
 ## Reference docs (`.claude/docs/`)
 
-This file holds what every slice in every `kn-*` repo needs. The kn-dev topics below are in
-their own files: read the one for the area you work in before you change it, and update it in
-the same PR.
+This file holds what every slice needs. The topics below are in their own files: read the one
+for the area you work in before you change it, and update it in the same PR. Each directory's
+own `CLAUDE.md` and `.claude/docs/` cover that directory.
 
 | File | Read it when you touch |
 |---|---|
-| [`ci.md`](.claude/docs/ci.md) | `.github/workflows/rust-ci.yml` or `ts-ci.yml`, a repo's CI caller, `KN_DEPLOY_KEYS`, the `postgres` / `nats` / `image` inputs, nightly suites |
+| [`ci.md`](.claude/docs/ci.md) | `ci.yml`, `nightly.yml`, `scripts/affected.py`, `monorepo/affects.toml`, the pass markers, the org templates `rust-ci.yml` / `ts-ci.yml` and their inputs |
 | [`kn-binary.md`](.claude/docs/kn-binary.md) | `kn/`: `kn serve`, `kn migrate`, the operator commands (`outbox`, `streams`, `events`, `bootstrap`, `rate-admission`), `kn config …`, `config.yml` |
 | [`stacks.md`](.claude/docs/stacks.md) | a compose file or `compose/`: the dev, test, split, Phase 3 and 4 test, and gate stacks |
 | [`gate.md`](.claude/docs/gate.md) | `scripts/gate.sh`, `gate.yml`, the gate lists, the parity report |
-| [`distribution.md`](.claude/docs/distribution.md) | `distribution.yaml`, `scripts/distribution.py`, a pin, the candidate provenance helpers |
+| [`distribution.md`](.claude/docs/distribution.md) | `distribution.yaml`, `scripts/distribution.py`, a pin, `release.yml`, `sdk-release.yml` |
 | [`acceptance.md`](.claude/docs/acceptance.md) | `acceptance/`: a suite, its inventory table, the gate list's case counts |
-| [`candidates.md`](.claude/docs/candidates.md) | `candidates/`, source-candidate construction, build metadata, the Formula WASM source proof |
-| [`phase-2-notes.md`](.claude/docs/phase-2-notes.md) | Notify in `kn`, the Phase 2 overlays, and what a kn-core pin past p2/21, p2/24, p2/29 or p2/30 needs |
+| [`phase-2-notes.md`](.claude/docs/phase-2-notes.md) | Notify in `kn` and the Phase 2 overlays |

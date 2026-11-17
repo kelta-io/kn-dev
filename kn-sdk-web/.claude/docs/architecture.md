@@ -16,8 +16,9 @@ The contract is kn-dev `specs/p1/11-catalog-shell.md` (§Catalog v0, §Page comp
 - `@kn/ui` knows nothing about the API. `@kn/sdk` knows nothing about React components except
   its provider and hooks. `@kn/blocks` combines them and holds every page-level rule of the
   record pages.
-- Packages ship TypeScript source; kn-shell's Vite compiles them. Nothing is built or published
-  (spec 11 §9: git dependencies at a pinned tag instead of GitHub Packages).
+- Packages ship TypeScript source; kn-shell's Vite compiles them. Nothing is built or published:
+  kn-shell depends on them as `workspace:*`, and a consumer outside kn-dev uses a git dependency
+  at a tag of the `kelta-io/kn-sdk-web` mirror (spec 11 §9; spec ops/monorepo D9, D13).
 
 ## @kn/sdk
 
@@ -112,13 +113,14 @@ reads the rendered tree and a `MutationObserver` keeps it current. The section s
   slice 29) and its own `version`.
 - `@kn/ui/descriptors` and `@kn/blocks/descriptors` export them; `src/index.ts` never does, and
   Biome refuses a runtime import (K7). `pnpm run catalog` writes `packages/{ui,blocks}/catalog.json`
-  (sorted by key, canonical pretty), which ship in the git dependency; kn-shell merges them, and
-  core installs the merged file as the `components` collection.
+  (sorted by key, canonical pretty), which ship with the package; kn-shell merges them into
+  `kn-shell/catalog/components.json`, and core installs that file (through a symlink) as the
+  `components` collection.
 - The checks: K1 (one descriptor per component export), K2 (valid `component.v1`, keys from
-  export names; the schema is vendored in `packages/sdk/src/schemas/`), K3 (descriptor and
+  export names; the schema is a symlink to kn-protocol's in `packages/sdk/src/schemas/`), K3 (descriptor and
   TypeScript props agree, through the TypeScript compiler API), K4 (rendered test ids), K5 (fresh
   `catalog.json`), K6 (stories carry no a11y notes), K7 (no descriptor in a harness chunk), K8
-  (versions against the latest tag). [`testing.md`](testing.md) says where each runs.
+  (versions against the latest `sdk-web/v*` tag). [`testing.md`](testing.md) says where each runs.
 
 ## @kn/ui
 

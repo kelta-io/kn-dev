@@ -23,9 +23,9 @@ declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`.
   to the rows' `tests`. kn-acceptance's retired reference suites are frozen in
   `inventory/sources/reference-tests.json` (`kn-acc:` ids).
 - The `acceptance` workflow runs the gate tooling's tests, `verdict.mjs validate`, `verdict.mjs
-  counts` (every Playwright entry's `cases:` in the gate list equals `playwright test --list` with
-  `KN_PHASE=1`, `KN_SLICES` unset and the entry's grep) and `tsc --noEmit` in every suite on each
-  change under `acceptance/`. Its `acceptance / Quality Gate` runs on every pull request (it passes
-  when nothing under `acceptance/` changed) and is a required check beside `ci / Quality Gate`, so
-  a drifted count cannot merge. The suites themselves run against a stack: locally on the test
+  counts` (every Playwright entry's `cases:` in each gate list equals `playwright test --list` at
+  that list's `KN_PHASE`, `KN_SLICES` unset and the entry's grep) and `tsc --noEmit` in every suite.
+  `ci.yml` calls it as its `acceptance` job on each change under `acceptance/`, and its result is
+  one of `Quality Gate`'s needs, so a drifted count cannot merge. There is no separate required
+  check. The suites themselves run against a stack: locally on the test
   stack ([`stacks.md`](stacks.md)), or in the gate.

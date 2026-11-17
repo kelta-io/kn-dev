@@ -349,12 +349,13 @@ The merged `gate.json` is `reports/p2-gate.json`, and the parity report generate
 topologies); the merge commit is tagged `phase-2`. The exit series of attempts is spec p2/39 → 9.
 The gate result.
 
-### Source-candidate workflow selection (P2.39)
+### Phase selection and the Phase 2 list (P2.39)
 
 The manual `gate` workflow accepts `phase` (any phase whose `p<n>.yaml` is committed; the plan job
-refuses another) and a tracked `distribution` path (`distribution.yaml` or `candidates/*.yaml`). A
-push that changes `distribution.yaml` runs the phase `distribution.py get phase` reports (spec
-p3/16 C5). The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's cumulative
+refuses another) and a tracked `distribution` path inside the checkout (default
+`distribution.yaml`). A push that changes `distribution.yaml` runs the phase `distribution.py get
+phase` reports (spec p3/16 C5). The gate phase may be at or below the distribution's phase, never
+above it (spec ops/monorepo D7.7). The selected complete checked list must exist. [`p2.yaml`](p2.yaml) is Phase 2's cumulative
 list: every Phase 1 suite again plus `metadata-contract`, `authz` (and its runtime pass),
 `config`, `ui-runtime` and the installed Node probe, with `KN_PHASE=2`. Its Phase 2 fixtures:
 tenant C (`gate-c`, empty: the config round trip's `EMPTY_*`), a PAT of tenant A's admin
@@ -370,8 +371,8 @@ own stack address as the one trusted proxy and exempt network (`RATE_LIMIT_TEST_
 issuer (`OIDC_ISSUER`). The Phase 1 cases Phase 2 supersedes were `status: proposed` exclusions
 until Craig accepted them (#389). Selecting a phase does not create missing acceptance.
 Artifacts use `p<n>-gate-*`, later-phase runs use `out/p<n>/`, and report downloads retain
-that phase across attempts. Candidate preflight uses Rust 1.99.1 for actual locked metadata,
-`KN_GATE_GH_TOKEN` for private source metadata, and the job's own token for registry reads.
+that phase across attempts. Preflight uses the job's own token for registry reads and the
+read-only deploy keys of kn-billing and the kn-sdk-rust mirror for `distribution.py check`.
 
 ### The Phase 3 list and budgets (P3.16)
 
@@ -418,14 +419,16 @@ origin's scheme and port (C8).
 
 ### Phase-aware stack resolution
 
-Distribution files may record `phase`; historical released files default to1 and source
-candidates default to2. Every command binds that phase to the selected checked list. The
+Distribution files record `phase`; a historical file without one is phase 1. From phase 5 a
+distribution is one kn-dev commit, `platform.commit`, which `gate.sh` requires to be the
+checkout's `HEAD` or an ancestor of it (spec ops/monorepo D8). Every command binds the gate phase
+to the selected checked list. The
 offline `distribution.py --file <file> stack-files split --phase 2` prints the ordered base
 stack followed by shared Phase2, split Phase2 and Phase2 gate overlays. The final overlay
 removes development-only host ports. All Phase2 overlays require `x-kn-phase: 2`; missing
-files fail rather than running a Phase1 stack. Discovery includes every selected platform
-image and infrastructure image, and the runner receives every exported image variable.
-A Phase2 candidate/list is still unavailable until all required services and suites are ready.
+files fail rather than running a Phase1 stack. The stacks take every platform, module
+and infrastructure image from `distribution.py env`, and the runner receives every exported image
+variable.
 
 From phase 3 (spec p3/16 C4) each phase m adds, in order, `compose.p<m>.yaml`, then its test
 overlay (`compose.p<m>.test.yaml` on all-in-one; `compose.split.p<m>.yaml` and

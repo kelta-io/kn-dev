@@ -535,40 +535,54 @@ verification, JIT provisioning, session revocation. They may use NATS; tenant mo
 
 ## Repos (private, `kelta-io`)
 
+The platform is one repository, **`kn-dev`** (spec ops/monorepo, 2026-11-16). The former platform
+repos are its top-level directories, imported with their history; their old repos are archived,
+and their tags live on as `<dir>/vX` in kn-dev.
+
+| Directory of `kn-dev` | Contents |
+|---|---|
+| `kn-protocol/` | protocol v2 OpenAPI + manifest JSON Schema, internal contract, public API snapshot (captured `/api/docs`, endpoint index, error catalog), event schemas, WIT, module packages; `@kn/protocol`. Every other directory reads it in place |
+| `kn-sdk-rust/` | `kn-module` (grown from 9f's `kelta-module`: assertion-verifying axum extractors, typed requests, manifest builder, platform client, `MockPlatform`); shared crates `kn-telemetry`, `kn-config`, `kn-jsonapi`, `kn-db` (`TenantTx`/`PlatformTx`), `kn-outbox` (transactional outbox + relay), `kn-nats` (streams, `PlatformEvent<T>`, consumers, the `ConfigChanged` registry types); `kn-conformance`, the kit that checks a running module |
+| `kn-sdk-web/` | `@kn/ui` (primitives + tokens), `@kn/blocks` (data blocks), `@kn/view-runtime` (view renderer, data sources, actions, upgraders), `@kn/shell-api` and `@kn/mfe-vite`, `@kn/sdk` (port of `@kelta/sdk`), `@kn/formula` (WASM); component descriptors + generated catalog docs (Ladle) + visual tests per component |
+| `kn-core/` | core workspace, migrations, `kn-migrate-from-kelta` |
+| `kn-identity/`, `kn-edge/`, `kn-notify/` | the identity service, the edge, the notification module |
+| `kn-shell/` | app shell, and in the pnpm workspace the `setup` bundle (the setup UI) (spec p2/09a) |
+| `kn-cli/` | `kelta` CLI port (TS + Bun, as today) |
+| `kn/`, `acceptance/`, `compose*.yaml`, `specs/`, `inventory/` | the all-in-one binary, the black-box suites and the gate, the stacks, the slice specs, `inventory/features.yaml`; plus **`distribution.yaml`** (one kn-dev commit plus its image digests = one releasable platform), the org reusable CI workflows, the shared agent docs and `ROADMAP.md` (this plan) |
+
+Outside kn-dev:
+
 | Repo | Contents |
 |---|---|
-| `kn-protocol` | protocol v2 OpenAPI + manifest JSON Schema, internal contract, public API snapshot (captured `/api/docs`, endpoint index, error catalog), event schemas; generated `kn-protocol-types` crate + `@kn/protocol`; `kn-conformance` CLI that checks a running module |
-| `kn-sdk-rust` | `kn-module` (grown from 9f's `kelta-module`: assertion-verifying axum extractors, typed requests, manifest builder, platform client, `MockPlatform`); shared crates `kn-telemetry`, `kn-config`, `kn-jsonapi`, `kn-db` (`TenantTx`/`PlatformTx`), `kn-outbox` (transactional outbox + relay), `kn-nats` (streams, `PlatformEvent<T>`, consumers, the `ConfigChanged` registry types) |
-| `kn-sdk-web` | `@kn/ui` (primitives + tokens), `@kn/blocks` (data blocks), `@kn/view-runtime` (view renderer, data sources, actions, upgraders), `@kn/shell-api` and `@kn/mfe-vite` (from Phase 4; they start in kn-shell, spec p2/09a), `@kn/sdk` (port of `@kelta/sdk`), `@kn/formula` (WASM); component descriptors + generated catalog docs (Ladle) + visual tests per component |
-| `kn-core` | core workspace, migrations, `kn-migrate-from-kelta` |
-| modules | one repo each (table above) |
-| `kn-shell` | app shell, and in its pnpm workspace the `setup` bundle (the setup UI), `@kn/shell-api` and `@kn/mfe-vite` (spec p2/09a) |
-| `kn-cli` | `kelta` CLI port (TS + Bun, as today) |
+| `kn-sdk-rust`, `kn-sdk-web` | read-only **release mirrors** of kn-dev's SDK directories, written by kn-dev's `sdk-release.yml` (tags `vX`). External modules build on them; contributions go to kn-dev |
+| modules (`kn-billing`, …) | one repo each (table above), on released mirror tags, with CI calling kn-dev's org templates: the proof that a third party can build a module |
+| `pingora` | the Pingora fork, rebased on upstream releases, tagged `0.9.0-kn.N` |
 | `kn-acceptance` | archived (2026-11-02); its Kelta Next suites and gate tooling moved to kn-dev `acceptance/` (spec ops/acceptance-in-kn-dev) |
-| `kn-dev` | Compose dev stack (Postgres+pgvector, NATS, Garage, Mailpit, Keycloak, stripe-mock; `kn-telehealth` brings its own LiveKit dev service) plus the all-in-one binary, `just` recipes, clone script, **`distribution.yaml`** (pinned versions = one releasable platform), org reusable CI workflows, Renovate config, shared agent docs, `ROADMAP.md` (this plan), `inventory/features.yaml`, slice specs |
 
 Module repo layout: `crates/`, `ui/` (optional), `manifest/` (manifest + metadata package),
 `migrations/` (private schema, optional), `tests/`, `Dockerfile`, `CLAUDE.md`, `.claude/docs/`
 (playbooks, architecture, status, concerns, testing), `/verify` skill, `SECURITY.md`.
 
-Cross-repo discipline: protocol change → `kn-protocol` release → SDK release → consumers bump via
-Renovate. The full-stack run always uses the pinned `distribution.yaml`.
-Security repos (`kn-identity`, `kn-edge`, `kn-core` authz/modules paths, `kn-files` presign):
-CODEOWNERS + required human review; never auto-merge (auto-merge has appeared on security PRs
-unasked before — check after every PR create).
+Change discipline: a protocol change, its generated types and every consumer in kn-dev land in one
+PR. An SDK release is needed only for out-of-tree modules, which bump to the new mirror tag. The
+full-stack run always uses the pinned `distribution.yaml`.
+Security paths (`.github/security-paths.yaml`: `kn-identity/`, `kn-edge/`, `kn-notify/`, kn-core's
+authz and module paths, …): CODEOWNERS generated from that list, and kn-dev's
+ruleset blocks the merge until a code owner approves.
 
 Licenses: `kn-protocol`, `kn-sdk-rust` and `kn-sdk-web` are **MIT**, the same as today's module
 protocol and SDKs (decided 2026-10-31, kelta-io/kelta#2131), so a third-party module in any
 language can use them. The license for core and the other repos is still open: today's platform
 is AGPL-3.0-only.
 
-CI runners: every `kn-*` workflow job, like every `kelta-io/kelta` job, runs on one of three shared
+CI runners: every kn-dev and module workflow job, like every `kelta-io/kelta` job, runs on one of three shared
 homelab ARC sizes registered for the `kelta-io` org, `kelta-small`, `kelta-medium` and `kelta-large`
 (homelab-argo `arc/README.md` → kelta-io sizes), and names its size in `runs-on`.
 Jobs never run on GitHub-hosted runners, because their minutes are billed for private repos. The pods
 mount the host Docker socket, so compose stacks run there. A job that outgrows its size moves up a
-size; a new size is a homelab-argo change, never a fallback to hosted runners. `main` on every `kn-*` repo is protected by a
-ruleset: changes land through a PR, and force-pushes and deletion are blocked.
+size; a new size is a homelab-argo change, never a fallback to hosted runners. `main` on kn-dev and every module repo is protected by a
+ruleset: changes land through a PR, and force-pushes and deletion are blocked. kn-dev's also
+requires the one check `Quality Gate` and a code owner's review on a security path.
 
 ## Architecture review: stack and runtime
 
