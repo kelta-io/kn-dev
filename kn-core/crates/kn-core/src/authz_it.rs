@@ -2622,10 +2622,11 @@ impl Harness {
     }
 }
 
-/// C1, R17: the catalog holds 18 core/module entries, `MANAGE_TENANTS` the only platform-only one,
-/// and the API cannot write it. C2: built-in profiles hold rows only for what they hold (31:
-/// spec p3/06 C17 took Solution Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17 Contract
-/// Manager's `MANAGE_APPROVALS`).
+/// C1, R17: the catalog holds the core and module entries (kn-dev spec p5/12 C15 added kn-notify's
+/// `MANAGE_EMAIL_RELAY`), `MANAGE_TENANTS` the only platform-only one, and the API cannot write
+/// it. C2: built-in profiles hold rows only for what they hold (spec p3/06 C17 took Solution
+/// Manager's `MANAGE_WORKFLOWS`, kn-dev spec p3/11 C17 Contract Manager's `MANAGE_APPROVALS`;
+/// System Administrator holds `MANAGE_EMAIL_RELAY`).
 #[sqlx::test(migrations = false)]
 async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -2634,7 +2635,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let entries = body["data"].as_array().unwrap();
-    assert_eq!(entries.len(), 19);
+    assert_eq!(entries.len(), 20);
     let platform_only: Vec<&str> = entries
         .iter()
         .filter(|e| e["attributes"]["platformOnly"] == json!(true))
@@ -2656,7 +2657,7 @@ async fn the_catalog_and_the_held_rows(pool: PgPoolOptions, connect: PgConnectOp
             &h.b
         )
         .await,
-        32
+        33
     );
 }
 
@@ -2877,7 +2878,11 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
     let (status, body) = h.get(&me(&h.b, "permissions"), &h.b, member).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let system = body["data"]["attributes"]["systemPermissions"].as_object().unwrap();
-    assert_eq!(system.len(), 19, "18 grantable entries and MANAGE_TENANTS: {system:?}");
+    assert_eq!(
+        system.len(),
+        20,
+        "19 grantable entries (kn-dev spec p5/12 C15: MANAGE_EMAIL_RELAY) and MANAGE_TENANTS: {system:?}"
+    );
     assert_eq!(system["VIEW_ALL_DATA"], json!(true));
     assert_eq!(system["MANAGE_USERS"], json!(false));
     let read = json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false});
