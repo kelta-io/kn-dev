@@ -868,8 +868,8 @@ weaker proof.
 | T13 | Staging rolls to the cut-over distribution and `config-staging.yml`'s drift check is clean | homelab-argo, `config-staging.yml`: passed 2026-11-16. `config-staging.yml` run 44013882475 on main was green (plan, apply and drift); staging runs distribution `f3f1201` (platform `133c7d5`). It took homelab-argo #556–#559 and kn-dev #618–#622. |
 | T14 | Ruleset: the App's scratch PR on `kn-identity/` gets the label `security`, has its auto-merge turned off, stays blocked with green checks, then merges after Craig's approval. A `specs/`-only scratch PR auto-merges with no review. | §M step 3: passed 2026-11-16. #600 (security path) was labelled, its auto-merge turned off, and it merged after approval; the label job needed `contents: write`. #601 (`specs/` only) was blocked by `require_last_push_approval` until that rule went off. |
 | T15 | CODEOWNERS equals the generated file, the errors API is empty, and every path matches a file | `Guards` job |
-| T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR |
-| T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist |
+| T16 | The SDK mirror export builds and tests standalone, and kn-billing's CI is green on the first mirror tag | `SDK mirror` job; kn-billing PR: passed 2026-11-17. The first mirror releases are sdk-rust `v0.40.0` and sdk-web `v0.12.0`. kn-billing#9 re-pinned to sdk-rust `v0.40.0`, and its CI and Conformance are green on main, as is its `v0.2.2` tag's CI. |
+| T17 | The listed secrets and deploy keys are gone (`gh secret list`, `gh api …/keys`) | §M step 9 checklist: passed 2026-11-17, after Craig's yes. The listed secrets and deploy keys are gone from kn-dev and the old repos. kn-sdk-rust keeps the kn-billing CI and kn-dev SDK mirror deploy keys, and kn-billing keeps its own key and secret. `allow_auto_merge` is off on every old repo. |
 
 ## 7. Contracts touched
 
