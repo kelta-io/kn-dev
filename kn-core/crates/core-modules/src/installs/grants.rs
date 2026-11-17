@@ -25,6 +25,9 @@ pub struct PermissionFacts {
     pub platform_only: bool,
     /// `serviceGrantable` (default `true`, spec p4/02).
     pub service_grantable: bool,
+    /// `delegationGrantable` (default `true`, kn-dev spec p5/01 C2): may a module use it for a
+    /// caller.
+    pub delegation_grantable: bool,
 }
 
 /// What a collection the grants may name says (C9).
@@ -61,7 +64,25 @@ pub struct Owned {
 
 /// The manifest's declared grants, in its order (`API_ACCESS` is never listed, spec p4/01).
 pub fn declared(manifest: &Value) -> Grants {
-    let permissions = manifest.get("permissions");
+    of_set(manifest.get("permissions"))
+}
+
+/// The manifest's delegated grants (`permissions.delegated`, kn-dev spec p5/01 C2), in its order;
+/// empty without the member. `API_ACCESS` always holds on the delegation side and is never listed.
+pub fn declared_delegated(manifest: &Value) -> Grants {
+    of_set(manifest.get("permissions").and_then(|p| p.get("delegated")))
+}
+
+/// Whether the manifest has `permissions.delegated` (the `DELEGATED_UNUSED` warning, C2).
+pub fn declares_delegated(manifest: &Value) -> bool {
+    manifest
+        .get("permissions")
+        .and_then(|p| p.get("delegated"))
+        .is_some_and(Value::is_object)
+}
+
+/// One grant set: `system`, `objects`, `fields`.
+fn of_set(permissions: Option<&Value>) -> Grants {
     let list = |name: &str| {
         permissions
             .and_then(|p| p.get(name))
@@ -173,9 +194,38 @@ pub fn grants_digest(stored: &Value) -> String {
 /// at the declared name's pointer, in the manifest's order. They read only the catalog and the
 /// definitions, so they are in the digest and rerun at enable (C23).
 pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
+    check_at(grants, catalog, Side::Principal)
+}
+
+/// [`check`] of the delegated grants (kn-dev spec p5/01 C2), at `/permissions/delegated`: the same
+/// resolution and `SYSTEM_COLLECTION_WRITE`, but a system permission is grantable by its
+/// `delegationGrantable` alone (`PERMISSION_NOT_GRANTABLE` with `meta.reason: "delegated"`),
+/// never by `serviceGrantable` or the system-write rule, since the caller's own access bounds it.
+pub fn check_delegated(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
+    check_at(grants, catalog, Side::Delegated)
+}
+
+/// Which grant set: the principal's own, or what it may use for a caller (kn-dev spec p5/01).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Principal,
+    Delegated,
+}
+
+impl Side {
+    fn base(self) -> &'static str {
+        match self {
+            Self::Principal => "/permissions",
+            Self::Delegated => "/permissions/delegated",
+        }
+    }
+}
+
+fn check_at(grants: &Grants, catalog: &Catalog, side: Side) -> Vec<Finding> {
+    let base = side.base();
     let mut found = Vec::new();
     for (i, name) in grants.system.iter().enumerate() {
-        let pointer = format!("/permissions/system/{i}");
+        let pointer = format!("{base}/system/{i}");
         let Some(entry) = catalog.permissions.get(name) else {
             found.push(Finding::at(
                 "PERMISSION_UNKNOWN",
@@ -184,6 +234,19 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             ));
             continue;
         };
+        if side == Side::Delegated {
+            if !entry.delegation_grantable || entry.platform_only {
+                found.push(
+                    Finding::at(
+                        "PERMISSION_NOT_GRANTABLE",
+                        format!("{name} cannot be used by a module for a caller"),
+                        &pointer,
+                    )
+                    .with_meta(json!({"reason": "delegated"})),
+                );
+            }
+            continue;
+        }
         if !entry.service_grantable || entry.platform_only {
             found.push(
                 Finding::at(
@@ -220,7 +283,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             found.push(Finding::at(
                 "COLLECTION_UNKNOWN",
                 format!("No collection named {}", object.collection),
-                &format!("/permissions/objects/{i}/collection"),
+                &format!("{base}/objects/{i}/collection"),
             ));
             continue;
         };
@@ -229,7 +292,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             found.push(Finding::at(
                 "SYSTEM_COLLECTION_WRITE",
                 format!("A module may only read the system collection {}", object.collection),
-                &format!("/permissions/objects/{i}/actions"),
+                &format!("{base}/objects/{i}/actions"),
             ));
         }
     }
@@ -238,7 +301,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             found.push(Finding::at(
                 "COLLECTION_UNKNOWN",
                 format!("No collection named {}", field.collection),
-                &format!("/permissions/fields/{i}/collection"),
+                &format!("{base}/fields/{i}/collection"),
             ));
             continue;
         };
@@ -246,7 +309,7 @@ pub fn check(grants: &Grants, catalog: &Catalog) -> Vec<Finding> {
             found.push(Finding::at(
                 "FIELD_UNKNOWN",
                 format!("{} has no field named {}", field.collection, field.field),
-                &format!("/permissions/fields/{i}/field"),
+                &format!("{base}/fields/{i}/field"),
             ));
         }
     }
@@ -297,6 +360,17 @@ fn principal_actions(grants: &Grants, catalog: &Catalog) -> BTreeMap<String, BTr
 /// again for the applying one): `CONSENT_EXCEEDS_CALLER` for each grant beyond the caller's own
 /// access, with `meta.grant`. Only what this install owns is exempt.
 pub fn bound(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access::Inputs) -> Vec<Finding> {
+    bound_at(grants, catalog, owned, caller, Side::Principal)
+}
+
+/// [`bound`] of the delegated grants (kn-dev spec p5/01 C2: the consent bound applies unchanged),
+/// at `/permissions/delegated`.
+pub fn bound_delegated(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access::Inputs) -> Vec<Finding> {
+    bound_at(grants, catalog, owned, caller, Side::Delegated)
+}
+
+fn bound_at(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access::Inputs, side: Side) -> Vec<Finding> {
+    let base = side.base();
     let mut found = Vec::new();
     let exceeds = |pointer: String, grant: Value, detail: String| {
         Finding::at("CONSENT_EXCEEDS_CALLER", detail, &pointer).with_meta(json!({ "grant": grant }))
@@ -308,7 +382,7 @@ pub fn bound(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access:
         }
         if !caller.grants.held.contains(name) {
             found.push(exceeds(
-                format!("/permissions/system/{i}"),
+                format!("{base}/system/{i}"),
                 json!({"system": name}),
                 format!("You do not hold {name}"),
             ));
@@ -334,7 +408,7 @@ pub fn bound(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access:
             }
             if !access::allowed(&caller.grants, &caller.catalog, collection, record_action(*action)) {
                 found.push(exceeds(
-                    format!("/permissions/objects/{i}/actions"),
+                    format!("{base}/objects/{i}/actions"),
                     json!({"collection": object.collection, "action": action.as_str()}),
                     format!("You cannot {} {}", action.as_str(), object.collection),
                 ));
@@ -375,10 +449,7 @@ pub fn bound(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access:
                     .fields
                     .iter()
                     .position(|f| f.collection == name && f.field == *field)
-                    .map_or_else(
-                        || "/permissions/fields".to_owned(),
-                        |i| format!("/permissions/fields/{i}"),
-                    );
+                    .map_or_else(|| format!("{base}/fields"), |i| format!("{base}/fields/{i}"));
                 found.push(exceeds(
                     pointer,
                     json!({"collection": name, "field": field, "visibility": required.as_str()}),
@@ -445,6 +516,7 @@ mod tests {
             data_actions: data.iter().map(|s| (*s).to_owned()).collect(),
             platform_only: false,
             service_grantable: grantable,
+            delegation_grantable: grantable,
         };
         c.permissions.insert("VIEW_ALL".into(), p(&["read"], true));
         c.permissions.insert("WRITE_ALL".into(), p(&["read", "edit"], true));

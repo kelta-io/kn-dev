@@ -85,6 +85,12 @@
       "type": "BOOLEAN",
       "default": true,
       "description": "False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row."
+    },
+    {
+      "name": "delegationGrantable",
+      "type": "BOOLEAN",
+      "default": true,
+      "description": "False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row."
     }
   ]
 }

@@ -46,10 +46,18 @@ impl Harness {
 
     /// The marker key `pat.<sha256>` of `token` in `KN_REVOCATIONS`, waited for up to 10 s.
     async fn marker(&self, token: &str) -> Option<Value> {
+        self.marker_key(format!("pat.{}", sha256_hex(token))).await
+    }
+
+    /// The marker key `pid.<id>` of the token `id` (kn-dev spec p5/01 C15), waited for up to 10 s.
+    async fn pid_marker(&self, id: Uuid) -> Option<Value> {
+        self.marker_key(kn_revocation::pat_id_key(&id.to_string())).await
+    }
+
+    async fn marker_key(&self, key: String) -> Option<Value> {
         let client = Nats::connect(&self._server.config(), "pat-marker", NatsOptions::default()).unwrap();
         client.wait_connected(Duration::from_secs(10)).await.unwrap();
         let kv = client.jetstream().get_key_value("KN_REVOCATIONS").await.unwrap();
-        let key = format!("pat.{}", sha256_hex(token));
         for _ in 0..100 {
             if let Some(value) = kv.get(&key).await.unwrap() {
                 return Some(serde_json::from_slice(&value).unwrap());
@@ -414,6 +422,37 @@ async fn deactivation_revokes_tokens_in_the_write(pool: PgPoolOptions, connect: 
         .await
         .unwrap();
     assert_eq!(live().await, 0, "reactivation restores no token");
+}
+
+/// Kn-dev spec p5/01 C15: every revoke path (self, admin, a deactivating users write) writes the
+/// token's `pid.<id>` marker beside `pat.<sha256>`, with the same expiry.
+#[sqlx::test(migrations = false)]
+async fn every_revoke_writes_pid_and_pat_markers(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let user = h.user(&h.a, "pid-markers@tenant-a.example.com", "Standard User").await;
+    let (own, own_token) = h.mint(&own_tokens(&h.a), &h.a, h.a.admin, "self").await;
+    let (admin, admin_token) = h.mint(&user_tokens(&h.a, user), &h.a, h.a.admin, "admin").await;
+    let (left, left_token) = h.mint(&user_tokens(&h.a, user), &h.a, h.a.admin, "leaver").await;
+    let (status, _) = h
+        .call(Method::DELETE, &format!("{}/{own}", own_tokens(&h.a)), &h.a, Some(h.a.admin), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _) = h
+        .call(Method::DELETE, &format!("{}/{admin}", user_tokens(&h.a, user)), &h.a, Some(h.a.admin), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let caller = Actor::User {
+        tenant_id: h.a.id,
+        user_id: h.a.admin,
+    };
+    h.write_user(&h.a, &caller, Some(user), json!({"status": "INACTIVE"}))
+        .await
+        .unwrap();
+    for (id, token) in [(own, own_token), (admin, admin_token), (left, left_token)] {
+        let pat = h.marker(&token).await.expect("the pat. marker");
+        let pid = h.pid_marker(id).await.expect("the pid. marker");
+        assert_eq!(pat["expiresAtMs"], pid["expiresAtMs"], "one expiry for both markers");
+    }
 }
 
 /// C6: the marker is enqueued in the revoking transaction: a rolled-back revoke leaves no

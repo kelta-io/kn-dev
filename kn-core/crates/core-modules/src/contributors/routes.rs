@@ -28,6 +28,10 @@ pub const PUBLIC_DISCLOSURE: &str = "Anyone can call this route without signing 
 pub const API_ACCESS_DISCLOSURE: &str =
     "Every user who can use the API can call this route. The module answers it with its own grants.";
 
+/// What an admin consents to with an acting route (kn-dev spec p5/01 C3).
+pub const ACTS_FOR_DISCLOSURE: &str = "This route acts for each signed-in caller: the module uses the caller's own \
+     access, limited to the delegated grants above. It never gets more than the caller has.";
+
 /// The permission every API caller holds.
 const API_ACCESS: &str = "API_ACCESS";
 
@@ -47,6 +51,11 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
         "permission": route.permission(),
     });
     let disclosure = match &route.access {
+        // Kn-dev spec p5/01 C3: an acting route answers with the caller's access, not the module's.
+        Access::Required { .. } if route.acts_for => {
+            entry["actsFor"] = json!("caller");
+            Some(ACTS_FOR_DISCLOSURE)
+        }
         Access::Public => Some(PUBLIC_DISCLOSURE),
         Access::Required { permission } if permission == API_ACCESS => Some(API_ACCESS_DISCLOSURE),
         Access::Required { .. } => None,
@@ -222,6 +231,22 @@ mod tests {
         assert_eq!(meta["problem"], "ROUTES");
         assert!(meta["pointer"].as_str().unwrap().starts_with("/routes/0"), "{meta}");
         assert!(found.capabilities.is_empty());
+    }
+
+    /// Kn-dev spec p5/01 C3: an acting route's capability says `actsFor: "caller"` and carries the
+    /// acting disclosure in place of the `API_ACCESS` one.
+    #[test]
+    fn an_acting_route_discloses_that_it_acts_for_callers() {
+        let files = file(json!([
+            {"key": "mcp", "path": "/mcp", "methods": ["POST"], "auth": "required", "actsFor": "caller"},
+            {"key": "own", "path": "/own", "methods": ["GET"], "auth": "required"},
+        ]));
+        let found = planned(&files, &["API_ACCESS"]);
+        assert!(found.blockers.is_empty(), "{:?}", found.blockers);
+        assert_eq!(found.capabilities[0]["actsFor"], "caller");
+        assert_eq!(found.capabilities[0]["disclosure"], ACTS_FOR_DISCLOSURE);
+        assert!(found.capabilities[1].get("actsFor").is_none());
+        assert_eq!(found.capabilities[1]["disclosure"], API_ACCESS_DISCLOSURE);
     }
 
     /// C5, Annex B: each route is a consent capability with its public path; a `public` route and

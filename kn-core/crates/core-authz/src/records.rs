@@ -122,6 +122,11 @@ impl Identity {
     pub fn is_service(&self) -> bool {
         self.amr == Some(kn_service::assertion::Amr::Service)
     }
+
+    /// The assertion's `amr`; `None` without a caller.
+    pub fn assertion_amr(&self) -> Option<kn_service::assertion::Amr> {
+        self.amr
+    }
 }
 
 /// The assertion's user and the grant read for it in step 2.
@@ -807,6 +812,8 @@ impl Gate for RecordGate {
             // A service principal creates no user, so it starts no invitation (spec p4/02 C15a,
             // C18): the create is refused.
             kn_service::assertion::Amr::Service => None,
+            // A module acting for a user starts no invitation (kn-dev spec p5/01 C12).
+            kn_service::assertion::Amr::Delegated => None,
         }
     }
 
@@ -1138,6 +1145,7 @@ impl core_metadata::UserAuthorization for VerifiedUser {
         match self.amr {
             Some(kn_service::assertion::Amr::Oidc) => core_metadata::Amr::Oidc,
             Some(kn_service::assertion::Amr::Service) => core_metadata::Amr::Service,
+            Some(kn_service::assertion::Amr::Delegated) => core_metadata::Amr::Delegated,
             Some(kn_service::assertion::Amr::Pat) | None => core_metadata::Amr::Pat,
         }
     }

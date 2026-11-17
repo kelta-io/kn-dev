@@ -114,6 +114,7 @@ fn assembly_of(input: &Value) -> Assembly<'static> {
             version: i["version"].as_str().unwrap().to_owned(),
             enabled: i["enabled"].as_bool().unwrap(),
             grants: stored,
+            delegated_grants: None,
         }
     });
     let blockers = input["blockers"]

@@ -459,6 +459,7 @@ fn permission_facts(row: &Map<String, Value>) -> grants::PermissionFacts {
         data_actions: strings(row.get("dataActions")),
         platform_only: row.get("platformOnly").and_then(Value::as_bool) == Some(true),
         service_grantable: row.get("serviceGrantable").and_then(Value::as_bool) != Some(false),
+        delegation_grantable: row.get("delegationGrantable").and_then(Value::as_bool) != Some(false),
     }
 }
 
@@ -1009,17 +1010,13 @@ fn keyed<'a>(manifest: &'a Value, name: &str, key: &str) -> BTreeMap<String, &'a
         .collect()
 }
 
-/// C25: each way `after` gives the module more than `before`, with a pointer into `after`'s
-/// manifest.
-pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
-    let mut out = Vec::new();
-    let old = grants::declared(before.manifest);
-    let new = grants::declared(after.manifest);
+/// C25's grant widenings of `new` over `old`, with pointers under `base`.
+fn grant_widening(old: &crate::principals::Grants, new: &crate::principals::Grants, base: &str, out: &mut Vec<Value>) {
     for (i, name) in new.system.iter().enumerate() {
         if !old.system.contains(name) {
             out.push(widening(
                 "system",
-                format!("/permissions/system/{i}"),
+                format!("{base}/system/{i}"),
                 Value::Null,
                 json!(name),
             ));
@@ -1036,7 +1033,7 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
             let before_actions: Vec<&str> = held.iter().map(|a| a.as_str()).collect();
             out.push(widening(
                 "object",
-                format!("/permissions/objects/{i}/actions"),
+                format!("{base}/objects/{i}/actions"),
                 if held.is_empty() {
                     Value::Null
                 } else {
@@ -1058,15 +1055,32 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
         if rank(after_visibility) < rank(Some(field.visibility.as_str())) {
             out.push(widening(
                 "field",
-                now.map_or_else(
-                    || "/permissions/fields".to_owned(),
-                    |i| format!("/permissions/fields/{i}"),
-                ),
+                now.map_or_else(|| format!("{base}/fields"), |i| format!("{base}/fields/{i}")),
                 json!({"collection": field.collection, "field": field.field, "visibility": field.visibility.as_str()}),
                 json!({"collection": field.collection, "field": field.field, "visibility": after_visibility}),
             ));
         }
     }
+}
+
+/// C25: each way `after` gives the module more than `before`, with a pointer into `after`'s
+/// manifest.
+pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
+    let mut out = Vec::new();
+    grant_widening(
+        &grants::declared(before.manifest),
+        &grants::declared(after.manifest),
+        "/permissions",
+        &mut out,
+    );
+    // Kn-dev spec p5/01 C5: an added delegated system permission or object action, or a delegated
+    // field whose visibility relaxes, widens too, at its `/permissions/delegated` pointer.
+    grant_widening(
+        &grants::declared_delegated(before.manifest),
+        &grants::declared_delegated(after.manifest),
+        "/permissions/delegated",
+        &mut out,
+    );
     for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {
@@ -1193,6 +1207,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if let Some(answer) = &route.answer {
                     now["answer"] = crate::routes::answer_json(answer);
                 }
+                if route.acts_for {
+                    now["actsFor"] = json!("caller");
+                }
                 (Value::Null, now)
             }
             Some(old) => {
@@ -1220,6 +1237,11 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.path != old.path {
                     was.insert("path".into(), json!(old.path));
                     now.insert("path".into(), json!(route.path));
+                }
+                // Kn-dev spec p5/01 C5: a route that starts acting for its callers widens.
+                if route.acts_for && !old.acts_for {
+                    was.insert("actsFor".into(), Value::Null);
+                    now.insert("actsFor".into(), json!("caller"));
                 }
                 // Kn-dev spec p4/12 C19: a new redirect answer, or a host it adds, widens at the
                 // answer's own pointer; a removed answer or host does not.
@@ -1296,6 +1318,8 @@ pub struct InstallRef {
     pub enabled: bool,
     /// Its stored `grants`.
     pub grants: Value,
+    /// Its stored delegated grants (kn-dev spec p5/01 C4), when it has any.
+    pub delegated_grants: Option<Value>,
 }
 
 /// C13: the lower-case hex SHA-256 of [`DOMAIN`] and the canonical compact JSON of `input`.
@@ -1391,12 +1415,20 @@ impl Assembly<'_> {
                 "manifestSha256": v.manifest_sha256,
                 "packageSha256": v.package_sha256,
             })),
-            "install": self.install.as_ref().map(|i| json!({
-                "id": i.id,
-                "version": i.version,
-                "enabled": i.enabled,
-                "grantsDigest": grants::grants_digest(&i.grants),
-            })),
+            "install": self.install.as_ref().map(|i| {
+                let mut install = json!({
+                    "id": i.id,
+                    "version": i.version,
+                    "enabled": i.enabled,
+                    "grantsDigest": grants::grants_digest(&i.grants),
+                });
+                // Kn-dev spec p5/01 C4: an install's delegated grants join the digest as its
+                // grants do; an install with none keeps spec p4/03's input.
+                if let Some(delegated) = &i.delegated_grants {
+                    install["delegatedGrantsDigest"] = json!(grants::grants_digest(delegated));
+                }
+                install
+            }),
             "removeData": self.remove_data,
             "consent": self.consent,
             "steps": self.steps.iter().map(|s| json!({

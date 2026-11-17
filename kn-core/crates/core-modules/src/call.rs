@@ -34,7 +34,7 @@ use uuid::Uuid;
 
 use crate::ring::Purpose;
 use crate::signing::Rings;
-use crate::token::{Metrics, TokenClient, TokenError, TokenFor};
+use crate::token::{DelegatedFor, Metrics, Source, TokenClient, TokenError, TokenFor};
 
 /// The assertion's lifetime setting (C12, C27): 10–60 s, default 30.
 pub const LIFETIME: &str = "modules.assertion.lifetime-seconds";
@@ -193,12 +193,26 @@ pub struct RouteCall<'a> {
     pub caller: Option<Caller>,
     /// The `route` claim.
     pub route: RouteClaim,
+    /// On an acting route (`route.actsFor`, kn-dev spec p5/01 C10): whom the delegated token is
+    /// for. The call then carries that token in place of the principal token.
+    pub delegation: Option<Delegation>,
     /// The caller's headers the route's rule forwards (the allowlist of a `required` route, all
     /// but the denylist of a `public` one, a socket's handshake headers). A name the call client
     /// sets itself ([`RESERVED`]) is dropped.
     pub headers: Vec<(HeaderName, HeaderValue)>,
     /// The trace context.
     pub traceparent: Option<&'a str>,
+}
+
+/// The caller and credential of an acting route call (kn-dev spec p5/01 C10).
+#[derive(Clone, Debug)]
+pub struct Delegation {
+    /// The caller (`sub` of the delegated token).
+    pub caller: Uuid,
+    /// The caller's credential, as the edge signed it.
+    pub source: Source,
+    /// The route's `timeoutMs`.
+    pub timeout: std::time::Duration,
 }
 
 /// The headers only the call client sets: a forwarded header of one of these names is dropped.
@@ -223,6 +237,7 @@ struct Parts<'a> {
     idempotency_key: Option<&'a str>,
     caller: Option<Caller>,
     route: Option<RouteClaim>,
+    delegation: Option<&'a Delegation>,
     headers: &'a [(HeaderName, HeaderValue)],
     traceparent: Option<&'a str>,
 }
@@ -423,6 +438,7 @@ impl CallClient {
             idempotency_key: request.idempotency_key,
             caller: request.caller.clone(),
             route: None,
+            delegation: None,
             headers: &[],
             traceparent: request.traceparent,
         };
@@ -473,6 +489,12 @@ impl CallClient {
         let issuer = issuer(&platform).ok_or(CallError::Signing)?;
         let lifetime = lifetime(&platform);
         let ring = self.rings.ring(Purpose::ModuleCall).ok_or(CallError::Signing)?;
+        // Kn-dev spec p5/01 C10: an acting route's claim and its delegation go together, never on
+        // a socket, so no call carries one without the other.
+        let acting = parts.route.as_ref().is_some_and(|route| route.acts_for.is_some());
+        if acting != parts.delegation.is_some() || (acting && !parts.kind.uses_api()) {
+            return Err(CallError::Invalid);
+        }
         let token = if parts.kind.uses_api() {
             let who = TokenFor {
                 install: install.id,
@@ -480,7 +502,20 @@ impl CallClient {
                 tenant_id: install.tenant_id,
                 tenant_slug: install.tenant_slug,
             };
-            Some(self.tokens.token(&who).await?)
+            match parts.delegation {
+                // The delegated token, in place of the principal token: one token per call (D4).
+                Some(delegation) => Some(
+                    self.tokens
+                        .delegated(&DelegatedFor {
+                            install: who,
+                            caller: delegation.caller,
+                            source: &delegation.source,
+                            timeout: delegation.timeout,
+                        })
+                        .await?,
+                ),
+                None => Some(self.tokens.token(&who).await?),
+            }
         } else {
             None
         };
@@ -545,6 +580,7 @@ fn route_parts<'a>(call: &'a RouteCall<'_>) -> Parts<'a> {
         idempotency_key: call.idempotency_key,
         caller: call.caller.clone(),
         route: Some(call.route.clone()),
+        delegation: call.delegation.as_ref(),
         headers: &call.headers,
         traceparent: call.traceparent,
     }
@@ -601,6 +637,7 @@ pub fn bind(
         idempotency_key: request.idempotency_key,
         caller: request.caller.clone(),
         route: None,
+        delegation: None,
         headers: &[],
         traceparent: request.traceparent,
     };

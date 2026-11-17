@@ -30,6 +30,9 @@ pub enum Amr {
     /// A module's service principal token (spec p4/02 C18, C23). Every rule that refuses or
     /// limits [`Amr::Pat`] binds it too: write each check as `amr != Amr::Oidc`.
     Service,
+    /// A delegated token (kn-dev spec p5/01 C12): a module acting for the caller. Every rule
+    /// that refuses or limits [`Amr::Pat`] binds it too.
+    Delegated,
 }
 
 /// Immutable evidence bound by the verified HTTP caller to its request's pipeline clone.
@@ -128,8 +131,12 @@ const APPROVAL_FIELDS: &[(&str, &str)] = &[
 ];
 
 /// The module host's maintained fields (kn-dev spec p4/02 C15, C16): a principal's retirement and
-/// its profile's flag.
-const MODULE_HOST_FIELDS: &[(&str, &str)] = &[("users", "retiredAt"), ("profiles", "servicePrincipal")];
+/// its profile's flags (kn-dev spec p5/01 C6: `delegation`).
+const MODULE_HOST_FIELDS: &[(&str, &str)] = &[
+    ("users", "retiredAt"),
+    ("profiles", "servicePrincipal"),
+    ("profiles", "delegation"),
+];
 
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
 const PACKAGE_FIELDS: &[(&str, &str)] = &[

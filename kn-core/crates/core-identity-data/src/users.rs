@@ -342,21 +342,22 @@ fn is_service(record: &Record) -> bool {
     text(record, "userType") == Some(SERVICE)
 }
 
-/// Whether profile `$2` of the tenant is a service profile.
-const SERVICE_PROFILE: &str = "SELECT service_principal FROM profile WHERE tenant_id = $1 AND id = $2";
+/// Whether profile `$2` of the tenant is a service profile, and whether it is a delegation profile
+/// (kn-dev spec p5/01 C6).
+const SERVICE_PROFILE: &str = "SELECT service_principal, delegation FROM profile WHERE tenant_id = $1 AND id = $2";
 
-async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<bool, WriteError> {
+async fn service_profile(tx: &mut Tx<'_, '_>, profile: Uuid) -> Result<(bool, bool), WriteError> {
     let tenant = tx
         .tenant()
         .ok_or_else(|| WriteError::Internal("users needs a tenant transaction".into()))?;
-    let query = sqlx::query_scalar::<_, bool>(SERVICE_PROFILE)
+    let query = sqlx::query_as::<_, (bool, bool)>(SERVICE_PROFILE)
         .bind(tenant.as_uuid())
         .bind(profile);
     let found = match tx {
         Tx::Tenant(t) => query.fetch_optional(t.conn()).await?,
         Tx::PlatformFor(p, _) | Tx::Platform(p) => query.fetch_optional(p.conn()).await?,
     };
-    Ok(found == Some(true))
+    Ok(found.unwrap_or((false, false)))
 }
 
 impl ValidatorHook for ServiceUsers {
@@ -390,10 +391,16 @@ impl ValidatorHook for ServiceUsers {
             }
             if before.is_none() || written(before, after, "profileId") {
                 let profile = text(after, "profileId").and_then(|id| Uuid::parse_str(id).ok());
-                let held = match profile {
+                let (held, delegation) = match profile {
                     Some(profile) => service_profile(tx, profile).await?,
-                    None => false,
+                    None => (false, false),
                 };
+                // Kn-dev spec p5/01 C6: a delegation profile is held by no user, a principal
+                // included.
+                if delegation {
+                    let message = "A delegation profile is held by no user".to_owned();
+                    return Ok(vec![FieldError::new("profileId", "VALIDATION_FAILED", message)]);
+                }
                 if held && !service {
                     return Err(managed_by_module());
                 }
@@ -412,7 +419,7 @@ impl ValidatorHook for ServiceUsers {
         reads.extend(StoredRead::each(
             &Trigger::Field("profileId".into()),
             core_model::kernel::PROFILES,
-            &["servicePrincipal"],
+            &["servicePrincipal", "delegation"],
         ));
         reads
     }

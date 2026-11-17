@@ -9,7 +9,7 @@
 //! - `kn.inval.principal.<userId>`: that user's streams are checked again.
 //! - A tenant that is no longer routable ends all its streams.
 //! - The caller's access token: its expiry is each stream's own timer, and the revocation sweep
-//!   (every 250 ms, core's realtime revocation view) ends a stream whose `j.<cjti>` is held.
+//!   (every 250 ms, core's realtime revocation view) ends a stream whose `j.<cjti>` (or, for a PAT on an acting route, `pid.<cpid>`) is held.
 //! - Shutdown ends every stream.
 //!
 //! A check that cannot run now (the database is busy, the tenant's authorization is converging
@@ -29,7 +29,7 @@ use core_tenancy::TenantRegistry;
 use kn_db::{Db, TenantId, TenantScope};
 use kn_nats::streams::KN_INVAL;
 use kn_nats::{Broadcast, BroadcastSettings, Delivery, Nats};
-use kn_revocation::{RevocationView, jwt_key, now_ms};
+use kn_revocation::{RevocationView, now_ms};
 use kn_routes::Route;
 use kn_service::{BackgroundTask, BoxError};
 use tokio::sync::watch;
@@ -71,8 +71,9 @@ pub(crate) struct Admitted {
     pub(crate) route: Route,
     pub(crate) identity: Arc<Identity>,
     pub(crate) user: Uuid,
-    /// The access token's `jti` (`cjti`).
-    pub(crate) jti: String,
+    /// The revocation key of the credential behind the stream: `j.<cjti>` for an access token,
+    /// `pid.<cpid>` for a PAT on an acting `sse` route (kn-dev spec p5/01 C13).
+    pub(crate) marker: String,
 }
 
 struct Entry {
@@ -226,11 +227,17 @@ impl Streams {
         }
     }
 
+    /// Whether the revocation view holds `marker` now (kn-dev spec p5/01 C10 (4): an acting
+    /// route call's source).
+    pub(crate) fn is_revoked(&self, marker: &str) -> bool {
+        self.inner.revocations.is_revoked(marker, now_ms())
+    }
+
     /// Ends every stream whose token the revocation view holds.
     fn sweep(&self) {
         let now = now_ms();
         let view = &self.inner.revocations;
-        self.end_where(End::Caller, |admitted| view.is_revoked(&jwt_key(&admitted.jti), now));
+        self.end_where(End::Caller, |admitted| view.is_revoked(&admitted.marker, now));
     }
 
     /// `ConfigChanged` (rule 3): a tenant delivery checks that tenant's streams again, a

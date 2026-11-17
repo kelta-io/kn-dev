@@ -285,6 +285,39 @@ fn service_grantable_defaults_and_seeds() {
     }
 }
 
+/// Kn-dev spec p5/01 C2: `delegationGrantable` is a catalog attribute, default `true`; every core
+/// permission declares it, `false` on every `platformOnly` entry and on the ones that create a
+/// credential or a standing authority that outlives a delegated token.
+#[test]
+fn every_permission_declares_delegation_grantable() {
+    let core = package::core_without_platform();
+    let registry =
+        SystemCollectionRegistry::build(core.clone(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+    let field = registry.get(PERMISSIONS).unwrap().field("delegationGrantable").unwrap();
+    assert_eq!(field.spec.default, Some(serde_json::json!(true)));
+    let refused = not_delegation_grantable(&core);
+    assert_eq!(
+        refused.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "MANAGE_CONNECTED_APPS",
+            "MANAGE_CREDENTIALS",
+            "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_MODULES",
+            "MANAGE_TENANTS",
+            "MANAGE_USERS",
+            "MODIFY_ALL_DATA",
+        ]
+    );
+    for record in &core.records_of(PERMISSIONS).unwrap().records {
+        let name = record["name"].as_str().unwrap();
+        let flag = record.get("delegationGrantable").and_then(serde_json::Value::as_bool);
+        assert!(flag.is_some(), "{name} declares delegationGrantable");
+        if record.get("platformOnly").and_then(serde_json::Value::as_bool) == Some(true) {
+            assert_eq!(flag, Some(false), "{name} is platformOnly");
+        }
+    }
+}
+
 /// Kn-dev spec p4/03 C7: a module's permission names carry `<MODULE_ID>__`, so no core permission
 /// name holds `__` and no module can name a core permission.
 #[test]

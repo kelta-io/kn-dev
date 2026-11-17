@@ -350,6 +350,13 @@ fn profiles() -> CollectionSpec {
                     .describe(
                         "Whether the profile is a module install's service profile, which only its module changes.",
                     ),
+                // Kn-dev spec p5/01 C6: an install's delegated grants, held by no user.
+                field("delegation", "BOOLEAN")
+                    .default_value(json!(false))
+                    .system_maintained()
+                    .describe(
+                        "Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it.",
+                    ),
             ],
         )
     }

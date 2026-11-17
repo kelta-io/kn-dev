@@ -131,6 +131,21 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
     }))
 }
 
+/// The install whose principal `$2` is, and its delegation profile (kn-dev spec p5/01 C6, C8 (9)).
+const SERVICE_INSTALL: &str =
+    "SELECT id, delegation_profile_id FROM tenant_module WHERE tenant_id = $1 AND principal_id = $2";
+
+/// The install a `SERVICE` user is the principal of, and its delegation profile: what the edge and
+/// kn-identity take a delegated token's second side from (kn-dev spec p5/01 C6), server-side and
+/// never from a token. `None` for every other user and for a retired principal's deleted install.
+pub async fn service_install(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<(Uuid, Option<Uuid>)>, sqlx::Error> {
+    sqlx::query_as(SERVICE_INSTALL)
+        .bind(tx.tenant().as_uuid())
+        .bind(user)
+        .fetch_optional(tx.conn())
+        .await
+}
+
 /// Whether `user` of `tenant` holds a grant that is not revoked, read in a `PlatformTx`.
 pub async fn grant_held(db: &Db, tenant: TenantId, user: Uuid) -> Result<bool, DbError> {
     let mut tx = db.begin_platform(GRANT_TX).await?;
@@ -145,10 +160,15 @@ pub async fn grant_held(db: &Db, tenant: TenantId, user: Uuid) -> Result<bool, D
 }
 
 /// `GET /internal/principals/{tenantId}/{userId}` (kn-protocol `principal.v1`): the granted
-/// names only, never `MANAGE_TENANTS` (finding 15).
-pub fn internal_doc(principal: &Principal) -> Value {
+/// names only, never `MANAGE_TENANTS` (finding 15). `install` is [`service_install`]'s answer: a
+/// `SERVICE` row's `tenantModuleId` and `delegationProfileId` (kn-dev spec p5/01), null otherwise.
+pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>) -> Value {
     let granted: Vec<&str> = principal.granted().collect();
+    let service = principal.user_type == "SERVICE";
+    let install = install.filter(|_| service);
     json!({
+        "tenantModuleId": install.map(|(id, _)| id),
+        "delegationProfileId": install.and_then(|(_, profile)| profile),
         "userId": principal.user_id,
         "tenantId": principal.tenant_id.as_uuid(),
         "email": principal.email,

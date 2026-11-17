@@ -570,12 +570,21 @@ impl MarkerTx<'_, '_> {
         }
     }
 
-    async fn enqueue(&mut self, outbox: &Outbox, revoked: &Revoked) -> Result<PendingReceipt, OutboxError> {
-        let message = kn_revocation::pat_revoked_message(revoked.hash.expose(), revoked.expires_at_ms, revoked.now_ms)?;
-        match self {
-            Self::Tenant(t) => outbox.enqueue(t, message).await,
-            Self::Platform(p, tenant) => outbox.enqueue_platform(p, EventScope::Tenant(*tenant), message).await,
+    /// The revoked token's two markers, with one expiry: `pat.<sha256>` for the edge's PAT cache,
+    /// and `pid.<id>`, which ends every delegated token minted from it (kn-dev spec p5/01 C15).
+    async fn enqueue(&mut self, outbox: &Outbox, revoked: &Revoked) -> Result<Vec<PendingReceipt>, OutboxError> {
+        let messages = [
+            kn_revocation::pat_revoked_message(revoked.hash.expose(), revoked.expires_at_ms, revoked.now_ms)?,
+            kn_revocation::pat_id_revoked_message(revoked.id, revoked.expires_at_ms, revoked.now_ms)?,
+        ];
+        let mut pending = Vec::with_capacity(messages.len());
+        for message in messages {
+            pending.push(match self {
+                Self::Tenant(t) => outbox.enqueue(t, message).await?,
+                Self::Platform(p, tenant) => outbox.enqueue_platform(p, EventScope::Tenant(*tenant), message).await?,
+            });
         }
+        Ok(pending)
     }
 }
 
@@ -603,7 +612,7 @@ pub async fn revoke(
         MarkerTx::Platform(p, _) => query.fetch_all(p.conn()).await?,
     };
     let revoked = revoked(rows)?.into_iter().next().ok_or_else(not_found)?;
-    let marker = tx.enqueue(outbox, &revoked).await?;
+    let mut pending = tx.enqueue(outbox, &revoked).await?;
     let event = audit
         .event("pat.revoked", actor, owner, revoked.id, None)
         .details(&PatRevoked {
@@ -613,7 +622,8 @@ pub async fn revoke(
         .map_err(PatError::Audit)?;
     let audited = tx.audited(audit.queue, event).await.map_err(PatError::Audit)?;
     security("pat.revoked", revoked.id, tenant, owner, actor, Some(reason));
-    Ok(vec![marker, audited])
+    pending.push(audited);
+    Ok(pending)
 }
 
 /// Revokes every token of `owner` that is not revoked (a user who left `ACTIVE`, R12, C7), a
@@ -636,7 +646,7 @@ pub async fn revoke_all(
     };
     let mut pending = Vec::new();
     for token in revoked(rows)? {
-        pending.push(tx.enqueue(outbox, &token).await?);
+        pending.extend(tx.enqueue(outbox, &token).await?);
         let event = audit
             .event("pat.revoked", actor, owner, token.id, None)
             .details(&PatRevoked {

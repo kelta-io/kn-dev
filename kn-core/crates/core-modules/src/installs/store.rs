@@ -54,6 +54,11 @@ pub struct Install {
     pub settings: Value,
     /// Each setting definition's default of the installed version (spec p4/04 C21).
     pub setting_defaults: Value,
+    /// What the module may use for a caller, `API_ACCESS` included (kn-dev spec p5/01 C4); `None`
+    /// for a version that declares none and has no acting route.
+    pub delegated_grants: Option<Value>,
+    /// The install's delegation profile (kn-dev spec p5/01 C6), once one was written.
+    pub delegation_profile_id: Option<Uuid>,
 }
 
 impl Install {
@@ -68,7 +73,8 @@ macro_rules! select {
         concat!(
             "SELECT id, module_id, tenant_module_version_id, module_version_id, name, version, source, origin, ",
             "url, base_url, enabled, principal_id, grants, acknowledged_version, last_error, notice_sequence, ",
-            "delivered_sequence, status, last_apply_id, settings, setting_defaults FROM tenant_module ",
+            "delivered_sequence, status, last_apply_id, settings, setting_defaults, delegated_grants, ",
+            "delegation_profile_id FROM tenant_module ",
             "WHERE tenant_id = $1 AND ",
             $where,
             $suffix
@@ -366,6 +372,31 @@ pub async fn insert(tx: &mut TenantTx<'_>, row: &NewInstall<'_>) -> Result<(), s
     Ok(())
 }
 
+const SET_DELEGATION: &str = "UPDATE tenant_module SET delegated_grants = $3, delegation_profile_id = $4, \
+     updated_at = now() WHERE tenant_id = $1 AND id = $2";
+
+/// Sets install `id`'s delegated grants and its delegation profile (kn-dev spec p5/01 C4, C6), in
+/// the apply's transaction.
+///
+/// # Errors
+/// The query's.
+pub async fn set_delegation(
+    tx: &mut TenantTx<'_>,
+    id: Uuid,
+    delegated_grants: Option<&Value>,
+    profile: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(SET_DELEGATION)
+        .bind(tenant)
+        .bind(id)
+        .bind(delegated_grants)
+        .bind(profile)
+        .execute(tx.conn())
+        .await?;
+    Ok(())
+}
+
 /// Moves install `id` to `version` with `grants` (C24): `lastError` is cleared, since the upgrade
 /// is a new consent; `acknowledgedVersion` stays the module's.
 ///
@@ -516,6 +547,8 @@ pub struct ApplyRow<'a> {
     pub allow_destructive: bool,
     /// The consented grants.
     pub grants: &'a Value,
+    /// The consented delegated grants (kn-dev spec p5/01 C4).
+    pub delegated_grants: Option<&'a Value>,
     /// The consented egress hosts.
     pub egress: &'a Value,
     /// The consented credential reads.
@@ -535,8 +568,8 @@ pub struct ApplyRow<'a> {
 const INSERT_APPLY: &str = "INSERT INTO tenant_module_apply (id, tenant_id, operation, module_id, tenant_module_id, \
      module_version_id, from_version, to_version, manifest_sha256, package_sha256, plan_digest, widened, \
      remove_data, allow_destructive, grants, egress, credentials, capabilities, counts, actor_id, request_id, \
-     requires, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, \
-     $16, $17, $18, $19, $20, $21, $22, $20, $20)";
+     requires, delegated_grants, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
+     $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $20, $20)";
 
 /// Inserts the consent record `row`.
 ///
@@ -567,6 +600,7 @@ pub async fn insert_apply(tx: &mut TenantTx<'_>, row: &ApplyRow<'_>) -> Result<(
         .bind(row.actor)
         .bind(row.request_id)
         .bind(row.requires)
+        .bind(row.delegated_grants)
         .execute(tx.conn())
         .await?;
     Ok(())
