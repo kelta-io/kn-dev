@@ -258,13 +258,11 @@ where
     // loopback listener, unless KN_CORE_URL is set.
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
     let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
-    let notify = kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder.clone());
+    let notify =
+        kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder.clone());
     let observability_core_placeholder = raw(&all, kn_observability::config::CORE_INTERNAL_URL).is_none();
-    let observability = kn_observability::config::Config::from_vars(
-        &all,
-        kn_observability::config::Topology::AllInOne,
-        placeholder,
-    );
+    let observability =
+        kn_observability::config::Config::from_vars(&all, kn_observability::config::Topology::AllInOne, placeholder);
     // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
     let notify = notify.map_err(|mut errors| {
         errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
@@ -280,7 +278,15 @@ where
         // The bootstrap's own error names a missing or bad current key.
         Err(_) => Err(ConfigErrors(Vec::new())),
     };
-    match (bootstrap, identity, (notify, observability), edge, trust, field_keys, egress_roots) {
+    match (
+        bootstrap,
+        identity,
+        (notify, observability),
+        edge,
+        trust,
+        field_keys,
+        egress_roots,
+    ) {
         (
             Ok(bootstrap),
             Ok(identity),

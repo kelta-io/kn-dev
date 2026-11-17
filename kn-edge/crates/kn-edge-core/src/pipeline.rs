@@ -2793,7 +2793,9 @@ mod tests {
         let forwarded = plan(edge.decide(&head, Phase::Ready).await);
         assert_eq!(forwarded.route_id, "identity.tenant");
         assert_eq!(forwarded.stamp.tenant, Some(all_in_one.tenant));
-        let unknown = edge.decide(&testing::head("POST", "/auth/nobody/token", &[]), Phase::Ready).await;
+        let unknown = edge
+            .decide(&testing::head("POST", "/auth/nobody/token", &[]), Phase::Ready)
+            .await;
         assert_eq!(reply(unknown).stamp.tenant, None);
     }
 

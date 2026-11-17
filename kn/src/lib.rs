@@ -108,18 +108,22 @@ mod tests {
     /// variables are declared, and its `seed-module` step runs after kn-notify's.
     #[tokio::test]
     async fn observability_is_a_split_binary_and_a_service() {
+        assert!(SPLIT_BINARIES.iter().any(
+            |(binary, names)| *binary == kn_observability::BUILD.name && *names == kn_observability::SERVICE_NAMES
+        ));
         assert!(
-            SPLIT_BINARIES
+            DECLARED_VARS
                 .iter()
-                .any(|(binary, names)| *binary == kn_observability::BUILD.name
-                    && *names == kn_observability::SERVICE_NAMES)
+                .any(|vars| vars.service == kn_observability::config::VARS.service)
         );
-        assert!(DECLARED_VARS.iter().any(|vars| vars.service == kn_observability::config::VARS.service));
         let wired: Vec<String> = serve::tests::wired_services()
             .iter()
             .map(|s| s.name().to_owned())
             .collect();
-        assert!(wired.iter().any(|name| name == kn_observability::SERVICE_NAME), "{wired:?}");
+        assert!(
+            wired.iter().any(|name| name == kn_observability::SERVICE_NAME),
+            "{wired:?}"
+        );
     }
 
     #[tokio::test]

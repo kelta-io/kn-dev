@@ -1876,8 +1876,15 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
     let image = shared["services"][SERVICE]["image"].as_str().unwrap();
     assert!(image.contains("@sha256:"), "{FILE}: by digest");
     let distribution = load("distribution.yaml");
-    assert_eq!(distribution["infrastructure"][SERVICE].as_str(), Some(image), "distribution.yaml pins it");
-    assert!(shared["services"][SERVICE].get("ports").is_none(), "{FILE}: no published port");
+    assert_eq!(
+        distribution["infrastructure"][SERVICE].as_str(),
+        Some(image),
+        "distribution.yaml pins it"
+    );
+    assert!(
+        shared["services"][SERVICE].get("ports").is_none(),
+        "{FILE}: no published port"
+    );
 
     for name in compose_files() {
         if name == FILE {
@@ -1886,7 +1893,11 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
         let file = load(&name);
         let overlay = OVERLAYS.iter().find(|(overlay, _)| *overlay == name);
         let runs = includes(&file).contains(&FILE.to_owned()) || file["services"].get(SERVICE).is_some();
-        assert_eq!(runs, overlay.is_some(), "{name}: only the Phase 5 test overlays run {SERVICE}");
+        assert_eq!(
+            runs,
+            overlay.is_some(),
+            "{name}: only the Phase 5 test overlays run {SERVICE}"
+        );
         let set: Vec<(String, String)> = settings_of(&file, ENDPOINT);
         match overlay {
             None => assert!(set.is_empty(), "{name} sets {ENDPOINT}: {set:?}"),
