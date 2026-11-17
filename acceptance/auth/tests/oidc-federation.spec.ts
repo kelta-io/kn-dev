@@ -32,7 +32,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
   async function idp(playwright: PlaywrightWorkerArgs['playwright']): Promise<{ kc: Keycloak; realm: Realm }> {
     const kc = await Keycloak.open(playwright);
     undo.add(() => kc.dispose());
-    const realm = await kc.realm(callbackUri());
+    const realm = await kc.realm(callbackUri('*'));
     undo.add(() => kc.dropRealm(realm));
     return { kc, realm };
   }
@@ -91,7 +91,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
         authorizationEndpoint: `${realm.issuer}/protocol/openid-connect/auth`,
         tokenEndpoint: `${realm.issuer}/protocol/openid-connect/token`,
         jwksUri: `${realm.issuer}/protocol/openid-connect/certs`,
-        redirectUri: callbackUri(),
+        redirectUri: callbackUri(p.name),
       });
       expect(read.idTokenSigningAlgs).toContain('RS256');
       expect(read.idTokenSigningAlgs).not.toContain('HS256');
@@ -109,15 +109,22 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       for (const path of [`/api/${TYPE}/${p.id}`, `/api/credentials/${p.credentialId}`, `/api/${TYPE}`]) {
         expect(JSON.stringify((await api(request, 'GET', path)).body), path).not.toContain(realm.clientSecret);
       }
+      const other = unique('acc-gh');
+      const otherId = await createRow(request, 'credentials', {
+        name: other, credentialType: 'github-token', description: 'p5/06 acceptance',
+        properties: { apiBaseUrl: 'https://api.github.com', repository: 'example/config' }, secret: { token: 'not-a-token' },
+      });
+      undo.add(() => dropRow(request, 'credentials', otherId));
       const wrongType = await api(request, 'POST', `/api/${TYPE}`, jsonapi(TYPE, {
-        name: unique('acc-idp'), displayName: 'x', issuer: `${realm.issuer}-other`, clientId: realm.clientId, credential: 'no-such-credential',
+        name: unique('acc-idp'), displayName: 'x', issuer: `${realm.issuer}-other`, clientId: realm.clientId, credential: other,
       }));
       expect(wrongType.status, show(wrongType)).toBe(400);
+      expect(codes(wrongType)).toContain('OIDC_PROVIDER_CREDENTIAL_TYPE');
       expect(pointers(wrongType)).toContain('/data/attributes/credential');
     });
 
     test('an issuer that does not answer discovery records the error and is not offered', async ({ request }) => {
-      // A name the allow-list holds no entry for: kn-egress refuses it before any connection.
+      // Keycloak is allow-listed, but it answers 404 for a realm that does not exist.
       const issuer = `${keycloak.issuerOrigin}/realms/${unique('missing')}`;
       const credential = await oidcCredential(request, undo, issuer, 'kelta', 'not-a-secret');
       const id = await createRow(request, TYPE, { name: unique('acc-idp'), displayName: 'Missing', issuer, clientId: 'kelta', credential: credential.name });
@@ -420,15 +427,44 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       await auditWith(request, 'sign-in.failed', { reason: 'link-confirm-failed', provider: p.name }, user.id);
     });
 
-    test('a grant holder is linked only after their password, whatever the rule', async ({ playwright, request }) => {
-      const email = authOptional('GRANT_HOLDER_EMAIL');
-      test.skip(email === null, 'needs GRANT_HOLDER_EMAIL: a tenant A user with a platform-admin grant and a password');
-      const { kc, realm } = await idp(playwright);
-      const p = await provider(request, undo, realm, { linkRule: 'verified-email' });
-      const account = await kc.user(realm, String(email), true);
+    test('a confirmation from another browser is refused', async ({ playwright, request }) => {
+      const { kc, p, user, account } = await linked(playwright, request, { linkRule: 'confirm-password' });
+      const password = await claimPassword(playwright, request, adminForMutation(), user);
       const { run } = await signsIn(playwright, kc, p, account);
-      expect(run.code, 'no code without the password').toBeNull();
-      expect(confirmForm(run.callback), 'the confirmation page').not.toBeNull();
+      const form = confirmForm(run.callback);
+      expect(form).not.toBeNull();
+      const intruder = await browser(playwright);
+      const refused = await intruder.postForm(String(form?.action), { ...form?.hidden, password });
+      expect(refused.status).toBe(400);
+      expect(await identitiesOf(request, user.id)).toEqual([]);
+    });
+
+    test('a confirmation is single use', async ({ playwright, request }) => {
+      const { kc, p, user, account } = await linked(playwright, request, { linkRule: 'confirm-password' });
+      const password = await claimPassword(playwright, request, adminForMutation(), user);
+      const { b, run } = await signsIn(playwright, kc, p, account);
+      const form = confirmForm(run.callback);
+      expect(form).not.toBeNull();
+      const wrong = await b.postForm(String(form?.action), { ...form?.hidden, password: 'Wrong-password-1!' });
+      expect(confirmForm(wrong)?.hidden.link_request, 'a new link_request').not.toBe(form?.hidden.link_request);
+      const replay = await b.postForm(String(form?.action), { ...form?.hidden, password });
+      expect(replay.status, 'the spent link_request').toBe(400);
+      expect(await identitiesOf(request, user.id)).toEqual([]);
+    });
+
+    test('a grant holder never signs in by federation', async ({ playwright, request }) => {
+      const email = authOptional('GRANT_HOLDER_EMAIL');
+      test.skip(email === null, 'needs GRANT_HOLDER_EMAIL: a tenant A user with a platform-admin grant');
+      for (const linkRule of ['verified-email', 'confirm-password'] as const) {
+        const { kc, realm } = await idp(playwright);
+        const p = await provider(request, undo, realm, { linkRule });
+        const account = await kc.user(realm, String(email), true);
+        const { run } = await signsIn(playwright, kc, p, account);
+        expect(run.code, linkRule).toBeNull();
+        expect(confirmForm(run.callback), `${linkRule}: no confirmation page either`).toBeNull();
+        expect(failedNotice(run.callback), linkRule).toBe(true);
+        await auditWith(request, 'sign-in.failed', { reason: 'grant-holder', provider: p.name });
+      }
     });
 
     test('an identity with no account is refused', async ({ playwright, request }) => {
@@ -550,15 +586,32 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       expect((await deliver(b, withParam(callback, 'state', null))).callback.status).toBe(400);
     });
 
-    test('a code from another start is refused', async ({ playwright, request }) => {
+    test('a second start in the same browser replaces the first', async ({ playwright, request }) => {
+      // One start per browser and tenant (C6): the second start's cookie replaces the first's.
+      // Code injection with a valid binding is kn-identity's KI-it case.
       const { kc, p, account } = await linked(playwright, request);
       const b = await browser(playwright);
       const first = await start(b, p.method);
       const second = await start(b, p.method);
-      const secondCallback = await atKeycloak(kc, second.idp, account);
-      const swapped = await deliver(b, withParam(secondCallback, 'state', stateOf(first)));
-      expect(swapped.code, 'PKCE and nonce bind the code to its own start').toBeNull();
-      expect(failedNotice(swapped.callback)).toBe(true);
+      const firstCallback = await atKeycloak(kc, first.idp, account);
+      const stale = await deliver(b, firstCallback);
+      expect(stale.code).toBeNull();
+      expect(stale.callback.status).toBe(400);
+      expect((await deliver(b, await atKeycloak(kc, second.idp, account))).code, 'the second start completes').not.toBeNull();
+    });
+
+    test("a callback at another provider's redirect URI is refused", async ({ playwright, request }) => {
+      const { kc, p, account } = await linked(playwright, request);
+      const other = await idp(playwright);
+      const q = await provider(request, undo, other.realm);
+      const b = await browser(playwright);
+      const s = await start(b, p.method);
+      const callback = await atKeycloak(kc, s.idp, account);
+      const elsewhere = callback.replace(`/federation/callback/${p.name}`, `/federation/callback/${q.name}`);
+      const refused = await deliver(b, elsewhere);
+      expect(refused.code).toBeNull();
+      expect(refused.callback.status).toBe(400);
+      expect((await deliver(b, callback)).code, 'the state was not spent').not.toBeNull();
     });
 
     test('an iss parameter of another issuer is refused', async ({ playwright, request }) => {
@@ -577,7 +630,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const { realm, p } = await linked(playwright, request);
       const b = await browser(playwright);
       const s = await start(b, p.method);
-      const url = new URL(`${env.issuer}/federation/callback`);
+      const url = new URL(callbackUri(p.name));
       url.searchParams.set('error', 'access_denied');
       url.searchParams.set('error_description', '<b>leaked text</b>');
       url.searchParams.set('state', stateOf(s));

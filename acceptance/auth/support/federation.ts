@@ -68,11 +68,15 @@ export interface Realm {
 
 /** Keycloak's admin REST API over its own request context (its certificate is accepted here only). */
 export class Keycloak {
-  private constructor(readonly request: APIRequestContext, private token: string) {}
+  private constructor(
+    readonly request: APIRequestContext,
+    private readonly playwright: PlaywrightWorkerArgs['playwright'],
+    private token: string,
+  ) {}
 
   static async open(playwright: PlaywrightWorkerArgs['playwright']): Promise<Keycloak> {
     const request = await playwright.request.newContext({ ignoreHTTPSErrors: true });
-    const kc = new Keycloak(request, '');
+    const kc = new Keycloak(request, playwright, '');
     await kc.login();
     return kc;
   }
@@ -102,7 +106,8 @@ export class Keycloak {
   }
 
   /**
-   * A new realm with one confidential client whose redirect URI is `redirectUri`. The realm allows
+   * A new realm with one confidential client whose redirect URIs match `redirectUri` (a
+   * `…/federation/callback/*` pattern: each provider has its own, spec §1). The realm allows
    * duplicate emails, so a case can make two IdP accounts with one address.
    */
   async realm(redirectUri: string): Promise<Realm> {
@@ -141,6 +146,14 @@ export class Keycloak {
     expect(changed.status).toBe(204);
   }
 
+  /**
+   * A fresh cookie jar for one login at Keycloak: Keycloak's SSO cookies from an earlier login would
+   * answer the next authorization without a form, and sign in the earlier account.
+   */
+  loginContext(): Promise<APIRequestContext> {
+    return this.playwright.request.newContext({ ignoreHTTPSErrors: true });
+  }
+
   dispose(): Promise<void> { return this.request.dispose(); }
 }
 
@@ -157,9 +170,9 @@ export interface Provider {
   readonly methodId: string;
 }
 
-/** The tenant's redirect URI for federation: `I/federation/callback`. */
-export function callbackUri(issuer: string = env.issuer): string {
-  return `${issuer}/federation/callback`;
+/** A provider's redirect URI: `I/federation/callback/<provider name>`; `*` for Keycloak's pattern. */
+export function callbackUri(provider: string, issuer: string = env.issuer): string {
+  return `${issuer}/federation/callback/${provider}`;
 }
 
 /** Waits until the provider's discovery wrote an outcome other than `pending`; returns its attributes. */
@@ -287,18 +300,26 @@ export async function start(browser: Browser, method: string, issuer: string = e
  * callback URL Keycloak redirects to (Kelta's `I/federation/callback?code&state&iss`).
  */
 export async function atKeycloak(kc: Keycloak, idp: URL, user: IdpUser): Promise<string> {
-  let answer = await kc.request.get(toKeycloak(idp.toString()), { maxRedirects: 0, failOnStatusCode: false });
-  for (let hop = 0; hop < 4 && answer.status() >= 300 && answer.status() < 400; hop += 1) {
-    answer = await kc.request.get(toKeycloak(String(answer.headers().location)), { maxRedirects: 0, failOnStatusCode: false });
+  const jar = await kc.loginContext();
+  try {
+    let answer = await jar.get(toKeycloak(idp.toString()), { maxRedirects: 0, failOnStatusCode: false });
+    // Follow only redirects that stay on Keycloak; one that leaves it is the callback.
+    for (let hop = 0; hop < 4 && answer.status() >= 300 && answer.status() < 400; hop += 1) {
+      const location = String(answer.headers().location);
+      if (!location.startsWith(keycloak.issuerOrigin) && !location.startsWith(keycloak.url)) return location;
+      answer = await jar.get(toKeycloak(location), { maxRedirects: 0, failOnStatusCode: false });
+    }
+    const html = await answer.text();
+    const action = html.match(/<form\b[^>]*\bid="kc-form-login"[^>]*\baction="([^"]+)"/)?.[1];
+    expect(action, `Keycloak's login form: ${html.slice(0, 200)}`).toBeDefined();
+    const posted = await jar.post(toKeycloak(String(action).replace(/&amp;/g, '&')), {
+      form: { username: user.username, password: user.password, credentialId: '' }, maxRedirects: 0, failOnStatusCode: false,
+    });
+    expect([302, 303], `Keycloak's answer to the login: ${(await posted.text()).slice(0, 200)}`).toContain(posted.status());
+    return String(posted.headers().location);
+  } finally {
+    await jar.dispose();
   }
-  const html = await answer.text();
-  const action = html.match(/<form\b[^>]*\bid="kc-form-login"[^>]*\baction="([^"]+)"/)?.[1];
-  expect(action, `Keycloak's login form: ${html.slice(0, 200)}`).toBeDefined();
-  const posted = await kc.request.post(toKeycloak(String(action).replace(/&amp;/g, '&')), {
-    form: { username: user.username, password: user.password, credentialId: '' }, maxRedirects: 0, failOnStatusCode: false,
-  });
-  expect([302, 303], `Keycloak's answer to the login: ${(await posted.text()).slice(0, 200)}`).toContain(posted.status());
-  return String(posted.headers().location);
 }
 
 /** The callback URL with its `state` (or another member) replaced. */

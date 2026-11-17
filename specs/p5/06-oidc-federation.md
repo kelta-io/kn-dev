@@ -3,8 +3,10 @@
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
 > drafted 2026-11-17). Not built. **Security slice**: the reviewer bot reviews this spec on its PR,
 > and §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
-> vault capability, `crates/core-authz/` and the sign-in data route; the test CA bundle) and wait
-> for Craig's review (CLAUDE.md rule 10).
+> vault capability, `crates/core-authz/` and the sign-in data route; the discovery job
+> `crates/kn-core/src/federation/` and the hook `crates/core-metadata/src/oidc_providers.rs`, which
+> join `.github/security-paths.yaml` in the PR that adds them; the test CA bundle and
+> `compose/keycloak/`, which joins the list too) and wait for Craig's review (CLAUDE.md rule 10).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-dev (monorepo directories) ·
 > **Extractor session:** p5/06 extraction, 2026-11-17 · **Implementer session:** —
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
@@ -19,7 +21,8 @@ prefixes: KI = `kn-identity/crates/kn-identity/src`, I = a tenant issuer (`<issu
 Inventory row: `identity.oidc-federation`.
 
 A tenant admin connects an external OpenID Connect identity provider (Entra ID, Google Workspace,
-Okta, Keycloak, …) and offers it on the tenant's sign-in page. A user who signs in there is
+Okta, Keycloak, …; one issuer per provider, so a multi-tenant issuer such as Entra's `common` is not
+served) and offers it on the tenant's sign-in page. A user who signs in there is
 signed in to Kelta as the user that identity is linked to. The slice adds:
 
 - the config type `oidc-providers` (issuer, client id, link rule), whose client secret is a vault
@@ -83,8 +86,8 @@ p2/08, p2/19, p2/31). Permissions as `auth-methods`: `readPermission` `VIEW_SETU
 - **System-maintained** fields are written only by `PlatformWriter::OIDC_DISCOVERY` (spec p2/24 Q3).
   The config tree leaves them out (spec p2/20), a plan never shows them, and an API write that names
   one is `400` at its pointer.
-- **Computed attribute** `redirectUri` (a core record extension, spec p3/05 stage B): `I/federation/callback`
-  of the row's tenant, built from the issuer base. The admin registers it at the provider.
+- **Computed attribute** `redirectUri` (a core record extension, spec p3/05 stage B):
+  `I/federation/callback/<name>` of the row's tenant (one redirect URI per provider, RFC 9700 §4.4.2), built from the issuer base. The admin registers it at the provider.
 - **Access attributes** (`x-kn-access`, spec p2/31 R18, R49): `issuer`, `clientId`, `credential`,
   `linkRule`, `emailTrust`. A plan that changes one, or creates or deletes a row, marks the step an
   access step; a PAT applies it only under `config.apply.destructive-by-pat`.
@@ -115,11 +118,20 @@ p2/08, p2/19, p2/31). Permissions as `auth-methods`: `readPermission` `VIEW_SETU
   a profile a method names cannot be deleted (`409` `IN_USE`, `meta.dependants`).
 - **The lockout guard** (p5/02 C3, amended by its decided Q2). At commit, the tenant has at least
   one *usable* method: enabled, `userTypes` holds `INTERNAL`, its kind needs no provider or its
-  provider is ready, and `profiles` is absent or names a profile that holds `MANAGE_USERS`.
+  provider is ready and names a credential that is active and holds a secret, and `profiles` is
+  absent or names a profile that holds `MANAGE_USERS` and that some `ACTIVE` `INTERNAL` user holds.
   Otherwise `409` `AUTH_METHODS_LOCKOUT`. It runs, as the commit-stage check p5/02 defined, on every
-  transaction that writes `auth-methods`, an `oidc-providers` row's `issuer`, `profiles`, profile
-  grants or `permissions`. A plan checks its end state. The discovery job only makes a provider
-  ready, never unready (C4), so it never trips the guard.
+  transaction that writes `auth-methods`, an `oidc-providers` row's `issuer` or `credential`,
+  `credentials`, `profiles`, profile grants, `permissions`, or a user's `profileId` or `status`. A
+  plan checks its end state. The discovery job only makes a provider ready, never unready (C4), so
+  it never trips the guard.
+- **What the guard does not see.** Links live in kn-identity's schema (D3), so the guard cannot tell
+  whether an admin can still *reach* an `oidc` method: an SSO-only tenant whose provider has
+  `linkRule: confirm-password` and no usable password method can make no new link (C12). This is
+  accepted: the admin page of `auth-methods` warns when the last usable password method is
+  disabled while an `oidc` method's provider has `confirm-password`, and a platform admin restores a
+  locked-out tenant by resetting its `password` method to the packaged row (the cross-tenant
+  `…/admin/tenants/{id}/config/item-resets`, spec p2/41).
 - **The page section** (KIT `signin.html`) for an `oidc` method is a form, so the start is a post
   bound to the pending request:
 
@@ -139,8 +151,8 @@ p2/08, p2/19, p2/31). Permissions as `auth-methods`: `readPermission` `VIEW_SETU
 - **Notices.** After a failed federated sign-in the sign-in page shows `.alert-error`
   `#federation-failed` with `module.kn-identity.sign-in.federation-failed` ("Sign-in with
   {method} did not complete. Try again or use another method."), one text for every reason (R9).
-- **`idp_hint`** on `I/oauth2/authorize` names a method by `name`. When that method is offered to
-  `INTERNAL` and its provider is ready, kn-identity skips the page and starts that method directly
+- **`idp_hint`** on `I/oauth2/authorize` names a method by `name`. When that method is enabled,
+  offered to `INTERNAL` and its provider is ready, kn-identity skips the page and starts that method directly
   (a `303` to the provider). Any other value is ignored and the page renders; it is never an error,
   and it is never echoed.
 
@@ -246,26 +258,33 @@ All three routes are under `I`, served through the existing public route `identi
    `clientId`, the pending request's id, `sha256(binding)`, `nonce`, the verifier, `createdAt` and
    `expiresAt = min(pending request's expiry, now + identity.federation.state-ttl-seconds)`
    (09a's KV rules: expiry in the value, single use by purge at the read revision).
-4. It sets the federation cookie: the session cookie's name plus `-fed`, the binding value,
-   `HttpOnly`, `Secure` on https, **`SameSite=Lax` always** (whatever
-   `identity.session.cookie-same-site` says: the callback is a top-level navigation from the
-   provider's site), `Path=<path of I>/federation/`, `Max-Age` the state's TTL.
+4. It sets the federation cookie: the session cookie's name plus `-fed` (on https
+   `__Host-<name>-<tenant id>-fed`, p1/09a C30, so one per tenant), the binding value, `HttpOnly`,
+   `Secure` on https, **`SameSite=Lax` always** (whatever `identity.session.cookie-same-site` says:
+   the callback is a top-level navigation from the provider's site), **`Path=/`** and no `Domain`
+   (RFC 6265bis requires both of a `__Host-` cookie, and a browser silently drops one that has
+   another path), `Max-Age` the state's TTL. One start per browser and tenant: a second start
+   replaces the cookie, so the first start's callback fails step 2 of the callback (a second tab
+   abandons the first).
 5. It answers `303` to `authorizationEndpoint` with its own query kept and `response_type=code`,
-   `client_id`, `redirect_uri` (`I/federation/callback`), `scope` (the provider's, space-joined),
-   `state`, `nonce`, `code_challenge` (S256 of the verifier), `code_challenge_method=S256`, and
-   `prompt=login` when the pending request has `prompt=login` or `max_age=0`. Nothing else of the
-   pending request (no `login_hint`, no client id) is sent to the provider.
+   `client_id`, `redirect_uri` (`I/federation/callback/<provider name>`), `scope` (the provider's,
+   space-joined), `state`, `nonce`, `code_challenge` (S256 of the verifier),
+   `code_challenge_method=S256`, `prompt=login` when the pending request has `prompt=login`, and
+   `max_age` when it has one. The state records which of the two it sent (`freshAuthAfter`: the
+   earliest acceptable `auth_time`). Nothing else of the pending request (no `login_hint`, no client
+   id) is sent to the provider.
 
-**2. Callback** (`GET I/federation/callback?code|error, state, iss`):
+**2. Callback** (`GET I/federation/callback/<provider name>?code|error, state, iss`):
 
 1. `state` is looked up by its hash. Missing, expired or already taken: the "Sign-in error" page
    (`400`), `sign-in.failed` reason `federation-state-invalid` (user `null`). Nothing else runs.
-2. The state's tenant must be the URL's tenant, and `sha256(federation cookie)` must equal its
-   binding. Otherwise the "Sign-in error" page (`400`), reason `federation-state-invalid`, and
+2. The state's tenant must be the URL's tenant, its provider the URL's provider name, and
+   `sha256(federation cookie)` must equal its binding. Otherwise the "Sign-in error" page (`400`), reason `federation-state-invalid`, and
    **the state is not taken**: a forged callback in another browser or at another tenant cannot
    spend the user's real one.
-3. The state is taken (single use). Every later outcome, success or failure, has spent it, and the
-   federation cookie is cleared.
+3. The state is taken (single use). Every later outcome, success or failure, has spent it. The
+   federation cookie stays only when the callback ends on the confirmation page (C12), which checks
+   it again; every other outcome clears it.
 4. `iss`: present, it must equal the provider's `issuer`; absent, it is refused when the state's
    provider has `issParameterSupported` (RFC 9207 §2.4). Reason `idp-mix-up`.
 5. `error` present: no token request; reason `idp-error` with `idpError` the value when it is one
@@ -282,7 +301,16 @@ All three routes are under `I`, served through the existing public route `identi
    reason `idp-token-refused`. The provider's access and refresh tokens are discarded unread.
 9. **ID token checks** (C9). A failure is reason `id-token-invalid` with `check` the first failed
    check's name.
-10. **Link resolution** (C10–C13), then success or a refusal.
+10. **Link resolution** (C10–C13): the user the identity names, or a refusal.
+11. **The offer check**, on the resolved user before any link is written or session opened: the
+    user's `userType` is in the method's `userTypes` and its `profiles` is absent or holds the
+    user's profile. Otherwise reason `method-not-offered` (user set). A refused sign-in writes no
+    link.
+
+No transaction or lock is held across the capability read, the token request or the JWKS fetch
+(rule 8). Link resolution's reads, the link insert, `federated-identity.linked`, the session and
+`lastSignInAt` are written in one `TenantTx` under the user's `UserLock` (09b), which re-reads the
+link: an unlink that committed first wins, and `DELETE` takes the same lock.
 
 Every refusal from step 4 on renders the sign-in page for the pending request, if it is still
 open, with `#federation-failed` (status `200`), else the "Sign-in error" page (`400`); it waits
@@ -291,12 +319,25 @@ reason, the provider, and the user when one was identified.
 
 **Success** completes the pending request exactly as a successful password post does (09a, 09b):
 a new session (its value gains `authMethod` and `federatedIdentity`, the link's id), the session
-cookie, `POST /internal/users/{userId}/logins`, the code, and the `302` to the client. It does not
+cookie, `POST /internal/users/{userId}/logins`, the code, and the `303` to the client. The
+session's `auth_time` is the ID token's `auth_time` when it has one, never later than now, else
+now. It does not
 restart `authorize_url`, so a `SameSite=Strict` session cookie, which the browser withholds from a
 cross-site redirect chain, cannot break it. `sign-in.succeeded` carries `method` `federation` and
 `authMethod` the method's name (p5/02 C11) and `provider`. The link's `lastSignInAt` is stamped.
 
-**3. Confirmation** (`POST I/federation/confirm`, form `link_request`, `password`): see C12.
+**3. Confirmation** (`POST I/federation/confirm`, form `link_request`, `password`; C12):
+
+1. `link_request` is looked up by its hash; missing, expired or taken: the "Sign-in error" page
+   (`400`), reason `federation-state-invalid`.
+2. Its tenant must be the URL's and `sha256(federation cookie)` its binding, else the same `400`,
+   and the request is not taken (as callback step 2).
+3. The request is taken. The password is checked by the password path (C12).
+4. A wrong password renders the confirmation page again with a new `link_request` (same identity,
+   user, pending request and binding; the TTL is not extended past the first one's expiry) until
+   the account locks; a locked account ends on the sign-in page with `#federation-failed`.
+5. Success runs the offer check and the transaction above, clears the federation cookie and
+   completes the sign-in.
 
 ### ID token checks (C9)
 
@@ -307,11 +348,12 @@ In this order, on the compact JWS from the token response (OIDC Core 3.1.3.7):
 | `alg` | the protected header's `alg` is in the provider's `idTokenSigningAlgs`; never `none`, never an `HS*` (the client secret is never a verification key); `crit` absent. |
 | `signature` | verifies under a key of the provider's JWKS whose `kid` matches the header's (or the only key of a matching `kty` when the header has no `kid`), `use` absent or `sig`, `alg` absent or equal. |
 | `iss` | equals the state's `issuer` byte for byte. |
-| `aud` | a string equal to `clientId`, or an array that holds it; when the array has another member, `azp` must equal `clientId`. |
+| `aud` | a string equal to `clientId`, or an array whose only member is `clientId` (another audience is refused: OIDC Core 3.1.3.7 step 3, the client trusts no other). |
 | `azp` | when present, equals `clientId`. |
 | `exp` | a number later than now minus `identity.federation.clock-skew-seconds`. |
 | `iat` | a number, not later than now plus the skew, not earlier than now minus `identity.federation.max-id-token-age-seconds`. |
 | `nonce` | a string equal to the state's nonce (constant-time compare). |
+| `auth_time` | when the start sent `prompt=login` or `max_age`: present, a number, not earlier than the state's `freshAuthAfter` minus the skew (OIDC Core 3.1.2.1). |
 | `sub` | a non-empty string of at most 255 ASCII characters (OIDC Core 2). |
 
 **The JWKS** is fetched through `kn-egress` (timeout `identity.federation.token-timeout-ms`, cap
@@ -334,7 +376,10 @@ asked.
 `UNIQUE (tenant_id, issuer, subject)`; `UNIQUE (tenant_id, issuer, user_id)`; `FOREIGN KEY
 (tenant_id, user_id) REFERENCES platform_user (tenant_id, id) ON DELETE RESTRICT`. A user's
 anonymization (spec p1/06) deletes their rows in the same transaction (a `users` effect that
-kn-identity's schema owns, like the password credential's).
+kn-identity's schema owns, like the password credential's). A link is found by (`issuer`,
+`subject`): deleting a provider keeps its links (the delete is restricted only by the methods that
+name it), and a new provider of the same issuer, the same IdP, finds them again and rewrites
+`provider` at the next sign-in. An admin removes links with the route below.
 
 **Routes** (JSON:API 1.1, type `federated-identities`, on the issuer base like `claim-links`;
 kn-protocol `openapi/identity/federated-identities.yaml`). A new kn-identity edge route
@@ -347,7 +392,7 @@ kn-protocol `openapi/identity/federated-identities.yaml`). A new kn-identity edg
   served (it is the IdP's identifier for the person, and nothing needs it).
 - `DELETE I/federated-identities/{id}` — the caller's own, or with `MANAGE_USERS` another user's,
   except a grant holder's, which only that user or a platform admin may remove (spec p1/06 finding
-  1). `204`. It ends the sessions whose `federatedIdentity` is that row (09b's session end, with
+  1; a grant holder's link signs nobody in, C13, but removing it is still theirs). `204`. It ends the sessions whose `federatedIdentity` is that row (09b's session end, with
   the edge's markers), and is audited `federated-identity.unlinked`.
 - Another tenant's id, or one the caller may not see, is `404`. A PAT may read and delete; no route
   creates a link (links are made only by proof at sign-in), so none carries `credential-issuance`.
@@ -393,6 +438,9 @@ Design call 11 (README): real software, pinned by digest, no case reaches the in
   only the Phase 5 test overlays include Keycloak.
 - **Address.** `KN_PHASE=5` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
   `keycloak:8443` to `net.egress.allowed-hosts` (exact host and port), keeping its entries.
+- **Security path.** `compose/keycloak/` holds a CA that core and kn-identity trust in the test
+  overlays: the PR that adds it lists it in `.github/security-paths.yaml`, beside
+  `/compose/mailpit-relay/`.
 - **The suite reaches Keycloak** at `KEYCLOAK_URL` (default `https://localhost:8443`): its admin
   API, and the browser leg of a sign-in, where the helper sends each `https://keycloak:8443/…` URL
   to `KEYCLOAK_URL` instead (the host cannot resolve `keycloak`; Keycloak's fixed hostname keeps
@@ -439,18 +487,18 @@ Design call 11 (README): real software, pinned by digest, no case reaches the in
 | C3 | **The secret is a vault credential** of type `oidc-client`, bound to `issuer` and `clientId`, opened only by the capability `identity.oidc-client`, once per callback. Today it is an `enc:v1` field decrypted by kelta-auth and cached with the registration for 5 minutes. | yes (a credential instead of an attribute) | Rule 5; spec p3/05. A changed issuer cannot reuse the old secret. |
 | C4 | **Discovery is an outbound job after the save**, with codes, retries, a stale-result guard, and the last good endpoints kept on failure; there are no endpoint overrides; a provider is offered only when ready. A rediscovery is an action (`oidc-provider-discoveries`). | yes | No network call inside a write's transaction (a config apply holds the tenant's locks). Today kelta-auth re-runs discovery at login with admin overrides first; one source of endpoints is simpler, and every OIDC provider publishes discovery. |
 | C5 | **A method whose provider is not ready is not offered**, and the lockout guard does not count it. | yes | A button that cannot work is not shown; an admin cannot lock users out behind an IdP never reached. |
-| C6 | **The start is a POST bound to the pending request and the browser**, and the callback checks a dedicated `SameSite=Lax` federation cookie. Today Spring keeps the request in the HTTP session. | markup: a form per method | Login CSRF (RFC 6749 §10.12) and mix-up between browsers; works whatever `identity.session.cookie-same-site` is. |
+| C6 | **The start is a POST bound to the pending request and the browser**, and the callback checks a dedicated `SameSite=Lax`, `Path=/` federation cookie, one start per browser and tenant. Today Spring keeps the request in the HTTP session. | markup: a form per method | Login CSRF (RFC 6749 §10.12) and mix-up between browsers; works whatever `identity.session.cookie-same-site` is. |
 | C7 | **The federation state is single use, server-side, short-lived, and bound to the tenant**, and a mismatched callback does not spend it. | yes | Replay and cross-tenant use refused (README → Definition of done). |
-| C8 | **PKCE S256 on every start**, even for a confidential client, and RFC 9207 `iss` checked. | no (to Kelta clients) | OAuth 2.1 / RFC 9700 §2.1.1 and §4.4: code injection and mix-up. |
-| C9 | **The ID token checks are listed and closed**: allowed algorithms only (no `none`, no `HS*`), `azp` with several audiences, a bounded `iat`, constant-time `nonce`, a JWKS refetch on an unknown `kid` that is rate-limited. Identity data comes from the ID token only; userinfo is not called. | yes (refusals) | Today Spring's defaults (RS256 only, userinfo merged in). |
+| C8 | **PKCE S256 on every start**, even for a confidential client; one redirect URI per provider, matched against the state; RFC 9207 `iss` checked; `prompt=login` and `max_age` forwarded and checked through `auth_time`. | no (to Kelta clients) | OAuth 2.1 / RFC 9700 §2.1.1 and §4.4: code injection and mix-up, also for an IdP without RFC 9207; OIDC Core 3.1.2.1: a client's fresh-authentication request is honoured end to end. |
+| C9 | **The ID token checks are listed and closed**: allowed algorithms only (no `none`, no `HS*`), `aud` the client alone, a bounded `iat`, `auth_time` when fresh authentication was asked, constant-time `nonce`, a JWKS refetch on an unknown `kid` that is rate-limited. Identity data comes from the ID token only; userinfo is not called. | yes (refusals) | Today Spring's defaults (RS256 only, userinfo merged in). |
 | C10 | **Federated identities link (issuer, `sub`) to a user**, and a linked identity signs in by its link alone. Today every federated sign-in finds or creates the user by the email claim, with no link. | yes | An email changes and can be reassigned at an IdP; `sub` is the stable identifier (OIDC Core 2). |
-| C11 | **An unlinked identity joins an existing user only on proof**: an email the IdP verified (`email_verified: true`, or `emailTrust: asserted`), equal to the user's email (ASCII case-insensitive), and the provider's `linkRule`: `verified-email` links at once, `confirm-password` (the default) asks for the user's Kelta password (C12), `never` refuses. A user who is not `ACTIVE` or already has an identity of that issuer is refused. Today any email claim takes over the account with that email. | yes | README design call 6. Today's rule lets any IdP a tenant adds sign in as any user, admins included. |
-| C12 | **Confirmation by password.** Link resolution that needs it renders the confirmation page: `I/federation/confirm` with a new single-use `link_request` (`KN_IDENTITY_PENDING` `l.<sha256(id)>`, the verified identity, the user, the pending request, the federation cookie's binding, TTL `identity.federation.link-confirm-ttl-seconds`), the user's email masked, one password field. The post runs the password path of p5/02 and 09a exactly (dummy hashes, the type and profiles checks, lockout, failure count, `identity.sign-in.min-failure-ms`); success writes the link (`linked_via` `confirm-password`) and completes the sign-in; a failure re-renders the page until lockout. The password kind must be offered to the user (else `method-not-offered`). | yes | The user proves they own the account, which also covers an IdP that lies about verification. |
-| C13 | **A grant holder is linked only by confirmation**, whatever the rule. | yes | Spec p1/06 finding 1: no credential-setting flow runs for a grant holder unless the user or a platform admin starts it. |
+| C11 | **An unlinked identity joins an existing user only on proof**: an email the IdP verified (`email_verified: true`, or `emailTrust: asserted`), equal to the user's email (ASCII case-insensitive), and the provider's `linkRule`: `verified-email` links at once, `confirm-password` (the default) asks for the user's Kelta password (C12), `never` refuses. A user who is not `ACTIVE` (`user-not-active`), already has an identity of that issuer (`already-linked`) or is a grant holder (C13) is refused; a linked user who is not `ACTIVE` is refused too. Today any email claim takes over the account with that email. | yes | README design call 6. Today's rule lets any IdP a tenant adds sign in as any user, admins included. |
+| C12 | **Confirmation by password.** Link resolution that needs it renders the confirmation page: `I/federation/confirm` with a new single-use `link_request` (`KN_IDENTITY_PENDING` `l.<sha256(id)>`, the verified identity, the user, the pending request, the federation cookie's binding, TTL `identity.federation.link-confirm-ttl-seconds`), the user's email masked, one password field. The post is bound to the browser by the federation cookie, which the callback keeps for it, and runs the password path of p5/02 and 09a exactly (dummy hashes, the type and profiles checks, lockout, failure count, `identity.sign-in.min-failure-ms`); success writes the link (`linked_via` `confirm-password`) and completes the sign-in; a failed post spends its `link_request` and renders a new one until lockout (§1 → Confirmation). The password kind must be offered to the user (else `method-not-offered`). | yes | The user proves they own the account, which also covers an IdP that lies about verification. |
+| C13 | **A grant holder never signs in by federation.** An unlinked identity whose email matches a grant holder is refused (`grant-holder`, no link written, whatever the rule); a linked identity of a user who holds a platform-admin grant now is refused the same way at every sign-in, so a grant given later does not reach the tenant's IdP. The links stay (listed, removable); they sign in again only once the grant ends. | yes | Spec p1/06 finding 1 and Terms: no tenant confers platform authority. A link hands a credential to whoever runs the tenant's IdP; a one-time confirmation does not control what that IdP does later. |
 | C14 | **Admins list and remove links**; removing one ends the sessions it opened. No API creates a link. | yes | Today there is nothing to list: no link exists. A leaver's IdP account must stop opening sessions. |
-| C15 | **`profiles` on `auth-methods`** restricts a method to some profiles; the lockout guard requires a usable method open to a `MANAGE_USERS` profile, rechecked on profile, grant and permission writes. A password attempt outside the method's profiles fails like p5/02's type check. | yes | p5/02's decided Q2 (break-glass). |
+| C15 | **`profiles` on `auth-methods`** restricts a method to some profiles; the lockout guard requires a usable method open to a `MANAGE_USERS` profile some `ACTIVE` user holds, rechecked on credential, profile, grant, permission and user profile or status writes. A password attempt outside the method's profiles fails like p5/02's type check; a federated sign-in fails the offer check (callback step 11). | yes | p5/02's decided Q2 (break-glass). |
 | C16 | **An `oidc` method may be the only internal method** (p5/02 Q2): the guard counts any usable method. | yes | "SSO only" tenants. |
-| C17 | **Audit** (spec p2/11): `sign-in.succeeded` gains `method` `federation` and `provider`; `sign-in.failed` gains the reasons `federation-state-invalid`, `idp-mix-up`, `idp-error` (with `idpError`), `idp-token-refused`, `id-token-invalid` (with `check`), `provider-unavailable`, `email-unverified`, `no-account`, `link-not-allowed`, `already-linked`, `link-confirm-failed`, and `provider`; new `federated-identity.linked` (`via`) and `federated-identity.unlinked` (actor, `reason` `admin` or `self`); `oidc-providers` changes are config history. The entries never hold a token, a code, `state`, `nonce`, `sub` or `error_description`. | yes (audit API) | README → Definition of done: each sign-in outcome is an audit entry. |
+| C17 | **Audit** (spec p2/11): `sign-in.succeeded` gains `method` `federation` and `provider`; `sign-in.failed` gains the reasons `federation-state-invalid`, `idp-mix-up`, `idp-error` (with `idpError`), `idp-token-refused`, `id-token-invalid` (with `check`), `provider-unavailable`, `email-unverified`, `no-account`, `link-not-allowed`, `already-linked`, `grant-holder`, `user-not-active`, `link-confirm-failed`, and the details `provider` and `authMethod` (the method's name, when known: also on p5/02's `method-not-offered` for a password post); a reason with no user coalesces per (tenant, address, reason) as p2/11's `unknown-login`, one with a user per user as `wrong-password`; the IdP's `email` is never the entry's login; new `federated-identity.linked` (`via`) and `federated-identity.unlinked` (actor, `reason` `admin` or `self`); `oidc-providers` changes are config history. The entries never hold a token, a code, `state`, `nonce`, `sub` or `error_description`. | yes (audit API) | README → Definition of done: each sign-in outcome is an audit entry. |
 | C18 | **Discovery and the token and JWKS calls go through `kn-egress`**: `https` only, the `net.egress.*` policy, no redirect, the timeouts and caps above. | yes (codes) | Spec p3/05 C18; R3, R7. Today the guard allows `http` and a private range by an env var. |
 | C19 | **The pending `PENDING_ACTIVATION` redirect and the invite mail on first sign-in go** with JIT to slice 07. | yes | Slice 07 owns provisioning. |
 
@@ -491,7 +539,7 @@ slice would raise. Design calls (recommended; no decision needed unless Craig di
   slice closes.
 - **D5. One identity per user per issuer**, and one user per identity. A second account at the same
   IdP is a second user.
-- **D6. The federation cookie is its own `SameSite=Lax` cookie** (C6), so a tenant that sets the
+- **D6. The federation cookie is its own `SameSite=Lax`, `Path=/` cookie** (C6), so a tenant that sets the
   session cookie `Strict` keeps federation working, and the success answer issues the code without
   a second same-origin hop.
 - **D7. The secret's credential type is kn-identity's** (`module:kn-identity`): its consumer owns it,
@@ -524,14 +572,14 @@ defects), on `postgres` and `nats`.
 | R10, C5 | `fed › refusals › a method disabled after the start is refused at the callback` | black-box |
 | R11, C10 | `fed › sign-in › a linked user signs in at Keycloak and gets a code`; `fed › linking › a linked identity stays linked when its email changes at the IdP` | black-box |
 | R12 | `fed › refusals › a suspended user cannot sign in with a linked identity, and a reactivated one can` | black-box |
-| C6, C7 | `fed › refusals › a replayed callback is refused`; `fed › refusals › a callback in another browser is refused and does not spend the state`; `fed › refusals › a callback at another tenant's issuer is refused`; `fed › refusals › a tampered state is refused`; `fed › refusals › an expired start is refused`; `KI-it::state_is_taken_once_under_concurrency` | black-box; kn-identity |
-| C8 | `fed › refusals › a code from another start is refused`; `fed › refusals › an iss parameter of another issuer is refused`; `KI-it::a_missing_iss_is_refused_when_supported`; `KI-it::the_start_sends_s256_and_nothing_of_the_pending_request` | black-box; kn-identity |
+| C6, C7 | `KI-it::the_federation_cookie_is_host_prefixed_lax_and_path_root` (the exact `Set-Cookie`); `fed › refusals › a replayed callback is refused`; `fed › refusals › a callback in another browser is refused and does not spend the state`; `fed › refusals › a callback at another tenant's issuer is refused`; `fed › refusals › a tampered state is refused`; `fed › refusals › an expired start is refused`; `KI-it::state_is_taken_once_under_concurrency` | black-box; kn-identity |
+| C8 | `fed › refusals › a second start in the same browser replaces the first`; `fed › refusals › an iss parameter of another issuer is refused`; `fed › refusals › a callback at another provider's redirect URI is refused`; `KI-it::a_code_from_another_start_fails_pkce_or_nonce`; `KI-it::a_missing_iss_is_refused_when_supported`; `KI-it::the_start_sends_s256_and_nothing_of_the_pending_request`; `KI-it::max_age_and_prompt_login_require_a_fresh_auth_time`; `KI-it::the_session_auth_time_is_the_idps` | black-box; kn-identity |
 | C3, C7 | `fed › refusals › an inactive credential is provider-unavailable at the callback` | black-box |
 | C11 | `fed › linking › an unverified email never links`; `fed › linking › emailTrust asserted links an address the IdP did not verify`; `fed › linking › link rule never refuses an unlinked identity`; `fed › linking › verified-email links on the first sign-in`; `fed › linking › an identity with no account is refused`; `fed › linking › one identity per user per provider`; `KI-it::email_match_is_ascii_case_insensitive_only` | black-box; kn-identity |
-| C12 | `fed › linking › confirm-password links only after the user's password`; `KI-it::confirmation_runs_the_password_path` (dummy hashes for a type not offered, lockout, floor) | black-box; kn-identity |
-| C13 | `fed › linking › a grant holder is linked only after their password, whatever the rule` | black-box |
-| C14 | `fed › linking › an admin lists and unlinks a user's identities`; `fed › linking › unlinking ends the sessions the identity opened`; `fed › linking › a member cannot list or unlink another user's identities`; `fed › linking › another tenant cannot see a tenant's identity`; `KI-it::a_grant_holders_link_is_removed_only_by_them_or_a_platform_admin`; `KI-it::anonymization_deletes_links` | black-box; kn-identity |
-| C15 | `fed › sign-in › a method's profiles limit who may use it`; `fed › sign-in › a write that leaves no method for MANAGE_USERS is a lockout`; `kn_core::authz_it::auth_methods::profile_and_grant_writes_run_the_guard`, `::a_profile_a_method_names_cannot_be_deleted` | black-box; kn-core |
+| C12 | `fed › linking › confirm-password links only after the user's password`; `fed › linking › a confirmation from another browser is refused`; `fed › linking › a confirmation is single use`; `KI-it::an_expired_link_request_is_refused`; `KI-it::confirmation_runs_the_password_path` (dummy hashes for a type not offered, lockout, floor) | black-box; kn-identity |
+| C13 | `fed › linking › a grant holder never signs in by federation`; `KI-it::a_grant_given_after_the_link_refuses_the_link` | black-box; kn-identity |
+| C14 | `fed › linking › an admin lists and unlinks a user's identities`; `fed › linking › unlinking ends the sessions the identity opened`; `fed › linking › a member cannot list or unlink another user's identities`; `fed › linking › another tenant cannot see a tenant's identity`; `KI-it::a_grant_holders_link_is_removed_only_by_them_or_a_platform_admin`; `KI-it::anonymization_deletes_links`; `KI-it::an_unlink_racing_a_callback_wins`; `KI-it::a_new_provider_of_the_same_issuer_finds_the_links` | black-box; kn-identity |
+| C15 | `fed › sign-in › a method's profiles limit who may use it`; `KI-it::a_portal_user_is_refused_by_an_internal_method_and_not_linked`; `kn_core::authz_it::auth_methods::an_inactive_credential_or_an_unheld_profile_does_not_count`, `::credential_and_user_writes_run_the_guard`; `fed › sign-in › a write that leaves no method for MANAGE_USERS is a lockout`; `kn_core::authz_it::auth_methods::profile_and_grant_writes_run_the_guard`, `::a_profile_a_method_names_cannot_be_deleted` | black-box; kn-core |
 | C16 | `fed › sign-in › the only internal method may be a ready oidc method`; `fed › sign-in › a disabled password method is refused at the post` (p5/02's carried case, finding 17) | black-box |
 | C17 | as R9; `kn_identity::audit::tests::federation_entries_hold_no_secret_or_subject` | black-box; kn-identity unit |
 | C19 | slice 07's cases | — |
@@ -558,7 +606,7 @@ kn-protocol (first, rule 9):
 - core's `setting-definitions.json` (`federation.*`, namespace `federation`);
 - the `event-types` rows and attribute schemas of C17.
 
-kn-core: the collection, hook `oidc-provider-rules`, `PlatformWriter::OIDC_DISCOVERY`, the queue kind
+kn-core: the collection, hook `oidc-provider-rules` (`crates/core-metadata/src/oidc_providers.rs`), `PlatformWriter::OIDC_DISCOVERY`, the discovery job (`crates/kn-core/src/federation/`; both new security paths), the queue kind
 `core.oidc-discovery`, the record extension `redirectUri`, `vault/oidc_client.rs`, the guard's new
 inputs, the sign-in data, migration for `oidc_provider` and `auth_method.profiles`; seeded
 `ui-routes` and `ui-views`. kn-identity: `federation/` (start, callback, confirmation, the ID token
@@ -584,4 +632,27 @@ review finding 1).
 
 ## 9. Review dispositions
 
-None yet: the reviewer bot's findings on this spec's PR are answered here.
+Reviewer bot on kelta-io/kn-dev#636 (review of `38089ed`). Every finding is accepted.
+
+| Finding | Disposition |
+|---|---|
+| B1 blocker: a `__Host-` federation cookie with a sub-path is dropped by browsers | Start step 4: `__Host-<name>-<tenant id>-fed`, `Path=/`, no `Domain` (one per tenant, the name carries the tenant id); D6, C6; `KI-it::the_federation_cookie_is_host_prefixed_lax_and_path_root` checks the exact `Set-Cookie`. |
+| B2 blocker: the cookie is cleared before the confirmation needs it | Callback step 3 keeps it when the callback ends on the confirmation page; §1 → Confirmation checks it, spends a failed `link_request` and renders a new one, clears it on success; C12; cases `a confirmation from another browser is refused`, `a confirmation is single use`, `KI-it::an_expired_link_request_is_refused`. |
+| B3 blocker: a federated sign-in never checks the user against the method's `userTypes` and `profiles` | Callback step 11, the offer check, on the resolved user before any link or session; C15; `KI-it::a_portal_user_is_refused_by_an_internal_method_and_not_linked`. |
+| B4 blocker: a grant holder's link hands platform authority to the tenant's IdP | C13 rewritten: a grant holder never signs in by federation; no link is written, and an existing link of a user granted later is refused at every sign-in (`grant-holder`). C11, C17; `fed › linking › a grant holder never signs in by federation`, `KI-it::a_grant_given_after_the_link_refuses_the_link`. |
+| S1: Keycloak SSO cookies break a second login in one case | `support/federation.ts`: each Keycloak login runs in a fresh request context, and redirects are followed only while they stay on Keycloak. |
+| S2: `a code from another start` fails the binding, not PKCE | Replaced by `fed › refusals › a second start in the same browser replaces the first` (`400`); code injection is `KI-it::a_code_from_another_start_fails_pkce_or_nonce`; C6 states one start per browser and tenant. |
+| S3: the guard counts unusable methods | The guard counts a provider only with an active credential holding a secret, needs a `MANAGE_USERS` profile some `ACTIVE` user holds, and runs on `credentials` and users' `profileId`/`status` writes (p5/02 Q2's list). The `confirm-password` SSO-only gap is stated as accepted, with the admin page's warning and the platform admin's reset (§1 → What the guard does not see). Tests `an_inactive_credential_or_an_unheld_profile_does_not_count`, `credential_and_user_writes_run_the_guard`. |
+| S4: no mix-up defence without RFC 9207 | One redirect URI per provider, `I/federation/callback/<name>`; callback step 2 matches it to the state without spending it; C8; `fed › refusals › a callback at another provider's redirect URI is refused`. |
+| S5: `max_age` and `prompt=login` not honoured | Start step 5 forwards `max_age`; the `auth_time` check (C9 table); the session's `auth_time` is the IdP's; `KI-it::max_age_and_prompt_login_require_a_fresh_auth_time`, `::the_session_auth_time_is_the_idps`. |
+| S6: an unlink can race a callback | The link is re-read and the session written in one `TenantTx` under the user's `UserLock`; `DELETE` takes the same lock; `KI-it::an_unlink_racing_a_callback_wins`. |
+| S7: missing security paths | Status line and §7: `compose/keycloak/`, `crates/kn-core/src/federation/`, `crates/core-metadata/src/oidc_providers.rs` join `.github/security-paths.yaml` in the PRs that add them. |
+| S8: audit details the cases rely on are not specified | C17: `user-not-active`, `grant-holder`, details `provider` and `authMethod` (also on a password post's `method-not-offered`), coalescing per p2/11, the IdP's email never the login. |
+| N1: `302` | `303`. |
+| N2: extra audiences | `aud` must be `clientId` alone. |
+| N3: Entra multi-tenant issuers | §1: one issuer per provider; a multi-tenant issuer is not served. |
+| N4: wrong comment on the discovery error case | Fixed: Keycloak answers `404` for the missing realm. |
+| N5: the credential-type case names no credential | It now uses a real `github-token` credential and asserts `OIDC_PROVIDER_CREDENTIAL_TYPE`. |
+| N6: links after a provider delete | §1 → Federated identities: links are found by (issuer, subject); a delete keeps them, a new provider of the same issuer finds them; `KI-it::a_new_provider_of_the_same_issuer_finds_the_links`. |
+| N7: no lock across calls; link and event in one transaction | §1 → Callback, after step 11. |
+| N8: JWKS cache under rule 3 | No change. |

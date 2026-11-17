@@ -11,7 +11,7 @@ acting module routes, their consent, the delegated token a module receives, what
 write and an audit entry name, what it cannot do, an acting `sse` route with a PAT, and every way it
 ends), p5/02 (28, `tests/sign-in-methods.spec.ts` and `tests/sign-in-pages.spec.ts`: the config
 type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `ui-messages`) and
-p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and p5/06 (50,
+p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and p5/06 (51,
 `tests/oidc-federation.spec.ts`: the config type `oidc-providers`, discovery, the client secret as a
 vault credential, the `oidc` method, the broker flow to Keycloak, federated identities and every
 refusal; added 2026-11-17) typecheck and list.
