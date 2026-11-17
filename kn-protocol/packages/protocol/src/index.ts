@@ -643,7 +643,7 @@ export type ModuleVersion = {
 /**
  * Module routes file v1 (module-routes.json)
  *
- * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+ * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
  *
  * Source: `schemas/module/module-routes.v1.schema.json`.
  */
@@ -3282,11 +3282,31 @@ export type ModuleManifestCredential = {
 };
 
 /**
- * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.
+ * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`), each also within `delegated`. Slice p4/03 resolves each name and bounds consent.
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/permissions`.
  */
 export type ModuleManifestPermissions = {
+  system?: string[];
+  objects?: ({
+    collection: ModuleManifestCollectionName;
+    actions: ("read" | "create" | "edit" | "delete")[];
+  })[];
+  fields?: ({
+    collection: ModuleManifestCollectionName;
+    field: ModuleManifestFieldName;
+    visibility: "READ_ONLY" | "HIDDEN";
+  })[];
+  /** kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: "caller"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`. */
+  delegated?: ModuleManifestGrantSet;
+};
+
+/**
+ * A set of grants: system permissions, object actions and field visibilities. The shape of `permissions` (the principal's own) and of `permissions.delegated` (kn-dev spec p5/01 C2).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/grantSet`.
+ */
+export type ModuleManifestGrantSet = {
   /** System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`). */
   system?: string[];
   objects?: ({
@@ -3384,6 +3404,8 @@ export type ModuleRoutesFileRoute = {
   permission?: string;
   /** `sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20). */
   kind?: "http" | "sse" | "ws";
+  /** kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent. */
+  actsFor?: "caller";
   /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
   timeoutMs?: number;
   /** The request body cap; core also applies `modules.routes.max-body-bytes`. */

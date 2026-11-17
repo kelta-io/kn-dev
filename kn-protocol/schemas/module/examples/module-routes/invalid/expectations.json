@@ -190,5 +190,17 @@
   "answer-unknown-member": {
     "constraint": "additionalProperties",
     "pointer": "/routes/0/answer/status"
+  },
+  "acts-for-on-public": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/actsFor"
+  },
+  "acts-for-on-ws": {
+    "constraint": "notAllowed",
+    "pointer": "/routes/0/actsFor"
+  },
+  "acts-for-other-value": {
+    "constraint": "enum",
+    "pointer": "/routes/0/actsFor"
   }
 }
