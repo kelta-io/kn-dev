@@ -26,7 +26,7 @@ if(a[0]==='compose'){
 }else if(a[0]==='image'&&a[1]==='inspect'){
  const isEdge=last.includes('kn-edge')||last===edge; const id=isEdge?edge:core;
  if(a.includes('{{.Id}}'))process.stdout.write(id);
- else process.stdout.write([JSON.stringify(id),JSON.stringify(['candidate@sha256:'+ 'c'.repeat(64)]),JSON.stringify(process.env.MISSING_LABEL?null:'https://github.com/kelta-io/'+(isEdge?'kn-edge':(process.env.AUTHZ_TOPOLOGY==='all-in-one'?'kn-dev':'kn-core'))),JSON.stringify('d'.repeat(40))].join(' '));
+ else process.stdout.write([JSON.stringify(id),JSON.stringify(['candidate@sha256:'+ 'c'.repeat(64)]),JSON.stringify(process.env.MISSING_LABEL?null:'https://github.com/kelta-io/kn-dev'),JSON.stringify('d'.repeat(40))].join(' '));
 }
 `;
 async function fixture(body, changes={}) {
