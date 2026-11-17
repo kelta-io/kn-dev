@@ -143,6 +143,9 @@ pub struct ModuleRoute {
     pub access: Access,
     /// `http`, `sse` or `ws`.
     pub kind: Kind,
+    /// `true`: the call acts for the signed-in caller with a delegated token (kn-dev spec p5/01
+    /// C1); only on a `required` `http` or `sse` route.
+    pub acts_for: bool,
     /// The call's deadline.
     pub timeout_ms: u64,
     /// The request body cap.
@@ -376,13 +379,14 @@ fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
-const MEMBERS: [&str; 9] = [
+const MEMBERS: [&str; 10] = [
     "key",
     "path",
     "methods",
     "auth",
     "permission",
     "kind",
+    "actsFor",
     "timeoutMs",
     "maxBodyBytes",
     "answer",
@@ -602,6 +606,32 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         problems.push(problem("enum", format!("{at}/methods/{i}"), "an sse route has no HEAD"));
     }
 
+    // Kn-dev spec p5/01 C1: `actsFor` is `caller`, and only on a required http or sse route: a
+    // public route has no caller, a socket gets no token.
+    let acts_for = match object.get("actsFor") {
+        None => false,
+        Some(Value::String(value)) if value == "caller" => {
+            if auth == Some(Auth::Public) {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/actsFor"),
+                    "a public route has no caller to act for",
+                ));
+            } else if kind == Some(Kind::Ws) {
+                problems.push(problem(
+                    "notAllowed",
+                    format!("{at}/actsFor"),
+                    "a ws route cannot act for its caller",
+                ));
+            }
+            true
+        }
+        Some(_) => {
+            problems.push(problem("enum", format!("{at}/actsFor"), "actsFor must be caller"));
+            false
+        }
+    };
+
     let answer = entry_answer(object, &at, problems);
     if object.contains_key("answer") {
         // Where a redirect answer may be declared.
@@ -644,6 +674,7 @@ fn entry_route(n: usize, entry: &Value, problems: &mut Vec<FileProblem>) -> Opti
         methods: methods?,
         access,
         kind: kind?,
+        acts_for,
         timeout_ms: timeout_ms?,
         max_body_bytes: max_body_bytes?,
         answer,
@@ -736,6 +767,7 @@ fn derive(module_id: &str, route: &ModuleRoute) -> Route {
         permission: route.permission().map(str::to_owned),
         tags: Vec::new(),
         kind: route.kind,
+        acts_for: route.acts_for.then_some(crate::ActsFor::Caller),
         timeouts: Timeouts {
             read_ms: Some(route.timeout_ms + EDGE_READ_MARGIN_MS),
             idle_ms: stream.then_some(STREAM_IDLE_MS),
@@ -1002,6 +1034,60 @@ mod tests {
                 .collect();
             assert_eq!(found, [expected[&name].clone()], "{name}");
         }
+    }
+
+    /// Kn-dev spec p5/01 C1: `actsFor` is `caller`, only on a required http or sse route, and the
+    /// derived route carries it.
+    #[test]
+    fn acts_for_only_on_required_http_and_sse() {
+        let file = |route: Value| serde_json::to_vec(&json!({"formatVersion": 1, "routes": [route]})).unwrap();
+        for kind in ["http", "sse"] {
+            let methods = if kind == "sse" { json!(["POST"]) } else { json!(["GET"]) };
+            let bytes = file(json!({
+                "key": "a", "path": "/a", "methods": methods, "auth": "required",
+                "permission": "ACC__MEMBER", "kind": kind, "actsFor": "caller"
+            }));
+            let checked = check(&bytes).unwrap_or_else(|p| panic!("{kind}: {p:?}"));
+            assert!(checked.routes[0].acts_for, "{kind}");
+            let derived = compile("acc", &checked);
+            assert_eq!(derived[0].acts_for, Some(crate::ActsFor::Caller), "{kind}");
+            validate(&derived, ApiPrefixes::contract()).unwrap_or_else(|e| panic!("{kind}: {e}"));
+        }
+        let refused = |route: Value| -> Vec<(&'static str, String)> {
+            check(&file(route))
+                .expect_err("refused")
+                .into_iter()
+                .map(|p| (p.constraint, p.pointer))
+                .collect()
+        };
+        assert_eq!(
+            refused(json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "public", "actsFor": "caller"})),
+            [("notAllowed", "/routes/0/actsFor".to_owned())]
+        );
+        assert_eq!(
+            refused(json!({
+                "key": "a", "path": "/a", "methods": ["GET"], "auth": "required",
+                "permission": "ACC__MEMBER", "kind": "ws", "actsFor": "caller"
+            })),
+            [("notAllowed", "/routes/0/actsFor".to_owned())]
+        );
+        assert_eq!(
+            refused(json!({
+                "key": "a", "path": "/a", "methods": ["GET"], "auth": "required",
+                "permission": "ACC__MEMBER", "actsFor": "module"
+            })),
+            [("enum", "/routes/0/actsFor".to_owned())]
+        );
+        // No route but a module's carries it.
+        let plain = compile(
+            "acc",
+            &check(&file(json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "required", "permission": "ACC__MEMBER"}))).unwrap(),
+        );
+        assert_eq!(plain[0].acts_for, None);
+        let mut core = plain[0].clone();
+        core.owner = "core".into();
+        core.acts_for = Some(crate::ActsFor::Caller);
+        assert!(validate(&[core], ApiPrefixes::contract()).is_err());
     }
 
     /// kn-dev spec p4/12 C19: where a redirect answer may be declared, and what its hosts are.

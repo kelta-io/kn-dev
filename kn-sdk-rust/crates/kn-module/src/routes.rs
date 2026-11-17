@@ -228,6 +228,14 @@ impl RouteCall {
         &self.body
     }
 
+    /// `true` when the signed `route` claim says `actsFor: "caller"` (kn-dev spec p5/01 C20): the
+    /// call's token, and so [`RouteCall::platform`], is the caller's delegated token, bounded by
+    /// the caller's own access and the install's delegated grants, never the principal's. The
+    /// router refuses (`401`) a call whose claim disagrees with the route's declaration.
+    pub fn acts_for(&self) -> bool {
+        self.route.acts_for.is_some()
+    }
+
     /// The signed `route` claim: `{key, url, client, ui}`.
     pub fn route(&self) -> &RouteClaim {
         &self.route
@@ -289,7 +297,9 @@ impl RouteCall {
     }
 
     /// A client of the platform's API with this call's token (C24): `Some` on `http` and `sse`
-    /// calls, `None` on `ws` (a socket carries no token, spec p4/06 C19).
+    /// calls, `None` on `ws` (a socket carries no token, spec p4/06 C19). On an acting route
+    /// ([`RouteCall::acts_for`]) the token is the caller's delegated token, for its own lifetime,
+    /// never the stream's.
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
         if self.kind == RouteKind::Ws {
             None
@@ -613,18 +623,23 @@ impl RouteInput {
 }
 
 /// C17: the route endpoint the signed `route.key` claim names, after its own `maxBodyBytes`.
-/// No claim, a key with no handler or no declaration is `404`; a larger body is `413`.
+/// No claim, a key with no handler or no declaration is `404`; a claim whose `actsFor` differs
+/// from the declaration's is `401` (kn-dev spec p5/01 C20: the module never mistakes which token
+/// it holds); a larger body is `413`.
 fn pick<T: Clone>(
     routes: &BTreeMap<String, (RouteKind, T)>,
     caps: Option<&ModuleRoutesFile>,
-    key: Option<&str>,
+    claim: Option<(&str, bool)>,
     body_len: usize,
 ) -> Result<T, StatusCode> {
-    let key = key.ok_or(StatusCode::NOT_FOUND)?;
+    let (key, acts_for) = claim.ok_or(StatusCode::NOT_FOUND)?;
     let (_, endpoint) = routes.get(key).ok_or(StatusCode::NOT_FOUND)?;
     let declared = caps
         .and_then(|file| file.routes.iter().find(|route| route.key == key))
         .ok_or(StatusCode::NOT_FOUND)?;
+    if declared.acts_for != acts_for {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
     if u64::try_from(body_len).unwrap_or(u64::MAX) > declared.max_body_bytes {
         return Err(StatusCode::PAYLOAD_TOO_LARGE);
     }
@@ -635,11 +650,15 @@ fn pick<T: Clone>(
 pub(crate) fn dispatcher() -> Endpoint {
     Arc::new(|incoming: Incoming| {
         Box::pin(async move {
-            let key = incoming.ctx.verified.route().map(|route| route.key);
+            let claim = incoming
+                .ctx
+                .verified
+                .route()
+                .map(|route| (route.key, route.acts_for.is_some()));
             let picked = pick(
                 &incoming.state.registry.routes,
                 incoming.state.route_caps.as_ref(),
-                key.as_deref(),
+                claim.as_ref().map(|(key, acts_for)| (key.as_str(), *acts_for)),
                 incoming.body.len(),
             );
             match picked {
@@ -726,6 +745,7 @@ mod tests {
             methods: Vec::new(),
             access,
             kind,
+            acts_for: false,
             timeout_ms: 10_000,
             max_body_bytes,
             answer: None,
@@ -781,15 +801,15 @@ mod tests {
                 declared("large", kn_routes::Kind::Http, Access::Public, 1024),
             ],
         };
-        assert_eq!(pick(&routes, Some(&caps), Some("large"), 10), Ok("large endpoint"));
-        assert_eq!(pick(&routes, Some(&caps), Some("small"), 4), Ok("small endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some(("large", false)), 10), Ok("large endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some(("small", false)), 4), Ok("small endpoint"));
         assert_eq!(
-            pick(&routes, Some(&caps), Some("small"), 5),
+            pick(&routes, Some(&caps), Some(("small", false)), 5),
             Err(StatusCode::PAYLOAD_TOO_LARGE)
         );
-        assert_eq!(pick(&routes, Some(&caps), Some("other"), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(pick(&routes, Some(&caps), Some(("other", false)), 0), Err(StatusCode::NOT_FOUND));
         assert_eq!(pick(&routes, Some(&caps), None, 0), Err(StatusCode::NOT_FOUND));
-        assert_eq!(pick(&routes, None, Some("large"), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(pick(&routes, None, Some(("large", false)), 0), Err(StatusCode::NOT_FOUND));
     }
 
     /// C17, R3: a public route's headers are untrusted and their `Debug` names only; a required
@@ -1003,6 +1023,60 @@ mod tests {
                 .settings_as::<Settings>()
                 .is_err()
         );
+    }
+
+    /// Kn-dev spec p5/01 C20: an acting route's call says so, and its platform client is the
+    /// call's token, which the platform made the caller's delegated token.
+    #[test]
+    fn acts_for_gives_the_delegated_platform_client() {
+        let parts = || request(Method::POST, "/routes/mcp", &[]);
+        let acting = |acts: bool, kind| {
+            let mut claims = route_claims("hook", false);
+            if acts {
+                claims["route"]["actsFor"] = json!("caller");
+            }
+            let ctx = context(claims, Some("delegated-token"));
+            let route = ctx.verified.route().unwrap();
+            RouteCall::new(
+                &RouteInput {
+                    ctx,
+                    parts: parts(),
+                    body: Bytes::new(),
+                    route,
+                    public: false,
+                    timeout: Some(Duration::from_secs(10)),
+                    keepalive: Duration::from_secs(30),
+                },
+                kind,
+            )
+        };
+        for kind in [RouteKind::Http, RouteKind::Sse] {
+            let call = acting(true, kind);
+            assert!(call.acts_for(), "{kind}");
+            assert!(call.platform().is_some(), "{kind}");
+            assert!(!acting(false, kind).acts_for(), "{kind}");
+        }
+    }
+
+    /// Kn-dev spec p5/01 C20: a claim whose `actsFor` differs from the declaration is `401`,
+    /// both ways.
+    #[test]
+    fn acts_for_claim_must_match_the_declaration() {
+        let mut routes = BTreeMap::new();
+        routes.insert("acting".to_owned(), (RouteKind::Http, "acting endpoint"));
+        routes.insert("own".to_owned(), (RouteKind::Http, "own endpoint"));
+        let mut acting = declared("acting", kn_routes::Kind::Http, Access::Required { permission: "ACC__USE".into() }, 1024);
+        acting.acts_for = true;
+        let caps = ModuleRoutesFile {
+            routes: vec![
+                acting,
+                declared("own", kn_routes::Kind::Http, Access::Required { permission: "ACC__USE".into() }, 1024),
+            ],
+        };
+        assert_eq!(pick(&routes, Some(&caps), Some(("acting", true)), 0), Ok("acting endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some(("own", false)), 0), Ok("own endpoint"));
+        assert_eq!(pick(&routes, Some(&caps), Some(("acting", false)), 0), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(pick(&routes, Some(&caps), Some(("own", true)), 0), Err(StatusCode::UNAUTHORIZED));
     }
 
     /// C17, C19: a `ws` call has no platform client even with a token; `http` and `sse` do.

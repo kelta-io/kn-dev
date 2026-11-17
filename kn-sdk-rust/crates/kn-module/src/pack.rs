@@ -826,6 +826,34 @@ fn list<'a>(value: &'a Value, member: &str) -> &'a [Value] {
         .unwrap_or_default()
 }
 
+/// The checks of one grant set (`permissions`, or `permissions.delegated`) at `base`.
+fn grant_set_problems(set: &Value, base: &str, out: &mut Vec<Problem>) {
+    for (i, name) in list(set, "system").iter().enumerate() {
+        if name.as_str() == Some("API_ACCESS") {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("apiAccessImplied"),
+                format!("{base}/system/{i}"),
+                "API_ACCESS is always granted and never listed",
+            ));
+        }
+    }
+    duplicates(list(set, "objects"), "collection", &format!("{base}/objects"), out);
+    let mut fields = Vec::new();
+    for (i, grant) in list(set, "fields").iter().enumerate() {
+        let key = (grant.get("collection"), grant.get("field"));
+        if fields.contains(&key) {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("unique"),
+                format!("{base}/fields/{i}/field"),
+                "one `fields` entry per collection and field",
+            ));
+        }
+        fields.push(key);
+    }
+}
+
 fn duplicates(entries: &[Value], field: &str, base: &str, out: &mut Vec<Problem>) {
     let mut seen = Vec::new();
     for (i, entry) in entries.iter().enumerate() {
@@ -910,35 +938,11 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
             ));
         }
     }
+    // Spec p4/02 C15a, and kn-dev spec p5/01 C2 within `permissions.delegated`.
     let permissions = manifest.get("permissions").unwrap_or(&Value::Null);
-    for (i, name) in list(permissions, "system").iter().enumerate() {
-        if name.as_str() == Some("API_ACCESS") {
-            out.push(Problem::manifest(
-                Code::InvalidManifest,
-                Some("apiAccessImplied"),
-                format!("/permissions/system/{i}"),
-                "API_ACCESS is always granted and never listed",
-            ));
-        }
-    }
-    duplicates(
-        list(permissions, "objects"),
-        "collection",
-        "/permissions/objects",
-        &mut out,
-    );
-    let mut fields = Vec::new();
-    for (i, grant) in list(permissions, "fields").iter().enumerate() {
-        let key = (grant.get("collection"), grant.get("field"));
-        if fields.contains(&key) {
-            out.push(Problem::manifest(
-                Code::InvalidManifest,
-                Some("unique"),
-                format!("/permissions/fields/{i}/field"),
-                "one `fields` entry per collection and field",
-            ));
-        }
-        fields.push(key);
+    grant_set_problems(permissions, "/permissions", &mut out);
+    if let Some(delegated) = permissions.get("delegated") {
+        grant_set_problems(delegated, "/permissions/delegated", &mut out);
     }
     let components: Vec<&Value> = list(manifest, "wasmComponents")
         .iter()

@@ -224,6 +224,8 @@ pub struct Route {
     pub public: bool,
     /// `http`, `sse` or `ws`.
     pub kind: kn_routes::Kind,
+    /// `actsFor: "caller"` (kn-dev spec p5/01 C1).
+    pub acts_for: bool,
 }
 
 impl Route {
@@ -433,6 +435,7 @@ impl Version {
                             "ws" => kn_routes::Kind::Ws,
                             _ => kn_routes::Kind::Http,
                         },
+                        acts_for: text(route, "actsFor") == "caller",
                     })
                     .collect()
             })
@@ -825,6 +828,7 @@ mod tests {
             methods: vec![],
             public: false,
             kind: kn_routes::Kind::Http,
+            acts_for: false,
         };
         assert_eq!(route.rest("/more"), "/items/conformance/more");
         let root = Route {
