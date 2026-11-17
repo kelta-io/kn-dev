@@ -2963,6 +2963,36 @@
     {
       "server": "{issuer}",
       "method": "GET",
+      "path": "/{slug}/federated-identities",
+      "operationId": "listFederatedIdentities",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[user]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/federated-identities.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/federated-identities/{id}",
+      "operationId": "deleteFederatedIdentity",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/federated-identities.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
       "path": "/{slug}/user-delivery-work/{operationId}",
       "operationId": "getUserDeliveryWork",
       "caller": "admin",

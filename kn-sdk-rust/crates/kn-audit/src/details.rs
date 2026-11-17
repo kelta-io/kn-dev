@@ -106,11 +106,22 @@ details! {
         /// The `auth-methods` row the sign-in used (kn-dev spec p5/02 C11); `None` from a producer
         /// older than that slice.
         #[serde(skip_serializing_if = "Option::is_none")] auth_method: Option<String>,
+        /// On a federated sign-in (`method` `federation`): the `oidc-providers` row's name (kn-dev
+        /// spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] provider: Option<String>,
         forced_change: bool,
     }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
     "sign-in.failed" => SignInFailed {
         reason: String,
+        /// A federated sign-in's `oidc-providers` row (kn-dev spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] provider: Option<String>,
+        /// The `auth-methods` row, when known (kn-dev spec p5/06 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] auth_method: Option<String>,
+        /// On `idp-error`: the provider's RFC 6749 §4.1.2.1 code, else `other`.
+        #[serde(skip_serializing_if = "Option::is_none")] idp_error: Option<String>,
+        /// On `id-token-invalid`: the first failed ID token check (kn-dev spec p5/06 C9).
+        #[serde(skip_serializing_if = "Option::is_none")] check: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -380,6 +391,11 @@ details! {
     /// and expiry, never the secret or its verifier.
     "connected-app.secret-created" => ConnectedAppSecretCreated { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
     /// `connected-app.secret-deleted`: the same members as `connected-app.secret-created`.
+    /// `federated-identity.linked` (kn-dev spec p5/06 C17): the link, its provider and the proof.
+    /// Never the subject.
+    "federated-identity.linked" => FederatedIdentityLinked { federated_identity_id: Uuid, provider: String, via: String }
+    /// `federated-identity.unlinked` (kn-dev spec p5/06 C14, C17): `reason` `self` or `admin`.
+    "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
     "connected-app.secret-deleted" => ConnectedAppSecretDeleted { app_id: Uuid, client_id: String, secret_id: Uuid, hint: String, expires_at: String }
     /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
     /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
@@ -472,6 +488,7 @@ mod tests {
         let with = SignInSucceeded {
             method: "password".into(),
             auth_method: Some("password".into()),
+            provider: None,
             forced_change: false,
         };
         assert_eq!(
@@ -506,6 +523,53 @@ mod tests {
             .unwrap();
         let reasons = &entry.details_schema.unwrap()["properties"]["reason"]["enum"];
         assert!(reasons.as_array().unwrap().iter().any(|r| r == "method-not-offered"));
+    }
+
+    /// Kn-dev spec p5/06 C17: the federation reasons and details, and the link events.
+    #[test]
+    fn federation_entries_follow_the_catalog() {
+        let failed = SignInFailed {
+            reason: "id-token-invalid".into(),
+            provider: Some("acme".into()),
+            auth_method: Some("acme-sso".into()),
+            idp_error: None,
+            check: Some("aud".into()),
+            coalescing: None,
+            repeats: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&failed).unwrap(),
+            r#"{"reason":"id-token-invalid","provider":"acme","authMethod":"acme-sso","check":"aud"}"#
+        );
+        let entries = file_entries().unwrap();
+        let schema = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.event_type == name)
+                .unwrap()
+                .details_schema
+                .clone()
+                .unwrap()
+        };
+        let failed = schema("sign-in.failed");
+        for reason in ["federation-state-invalid", "idp-error", "id-token-invalid", "grant-holder", "link-confirm-failed"] {
+            assert!(failed["properties"]["reason"]["enum"].as_array().unwrap().iter().any(|r| r == reason), "{reason}");
+        }
+        for member in ["provider", "authMethod", "idpError", "check"] {
+            assert!(failed["properties"].get(member).is_some(), "{member}");
+        }
+        let succeeded = schema("sign-in.succeeded");
+        assert!(succeeded["properties"]["method"]["enum"].as_array().unwrap().iter().any(|m| m == "federation"));
+        let linked = FederatedIdentityLinked {
+            federated_identity_id: Uuid::nil(),
+            provider: "acme".into(),
+            via: "verified-email".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&linked).unwrap(),
+            r#"{"federatedIdentityId":"00000000-0000-0000-0000-000000000000","provider":"acme","via":"verified-email"}"#
+        );
+        assert!(schema("federated-identity.unlinked")["required"].as_array().unwrap().iter().any(|r| r == "sessionsEnded"));
     }
 
     #[test]

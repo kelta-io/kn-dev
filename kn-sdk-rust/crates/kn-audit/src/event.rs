@@ -831,6 +831,7 @@ mod tests {
         let details = SignInSucceeded {
             method: "api-activity".into(),
             auth_method: None,
+            provider: None,
             forced_change: false,
         };
         // The catalog's enum refuses this at the writer; the builder has no catalog schema.

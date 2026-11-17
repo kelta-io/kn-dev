@@ -167,6 +167,38 @@
       ],
       "cors": "upstream",
       "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.federated-identities",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/federated-identities",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.federated-identity",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/federated-identities/*",
+      "methods": [
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
     }
   ]
 }
