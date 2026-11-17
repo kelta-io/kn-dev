@@ -7,6 +7,11 @@
 //! principal over `identity.service-tokens.audit-window-seconds` ([`observe_service_token`]): the
 //! mint writes it in its own transaction, and the row's `details` keep the last token's `jti` and
 //! `expiresAt` for the closed event. Those windows never count toward the failure windows' cap.
+//!
+//! `delegated-token.issued` (kn-dev spec p5/01 C18) is coalesced the same way, one window per
+//! caller, principal and source type over `identity.delegated-tokens.audit-window-seconds`
+//! ([`observe_delegated_token`]); the row's `details` keep the last token's `jti`, `exp`, the
+//! install, the source type and the principal for the closed event.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -30,6 +35,8 @@ pub const SIGN_IN_FAILED: &str = "sign-in.failed";
 pub const REDEEM_FAILED: &str = "claim-link.redeem-failed";
 /// `service-token.issued` (kn-dev spec p4/02 C25).
 pub const SERVICE_TOKEN_ISSUED: &str = "service-token.issued";
+/// `delegated-token.issued` (kn-dev spec p5/01 C18).
+pub const DELEGATED_TOKEN_ISSUED: &str = "delegated-token.issued";
 
 /// The most windows the closer takes in one tenant's transaction.
 const CLOSE_BATCH: i64 = 500;
@@ -272,6 +279,145 @@ pub async fn observe_service_token(
     staged.enqueue(queue, tx, event).await
 }
 
+/// One issued delegated token to audit (kn-dev spec p5/01 C18). Holds no token and no source
+/// reference.
+#[derive(Clone, Debug)]
+pub struct DelegatedTokenIssue {
+    /// The caller: the actor `user` and the event's user.
+    pub caller: Uuid,
+    /// The install's service principal: the actor's `via`.
+    pub principal: Uuid,
+    /// The install.
+    pub install: Uuid,
+    /// The delegated grant: the target.
+    pub grant: Uuid,
+    /// `access-token` or `pat`.
+    pub source_type: &'static str,
+    /// The token's `jti`.
+    pub jti: Uuid,
+    /// The token's `exp`.
+    pub expires_at: Timestamp,
+}
+
+impl DelegatedTokenIssue {
+    /// One window per caller, principal and source type.
+    fn key(&self, tenant: Uuid) -> Vec<u8> {
+        let mut key = Vec::new();
+        field(&mut key, b"delegated-token");
+        field(&mut key, tenant.as_bytes());
+        field(&mut key, DELEGATED_TOKEN_ISSUED.as_bytes());
+        field(&mut key, self.caller.as_bytes());
+        field(&mut key, self.principal.as_bytes());
+        field(&mut key, self.source_type.as_bytes());
+        crate::util::sha256(&key).to_vec()
+    }
+}
+
+/// Writes one issued delegated token in the mint's `tx` (kn-dev spec p5/01 C18), as
+/// [`observe_service_token`] does: a repeat of the open window of the caller, principal and source
+/// type, which keeps this token's details for the closed event, or a new window and its first
+/// event through `staged`. The mint holds both users' locks, so two tokens of one window never race
+/// for it. The caller commits `staged`.
+///
+/// # Errors
+///
+/// A closed lane or a storage failure: the caller rolls the mint back.
+pub async fn observe_delegated_token(
+    queue: &AuditQueue,
+    tx: &mut TenantTx<'_>,
+    staged: &mut Staged,
+    issue: &DelegatedTokenIssue,
+    window: Duration,
+) -> kn_audit::Result<()> {
+    let tenant = tx.tenant().as_uuid();
+    let target = super::events::delegated_grant(issue.grant);
+    let target_json = serde_json::to_value(&target).map_err(|_| kn_audit::AuditError::Invalid("a window's target"))?;
+    let exp = issue.expires_at.to_string();
+    let details = serde_json::json!({
+        "jti": issue.jti,
+        "exp": exp,
+        "tenantModule": issue.install,
+        "sourceType": issue.source_type,
+        "principal": issue.principal,
+    });
+    let (window_id, first, closed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let row = sqlx::query(OPEN_SERVICE_TOKEN)
+        .bind(window_id)
+        .bind(tenant)
+        .bind(issue.key(tenant))
+        .bind(DELEGATED_TOKEN_ISSUED)
+        .bind(issue.caller)
+        .bind(target_json)
+        .bind(first)
+        .bind(closed)
+        .bind(window.as_secs_f64())
+        .bind(details)
+        .fetch_one(tx.conn())
+        .await?;
+    if !row.try_get::<bool, _>("inserted")? {
+        return Ok(());
+    }
+    let ends = timestamp(row.try_get("ends_at")?)?.to_string();
+    let event = super::events::delegated_token_issued(
+        &super::events::DelegatedIssued {
+            caller: issue.caller,
+            principal: issue.principal,
+            install: issue.install,
+            source_type: issue.source_type.to_owned(),
+            jti: issue.jti,
+            exp,
+        },
+        target,
+        Coalescing::first(window_id, ends, false),
+        None,
+    )
+    .id(first)
+    .observations(1)
+    .build()?;
+    staged.enqueue(queue, tx, event).await
+}
+
+/// The closed event of a `delegated-token.issued` window: the last token's details, and how many
+/// more tokens the window counted.
+fn delegated_token_closed(
+    row: &sqlx::postgres::PgRow,
+    coalescing: Coalescing,
+    repeats: u64,
+) -> kn_audit::Result<AuditEventBuilder> {
+    let invalid = || kn_audit::AuditError::Invalid("a delegated-token window's details");
+    let details: Option<serde_json::Value> = row.try_get("details")?;
+    let details = details.ok_or_else(invalid)?;
+    let text = |name: &str| {
+        details
+            .get(name)
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+            .ok_or_else(invalid)
+    };
+    let id = |name: &str| text(name).and_then(|v| Uuid::parse_str(&v).map_err(|_| invalid()));
+    let caller: Option<Uuid> = row.try_get("user_id")?;
+    let issued = super::events::DelegatedIssued {
+        caller: caller.ok_or_else(invalid)?,
+        principal: id("principal")?,
+        install: id("tenantModule")?,
+        source_type: text("sourceType")?,
+        jti: id("jti")?,
+        exp: text("exp")?,
+    };
+    let target: Option<serde_json::Value> = row.try_get("target")?;
+    let target = target
+        .map(serde_json::from_value::<Target>)
+        .transpose()
+        .map_err(|_| invalid())?
+        .ok_or_else(invalid)?;
+    Ok(super::events::delegated_token_issued(
+        &issued,
+        target,
+        coalescing,
+        Some(repeats),
+    ))
+}
+
 /// The closed event of a `service-token.issued` window: the last token's `jti` and expiry, and
 /// how many more tokens the window counted.
 fn service_token_closed(
@@ -365,8 +511,13 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, AuditEve
         .map_err(|_| kn_audit::AuditError::Invalid("a window's target"))?;
     let repeats = u64::try_from(observed - 1).unwrap_or(0);
     let coalescing = Coalescing::closed(window, ends.to_string(), row.try_get("first_event_id")?, aggregate);
-    if event_type == SERVICE_TOKEN_ISSUED {
-        let event = service_token_closed(row, coalescing, repeats)?
+    if event_type == SERVICE_TOKEN_ISSUED || event_type == DELEGATED_TOKEN_ISSUED {
+        let builder = if event_type == SERVICE_TOKEN_ISSUED {
+            service_token_closed(row, coalescing, repeats)?
+        } else {
+            delegated_token_closed(row, coalescing, repeats)?
+        };
+        let event = builder
             .id(row.try_get("closed_event_id")?)
             .at(ends)
             .observations(repeats + 1)

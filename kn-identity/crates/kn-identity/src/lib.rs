@@ -13,6 +13,7 @@ pub mod clients;
 pub mod config;
 pub mod core_client;
 pub mod core_keys;
+pub mod delegation;
 pub mod delivery;
 pub mod direct;
 pub mod internal;

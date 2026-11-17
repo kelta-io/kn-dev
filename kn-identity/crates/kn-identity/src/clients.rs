@@ -109,9 +109,24 @@ pub struct Client {
     /// 09b: the refresh token travels only in a cookie.
     #[serde(default)]
     pub refresh_token_cookie: bool,
+    /// The platform's own client (kn-dev spec p5/01 C8 (11)): its unnarrowed access tokens may be
+    /// the source of a delegated token. Seeded `true` for `kelta-platform` and `kelta-cli` only.
+    #[serde(default)]
+    pub first_party: bool,
 }
 
+/// The scopes that only choose what userinfo and the ID token say about the user: none of them
+/// narrows what the access token may reach at the API (kn-dev spec p5/01 C8 (11)).
+pub const IDENTITY_SCOPES: [&str; 3] = ["openid", "profile", "email"];
+
 impl Client {
+    /// Whether an access token of this client with `scope` reaches the API as the user's whole
+    /// self (kn-dev spec p5/01 C8 (11)): the client's tokens carry `aud` `I/api` and the scope
+    /// holds nothing beyond [`IDENTITY_SCOPES`]. A narrowed token is never a delegation source.
+    pub fn is_unnarrowed(&self, scope: &[String]) -> bool {
+        self.api_access && scope.iter().all(|s| IDENTITY_SCOPES.contains(&s.as_str()))
+    }
+
     /// The longest lifetime of this client's tokens, in seconds: the redeemed code's TTL.
     pub fn longest_token_ttl(&self) -> u64 {
         self.access_token_ttl_seconds.max(self.id_token_ttl_seconds)

@@ -580,23 +580,27 @@ pub enum Holders {
     Unexpired,
 }
 
-/// The distinct users of `tx`'s tenant with an unrevoked grant that `holders` selects.
+/// The distinct users of `tx`'s tenant with an unrevoked grant that `holders` selects, as its user
+/// or as the principal acting in a delegated grant (kn-dev spec p5/01 C16): a missed status change
+/// of either ends the grant.
 pub async fn grant_holders(tx: &mut TenantTx<'_>, holders: Holders) -> Result<Vec<Uuid>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let query = match holders {
         Holders::All => sqlx::query_scalar(
-            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL",
+            "SELECT DISTINCT h FROM identity.grant, LATERAL (VALUES (user_id), (actor_user_id)) AS v(h) \
+             WHERE tenant_id = $1 AND revoked_at IS NULL AND h IS NOT NULL",
         )
         .bind(tenant),
         Holders::CreatedBefore(at) => sqlx::query_scalar(
-            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL \
+            "SELECT DISTINCT h FROM identity.grant, LATERAL (VALUES (user_id), (actor_user_id)) AS v(h) \
+             WHERE tenant_id = $1 AND revoked_at IS NULL AND h IS NOT NULL \
              AND created_at < to_timestamp($2::double precision / 1000000)",
         )
         .bind(tenant)
         .bind(micros_f64(at)),
         Holders::Unexpired => sqlx::query_scalar(
-            "SELECT DISTINCT user_id FROM identity.grant WHERE tenant_id = $1 AND revoked_at IS NULL \
-             AND expires_at > now()",
+            "SELECT DISTINCT h FROM identity.grant, LATERAL (VALUES (user_id), (actor_user_id)) AS v(h) \
+             WHERE tenant_id = $1 AND revoked_at IS NULL AND h IS NOT NULL AND expires_at > now()",
         )
         .bind(tenant),
     };
@@ -1004,8 +1008,8 @@ pub async fn live_service_grant(
     let tenant = tx.tenant().as_uuid();
     let row: Option<(Uuid, i64)> = sqlx::query_as(
         "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint FROM identity.grant \
-         WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND revoked_at IS NULL \
-         ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
+         WHERE tenant_id = $1 AND user_id = $2 AND client_id = $3 AND actor_user_id IS NULL \
+         AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1 FOR UPDATE",
     )
     .bind(tenant)
     .bind(lock.user())
@@ -1113,6 +1117,126 @@ pub async fn insert_service_token(
     Ok(())
 }
 
+/// An access token that may be a delegated token's source (kn-dev spec p5/01 C8 (11)), as its
+/// grant token and grant hold it. Holds no token value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SourceToken {
+    /// The grant.
+    pub grant: Uuid,
+    /// Its client.
+    pub client_id: String,
+    /// The grant's scope: the token's `scope`.
+    pub scope: Vec<String>,
+    /// The token's `exp`, Unix seconds (the claim's value).
+    pub exp: i64,
+    /// The grant is itself delegated (it has an actor).
+    pub delegated: bool,
+}
+
+/// The access token `jti` of the locked user, if its grant is not revoked and the token has not
+/// expired on the transaction's clock: a delegated token's access-token source (kn-dev spec p5/01
+/// C8 (11)). Under the caller's user lock, so a revoke of the source waits for the mint, or the
+/// mint sees it.
+pub async fn live_source_token(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    jti: Uuid,
+) -> Result<Option<SourceToken>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(
+        "SELECT g.id, g.client_id, g.scope, g.actor_user_id IS NOT NULL AS delegated, \
+         floor(extract(epoch FROM t.access_expires_at))::bigint AS exp \
+         FROM identity.grant_token t \
+         JOIN identity.grant g ON g.tenant_id = t.tenant_id AND g.id = t.grant_id \
+         WHERE t.tenant_id = $1 AND t.access_jti = $2 AND g.user_id = $3 AND g.revoked_at IS NULL \
+         AND t.access_expires_at > now()",
+    )
+    .bind(tenant)
+    .bind(jti)
+    .bind(lock.user())
+    .fetch_optional(tx.conn())
+    .await?;
+    row.map(|row| {
+        Ok(SourceToken {
+            grant: row.try_get("id")?,
+            client_id: row.try_get("client_id")?,
+            scope: row.try_get("scope")?,
+            exp: row.try_get("exp")?,
+            delegated: row.try_get("delegated")?,
+        })
+    })
+    .transpose()
+}
+
+/// Which delegated grant: the caller (the lock's user), the acting principal and the source.
+#[derive(Clone, Copy, Debug)]
+pub struct Delegation<'a> {
+    /// The install's service principal.
+    pub actor: Uuid,
+    /// `access-token` or `pat`.
+    pub source_type: &'a str,
+    /// The source token's `jti` or the PAT's id, as a lowercase hyphenated UUID.
+    pub source_ref: &'a str,
+}
+
+/// The one live delegated grant of the locked caller, `delegation.actor` and the source (kn-dev
+/// spec p5/01 C9): its id and when it was made, its row locked until the transaction ends.
+pub async fn live_delegated_grant(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    delegation: Delegation<'_>,
+) -> Result<Option<(Uuid, Timestamp)>, sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    let row: Option<(Uuid, i64)> = sqlx::query_as(
+        "SELECT id, (extract(epoch FROM created_at) * 1000000)::bigint FROM identity.grant \
+         WHERE tenant_id = $1 AND user_id = $2 AND actor_user_id = $3 AND source_type = $4 AND source_ref = $5 \
+         AND revoked_at IS NULL FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(delegation.actor)
+    .bind(delegation.source_type)
+    .bind(delegation.source_ref)
+    .fetch_optional(tx.conn())
+    .await?;
+    Ok(row.map(|(id, created)| (id, ts(Some(created)).unwrap_or(Timestamp::UNIX_EPOCH))))
+}
+
+/// Inserts a delegated grant of the locked caller (client `kn-module-host`, no session, no code,
+/// scope `{}`), made at `at`, whose tokens can be valid until `expires_at`.
+pub async fn insert_delegated_grant(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    id: Uuid,
+    delegation: Delegation<'_>,
+    at: Timestamp,
+    expires_at: Timestamp,
+) -> Result<(), sqlx::Error> {
+    lock.check(tx)?;
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query(
+        "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, scope, auth_time, expires_at, \
+         created_at, updated_at, actor_user_id, source_type, source_ref) \
+         VALUES ($1, $2, $3, $4, '{}', to_timestamp($5::double precision / 1000000), \
+         to_timestamp($6::double precision / 1000000), to_timestamp($5::double precision / 1000000), now(), \
+         $7, $8, $9)",
+    )
+    .bind(id)
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(crate::clients::MODULE_HOST_CLIENT)
+    .bind(micros_f64(at))
+    .bind(micros_f64(expires_at))
+    .bind(delegation.actor)
+    .bind(delegation.source_type)
+    .bind(delegation.source_ref)
+    .execute(tx.conn())
+    .await
+    .map(drop)
+}
+
 /// What one tenant's `service token cleanup` deleted.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServiceTokenCleanup {
@@ -1120,38 +1244,57 @@ pub struct ServiceTokenCleanup {
     pub tokens: u64,
     /// Revoked `kn-module-host` grants left without a token.
     pub grants: u64,
+    /// `grant_token` rows of delegated grants expired more than their retention ago (kn-dev spec
+    /// p5/01 C9).
+    pub delegated_tokens: u64,
+    /// Revoked delegated grants left without a token.
+    pub delegated_grants: u64,
 }
 
 /// Deletes `tx`'s tenant's service-token rows that no check can need (kn-dev spec p4/02 C21): the
 /// `grant_token` rows of `kn-module-host` grants whose `expires_at` is more than `retention` old,
-/// then the revoked `kn-module-host` grants left without a token. No lock: no live token's row and
-/// no live grant is touched, so the revoke procedure and the mint never miss one.
+/// then the revoked `kn-module-host` grants left without a token; the same for the delegated grants
+/// (kn-dev spec p5/01 C9) with `delegated_retention`. No lock: no live token's row and no live
+/// grant is touched, so the revoke procedure and the mint never miss one.
 pub async fn delete_expired_service_tokens(
     tx: &mut TenantTx<'_>,
     retention: std::time::Duration,
+    delegated_retention: std::time::Duration,
 ) -> Result<ServiceTokenCleanup, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
-    let tokens = sqlx::query(
-        "DELETE FROM identity.grant_token t USING identity.grant g \
+    let tokens = "DELETE FROM identity.grant_token t USING identity.grant g \
          WHERE t.tenant_id = $1 AND g.tenant_id = t.tenant_id AND g.id = t.grant_id AND g.client_id = $2 \
-         AND t.access_expires_at < now() - make_interval(secs => $3::double precision)",
-    )
-    .bind(tenant)
-    .bind(crate::clients::MODULE_HOST_CLIENT)
-    .bind(retention.as_secs_f64())
-    .execute(tx.conn())
-    .await?
-    .rows_affected();
-    let grants = sqlx::query(
-        "DELETE FROM identity.grant g WHERE g.tenant_id = $1 AND g.client_id = $2 AND g.revoked_at IS NOT NULL \
-         AND NOT EXISTS (SELECT 1 FROM identity.grant_token t WHERE t.tenant_id = g.tenant_id AND t.grant_id = g.id)",
-    )
-    .bind(tenant)
-    .bind(crate::clients::MODULE_HOST_CLIENT)
-    .execute(tx.conn())
-    .await?
-    .rows_affected();
-    Ok(ServiceTokenCleanup { tokens, grants })
+         AND (g.actor_user_id IS NOT NULL) = $4 \
+         AND t.access_expires_at < now() - make_interval(secs => $3::double precision)";
+    let grants = "DELETE FROM identity.grant g WHERE g.tenant_id = $1 AND g.client_id = $2 \
+         AND (g.actor_user_id IS NOT NULL) = $3 AND g.revoked_at IS NOT NULL \
+         AND NOT EXISTS (SELECT 1 FROM identity.grant_token t WHERE t.tenant_id = g.tenant_id AND t.grant_id = g.id)";
+    let mut deleted = ServiceTokenCleanup::default();
+    for (delegated, retention) in [(false, retention), (true, delegated_retention)] {
+        let tokens = sqlx::query(tokens)
+            .bind(tenant)
+            .bind(crate::clients::MODULE_HOST_CLIENT)
+            .bind(retention.as_secs_f64())
+            .bind(delegated)
+            .execute(tx.conn())
+            .await?
+            .rows_affected();
+        let grants = sqlx::query(grants)
+            .bind(tenant)
+            .bind(crate::clients::MODULE_HOST_CLIENT)
+            .bind(delegated)
+            .execute(tx.conn())
+            .await?
+            .rows_affected();
+        if delegated {
+            deleted.delegated_tokens = tokens;
+            deleted.delegated_grants = grants;
+        } else {
+            deleted.tokens = tokens;
+            deleted.grants = grants;
+        }
+    }
+    Ok(deleted)
 }
 
 /// A confidential client's stored secret hash.
