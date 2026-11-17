@@ -44,7 +44,8 @@
 # → The relay stand-in): the relay tenant `gate-relay`, which no other case writes, so a relay a
 # failed case leaves set never moves another suite's mail (./env.sh kn-platform-modules), and
 # `mailpit-relay:587` in net.egress.allowed-hosts, so kn-notify reaches the relay stand-in
-# (compose/mailpit-relay.yaml).
+# (compose/mailpit-relay.yaml), and `keycloak:8443` there too, so core's discovery and
+# kn-identity's federation calls reach the test IdP (compose/keycloak.yaml, spec p5/06).
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.
@@ -105,6 +106,8 @@ TENANT_RELAY=gate-relay
 RELAY_STAND_IN_HOST=mailpit-relay:587
 SNS_FIXTURE_NAME=sns-fixture
 SNS_FIXTURE_HOST=sns-fixture:8444
+# Phase 5 (spec p5/06): the test IdP's HTTPS as core and kn-identity reach it (compose/keycloak.yaml).
+KEYCLOAK_HOST=keycloak:8443
 A_LOGIN_NAME=gate-a-admin
 MEMBER_EMAIL=gate-member@example.test
 MINIMUM_EMAIL=gate-minimum@example.test
@@ -492,6 +495,7 @@ if ((KN_PHASE >= 4)); then
 fi
 if ((KN_PHASE >= 5)); then
   allow_egress_host "$RELAY_STAND_IN_HOST"
+  allow_egress_host "$KEYCLOAK_HOST"
   # Spec p5/13 Annex B: kn-notify fetches the SNS fixture's signing certificate and confirmations.
   allow_egress_host "$SNS_FIXTURE_HOST"
   add_to_list notify.feedback.ses.cert-hosts "$SNS_FIXTURE_HOST"

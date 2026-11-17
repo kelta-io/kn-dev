@@ -21,6 +21,8 @@
 /acceptance/modules/support/certs/ @cklinker
 # spec p5/12: the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept
 /compose/mailpit-relay/ @cklinker
+# spec p5/06: the test IdP's CA decides what core's and kn-identity's outbound TLS accepts in the Phase 5 test stacks
+/compose/keycloak/ @cklinker
 # spec p5/13: the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS
 /acceptance/platform-modules/support/certs/ @cklinker
 # spec rule 10: Security paths need a human review and are never auto-merged (kn-dev CLAUDE.md, rule 10).

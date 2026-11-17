@@ -250,8 +250,10 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
 
 - **Trust**: core's service (`kn`, both `kn-core` replicas) gets `KN_TLS_EXTRA_CA_FILE` naming the
   compose config `test-ca-bundle`, `compose/test-ca-bundle.test-only.pem`: the GitHub stand-in's
-  CA, then the fixture's (`acceptance/modules/support/certs/ca.test-only.pem`), each permitting one
-  name. `kn/tests/compose.rs` checks the bundle is exactly those two files.
+  CA, then the fixture's (`acceptance/modules/support/certs/ca.test-only.pem`), then Phase 5's
+  (the relay stand-in's, the SNS fixture's and Keycloak's, below), each permitting one name.
+  `kn/tests/compose.rs` checks the bundle is exactly those five files, in that order
+  (`compose.p4.test.yaml` says how to rebuild it).
 - **Name**: `extra_hosts: ["module-fixture:host-gateway"]` on core's service, so the fixture on
   this machine answers. In the gate, `compose.p4.gate.yaml` (all-in-one) and
   `compose.split.p4.gate.yaml` (split, which `distribution.py stack-files` layers in place of the
@@ -332,7 +334,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   database and recreates it before the kit's run (`kn/tests/compose.rs ›
   the_notify_conformance_replica_shares_no_state_with_the_platform`).
 
-## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`)
+## Phase 5 overlays (`compose.p5.yaml`, `compose.split.p5.yaml`, `compose.p5.test.yaml`, `compose.split.p5.test.yaml`)
 
 Spec p5/19 C25: the CLI's files. `compose.p5.yaml` (both topologies) runs `kn-cli` from
 `KN_CLI_IMAGE` (a Phase 5 distribution's pin, or a local `docker build` of kn-cli tagged and
@@ -359,7 +361,42 @@ API on `127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}`. `scripts/stack-origin.sh`
 `net.egress.allowed-hosts`; `fixtures.sh` also bootstraps the relay tenant `gate-relay`, and
 `acceptance/gate/env.sh kn-platform-modules` hands the suite the relay variables. Only that overlay
 runs it (`kn/tests/compose.rs › only_phase_five_test_stacks_run_the_relay_stand_in`). The split
-stack's Phase 5 test overlay, which must also give `kn-notify` the bundle, is slice p5/23's.
+stack's Phase 5 test overlay does not run it yet: slice p5/23 adds it there, with the bundle for
+`kn-notify`.
+
+Spec p5/06 → The test IdP: both Phase 5 test overlays include `compose/keycloak.yaml`, Keycloak
+26 (`quay.io/keycloak/keycloak`, by digest) in `start-dev` with everything in memory. It serves
+HTTPS only, on `keycloak:8443`, with a test-only leaf under a CA that permits only `DNS:keycloak`
+(`compose/keycloak/gen-certs.sh`, a security path; the CA's key is never written under the repo).
+The CA is the fifth in `compose/test-ca-bundle.test-only.pem`. `KC_HOSTNAME=https://keycloak:8443`
+fixes one origin on the front and back channel, so every issuer is
+`https://keycloak:8443/realms/<realm>`. It is healthy once `/health/ready` answers on the management
+port 9000 (plain HTTP, not published). Only HTTPS is published, on
+`127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}`: the suite's `KEYCLOAK_URL`. The master realm's admin is
+`admin` / `keycloak-test-only` (local-only literals: `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD`
+for `acceptance/auth`).
+
+- **Trust**: `kn` (core's discovery job and kn-identity's token and JWKS calls in one process) and
+  the split stack's `kn-core` replicas already trust the bundle through the Phase 4 test overlays.
+  `compose.split.p5.test.yaml` gives it to `kn-identity` as `KN_TLS_EXTRA_CA_FILE`, through the
+  config `test-ca-bundle` that `compose.split.p4.test.yaml` defines and it does not redefine, so
+  the Phase 4 split gate overlay's by-content source stays.
+- **Address**: `KN_PHASE=5` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
+  `keycloak:8443` to `net.egress.allowed-hosts`, keeping its entries.
+- **Port**: the module fixture (`acceptance/modules`, also used by `acceptance/auth`'s p5/01 cases)
+  listens on `0.0.0.0:8443` of this machine. A stack that publishes Keycloak on 8443 and a run that
+  starts the fixture collide: set `KN_DEV_KEYCLOAK_PORT` (and `KEYCLOAK_URL`) to another port then.
+- `kn/tests/compose.rs › phase_five_test_overlays_trust_the_bundle_and_include_keycloak` and
+  `› no_install_includes_keycloak` check it. `distribution.py` discovers it as Phase 5
+  infrastructure (`keycloak`), so a Phase 5 `pin` lists its image and `check` requires it.
+
+```bash
+eval "$(python3 scripts/distribution.py env)"
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
+  -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+```
 
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 

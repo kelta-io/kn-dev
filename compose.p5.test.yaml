@@ -10,13 +10,17 @@
 # And `sns-fixture` (spec p5/13 Annex B) resolves to this machine, where the Playwright worker's SNS
 # fixture (acceptance/platform-modules/support/sns-fixture.ts) listens on 8444; the same bundle
 # holds its CA. kn-notify, inside `kn`, fetches the signing certificate and the subscription
-# confirmations there. The split stack has no Phase 5 test overlay yet (spec p5/12), so its
-# kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
+# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml) runs
+# neither yet (spec p5/12), so its kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
+#
+# And the test IdP (compose/keycloak.yaml, spec p5/06), which `kn` (core's discovery job,
+# kn-identity's token and JWKS calls) reaches as `keycloak:8443` and trusts through the same bundle,
+# whose fifth CA is Keycloak's. compose.split.p5.test.yaml runs it for the split stack.
 #
 #   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
 #     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
 x-kn-phase: 5
-include: [compose/mailpit-relay.yaml]
+include: [compose/mailpit-relay.yaml, compose/keycloak.yaml]
 services:
   kn:
     environment:

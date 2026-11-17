@@ -1,0 +1,62 @@
+# The test IdP (kn-dev spec p5/06 → The test IdP: Keycloak in the Phase 5 test stacks): a real
+# OpenID Provider the federation cases sign in at, so no case reaches the internet. One definition,
+# which the Phase 5 test overlays include (compose.p5.test.yaml for `kn`, compose.split.p5.test.yaml
+# for the split stack).
+# TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
+#
+#   HTTPS  https://keycloak:8443 on the stack's network, the one origin Keycloak issues
+#          (KC_HOSTNAME, front and back channel): every issuer is https://keycloak:8443/realms/<realm>.
+#          The certificate is the committed test-only leaf for the host `keycloak`, under a CA whose
+#          name constraint permits that one name (compose/keycloak/gen-certs.sh); the CA is the fifth
+#          in compose/test-ca-bundle.test-only.pem, which core and kn-identity trust in the test
+#          stacks. Its address is private, so acceptance/gate/fixtures.sh and
+#          scripts/stack-origin.sh with KN_PHASE=5 add `keycloak:8443` to net.egress.allowed-hosts.
+#          Published on 127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443} only, for the suite (KEYCLOAK_URL).
+#   Admin  the master realm's admin below, local-only test literals: the suite's KEYCLOAK_ADMIN and
+#          KEYCLOAK_ADMIN_PASSWORD. The cases make their own realms, clients and users.
+#   Health /health/ready on the management port 9000, plain HTTP inside the container only.
+#
+# `start-dev` keeps everything in memory: a restart forgets every realm.
+x-kn-phase: 5
+
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.1@sha256:3f3c5f8e03c614774b4bd9173b88391fefa4153bfc010d8012d59ad825377332
+    command: [start-dev]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: keycloak-test-only
+      KC_HOSTNAME: https://keycloak:8443
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_PORT: "8443"
+      KC_HTTPS_CERTIFICATE_FILE: /etc/keycloak/keycloak.test-only.pem
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /etc/keycloak/keycloak-key.test-only.pem
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_MANAGEMENT_SCHEME: http
+    configs:
+      - source: keycloak-cert
+        target: /etc/keycloak/keycloak.test-only.pem
+        mode: 0444
+      - source: keycloak-key
+        target: /etc/keycloak/keycloak-key.test-only.pem
+        mode: 0444
+    ports:
+      - 127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}:8443
+    healthcheck:
+      # The image has no curl or wget: bash's /dev/tcp asks the management port.
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          head -n 1 <&3 | grep -q ' 200 '
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+
+configs:
+  keycloak-cert:
+    file: ./keycloak/certs/keycloak.test-only.pem
+  keycloak-key:
+    file: ./keycloak/certs/keycloak-key.test-only.pem

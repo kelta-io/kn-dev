@@ -48,7 +48,10 @@
 #                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
 #                    stand-in (compose/mailpit-relay.yaml, spec p5/12), and `sns-fixture:8444`
 #                    there and in notify.feedback.ses.cert-hosts, with `sns-fixture` in
-#                    notify.feedback.ses.cert-subjects: the SNS fixture (spec p5/13 Annex B).
+#                    notify.feedback.ses.cert-subjects: the SNS fixture (spec p5/13 Annex B),
+#                    and `keycloak:8443` in net.egress.allowed-hosts, so core's discovery and
+#                    kn-identity's federation calls reach the test IdP (compose/keycloak.yaml,
+#                    spec p5/06).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -290,6 +293,8 @@ if ((KN_PHASE >= 4)); then
 fi
 if ((KN_PHASE >= 5)); then
   allow_egress mailpit-relay:587
+  # The test IdP (spec p5/06): core's discovery job and kn-identity's token and JWKS calls.
+  allow_egress keycloak:8443
 fi
 
 # add_to_list <key> <entry>: adds the entry to a list setting's platform value, keeping its

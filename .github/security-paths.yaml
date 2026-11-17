@@ -33,6 +33,9 @@ paths:
   - path: /compose/mailpit-relay/
     spec: p5/12
     reason: "the tenant relay stand-in's CA and login decide what the Phase 5 test stacks' outbound TLS and SMTP accept"
+  - path: /compose/keycloak/
+    spec: p5/06
+    reason: "the test IdP's CA decides what core's and kn-identity's outbound TLS accepts in the Phase 5 test stacks"
   - path: /acceptance/platform-modules/support/certs/
     spec: p5/13
     reason: "the SNS fixture's CA and signing certificate decide what the Phase 5 test stacks' kn-notify accepts as SNS"

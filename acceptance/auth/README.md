@@ -61,6 +61,19 @@ Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
 npm ci && KN_PHASE=5 KN_SLICES=p5/04 ALLOW_MUTATION=1 npx playwright test
 ```
 
+The p5/06 cases also need the test IdP, which both Phase 5 test overlays run
+(`compose/keycloak.yaml`, published on `127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}`), and its
+overlay's admin literals; `scripts/stack-origin.sh` with `KN_PHASE=5` lets the stack reach
+`keycloak:8443`:
+
+```bash
+KN_PHASE=5 KN_SLICES=p5/06 ALLOW_MUTATION=1 KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=keycloak-test-only \
+  npx playwright test tests/oidc-federation.spec.ts
+```
+
+The p5/01 cases' module fixture listens on this machine's port 8443 too: in a run that has both,
+publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://localhost:8445`).
+
 | File | Kind | Spec rows (§6) |
 |---|---|---|
 | `support/auth.ts` | shared environment, API client, settings, users, the issuer's browser flow, audit reads | — |
