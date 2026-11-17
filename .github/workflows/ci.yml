@@ -76,13 +76,14 @@ jobs:
       images_kept: ${{ steps.affected.outputs.images_kept }}
       lock_changed: ${{ steps.lock.outputs.changed }}
     steps:
-      # The whole history for the affected set's merge base, without old blobs: the diff and the
-      # input keys read trees and HEAD's files only.
+      # The whole history for the affected set's merge base.
+      # A full clone (the repo is small): with filter: blob:none, the blobs come in a second, lazy fetch
+      # that actions/checkout never retries, and the runners' low-speed abort (GIT_HTTP_LOW_SPEED_*)
+      # turned a slow GitHub minute into a failed job.
       - uses: actions/checkout@v7
         timeout-minutes: 10
         with:
           fetch-depth: 0
-          filter: blob:none
       # scripts/*.py read TOML with tomllib (Python 3.11+); the runner image's python3 is older.
       - uses: actions/setup-python@v6
         timeout-minutes: 3
