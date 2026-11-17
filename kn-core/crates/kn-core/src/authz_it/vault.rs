@@ -2278,3 +2278,40 @@ async fn a_tenant_smtp_login_test_is_a_tenant_native_call(pool: PgPoolOptions, c
     );
     assert_eq!(seen[0]["body"]["secret"], json!({"password": "tenantTestPassword"}));
 }
+
+/// C19, idle: with no open read window, `next_deadline` is `None` (not a deadline due now) and
+/// the closer sleeps its longest wait between passes. A closer that re-polled at once would run
+/// hundreds of passes in the time this one runs a handful.
+#[sqlx::test(migrations = false)]
+async fn an_idle_closer_waits_between_passes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let h = Harness::new(pool, connect).await;
+    h.tdb
+        .run_as_platform("DELETE FROM platform_credential_read_window")
+        .await;
+    let mut tx = h.db.begin_platform("test: next deadline").await.unwrap();
+    assert_eq!(crate::vault::store::next_deadline(&mut tx).await.unwrap(), None);
+    tx.commit().await.unwrap();
+
+    let passes = Arc::new(AtomicUsize::new(0));
+    let counted = passes.clone();
+    let longest = kn_config::Live::from_fn(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        Duration::from_millis(200)
+    });
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let closer = tokio::spawn(crate::vault::capability::close_windows_every(
+        h.db.clone(),
+        h.emitter.clone(),
+        longest,
+        cancel.clone(),
+    ));
+    let idle = Duration::from_millis(1100);
+    tokio::time::sleep(idle).await;
+    cancel.cancel();
+    closer.await.unwrap();
+    // 1100 ms / 200 ms: six passes, the first at once; one more for scheduling slack.
+    let passes = passes.load(Ordering::SeqCst);
+    assert!((1..=7).contains(&passes), "{passes} passes in {idle:?}");
+}

@@ -503,14 +503,17 @@ pub(crate) async fn due_windows(tx: &mut PlatformTx<'_>, limit: i64) -> Result<V
     Ok(rows.into_iter().map(window).collect())
 }
 
-/// Microseconds until the earliest open window's deadline; `None` without one.
+/// Microseconds until the earliest open window's deadline (`0` when it is past); `None` without
+/// one. `GREATEST` stays out of the SQL: it skips a `NULL`, so `GREATEST(0, NULL)` is `0` and an
+/// empty table would read as a deadline due now.
 pub(crate) async fn next_deadline(tx: &mut PlatformTx<'_>) -> Result<Option<i64>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT GREATEST(0, (EXTRACT(EPOCH FROM min(ends_at) - clock_timestamp()) * 1000000)::bigint) \
+    let micros: Option<i64> = sqlx::query_scalar(
+        "SELECT (EXTRACT(EPOCH FROM min(ends_at) - clock_timestamp()) * 1000000)::bigint \
          FROM platform_credential_read_window",
     )
     .fetch_one(tx.conn())
-    .await
+    .await?;
+    Ok(micros.map(|m| m.max(0)))
 }
 
 /// The columns of a tenant window: a [`WindowRow`] and its principal.
