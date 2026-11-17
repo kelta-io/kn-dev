@@ -19,8 +19,9 @@ describe('bundled core records', () => {
     expect(() =>
       execFileSync(process.execPath, ['scripts/sdk-core-types.ts', '--check'], { cwd: process.cwd(), stdio: 'pipe' }),
     ).not.toThrow();
-    expect(CORE_SCHEMA_IDS).toHaveLength(33);
+    expect(CORE_SCHEMA_IDS).toHaveLength(34);
     expect(CORE_SCHEMA_IDS).toContain(typeId('message-templates'));
+    expect(CORE_SCHEMA_IDS).toContain(typeId('connected-apps'));
     expect(readOnly).toBe(true);
     expect(registered).toBeUndefined();
     expect(components).toBeUndefined();
