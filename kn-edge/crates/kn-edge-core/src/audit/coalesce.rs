@@ -28,7 +28,7 @@ use kn_audit::{Actor, AuditError, AuditEvent, Client, Target};
 use uuid::Uuid;
 
 use super::reporter::ReportItem;
-use crate::assertion::{AMR_PAT, AMR_SERVICE};
+use crate::assertion::{AMR_DELEGATED, AMR_PAT, AMR_SERVICE};
 use crate::client_ip;
 
 /// The catalog name of the edge's one event.
@@ -48,6 +48,9 @@ pub struct Denial<'a> {
     pub method: &'a str,
     /// The assertion's `amr`.
     pub amr: &'a str,
+    /// The acting principal of a delegated token (`amr` `delegated`, kn-dev spec p5/01 C18): a
+    /// denial through a module is a window of its own.
+    pub actor: Option<Uuid>,
     /// The permission the route needs, or `None` when a policy denied.
     pub permission: Option<&'a str>,
     /// The fingerprint of the set that denied, when no permission names the denial.
@@ -69,6 +72,7 @@ struct Key {
     route: String,
     method: String,
     auth_method: &'static str,
+    actor: Option<Uuid>,
     permission: Option<String>,
     policy: Option<String>,
 }
@@ -81,12 +85,15 @@ impl Key {
             client: client_ip::canonical(denial.client),
             route: denial.route.to_owned(),
             method: denial.method.to_owned(),
-            // kn-dev spec p4/02 C18: a service principal is labelled as itself, not `jwt`.
+            // kn-dev spec p4/02 C18: a service principal is labelled as itself, not `jwt`, and so
+            // is a delegated token (spec p5/01 C14).
             auth_method: match denial.amr {
                 AMR_PAT => "pat",
                 AMR_SERVICE => "service",
+                AMR_DELEGATED => "delegated",
                 _ => "jwt",
             },
+            actor: denial.actor.filter(|_| denial.amr == AMR_DELEGATED),
             permission: denial.permission.map(str::to_owned),
             policy: denial.policy.map(str::to_owned),
         }
@@ -335,6 +342,7 @@ mod tests {
             route: "core.api.admin",
             method: "GET",
             amr: "oidc",
+            actor: None,
             permission: Some("MANAGE_USERS"),
             policy: None,
             client: "203.0.113.7".parse().unwrap(),
@@ -459,6 +467,40 @@ mod tests {
         let oidc = first(windows.observe(&denial(tenant, user), at(1), LIMITS, 10));
         assert_eq!(details(&oidc)["authMethod"], "jwt");
         assert_eq!(windows.len(), 2);
+    }
+
+    /// Kn-dev spec p5/01 C14, C18: a delegated token's denial says `delegated`, not `jwt`; it opens
+    /// a window of its own, and one per acting principal.
+    #[test]
+    fn delegated_is_labelled_delegated() {
+        let mut windows = Windows::default();
+        let (tenant, user) = (Uuid::now_v7(), Uuid::now_v7());
+        let module = Uuid::now_v7();
+        let delegated = Denial {
+            amr: crate::assertion::AMR_DELEGATED,
+            actor: Some(module),
+            ..denial(tenant, user)
+        };
+        let opened = first(windows.observe(&delegated, at(0), LIMITS, 10));
+        assert_eq!(details(&opened)["authMethod"], "delegated");
+        assert_eq!(opened.payload.actor.user_id, Some(user), "the actor is the caller");
+        assert!(matches!(
+            windows.observe(&delegated, at(1), LIMITS, 10),
+            Observed::Repeat
+        ));
+        // Another module acting for the same caller is another window.
+        let other = Denial {
+            actor: Some(Uuid::now_v7()),
+            ..delegated
+        };
+        assert_eq!(
+            details(&first(windows.observe(&other, at(2), LIMITS, 10)))["authMethod"],
+            "delegated"
+        );
+        // The caller's own sign-in is labelled `jwt`.
+        let oidc = first(windows.observe(&denial(tenant, user), at(3), LIMITS, 10));
+        assert_eq!(details(&oidc)["authMethod"], "jwt");
+        assert_eq!(windows.len(), 3);
     }
 
     /// Every dimension the closed event repeats separates windows; a mapped address does not.

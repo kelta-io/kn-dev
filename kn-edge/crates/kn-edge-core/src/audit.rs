@@ -22,13 +22,16 @@ use uuid::Uuid;
 pub const TARGET: &str = "security";
 
 /// The fields of the request span the adapter opens: route id, status, tenant id, upstream,
+/// the credential's `amr` and a delegated token's acting principal (kn-dev spec p5/01 C18),
 /// duration, the request id and the path without its query. Never a body (C27), never a query
 /// string (spec 09b X19: end-session's `GET` carries `id_token_hint`).
-pub const REQUEST_SPAN_FIELDS: [&str; 7] = [
+pub const REQUEST_SPAN_FIELDS: [&str; 9] = [
     "route",
     "status",
     "tenant",
     "upstream",
+    "amr",
+    "actor",
     "duration_ms",
     "request_id",
     "path",

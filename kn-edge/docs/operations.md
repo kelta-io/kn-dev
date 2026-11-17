@@ -279,6 +279,41 @@ token (step 10) and then:
 Disable and uninstall end its tokens through kn-identity's revocation markers and the
 principal's `statusChangedAt`, as for any user. `access.denied` labels it `service`.
 
+## Delegated tokens
+
+kn-dev spec p5/01 C11–C14, C18, C19. kn-identity mints a delegated token for a module's install
+acting for the signed-in caller: `auth_method` `delegated`, `sub` the caller, `act {sub}` the
+install's service principal, `source` the caller's credential it was minted from
+(`{type: "access-token", jti}` or `{type: "pat", id}`). Step 10 verifies it like any access token,
+then (JWT check 12, `jwt::Delegation`):
+
+- `act` is exactly `{sub}`, a UUID other than `sub` (so no nested `act`); `source` is exactly one
+  of the two shapes, each id a UUID. Any other token carrying `act` or `source` is refused too.
+- Besides the token's own `j.<jti>`, the source's marker refuses it: `j.<source.jti>` or
+  `pid.<source.id>` (written beside every `pat.<sha256>`, kn-dev spec p5/01 C15). A sign-out, a
+  PAT revoke or a grant revoke so ends every token minted from it within the view's bound.
+- The caller (`sub`) is an `ACTIVE` `INTERNAL` or `PORTAL` principal and the acting principal
+  (`act.sub`) an `ACTIVE`, unretired (`retiredAt` null) `SERVICE` principal, with `iat` not
+  before either's `statusChangedAt`. Both come from the principal cache under their own
+  invalidation epochs (`Principals::authorize_pair`): `kn.inval.principal.<id>` of either drops
+  its own binding.
+- The route check decides both sides (`TenantPolicies::check_delegated`,
+  `authz::delegated_sides`): the caller as themself, and the actor's `delegationProfileId` from
+  core's principal answer (never the token, never the actor's own `profileId`) as a grant set
+  that always holds `API_ACCESS`. Both policy sets run for each side in the context
+  `{amr: "delegated"}`, so `session-only` and `credential-issuance` refuse it. Neither side is a
+  platform admin. An actor without a delegation profile is `403`.
+- `403` on the realtime socket and on every `sse` route (a stream ends with its credential, and
+  kn-service's step 14 names no delegated one), and on every module path.
+
+Each check-12 or principal failure is the one `401` with `WWW-Authenticate`
+(`auth.refused` reasons `delegated-malformed`, `delegated-source-revoked`,
+`delegated-actor-inactive`, `user-not-active`, `revoked`, `auth-method`) and counts
+`kn_edge_delegated_refused_total{reason}`: `malformed`, `source-revoked`, `actor-inactive` or
+`subject-inactive`; no label names a tenant, a user or a module. The assertion carries `amr`
+`delegated` and `act` (the actor), never `cexp`. `access.denied` labels it `delegated` and keys
+its window by the actor too; the request span records `amr` and `actor`.
+
 Revocation:
 
 - A revoke reaches every edge through its marker. The marker check runs before the cache and

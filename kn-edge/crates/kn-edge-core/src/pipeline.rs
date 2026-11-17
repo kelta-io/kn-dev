@@ -34,7 +34,7 @@ use kn_settings::{CONFIG_NAMES, HttpLayers, Settings};
 use uuid::Uuid;
 
 use crate::admission::{self, Allowance, Answer as RateAnswer, PreauthRequest, RateAdmission, TenantRequest};
-use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Signer};
+use crate::assertion::{AMR_OIDC, AMR_PAT, Claims, Credential, Signer};
 use crate::audit::coalesce::Denial;
 use crate::audit::reporter::{ReportLimits, Reporter};
 use crate::authz::{EDGE_ROUTE_POLICIES, Policies, PolicyError};
@@ -49,7 +49,7 @@ use crate::headers::{self, DEFAULT_PROFILE, ISOLATED_UI_PROFILE};
 use crate::jwks::Jwks;
 use crate::jwt::{self, AuthMethod, Expected, Refusal};
 pub use crate::limits::UpstreamTimeouts;
-use crate::metrics::{MODULE_ROUTE_LABEL, metrics};
+use crate::metrics::{DELEGATED_ACTOR_INACTIVE, DELEGATED_SUBJECT_INACTIVE, MODULE_ROUTE_LABEL, metrics};
 use crate::pat::{self, Pats};
 use crate::principal::{PLATFORM_ADMINS, PROFILE_SYSTEM_PERMISSIONS, Principals};
 use crate::registry::{self, CompiledRoute, CompiledTable, EDGE_ROUTES, Found, RouteRegistry};
@@ -253,6 +253,12 @@ pub struct ForwardPlan {
     pub request_id: String,
     /// The resolved tenant.
     pub tenant: Option<Uuid>,
+    /// How the credential was verified (the assertion's `amr`), `None` for an anonymous
+    /// request: the request log records it (kn-dev spec p5/01 C18).
+    pub amr: Option<&'static str>,
+    /// The acting principal of a delegated token (the assertion's `act`): the request log
+    /// records it beside `amr` `delegated` (kn-dev spec p5/01 C18).
+    pub actor: Option<Uuid>,
     /// The resolved client address.
     pub client: IpAddr,
     /// How the edge's span relates to the client's trace context.
@@ -283,6 +289,8 @@ impl fmt::Debug for ForwardPlan {
             .field("retry_idempotent", &self.retry_idempotent)
             .field("request_id", &self.request_id)
             .field("tenant", &self.tenant)
+            .field("amr", &self.amr)
+            .field("actor", &self.actor)
             .field("close", &self.close)
             .finish_non_exhaustive()
     }
@@ -527,16 +535,52 @@ fn header(value: &str) -> HeaderValue {
     HeaderValue::from_str(value).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
-/// The token of `Authorization: Bearer <token>` (scheme case-insensitive, RFC 9110 §11.1).
-/// A verified access token: its user, `exp` and `jti` (the `ws` assertion's `cexp`/`cjti`).
+/// A verified credential: its user, how it was verified, the acting principal of a delegated
+/// token, and what the assertion may name of it (`cexp` with `cjti` or `cpid`).
 struct Verified {
     user: Uuid,
-    expires_at: i64,
-    jti: String,
-    /// `oidc` (a sign-in's access token), `service` (a service principal's) or `pat`.
+    /// `oidc` (a sign-in's access token), `service` (a service principal's), `delegated` (a
+    /// module's install acting for `user`, kn-dev spec p5/01) or `pat`.
     amr: &'static str,
+    /// `act.sub` of a delegated token (kn-dev spec p5/01 C14).
+    actor: Option<Uuid>,
+    held: Held,
 }
 
+/// The credential a request carried, as the assertion names it.
+enum Held {
+    /// An access token: `exp` and `jti`.
+    AccessToken { expires_at: i64, jti: String },
+    /// A PAT: `expiresAt` and its id (`pat-lookup.v1`).
+    Pat { expires_at: i64, id: Uuid },
+    /// A delegated token: the assertion names no credential of it (kn-service step 14 pairs
+    /// `cjti` with `oidc` and `cpid` with `pat` only).
+    Delegated,
+}
+
+impl Verified {
+    /// The credential the assertion signs on `route` (kn-dev spec p2/02 E10, p4/06 C10, p5/01
+    /// C13): on an acting module route the source credential, `cjti` for an access token and
+    /// `cpid` for a PAT; on any other `ws` or `sse` route an access token's `cjti`. No other route
+    /// carries `cpid`, and a delegated token never carries either.
+    fn credential(&self, route: &Route) -> Option<Credential<'_>> {
+        let acting = route.acts_for.is_some();
+        let stream = matches!(route.kind, Kind::Ws | Kind::Sse);
+        match &self.held {
+            Held::AccessToken { expires_at, jti } if acting || stream => Some(Credential::AccessToken {
+                expires_at: *expires_at,
+                jti,
+            }),
+            Held::Pat { expires_at, id } if acting => Some(Credential::Pat {
+                expires_at: *expires_at,
+                id: *id,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The token of `Authorization: Bearer <token>` (scheme case-insensitive, RFC 9110 §11.1).
 fn bearer(value: &HeaderValue) -> Option<&str> {
     let text = value.to_str().ok()?;
     let (scheme, rest) = text.split_once(' ')?;
@@ -1330,16 +1374,15 @@ impl Edge {
                 tenant: doc.id,
                 subject: verified.as_ref().map(|v| v.user),
                 amr: verified.as_ref().map_or(AMR_OIDC, |v| v.amr),
+                actor: verified.as_ref().and_then(|v| v.actor),
                 method: &head.method,
                 target: &htu,
                 client,
                 now: Timestamp::now().as_second(),
-                credential: verified
-                    .as_ref()
-                    // A stream ends with its credential: `ws` (kn-dev spec p2/02 E10) and `sse`
-                    // routes (spec p4/06 C10) carry `cexp` and `cjti`.
-                    .filter(|_| matches!(route.kind, Kind::Ws | Kind::Sse))
-                    .map(|v| (v.expires_at, v.jti.as_str())),
+                // A stream ends with its credential: `ws` (kn-dev spec p2/02 E10) and `sse` routes
+                // (spec p4/06 C10) carry `cexp` and `cjti`; an acting route carries the source
+                // credential (spec p5/01 C13).
+                credential: verified.as_ref().and_then(|v| v.credential(route)),
             };
             let Some(assertion) = self
                 .inner
@@ -1411,6 +1454,8 @@ impl Edge {
             response,
             request_id: answer.request_id,
             tenant: tenant.as_ref().map(|(_, doc)| doc.id),
+            amr: verified.as_ref().map(|v| v.amr),
+            actor: verified.as_ref().and_then(|v| v.actor),
             client,
             trace: client_trace,
             close: answer.draining,
@@ -1737,9 +1782,11 @@ impl Edge {
             }
         };
         let pat = token.starts_with(pat::TOKEN_PREFIX);
-        if pat && (ws || route.kind == Kind::Sse) {
+        if pat && (ws || (route.kind == Kind::Sse && route.acts_for.is_none())) {
             // A `ws` route takes access tokens only (kn-dev spec p2/02 E3), and so does an `sse`
-            // route (spec p4/06 C10): a stream ends with its access token.
+            // route (spec p4/06 C10): a stream ends with its access token. An acting `sse` route
+            // admits a PAT (kn-dev spec p5/01 C13): its assertion carries `cpid`, and core ends
+            // the stream on the `pid.<id>` marker.
             return Err(refused("pat", EdgeError::InvalidJwt));
         }
         let Some((slug, doc)) = tenant else {
@@ -1772,13 +1819,27 @@ impl Edge {
             min_refresh: platform.seconds(JWKS_MIN_REFRESH),
         };
         let revocations = &self.inner.revocations;
-        let token = jwt::verify(token, &self.inner.jwks, &expected, |jti| {
-            revocations.is_jti_revoked(jti)
-        })
-        .await
-        .map_err(|refusal| refused(refusal.reason(), EdgeError::from_refusal(refusal)))?;
+        let token = jwt::verify(token, &self.inner.jwks, &expected, |key| revocations.is_revoked(key))
+            .await
+            .map_err(|refusal| {
+                if let Some(reason) = refusal.delegated_reason() {
+                    metrics().delegated_refused(reason);
+                }
+                refused(refusal.reason(), EdgeError::from_refusal(refusal))
+            })?;
         let auth_method = token.auth_method;
         let amr = auth_method.amr();
+        let actor = token.delegation.as_ref().map(|d| d.actor);
+        if actor.is_some() && (ws || route.kind == Kind::Sse) {
+            // Kn-dev spec p5/01 C12: a delegated token never opens the realtime socket, nor any
+            // stream: a stream ends with its credential, and no assertion names a delegated one.
+            return Err(refused("delegated-stream", EdgeError::AccessDenied));
+        }
+        if actor.is_some() && (is_module_route(route) || route.target == Target::Handler(Handler::ModuleRoutes)) {
+            // Kn-dev spec p5/01 C12: a module never makes another module act for the caller.
+            // Every module path, a miss included, is `403` (spec p4/06 C10).
+            return Err(refused("delegated-module-route", EdgeError::AccessDenied));
+        }
         if ws && auth_method == AuthMethod::Service {
             // A module subscribes through its install, never over the realtime socket (kn-dev
             // spec p4/02 C18).
@@ -1797,32 +1858,88 @@ impl Edge {
             .tenant_policies
             .settled(doc.id, platform.millis(settings::TENANT_POLICY_REFRESH_WAIT))
             .await?;
-        self.authorize_confirmed(doc.id, token.user, platform, |principal| {
+        let delegated = |reason: &'static str, error: EdgeError| {
+            metrics().delegated_refused(reason);
+            error
+        };
+        self.authorize_confirmed_as(doc.id, token.user, actor, platform, |principal, acting| {
             // Status freshness and route admission use the same authenticated binding epoch.
             if token.issued_at < principal.status_changed_at.as_second() {
-                return Err(refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt));
+                let error = refused(Refusal::Revoked.reason(), EdgeError::InvalidJwt);
+                return Err(if actor.is_some() {
+                    delegated(DELEGATED_SUBJECT_INACTIVE, error)
+                } else {
+                    error
+                });
             }
-            // kn-dev spec p4/02 C23: the principal's type matches how its token was issued.
+            // kn-dev spec p4/02 C23: the principal's type matches how its token was issued. A
+            // delegated token's `sub` is an `INTERNAL` or `PORTAL` user (spec p5/01 C14).
             if !auth_method.admits(&principal.user_type) {
-                return Err(refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt));
+                let error = refused(Refusal::AuthMethod.reason(), EdgeError::InvalidJwt);
+                return Err(if actor.is_some() {
+                    delegated(DELEGATED_SUBJECT_INACTIVE, error)
+                } else {
+                    error
+                });
+            }
+            let Some(acting) = acting else {
+                return self
+                    .inner
+                    .tenant_policies
+                    .check(&self.inner.policies, route, principal, amr);
+            };
+            // Kn-dev spec p5/01 C14: `act.sub` is an `ACTIVE`, unretired `SERVICE` principal of
+            // this tenant, and the token is not older than its status change.
+            let acting = match acting {
+                Ok(acting) => acting,
+                Err(EdgeError::UserNotActive) => {
+                    return Err(delegated(
+                        DELEGATED_ACTOR_INACTIVE,
+                        refused("delegated-actor-inactive", EdgeError::InvalidJwt),
+                    ));
+                }
+                Err(other) => return Err(other),
+            };
+            if acting.user_type != "SERVICE"
+                || acting.retired_at.is_some()
+                || token.issued_at < acting.status_changed_at.as_second()
+            {
+                return Err(delegated(
+                    DELEGATED_ACTOR_INACTIVE,
+                    refused("delegated-actor-inactive", EdgeError::InvalidJwt),
+                ));
             }
             self.inner
                 .tenant_policies
-                .check(&self.inner.policies, route, principal, amr)
+                .check_delegated(&self.inner.policies, route, principal, acting)
         })
         .await
         .map_err(|error| match error {
-            EdgeError::UserNotActive => refused("user-not-active", error),
+            EdgeError::UserNotActive => {
+                let error = refused("user-not-active", error);
+                if actor.is_some() {
+                    delegated(DELEGATED_SUBJECT_INACTIVE, error)
+                } else {
+                    error
+                }
+            }
             other => {
-                self.report_denial(caller, route, doc.id, token.user, amr, &other);
+                self.report_denial(caller, route, doc.id, token.user, amr, actor, &other);
                 other
             }
         })?;
         Ok(Some(Verified {
             user: token.user,
-            expires_at: token.expires_at,
-            jti: token.jti,
             amr,
+            actor,
+            held: if actor.is_some() {
+                Held::Delegated
+            } else {
+                Held::AccessToken {
+                    expires_at: token.expires_at,
+                    jti: token.jti,
+                }
+            },
         }))
     }
 
@@ -1915,6 +2032,7 @@ impl Edge {
     /// around records nothing; a check that could not decide ([`EdgeError::AccessDenied`] for a
     /// Cedar error, [`EdgeError::PolicyUnavailable`] for a snapshot that is not usable) records
     /// nothing either. It never changes or delays the answer (R8).
+    #[allow(clippy::too_many_arguments)]
     fn report_denial(
         &self,
         caller: &Caller<'_>,
@@ -1922,6 +2040,7 @@ impl Edge {
         tenant: Uuid,
         user: Uuid,
         amr: &str,
+        actor: Option<Uuid>,
         error: &EdgeError,
     ) {
         let (permission, policy) = match error {
@@ -1936,6 +2055,7 @@ impl Edge {
                 route: &route.id,
                 method: caller.method,
                 amr,
+                actor,
                 permission,
                 policy,
                 client: caller.client,
@@ -1962,6 +2082,47 @@ impl Edge {
         platform: &Values,
         mut check: impl FnMut(&crate::principal::Principal) -> Result<(), EdgeError>,
     ) -> Result<(), EdgeError> {
+        self.authorize_confirmed_as(tenant, user, None, platform, |principal, _| check(principal))
+            .await
+    }
+
+    /// The principals' decision: `user` alone, or with a delegated token's `actor`, each through
+    /// the principal cache under its own invalidation epoch ([`Principals::authorize_pair`]).
+    async fn principal_decision(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        actor: Option<Uuid>,
+        platform: &Values,
+        check: &mut impl FnMut(
+            &crate::principal::Principal,
+            Option<Result<&crate::principal::Principal, EdgeError>>,
+        ) -> Result<(), EdgeError>,
+    ) -> Result<(), EdgeError> {
+        let principals = &self.inner.principals;
+        match actor {
+            None => principals.authorize(tenant, user, platform, |p| check(p, None)).await,
+            Some(actor) => {
+                principals
+                    .authorize_pair(tenant, user, actor, platform, |p, acting| check(p, Some(acting)))
+                    .await
+            }
+        }
+    }
+
+    /// [`Edge::authorize_confirmed`] with a delegated token's acting principal: `check` gets the
+    /// caller and, when `actor` is set, the actor's own validation.
+    async fn authorize_confirmed_as(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        actor: Option<Uuid>,
+        platform: &Values,
+        mut check: impl FnMut(
+            &crate::principal::Principal,
+            Option<Result<&crate::principal::Principal, EdgeError>>,
+        ) -> Result<(), EdgeError>,
+    ) -> Result<(), EdgeError> {
         let wait = platform.millis(settings::TENANT_POLICY_REFRESH_WAIT);
         let denied = |answer: &Result<(), EdgeError>| {
             matches!(
@@ -1970,11 +2131,7 @@ impl Edge {
             )
         };
         let policies = &self.inner.tenant_policies;
-        let mut first = self
-            .inner
-            .principals
-            .authorize(tenant, user, platform, &mut check)
-            .await;
+        let mut first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
         // A config event can close the snapshot again between the wait and the check: an answer
         // taken while a refresh is pending is not a decision, so wait and decide anew. An
         // undecided answer with nothing pending may be a snapshot that published during the
@@ -1996,19 +2153,11 @@ impl Edge {
             } else {
                 rechecked = true;
             }
-            first = self
-                .inner
-                .principals
-                .authorize(tenant, user, platform, &mut check)
-                .await;
+            first = self.principal_decision(tenant, user, actor, platform, &mut check).await;
         }
         if denied(&first) && policies.confirm_behind(tenant).await {
             policies.settled(tenant, wait).await?;
-            return self
-                .inner
-                .principals
-                .authorize(tenant, user, platform, &mut check)
-                .await;
+            return self.principal_decision(tenant, user, actor, platform, &mut check).await;
         }
         first
     }
@@ -2067,16 +2216,19 @@ impl Edge {
                 error
             }
             other => {
-                self.report_denial(caller, route, tenant.id, doc.user_id, AMR_PAT, &other);
+                self.report_denial(caller, route, tenant.id, doc.user_id, AMR_PAT, None, &other);
                 other
             }
         })?;
         self.inner.pats.record_use(tenant.id, &sha256);
         Ok(Verified {
             user: doc.user_id,
-            expires_at: doc.expires_at.as_second(),
-            jti: doc.id.to_string(),
             amr: AMR_PAT,
+            actor: None,
+            held: Held::Pat {
+                expires_at: doc.expires_at.as_second(),
+                id: doc.id,
+            },
         })
     }
 
@@ -3217,6 +3369,90 @@ mod tests {
             );
             assert_eq!(refused.status, StatusCode::UNAUTHORIZED);
         }
+    }
+
+    /// Kn-dev spec p5/01 C12, C14, C18: a delegated token reaches an ordinary API route as `amr`
+    /// `delegated` with `act`; `session-only` and credential issuance refuse it by the policies'
+    /// `amr != "oidc"`, and the edge refuses it on the realtime socket and on every module path.
+    #[tokio::test]
+    async fn a_delegated_token_is_refused_on_session_only_module_and_realtime_routes() {
+        let builder = EdgeBuilder::new();
+        let mut feed = testing::route_feed(1);
+        feed["routes"].as_array_mut().unwrap().push(json!({
+            "id": "core.api.admin.session", "owner": "kn-core", "base": "root", "tenant": true,
+            "path": "/api/admin/session/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "API_ACCESS", "tags": ["admin", "session-only"]
+        }));
+        builder.core.set_routes(feed);
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::acting_module_routes()));
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let bearer = format!("Bearer {}", builder.delegated_token_with(actor, |_| {}));
+        let request = |method: &str, path: &str| testing::head(method, path, &[("authorization", bearer.as_str())]);
+
+        // An ordinary API route: forwarded as the caller, through the module.
+        let forwarded = plan(edge.decide(&request("GET", "/acme/api/users"), Phase::Ready).await);
+        let claims = assertion_claims(&forwarded);
+        assert_eq!(claims["amr"], "delegated");
+        assert_eq!(claims["sub"], builder.user.to_string());
+        assert_eq!(claims["act"], actor.to_string());
+        for absent in ["cexp", "cjti", "cpid"] {
+            assert!(claims.get(absent).is_none(), "{absent}");
+        }
+        assert_eq!((forwarded.amr, forwarded.actor), (Some("delegated"), Some(actor)));
+        // kn-service's verifier takes it.
+        let keys = kn_service::assertion::AssertionKeys::from_pems([edge.signer().public_key_pem()]).unwrap();
+        let mut sent = HeaderMap::new();
+        forwarded.apply_request_headers(&mut sent);
+        let verified = kn_service::assertion::Verifier::new(keys, "kn-core")
+            .verify(
+                &sent,
+                &http::Method::GET,
+                &"/acme/api/users".parse::<http::Uri>().unwrap(),
+            )
+            .unwrap();
+        assert_eq!(verified.amr, Some(kn_service::assertion::Amr::Delegated));
+        assert_eq!(verified.actor, Some(actor));
+
+        // `session-only` and credential issuance admit `oidc` only: a policy decision, reported.
+        for (method, path) in [("GET", "/acme/api/admin/session/x"), ("POST", "/acme/api/me/tokens")] {
+            let refused = reply(edge.decide(&request(method, path), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+        assert!(edge.reporter().open_windows() > 0);
+
+        // The realtime socket: `403` at the edge, from either credential source.
+        let entry = format!(
+            "kn.realtime.v1, kn.bearer.{}",
+            builder.delegated_token_with(actor, |_| {})
+        );
+        for ws in [
+            ws_head(&[
+                ("authorization", bearer.as_str()),
+                ("sec-websocket-protocol", "kn.realtime.v1"),
+            ]),
+            ws_head(&[("sec-websocket-protocol", entry.as_str())]),
+        ] {
+            let refused = reply(edge.decide(&ws, Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        }
+
+        // Every module path: an `http`, an `sse`, an acting route, and a miss.
+        for (method, path) in [
+            ("GET", "/acme/modules/acc-x/plans"),
+            ("GET", "/acme/modules/acc-x/events"),
+            ("POST", "/acme/modules/acc-x/act"),
+            ("GET", "/acme/modules/acc-x/stream"),
+            ("GET", "/acme/modules/acc-x/nothing-here"),
+        ] {
+            let refused = reply(edge.decide(&request(method, path), Phase::Ready).await);
+            assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        }
+        // The caller's own sign-in still reaches the module.
+        let own = testing::authorized(&builder, "GET", "/acme/modules/acc-x/plans", &[]);
+        assert!(matches!(edge.decide(&own, Phase::Ready).await, Decision::Forward(_)));
     }
 
     /// An edge whose tenant `acme` serves [`testing::module_routes`].

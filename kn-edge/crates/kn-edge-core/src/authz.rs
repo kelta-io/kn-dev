@@ -129,6 +129,44 @@ pub(crate) fn subject_attributes(
     ])
 }
 
+/// The two sides of a delegated token's route check (kn-dev spec p5/01 C11, C14): the caller as
+/// themself, and the acting install's delegation profile as a grant set only. Both must permit.
+///
+/// - The caller's side is `caller` with `platform_admin` false, whatever the caller holds: a
+///   delegated request is never a platform admin.
+/// - The delegation side is `actor`'s [`Principal::delegation_profile_id`], read from core's
+///   principal answer, never from the token and never from the actor's own `profileId`. It
+///   takes the caller's `userType`, so a rule about the caller's kind holds on both sides, and
+///   `platform_admin` false. `API_ACCESS` holds on it always
+///   ([`crate::tenant_policies::TenantPolicies::check_delegated`]).
+///
+/// An actor with no delegation profile (its install declares no acting route) refuses: `403
+/// Access denied`, never an allow.
+pub fn delegated_sides(caller: &Principal, actor: &Principal) -> Result<(Principal, Principal), EdgeError> {
+    let Some(delegation_profile) = actor.delegation_profile_id else {
+        audit::authz_error("delegated", "acting principal has no delegation profile");
+        return Err(EdgeError::AccessDenied);
+    };
+    let caller_side = Principal {
+        platform_admin: false,
+        ..caller.clone()
+    };
+    let delegation_side = Principal {
+        user_id: actor.user_id,
+        tenant_id: caller.tenant_id,
+        user_type: caller.user_type.clone(),
+        status: actor.status.clone(),
+        status_changed_at: actor.status_changed_at,
+        profile_id: Some(delegation_profile),
+        system_permissions: Vec::new(),
+        platform_admin: false,
+        retired_at: None,
+        tenant_module_id: actor.tenant_module_id,
+        delegation_profile_id: None,
+    };
+    Ok((caller_side, delegation_side))
+}
+
 /// The attributes of the `Route` entity.
 pub fn route_attributes(route: &Route) -> HashMap<String, RestrictedExpression> {
     let mut attributes = HashMap::from([
@@ -408,6 +446,9 @@ mod tests {
             profile_id: Some(Uuid::now_v7()),
             system_permissions: permissions.iter().map(|p| (*p).to_owned()).collect(),
             platform_admin: false,
+            retired_at: None,
+            tenant_module_id: None,
+            delegation_profile_id: None,
         }
     }
 
@@ -686,5 +727,157 @@ mod tests {
             Err(EdgeError::PolicyUnavailable),
             "a closed set cannot decide: 503, never the retained set"
         );
+    }
+
+    // The two-sided route check of a delegated token (kn-dev spec p5/01 C11, C14).
+
+    /// The route table with `core.api.reports` (`VIEW_REPORTS`) and `core.api.platform`
+    /// (`MANAGE_TENANTS`).
+    fn delegated_feed() -> serde_json::Value {
+        let mut feed = testing::route_feed(2);
+        let routes = feed["routes"].as_array_mut().unwrap();
+        routes.push(
+            serde_json::json!({"id": "core.api.reports", "owner": "kn-core", "base": "root",
+            "tenant": true, "path": "/api/reports/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "VIEW_REPORTS"}),
+        );
+        routes.push(
+            serde_json::json!({"id": "core.api.platform", "owner": "kn-core", "base": "root",
+            "tenant": true, "path": "/api/platform/**", "target": {"service": "kn-core"}, "auth": "required",
+            "permission": "MANAGE_TENANTS"}),
+        );
+        feed
+    }
+
+    /// The status of a delegated `GET target` for a caller holding `caller` and an install whose
+    /// principal's own profile holds `own` and whose delegation profile holds `delegated`.
+    async fn delegated_status(caller: &[&str], own: &[&str], delegated: &[&str], target: &str) -> u16 {
+        let builder = testing::EdgeBuilder::new();
+        builder.core.set_routes(delegated_feed());
+        builder.core.set_principal_permissions(builder.user, caller);
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, own, delegated);
+        let edge = builder.build_loaded().await;
+        let token = builder.delegated_token_with(actor, |_| {});
+        let head = testing::head("GET", target, &[("authorization", &format!("Bearer {token}"))]);
+        match edge.decide(&head, Phase::Ready).await {
+            Decision::Forward(_) => 200,
+            Decision::Reply(reply) => reply.status.as_u16(),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn route_check_decides_both_sides() {
+        let both = ["API_ACCESS", "VIEW_REPORTS"];
+        let reports = "/acme/api/reports/x";
+        assert_eq!(
+            delegated_status(&both, &["API_ACCESS"], &["VIEW_REPORTS"], reports).await,
+            200
+        );
+        // The caller may, the delegation side may not.
+        assert_eq!(delegated_status(&both, &["API_ACCESS"], &[], reports).await, 403);
+        // The delegation side may, the caller may not.
+        assert_eq!(
+            delegated_status(&["API_ACCESS"], &["API_ACCESS"], &["VIEW_REPORTS"], reports).await,
+            403
+        );
+        // `API_ACCESS` holds on the delegation side always, never on the caller's.
+        assert_eq!(
+            delegated_status(&["API_ACCESS"], &["API_ACCESS"], &[], "/acme/api/users").await,
+            200
+        );
+        assert_eq!(
+            delegated_status(&[], &["API_ACCESS"], &["API_ACCESS"], "/acme/api/users").await,
+            403
+        );
+    }
+
+    #[tokio::test]
+    async fn route_check_uses_the_delegation_profile_not_the_principals() {
+        let both = ["API_ACCESS", "VIEW_REPORTS"];
+        let reports = "/acme/api/reports/x";
+        // The principal's own profile grants the permission; its delegation profile does not.
+        assert_eq!(
+            delegated_status(&both, &["API_ACCESS", "VIEW_REPORTS"], &[], reports).await,
+            403
+        );
+        // A token cannot name another profile: `profile_id` claims are never read.
+        let builder = testing::EdgeBuilder::new();
+        builder.core.set_routes(delegated_feed());
+        builder.core.set_principal_permissions(builder.user, &both);
+        let (actor, _) = builder
+            .core
+            .add_service_principal(builder.tenant, &["API_ACCESS", "VIEW_REPORTS"], &[]);
+        let (_, granting) = builder
+            .core
+            .add_service_principal(builder.tenant, &["API_ACCESS"], &["VIEW_REPORTS"]);
+        let edge = builder.build_loaded().await;
+        let token = builder.delegated_token_with(actor, |c| {
+            c["profile_id"] = serde_json::json!(granting.to_string());
+            c["delegation_profile_id"] = serde_json::json!(granting.to_string());
+        });
+        let head = testing::head("GET", reports, &[("authorization", &format!("Bearer {token}"))]);
+        let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 403);
+        // Core's answer moves the principal to the granting profile: allowed after its
+        // invalidation.
+        builder.core.set_delegation_profile(actor, Some(granting));
+        edge.principals().drop_user(actor);
+        assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Forward(_)));
+        // A principal with no delegation profile (no acting route) refuses, never allows.
+        builder.core.set_delegation_profile(actor, None);
+        edge.principals().drop_user(actor);
+        let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 403);
+        // The sides themselves: the delegation side is the delegation profile, the caller's type.
+        let caller = principal(&both, "PORTAL");
+        let mut acting = principal(&["API_ACCESS", "VIEW_REPORTS"], "SERVICE");
+        acting.delegation_profile_id = Some(granting);
+        let (caller_side, delegation_side) = delegated_sides(&caller, &acting).unwrap();
+        assert_eq!(caller_side.profile_id, caller.profile_id);
+        assert_eq!(delegation_side.profile_id, Some(granting));
+        assert_ne!(delegation_side.profile_id, acting.profile_id);
+        assert_eq!(delegation_side.user_type, "PORTAL");
+        assert!(delegation_side.system_permissions.is_empty());
+        acting.delegation_profile_id = None;
+        assert_eq!(delegated_sides(&caller, &acting), Err(EdgeError::AccessDenied));
+    }
+
+    #[tokio::test]
+    async fn never_platform_admin() {
+        let builder = testing::EdgeBuilder::new();
+        builder.core.set_routes(delegated_feed());
+        builder.core.set_principal_platform_admin(builder.user, true);
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        // The platform admin's own sign-in reaches the platform route.
+        let signed_in = testing::authorized(&builder, "GET", "/acme/api/platform/tenants", &[]);
+        assert!(matches!(
+            edge.decide(&signed_in, Phase::Ready).await,
+            Decision::Forward(_)
+        ));
+        // The same caller's delegated token does not.
+        let token = builder.delegated_token_with(actor, |_| {});
+        let head = testing::head(
+            "GET",
+            "/acme/api/platform/tenants",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        let Decision::Reply(reply) = edge.decide(&head, Phase::Ready).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 403);
+        // Neither side is a platform admin, whatever the caller or the actor holds.
+        let mut caller = principal(&["API_ACCESS"], "INTERNAL");
+        caller.platform_admin = true;
+        let mut acting = principal(&["API_ACCESS"], "SERVICE");
+        acting.platform_admin = true;
+        acting.delegation_profile_id = Some(Uuid::now_v7());
+        let (caller_side, delegation_side) = delegated_sides(&caller, &acting).unwrap();
+        assert!(!caller_side.platform_admin && !delegation_side.platform_admin);
     }
 }

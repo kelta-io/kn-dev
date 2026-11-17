@@ -7,9 +7,12 @@
 //! claims `iss` `kn-edge`, `aud` the route's service, `iat` now, `exp` = `iat` + 30 s, `tid`,
 //! `sub` and `amr` when a credential was verified, `htm` the method and `htu` the path and query
 //! as forwarded, `cip` the client address the edge resolved (kn-dev spec p2/11 C16; canonical, so
-//! an IPv4-mapped address reads as IPv4). On a `ws` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
+//! an IPv4-mapped address reads as IPv4). On a `ws` or `sse` route also `cexp` and `cjti`, the access token's `exp` and `jti`, so
 //! the service can end the socket at expiry and on revocation without seeing the token (kn-dev
-//! spec p2/02 E10). The key is a `Secret`; the assertion value is never logged.
+//! spec p2/02 E10). On an acting module route (`actsFor: "caller"`, kn-dev spec p5/01 C13) the
+//! source credential: `cexp` and `cjti` for an access token, `cexp` and `cpid` (the PAT's id) for
+//! a PAT; no other route carries `cpid`. A delegated token signs `amr` `delegated` and `act`, the
+//! acting principal (C14). The key is a `Secret`; the assertion value is never logged.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -35,6 +38,28 @@ pub const AMR_PAT: &str = "pat";
 /// The `amr` of a module's service principal token (kn-dev spec p4/02 C23).
 pub const AMR_SERVICE: &str = "service";
 
+/// The `amr` of a delegated token (kn-dev spec p5/01 C14): a module's install acting for `sub`.
+pub const AMR_DELEGATED: &str = "delegated";
+
+/// The credential an assertion names (kn-dev spec p2/02 E10, p5/01 C13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Credential<'a> {
+    /// `cexp` and `cjti`: an access token's `exp` and `jti` (`amr` `oidc`).
+    AccessToken {
+        /// `exp`, Unix seconds.
+        expires_at: i64,
+        /// `jti`.
+        jti: &'a str,
+    },
+    /// `cexp` and `cpid`: a PAT's `expiresAt` and id (`amr` `pat`), only on an acting route.
+    Pat {
+        /// `expiresAt`, Unix seconds.
+        expires_at: i64,
+        /// The PAT's id.
+        id: Uuid,
+    },
+}
+
 /// The DER prefix of a P-256 SubjectPublicKeyInfo, before the 65-byte uncompressed point.
 const SPKI_P256_PREFIX: [u8; 26] = [
     0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce,
@@ -50,9 +75,11 @@ pub struct Claims<'a> {
     pub tenant: Uuid,
     /// `sub`, with `amr`: the verified user, `None` for an anonymous request.
     pub subject: Option<Uuid>,
-    /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`], [`AMR_PAT`] or
-    /// [`AMR_SERVICE`].
+    /// `amr` with `subject`: how the credential was verified, [`AMR_OIDC`], [`AMR_PAT`],
+    /// [`AMR_SERVICE`] or [`AMR_DELEGATED`].
     pub amr: &'a str,
+    /// `act` with `subject` and `amr` `delegated`: the acting principal (kn-dev spec p5/01 C14).
+    pub actor: Option<Uuid>,
     /// `htm`: the request method.
     pub method: &'a str,
     /// `htu`: the path and query exactly as forwarded.
@@ -62,8 +89,9 @@ pub struct Claims<'a> {
     pub client: IpAddr,
     /// `iat`, Unix seconds.
     pub now: i64,
-    /// `cexp` and `cjti` on a `ws` route, with `subject`: the access token's `exp` and `jti`.
-    pub credential: Option<(i64, &'a str)>,
+    /// `cexp` with `cjti` or `cpid`, with `subject`: the stream's credential on a `ws` or `sse`
+    /// route, the source credential on an acting route.
+    pub credential: Option<Credential<'a>>,
 }
 
 /// The edge's signer.
@@ -149,9 +177,19 @@ impl Signer {
         if let Some(subject) = claims.subject {
             body["sub"] = json!(subject.to_string());
             body["amr"] = json!(claims.amr);
-            if let Some((expires_at, jti)) = claims.credential {
-                body["cexp"] = json!(expires_at);
-                body["cjti"] = json!(jti);
+            if let Some(actor) = claims.actor {
+                body["act"] = json!(actor.to_string());
+            }
+            match claims.credential {
+                Some(Credential::AccessToken { expires_at, jti }) => {
+                    body["cexp"] = json!(expires_at);
+                    body["cjti"] = json!(jti);
+                }
+                Some(Credential::Pat { expires_at, id }) => {
+                    body["cexp"] = json!(expires_at);
+                    body["cpid"] = json!(id.to_string());
+                }
+                None => {}
             }
         }
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&body).ok()?);
@@ -217,6 +255,7 @@ mod tests {
             now: NOW,
             credential: None,
             amr: AMR_OIDC,
+            actor: None,
         }
     }
 
@@ -350,6 +389,7 @@ mod tests {
             now: NOW,
             credential: None,
             amr: AMR_OIDC,
+            actor: None,
         };
         let token = signer.sign(&claims).unwrap();
         assert!(token.len() < CAP, "{} bytes", token.len());
@@ -456,8 +496,10 @@ mod tests {
         let verified = Verifier::new(keys, "kn-core")
             .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse::<Uri>().unwrap())
             .unwrap();
-        let credential = verified.credential.unwrap();
-        assert_eq!((credential.expires_at, credential.jti), (exp, jti));
+        assert_eq!(
+            verified.credential,
+            Some(kn_service::assertion::Credential::AccessToken { expires_at: exp, jti })
+        );
         // An http route: neither claim.
         let head = testing::authorized(&builder, "GET", "/acme/api/users", &[]);
         let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
@@ -500,5 +542,215 @@ mod tests {
             assert!(!verify(&signer, audience, token, "PUT", target, now));
             assert!(!verify(&signer, audience, token, method, "/acme/api/other", now));
         }
+    }
+
+    // Acting routes (kn-dev spec p5/01 C13).
+
+    /// An edge whose tenant `acme` serves [`testing::acting_module_routes`].
+    async fn acting_edge(builder: &testing::EdgeBuilder) -> crate::Edge {
+        builder
+            .core
+            .set_module_routes(builder.tenant, Some(testing::acting_module_routes()));
+        builder.build_loaded().await
+    }
+
+    fn request(method: &str, path: &str, token: &str) -> crate::pipeline::RequestHead {
+        testing::head(method, path, &[("authorization", &format!("Bearer {token}"))])
+    }
+
+    /// The assertion of a forwarded request, and kn-service's reading of it.
+    fn forwarded(
+        builder: &testing::EdgeBuilder,
+        decision: Decision,
+        method: &str,
+        path: &str,
+    ) -> (Value, kn_service::assertion::Assertion) {
+        let Decision::Forward(plan) = decision else {
+            panic!("not forwarded: {decision:?}");
+        };
+        let token = plan.assertion().unwrap();
+        let (_, body) = decode(token);
+        let keys =
+            AssertionKeys::from_pems([Signer::from_pem(&builder.signing_key()).unwrap().public_key_pem()]).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(HEADER, HeaderValue::from_str(token).unwrap());
+        let verified = Verifier::new(keys, "kn-core")
+            .verify(
+                &headers,
+                &Method::from_bytes(method.as_bytes()).unwrap(),
+                &path.parse::<Uri>().unwrap(),
+            )
+            .unwrap();
+        (body, verified)
+    }
+
+    #[tokio::test]
+    async fn an_acting_route_signs_the_source() {
+        let builder = testing::EdgeBuilder::new();
+        let expires = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let (pat, _, doc) = builder.core.add_pat(builder.tenant, builder.user, expires);
+        let edge = acting_edge(&builder).await;
+        let exp = jiff::Timestamp::now().as_second() + 300;
+        let jti = Uuid::now_v7().to_string();
+        let token = builder.token_with(|c| {
+            c["exp"] = json!(exp);
+            c["jti"] = json!(jti);
+        });
+        for (method, path) in [
+            ("POST", "/acme/modules/acc-x/act"),
+            ("GET", "/acme/modules/acc-x/stream"),
+        ] {
+            // An access token: `cexp` and `cjti`, `amr` `oidc`.
+            let (body, verified) = forwarded(
+                &builder,
+                edge.decide(&request(method, path, &token), Phase::Ready).await,
+                method,
+                path,
+            );
+            assert_eq!(
+                (body["cexp"].clone(), body["cjti"].clone()),
+                (json!(exp), json!(jti)),
+                "{path}"
+            );
+            assert!(body.get("cpid").is_none(), "{path}");
+            assert_eq!(
+                verified.credential,
+                Some(kn_service::assertion::Credential::AccessToken {
+                    expires_at: exp,
+                    jti: jti.clone()
+                })
+            );
+            // A PAT: `cexp` and `cpid`, the PAT's id from the lookup, `amr` `pat`.
+            let (body, verified) = forwarded(
+                &builder,
+                edge.decide(&request(method, path, &pat), Phase::Ready).await,
+                method,
+                path,
+            );
+            assert_eq!(body["amr"], "pat", "{path}");
+            assert_eq!(body["cpid"], doc.id.to_string(), "{path}");
+            assert_eq!(body["cexp"], doc.expires_at.as_second(), "{path}");
+            assert!(body.get("cjti").is_none(), "{path}");
+            assert_eq!(
+                verified.credential,
+                Some(kn_service::assertion::Credential::Pat {
+                    expires_at: doc.expires_at.as_second(),
+                    id: doc.id
+                })
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn no_other_route_signs_cpid() {
+        let builder = testing::EdgeBuilder::new();
+        let expires = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let pat = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = acting_edge(&builder).await;
+        // A PAT on a core route and on a module `http` route that does not act: no credential.
+        for path in ["/acme/api/users", "/acme/modules/acc-x/plans"] {
+            let (body, verified) = forwarded(
+                &builder,
+                edge.decide(&request("GET", path, &pat), Phase::Ready).await,
+                "GET",
+                path,
+            );
+            assert_eq!(body["amr"], "pat", "{path}");
+            for absent in ["cexp", "cjti", "cpid"] {
+                assert!(body.get(absent).is_none(), "{path}: {absent}");
+            }
+            assert_eq!(verified.credential, None);
+        }
+        // An access token on a stream that does not act keeps `cjti`, never `cpid`.
+        let token = builder.token();
+        let (body, _) = forwarded(
+            &builder,
+            edge.decide(&request("GET", "/acme/modules/acc-x/events", &token), Phase::Ready)
+                .await,
+            "GET",
+            "/acme/modules/acc-x/events",
+        );
+        assert!(body["cjti"].is_string() && body.get("cpid").is_none());
+        // The signer itself: `cpid` only from a PAT credential.
+        let signer = signer();
+        let id = Uuid::now_v7();
+        let pat_claims = Claims {
+            amr: AMR_PAT,
+            credential: Some(Credential::Pat {
+                expires_at: NOW + 60,
+                id,
+            }),
+            ..claims(Uuid::now_v7(), Some(Uuid::now_v7()))
+        };
+        let (_, body) = decode(&signer.sign(&pat_claims).unwrap());
+        assert_eq!(body["cpid"], id.to_string());
+        let (_, body) = decode(&signer.sign(&claims(Uuid::now_v7(), Some(Uuid::now_v7()))).unwrap());
+        assert!(body.get("cpid").is_none());
+    }
+
+    #[tokio::test]
+    async fn only_acting_sse_routes_admit_a_pat() {
+        let builder = testing::EdgeBuilder::new();
+        let expires = jiff::Timestamp::now() + jiff::SignedDuration::from_hours(1);
+        let pat = builder.core.add_pat(builder.tenant, builder.user, expires).0;
+        let edge = acting_edge(&builder).await;
+        // The acting `sse` route admits it.
+        assert!(matches!(
+            edge.decide(&request("GET", "/acme/modules/acc-x/stream", &pat), Phase::Ready)
+                .await,
+            Decision::Forward(_)
+        ));
+        // Any other `sse` route refuses it before a lookup, and so does the realtime socket.
+        let lookups = builder.core.pat_calls();
+        let Decision::Reply(reply) = edge
+            .decide(&request("GET", "/acme/modules/acc-x/events", &pat), Phase::Ready)
+            .await
+        else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 401);
+        let socket = testing::head(
+            "GET",
+            "/acme/ws/realtime",
+            &[
+                ("upgrade", "websocket"),
+                ("connection", "Upgrade"),
+                ("sec-websocket-version", "13"),
+                ("sec-websocket-key", "dGhlIHNhbXBsZSBub25jZQ=="),
+                ("authorization", &format!("Bearer {pat}")),
+            ],
+        );
+        let Decision::Reply(reply) = edge.decide(&socket, Phase::Ready).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 401);
+        assert_eq!(builder.core.pat_calls(), lookups, "no lookup");
+    }
+
+    /// Kn-dev spec p5/01 C14: a delegated token signs `amr` `delegated` and `act`, which
+    /// kn-service's verifier reads; `act` goes only with `amr` `delegated`.
+    #[test]
+    fn a_delegated_token_signs_amr_delegated_and_act() {
+        let signer = signer();
+        let (tenant, user, actor) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let delegated = Claims {
+            amr: AMR_DELEGATED,
+            actor: Some(actor),
+            ..claims(tenant, Some(user))
+        };
+        let token = signer.sign(&delegated).unwrap();
+        let (_, body) = decode(&token);
+        assert_eq!(body["amr"], "delegated");
+        assert_eq!(body["act"], actor.to_string());
+        assert!(verify(
+            &signer,
+            "kn-core",
+            &token,
+            "GET",
+            "/acme/api/users?sort=-id",
+            NOW + 1
+        ));
+        let (_, body) = decode(&signer.sign(&claims(tenant, Some(user))).unwrap());
+        assert!(body.get("act").is_none());
     }
 }
