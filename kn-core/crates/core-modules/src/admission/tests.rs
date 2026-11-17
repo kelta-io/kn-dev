@@ -24,6 +24,8 @@ pub(crate) fn install(status: &str, base_url: Option<&str>) -> Install {
         enabled: status != "disabled",
         principal_id: Uuid::now_v7(),
         grants: json!({}),
+        delegated_grants: None,
+        delegation_profile_id: None,
         acknowledged_version: Some("1.0.0".to_owned()),
         last_error: None,
         notice_sequence: 1,

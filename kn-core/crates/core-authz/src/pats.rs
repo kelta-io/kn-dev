@@ -112,6 +112,7 @@ impl Scope {
         Actor::User {
             tenant_id: self.caller.tenant.id,
             user_id: self.caller.principal.user_id,
+            via: None,
         }
     }
 

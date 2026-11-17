@@ -112,6 +112,16 @@
       "description": "The user the run acts as (C14)."
     },
     {
+      "name": "actorVia",
+      "type": "LOOKUP",
+      "column": "actor_via",
+      "reference": {
+        "collection": "users"
+      },
+      "systemMaintained": true,
+      "description": "The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise."
+    },
+    {
       "name": "actorSource",
       "type": "STRING",
       "validation": {

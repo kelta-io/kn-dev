@@ -185,6 +185,17 @@ where
         Some(decide())
     }
 
+    /// [`TtlCache::with_epoch`] over several bindings at once (a delegated token's caller and
+    /// actor, kn-dev spec p5/01 C14): `decide` runs under the one lock only while no
+    /// invalidation since its epoch covers any of them.
+    pub fn with_epochs<R>(&self, bindings: &[(&K, u64)], decide: impl FnOnce() -> R) -> Option<R> {
+        let inner = self.lock();
+        if !bindings.iter().all(|(key, epoch)| inner.current(key, *epoch)) {
+            return None;
+        }
+        Some(decide())
+    }
+
     fn evict(inner: &mut Inner<K, V, E>, max: usize) {
         while inner.entries.len() > max {
             let Some((key, seq)) = inner.order.pop_front() else {

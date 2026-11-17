@@ -34,7 +34,7 @@ the ruleset blocks the merge until a code owner approves (root `CLAUDE.md` rule 
 | `crates/kn-module` | the module SDK (kn-dev spec p4/10; author's guide `crates/kn-module/README.md`): `ModuleConfig` (`from_env`: every `KN_MODULE_*` variable, an unknown one refused, C4), `Module::builder(config, VersionFiles)` with one `impl Builder` block per kind (`on_lifecycle`, `action`/`async_action` (`AsyncAnswer::accept`, `TaskHandle`), `job`, `subscription`, `port_op`, `route`/`sse`/`ws`, `health`; stores `install_store` (`FileInstallStore`), `tenant_check` (native), `answer_cache`, `replay_guard`) and `build()` → `Module` (`router`, `probe_router`, `serve`), refusing every handler/manifest mismatch (C5); the call pipeline (`router.rs`, C9: version files unsigned, `404`, body caps `413`, kn-jose `CallVerifier` `401`/`503`, M13 through the install store, `idempotency::once`, the handler, `answer::capped`, one access log line); `Call<B>` (claims, `settings_as`, `deadline`, `platform()`: `PlatformClient`, the call's tenant and token, C24); `pack` (`VersionFiles`, `Packed`, `check_manifest`/`Source`; `kn-module-pack`; `package/**`, `ui/**`, `wasm/**`; bytes equal kn-protocol's `module-packages.mjs`, C6); `protocol` (typify types of the kn-protocol's contracts read in place through the links in `protocol/`: inbound lenient, outbound strict, C3); feature `testing` (`TestPlatform`, `SignedCall`, `Fault`: the kit's own signer and recording API, C26). A security path (CODEOWNERS) | kn-dev p4/10 |
 | `crates/kn-conformance` | the conformance kit (kn-dev spec p4/10 C27–C31): `kn-conformance run` (plays the platform at `--listen` for `--issuer`, signs every call with an ephemeral key, runs the C30 checks in order, `--report` per kn-protocol `conformance-report.v1`, exit `0`/`1`/`2`; `--native <id>`; `--fixtures` `kn-conformance.json`, `conformance-fixtures.v1`) and `kn-conformance version <dir\|url>`; image `ghcr.io/kelta-io/kn-conformance` (`Images` workflow, on a `v*` tag); kn-dev's `module-conformance.yml` runs it. README lists the checks | kn-dev p4/10 |
 | `crates/kn-module-stub` | the stub module (kn-dev spec p4/10 C33, C34; not published): every capability once, each handler recording its call through the platform API; two versions (`version/`, and the wasm-only `version-wasm/` at `/wasm/kn-module.json` with no `baseUrl`, where p4/11's component goes under `wasm/`); `kn-conformance.json`; image `ghcr.io/kelta-io/kn-module-stub` (`Images` workflow). The gate's module cases and the kit's own test run against it | kn-dev p4/10 |
-| `crates/kn-revocation` | revocation markers in `KN_REVOCATIONS` (`Marker`, `jwt_key`, `pat_key`); the writer (`enqueue_access_revoked` on the revoker's own outbox in the revoking `TenantTx`, `access_revoked_message`, `marker_ttl`: max(1, ceil(exp + 120 s − db now)) s, capped at `max_age`; `enqueue_pat_revoked` / `pat_revoked_message` for `pat.<sha256>` with the PAT's `expiresAt`, spec p2/01; `sha256_hex`); the edge's `RevocationView` (`replay`, then `Follower::run`; entries end at `expiresAtMs` on the edge's clock; `staleness`). A security path (CODEOWNERS) | p1/09b, p1/10 |
+| `crates/kn-revocation` | revocation markers in `KN_REVOCATIONS` (`Marker`, `jwt_key`, `pat_key`, `pat_id_key`: `pid.<id>`, kn-dev spec p5/01 C15); the writer (`enqueue_access_revoked` on the revoker's own outbox in the revoking `TenantTx`, `access_revoked_message`, `marker_ttl`: max(1, ceil(exp + 120 s − db now)) s, capped at `max_age`; `enqueue_pat_revoked` / `pat_revoked_message` for `pat.<sha256>` with the PAT's `expiresAt`, spec p2/01; `sha256_hex`); the edge's `RevocationView` (`replay`, then `Follower::run`; entries end at `expiresAtMs` on the edge's clock; `staleness`). A security path (CODEOWNERS) | p1/09b, p1/10 |
 | `crates/kn-settings` | `Settings` (registry, tenant snapshot cache, `apply` config handler, `load`), `View` (`get`, `effective`, `chain`, `tier`), `Registry`, `Definition` (`guard`: a PAT may not write the setting, spec p2/31 R49; `local`: the values stay in their environment, in no tree, export or plan, kn-dev spec p3/15 C2), `TenantSnapshot`, the layers wire types, `LayerSource`, `HttpLayers` (client of core's `/internal/settings/layers`), `testing` (`StaticLayers`) | p1/04 |
 
 ## Idioms
@@ -551,3 +551,29 @@ in consumers change with the pin.
   module serves a route call whose claim carries `ui`; a strict claim parser answers `401` and
   fails it). Route calls carry the fixtures' `settings` in the claim.
 
+
+## P5/01 delegated tokens
+
+kn-dev spec p5/01 (a module route that acts for its caller). Exhaustive matches and struct
+literals of the types below change in consumers.
+
+- **`kn-service::assertion`**: `Amr::Delegated` (kn-identity's `auth_method` `delegated`); every
+  PAT rule binds it too (`amr != Some(Amr::Oidc)`). `Assertion::actor` is the install's service
+  principal (`act.sub`), present exactly when `amr` is `delegated` (C14). `Credential` is an enum:
+  `AccessToken { expires_at, jti }` (`cexp` + `cjti`, `amr` `oidc`) and `Pat { expires_at, id }`
+  (`cexp` + `cpid`, `amr` `pat`, only on an acting module route); step 14 refuses `cjti` with
+  `cpid` and any other pairing (C13). Testing: `TestSigner::for_request_delegated` and
+  `for_request_with_pat(…, (expires_at, id))`.
+- **`kn-revocation`**: `pat_id_key(id)`, the `pid.<id>` marker core writes beside every
+  `pat.<sha256>` one, in the same transaction (C15); the edge reads it only to check a delegated
+  token's PAT source.
+- **`kn-routes::module`**: `ModuleRoute.acts_for` (`actsFor: "caller"`), allowed only on a
+  `required` `http` or `sse` route (`notAllowed` otherwise, C1); `compile` is unchanged.
+- **`kn-jose::call::RouteClaim`**: `acts_for` (`ActsFor::Caller`), signed by core on an acting
+  route's call, so a module tells the delegated `Kn-Access-Token` from its principal's.
+- **`kn-module`**: `RouteCall::acts_for()`; the handler's `platform()` uses the delegated token on an
+  acting route, and a claim that disagrees with the declaration is refused (C20).
+- **`kn-conformance`**: the check `route.acts-for` (the module refuses a call whose claim's
+  `actsFor` differs from its declaration).
+- **`kn-audit`**: `Actor.via` (`{type: module, userId}`, C18) and the catalog entry
+  `delegated-token.issued`.

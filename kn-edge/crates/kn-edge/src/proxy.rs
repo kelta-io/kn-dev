@@ -355,6 +355,12 @@ impl ProxyHttp for EdgeProxy {
                 if let Some(tenant) = plan.tenant {
                     span.record("tenant", tracing::field::display(tenant));
                 }
+                if let Some(amr) = plan.amr {
+                    span.record("amr", amr);
+                }
+                if let Some(actor) = plan.actor {
+                    span.record("actor", tracing::field::display(actor));
+                }
                 trace::join(&span, &plan.trace);
                 if plan.close {
                     session.set_keepalive(None);

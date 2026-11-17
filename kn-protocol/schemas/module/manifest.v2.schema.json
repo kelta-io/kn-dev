@@ -303,7 +303,22 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.",
+      "description": "The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`), each also within `delegated`. Slice p4/03 resolves each name and bounds consent.",
+      "properties": {
+        "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
+        "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
+        "delegated": {
+          "$ref": "#/$defs/grantSet",
+          "description": "kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: \"caller\"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"delegated\"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`."
+        }
+      }
+    },
+    "grantSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "A set of grants: system permissions, object actions and field visibilities. The shape of `permissions` (the principal's own) and of `permissions.delegated` (kn-dev spec p5/01 C2).",
       "properties": {
         "system": {
           "type": "array",

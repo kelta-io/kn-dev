@@ -13,6 +13,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 use core_metadata::ui_messages::{self, Catalog, Row};
+use core_model::SystemCollectionRegistry;
 use core_settings::api::RequestHead;
 use kn_db::TenantTx;
 use kn_jsonapi::{Document, LinkBuilder, Policy, Resource};
@@ -37,10 +38,20 @@ const ROWS: &str = "SELECT key, locale, area, text FROM ui_message \
 
 /// The caller's catalog, read in `tx` (the caller's `TenantTx`): its locale chain, its setup bit
 /// and the rows of the chain. Malformed rows are logged here, by name.
-pub(crate) async fn read(tx: &mut TenantTx<'_>, caller: &Caller) -> Result<Catalog, sqlx::Error> {
+pub(crate) async fn read(
+    tx: &mut TenantTx<'_>,
+    caller: &Caller,
+    registry: &SystemCollectionRegistry,
+) -> Result<Catalog, sqlx::Error> {
     let tenant = caller.tenant.id.as_uuid();
-    let (locale, setup) =
-        crate::views::caller_facts(tx, tenant, caller.principal.user_id, caller.principal.platform_admin).await?;
+    let (locale, setup) = crate::views::caller_facts(
+        tx,
+        tenant,
+        caller.principal.user_id,
+        caller.principal.platform_admin,
+        registry.setup_grade(),
+    )
+    .await?;
     let chain = ui_messages::locale_chain(locale.as_deref());
     let rows: Vec<(String, String, String, Value)> = sqlx::query_as(ROWS)
         .bind(tenant)
@@ -75,7 +86,7 @@ pub(crate) async fn catalog(
         return Err(ApiError::forbidden("API access required"));
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
-    let catalog = match read(&mut tx, &caller).await {
+    let catalog = match read(&mut tx, &caller, state.pipeline.registry()).await {
         Ok(catalog) => catalog,
         Err(error) => {
             tx.rollback().await?;

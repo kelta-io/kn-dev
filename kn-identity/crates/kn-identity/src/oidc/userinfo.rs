@@ -37,13 +37,19 @@ pub struct Bearer {
 }
 
 /// Bearer verification (finding 1): `typ` `at+jwt`, `RS256`, a known `kid`, no `crit`, a valid
-/// signature, `iss` = `issuer` and `exp` after `now`.
+/// signature, `iss` = `issuer`, `exp` after `now`, and `auth_method` `internal`. The one bearer
+/// check of every kn-identity route that takes a bearer token: a `service` or `delegated` token
+/// (kn-dev spec p4/02 C21, p5/01 C12) never authenticates here, whatever it holds
+/// (`routes::tests::no_bearer_route_admits_delegated`).
 pub fn verify_bearer(keys: &SigningKeys, issuer: &str, token: &str, now: Timestamp) -> Result<Bearer, Refused> {
     let claims = keys
         .verify(Typ::AccessToken, token)
         .map_err(|_| Refused::InvalidToken)?;
     let str_of = |name: &str| claims.get(name).and_then(Value::as_str);
     if str_of("iss") != Some(issuer) {
+        return Err(Refused::InvalidToken);
+    }
+    if str_of("auth_method") != Some(crate::oidc::claims::AUTH_METHOD_INTERNAL) || claims.get("act").is_some() {
         return Err(Refused::InvalidToken);
     }
     let exp = claims.get("exp").and_then(Value::as_i64).ok_or(Refused::InvalidToken)?;

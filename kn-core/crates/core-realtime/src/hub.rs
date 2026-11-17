@@ -356,8 +356,10 @@ where
         let identity = inner.gate.identify(head).await?;
         // Only the edge's `ws` route sets the credential claims.
         let credential = inner.gate.credential(&identity).ok_or_else(ApiError::unauthorized)?;
+        // Only an access token opens the socket (a PAT's `cpid` is an acting route's).
+        let jti = credential.jti().map(str::to_owned).ok_or_else(ApiError::unauthorized)?;
         let user = inner.gate.subject(&identity).ok_or_else(ApiError::unauthorized)?;
-        if credential.expires_at * 1000 <= now_ms() {
+        if credential.expires_at() * 1000 <= now_ms() {
             return Err(ApiError::unauthorized());
         }
         let decided = read_decisions(&inner.gate, &inner.engine, &inner.db, &identity, &[], API_ACCESS).await?;
@@ -372,8 +374,8 @@ where
             tenant: inner.gate.scope(&identity).id(),
             identity: Arc::new(identity),
             user,
-            expires_at: credential.expires_at,
-            jti: credential.jti,
+            expires_at: credential.expires_at(),
+            jti,
         })
     }
 

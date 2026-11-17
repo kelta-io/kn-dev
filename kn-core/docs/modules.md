@@ -558,6 +558,49 @@ C8) tells an open shell to read it again.
 **A collection only its module writes** (C32). A collection a module's package creates may set
 `writableBy: module`; see [authorization](authorization.md#collections-only-their-module-writes-kn-dev-spec-p412-c32).
 
+## Acting routes and delegated tokens (kn-dev spec p5/01)
+
+**Declaring.** A `required` `http` or `sse` route may declare `actsFor: "caller"`
+(`kn_routes::module::check` refuses it on a `public` or `ws` route). A manifest may also declare
+`permissions.delegated`, the same shape as `permissions`: what the module may use **for a caller**,
+never what its principal holds. The plan checks a delegated system permission against the
+catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`,
+`meta.reason: "delegated"`; `installs::grants::check_delegated`), keeps the system-collection
+write rule and the consenting admin's bound, and warns `DELEGATED_UNUSED` when a version declares
+delegated grants and no acting route. `consent.delegated` lists the grants, an acting route's
+capability says `actsFor` with its disclosure (`contributors::routes::ACTS_FOR_DISCLOSURE`), and
+the plan digest adds `delegatedGrantsDigest` (only when the version declares delegated grants or
+has an acting route, so other plans keep their digests). Adding `actsFor` or a delegated grant
+widens consent (`plan::route_widening`, `plan::grant_widening`).
+
+**The delegation profile.** An install with delegated grants gets a second service profile,
+`module-<install>-delegated` (`profiles.delegation = true`, migration
+`0092_delegated_tokens.sql`), written by `principals::set_delegated_grants` as
+`PlatformWriter::MODULE_HOST`. No user ever holds it: the trigger
+`kn_delegation_profile_unheld` on `platform_user` and the `users` validator refuse it. Its id is
+`tenant_module.delegation_profile_id`, and the internal principal read answers it as
+`delegationProfileId` (with `tenantModuleId`) for the install's `SERVICE` user, so the edge and
+core decide the second side from it.
+
+**A call.** For an acting route, `ModuleRoutes::admit` takes the caller's credential from the
+assertion: an `oidc` access token (`Source::AccessToken`, its `cjti`) or, on an acting route only,
+a PAT (`Source::Pat`, its `cpid`, which must be the caller's live token). A source whose marker
+is revoked drops its cached tokens and answers `401`. `TokenClient::delegated` then gets a
+delegated token from kn-identity's `POST /internal/oauth2/token` (a `kn-delegation-grant+jwt`
+signed by the `principal-grant` ring), cached per replica by `(install, caller, source)`. A cached
+token is reused only while it has more than half its lifetime left and more than the route's
+timeout. The cache holds at most `modules.delegated-token.cache-entries` entries (100 to 100000,
+default 10000; least recently used goes first). Entries drop on either user's
+`kn.inval.principal`, on the source's marker and on the install's change. The route call
+(`call::RouteCall` with a `Delegation`) carries the delegated token as `Kn-Access-Token` in
+place of the principal token, and the claim's `route.actsFor`. A failed mint answers
+`503 MODULE_TOKEN_UNAVAILABLE`, and nothing is sent. An `sse` stream opened with a PAT ends on its
+`pid.` marker (`streams::Admitted.marker`). Metric: `kn.module.delegated_tokens{outcome}`
+(`cached`, `minted`, `failed`).
+
+**What a delegated token reaches** is the caller's grants intersected with the delegation
+profile's, decided at the edge and in core; see [authorization](authorization.md).
+
 ## Module events (kn-dev spec p4/05)
 
 A module subscribes to events in its manifest's `subscriptions` (`key`, `eventTypes`, optional

@@ -767,7 +767,8 @@ pub(crate) async fn active_principal(
     caller: &Caller,
     platform_admin: bool,
 ) -> Result<Principal, ApiError> {
-    principal::read(tx, caller.principal.user_id, platform_admin)
+    // Kn-dev spec p5/01 C11: a delegated caller is read two-sided again, never raw.
+    principal::read_caller(tx, caller.principal.user_id, platform_admin, caller.principal.via())
         .await?
         .filter(|p| p.status == "ACTIVE")
         .ok_or_else(ApiError::unauthorized)
@@ -1110,6 +1111,7 @@ async fn apply_in(
     let actor = Actor::User {
         tenant_id: admitted.caller.tenant.id,
         user_id: admitted.caller.principal.user_id,
+        via: None,
     };
     let pipeline = state
         .pipeline

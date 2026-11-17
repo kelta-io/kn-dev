@@ -276,6 +276,272 @@ pub mod manifest {
                 })
         }
     }
+    ///A set of grants: system permissions, object actions and field visibilities. The shape of `permissions` (the principal's own) and of `permissions.delegated` (kn-dev spec p5/01 C2).
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
+    #[serde(deny_unknown_fields)]
+    pub struct GrantSet {
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        pub fields: ::std::vec::Vec<GrantSetFieldsItem>,
+        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
+        pub objects: ::std::vec::Vec<GrantSetObjectsItem>,
+        ///System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`).
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub system: ::std::option::Option<::std::vec::Vec<GrantSetSystemItem>>,
+    }
+    ///`GrantSetFields`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(transparent)]
+    pub struct GrantSetFields(pub ::std::vec::Vec<GrantSetFieldsItem>);
+    impl ::std::ops::Deref for GrantSetFields {
+        type Target = ::std::vec::Vec<GrantSetFieldsItem>;
+        fn deref(&self) -> &::std::vec::Vec<GrantSetFieldsItem> {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<GrantSetFields> for ::std::vec::Vec<GrantSetFieldsItem> {
+        fn from(value: GrantSetFields) -> Self {
+            value.0
+        }
+    }
+    impl ::std::convert::From<::std::vec::Vec<GrantSetFieldsItem>> for GrantSetFields {
+        fn from(value: ::std::vec::Vec<GrantSetFieldsItem>) -> Self {
+            Self(value)
+        }
+    }
+    ///`GrantSetFieldsItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct GrantSetFieldsItem {
+        pub collection: CollectionName,
+        pub field: FieldName,
+        pub visibility: GrantSetFieldsItemVisibility,
+    }
+    ///`GrantSetFieldsItemVisibility`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum GrantSetFieldsItemVisibility {
+        #[serde(rename = "READ_ONLY")]
+        ReadOnly,
+        #[serde(rename = "HIDDEN")]
+        Hidden,
+    }
+    impl ::std::fmt::Display for GrantSetFieldsItemVisibility {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::ReadOnly => f.write_str("READ_ONLY"),
+                Self::Hidden => f.write_str("HIDDEN"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for GrantSetFieldsItemVisibility {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "READ_ONLY" => Ok(Self::ReadOnly),
+                "HIDDEN" => Ok(Self::Hidden),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for GrantSetFieldsItemVisibility {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for GrantSetFieldsItemVisibility {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///`GrantSetObjects`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(transparent)]
+    pub struct GrantSetObjects(pub ::std::vec::Vec<GrantSetObjectsItem>);
+    impl ::std::ops::Deref for GrantSetObjects {
+        type Target = ::std::vec::Vec<GrantSetObjectsItem>;
+        fn deref(&self) -> &::std::vec::Vec<GrantSetObjectsItem> {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<GrantSetObjects> for ::std::vec::Vec<GrantSetObjectsItem> {
+        fn from(value: GrantSetObjects) -> Self {
+            value.0
+        }
+    }
+    impl ::std::convert::From<::std::vec::Vec<GrantSetObjectsItem>> for GrantSetObjects {
+        fn from(value: ::std::vec::Vec<GrantSetObjectsItem>) -> Self {
+            Self(value)
+        }
+    }
+    ///`GrantSetObjectsItem`
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(deny_unknown_fields)]
+    pub struct GrantSetObjectsItem {
+        pub actions: ::std::vec::Vec<GrantSetObjectsItemActionsItem>,
+        pub collection: CollectionName,
+    }
+    ///`GrantSetObjectsItemActionsItem`
+    #[derive(
+        ::serde::Deserialize,
+        ::serde::Serialize,
+        Clone,
+        Copy,
+        Debug,
+        Eq,
+        Hash,
+        Ord,
+        PartialEq,
+        PartialOrd
+    )]
+    pub enum GrantSetObjectsItemActionsItem {
+        #[serde(rename = "read")]
+        Read,
+        #[serde(rename = "create")]
+        Create,
+        #[serde(rename = "edit")]
+        Edit,
+        #[serde(rename = "delete")]
+        Delete,
+    }
+    impl ::std::fmt::Display for GrantSetObjectsItemActionsItem {
+        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+            match *self {
+                Self::Read => f.write_str("read"),
+                Self::Create => f.write_str("create"),
+                Self::Edit => f.write_str("edit"),
+                Self::Delete => f.write_str("delete"),
+            }
+        }
+    }
+    impl ::std::str::FromStr for GrantSetObjectsItemActionsItem {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            match value {
+                "read" => Ok(Self::Read),
+                "create" => Ok(Self::Create),
+                "edit" => Ok(Self::Edit),
+                "delete" => Ok(Self::Delete),
+                _ => Err("invalid value".into()),
+            }
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for GrantSetObjectsItemActionsItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String>
+    for GrantSetObjectsItemActionsItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    ///System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`).
+    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+    #[serde(transparent)]
+    pub struct GrantSetSystem(pub ::std::vec::Vec<GrantSetSystemItem>);
+    impl ::std::ops::Deref for GrantSetSystem {
+        type Target = ::std::vec::Vec<GrantSetSystemItem>;
+        fn deref(&self) -> &::std::vec::Vec<GrantSetSystemItem> {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<GrantSetSystem> for ::std::vec::Vec<GrantSetSystemItem> {
+        fn from(value: GrantSetSystem) -> Self {
+            value.0
+        }
+    }
+    impl ::std::convert::From<::std::vec::Vec<GrantSetSystemItem>> for GrantSetSystem {
+        fn from(value: ::std::vec::Vec<GrantSetSystemItem>) -> Self {
+            Self(value)
+        }
+    }
+    ///`GrantSetSystemItem`
+    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+    #[serde(transparent)]
+    pub struct GrantSetSystemItem(::std::string::String);
+    impl ::std::ops::Deref for GrantSetSystemItem {
+        type Target = ::std::string::String;
+        fn deref(&self) -> &::std::string::String {
+            &self.0
+        }
+    }
+    impl ::std::convert::From<GrantSetSystemItem> for ::std::string::String {
+        fn from(value: GrantSetSystemItem) -> Self {
+            value.0
+        }
+    }
+    impl ::std::str::FromStr for GrantSetSystemItem {
+        type Err = self::error::ConversionError;
+        fn from_str(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            if value.chars().count() > 100usize {
+                return Err("longer than 100 characters".into());
+            }
+            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
+            { ::regress::Regex::new("^[A-Z][A-Z0-9_]*$").unwrap() });
+            if PATTERN.find(value).is_none() {
+                return Err("doesn't match pattern \"^[A-Z][A-Z0-9_]*$\"".into());
+            }
+            Ok(Self(value.to_string()))
+        }
+    }
+    impl ::std::convert::TryFrom<&str> for GrantSetSystemItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: &str,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl ::std::convert::TryFrom<::std::string::String> for GrantSetSystemItem {
+        type Error = self::error::ConversionError;
+        fn try_from(
+            value: ::std::string::String,
+        ) -> ::std::result::Result<Self, self::error::ConversionError> {
+            value.parse()
+        }
+    }
+    impl<'de> ::serde::Deserialize<'de> for GrantSetSystemItem {
+        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
+        where
+            D: ::serde::Deserializer<'de>,
+        {
+            ::std::string::String::deserialize(deserializer)?
+                .parse()
+                .map_err(|e: self::error::ConversionError| {
+                    <D::Error as ::serde::de::Error>::custom(e.to_string())
+                })
+        }
+    }
     ///`Hook`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
@@ -1167,211 +1433,19 @@ pub mod manifest {
                 })
         }
     }
-    ///The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.
+    ///The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`), each also within `delegated`. Slice p4/03 resolves each name and bounds consent.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct Permissions {
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        pub fields: ::std::vec::Vec<PermissionsFieldsItem>,
-        #[serde(default, skip_serializing_if = "::std::vec::Vec::is_empty")]
-        pub objects: ::std::vec::Vec<PermissionsObjectsItem>,
-        ///System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`).
+        ///kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: "caller"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`.
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
-        pub system: ::std::option::Option<::std::vec::Vec<PermissionsSystemItem>>,
-    }
-    ///`PermissionsFieldsItem`
-    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-    #[serde(deny_unknown_fields)]
-    pub struct PermissionsFieldsItem {
-        pub collection: CollectionName,
-        pub field: FieldName,
-        pub visibility: PermissionsFieldsItemVisibility,
-    }
-    ///`PermissionsFieldsItemVisibility`
-    #[derive(
-        ::serde::Deserialize,
-        ::serde::Serialize,
-        Clone,
-        Copy,
-        Debug,
-        Eq,
-        Hash,
-        Ord,
-        PartialEq,
-        PartialOrd
-    )]
-    pub enum PermissionsFieldsItemVisibility {
-        #[serde(rename = "READ_ONLY")]
-        ReadOnly,
-        #[serde(rename = "HIDDEN")]
-        Hidden,
-    }
-    impl ::std::fmt::Display for PermissionsFieldsItemVisibility {
-        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-            match *self {
-                Self::ReadOnly => f.write_str("READ_ONLY"),
-                Self::Hidden => f.write_str("HIDDEN"),
-            }
-        }
-    }
-    impl ::std::str::FromStr for PermissionsFieldsItemVisibility {
-        type Err = self::error::ConversionError;
-        fn from_str(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            match value {
-                "READ_ONLY" => Ok(Self::ReadOnly),
-                "HIDDEN" => Ok(Self::Hidden),
-                _ => Err("invalid value".into()),
-            }
-        }
-    }
-    impl ::std::convert::TryFrom<&str> for PermissionsFieldsItemVisibility {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    impl ::std::convert::TryFrom<::std::string::String>
-    for PermissionsFieldsItemVisibility {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: ::std::string::String,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    ///`PermissionsObjectsItem`
-    #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
-    #[serde(deny_unknown_fields)]
-    pub struct PermissionsObjectsItem {
-        pub actions: ::std::vec::Vec<PermissionsObjectsItemActionsItem>,
-        pub collection: CollectionName,
-    }
-    ///`PermissionsObjectsItemActionsItem`
-    #[derive(
-        ::serde::Deserialize,
-        ::serde::Serialize,
-        Clone,
-        Copy,
-        Debug,
-        Eq,
-        Hash,
-        Ord,
-        PartialEq,
-        PartialOrd
-    )]
-    pub enum PermissionsObjectsItemActionsItem {
-        #[serde(rename = "read")]
-        Read,
-        #[serde(rename = "create")]
-        Create,
-        #[serde(rename = "edit")]
-        Edit,
-        #[serde(rename = "delete")]
-        Delete,
-    }
-    impl ::std::fmt::Display for PermissionsObjectsItemActionsItem {
-        fn fmt(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-            match *self {
-                Self::Read => f.write_str("read"),
-                Self::Create => f.write_str("create"),
-                Self::Edit => f.write_str("edit"),
-                Self::Delete => f.write_str("delete"),
-            }
-        }
-    }
-    impl ::std::str::FromStr for PermissionsObjectsItemActionsItem {
-        type Err = self::error::ConversionError;
-        fn from_str(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            match value {
-                "read" => Ok(Self::Read),
-                "create" => Ok(Self::Create),
-                "edit" => Ok(Self::Edit),
-                "delete" => Ok(Self::Delete),
-                _ => Err("invalid value".into()),
-            }
-        }
-    }
-    impl ::std::convert::TryFrom<&str> for PermissionsObjectsItemActionsItem {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    impl ::std::convert::TryFrom<::std::string::String>
-    for PermissionsObjectsItemActionsItem {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: ::std::string::String,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    ///`PermissionsSystemItem`
-    #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-    #[serde(transparent)]
-    pub struct PermissionsSystemItem(::std::string::String);
-    impl ::std::ops::Deref for PermissionsSystemItem {
-        type Target = ::std::string::String;
-        fn deref(&self) -> &::std::string::String {
-            &self.0
-        }
-    }
-    impl ::std::convert::From<PermissionsSystemItem> for ::std::string::String {
-        fn from(value: PermissionsSystemItem) -> Self {
-            value.0
-        }
-    }
-    impl ::std::str::FromStr for PermissionsSystemItem {
-        type Err = self::error::ConversionError;
-        fn from_str(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            if value.chars().count() > 100usize {
-                return Err("longer than 100 characters".into());
-            }
-            static PATTERN: ::std::sync::LazyLock<::regress::Regex> = ::std::sync::LazyLock::new(||
-            { ::regress::Regex::new("^[A-Z][A-Z0-9_]*$").unwrap() });
-            if PATTERN.find(value).is_none() {
-                return Err("doesn't match pattern \"^[A-Z][A-Z0-9_]*$\"".into());
-            }
-            Ok(Self(value.to_string()))
-        }
-    }
-    impl ::std::convert::TryFrom<&str> for PermissionsSystemItem {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: &str,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    impl ::std::convert::TryFrom<::std::string::String> for PermissionsSystemItem {
-        type Error = self::error::ConversionError;
-        fn try_from(
-            value: ::std::string::String,
-        ) -> ::std::result::Result<Self, self::error::ConversionError> {
-            value.parse()
-        }
-    }
-    impl<'de> ::serde::Deserialize<'de> for PermissionsSystemItem {
-        fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
-        where
-            D: ::serde::Deserializer<'de>,
-        {
-            ::std::string::String::deserialize(deserializer)?
-                .parse()
-                .map_err(|e: self::error::ConversionError| {
-                    <D::Error as ::serde::de::Error>::custom(e.to_string())
-                })
-        }
+        pub delegated: ::std::option::Option<GrantSet>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub fields: ::std::option::Option<GrantSetFields>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub objects: ::std::option::Option<GrantSetObjects>,
+        #[serde(skip_serializing_if = "::std::option::Option::is_none")]
+        pub system: ::std::option::Option<GrantSetSystem>,
     }
     ///`PinnedFile`
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -2205,7 +2279,7 @@ pub mod manifest {
 }
 /// Types of kn-protocol `schemas/module/module-routes.v1.schema.json`.
 pub mod module_routes {
-    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+    ///The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct ModuleRoutes {
@@ -2217,6 +2291,12 @@ pub mod module_routes {
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     #[serde(deny_unknown_fields)]
     pub struct Route {
+        ///kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent.
+        #[serde(
+            rename = "actsFor",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub acts_for: ::std::option::Option<::serde_json::Value>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub answer: ::std::option::Option<RouteAnswer>,
         ///`required`: a signed-in caller who holds `API_ACCESS` and `permission`. `public`: no credential is read; the module gets the raw body and the caller's headers and verifies its provider's signature.

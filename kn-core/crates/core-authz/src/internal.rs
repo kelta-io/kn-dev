@@ -270,9 +270,10 @@ async fn get_principal(
     let platform_admin = principal::grant_held(&state.db, tenant, user).await?;
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
     let read = principal::read(&mut tx, user, platform_admin).await?;
+    let install = principal::service_install(&mut tx, user).await?;
     tx.commit().await?;
     match read {
-        Some(principal) => Ok(json(StatusCode::OK, principal::internal_doc(&principal))),
+        Some(principal) => Ok(json(StatusCode::OK, principal::internal_doc(&principal, install))),
         None => Err(not_found()),
     }
 }

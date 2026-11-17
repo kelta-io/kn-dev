@@ -668,6 +668,8 @@ mod tests {
             system_permissions: Vec::new(),
             platform_admin: false,
             retired_at: None,
+            tenant_module_id: None,
+            delegation_profile_id: None,
         }
     }
 

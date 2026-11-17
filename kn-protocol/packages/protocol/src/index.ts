@@ -643,7 +643,7 @@ export type ModuleVersion = {
 /**
  * Module routes file v1 (module-routes.json)
  *
- * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+ * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
  *
  * Source: `schemas/module/module-routes.v1.schema.json`.
  */
@@ -1049,6 +1049,8 @@ export type Permission = {
   setupGrade: boolean;
   /** False: a module's manifest may not grant it to the install's service principal (kn-dev spec p4/02 C15a); slice p4/03's plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "catalog"`). Core's catalog seeds it false on `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MANAGE_WORKFLOWS` and `MANAGE_TENANTS`, the permissions that would let a principal create a credential or an identity, change another user, or act as one, and (kn-dev spec p4/03 C4) on `MANAGE_MODULES`, `CUSTOMIZE_APPLICATION`, `MANAGE_GROUPS` and `MANAGE_SHARING`, so no module installs modules or writes the access model (collection definitions, groups, sharing), which code gates with no `writePermission`; a module's own rows are grantable unless they say otherwise. Package data, not a list in code. */
   serviceGrantable?: boolean;
+  /** False: a module's manifest may not list it in `permissions.delegated`, what the module may use for a caller on its acting routes (kn-dev spec p5/01 C2); the plan refuses it (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`). Checked instead of `serviceGrantable` for a delegated grant. Core's catalog seeds it false on every `platformOnly` permission and on each that lets its holder create a credential or a standing authority that outlives the token: `MANAGE_USERS`, `MANAGE_DELEGATED_ADMINS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, `MODIFY_ALL_DATA`, `MANAGE_TENANTS` and `MANAGE_MODULES` (a module that installs modules for a caller would widen its own reach). A module's own rows are delegation-grantable unless they say otherwise. Package data, not a list in code. */
+  delegationGrantable?: boolean;
   /** The record actions holding the permission grants on every data (non-system) collection of the tenant (spec p2/04 → Access model, step 4). */
   dataActions?: ("read" | "create" | "edit" | "delete")[];
 };
@@ -3282,11 +3284,31 @@ export type ModuleManifestCredential = {
 };
 
 /**
- * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`). Slice p4/03 resolves each name and bounds consent.
+ * The grants the module's service principal asks for (spec p4/02 C15a). Slice p4/01 checks the shape, with the code checks: one `objects` entry per `collection` and one `fields` entry per `collection` and `field` (`unique`, at the repeated entry's `collection` or `field`), and no `API_ACCESS` in `system` (`apiAccessImplied`), each also within `delegated`. Slice p4/03 resolves each name and bounds consent.
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/permissions`.
  */
 export type ModuleManifestPermissions = {
+  system?: string[];
+  objects?: ({
+    collection: ModuleManifestCollectionName;
+    actions: ("read" | "create" | "edit" | "delete")[];
+  })[];
+  fields?: ({
+    collection: ModuleManifestCollectionName;
+    field: ModuleManifestFieldName;
+    visibility: "READ_ONLY" | "HIDDEN";
+  })[];
+  /** kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: "caller"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`. */
+  delegated?: ModuleManifestGrantSet;
+};
+
+/**
+ * A set of grants: system permissions, object actions and field visibilities. The shape of `permissions` (the principal's own) and of `permissions.delegated` (kn-dev spec p5/01 C2).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/grantSet`.
+ */
+export type ModuleManifestGrantSet = {
   /** System permission names. `API_ACCESS` is always granted and is never listed (`apiAccessImplied`). */
   system?: string[];
   objects?: ({
@@ -3384,6 +3406,8 @@ export type ModuleRoutesFileRoute = {
   permission?: string;
   /** `sse`: the module answers `text/event-stream` and core passes it on unbuffered (C18). `ws`: core relays a WebSocket (C19). Both take access tokens only and end with the credential, the grant, the install or the route that admitted them (C20). */
   kind?: "http" | "sse" | "ws";
+  /** kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent. */
+  actsFor?: "caller";
   /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
   timeoutMs?: number;
   /** The request body cap; core also applies `modules.routes.max-body-bytes`. */
@@ -3537,6 +3561,8 @@ export type TenantModuleAttributes = {
   /** The sequence of the newest notice settled. Equal to `noticeSequence` once every notice has settled. */
   deliveredSequence: number;
   grants: TenantModuleGrants;
+  /** (kn-dev spec p5/01 C4, C6) What the module may use for a caller on its acting routes, `API_ACCESS` included, stored in the install's delegation profile (held by no user). Null for a version that declares no `permissions.delegated` and has no acting route. */
+  delegatedGrants?: (TenantModuleGrants | null);
   /** The install's own setting values by key (kn-dev spec p4/04 C20; default `{}`), each valid against its definition in the version's `module-settings.json`. Writable (`PATCH`): a write replaces the whole object. */
   settings: Record<string, unknown>;
   /** Each definition's default overlaid by the install's value: the `settings` object every action, job and wasm call carries (spec p4/04 C21). Read-only. */
@@ -3626,7 +3652,7 @@ export type TenantModulePlanRequest = {
 };
 
 /**
- * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port). Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Later slices add their codes.
+ * One blocker or warning (C5, Annex D); its code is in `errors.yaml` `findings`, or `codes` for `QUOTA_EXCEEDED` and `REFERENCE_UNRESOLVED`. A finding about the manifest has `pointer` into it (`/permissions/objects/0/collection`). A finding about a package row has `meta.type`, `meta.key` and `meta.file` (the package path, `records/fields.json`); a conflict adds `meta.owner` (`core`, `bundle:<name>`, `module:<id>`). Blocker codes: `CONSENT_EXCEEDS_CALLER` (`meta.grant`; caller-bound, C9: outside the digest), `PERMISSION_UNKNOWN`, `PERMISSION_NOT_GRANTABLE` (`meta.reason` `catalog` or `system-write`, with `meta.collections`; kn-dev spec p5/01's `delegated` under `/permissions/delegated`), `SYSTEM_COLLECTION_WRITE`, `COLLECTION_UNKNOWN`, `FIELD_UNKNOWN`, `PACKAGE_TYPE_NOT_ALLOWED`, `MODULE_PACKAGE_CONFLICT`, `MODULE_PERMISSION_NOT_ALLOWED`, `MODULE_CAPABILITY_UNSUPPORTED`, `PORT_UNAVAILABLE`, `MODULE_DOWNGRADE_NOT_ALLOWED`, `MODULE_PORT_IN_USE` (`meta.dependants`), `QUOTA_EXCEEDED`, `REFERENCE_UNRESOLVED` and spec p4/11's `WASM_COMPONENT_INVALID`, `WASM_WORLD_UNSUPPORTED`, `WASM_WORLD_MISMATCH`, `WASM_IMPORT_NOT_ALLOWED`, `WASM_CAPABILITY_LIMIT`, `WASM_DECLARATION_INVALID`. Warning codes: `ADOPTED`, `KEPT_TENANT_EDIT` (`meta.pointers`, the item's pointers that differ), `KEPT_TENANT_DELETE`, `ORPHANED`, `CREDENTIAL_MISSING`, `PORT_UNAVAILABLE` (an optional port), and kn-dev spec p5/01's `DELEGATED_UNUSED`. Kn-dev spec p4/04 adds the blockers `MODULE_TOOL_MISSING`, `MODULE_TOOL_UNDECLARED`, `MODULE_TOOL_INVALID`, `MODULE_JOB_TYPE_MISSING`, `MODULE_JOB_TYPE_UNDECLARED`, `MODULE_JOB_TYPE_INVALID`, `MODULE_SCHEDULE_NOT_OWN`, `MODULE_SETTINGS_INVALID`, `MODULE_SETTING_VALUE_INVALID` (`meta.key`), `MODULE_CREDENTIAL_TYPE_INVALID` and `CREDENTIAL_TYPE_UNKNOWN`, and the warning `CREDENTIAL_UNBOUND`. Kn-dev spec p4/05 adds the blockers `EVENT_TYPE_UNKNOWN`, `EVENT_TYPE_NOT_SUBSCRIBABLE` (both at `/subscriptions/<n>/eventTypes/<m>`), `SUBSCRIPTION_NOT_READABLE` and `COLLECTION_UNKNOWN` at `/subscriptions/<n>/collections/<m>`, `SUBSCRIPTION_NOT_PERMITTED`, `MODULE_SUBSCRIPTION_INVALID` (`meta.member`), `MODULE_EVENT_TYPE_INVALID` (`meta.file`, `meta.key`, `meta.member`) and `EVENT_TYPE_IN_USE` (`meta.key`, `meta.flows`), and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `subscriptions`. Kn-dev spec p4/07 builds `MODULE_PORT_IN_USE` (C5: an uninstall or an upgrade, `meta.dependants` `{tenantModule, moduleId, port, version}`), adds `MODULE_TEMPLATE_KEY_NOT_OWN` (C29: `meta.file`, `meta.key`) and lifts `MODULE_CAPABILITY_UNSUPPORTED` for `provides`. Kn-dev spec p4/13 adds the blocker `ENTITLEMENTS_WRITER_CONFLICT` (C3: a consent that writes `user-entitlements` while another install of the tenant, enabled or disabled, holds such a grant; `pointer` `/permissions/objects/<n>`, `meta.writer` the other install's module id). Later slices add their codes.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/finding`.
  */
@@ -3716,8 +3742,10 @@ export type TenantModulePlanRouteCapability = {
     kind: "redirect";
     hosts: string[];
   };
-  /** On a `public` route: "Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers." On a route whose permission is `API_ACCESS`: "Every user who can use the API can call this route. The module answers it with its own grants." Absent otherwise. */
+  /** On a `public` route: "Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers." On a route whose permission is `API_ACCESS`: "Every user who can use the API can call this route. The module answers it with its own grants." On an acting route (kn-dev spec p5/01 C3), whatever its permission, in place of either: "This route acts for each signed-in caller: the module uses the caller's own access, limited to the delegated grants above. It never gets more than the caller has." Absent otherwise. */
   disclosure?: string;
+  /** (kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`). */
+  actsFor?: "caller";
 };
 
 /**
@@ -3851,6 +3879,12 @@ export type TenantModulePlanConsent = {
   ui: TenantModulePlanUi;
   /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */
   widened: TenantModulePlanWidening[];
+  /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. */
+  delegated?: {
+    system: TenantModulePlanSystemGrant[];
+    objects: TenantModulePlanObjectGrant[];
+    fields: TenantModulePlanFieldGrant[];
+  };
 };
 
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/itemReference`. */
@@ -3975,6 +4009,8 @@ export type TenantModulePlanDigestInput = {
     version: ModuleManifestVersion;
     enabled: boolean;
     grantsDigest: TenantModulePlanSha256;
+    /** (kn-dev spec p5/01 C4) The SHA-256 of the canonical compact JSON of the install's stored delegated grants, present exactly when it has any. */
+    delegatedGrantsDigest?: TenantModulePlanSha256;
   } | null);
   removeData: boolean;
   consent: (TenantModulePlanConsent | null);
@@ -4014,6 +4050,8 @@ export type TenantModuleApplyAttributes = {
   allowDestructive: boolean;
   /** The consented grants, `API_ACCESS` included; all empty on an uninstall (the principal is retired with none). */
   grants: TenantModuleGrants;
+  /** (kn-dev spec p5/01 C4) The consented delegated grants, `API_ACCESS` included; null when the version declares none and has no acting route, and on an uninstall. */
+  delegatedGrants?: (TenantModuleGrants | null);
   /** The consented egress hosts (`host:port`), the base URL's host first. Slice p4/04 enforces them. */
   egress: string[];
   /** The consented credential reads. Slice p4/04 enforces them. */

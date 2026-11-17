@@ -25,6 +25,7 @@ fn principal(tenant: TenantId, profile: Uuid, user_type: &str, platform_admin: b
         display_name: "Caller".into(),
         system_permissions: BTreeMap::new(),
         platform_admin,
+        delegation: None,
     }
 }
 

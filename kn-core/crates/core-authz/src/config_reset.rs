@@ -222,6 +222,7 @@ pub(crate) async fn reset_tenant(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let registry = state.pipeline.registry();
     let collections: Vec<&core_model::Collection> = match &asked.scope {

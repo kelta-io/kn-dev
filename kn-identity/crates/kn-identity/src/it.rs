@@ -693,11 +693,11 @@ pub(crate) enum Check {
 /// A grant seeded the way code redemption writes one: its id, its access token (and `jti`),
 /// its ID token, and its refresh token for a client with `refreshTokens`.
 pub(crate) struct Seeded {
-    grant: Uuid,
-    jti: Uuid,
-    access: String,
-    id_token: String,
-    refresh: Option<String>,
+    pub(crate) grant: Uuid,
+    pub(crate) jti: Uuid,
+    pub(crate) access: String,
+    pub(crate) id_token: String,
+    pub(crate) refresh: Option<String>,
 }
 
 /// One `identity.outbox` row, as kn-identity's relay would publish it.

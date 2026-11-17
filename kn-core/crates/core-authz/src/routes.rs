@@ -27,7 +27,7 @@ use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 
 use crate::slots::by_key;
-use crate::views::{UI_VIEWS, is_setup_grade};
+use crate::views::UI_VIEWS;
 
 const COMPONENTS: &str = "components";
 const PERMISSIONS: &str = "permissions";
@@ -96,6 +96,8 @@ struct Facts<'a> {
     setup_keys: &'a BTreeSet<&'a str>,
     /// The tenant's permission names.
     permissions: &'a BTreeSet<&'a str>,
+    /// The setup-grade names: core's and the distribution modules' (the registry's).
+    setup_grade: &'a [String],
     /// Whether the package provenance of this tenant records the row's name: a re-created
     /// package row (spec p2/41 → Reset), not a tenant taking the package's namespace.
     recorded: bool,
@@ -271,7 +273,12 @@ fn permission_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
             "A setup route needs at least one permission",
         )];
     }
-    match names.iter().find(|name| !is_setup_grade(name)) {
+    match names.iter().find(|name| {
+        facts
+            .setup_grade
+            .binary_search_by(|held| held.as_str().cmp(name))
+            .is_err()
+    }) {
         Some(name) => vec![error(
             "permissions",
             SETUP_PERMISSION,
@@ -460,6 +467,7 @@ impl ValidatorHook for RouteRules {
                 view: view.as_ref(),
                 setup_keys: &ui_manifest::setup_keys(&components),
                 permissions: &permissions.iter().map(|row| text(row, "name")).collect(),
+                setup_grade: context.registry.setup_grade(),
                 module: context
                     .pipeline
                     .apply()

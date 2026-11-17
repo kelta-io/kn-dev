@@ -406,6 +406,7 @@ impl Host {
         let actor = core_metadata::Actor::User {
             tenant_id: self.tenant.id(),
             user_id: self.user,
+            via: None,
         };
         let event = core_metadata::audit::builder(kind, &actor, None, None)
             .target(Some(AuditTarget::new(

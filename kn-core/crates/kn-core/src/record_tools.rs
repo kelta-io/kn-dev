@@ -104,17 +104,24 @@ pub const NAMES: [&str; 10] = [
 ///
 /// # Errors
 /// The gate's answer (authorization not converged, a database error).
+///
+/// `via` is the run's `actorVia` (kn-dev spec p5/01 C21): the projection is two-sided too, and a
+/// delegation that no longer holds projects nothing (the run's first step is then refused).
 pub(crate) async fn projection(
     records: &RecordsState<RecordGate>,
     tenant: kn_db::TenantId,
     actor: Uuid,
+    via: Option<Uuid>,
     tx: &mut TenantTx<'_>,
     collection: &core_model::Collection,
 ) -> Result<Option<entry::ToolProjection>, ApiError> {
-    let Some(identity) = records.gate().run_identity(tenant, actor) else {
+    let Some(identity) = records.gate().run_identity(tenant, actor, via) else {
         return Ok(None);
     };
-    entry::tool_projection(records, &identity, tx, collection).await
+    match entry::tool_projection(records, &identity, tx, collection).await {
+        Err(error) if via.is_some() && error.status() == axum::http::StatusCode::FORBIDDEN => Ok(None),
+        answer => answer,
+    }
 }
 
 /// How module install principal `principal` of `tenant` reads `collection`, in `tx` (kn-dev spec
@@ -130,7 +137,7 @@ pub(crate) async fn principal_projection(
     tx: &mut TenantTx<'_>,
     collection: &core_model::Collection,
 ) -> Result<Option<entry::ToolProjection>, ApiError> {
-    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+    let Some(identity) = records.gate().run_identity(tenant, principal, None) else {
         return Ok(None);
     };
     entry::reader_projection(records, &identity, tx, collection).await
@@ -150,7 +157,7 @@ pub(crate) async fn principal_writes(
     collection: &core_model::Collection,
     create: bool,
 ) -> Result<Option<BTreeSet<String>>, ApiError> {
-    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+    let Some(identity) = records.gate().run_identity(tenant, principal, None) else {
         return Ok(None);
     };
     entry::writer_fields(records, &identity, tx, collection, create).await
@@ -173,7 +180,7 @@ pub(crate) async fn principal_read(
     operation: ToolOperation,
     correlation_id: Uuid,
 ) -> Result<Value, ApiError> {
-    let Some(identity) = records.gate().run_identity(tenant, principal) else {
+    let Some(identity) = records.gate().run_identity(tenant, principal, None) else {
         return Err(ApiError::unauthorized());
     };
     let ready = entry::tool_ready(records, &identity).await?;
@@ -247,7 +254,13 @@ impl StepTool for RecordTool {
             // C2: a run acts only as a user of its own tenant, never as a guest or the platform.
             let (actor, identity) = call
                 .actor
-                .and_then(|actor| Some((actor, self.records.gate().run_identity(call.tenant.id(), actor)?)))
+                .and_then(|actor| {
+                    let identity = self
+                        .records
+                        .gate()
+                        .run_identity(call.tenant.id(), actor, call.actor_via)?;
+                    Some((actor, identity))
+                })
                 .ok_or_else(|| FlowError::new(ACTOR_UNAVAILABLE, "the run has no user to act as"))?;
             spend(&self.records, call.tenant, actor).await?;
             let (collection, operation) = operation(self.kind, call.parameters)?;

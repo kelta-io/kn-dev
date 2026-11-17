@@ -1,8 +1,8 @@
 # P5.12 — Tenant mail relay
 
-> **Status:** 🔵 Building (2026-11-16: the first PR has the contracts, kn-egress, the `notify.relay`
-> capability, delivery and the login test in kn-notify, and the relay stand-in; the page rows and
-> the block follow in a second PR). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
+> **Status:** 🔵 Building (2026-11-16: the first PR, kelta-io/kn-dev#625, has the contracts,
+> kn-egress, the `notify.relay` capability, delivery and the login test in kn-notify, and the relay
+> stand-in; 2026-11-17: the second PR has the page rows (Annex B) and the block `kn.email-test-send`). Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; drafted
 > 2026-11-14). Q1 and Q2 are decided as recommended (§5 → Decisions). Not in the README's list of security slices, but its
 > code PRs touch security paths, so the reviewer bot reads this spec first and each code PR names
 > the paths it touches: kn-notify's SMTP authentication (rule 10), kn-core's vault capabilities
@@ -213,6 +213,29 @@ Craig, 2026-11-14: "i will accept your recommendations".
 - **D14. kn-notify's crate is 2.2.0,** the package version kn-protocol's contracts set; kn-egress's
   connector is additive and needs no SDK version bump in the monorepo.
 
+- **D15. The page's rows as built (Annex B).** The view runtime's `kn.page-header` and
+  `kn.section` have no description prop, so the page carries no description text: the route's
+  `description` ("This workspace's own SMTP relay, its login and a test send") explains the page
+  on the setup hub. `kn.action-button`'s `label` is not bindable (no `x-kn-bindable`), so the
+  login button's label is the plain string "Open credentials (SMTP login)", translatable like any
+  packaged row; its `route` is `core.credentials`. The route's `title` is the plain string "Email
+  relay" (a route title is text, translated through its `label.ui-routes.…` overlay). The test send
+  sits in a second `kn.section` titled "Test send". The package changed, so kn-notify is 2.3.0
+  (crate and package). The block's copy is the setup bundle's `setup.emailTestSend.*`; its API
+  constants are in `mfe/setup/src/api.ts` (B12).
+
+- **D16. A distribution module's `setupGrade` permission is setup-grade.** Spec p2/41's
+  setup-grade set was core's embedded catalog only, so `MANAGE_EMAIL_RELAY` and kn-notify's
+  `VIEW_EMAIL_LOG` (both `setupGrade: true` in kn-notify's package) could not stand on a setup route:
+  a route write and the admin reset (spec p2/41 → Reset) refused `kn-notify.email-relay` with
+  `routeSetupPermission`, and the manifest's route filter and view admission did not count them.
+  The set is now the system collection registry's (`SystemCollectionRegistry::setup_grade`): every
+  `permissions` record marked `setupGrade` in its aggregate package, so core's plus the
+  distribution set's modules (spec p4/07 C28). It is still read from the binary and the
+  distribution set at startup, never from a tenant row; a tenant-installed module's permissions
+  are not in it. Test: kn-core `core_model::registry::tests::setup_grade_holds_core_and_module_permissions`,
+  `authz_it::recovery::admin_reset_recreates_every_deleted_setup_row`.
+
 ### Contradictions with other specs (amended here)
 
 - Spec p2/07 §1 and §4, and spec p3/05 §4, say a tenant relay is a `providers` entry. README design
@@ -325,9 +348,9 @@ p2/07) moves to the category `email`; its scopes, exposure and permission are un
 
 | Row | Name | Content |
 |---|---|---|
-| `ui-routes` | `kn-notify.email-relay` | area `setup`, path `/m/kn-notify/email-relay`, target the view of the same name, `setupCategory` `administration`, permissions `MANAGE_EMAIL_RELAY`, `VIEW_SETUP`, title `$message module.kn-notify.email-relay.title` |
-| `ui-views` | `kn-notify.email-relay` | area `setup`; nodes: `kn.page-header` (title and description messages); `kn.settings` `{category: "email"}`; `kn.section` (title "Relay login", a description that the login is a vault credential of type SMTP login) holding `kn.action-button` → `navigate {routeId: "core.credentials"}`; `kn.email-test-send` `{templateKey: "notify.relay_test"}` |
-| `ui-messages` | `module.kn-notify.email-relay.title`, `.description`, `.login.title`, `.login.description`, `.login.open`, `.test.title` | English copy, area `setup`; the title is "Email relay" (the hub entry's name) |
+| `ui-routes` | `kn-notify.email-relay` | area and chrome `setup`, path `/m/kn-notify/email-relay`, target the view of the same name, `setupCategory` `administration`, `sortOrder` 60, icon `mail`, permissions `MANAGE_EMAIL_RELAY`, `VIEW_SETUP` (either opens it), title "Email relay", description "This workspace's own SMTP relay, its login and a test send" (D15) |
+| `ui-views` | `kn-notify.email-relay` | area `setup`; nodes: `kn.page-header` 1.1.0 (title `$message module.kn-notify.email-relay.title`); `kn.settings` 1.0.0 `{category: "email"}`; `kn.section` 1.1.0 (title `$message …login.title`) holding `kn.action-button` 1.0.0 `{label: "Open credentials (SMTP login)", icon: "key", route: "core.credentials"}`; `kn.section` 1.1.0 (title `$message …test.title`) holding `kn.email-test-send` 1.0.0 `{templateKey: "notify.relay_test"}` |
+| `ui-messages` | `module.kn-notify.email-relay.title`, `.login.title`, `.test.title` | English copy, area `setup`: "Email relay", "Relay login", "Test send" |
 
 A read-only admin (`VIEW_SETUP` without `MANAGE_EMAIL_RELAY`) sees the page; `kn.settings` shows
 the values without edit controls, and the server refuses a write (spec p4/09 C3's pattern).

@@ -62,6 +62,9 @@ pub struct Change {
     pub record_id: Uuid,
     /// The envelope's `userId`: who wrote it, when a user did.
     pub writer: Option<Uuid>,
+    /// The payload's `via` (kn-dev spec p5/01 C17): the service principal the writer acted
+    /// through. A run the writer's change starts acts through it too (C21).
+    pub via: Option<Uuid>,
     /// The payload names an approval request (spec p3/11 C10): the process made the change.
     pub approval: bool,
 }
@@ -75,6 +78,9 @@ pub enum Acting {
         user: Uuid,
         /// `WRITER` or `RUN_AS`.
         source: &'static str,
+        /// The service principal a `WRITER` acted through (kn-dev spec p5/01 C21); never on a
+        /// `RUN_AS` run, which acts as the flow's own user.
+        via: Option<Uuid>,
     },
     /// No run: it is created `FAILED` with this run error.
     Refused {
@@ -208,7 +214,11 @@ impl RecordRuns {
             });
         }
         if let Some(user) = writer {
-            return Ok(Acting::As { user, source });
+            return Ok(Acting::As {
+                user,
+                source,
+                via: change.via,
+            });
         }
         let Some(email) = flow.run_as.as_deref() else {
             return Ok(Acting::Refused {
@@ -220,7 +230,11 @@ impl RecordRuns {
             });
         };
         Ok(match store::active_user(tx, email).await? {
-            Some(user) => Acting::As { user, source },
+            Some(user) => Acting::As {
+                user,
+                source,
+                via: None,
+            },
             None => Acting::Refused {
                 name: RUN_AS_INACTIVE,
                 cause: "the flow's run-as user is not an active user of the tenant".to_owned(),
@@ -250,8 +264,8 @@ impl RecordRuns {
         if let Value::Object(members) = &mut shown {
             members.remove("previous");
         }
-        let (user, source) = match acting {
-            Acting::As { user, source } => (*user, *source),
+        let (user, source, via) = match acting {
+            Acting::As { user, source, via } => (*user, *source, *via),
             Acting::Refused { name, cause, source } => {
                 let error = json!({"name": name, "cause": cause});
                 store::insert_refused(
@@ -291,6 +305,7 @@ impl RecordRuns {
                 trigger: &shown,
                 input: &input,
                 actor_id: Some(user),
+                actor_via: via,
                 actor_source: source,
                 parent_run_id: None,
                 root_run_id: id,
@@ -357,6 +372,7 @@ mod tests {
             collection: "invoices".to_owned(),
             record_id: Uuid::nil(),
             writer: None,
+            via: None,
             approval: false,
         }
     }

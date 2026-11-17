@@ -95,6 +95,28 @@ impl FieldAccess {
         })
     }
 
+    /// An access restricting exactly `restricted`, for tests.
+    #[cfg(test)]
+    pub(crate) fn of(restricted: &[(&str, Visibility)]) -> Self {
+        Self {
+            restricted: restricted.iter().map(|(name, v)| ((*name).to_owned(), *v)).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// The stricter of `self` and `other` (kn-dev spec p5/01 C11): each field's tighter
+    /// visibility, and a write closed when either closes it.
+    pub fn meet(&self, other: &FieldAccess) -> FieldAccess {
+        let mut met = self.clone();
+        for (name, visibility) in &other.restricted {
+            met.tighten(name, *visibility);
+        }
+        met.create_closed |= other.create_closed;
+        met.update_closed |= other.update_closed;
+        met.delete_closed |= other.delete_closed;
+        met
+    }
+
     fn tighten(&mut self, name: &str, visibility: Visibility) {
         let current = self.visibility(name);
         if visibility.tighter_than(current) {
@@ -132,6 +154,27 @@ impl ProfileFields {
     /// The `fields` rows D3 removes from this profile's reads.
     pub fn removed_rows(&self) -> &BTreeSet<Uuid> {
         &self.removed_rows
+    }
+
+    /// The decisions of a request both `self` and `other` must permit (kn-dev spec p5/01 C11):
+    /// each collection's [`FieldAccess::meet`], a collection read by both, the governance tier only
+    /// when both hold it, and every `fields` row either removes.
+    pub fn meet(&self, other: &ProfileFields) -> ProfileFields {
+        let names: BTreeSet<&String> = self.collections.keys().chain(other.collections.keys()).collect();
+        let collections = names
+            .into_iter()
+            .map(|name| (name.clone(), self.access(name).meet(&other.access(name))))
+            .collect();
+        ProfileFields {
+            collections,
+            readable_collections: self
+                .readable_collections
+                .intersection(&other.readable_collections)
+                .cloned()
+                .collect(),
+            governance: self.governance && other.governance,
+            removed_rows: self.removed_rows.union(&other.removed_rows).copied().collect(),
+        }
     }
 }
 

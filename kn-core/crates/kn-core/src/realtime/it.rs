@@ -702,6 +702,7 @@ async fn rolled_back_write_sends_nothing(pool: PgPoolOptions, connect: PgConnect
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let collections = UserCollections::new(h.db.clone(), Arc::new(Scopes(TenantRegistry::new(h.db.clone()))));
     collections.load().await.unwrap();
@@ -1167,6 +1168,7 @@ async fn deleted_collection_sends_not_found(pool: PgPoolOptions, connect: PgConn
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     h.write(&h.a, &actor, COLLECTIONS, Some(id), json!({"active": false}))
         .await;

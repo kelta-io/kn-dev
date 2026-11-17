@@ -223,6 +223,7 @@ impl RecordAccess for Scoped<'_> {
         }
         if !self.0.admits_field("updatedBy") {
             version.changed_by = None;
+            version.changed_via = None;
             version.changed_by_hidden = true;
         }
     }

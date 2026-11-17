@@ -20,6 +20,8 @@ pub(crate) struct Run {
     pub(crate) status: String,
     pub(crate) test: bool,
     pub(crate) actor_id: Option<Uuid>,
+    /// The service principal the actor acts through (kn-dev spec p5/01 C21).
+    pub(crate) actor_via: Option<Uuid>,
     pub(crate) parent_run_id: Option<Uuid>,
     pub(crate) job_run_id: Option<Uuid>,
     pub(crate) root_run_id: Option<Uuid>,
@@ -50,7 +52,7 @@ impl Run {
 /// The columns of a [`Run`].
 macro_rules! run_columns {
     () => {
-        "id, flow_id, flow_name, flow_version, status, test, actor_id, parent_run_id, job_run_id, \
+        "id, flow_id, flow_name, flow_version, status, test, actor_id, actor_via, parent_run_id, job_run_id, \
          root_run_id, depth, machine, step_logging, state, current_state, attempt, step_count, step_id, wake, \
          awaiting, parent_wait"
     };
@@ -472,6 +474,8 @@ pub(crate) struct NewRun<'a> {
     pub(crate) trigger: &'a Value,
     pub(crate) input: &'a Value,
     pub(crate) actor_id: Option<Uuid>,
+    /// The service principal the actor acts through (kn-dev spec p5/01 C21).
+    pub(crate) actor_via: Option<Uuid>,
     pub(crate) actor_source: &'static str,
     pub(crate) parent_run_id: Option<Uuid>,
     pub(crate) root_run_id: Uuid,
@@ -507,12 +511,12 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
                                actor_id, actor_source, parent_run_id, root_run_id, job_run_id, depth, machine, \
                                step_logging, parent_wait, child_index, chain_depth, trigger_event, \
                                record_collection, record_id, record_state, flow_display_name, queued_at, \
-                               updated_at) \
+                               updated_at, actor_via) \
          VALUES ($1, $2, $3, $4, $5, 'QUEUED', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, \
                  COALESCE($19, (SELECT p.chain_depth FROM flow_run p WHERE p.tenant_id = $2 AND p.id = $11), 0), \
                  $20, $21, $22, $23, ",
         display_name!(),
-        ", now(), now())"
+        ", now(), now(), $24)"
     ))
     .bind(run.id)
     .bind(tx.tenant().as_uuid())
@@ -537,6 +541,7 @@ pub(crate) async fn insert(tx: &mut TenantTx<'_>, run: NewRun<'_>) -> Result<(),
     .bind(run.record.map(|r| r.collection))
     .bind(run.record.map(|r| r.id))
     .bind(run.record.and_then(|r| r.state))
+    .bind(run.actor_via)
     .execute(tx.conn())
     .await?;
     Ok(())
@@ -726,6 +731,7 @@ pub(crate) struct RetrySource {
     pub(crate) input: Value,
     pub(crate) test: bool,
     pub(crate) actor_id: Option<Uuid>,
+    pub(crate) actor_via: Option<Uuid>,
     pub(crate) resume_state: Option<Value>,
     pub(crate) resume_at: Option<String>,
     pub(crate) chain_depth: i32,
@@ -737,7 +743,7 @@ pub(crate) struct RetrySource {
 /// The run `id` as a retry reads it.
 pub(crate) async fn retry_source(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<RetrySource>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT status, parent_run_id, flow_id, flow_name, flow_display_name, flow_version, input, test, actor_id, \
+        "SELECT status, parent_run_id, flow_id, flow_name, flow_display_name, flow_version, input, test, actor_id, actor_via, \
                 resume_state, resume_at, chain_depth, record_collection, record_id, record_state \
          FROM flow_run WHERE tenant_id = $1 AND id = $2",
     )

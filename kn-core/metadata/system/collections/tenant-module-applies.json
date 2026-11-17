@@ -93,6 +93,11 @@
       "description": "The consented grants: {system, objects, fields}."
     },
     {
+      "name": "delegatedGrants",
+      "type": "JSON",
+      "description": "The consented delegated grants: {system, objects, fields} (kn-dev spec p5/01 C4). Null when the version declares none and has no acting route, and on an uninstall."
+    },
+    {
       "name": "egress",
       "type": "JSON",
       "required": true,

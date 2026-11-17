@@ -61,6 +61,18 @@ pub struct Principal {
     /// A platform admin.
     #[serde(default)]
     pub platform_admin: bool,
+    /// When a `SERVICE` principal's install was uninstalled (kn-dev spec p4/02 C16); such a
+    /// principal never acts again.
+    #[serde(default)]
+    pub retired_at: Option<Timestamp>,
+    /// The install a `SERVICE` principal belongs to (kn-dev spec p5/01 C8 (9)).
+    #[serde(default)]
+    pub tenant_module_id: Option<Uuid>,
+    /// A `SERVICE` principal's install's delegation profile (kn-dev spec p5/01 C6): the second
+    /// side of the route check of a delegated token whose `act` is this principal. Read here,
+    /// server-side, never from the token and never from [`Principal::profile_id`].
+    #[serde(default)]
+    pub delegation_profile_id: Option<Uuid>,
 }
 
 impl Principal {
@@ -152,6 +164,37 @@ impl Principals {
                 let principal = Self::validate(answer, tenant, user)?;
                 decide(&principal)
             }) {
+                return decision;
+            }
+        }
+        Err(EdgeError::UNAVAILABLE)
+    }
+
+    /// [`Principals::authorize`] for a delegated token (kn-dev spec p5/01 C14): the caller
+    /// `user` and the acting principal `actor`, each through the cache and its own
+    /// `kn.inval.principal.<id>`. `decide` runs only while neither binding was invalidated since
+    /// its answer was fetched, and gets the caller (validated as [`Principals::authorize`] does)
+    /// and the actor's own validation, so the caller decides how an inactive actor is refused. At
+    /// most one refresh follows a raced invalidation; another race denies.
+    pub async fn authorize_pair<R>(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        actor: Uuid,
+        values: &Values,
+        mut decide: impl FnMut(&Principal, Result<&Principal, EdgeError>) -> Result<R, EdgeError>,
+    ) -> Result<R, EdgeError> {
+        for _ in 0..2 {
+            let (answer, epoch) = self.fetch_bound(tenant, user, values).await;
+            let (actor_answer, actor_epoch) = self.fetch_bound(tenant, actor, values).await;
+            if let Some(decision) =
+                self.cache
+                    .with_epochs(&[(&(tenant, user), epoch), (&(tenant, actor), actor_epoch)], || {
+                        let principal = Self::validate(answer, tenant, user)?;
+                        let acting = Self::validate(actor_answer, tenant, actor);
+                        decide(&principal, acting.as_ref().map_err(Clone::clone))
+                    })
+            {
                 return decision;
             }
         }

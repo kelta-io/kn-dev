@@ -542,6 +542,9 @@ pub struct SystemCollectionRegistry {
     catalog: FieldTypeCatalog,
     package: Package,
     content_packages: Vec<Package>,
+    /// The setup-grade permission names of the aggregate package (core's and the distribution
+    /// modules'), sorted: [`Self::setup_grade`].
+    setup_grade: Vec<String>,
     backtrack_limit: Live<usize>,
 }
 
@@ -784,6 +787,7 @@ impl SystemCollectionRegistry {
                 platform: resolved_platform,
                 catalog,
                 content_packages: vec![package.clone()],
+                setup_grade: setup_grade_permissions(&package).into_iter().collect(),
                 package,
                 backtrack_limit,
             })
@@ -871,6 +875,21 @@ impl SystemCollectionRegistry {
     /// Original Core/module packages in declared order, retaining their install identities.
     pub fn content_packages(&self) -> &[Package] {
         &self.content_packages
+    }
+
+    /// The setup-grade permission names, sorted (spec p2/41 → Setup-grade permissions): every
+    /// `permissions` record marked `setupGrade` in the aggregate package, so core's and each
+    /// distribution module's (kn-dev spec p5/12 D16). Built with the registry from the binary's
+    /// packages and the distribution set, never from a tenant row.
+    pub fn setup_grade(&self) -> &[String] {
+        &self.setup_grade
+    }
+
+    /// Whether `name` is in [`Self::setup_grade`].
+    pub fn is_setup_grade(&self, name: &str) -> bool {
+        self.setup_grade
+            .binary_search_by(|held| held.as_str().cmp(name))
+            .is_ok()
     }
 
     /// The package's record files in install order: a file after every file whose records its
@@ -1462,6 +1481,20 @@ pub fn not_service_grantable(package: &Package) -> BTreeSet<String> {
         .into_iter()
         .flat_map(|file| file.records.iter())
         .filter(|record| record.get("serviceGrantable").and_then(Value::as_bool) == Some(false))
+        .filter_map(|record| record.get("name").and_then(Value::as_str))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The permissions of `package` no module may use for a caller: each catalog entry with
+/// `delegationGrantable: false` (kn-dev spec p5/01 C2; an entry without it is grantable). Data,
+/// never a list in code.
+pub fn not_delegation_grantable(package: &Package) -> BTreeSet<String> {
+    package
+        .records_of(PERMISSIONS)
+        .into_iter()
+        .flat_map(|file| file.records.iter())
+        .filter(|record| record.get("delegationGrantable").and_then(Value::as_bool) == Some(false))
         .filter_map(|record| record.get("name").and_then(Value::as_str))
         .map(str::to_owned)
         .collect()

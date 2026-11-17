@@ -280,6 +280,7 @@ async fn workflow_rows_name_the_run(pool: PgPoolOptions, connect: PgConnectOptio
     let (record, actor, run) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     let version = |source, flow_run| data::NewDataVersion {
         record_id: record,
+        changed_via: None,
         change_type: ChangeType::Updated,
         snapshot: serde_json::Map::new(),
         changed_fields: Vec::new(),
@@ -311,6 +312,7 @@ async fn workflow_rows_name_the_run(pool: PgPoolOptions, connect: PgConnectOptio
     let user = Actor::User {
         tenant_id: f.tenant,
         user_id: actor,
+        via: None,
     };
     let open = crate::Admissions::testing_open();
     let literal = std::collections::BTreeSet::new();

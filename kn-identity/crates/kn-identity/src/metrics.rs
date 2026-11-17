@@ -16,6 +16,7 @@ struct Instruments {
     markers: Counter<u64>,
     sweeps: Counter<u64>,
     service_tokens: Counter<u64>,
+    delegated_tokens: Counter<u64>,
     core_keys_failed: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
@@ -51,6 +52,10 @@ fn instruments() -> &'static Instruments {
             service_tokens: meter
                 .u64_counter("kn_identity_service_tokens_total")
                 .with_description("Service-token grant answers, by outcome")
+                .build(),
+            delegated_tokens: meter
+                .u64_counter("kn_identity_delegated_tokens_total")
+                .with_description("Delegation grant answers, by outcome")
                 .build(),
             core_keys_failed: meter
                 .u64_counter("kn_identity_core_keys_refresh_failed_total")
@@ -104,6 +109,14 @@ pub fn sweep(kind: &'static str, outcome: &'static str) {
 pub fn service_token(outcome: &'static str) {
     instruments()
         .service_tokens
+        .add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// One answer of the delegation grant (kn-dev spec p5/01 C8, C19): `issued`, or the RFC 6749 error
+/// it answered. No label names a tenant, a user or a module.
+pub fn delegated_token(outcome: &'static str) {
+    instruments()
+        .delegated_tokens
         .add(1, &[KeyValue::new("outcome", outcome)]);
 }
 

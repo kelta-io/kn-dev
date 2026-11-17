@@ -57,6 +57,16 @@ impl Grantable {
         }
     }
 
+    /// The rule of a delegation profile (kn-dev spec p5/01 C2): only the names flagged
+    /// `delegationGrantable: false` (and every `platformOnly` one) are withheld. Object grants
+    /// keep what the plan admitted, `SYSTEM_COLLECTION_WRITE` included.
+    pub fn delegation(not_delegable: &BTreeSet<String>) -> Self {
+        Self {
+            not_grantable: not_delegable.clone(),
+            system_collections: BTreeSet::new(),
+        }
+    }
+
     /// Withholds from `profile` what the rule refuses; how many grants it withheld.
     pub fn withhold(&self, profile: &mut ProfileInput) -> u64 {
         let before = profile.permissions.len();

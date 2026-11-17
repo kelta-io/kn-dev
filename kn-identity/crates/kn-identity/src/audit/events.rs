@@ -2,8 +2,8 @@
 
 use kn_audit::details::{
     AccountLocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
-    PasswordChangeFailed, PasswordChanged, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
-    TokenReuseDetected,
+    DelegatedTokenIssued, DelegationSource, PasswordChangeFailed, PasswordChanged, ServiceTokenIssued, SessionEnded,
+    SignInFailed, SignInSucceeded, TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -185,6 +185,52 @@ pub fn service_token_issued(
         .details(&ServiceTokenIssued {
             jti,
             expires_at,
+            coalescing: Some(coalescing),
+            repeats,
+        })
+}
+
+/// A `target` of type `grant`: a delegated grant (kn-dev spec p5/01 C18).
+pub fn delegated_grant(grant: Uuid) -> Target {
+    Target::new("grant", grant.to_string(), None)
+}
+
+/// What one `delegated-token.issued` event names (kn-dev spec p5/01 C18).
+#[derive(Clone, Debug)]
+pub struct DelegatedIssued {
+    /// The caller: the `user` actor and the event's user.
+    pub caller: Uuid,
+    /// The install's service principal: the actor's `via`.
+    pub principal: Uuid,
+    /// The install.
+    pub install: Uuid,
+    /// `access-token` or `pat`; never the source's `jti` or id.
+    pub source_type: String,
+    /// The delegated token's `jti`.
+    pub jti: Uuid,
+    /// Its `exp`.
+    pub exp: String,
+}
+
+/// `delegated-token.issued` (kn-dev spec p5/01 C18): the caller acted through the install's
+/// principal, so the actor is the caller with `via` the principal. Always coalesced.
+pub fn delegated_token_issued(
+    issued: &DelegatedIssued,
+    target: Target,
+    coalescing: Coalescing,
+    repeats: Option<u64>,
+) -> AuditEventBuilder {
+    AuditEvent::builder(super::coalesce::DELEGATED_TOKEN_ISSUED)
+        .actor(Actor::user_via(issued.caller, issued.principal))
+        .user(Some(issued.caller))
+        .target(Some(target))
+        .details(&DelegatedTokenIssued {
+            tenant_module: issued.install,
+            source: DelegationSource {
+                source_type: issued.source_type.clone(),
+            },
+            jti: issued.jti,
+            exp: issued.exp.clone(),
             coalescing: Some(coalescing),
             repeats,
         })

@@ -452,6 +452,7 @@ impl Runner {
             "health.ok" => self.health_ok().await,
             "route.raw-body" => self.route_raw_body().await,
             "route.ui-claim" => self.route_ui_claim().await,
+            "route.acts-for" => self.route_acts_for().await,
             "route.answer-media" => self.route_answer_media().await,
             "route.sse-stream" => self.route_sse().await,
             "route.ws-handshake" => self.route_ws().await,
@@ -626,6 +627,8 @@ impl Runner {
             // A socket's call carries no token (spec p4/06 C14, p4/10 C17).
             options.token = Some(false);
         }
+        // Kn-dev spec p5/01 C10: an acting route's claim says so; `route.acts-for` flips it.
+        options.acts_for = route.acts_for;
         let content_type = content_type.unwrap_or_else(|| "application/octet-stream".to_owned());
         let body = body.map(|bytes| (bytes, content_type.as_str()));
         Ok(self.platform.route_call(&route.key, method, &rest, body, &options))
@@ -1378,6 +1381,71 @@ impl Runner {
                     wrong.push(format!("{} refused a route claim with ui: 401", route.key));
                 }
                 Ok(_) => {}
+                Err(_) => wrong.push(format!("{}: {}", route.key, said(&answer))),
+            }
+        }
+        if wrong.is_empty() {
+            passed()
+        } else {
+            failed(wrong.join("; "))
+        }
+    }
+
+    /// Kn-dev spec p5/01 C20: an acting route's call carries `route.actsFor` and a
+    /// `Kn-Access-Token` its `ath` binds; a module refuses (`401`) a required http route's call
+    /// whose claim says otherwise than the route's declaration, either way.
+    async fn route_acts_for(&self) -> Verdict {
+        let routes: Vec<Route> = self
+            .routes(kn_routes::Kind::Http)
+            .into_iter()
+            .filter(|route| !route.public)
+            .collect();
+        if routes.is_empty() {
+            return skipped("the version has no required http route");
+        }
+        let mut wrong = Vec::new();
+        for route in routes {
+            let call = match self.route_call(&route, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let Ok(prepared) = self.platform.prepare(&call) else {
+                return errored("the kit could not prepare a route call");
+            };
+            let says = prepared
+                .claims
+                .route
+                .as_ref()
+                .is_some_and(|claim| claim.acts_for.is_some());
+            let bound = prepared.claims.ath.is_some() && prepared.headers.contains_key("kn-access-token");
+            if says != route.acts_for || (route.acts_for && !bound) {
+                return errored("the kit's route call does not carry the route's actsFor and token");
+            }
+            // The control: the route's own claim is served.
+            let (answer, _) = self.send(&call).await;
+            if matches!(&answer, Ok(answer) if answer.status == StatusCode::UNAUTHORIZED) {
+                wrong.push(format!(
+                    "{} refused a claim that matches its declaration: 401",
+                    route.key
+                ));
+                continue;
+            }
+            let flipped = Route {
+                acts_for: !route.acts_for,
+                ..route.clone()
+            };
+            let call = match self.route_call(&flipped, &self.options(), None) {
+                Ok(call) => call,
+                Err(reason) => return errored(reason),
+            };
+            let (answer, _) = self.send(&call).await;
+            match &answer {
+                Ok(answer) if answer.status == StatusCode::UNAUTHORIZED => {}
+                Ok(answer) => wrong.push(format!(
+                    "{} served a claim whose actsFor differs from its declaration: {}",
+                    route.key,
+                    answer.status.as_u16()
+                )),
                 Err(_) => wrong.push(format!("{}: {}", route.key, said(&answer))),
             }
         }

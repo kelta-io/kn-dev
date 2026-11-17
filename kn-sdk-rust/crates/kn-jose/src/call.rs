@@ -133,6 +133,18 @@ pub struct RouteClaim {
     /// settings are signed here, where no caller can set them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<serde_json::Map<String, serde_json::Value>>,
+    /// `caller` on a route that acts for its caller (kn-dev spec p5/01 C10): the call's
+    /// `Kn-Access-Token` is a delegated token of the caller, in place of the principal token.
+    #[serde(rename = "actsFor", default, skip_serializing_if = "Option::is_none")]
+    pub acts_for: Option<ActsFor>,
+}
+
+/// Whom a route call acts for (kn-dev spec p5/01 C1): one value, `caller`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActsFor {
+    /// The signed-in caller.
+    Caller,
 }
 
 /// The path below the base URL of every route call: `/routes`, then the request's rest.
@@ -621,6 +633,7 @@ mod tests {
             client: Some("203.0.113.7".to_owned()),
             ui: None,
             settings: None,
+            acts_for: None,
         };
         let subject = |route: Option<RouteClaim>| CallSubject {
             issuer: "https://platform.example.com/api/modules",
@@ -690,6 +703,18 @@ mod tests {
         let mut ill = json;
         ill["settings"] = serde_json::json!(["a"]);
         assert!(serde_json::from_value::<RouteClaim>(ill).is_err());
+        // Kn-dev spec p5/01 C10: an acting route's claim says so; no other value is read.
+        let acting = RouteClaim {
+            acts_for: Some(ActsFor::Caller),
+            ..required.clone()
+        };
+        let json = serde_json::to_value(&acting).unwrap();
+        assert_eq!(json["actsFor"], "caller");
+        assert_eq!(serde_json::from_value::<RouteClaim>(json.clone()).unwrap(), acting);
+        let mut other = json;
+        other["actsFor"] = serde_json::json!("module");
+        assert!(serde_json::from_value::<RouteClaim>(other).is_err());
+        assert!(serde_json::to_value(&required).unwrap().get("actsFor").is_none());
         // M14 both ways: a route path without the claim, and the claim on another path.
         assert!(!CallClaims::bind(subject(None), &call, 100, 30, "j".to_owned()).route_matches_path());
         let lifecycle = OutgoingCall {

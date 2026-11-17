@@ -55,3 +55,6 @@ export const configItemsPath = (type: string): `/api/${string}` =>
 /** The files of a module version's package the pages read (specs p4/04, p4/06). */
 export const MODULE_ROUTES_FILE = 'module-routes.json';
 export const MODULE_SETTINGS_FILE = 'module-settings.json';
+// kn-notify's email send and log (kn-dev spec p2/07; the relay page's test send, spec p5/12 C14).
+export const EMAIL_MESSAGES = 'email-messages';
+export const EMAIL_MESSAGES_PATH: `/api/${string}` = '/api/notify/email-messages';

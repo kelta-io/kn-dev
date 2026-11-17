@@ -120,6 +120,8 @@ const NEWER_THAN_THE_LEGACY_RULE: &[(&str, &str)] = &[
     // Kn-dev spec p4/02 C15, C16.
     ("profiles", "servicePrincipal"),
     ("users", "retiredAt"),
+    // Kn-dev spec p5/01 C6.
+    ("profiles", "delegation"),
 ];
 
 fn hash_without(collection: &Collection, record: &Record, system_maintained: bool) -> String {

@@ -296,3 +296,49 @@ fn ui_names_carry_the_module_prefix() {
     let admitted: Vec<String> = items.items.keys().map(|node| node.kind.clone()).collect();
     assert_eq!(admitted.len(), 6, "{admitted:?}");
 }
+
+/// Kn-dev spec p5/12 C13: kn-notify's distribution package seeds its relay page, a setup route, its
+/// view and its copy, and each row passes spec p4/08 C13's prefix checks.
+#[test]
+fn a_distribution_package_seeds_its_setup_view() {
+    let bytes = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../modules/kn-notify/kn-package.json"
+    ))
+    .unwrap();
+    let files: Vec<TreeFile> = parse_document(&bytes, 100)
+        .unwrap()
+        .into_iter()
+        .filter(|file| file.path.starts_with("records/ui-"))
+        .collect();
+    let paths: Vec<&str> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "records/ui-messages.json",
+            "records/ui-routes.json",
+            "records/ui-views.json"
+        ]
+    );
+    let items = crate::plan::items(&files, "kn-notify", &core_types());
+    assert!(items.blockers.is_empty(), "{:?}", items.blockers);
+    let mut kinds: Vec<(String, String)> = items
+        .items
+        .keys()
+        .map(|node| (node.kind.clone(), node.key.clone()))
+        .collect();
+    kinds.sort();
+    assert!(
+        kinds.contains(&("ui-routes".to_owned(), "kn-notify.email-relay".to_owned())),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&("ui-views".to_owned(), "kn-notify.email-relay".to_owned())),
+        "{kinds:?}"
+    );
+    assert_eq!(
+        kinds.iter().filter(|(kind, _)| kind == "ui-messages").count(),
+        3,
+        "{kinds:?}"
+    );
+}

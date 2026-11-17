@@ -34,6 +34,7 @@ import {
   moduleSettingsDescriptor,
   moduleVersionsDescriptor,
 } from './modules.ts';
+import { emailTestSendDescriptor } from './notify.ts';
 import {
   adminChangesDescriptor,
   collectionBasicsDescriptor,
@@ -114,6 +115,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   credentialEditorDescriptor,
   // Spec p3/15: the git page.
   configGitDescriptor,
+  emailTestSendDescriptor,
   // Spec p3/13: the flow designer.
   flowDesignerDescriptor,
   flowRunDescriptor,

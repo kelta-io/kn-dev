@@ -1,4 +1,5 @@
-//! Spec p4/06 C13–C17, C21: the route proxy's checks, the call, the answer, the limits.
+//! Spec p4/06 C13–C17, C21: the route proxy's checks, the call, the answer, the limits; kn-dev
+//! spec p5/01 C10, C13 and R2/R3: acting routes and their delegated tokens.
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 
@@ -137,4 +138,60 @@ async fn no_token_on_ws(pool: PgPoolOptions, connect: PgConnectOptions) {
 #[sqlx::test(migrations = false)]
 async fn an_open_breaker_refuses_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::an_open_breaker_refuses_before_any_call(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_acting_route_sends_the_delegated_token_not_the_principal_token(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    cases::an_acting_route_sends_the_delegated_token_not_the_principal_token(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_revoked_pat_source_is_401_before_any_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_revoked_pat_source_is_401_before_any_call(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_failed_delegation_is_503_and_nothing_is_sent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_failed_delegation_is_503_and_nothing_is_sent(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_cache_is_keyed_by_install_caller_and_source(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::the_cache_is_keyed_by_install_caller_and_source(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_cache_drops_on_either_users_invalidation_and_on_the_source_marker(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+) {
+    cases::the_cache_drops_on_either_users_invalidation_and_on_the_source_marker(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_cache_is_bounded(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::the_cache_is_bounded(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pat_source_of_another_user_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_pat_source_of_another_user_is_401(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_cached_token_shorter_than_the_route_timeout_is_not_reused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_cached_token_shorter_than_the_route_timeout_is_not_reused(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn the_delegated_token_is_redacted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::the_delegated_token_is_redacted(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn a_pat_sse_stream_ends_on_its_pid_marker(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::a_pat_sse_stream_ends_on_its_pid_marker(pool, connect).await;
 }

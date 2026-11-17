@@ -722,7 +722,7 @@ async fn manifest(
         };
         let setup_views = crate::views::setup_views(&mut tx).await?;
         // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
-        let messages = crate::ui_messages::read(&mut tx, &caller)
+        let messages = crate::ui_messages::read(&mut tx, &caller, registry)
             .await
             .map_err(core_metadata::WriteError::Database)?;
         let inputs = crate::access::load(&mut tx, registry, &caller.principal)
@@ -803,7 +803,7 @@ async fn manifest(
         &caller.principal.user_type,
         &ui_manifest::setup_keys(&component_rows),
         &setup_views.iter().map(String::as_str).collect(),
-        crate::views::is_setup_grade,
+        |name| registry.is_setup_grade(name),
     );
     let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
     let held = |name: &str| caller.principal.has(name);
@@ -1164,6 +1164,10 @@ async fn create_tenant(
         // platform-admin grant and reaches no session-only route).
         Some(kn_service::assertion::Amr::Service) => {
             return Err(ApiError::forbidden("A service principal cannot provision a tenant"));
+        }
+        // A delegated request is never a platform admin (kn-dev spec p5/01 C11).
+        Some(kn_service::assertion::Amr::Delegated) => {
+            return Err(ApiError::forbidden("A delegated token cannot provision a tenant"));
         }
         None => return Err(ApiError::busy(&"verified provision provenance unavailable")),
     };

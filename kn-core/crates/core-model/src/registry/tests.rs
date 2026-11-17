@@ -285,6 +285,39 @@ fn service_grantable_defaults_and_seeds() {
     }
 }
 
+/// Kn-dev spec p5/01 C2: `delegationGrantable` is a catalog attribute, default `true`; every core
+/// permission declares it, `false` on every `platformOnly` entry and on the ones that create a
+/// credential or a standing authority that outlives a delegated token.
+#[test]
+fn every_permission_declares_delegation_grantable() {
+    let core = package::core_without_platform();
+    let registry =
+        SystemCollectionRegistry::build(core.clone(), Vec::new(), &[], DEFAULT_REGEX_BACKTRACK_LIMIT).unwrap();
+    let field = registry.get(PERMISSIONS).unwrap().field("delegationGrantable").unwrap();
+    assert_eq!(field.spec.default, Some(serde_json::json!(true)));
+    let refused = not_delegation_grantable(&core);
+    assert_eq!(
+        refused.iter().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "MANAGE_CONNECTED_APPS",
+            "MANAGE_CREDENTIALS",
+            "MANAGE_DELEGATED_ADMINS",
+            "MANAGE_MODULES",
+            "MANAGE_TENANTS",
+            "MANAGE_USERS",
+            "MODIFY_ALL_DATA",
+        ]
+    );
+    for record in &core.records_of(PERMISSIONS).unwrap().records {
+        let name = record["name"].as_str().unwrap();
+        let flag = record.get("delegationGrantable").and_then(serde_json::Value::as_bool);
+        assert!(flag.is_some(), "{name} declares delegationGrantable");
+        if record.get("platformOnly").and_then(serde_json::Value::as_bool) == Some(true) {
+            assert_eq!(flag, Some(false), "{name} is platformOnly");
+        }
+    }
+}
+
 /// Kn-dev spec p4/03 C7: a module's permission names carry `<MODULE_ID>__`, so no core permission
 /// name holds `__` and no module can name a core permission.
 #[test]
@@ -296,4 +329,39 @@ fn core_permission_names_hold_no_double_underscore() {
         let name = record["name"].as_str().unwrap();
         assert!(!name.contains("__"), "{name}");
     }
+}
+
+/// Kn-dev spec p5/12 D16: a distribution module's `setupGrade` permission is setup-grade, as
+/// core's are; one that is not marked stays out.
+#[test]
+fn setup_grade_holds_core_and_module_permissions() {
+    let core = package::core_without_platform();
+    let record = serde_json::json!({"collection":"permissions","records":[
+        {"name":"SEND_EMAIL","displayName":"Send email","description":"Send templated mail",
+         "category":"Email","setupGrade":false,"platformOnly":false,"dataActions":[]},
+        {"name":"MANAGE_EMAIL_RELAY","displayName":"Manage the email relay","description":"Point mail at a relay",
+         "category":"Email","setupGrade":true,"platformOnly":false,"dataActions":[]}
+    ]})
+    .to_string();
+    let module = Package::parse(
+        &[
+            ("package.json", r#"{"formatVersion":1,"id":"kn-notify"}"#),
+            ("records/permissions.json", &record),
+        ],
+        &[],
+        "0.1.0",
+    )
+    .unwrap();
+    let registry = SystemCollectionRegistry::build_with_modules(
+        core,
+        vec![module],
+        Vec::new(),
+        &[],
+        DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    assert!(registry.is_setup_grade("VIEW_SETUP"));
+    assert!(registry.is_setup_grade("MANAGE_EMAIL_RELAY"));
+    assert!(!registry.is_setup_grade("SEND_EMAIL"));
+    assert!(registry.setup_grade().windows(2).all(|pair| pair[0] < pair[1]));
 }

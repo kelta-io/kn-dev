@@ -154,6 +154,7 @@ impl Fixture {
         Actor::User {
             tenant_id: self.scope.id(),
             user_id: self.admin,
+            via: None,
         }
     }
 
@@ -163,6 +164,7 @@ impl Fixture {
         let actor = Actor::User {
             tenant_id: scope.id(),
             user_id: user,
+            via: None,
         };
         let mut tx = self.db.begin_tenant(scope).await.unwrap();
         let request = Request::testing(&actor, None, None);

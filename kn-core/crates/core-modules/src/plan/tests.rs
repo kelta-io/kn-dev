@@ -114,6 +114,7 @@ fn assembly_of(input: &Value) -> Assembly<'static> {
             version: i["version"].as_str().unwrap().to_owned(),
             enabled: i["enabled"].as_bool().unwrap(),
             grants: stored,
+            delegated_grants: None,
         }
     });
     let blockers = input["blockers"]
@@ -1003,4 +1004,121 @@ fn an_invalid_tree_is_one_row_blocker_per_problem() {
             Some(json!({"type": node.kind, "key": node.key, "file": items.files[node], "detail": detail}))
         );
     }
+}
+
+/// Kn-dev spec p5/01 C3, C4: the consent's `delegated` and an install's delegated grants are in the
+/// digest; a plan without them keeps spec p4/03's input, so its vector digest holds.
+#[test]
+fn digest_covers_delegated_and_acts_for() {
+    let file = vectors();
+    let plans = file["plans"].as_array().unwrap();
+    for plan in plans {
+        let assembly = assembly_of(&plan["input"]);
+        assert!(assembly.digest_input()["consent"].get("delegated").is_none());
+        assert_eq!(assembly.finish().digest, plan["digest"], "{}", plan["name"]);
+    }
+    let with_install = plans
+        .iter()
+        .find(|plan| plan["input"]["install"].is_object())
+        .expect("a vector with an install");
+    let mut assembly = assembly_of(&with_install["input"]);
+    let digest = assembly.finish().digest;
+    let delegated = json!({"system": ["API_ACCESS", "CUSTOMIZE_APPLICATION"], "objects": [], "fields": []});
+    assembly.install.as_mut().unwrap().delegated_grants = Some(delegated.clone());
+    let with_grants = assembly.finish().digest;
+    assert_ne!(with_grants, digest, "an install's delegated grants are in the digest");
+    assert_eq!(
+        assembly.digest_input()["install"]["delegatedGrantsDigest"],
+        json!(grants::grants_digest(&delegated))
+    );
+    // `consent.delegated`, and an acting route's capability, are consent: both move the digest.
+    let mut consent = assembly.consent.clone();
+    consent["delegated"] = json!({"system": [{"name": "API_ACCESS"}]});
+    assembly.consent = consent.clone();
+    let with_consent = assembly.finish().digest;
+    assert_ne!(with_consent, with_grants);
+    consent["capabilities"] = json!([{"kind": "route", "key": "act", "actsFor": "caller"}]);
+    assembly.consent = consent;
+    assert_ne!(assembly.finish().digest, with_consent);
+}
+
+/// Kn-dev spec p5/01 C5: an added delegated grant widens at its `/permissions/delegated` pointer,
+/// a delegated field that relaxes too; a route that starts acting widens at its route; the
+/// reverse of each does not.
+#[test]
+fn widening_table_delegated() {
+    let before = json!({
+        "permissions": {
+            "system": ["VIEW_SETUP"],
+            "delegated": {
+                "system": ["VIEW_SETUP"],
+                "objects": [{"collection": "invoices", "actions": ["read"]}],
+                "fields": [{"collection": "invoices", "field": "total", "visibility": "HIDDEN"}],
+            },
+        },
+    });
+    let after = json!({
+        "permissions": {
+            "system": ["VIEW_SETUP"],
+            "delegated": {
+                "system": ["VIEW_SETUP", "CUSTOMIZE_APPLICATION"],
+                "objects": [{"collection": "invoices", "actions": ["read", "edit"]}],
+                "fields": [{"collection": "invoices", "field": "total", "visibility": "READ_ONLY"}],
+            },
+        },
+    });
+    let old = side(&before, None, "tenant");
+    let new = side(&after, None, "tenant");
+    let kinds = |found: &[Value]| -> Vec<(String, String)> {
+        found
+            .iter()
+            .map(|w| {
+                (
+                    w["kind"].as_str().unwrap().to_owned(),
+                    w["pointer"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        kinds(&widened(&old, &new)),
+        [
+            ("system".to_owned(), "/permissions/delegated/system/1".to_owned()),
+            (
+                "object".to_owned(),
+                "/permissions/delegated/objects/0/actions".to_owned()
+            ),
+            ("field".to_owned(), "/permissions/delegated/fields/0".to_owned()),
+        ]
+    );
+    // A principal grant the version only moves to `delegated` is not a delegated widening of
+    // its own, and a narrower version widens nothing.
+    assert!(widened(&new, &old).is_empty());
+    let first = json!({"permissions": {"delegated": {"system": ["VIEW_SETUP"]}}});
+    assert_eq!(
+        kinds(&widened(
+            &side(&json!({}), None, "tenant"),
+            &side(&first, None, "tenant")
+        )),
+        [("system".to_owned(), "/permissions/delegated/system/0".to_owned())]
+    );
+
+    let plain = json!({"key": "act", "path": "/act", "methods": ["POST"], "auth": "required",
+        "permission": "API_ACCESS"});
+    let mut acting = plain.clone();
+    acting["actsFor"] = json!("caller");
+    let started = route_widening(
+        Some(&routes_file(json!([plain]))),
+        Some(&routes_file(json!([acting.clone()]))),
+    );
+    assert_eq!(started.len(), 1, "{started:?}");
+    assert_eq!(started[0]["pointer"], "/routes/0");
+    assert_eq!(started[0]["before"]["actsFor"], Value::Null);
+    assert_eq!(started[0]["after"]["actsFor"], "caller");
+    let added = route_widening(
+        Some(&routes_file(json!([]))),
+        Some(&routes_file(json!([acting.clone()]))),
+    );
+    assert_eq!(added[0]["after"]["actsFor"], "caller");
+    assert!(route_widening(Some(&routes_file(json!([acting]))), Some(&routes_file(json!([plain])))).is_empty());
 }

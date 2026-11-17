@@ -108,6 +108,9 @@ fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
 pub const AUTH_METHOD_INTERNAL: &str = "internal";
 /// `auth_method` of a service principal's token (kn-dev spec p4/02 C21, C23).
 pub const AUTH_METHOD_SERVICE: &str = "service";
+/// `auth_method` of a delegated token: a caller's token for an install's principal acting for
+/// them (kn-dev spec p5/01 C9).
+pub const AUTH_METHOD_DELEGATED: &str = "delegated";
 
 /// One access token (`at+jwt`): its claims, the absent ones (`null`) left out.
 struct Access<'a> {
@@ -120,6 +123,8 @@ struct Access<'a> {
     auth_method: &'static str,
     issued_at: Timestamp,
     ttl_seconds: u64,
+    /// `act` and `source`: only on a delegated token.
+    delegation: Option<(Uuid, Value)>,
 }
 
 /// An access token, its `jti` and its `exp`.
@@ -148,6 +153,10 @@ fn access_token(keys: &SigningKeys, a: &Access<'_>) -> (String, Uuid, Timestamp)
     });
     if let Some(map) = access.as_object_mut() {
         map.retain(|_, v| !v.is_null());
+        if let Some((actor, source)) = &a.delegation {
+            map.insert("act".into(), json!({ "sub": actor }));
+            map.insert("source".into(), source.clone());
+        }
     }
     (keys.sign(Typ::AccessToken, &access), jti, exp)
 }
@@ -204,6 +213,77 @@ pub fn issue_service(keys: &SigningKeys, issue: &ServiceIssue<'_>) -> ServiceIss
             auth_method: AUTH_METHOD_SERVICE,
             issued_at: issue.issued_at,
             ttl_seconds,
+            delegation: None,
+        },
+    );
+    ServiceIssued {
+        access_token: kn_config::Secret::new(token),
+        access_jti: jti,
+        access_expires_at: exp,
+        expires_in: ttl_seconds,
+    }
+}
+
+/// The source of a delegated token, as its `source` claim names it (kn-dev spec p5/01 C9): no
+/// `exp`, since the token's own `exp` is never after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DelegationSource<'a> {
+    /// `{type: "access-token", jti}`.
+    AccessToken(&'a str),
+    /// `{type: "pat", id}`.
+    Pat(&'a str),
+}
+
+impl DelegationSource<'_> {
+    fn claim(self) -> Value {
+        match self {
+            Self::AccessToken(jti) => json!({ "type": "access-token", "jti": jti }),
+            Self::Pat(id) => json!({ "type": "pat", "id": id }),
+        }
+    }
+}
+
+/// What a delegated token needs (kn-dev spec p5/01 C9).
+#[derive(Debug)]
+pub struct DelegatedIssue<'a> {
+    /// `I`: `{issuer base}/{slug}`.
+    pub issuer: &'a str,
+    /// `tenant_id`.
+    pub tenant_id: Uuid,
+    /// The caller, without email: `sub`, `profile_id`, `profile_name`, `user_type`.
+    pub subject: &'a Subject,
+    /// `act.sub`: the install's service principal.
+    pub actor: Uuid,
+    /// `source`.
+    pub source: DelegationSource<'a>,
+    /// `iat` (the database clock under both users' locks).
+    pub issued_at: Timestamp,
+    /// The lifetime: the earlier of `identity.delegated-tokens.ttl-seconds` and the source's `exp`.
+    pub ttl: Duration,
+}
+
+/// Issues a delegated token: the ordinary `at+jwt` with `aud` `["I/api"]`, `client_id`
+/// `kn-module-host`, `scope` `[]`, `auth_method` `delegated`, `act` and `source`. No `email`, no
+/// `preferred_username`, no `sid`; no ID token, no refresh token.
+pub fn issue_delegated(keys: &SigningKeys, issue: &DelegatedIssue<'_>) -> ServiceIssued {
+    let ttl_seconds = issue.ttl.as_secs().min(MAX_ACCESS_TTL_SECONDS);
+    let subject = Subject {
+        email: None,
+        ..issue.subject.clone()
+    };
+    let (token, jti, exp) = access_token(
+        keys,
+        &Access {
+            issuer: issue.issuer,
+            audience: format!("{}/api", issue.issuer),
+            client_id: crate::clients::MODULE_HOST_CLIENT,
+            scope: &[],
+            tenant_id: issue.tenant_id,
+            subject: &subject,
+            auth_method: AUTH_METHOD_DELEGATED,
+            issued_at: issue.issued_at,
+            ttl_seconds,
+            delegation: Some((issue.actor, issue.source.claim())),
         },
     );
     ServiceIssued {
@@ -237,6 +317,7 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
             auth_method: AUTH_METHOD_INTERNAL,
             issued_at: iat,
             ttl_seconds: access_ttl,
+            delegation: None,
         },
     );
 

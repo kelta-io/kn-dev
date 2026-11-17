@@ -91,10 +91,12 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
     let admin = Actor::User {
         tenant_id: h.b.id,
         user_id: h.b.admin,
+        via: None,
     };
     let ordinary = Actor::User {
         tenant_id: h.b.id,
         user_id: member,
+        via: None,
     };
     let forged: Arc<dyn UserAuthorization> = Arc::new(Forged {
         tenant: h.b.id,
@@ -138,6 +140,7 @@ async fn request_evidence_rejects_forgery_mismatch_and_concurrent_cross_user_reu
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let mut read_only = h.registry.get(USERS).unwrap().clone();
     read_only.spec.read_only = true;

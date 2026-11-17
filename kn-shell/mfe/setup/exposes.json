@@ -264,6 +264,11 @@
     "entry": "src/blocks/index.ts",
     "export": "configGitBlock"
   },
+  "kn.email-test-send": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "emailTestSendBlock"
+  },
   "kn.flow-designer": {
     "kind": "block",
     "entry": "src/blocks/flows/index.ts",

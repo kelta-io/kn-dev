@@ -110,14 +110,14 @@ fn call<'a>(
 async fn cedar_principal_is_never_platform_admin(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let (_, gate) = state(&h).await;
-    assert!(gate.run_identity(TenantId::generate(), h.a.admin).is_none());
+    assert!(gate.run_identity(TenantId::generate(), h.a.admin, None).is_none());
     // `a`'s admin holds the platform-admin grant.
     assert!(
         core_authz::principal::grant_held(&h.db, h.a.id, h.a.admin)
             .await
             .unwrap()
     );
-    let identity = gate.run_identity(h.a.id, h.a.admin).unwrap();
+    let identity = gate.run_identity(h.a.id, h.a.admin, None).unwrap();
     assert!(!gate.is_guest(&identity));
     assert_eq!(gate.subject(&identity), Some(h.a.admin));
     assert!(gate.credential(&identity).is_none());
@@ -154,7 +154,7 @@ async fn cedar_principal_is_never_platform_admin(pool: PgPoolOptions, connect: P
         ViewDecision::Reauthenticate
     ));
 
-    let stranger = gate.run_identity(h.a.id, Uuid::now_v7()).unwrap();
+    let stranger = gate.run_identity(h.a.id, Uuid::now_v7(), None).unwrap();
     let mut tx = h.db.begin_tenant(&gate.scope(&stranger)).await.unwrap();
     let refused = gate.caller(&stranger, &mut tx).await.unwrap_err();
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
@@ -168,7 +168,7 @@ async fn a_tool_call_writes_only_in_the_step_transaction(pool: PgPoolOptions, co
     let h = Harness::new(pool, connect).await;
     widgets(&h).await;
     let (state, gate) = state(&h).await;
-    let identity = gate.run_identity(h.b.id, h.b.admin).unwrap();
+    let identity = gate.run_identity(h.b.id, h.b.admin, None).unwrap();
     let ready = tool_ready(&state, &identity).await.unwrap();
     let scope = h.scope(&h.b).await;
     let literal = BTreeSet::new();
@@ -210,7 +210,7 @@ async fn a_tool_call_writes_only_in_the_step_transaction(pool: PgPoolOptions, co
 /// One record tool call as `b`'s admin in a transaction of its own, rolled back.
 async fn attempt(h: &Harness, collection: &str, operation: ToolOperation) -> Result<(), ApiError> {
     let (state, gate) = state(h).await;
-    let identity = gate.run_identity(h.b.id, h.b.admin).unwrap();
+    let identity = gate.run_identity(h.b.id, h.b.admin, None).unwrap();
     let ready = tool_ready(&state, &identity).await?;
     let literal = BTreeSet::new();
     let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
@@ -294,7 +294,7 @@ async fn flow_access_is_data(pool: PgPoolOptions, connect: PgConnectOptions) {
 async fn unconverged_authorization_is_busy_without_sleeping(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
     let (state, gate) = state(&h).await;
-    let identity = gate.run_identity(h.b.id, h.b.admin).unwrap();
+    let identity = gate.run_identity(h.b.id, h.b.admin, None).unwrap();
     tool_ready(&state, &identity).await.unwrap();
     h.tdb
         .run_as_platform(&format!(

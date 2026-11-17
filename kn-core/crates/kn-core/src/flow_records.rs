@@ -105,6 +105,9 @@ struct Payload {
     #[serde(default)]
     changed_fields: Vec<String>,
     approval_request: Option<Uuid>,
+    /// The install a delegated write acted through (kn-dev spec p5/01 C17).
+    #[serde(default)]
+    via: Option<Uuid>,
     #[serde(default)]
     payload_omitted: bool,
 }
@@ -150,6 +153,7 @@ fn received(message: &WorkMessage) -> Option<(TenantId, Received)> {
                 collection: payload.collection_name,
                 record_id: payload.record_id,
                 writer: envelope.user_id.as_deref().and_then(|id| Uuid::parse_str(id).ok()),
+                via: payload.via,
                 approval: payload.approval_request.is_some(),
             },
             kind: payload.change_type,
@@ -330,8 +334,8 @@ impl FlowRecords {
                 .await
                 .map_err(transient)?;
             let (trigger, record) = match &acting {
-                Acting::As { user, .. } => {
-                    let projection = record_tools::projection(&self.records, tenant, *user, tx, &collection)
+                Acting::As { user, via, .. } => {
+                    let projection = record_tools::projection(&self.records, tenant, *user, *via, tx, &collection)
                         .await
                         .map_err(|error| refused(&error))?;
                     state(event, &values, projection.as_ref())

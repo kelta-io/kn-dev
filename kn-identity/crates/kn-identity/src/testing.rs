@@ -240,6 +240,8 @@ impl StubCore {
             system_permissions: Vec::new(),
             platform_admin: false,
             retired_at: None,
+            tenant_module_id: None,
+            delegation_profile_id: None,
         };
         self.put_principal(principal.clone());
         principal
@@ -261,6 +263,8 @@ impl StubCore {
             system_permissions: Vec::new(),
             platform_admin: false,
             retired_at: None,
+            tenant_module_id: Some(Uuid::now_v7()),
+            delegation_profile_id: Some(Uuid::now_v7()),
         };
         self.put_principal(principal.clone());
         principal

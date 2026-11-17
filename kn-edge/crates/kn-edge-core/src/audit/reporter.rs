@@ -368,6 +368,7 @@ mod tests {
             route: "core.api.admin",
             method: "GET",
             amr: "oidc",
+            actor: None,
             permission: Some("MANAGE_USERS"),
             policy: None,
             client: "203.0.113.7".parse().unwrap(),

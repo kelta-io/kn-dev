@@ -9,8 +9,12 @@ version = 2
 yanked = "deny"
 # Each entry is in the Pingora fork's tree (kelta-io/pingora 0.9.0-kn.3, through kn-edge) and needs
 # a fork tag to clear; kn-edge's deny.toml lists the same entries for the same reasons. Remove an
-# entry with that bump. Nothing else may be ignored here.
+# entry with that bump. Beyond those, only the Cedar entry below may be ignored here.
 ignore = [
+    # chrono is unmaintained, all versions (no fixed release). It reaches the tree only through
+    # cedar-policy-core 4.x (core-authz's policy engine); no kn crate depends on chrono, and time is
+    # jiff everywhere. Remove when Cedar drops chrono.
+    { id = "RUSTSEC-2026-0543", reason = "chrono via cedar-policy-core only; no kn crate uses it; remove when Cedar drops it" },
     # zstd 0.13 / zstd-safe 7 in pingora-header-serde: pingora-proxy always depends on
     # pingora-cache, which uses it to store cached headers. kn-edge never enables Pingora's cache,
     # so no zstd context is ever created.

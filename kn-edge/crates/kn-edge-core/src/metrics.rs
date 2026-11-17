@@ -33,6 +33,20 @@ pub const PRINCIPAL_CACHE: &str = "kn_edge_principal_cache_total";
 pub const PAT_LOOKUPS: &str = "kn_edge_pat_lookups_total";
 /// `kn_edge_pat_refused_total{reason}`: `shape`, `revoked`, `unknown` or `expired`.
 pub const PAT_REFUSED: &str = "kn_edge_pat_refused_total";
+/// `kn_edge_delegated_refused_total{reason}` (kn-dev spec p5/01 C19): delegated tokens refused by
+/// check 12 or the two principal checks: [`DELEGATED_SOURCE_REVOKED`], [`DELEGATED_ACTOR_INACTIVE`],
+/// [`DELEGATED_SUBJECT_INACTIVE`] or [`DELEGATED_MALFORMED`]. No tenant, user or module label.
+pub const DELEGATED_REFUSED: &str = "kn_edge_delegated_refused_total";
+/// The source credential's marker is held (`j.<jti>` or `pid.<id>`).
+pub const DELEGATED_SOURCE_REVOKED: &str = "source-revoked";
+/// `act.sub` is not an `ACTIVE`, unretired `SERVICE` principal, or the token predates its status
+/// change.
+pub const DELEGATED_ACTOR_INACTIVE: &str = "actor-inactive";
+/// `sub` is not an `ACTIVE` `INTERNAL` or `PORTAL` principal, or the token predates its status
+/// change.
+pub const DELEGATED_SUBJECT_INACTIVE: &str = "subject-inactive";
+/// `act` or `source` is malformed.
+pub const DELEGATED_MALFORMED: &str = "malformed";
 /// `kn_edge_pat_last_used_dropped_total`: last-used items of a failed batch.
 pub const PAT_LAST_USED_DROPPED: &str = "kn_edge_pat_last_used_dropped_total";
 /// `kn_edge_quota_usage_dropped_total`: API calls of a failed usage batch (kn-dev spec p2/06).
@@ -66,6 +80,7 @@ pub struct Metrics {
     principal_cache: Counter<u64>,
     pat_lookups: Counter<u64>,
     pat_refused: Counter<u64>,
+    delegated_refused: Counter<u64>,
     pat_last_used_dropped: Counter<u64>,
     quota_usage_dropped: Counter<u64>,
     audit_dropped: Counter<u64>,
@@ -90,6 +105,7 @@ pub fn metrics() -> &'static Metrics {
             principal_cache: meter.u64_counter(PRINCIPAL_CACHE).build(),
             pat_lookups: meter.u64_counter(PAT_LOOKUPS).build(),
             pat_refused: meter.u64_counter(PAT_REFUSED).build(),
+            delegated_refused: meter.u64_counter(DELEGATED_REFUSED).build(),
             pat_last_used_dropped: meter.u64_counter(PAT_LAST_USED_DROPPED).build(),
             quota_usage_dropped: meter.u64_counter(QUOTA_USAGE_DROPPED).build(),
             audit_dropped: meter.u64_counter(AUDIT_DROPPED).build(),
@@ -163,6 +179,11 @@ impl Metrics {
         self.pat_refused.add(1, &[KeyValue::new("reason", reason)]);
     }
 
+    /// One refused delegated token (kn-dev spec p5/01 C19).
+    pub fn delegated_refused(&self, reason: &'static str) {
+        self.delegated_refused.add(1, &[KeyValue::new("reason", reason)]);
+    }
+
     /// Last-used items dropped with a failed batch.
     pub fn pat_last_used_dropped(&self, items: u64) {
         self.pat_last_used_dropped.add(items, &[]);
@@ -208,6 +229,7 @@ mod tests {
             PRINCIPAL_CACHE,
             PAT_LOOKUPS,
             PAT_REFUSED,
+            DELEGATED_REFUSED,
             PAT_LAST_USED_DROPPED,
             QUOTA_USAGE_DROPPED,
             AUDIT_DROPPED,
@@ -221,5 +243,6 @@ mod tests {
         metrics().request("core.api", 200);
         metrics().auth_refused("signature");
         metrics().module_routes_refused();
+        metrics().delegated_refused(DELEGATED_MALFORMED);
     }
 }

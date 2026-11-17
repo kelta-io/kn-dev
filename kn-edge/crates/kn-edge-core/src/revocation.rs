@@ -4,8 +4,10 @@
 //! startup task 6: it fails while the bucket is missing (`kn migrate` provisions it), and the
 //! task retries. The follower that keeps the view current runs as a background task; it recreates
 //! its watch on any error and on every reconnect, and never fails. While NATS is down the view
-//! keeps enforcing the markers it holds. The edge reads only `j.<jti>` keys in Phase 1 (`pat.`
-//! keys come with the PAT slice); other keys are held and never consulted.
+//! keeps enforcing the markers it holds. The edge reads `j.<jti>` keys (access tokens, and a
+//! delegated token's access-token source), `pat.<sha256>` keys (PATs, kn-dev spec p2/01) and
+//! `pid.<id>` keys (only a delegated token's PAT source, kn-dev spec p5/01 C15); other keys are
+//! held and never consulted.
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
@@ -67,7 +69,13 @@ impl Revocations {
 
     /// `true` when the access token `jti` has a live marker (JWT check 11).
     pub fn is_jti_revoked(&self, jti: &str) -> bool {
-        self.view.is_revoked(&jwt_key(jti), now_ms())
+        self.is_revoked(&jwt_key(jti))
+    }
+
+    /// `true` when the marker `key` (`j.<jti>`, `pat.<sha256>` or `pid.<id>`) is live: JWT
+    /// checks 11 and 12.
+    pub fn is_revoked(&self, key: &str) -> bool {
+        self.view.is_revoked(key, now_ms())
     }
 
     /// Time since the view last confirmed it is current.

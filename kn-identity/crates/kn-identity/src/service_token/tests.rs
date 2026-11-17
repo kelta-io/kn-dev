@@ -1101,7 +1101,14 @@ async fn cleanup_deletes_expired_service_token_rows(pool: PgPoolOptions, connect
     age(j3, 1).execute(&mut admin).await.unwrap();
 
     let deleted = cleanup(&s.h.state).await;
-    assert_eq!(deleted, ServiceTokenCleanup { tokens: 2, grants: 1 });
+    assert_eq!(
+        deleted,
+        ServiceTokenCleanup {
+            tokens: 2,
+            grants: 1,
+            ..Default::default()
+        }
+    );
     let ids: Vec<Uuid> = grants(&s, g.principal).await.into_iter().map(|g| g.0).collect();
     assert_eq!(ids, [new_grant], "the revoked grant left without a token is gone");
     assert!(!ids.contains(&old_grant));

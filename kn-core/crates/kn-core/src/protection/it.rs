@@ -121,6 +121,7 @@ impl Fixture {
         let actor = Actor::User {
             tenant_id: self.scope.id(),
             user_id: self.admin,
+            via: None,
         };
         let request = Request::testing(&actor, None, None);
         let attributes = json!({"name": name, "displayName": name, "fields": fields});

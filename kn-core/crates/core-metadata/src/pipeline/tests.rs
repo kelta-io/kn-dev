@@ -487,6 +487,7 @@ async fn platform_write_stamps_null_actor(pool: PgPoolOptions, connect: PgConnec
     let stranger = Actor::User {
         tenant_id: kn_db::TenantId::generate(),
         user_id: Uuid::now_v7(),
+        via: None,
     };
     let admin = Actor::PlatformAdmin {
         user_id: Uuid::now_v7(),
@@ -890,6 +891,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
         let actor = Actor::User {
             tenant_id: tenant,
             user_id: user,
+            via: None,
         };
         let request = Request::testing(&actor, None, None);
         tokio::task::yield_now().await;
@@ -915,6 +917,7 @@ async fn interleaved_request_clones_never_share_user_authorization_evidence() {
     let actor = Actor::User {
         tenant_id: tenant,
         user_id: first,
+        via: None,
     };
     let request = Request::testing(&actor, None, None);
     assert!(

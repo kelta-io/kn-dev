@@ -413,11 +413,20 @@ fn duplicates(document: &Value, list: &str, member: &str, problems: &mut Vec<Pro
 }
 
 /// The `permissions` keys (spec p4/02 C15a): no `API_ACCESS` in `system`, one `objects` entry per
-/// collection and one `fields` entry per field of a collection.
+/// collection and one `fields` entry per field of a collection. The same keys hold in
+/// `permissions.delegated` (kn-dev spec p5/01 C2), at its own pointers.
 fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
     let Some(permissions) = document.get("permissions") else {
         return;
     };
+    grant_set_problems(permissions, "/permissions", problems);
+    if let Some(delegated) = permissions.get("delegated") {
+        grant_set_problems(delegated, "/permissions/delegated", problems);
+    }
+}
+
+/// [`permission_problems`] of one grant set at `base`.
+fn grant_set_problems(permissions: &Value, base: &str, problems: &mut Vec<Problem>) {
     let list = |name: &str| {
         permissions
             .get(name)
@@ -429,7 +438,7 @@ fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
     for (i, name) in list("system") {
         if name.as_str() == Some(API_ACCESS) {
             problems.push(Problem::invalid(
-                format!("/permissions/system/{i}"),
+                format!("{base}/system/{i}"),
                 API_ACCESS_IMPLIED,
                 "API_ACCESS is always granted and is never listed",
             ));
@@ -441,7 +450,7 @@ fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
             && !collections.insert(collection)
         {
             problems.push(Problem::invalid(
-                format!("/permissions/objects/{i}/collection"),
+                format!("{base}/objects/{i}/collection"),
                 "unique",
                 "Another objects entry names this collection",
             ));
@@ -457,7 +466,7 @@ fn permission_problems(document: &Value, problems: &mut Vec<Problem>) {
             && !fields.insert(key)
         {
             problems.push(Problem::invalid(
-                format!("/permissions/fields/{i}/field"),
+                format!("{base}/fields/{i}/field"),
                 "unique",
                 "Another fields entry names this field",
             ));

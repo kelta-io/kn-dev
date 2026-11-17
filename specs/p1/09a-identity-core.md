@@ -395,7 +395,10 @@ refresh JWT).
 No access token is issued without a tenant (R16). Lifetimes come from the client (C15). A module
 service principal's token (spec p4/02 C21) has no `email` or `preferred_username`, `auth_method`
 `service` and `client_id` `kn-module-host`; kn-identity issues it only on the internal listener's
-`POST /internal/oauth2/token`, which core calls (spec p4/02 C19, C20). (spec 10
+`POST /internal/oauth2/token`, which core calls (spec p4/02 C19, C20). Amended by spec
+[p5/01](../p5/01-delegated-tokens.md) C9: a delegated token, minted on the same internal endpoint, has
+`auth_method` `delegated`, `sub` the caller, `act` `{sub: <principal id>}`, `source`, `client_id`
+`kn-module-host` and no `email` or `preferred_username`. (spec 10
 review 2026-11-01, its finding 8) An access token's `exp` − `iat` is at most 86400 s: the edge
 refuses a longer-lived token (spec 10 check 8a), and spec 09b sizes the revocation bucket on
 that bound.

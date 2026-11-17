@@ -54,8 +54,8 @@ const INSERT_RECEIPT: &str = "INSERT INTO audit_receipt (event_id, tenant_id, pr
 /// usage by it (spec p3/04 C10).
 const INSERT_EVENT: &str = "INSERT INTO audit_event (id, tenant_id, occurred_at, event_type, category, severity, \
      actor_type, actor_id, actor_login, user_id, target_type, target_id, target_name, client_ip, user_agent, \
-     correlation_id, details, payload_bytes) \
-     VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)";
+     correlation_id, details, payload_bytes, actor_via_id) \
+     VALUES ($1, $2, $3::text::timestamptz, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)";
 
 const USAGE: &str = "INSERT INTO audit_storage_usage (tenant_id, stored_bytes, stored_rows, updated_at) \
      VALUES ($1, $2, 1, now()) ON CONFLICT (tenant_id) DO UPDATE SET \
@@ -271,6 +271,8 @@ impl AuditWriter {
             .bind(envelope.correlation_id.as_deref())
             .bind(&event.details)
             .bind(event.bytes)
+            // Kn-dev spec p5/01 C18: the module a delegated request came through.
+            .bind(payload.actor.via.as_ref().map(|via| via.user_id))
             .execute(tx.conn())
             .await
             .map_err(transient)?;

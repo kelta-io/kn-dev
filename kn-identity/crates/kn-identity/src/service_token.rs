@@ -33,6 +33,12 @@
 //!   hour, the `grant_token` rows of `kn-module-host` grants expired more than
 //!   `identity.service-tokens.retention-hours` ago and the revoked grants left without one.
 //!
+//! - **The delegation grant** (kn-dev spec p5/01 C7): the same route takes core's delegation grant
+//!   request. kn-jose's [`kn_jose::grant::verify_any`] tells the two apart by `typ` before any key
+//!   lookup; a principal grant keeps the checks above unchanged, and a delegation grant runs
+//!   [`crate::delegation`]'s. Refusals before the request's kind is known count as service-token
+//!   refusals.
+//!
 //! Rule 5: the grant request and the token are [`Secret`]s; neither is logged.
 
 use std::time::Duration;
@@ -43,7 +49,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use kn_config::Secret;
 use kn_db::TenantId;
-use kn_jose::grant::{GRANT_ISSUER, GrantClaims, GrantError, JWT_BEARER, MAX_GRANT_BYTES};
+use kn_jose::grant::{GRANT_ISSUER, Grant, GrantClaims, GrantError, JWT_BEARER, MAX_GRANT_BYTES};
 use kn_service::is_internal_caller;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -71,7 +77,7 @@ pub const CLEANUP_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// Why a grant was refused: the answer, and the reason for the `security` line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Refusal {
+pub(crate) enum Refusal {
     /// (1) `401` `invalid_client`.
     InvalidClient,
     /// (2) `400` `invalid_request`.
@@ -120,22 +126,50 @@ impl Refusal {
 
 /// What the `security` line may name: only what a verified grant request said.
 #[derive(Clone, Copy, Debug, Default)]
-struct Seen {
-    tenant: Option<Uuid>,
-    principal: Option<Uuid>,
+pub(crate) struct Seen {
+    /// Which grant the request is: a delegation grant once its claims verified.
+    pub(crate) delegation: bool,
+    pub(crate) tenant: Option<Uuid>,
+    /// The principal of a principal grant; the caller of a delegation grant.
+    pub(crate) principal: Option<Uuid>,
+    /// The acting principal of a delegation grant.
+    pub(crate) actor: Option<Uuid>,
+}
+
+impl Seen {
+    fn count(self, outcome: &'static str) {
+        if self.delegation {
+            crate::metrics::delegated_token(outcome);
+        } else {
+            crate::metrics::service_token(outcome);
+        }
+    }
 }
 
 fn refused(refusal: Refusal, seen: Seen) -> Response {
-    tracing::info!(
-        target: "security",
-        action = "service_token.refused",
-        reason = refusal.reason(),
-        outcome = refusal.code(),
-        tenant_id = seen.tenant.map(tracing::field::display),
-        user_id = seen.principal.map(tracing::field::display),
-        "service-token grant refused"
-    );
-    crate::metrics::service_token(refusal.code());
+    if seen.delegation {
+        tracing::info!(
+            target: "security",
+            action = "delegated_token.refused",
+            reason = refusal.reason(),
+            outcome = refusal.code(),
+            tenant_id = seen.tenant.map(tracing::field::display),
+            user_id = seen.principal.map(tracing::field::display),
+            actor_id = seen.actor.map(tracing::field::display),
+            "delegation grant refused"
+        );
+    } else {
+        tracing::info!(
+            target: "security",
+            action = "service_token.refused",
+            reason = refusal.reason(),
+            outcome = refusal.code(),
+            tenant_id = seen.tenant.map(tracing::field::display),
+            user_id = seen.principal.map(tracing::field::display),
+            "service-token grant refused"
+        );
+    }
+    seen.count(refusal.code());
     refusal.response()
 }
 
@@ -144,7 +178,7 @@ pub async fn token(State(state): State<AppState>, headers: HeaderMap, body: Body
     let mut seen = Seen::default();
     match grant(&state, &headers, body, &mut seen).await {
         Ok(issued) => {
-            crate::metrics::service_token("issued");
+            seen.count("issued");
             json_no_store(
                 StatusCode::OK,
                 &json!({
@@ -187,7 +221,7 @@ fn form(headers: &HeaderMap, body: &[u8]) -> Result<Secret<String>, Refusal> {
 }
 
 /// (6): the tenant whose issuer `aud` is, whatever its status.
-fn audience_tenant(state: &Identity, aud: &str) -> Option<TenantDoc> {
+pub(crate) fn audience_tenant(state: &Identity, aud: &str) -> Option<TenantDoc> {
     let slug = aud.strip_prefix(state.issuer.as_str())?.strip_prefix('/')?;
     let tenant = state.tenants.by_slug(slug)?;
     (state.issuer.tenant_issuer(&tenant.slug) == aud).then_some(tenant)
@@ -216,7 +250,7 @@ async fn grant(state: &Identity, headers: &HeaderMap, body: Body, seen: &mut See
     let assertion = form(headers, &body)?;
     // (3) to (5) The header, core's key and the signature.
     let values = state.settings.platform();
-    let claims: GrantClaims = kn_jose::grant::verify(
+    let verified = kn_jose::grant::verify_any(
         assertion.expose(),
         &state.core_keys,
         crate::core_keys::intervals(&values),
@@ -227,6 +261,13 @@ async fn grant(state: &Identity, headers: &HeaderMap, body: Body, seen: &mut See
         _ => Refusal::InvalidGrant(error.reason()),
     })?;
     drop(assertion);
+    let claims: GrantClaims = match verified {
+        Grant::Principal(claims) => claims,
+        Grant::Delegation(claims) => {
+            seen.delegation = true;
+            return crate::delegation::grant(state, &claims, seen).await;
+        }
+    };
     seen.tenant = Uuid::parse_str(&claims.tenant_id).ok();
     seen.principal = Uuid::parse_str(&claims.sub).ok();
     // (6) Core's request, for a tenant's issuer.
@@ -362,10 +403,12 @@ async fn mint(
     Ok(issued)
 }
 
-/// One `service token cleanup` pass (C21): every tenant, one `TenantTx` each. A tenant that fails
+/// One `service token cleanup` pass (C21; kn-dev spec p5/01 C9 for the delegated rows): every
+/// tenant, one `TenantTx` each. A tenant that fails
 /// is logged and retried on the next pass. Answers what it deleted.
 pub async fn cleanup(state: &Identity) -> ServiceTokenCleanup {
-    let retention = state.settings.platform().service_token_retention();
+    let values = state.settings.platform();
+    let retention = (values.service_token_retention(), values.delegated_token_retention());
     let mut total = ServiceTokenCleanup::default();
     for tenant in state.tenants.all() {
         let Ok(id) = TenantId::from_uuid(tenant.id) else {
@@ -375,6 +418,8 @@ pub async fn cleanup(state: &Identity) -> ServiceTokenCleanup {
             Ok(deleted) => {
                 total.tokens += deleted.tokens;
                 total.grants += deleted.grants;
+                total.delegated_tokens += deleted.delegated_tokens;
+                total.delegated_grants += deleted.delegated_grants;
             }
             Err(error) => tracing::warn!(%error, tenant_id = %tenant.id, "service token cleanup failed"),
         }
@@ -383,6 +428,8 @@ pub async fn cleanup(state: &Identity) -> ServiceTokenCleanup {
         tracing::info!(
             tokens = total.tokens,
             grants = total.grants,
+            delegated_tokens = total.delegated_tokens,
+            delegated_grants = total.delegated_grants,
             "service token rows deleted"
         );
     }
@@ -392,10 +439,10 @@ pub async fn cleanup(state: &Identity) -> ServiceTokenCleanup {
 async fn cleanup_tenant(
     state: &Identity,
     tenant: TenantId,
-    retention: Duration,
+    (retention, delegated): (Duration, Duration),
 ) -> Result<ServiceTokenCleanup, Box<dyn std::error::Error + Send + Sync>> {
     let mut tx = state.db.begin_tenant(&crate::store::scope(tenant)).await?;
-    let deleted = sql::delete_expired_service_tokens(&mut tx, retention).await?;
+    let deleted = sql::delete_expired_service_tokens(&mut tx, retention, delegated).await?;
     tx.commit().await?;
     Ok(deleted)
 }

@@ -71,6 +71,14 @@ pub fn version(
     }
     if !version.changed_by_hidden {
         resource = resource.relationship("changedBy", Relationship::to_one(changed_by));
+        // Kn-dev spec p5/01 C17: the module a delegated write came through, read exactly when
+        // `changedBy` is.
+        if let Some(via) = version.changed_via {
+            resource = resource.relationship(
+                "changedVia",
+                Relationship::to_one(Some(Identifier::new("users", via.to_string()))),
+            );
+        }
     }
     // Kn-dev spec p3/06 C11: a record tool's write names its run.
     if let Some(run) = version.flow_run {

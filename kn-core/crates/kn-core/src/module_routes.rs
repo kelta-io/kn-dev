@@ -52,10 +52,11 @@ use core_authz::RecordGate;
 use core_authz::records::{Identity, RecordCaller};
 use core_modules::admission::{self, InstallCall};
 use core_modules::api::ModulesState;
-use core_modules::call::{CallClient, CallError, Install, PUBLIC_BASE_URL, RouteCall};
+use core_modules::call::{CallClient, CallError, Delegation, Install, PUBLIC_BASE_URL, RouteCall};
 use core_modules::health::{self, Count};
 use core_modules::route_answer::{self, Invalid, Refused, Rules};
 use core_modules::routes::Served;
+use core_modules::token::Source;
 use core_settings::api::RequestHead;
 use futures::StreamExt as _;
 use kn_db::Db;
@@ -67,6 +68,7 @@ use kn_settings::{Settings, View};
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
+use uuid::Uuid;
 
 use self::caps::{Budget, Limiter, Reservation, Slot};
 use self::metrics::Metrics;
@@ -390,6 +392,12 @@ impl ModuleRoutes {
     pub fn in_flight(&self) -> u64 {
         self.inner.in_flight.open()
     }
+
+    /// The module call client, for tests to observe its token caches and to empty them.
+    #[cfg(test)]
+    pub(crate) fn calls(&self) -> Option<&CallClient> {
+        self.inner.calls.as_ref()
+    }
 }
 
 /// Adds the proxy: one handler for every method a module route may declare (`HEAD` arrives on
@@ -478,6 +486,8 @@ pub(crate) struct Admission {
     pub(crate) redirect_hosts: Option<Vec<String>>,
     /// What slice p4/04's admission read for the install; `None` without it.
     pub(crate) install_call: Option<InstallCall>,
+    /// On an acting route, whom the delegated token is for (kn-dev spec p5/01 C10).
+    pub(crate) delegation: Option<Delegation>,
 }
 
 impl Admission {
@@ -485,8 +495,9 @@ impl Admission {
         self.route.auth != Auth::Public
     }
 
-    /// What admitted a stream of this call; `None` without the access token's claims (`cexp`,
-    /// `cjti`), which only the edge's `sse` and `ws` routes sign.
+    /// What admitted a stream of this call; `None` without the credential's claims (`cexp` with
+    /// `cjti`, or on an acting `sse` route `cexp` with `cpid`, kn-dev spec p5/01 C13), which only
+    /// the edge's `sse` and `ws` routes sign.
     fn stream(&self, gate: &RecordGate) -> Option<(Admitted, i64)> {
         let credential = gate.credential(&self.identity)?;
         let user = gate.subject(&self.identity)?;
@@ -499,10 +510,18 @@ impl Admission {
                 route: self.route.clone(),
                 identity: self.identity.clone(),
                 user,
-                jti: credential.jti,
+                marker: marker_of(&credential),
             },
-            credential.expires_at,
+            credential.expires_at(),
         ))
+    }
+}
+
+/// The revocation key that ends a stream on `credential` (kn-dev spec p5/01 C13).
+pub(crate) fn marker_of(credential: &kn_service::assertion::Credential) -> String {
+    match credential {
+        kn_service::assertion::Credential::AccessToken { jti, .. } => kn_revocation::jwt_key(jti),
+        kn_service::assertion::Credential::Pat { id, .. } => kn_revocation::pat_id_key(&id.to_string()),
     }
 }
 
@@ -529,7 +548,8 @@ pub(crate) fn ui_base(ui: &str, public: &str, slug: &str) -> String {
 
 /// The signed `route` claim of a route call: the entry's key, the public URL the caller used, the
 /// client address on a public route, the shell base and, when the installed version declares
-/// settings, the install's resolved settings (kn-dev spec p4/12 C33).
+/// settings, the install's resolved settings (kn-dev spec p4/12 C33), and on an acting route
+/// `actsFor: "caller"` (kn-dev spec p5/01 C10).
 pub(crate) fn route_claim(
     key: &str,
     public_base: &str,
@@ -537,6 +557,7 @@ pub(crate) fn route_claim(
     client: Option<String>,
     ui_base: &str,
     settings: Option<serde_json::Map<String, Value>>,
+    acts_for: bool,
 ) -> RouteClaim {
     RouteClaim {
         key: key.to_owned(),
@@ -544,6 +565,7 @@ pub(crate) fn route_claim(
         client,
         ui: Some(ui_base.to_owned()),
         settings,
+        acts_for: acts_for.then_some(kn_jose::call::ActsFor::Caller),
     }
 }
 
@@ -571,6 +593,7 @@ pub(crate) fn call_of<'a>(
         content_type: text(&head.headers, header::CONTENT_TYPE),
         idempotency_key: text(&head.headers, header::HeaderName::from_static("idempotency-key")),
         caller: admission.caller.clone(),
+        delegation: admission.delegation.clone(),
         route: route_claim(
             &admission.key,
             &admission.public_base,
@@ -578,6 +601,7 @@ pub(crate) fn call_of<'a>(
             client,
             &admission.ui_base,
             admission.served.settings.clone(),
+            admission.route.acts_for.is_some(),
         ),
         headers: forwarded,
         traceparent: None,
@@ -585,13 +609,59 @@ pub(crate) fn call_of<'a>(
 }
 
 impl ModuleRoutes {
+    /// Kn-dev spec p5/01 C10 (1)–(3) for `user`'s call of the acting `route`: the caller's `amr`
+    /// is `oidc` or `pat`, the assertion carries the source (C13), the source is not revoked, and
+    /// a PAT source is live in `tx` and `user`'s. Each refusal is `401 UNAUTHORIZED`.
+    async fn delegation(
+        &self,
+        identity: &Identity,
+        user: Uuid,
+        route: &Route,
+        tx: &mut kn_db::TenantTx<'_>,
+    ) -> Result<Delegation, Refusal> {
+        use kn_service::assertion::{Amr, Credential};
+        let gate = &self.inner.gate;
+        let source = match (identity.assertion_amr(), gate.credential(identity)) {
+            (Some(Amr::Oidc), Some(Credential::AccessToken { jti, expires_at })) => {
+                Source::AccessToken { jti, expires_at }
+            }
+            (Some(Amr::Pat), Some(Credential::Pat { id, expires_at })) => Source::Pat { id, expires_at },
+            _ => return Err(ApiError::unauthorized().into()),
+        };
+        // A revoked source drops its cached tokens (C10 (4)), a PAT's too: its marker is checked
+        // before the table, which refuses a PAT that is not the caller's without dropping
+        // anything of its owner's.
+        let marker = source.marker();
+        if self.inner.streams.is_revoked(&marker) {
+            if let Some(calls) = &self.inner.calls {
+                calls.tokens().drop_source(&marker);
+            }
+            return Err(ApiError::unauthorized().into());
+        }
+        if let Source::Pat { id, .. } = &source {
+            let live = core_identity_data::pats::get(tx, user, *id)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?
+                .is_some_and(|token| token.expires_at > jiff::Timestamp::now());
+            if !live {
+                return Err(ApiError::unauthorized().into());
+            }
+        }
+        Ok(Delegation {
+            caller: user,
+            source,
+            timeout: timeout_of(route),
+        })
+    }
+
     /// C13 (1)–(8): the checks before any call. `Err` carries what the metrics count.
     async fn admit(&self, head: &RequestHead, body: Body) -> Result<Admission, Refusal> {
         let inner = &self.inner;
         let gate = &inner.gate;
-        // (1) The assertion, as on every route; never a module's own principal token.
+        // (1) The assertion, as on every route; never a module's own principal token, and never a
+        // module acting for its caller (kn-dev spec p5/01 C12): no module makes another act.
         let identity = gate.identify(head).await?;
-        if identity.is_service() {
+        if identity.is_service() || identity.is_delegated() {
             return Err(Refusal::forbidden());
         }
         // (2) The rest goes on a request line: an encoded separator would not survive it.
@@ -648,16 +718,27 @@ impl ModuleRoutes {
                 return Err(Refusal::forbidden());
             }
             match caller {
-                RecordCaller::User(principal) => Some(Caller {
-                    sub: principal.user_id.to_string(),
-                    user_type: principal.user_type.clone(),
-                    source: None,
-                }),
+                RecordCaller::User(principal) => Some((
+                    principal.user_id,
+                    Caller {
+                        sub: principal.user_id.to_string(),
+                        user_type: principal.user_type.clone(),
+                        source: None,
+                    },
+                )),
                 _ => return Err(ApiError::unauthorized().into()),
             }
         } else {
             None
         };
+        // Kn-dev spec p5/01 C10 (1)–(3): an acting route needs the caller's credential, and a PAT
+        // source live and the caller's, under this transaction.
+        let delegation = match (&route.acts_for, &caller) {
+            (Some(_), Some((user, _))) => Some(self.delegation(&identity, *user, &route, &mut tx).await?),
+            (Some(_), None) => return Err(ApiError::unauthorized().into()),
+            (None, _) => None,
+        };
+        let caller = caller.map(|(_, caller)| caller);
         drop(tx);
         let public = if required {
             None
@@ -736,6 +817,7 @@ impl ModuleRoutes {
             route,
             rest: rest.to_owned(),
             caller,
+            delegation,
             body,
             timeout,
             limits,
@@ -1354,6 +1436,7 @@ mod tests {
             None,
             &ui_base("https://app.example.com", "https://api.example.com", "acme"),
             None,
+            false,
         );
         assert_eq!(claim.ui.as_deref(), Some("https://app.example.com/acme"));
         assert_eq!(claim.url, "https://api.example.com/acme/modules/pay/checkout?x=1");
@@ -1367,9 +1450,31 @@ mod tests {
             Some("192.0.2.7".into()),
             "https://api.example.com/acme",
             None,
+            false,
         );
         assert_eq!(public.ui.as_deref(), Some("https://api.example.com/acme"));
         assert_eq!(public.client.as_deref(), Some("192.0.2.7"));
+    }
+
+    /// Kn-dev spec p5/01 C10: an acting route's claim says `actsFor: "caller"`; any other route's
+    /// claim has no `actsFor` member.
+    #[test]
+    fn route_claim_carries_acts_for() {
+        let claim = |acts| {
+            route_claim(
+                "k",
+                "https://api.example.com",
+                "/t/modules/m/k",
+                None,
+                "https://api.example.com/t",
+                None,
+                acts,
+            )
+        };
+        let signed = serde_json::to_value(claim(true)).unwrap();
+        assert_eq!(signed["actsFor"], "caller");
+        let signed = serde_json::to_value(claim(false)).unwrap();
+        assert!(signed.get("actsFor").is_none());
     }
 
     /// C33: the claim's `settings` are the install's resolved settings when the installed version
@@ -1385,6 +1490,7 @@ mod tests {
                 None,
                 "https://api.example.com/t",
                 settings,
+                false,
             )
         };
         let defaults = json!({"successPath": "/m/pay/account", "tolerance": 300});

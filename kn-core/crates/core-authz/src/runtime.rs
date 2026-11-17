@@ -97,6 +97,9 @@ pub struct CallerDefinitions {
 struct BundleAdmissions {
     table: Arc<FieldTable>,
     profile: Option<Uuid>,
+    /// A delegated request's delegation profile (kn-dev spec p5/01 C11): each entry is the
+    /// stricter of both profiles'.
+    delegation: Option<Uuid>,
     /// The profile's owner exemptions, which hold on every collection (spec p2/25 R2): a
     /// cascade's delete of an `ADMIN_ONLY` locked child is the exempt caller's (kn-dev spec p3/11
     /// C11). No other owner decision carries into a child.
@@ -106,11 +109,18 @@ struct BundleAdmissions {
 impl core_metadata::AdmissionSource for BundleAdmissions {
     fn entry(&self, collection: &str) -> Option<core_metadata::WriteAdmission> {
         let fields = self.table.profile(self.profile?)?;
-        Some(
-            fields
-                .access(collection)
-                .owned_admission(fields.reads(collection), self.exempt),
-        )
+        let (access, reads) = match self.delegation {
+            None => (fields.access(collection), fields.reads(collection)),
+            Some(delegation) => {
+                let empty = field_access::ProfileFields::default();
+                let side = self.table.profile(delegation).unwrap_or(&empty);
+                (
+                    fields.access(collection).meet(&side.access(collection)),
+                    fields.reads(collection) && side.reads(collection),
+                )
+            }
+        };
+        Some(access.owned_admission(reads, self.exempt))
     }
 }
 
@@ -196,6 +206,12 @@ pub async fn write_fence(tx: &mut kn_db::TenantTx<'_>, stamp: AuthorizationVersi
 }
 
 impl TenantAuthorization {
+    /// The system collections this runtime builds bundles from: also the source of the
+    /// setup-grade names (`SystemCollectionRegistry::setup_grade`).
+    pub(crate) fn registry(&self) -> &SystemCollectionRegistry {
+        &self.registry
+    }
+
     /// Explicit service wiring; construction begins closed until follower resynchronization.
     pub fn new(db: Db, registry: SystemCollectionRegistry, nats: kn_nats::Nats) -> Self {
         Self {
@@ -743,7 +759,16 @@ impl TenantAuthorization {
             delete_exempt: owner.delete_exempt,
             ..core_metadata::OwnerAdmission::default()
         };
-        let source = Arc::new(BundleAdmissions { table, profile, exempt });
+        let delegation = match subject {
+            Subject::User(principal) => principal.delegation.map(|delegation| delegation.profile_id),
+            Subject::Guest => None,
+        };
+        let source = Arc::new(BundleAdmissions {
+            table,
+            profile,
+            delegation,
+            exempt,
+        });
         Some(core_metadata::Admissions::from_access_stage(Some(stamp), Some(source)).with(collection.name(), entry))
     }
 
@@ -770,6 +795,7 @@ impl TenantAuthorization {
         let source = Arc::new(BundleAdmissions {
             table,
             profile: principal.profile_id,
+            delegation: principal.delegation.map(|delegation| delegation.profile_id),
             exempt: core_metadata::OwnerAdmission::default(),
         });
         let mut admissions = core_metadata::Admissions::from_access_stage(Some(stamp), Some(source));
@@ -784,7 +810,8 @@ impl TenantAuthorization {
     /// `None` while that bundle is not usable; a view with `complete` set leaves nothing out.
     pub fn definition_view(&self, principal: &Principal, name: &str) -> Option<CallerDefinitions> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
-            let fields = principal.profile_id.and_then(|id| bundle.fields.profile(id));
+            let fields = crate::delegated::fields(&bundle.fields, principal);
+            let fields = fields.as_deref();
             let complete = fields.is_none_or(|fields| fields.governance());
             let access = fields.map(|fields| fields.access(name)).unwrap_or_default();
             let named = |wanted: crate::access::Visibility| {
@@ -834,7 +861,7 @@ impl TenantAuthorization {
     /// The hidden names of every collection for this caller, outside the governance tier.
     pub fn hidden_by_collection(&self, principal: &Principal) -> Option<BTreeMap<String, Vec<String>>> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
-            let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
+            let Some(fields) = crate::delegated::fields(&bundle.fields, principal) else {
                 return BTreeMap::new();
             };
             if fields.governance() {
@@ -934,11 +961,15 @@ impl TenantAuthorization {
                 } else {
                     settled(bundle.compiled.decide(subject, *id, action))
                 };
-                let profile = match subject {
-                    Subject::User(principal) => principal.profile_id,
-                    Subject::Guest => bundle.compiled.guest_profile(),
+                let fields = match subject {
+                    Subject::User(principal) => crate::delegated::fields(&bundle.fields, principal),
+                    Subject::Guest => bundle
+                        .compiled
+                        .guest_profile()
+                        .and_then(|profile| bundle.fields.profile(profile))
+                        .map(std::borrow::Cow::Borrowed),
                 };
-                let fields = profile.and_then(|profile| bundle.fields.profile(profile));
+                let fields = fields.as_deref();
                 let governance = fields.is_some_and(|fields| fields.governance());
                 let removed_rows = fields
                     .filter(|_| collection.name() == core_model::kernel::FIELDS)
@@ -959,9 +990,9 @@ impl TenantAuthorization {
                 });
                 let approvals = crate::approvals::is_scoped(collection.name()).then(|| {
                     let admin = match subject {
-                        Subject::User(_) => profile
-                            .and_then(|id| bundle.input.profiles.get(&id))
-                            .is_some_and(|p| p.permissions.contains(crate::approvals::MANAGE_APPROVALS)),
+                        Subject::User(principal) => {
+                            crate::delegated::holds(&bundle.input, principal, crate::approvals::MANAGE_APPROVALS)
+                        }
                         Subject::Guest => false,
                     };
                     let collections = bundle
@@ -1118,9 +1149,10 @@ impl TenantAuthorization {
         sent: Option<&core_metadata::store::Record>,
     ) -> Option<bool> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
-            let Some(fields) = principal.profile_id.and_then(|id| bundle.fields.profile(id)) else {
+            let Some(fields) = crate::delegated::fields(&bundle.fields, principal) else {
                 return true;
             };
+            let fields = &*fields;
             if fields.governance() {
                 return false;
             }
@@ -1162,14 +1194,13 @@ impl TenantAuthorization {
     pub fn permissions(&self, principal: &Principal) -> Option<serde_json::Value> {
         self.snapshots.with_usable(principal.tenant_id, |bundle, _| {
             let mut current = principal.clone();
-            current.system_permissions = principal
-                .profile_id
-                .and_then(|id| bundle.input.profiles.get(&id))
-                .map(|profile| profile.permissions.iter().map(|name| (name.clone(), true)).collect())
-                .unwrap_or_default();
+            current.system_permissions = crate::delegated::held(&bundle.input, principal)
+                .into_iter()
+                .map(|name| (name, true))
+                .collect();
             let mut objects = serde_json::Map::new();
             let mut fields = serde_json::Map::new();
-            let table = principal.profile_id.and_then(|id| bundle.fields.profile(id));
+            let table = crate::delegated::fields(&bundle.fields, principal);
             for collection in &bundle.input.collections {
                 // `All` or `Conditions`: the caller may do it on some rows, what the shell's
                 // buttons need (spec p2/25). A row's own answer comes from the request.
@@ -1194,6 +1225,7 @@ impl TenantAuthorization {
                     continue;
                 };
                 let restricted: serde_json::Map<_, _> = table
+                    .as_deref()
                     .map(|table| table.access(&collection.access.name))
                     .unwrap_or_default()
                     .restricted()

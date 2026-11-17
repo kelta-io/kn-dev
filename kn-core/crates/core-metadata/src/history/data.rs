@@ -165,6 +165,8 @@ pub struct NewDataVersion {
     pub changed_fields: Vec<String>,
     /// The actor; `None` for a guest or platform write (C5).
     pub changed_by: Option<Uuid>,
+    /// The service principal `changed_by` acted through (kn-dev spec p5/01 C17); `None` otherwise.
+    pub changed_via: Option<Uuid>,
     /// The write path (C6).
     pub source: ChangeSource,
     /// The flow run whose record tool wrote (kn-dev spec p3/06 C11).
@@ -193,9 +195,9 @@ pub async fn write_data_version(
     let query = sqlx::query_scalar(
         "INSERT INTO data_record_version (id, tenant_id, collection_id, record_id, version_number, change_type, \
                                           change_source, changed_by, changed_fields, snapshot, created_at, flow_run, \
-                                          approval_request_id, module_changes) \
+                                          approval_request_id, module_changes, changed_via) \
          SELECT $1, $2, $3, $4, COALESCE(MAX(version_number), 0) + 1, $5, $6, $7, $8::jsonb, $9::jsonb, \
-                clock_timestamp(), $10, $11, $12::jsonb \
+                clock_timestamp(), $10, $11, $12::jsonb, $13 \
          FROM data_record_version WHERE tenant_id = $2 AND collection_id = $3 AND record_id = $4 \
          RETURNING version_number",
     )
@@ -210,7 +212,8 @@ pub async fn write_data_version(
     .bind(Value::Object(version.snapshot).to_string())
     .bind(version.flow_run)
     .bind(version.approval_request)
-    .bind((!version.module_changes.is_empty()).then(|| json!(version.module_changes).to_string()));
+    .bind((!version.module_changes.is_empty()).then(|| json!(version.module_changes).to_string()))
+    .bind(version.changed_via);
     let number: i32 = on_conn!(tx, |conn| query.fetch_one(conn).await)?;
     Ok(i64::from(number))
 }
@@ -230,7 +233,7 @@ macro_rules! rows {
         concat!(
             "SELECT id, collection_id, record_id, version_number::bigint, change_type, change_source, \
              changed_by, changed_fields::text, snapshot::text, \
-             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run, approval_request_id, module_changes::text \
+             to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), NULL::text, NULL::uuid, flow_run, approval_request_id, module_changes::text, changed_via \
              FROM data_record_version ",
             $rest
         )
@@ -439,6 +442,7 @@ pub fn project(collection: &Collection, admits: &dyn Fn(&str) -> bool, version: 
     };
     if !admits(author) {
         version.changed_by = None;
+        version.changed_via = None;
         version.changed_by_hidden = true;
         if created {
             // Version 1's `updatedBy` is the creator.

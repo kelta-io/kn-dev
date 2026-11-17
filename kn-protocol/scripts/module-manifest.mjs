@@ -6,7 +6,7 @@
 // Order: a `protocolVersion` that is an integer other than 2 is `UNSUPPORTED_PROTOCOL_VERSION` and
 // nothing else is checked; then the schema, each violation its own `INVALID_MANIFEST`; then, on a
 // manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
-// `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys: `unique`, `apiAccessImplied`),
+// `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys, and kn-dev spec p5/01 C2's `permissions.delegated` keys: `unique`, `apiAccessImplied`),
 // each its own `INVALID_MANIFEST`; then, when those pass too, the source
 // rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`. Every problem is
 // `{code, pointer}` (a JSON pointer into the manifest, `meta.pointer` of the error), and an
@@ -91,18 +91,23 @@ export function crossReferenceProblems(manifest) {
     if (provided.has(port.port)) out.push({ code: 'INVALID_MANIFEST', constraint: 'portSelf', pointer: `/requires/${i}/port` })
   }
   // Spec p4/02 C15a: `API_ACCESS` is always granted, so it is never listed; one `objects` entry per
-  // collection and one `fields` entry per field of a collection.
+  // collection and one `fields` entry per field of a collection. Kn-dev spec p5/01 C2: the same
+  // checks within `permissions.delegated`.
   const permissions = manifest.permissions ?? {}
-  for (const [i, name] of (permissions.system ?? []).entries()) {
-    if (name === 'API_ACCESS') out.push({ code: 'INVALID_MANIFEST', constraint: 'apiAccessImplied', pointer: `/permissions/system/${i}` })
+  const grantSet = (set, base) => {
+    for (const [i, name] of (set.system ?? []).entries()) {
+      if (name === 'API_ACCESS') out.push({ code: 'INVALID_MANIFEST', constraint: 'apiAccessImplied', pointer: `${base}/system/${i}` })
+    }
+    duplicates(set.objects ?? [], 'collection', `${base}/objects`, out)
+    const fields = new Set()
+    for (const [i, grant] of (set.fields ?? []).entries()) {
+      const key = JSON.stringify([grant.collection, grant.field])
+      if (fields.has(key)) out.push({ code: 'INVALID_MANIFEST', constraint: 'unique', pointer: `${base}/fields/${i}/field` })
+      fields.add(key)
+    }
   }
-  duplicates(permissions.objects ?? [], 'collection', '/permissions/objects', out)
-  const fields = new Set()
-  for (const [i, grant] of (permissions.fields ?? []).entries()) {
-    const key = JSON.stringify([grant.collection, grant.field])
-    if (fields.has(key)) out.push({ code: 'INVALID_MANIFEST', constraint: 'unique', pointer: `/permissions/fields/${i}/field` })
-    fields.add(key)
-  }
+  grantSet(permissions, '/permissions')
+  if (permissions.delegated) grantSet(permissions.delegated, '/permissions/delegated')
   const components = new Set((manifest.wasmComponents ?? []).map((c) => c.key))
   for (const list of ['hooks', 'validators']) {
     for (const [i, entry] of (manifest[list] ?? []).entries()) {

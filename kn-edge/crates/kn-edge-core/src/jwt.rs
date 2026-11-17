@@ -23,6 +23,9 @@ pub const AUTH_METHOD_INTERNAL: &str = "internal";
 /// The `auth_method` of a module's service principal token (kn-dev spec p4/02 C21), which the
 /// assertion carries as `amr` `service`.
 pub const AUTH_METHOD_SERVICE: &str = "service";
+/// The `auth_method` of a delegated token (kn-dev spec p5/01 C9): a module's install acting for
+/// the signed-in caller, which the assertion carries as `amr` `delegated`.
+pub const AUTH_METHOD_DELEGATED: &str = "delegated";
 
 /// How kn-identity issued an access token: its `auth_method` (kn-dev spec p4/02 C23). Any other
 /// value is refused (check 10), so an unknown method fails closed.
@@ -32,6 +35,9 @@ pub enum AuthMethod {
     Internal,
     /// A module's service principal: `amr` `service`.
     Service,
+    /// A delegated token (kn-dev spec p5/01 C14): `sub` the caller, `act.sub` the install's
+    /// service principal; `amr` `delegated`.
+    Delegated,
 }
 
 impl AuthMethod {
@@ -39,6 +45,7 @@ impl AuthMethod {
         match value {
             AUTH_METHOD_INTERNAL => Some(Self::Internal),
             AUTH_METHOD_SERVICE => Some(Self::Service),
+            AUTH_METHOD_DELEGATED => Some(Self::Delegated),
             _ => None,
         }
     }
@@ -49,14 +56,16 @@ impl AuthMethod {
         match self {
             Self::Internal => crate::assertion::AMR_OIDC,
             Self::Service => crate::assertion::AMR_SERVICE,
+            Self::Delegated => crate::assertion::AMR_DELEGATED,
         }
     }
 
-    /// Whether a principal of `user_type` may hold a token of this method: `service` needs
-    /// `SERVICE`, `internal` needs `INTERNAL` or `PORTAL`. A mismatch is `401`.
+    /// Whether a principal of `user_type` may hold a token of this method as its `sub`:
+    /// `service` needs `SERVICE`, `internal` and `delegated` need `INTERNAL` or `PORTAL`. A
+    /// mismatch is `401`.
     pub fn admits(self, user_type: &str) -> bool {
         match self {
-            Self::Internal => matches!(user_type, "INTERNAL" | "PORTAL"),
+            Self::Internal | Self::Delegated => matches!(user_type, "INTERNAL" | "PORTAL"),
             Self::Service => user_type == "SERVICE",
         }
     }
@@ -105,6 +114,12 @@ pub enum Refusal {
     Jti,
     /// Check 11: a revocation marker, or issued before a status change (spec 09b X19).
     Revoked,
+    /// Check 12 (kn-dev spec p5/01 C14): `act` or `source` malformed, or present on a token that
+    /// is not `delegated`.
+    Delegation,
+    /// Check 12: the delegated token's source credential has a revocation marker (`j.<jti>` or
+    /// `pid.<id>`).
+    SourceRevoked,
 }
 
 impl Refusal {
@@ -131,6 +146,17 @@ impl Refusal {
             Refusal::AuthMethod => "auth-method",
             Refusal::Jti => "jti",
             Refusal::Revoked => "revoked",
+            Refusal::Delegation => "delegated-malformed",
+            Refusal::SourceRevoked => "delegated-source-revoked",
+        }
+    }
+
+    /// The reason `kn_edge_delegated_refused_total{reason}` counts, for a refusal of check 12.
+    pub fn delegated_reason(self) -> Option<&'static str> {
+        match self {
+            Refusal::Delegation => Some(crate::metrics::DELEGATED_MALFORMED),
+            Refusal::SourceRevoked => Some(crate::metrics::DELEGATED_SOURCE_REVOKED),
+            _ => None,
         }
     }
 }
@@ -165,6 +191,83 @@ pub struct AccessToken {
     pub expires_at: i64,
     /// `auth_method`.
     pub auth_method: AuthMethod,
+    /// `act` and `source`, exactly on a `delegated` token (kn-dev spec p5/01 C14).
+    pub delegation: Option<Delegation>,
+}
+
+/// What a delegated token adds (kn-dev spec p5/01 C9, C14): who acts for `sub`, and the
+/// caller's credential it was minted from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Delegation {
+    /// `act.sub`: the install's service principal.
+    pub actor: Uuid,
+    /// `source`.
+    pub source: Source,
+}
+
+/// A delegated token's `source`: the caller's credential, named by its revocation key's id.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// `{type: "access-token", jti}`: revoked by `j.<jti>`.
+    AccessToken {
+        /// The source token's `jti`.
+        jti: Uuid,
+    },
+    /// `{type: "pat", id}`: revoked by `pid.<id>`.
+    Pat {
+        /// The PAT's id.
+        id: Uuid,
+    },
+}
+
+impl Source {
+    /// The revocation marker key of the source (`j.<jti>` or `pid.<id>`).
+    pub fn marker_key(&self) -> String {
+        match self {
+            Source::AccessToken { jti } => kn_revocation::jwt_key(&jti.to_string()),
+            Source::Pat { id } => kn_revocation::pat_id_key(&id.to_string()),
+        }
+    }
+}
+
+/// A UUID string member, nothing else.
+fn uuid_member(value: Option<&Value>) -> Option<Uuid> {
+    value.and_then(Value::as_str).and_then(|s| Uuid::try_parse(s).ok())
+}
+
+/// Check 12's shapes (kn-dev spec p5/01 C14): `act` is exactly `{sub}`, a UUID other than
+/// `sub` (so no nested `act`); `source` is exactly `{type: "access-token", jti}` or
+/// `{type: "pat", id}`, each a UUID. Any other token carries neither.
+fn delegation(claims: &Map<String, Value>, auth_method: AuthMethod, user: Uuid) -> Result<Option<Delegation>, Refusal> {
+    if auth_method != AuthMethod::Delegated {
+        if claims.contains_key("act") || claims.contains_key("source") {
+            return Err(Refusal::Delegation);
+        }
+        return Ok(None);
+    }
+    let act = claims
+        .get("act")
+        .and_then(Value::as_object)
+        .filter(|act| act.len() == 1)
+        .ok_or(Refusal::Delegation)?;
+    let actor = uuid_member(act.get("sub"))
+        .filter(|actor| *actor != user)
+        .ok_or(Refusal::Delegation)?;
+    let source = claims
+        .get("source")
+        .and_then(Value::as_object)
+        .filter(|source| source.len() == 2)
+        .ok_or(Refusal::Delegation)?;
+    let source = match source.get("type").and_then(Value::as_str) {
+        Some("access-token") => Source::AccessToken {
+            jti: uuid_member(source.get("jti")).ok_or(Refusal::Delegation)?,
+        },
+        Some("pat") => Source::Pat {
+            id: uuid_member(source.get("id")).ok_or(Refusal::Delegation)?,
+        },
+        _ => return Err(Refusal::Delegation),
+    };
+    Ok(Some(Delegation { actor, source }))
 }
 
 fn decode_json(part: &str) -> Result<Map<String, Value>, Refusal> {
@@ -191,7 +294,8 @@ fn is_typ_at_jwt(typ: &str) -> bool {
     typ.eq_ignore_ascii_case("at+jwt") || typ.eq_ignore_ascii_case("application/at+jwt")
 }
 
-/// Verifies `token` (checks 1–11). `revoked` answers whether a `jti` has a marker.
+/// Verifies `token` (checks 1–12). `revoked` answers whether a revocation marker key
+/// (`j.<jti>`, or a delegated token's source key `j.<jti>` or `pid.<id>`) has a live marker.
 pub async fn verify(
     token: &str,
     jwks: &Jwks,
@@ -300,8 +404,17 @@ pub async fn verify(
         .and_then(Value::as_str)
         .filter(|j| kn_revocation::is_key_id(j))
         .ok_or(Refusal::Jti)?;
-    if revoked(jti) {
+    if revoked(&kn_revocation::jwt_key(jti)) {
         return Err(Refusal::Revoked);
+    }
+
+    // 12. A delegated token's `act` and `source`, and the source's own marker (kn-dev spec p5/01
+    // C14): a sign-out, a PAT revoke or a grant revoke ends every token minted from it.
+    let delegation = delegation(&claims, auth_method, user)?;
+    if let Some(delegation) = &delegation
+        && revoked(&delegation.source.marker_key())
+    {
+        return Err(Refusal::SourceRevoked);
     }
     Ok(AccessToken {
         user,
@@ -309,6 +422,7 @@ pub async fn verify(
         issued_at: iat,
         expires_at: exp,
         auth_method,
+        delegation,
     })
 }
 
@@ -777,7 +891,8 @@ mod tests {
         let c = claims(s.tenant);
         let jti = c["jti"].as_str().unwrap().to_owned();
         let token = s.issuer.sign(&s.issuer.header(), &c);
-        let refused = verify(&token, &s.jwks, &expected(s.tenant), |j| j == jti).await;
+        let key = kn_revocation::jwt_key(&jti);
+        let refused = verify(&token, &s.jwks, &expected(s.tenant), |k| k == key).await;
         assert_eq!(refused, Err(Refusal::Revoked));
         assert_eq!(with_claims(&s, |c| c["jti"] = json!("a.b")).await, Err(Refusal::Jti));
     }
@@ -805,6 +920,8 @@ mod tests {
             Refusal::AuthMethod,
             Refusal::Jti,
             Refusal::Revoked,
+            Refusal::Delegation,
+            Refusal::SourceRevoked,
         ];
         let first = render(&EdgeError::from_refusal(all[0]), "rid", "/api", false);
         for refusal in all {
@@ -867,5 +984,274 @@ mod tests {
         let old = builder.token_with(|c| c["iat"] = json!(now - 200));
         let head = testing::head("GET", "/acme/api/users", &[("authorization", &format!("Bearer {old}"))]);
         assert!(matches!(edge.decide(&head, Phase::Ready).await, Decision::Reply(ref r) if r.status == 401));
+    }
+
+    // Delegated tokens (kn-dev spec p5/01 C14).
+
+    /// The answer of `edge` to `token` on `GET /acme/api/users`.
+    async fn decide_bearer(edge: &crate::Edge, token: &str) -> Decision {
+        let head = testing::head(
+            "GET",
+            "/acme/api/users",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        edge.decide(&head, Phase::Ready).await
+    }
+
+    fn status(decision: &Decision) -> u16 {
+        match decision {
+            Decision::Reply(reply) => reply.status.as_u16(),
+            Decision::Forward(_) => 200,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A delegated token verifies with its `act` and `source`; `amr` `delegated` reaches the
+    /// assertion with `act`.
+    #[tokio::test]
+    async fn delegated_token_verifies_with_act_and_source() {
+        let s = setup().await;
+        let actor = Uuid::now_v7();
+        let jti = Uuid::now_v7();
+        let token = with_claims(&s, |c| {
+            c["auth_method"] = json!("delegated");
+            c["act"] = json!({"sub": actor.to_string()});
+            c["source"] = json!({"type": "access-token", "jti": jti.to_string()});
+        })
+        .await
+        .unwrap();
+        assert_eq!(token.auth_method, AuthMethod::Delegated);
+        assert_eq!(token.auth_method.amr(), crate::assertion::AMR_DELEGATED);
+        assert_eq!(
+            token.delegation,
+            Some(Delegation {
+                actor,
+                source: Source::AccessToken { jti }
+            })
+        );
+        assert!(AuthMethod::Delegated.admits("INTERNAL") && AuthMethod::Delegated.admits("PORTAL"));
+        assert!(!AuthMethod::Delegated.admits("SERVICE"));
+    }
+
+    #[tokio::test]
+    async fn delegated_malformed_act_or_source_is_refused() {
+        let s = setup().await;
+        let sub = Uuid::now_v7();
+        let actor = Uuid::now_v7().to_string();
+        let id = Uuid::now_v7().to_string();
+        let good_act = json!({"sub": actor});
+        let good_source = json!({"type": "pat", "id": id});
+        let acts = [
+            json!(null),
+            json!(actor),
+            json!({}),
+            json!({"sub": "not-a-uuid"}),
+            json!({"sub": sub.to_string()}),
+            json!({"sub": actor, "act": {"sub": Uuid::now_v7().to_string()}}),
+            json!({"sub": actor, "client_id": "x"}),
+        ];
+        for act in acts {
+            let refused = with_claims(&s, |c| {
+                c["sub"] = json!(sub.to_string());
+                c["auth_method"] = json!("delegated");
+                c["act"] = act.clone();
+                c["source"] = good_source.clone();
+            })
+            .await;
+            assert_eq!(refused, Err(Refusal::Delegation), "{act}");
+        }
+        let sources = [
+            json!(null),
+            json!({}),
+            json!({"type": "pat"}),
+            json!({"type": "pat", "id": "p-1"}),
+            json!({"type": "pat", "jti": id}),
+            json!({"type": "access-token", "id": id}),
+            json!({"type": "access-token", "jti": "a.b"}),
+            json!({"type": "session", "id": id}),
+            json!({"type": "pat", "id": id, "exp": 1}),
+        ];
+        for source in sources {
+            let refused = with_claims(&s, |c| {
+                c["auth_method"] = json!("delegated");
+                c["act"] = good_act.clone();
+                c["source"] = source.clone();
+            })
+            .await;
+            assert_eq!(refused, Err(Refusal::Delegation), "{source}");
+        }
+        // Missing either member.
+        for missing in ["act", "source"] {
+            let refused = with_claims(&s, |c| {
+                c["auth_method"] = json!("delegated");
+                c["act"] = good_act.clone();
+                c["source"] = good_source.clone();
+                c.as_object_mut().unwrap().remove(missing);
+            })
+            .await;
+            assert_eq!(refused, Err(Refusal::Delegation), "{missing}");
+        }
+        // Another method carries neither.
+        for method in ["internal", "service"] {
+            for member in ["act", "source"] {
+                let refused = with_claims(&s, |c| {
+                    c["auth_method"] = json!(method);
+                    c[member] = if member == "act" {
+                        good_act.clone()
+                    } else {
+                        good_source.clone()
+                    };
+                })
+                .await;
+                assert_eq!(refused, Err(Refusal::Delegation), "{method} {member}");
+            }
+        }
+        // Through the pipeline: the one 401, counted as `delegated-malformed`.
+        let builder = testing::EdgeBuilder::new();
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let token = builder.delegated_token_with(actor, |c| c["act"] = json!({"sub": "x"}));
+        let Decision::Reply(reply) = decide_bearer(&edge, &token).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 401);
+        assert_eq!(reply.headers["www-authenticate"], "Bearer error=\"invalid_token\"");
+        assert_eq!(Refusal::Delegation.delegated_reason(), Some("malformed"));
+    }
+
+    #[tokio::test]
+    async fn delegated_with_a_revoked_source_is_refused() {
+        let s = setup().await;
+        let source_jti = Uuid::now_v7();
+        let pat_id = Uuid::now_v7();
+        let delegated = |source: Value| {
+            let mut c = claims(s.tenant);
+            c["auth_method"] = json!("delegated");
+            c["act"] = json!({"sub": Uuid::now_v7().to_string()});
+            c["source"] = source;
+            s.issuer.sign(&s.issuer.header(), &c)
+        };
+        let from_token = delegated(json!({"type": "access-token", "jti": source_jti.to_string()}));
+        let from_pat = delegated(json!({"type": "pat", "id": pat_id.to_string()}));
+        let j = kn_revocation::jwt_key(&source_jti.to_string());
+        let pid = kn_revocation::pat_id_key(&pat_id.to_string());
+        let e = expected(s.tenant);
+        assert!(verify(&from_token, &s.jwks, &e, |_| false).await.is_ok());
+        assert_eq!(
+            verify(&from_token, &s.jwks, &e, |k| k == j).await,
+            Err(Refusal::SourceRevoked)
+        );
+        assert!(verify(&from_pat, &s.jwks, &e, |_| false).await.is_ok());
+        assert_eq!(
+            verify(&from_pat, &s.jwks, &e, |k| k == pid).await,
+            Err(Refusal::SourceRevoked)
+        );
+        // The other kind's key never matches: a `pid.` marker of the jti, a `j.` of the PAT id.
+        let crossed = [
+            kn_revocation::pat_id_key(&source_jti.to_string()),
+            kn_revocation::jwt_key(&pat_id.to_string()),
+        ];
+        assert!(verify(&from_token, &s.jwks, &e, |k| k == crossed[0]).await.is_ok());
+        assert!(verify(&from_pat, &s.jwks, &e, |k| k == crossed[1]).await.is_ok());
+        assert_eq!(Refusal::SourceRevoked.delegated_reason(), Some("source-revoked"));
+
+        // Through the pipeline and the edge's revocation view: 401 once the marker lands.
+        let builder = testing::EdgeBuilder::new();
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let source_jti = Uuid::now_v7();
+        let pat_id = Uuid::now_v7();
+        let token = builder.delegated_token_with(actor, |c| {
+            c["source"] = json!({"type": "access-token", "jti": source_jti.to_string()});
+        });
+        let pat_token = builder.delegated_token_with(actor, |c| {
+            c["source"] = json!({"type": "pat", "id": pat_id.to_string()});
+        });
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 200);
+        assert_eq!(status(&decide_bearer(&edge, &pat_token).await), 200);
+        testing::revoke(&edge, &kn_revocation::jwt_key(&source_jti.to_string()));
+        testing::revoke(&edge, &kn_revocation::pat_id_key(&pat_id.to_string()));
+        for token in [token, pat_token] {
+            let Decision::Reply(reply) = decide_bearer(&edge, &token).await else {
+                panic!("forwarded");
+            };
+            assert_eq!(reply.status, 401);
+            assert_eq!(reply.headers["www-authenticate"], "Bearer error=\"invalid_token\"");
+        }
+    }
+
+    #[tokio::test]
+    async fn delegated_needs_an_active_subject_and_an_active_service_actor() {
+        let builder = testing::EdgeBuilder::new();
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let token = builder.delegated_token_with(actor, |_| {});
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 200);
+
+        // The actor must be a SERVICE principal: a signed-in user named as `act` is refused.
+        let user = builder.core.add_principal(builder.tenant, "ACTIVE", &["API_ACCESS"]);
+        let as_user = builder.delegated_token_with(user, |_| {});
+        assert_eq!(status(&decide_bearer(&edge, &as_user).await), 401);
+        // An unknown actor.
+        let unknown = builder.delegated_token_with(Uuid::now_v7(), |_| {});
+        assert_eq!(status(&decide_bearer(&edge, &unknown).await), 401);
+
+        // The actor's change takes effect on its own invalidation, and only then.
+        builder.core.set_principal_status(actor, "INACTIVE");
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 200, "still cached");
+        edge.principals().drop_user(builder.user);
+        assert_eq!(
+            status(&decide_bearer(&edge, &token).await),
+            200,
+            "the caller's invalidation"
+        );
+        edge.principals().drop_user(actor);
+        let Decision::Reply(reply) = decide_bearer(&edge, &token).await else {
+            panic!("forwarded");
+        };
+        assert_eq!(reply.status, 401);
+        assert_eq!(reply.headers["www-authenticate"], "Bearer error=\"invalid_token\"");
+        builder.core.set_principal_status(actor, "ACTIVE");
+        edge.principals().drop_user(actor);
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 200);
+
+        // A retired actor (its install was uninstalled).
+        builder
+            .core
+            .set_principal_retired(actor, jiff::Timestamp::now().as_second());
+        edge.principals().drop_user(actor);
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 401);
+
+        // The subject: active, and a signed-in user's type.
+        let builder = testing::EdgeBuilder::new();
+        let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+        let edge = builder.build_loaded().await;
+        let token = builder.delegated_token_with(actor, |_| {});
+        builder.core.set_principal_status(builder.user, "LOCKED");
+        edge.principals().drop_user(builder.user);
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 401);
+        builder.core.set_principal_status(builder.user, "ACTIVE");
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        edge.principals().drop_user(builder.user);
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 401);
+        builder.core.set_principal_type(builder.user, "PORTAL");
+        edge.principals().drop_user(builder.user);
+        assert_eq!(status(&decide_bearer(&edge, &token).await), 200);
+    }
+
+    #[tokio::test]
+    async fn delegated_iat_before_either_status_change_is_refused() {
+        let now = jiff::Timestamp::now().as_second();
+        for side in ["subject", "actor"] {
+            let builder = testing::EdgeBuilder::new();
+            let (actor, _) = builder.core.add_service_principal(builder.tenant, &["API_ACCESS"], &[]);
+            let changed = if side == "subject" { builder.user } else { actor };
+            builder.core.set_principal_status_changed(changed, now - 100);
+            let edge = builder.build_loaded().await;
+            let old = builder.delegated_token_with(actor, |c| c["iat"] = json!(now - 200));
+            let same = builder.delegated_token_with(actor, |c| c["iat"] = json!(now - 100));
+            assert_eq!(status(&decide_bearer(&edge, &old).await), 401, "{side}");
+            assert_eq!(status(&decide_bearer(&edge, &same).await), 200, "{side}");
+        }
     }
 }

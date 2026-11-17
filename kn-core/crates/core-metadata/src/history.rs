@@ -239,6 +239,10 @@ pub struct Version {
     pub approval_request: Option<Uuid>,
     /// The principal, or `null`.
     pub changed_by: Option<Uuid>,
+    /// The service principal `changed_by` acted through (kn-dev spec p5/01 C17); projected away
+    /// with `changed_by`.
+    #[serde(skip)]
+    pub changed_via: Option<Uuid>,
     /// See [`NewVersion::changed_fields`].
     pub changed_fields: Vec<String>,
     /// The record after the change (before it, for a delete).
@@ -313,6 +317,7 @@ type VersionRow = (
     Option<Uuid>,
     Option<Uuid>,
     Option<String>,
+    Option<Uuid>,
 );
 
 fn to_version(row: VersionRow) -> Result<Version, WriteError> {
@@ -332,6 +337,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         flow_run,
         approval_request,
         module_changes,
+        changed_via,
     ) = row;
     Ok(Version {
         id,
@@ -344,6 +350,7 @@ fn to_version(row: VersionRow) -> Result<Version, WriteError> {
         flow_run,
         approval_request,
         changed_by,
+        changed_via,
         changed_fields: serde_json::from_str(&changed).map_err(|e| WriteError::Internal(e.to_string()))?,
         snapshot: serde_json::from_str(&snapshot).map_err(|e| WriteError::Internal(e.to_string()))?,
         created_at,
@@ -374,7 +381,7 @@ async fn versions(
     let query = sqlx::query_as::<_, VersionRow>(
         "SELECT v.id, v.collection_id, v.record_id, v.version_number::bigint, v.change_type, v.change_source, \
                 v.changed_by, v.changed_fields::text, v.snapshot::text, \
-                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run, NULL::uuid, NULL::text \
+                to_char(v.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), v.field_ids::text, v.apply_id, v.flow_run, NULL::uuid, NULL::text, NULL::uuid \
          FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id AND c.id = v.collection_id \
          WHERE v.tenant_id = $1 AND c.name = $2 AND v.record_id = $3 \
            AND ($4::bigint IS NULL OR v.version_number = $4) \

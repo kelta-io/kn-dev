@@ -34,6 +34,71 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/user-delivery-work/{operationId}",
 ];
 
+/// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
+/// [`CREDENTIALS`], so a new route cannot be added without saying which; the test
+/// `no_bearer_route_admits_delegated` refuses a `delegated` (and a `service`) caller on every
+/// [`Credential::Bearer`] and [`Credential::OidcAssertion`] route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Credential {
+    /// No bearer token and no signed-in caller: discovery, the sign-in and claim pages, the OAuth
+    /// endpoints that authenticate a client, a code, a refresh token or a session cookie, the CORS
+    /// preflights. Their own checks are their slices'.
+    NoBearer,
+    /// A bearer access token, through [`crate::oidc::userinfo::verify_bearer`] alone, which
+    /// admits `auth_method` `internal` only.
+    Bearer,
+    /// The edge's `Kn-Assertion` for a signed-in caller, which these routes admit with `amr`
+    /// `oidc` only.
+    OidcAssertion,
+}
+
+/// Every public route and the credential it takes (kn-dev spec p5/01 C12).
+pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
+    ("GET", "/{slug}/.well-known/openid-configuration", Credential::NoBearer),
+    (
+        "GET",
+        "/{slug}/.well-known/oauth-authorization-server",
+        Credential::NoBearer,
+    ),
+    ("GET", "/{slug}/oauth2/jwks", Credential::NoBearer),
+    ("GET", "/{slug}/oauth2/authorize", Credential::NoBearer),
+    ("POST", "/{slug}/oauth2/authorize", Credential::NoBearer),
+    ("GET", "/{slug}/login", Credential::NoBearer),
+    ("POST", "/{slug}/login", Credential::NoBearer),
+    ("POST", "/{slug}/change-password", Credential::NoBearer),
+    ("POST", "/{slug}/oauth2/token", Credential::NoBearer),
+    ("OPTIONS", "/{slug}/oauth2/token", Credential::NoBearer),
+    ("POST", "/{slug}/oauth2/revoke", Credential::NoBearer),
+    ("OPTIONS", "/{slug}/oauth2/revoke", Credential::NoBearer),
+    ("GET", "/{slug}/connect/logout", Credential::NoBearer),
+    ("POST", "/{slug}/connect/logout", Credential::NoBearer),
+    ("POST", "/{slug}/connect/logout/confirm", Credential::NoBearer),
+    ("GET", "/{slug}/userinfo", Credential::Bearer),
+    ("POST", "/{slug}/userinfo", Credential::Bearer),
+    ("OPTIONS", "/{slug}/userinfo", Credential::NoBearer),
+    ("POST", "/{slug}/auth/direct-login", Credential::NoBearer),
+    ("POST", "/{slug}/auth/password/change", Credential::Bearer),
+    ("OPTIONS", "/{slug}/auth/password/change", Credential::NoBearer),
+    ("GET", "/{slug}/claim", Credential::NoBearer),
+    ("POST", "/{slug}/claim", Credential::NoBearer),
+    ("POST", "/{slug}/claim-links", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/claim-links", Credential::NoBearer),
+    ("POST", "/{slug}/user-invitations", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/user-invitations", Credential::NoBearer),
+    ("POST", "/{slug}/admin-password-resets", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/admin-password-resets", Credential::NoBearer),
+    (
+        "GET",
+        "/{slug}/user-delivery-work/{operationId}",
+        Credential::OidcAssertion,
+    ),
+    (
+        "OPTIONS",
+        "/{slug}/user-delivery-work/{operationId}",
+        Credential::NoBearer,
+    ),
+];
+
 /// Neither JSON:API route takes a query parameter.
 static NO_QUERY: Policy = Policy::NONE;
 static WORK_QUERY: Policy = Policy::NONE.params(&["tenantId"]);
@@ -180,6 +245,172 @@ mod tests {
                 "{path} is not a route"
             );
         }
+    }
+
+    /// kn-dev spec p5/01 C12: every public route says which credential it takes, and no route that
+    /// takes a bearer token or a signed-in caller admits a `delegated` one (nor a `service` one).
+    /// The bearer routes take only an `internal` token (a positive control passes the bearer check
+    /// and reaches the lazy pool's `503`); the signed-in routes take only `amr` `oidc`. And no code
+    /// but the bearer check and the revocation endpoint verifies an access token.
+    #[tokio::test]
+    async fn no_bearer_route_admits_delegated() {
+        use std::collections::BTreeSet;
+
+        use kn_service::assertion::Amr;
+        use uuid::Uuid;
+
+        use super::{CREDENTIALS, Credential};
+        use crate::oidc::claims::{
+            DelegatedIssue, DelegationSource, Issue, ServiceIssue, Subject, issue, issue_delegated, issue_service,
+        };
+        use crate::testing::{ISSUER_BASE, Served, harness, lazy_db};
+
+        let listed: BTreeSet<(String, String)> = CREDENTIALS
+            .iter()
+            .map(|(method, path, _)| ((*method).to_owned(), (*path).to_owned()))
+            .collect();
+        let served: BTreeSet<(String, String)> = super::route_table()
+            .into_iter()
+            .map(|e| (e.method.to_string(), e.path.to_string()))
+            .collect();
+        assert_eq!(listed, served, "every public route is in CREDENTIALS");
+
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let issuer = format!("{ISSUER_BASE}/acme");
+        let caller = Uuid::now_v7();
+        let principal = Uuid::now_v7();
+        let subject = Subject {
+            user_id: caller,
+            email: Some("ada@example.test".to_owned()),
+            profile_id: Some(Uuid::now_v7()),
+            profile_name: Some("Standard".to_owned()),
+            user_type: "INTERNAL".to_owned(),
+            display_name: "Ada".to_owned(),
+        };
+        let now = jiff::Timestamp::now();
+        let delegated = issue_delegated(
+            &h.state.keys,
+            &DelegatedIssue {
+                issuer: &issuer,
+                tenant_id: tenant,
+                subject: &subject,
+                actor: principal,
+                source: DelegationSource::AccessToken("019a7a10-0000-7000-8000-0000000002b0"),
+                issued_at: now,
+                ttl: std::time::Duration::from_secs(300),
+            },
+        );
+        let service = issue_service(
+            &h.state.keys,
+            &ServiceIssue {
+                issuer: &issuer,
+                tenant_id: tenant,
+                subject: &Subject {
+                    user_id: principal,
+                    email: None,
+                    user_type: "SERVICE".to_owned(),
+                    ..subject.clone()
+                },
+                issued_at: now,
+                ttl: std::time::Duration::from_secs(300),
+            },
+        );
+        let client = crate::oidc::claims::tests::client(true, &[]);
+        let scope = vec!["openid".to_owned(), "email".to_owned()];
+        let internal = issue(
+            &h.state.keys,
+            &Issue {
+                issuer: &issuer,
+                tenant_id: tenant,
+                client: &client,
+                scope: &scope,
+                subject: &subject,
+                auth_time: now,
+                nonce: None,
+                sid: None,
+                acr: None,
+                issued_at: now,
+            },
+        )
+        .access_token;
+        let served = Served::start(h.state.clone()).await;
+        let http = reqwest::Client::new();
+        let send = |method: &str, path: &str, assertion: String, bearer: Option<&str>| {
+            let mut request = http
+                .request(method.parse().unwrap(), format!("http://{}{path}", served.addr))
+                .header("kn-assertion", assertion)
+                .header("accept", "application/vnd.api+json");
+            if let Some(token) = bearer {
+                request = request.header("authorization", format!("Bearer {token}"));
+            }
+            if method == "POST" {
+                request = request
+                    .header("content-type", "application/vnd.api+json")
+                    .body("{\"data\":{\"type\":\"x\",\"attributes\":{}}}");
+            }
+            async move { request.send().await.unwrap().status().as_u16() }
+        };
+        for (method, template, credential) in CREDENTIALS {
+            let path = template
+                .replace("{slug}", "acme")
+                .replace("{operationId}", &Uuid::now_v7().to_string());
+            let plain = || h.assertion(tenant, None, method, &path);
+            match credential {
+                Credential::NoBearer => {}
+                Credential::Bearer => {
+                    for (case, token) in [
+                        ("delegated", delegated.access_token.expose()),
+                        ("service", service.access_token.expose()),
+                    ] {
+                        let status = send(method, &path, plain(), Some(token)).await;
+                        assert_eq!(status, 401, "{method} {template}: a {case} bearer");
+                    }
+                    let status = send(method, &path, plain(), Some(&internal)).await;
+                    assert_ne!(status, 401, "{method} {template}: an internal bearer passes the check");
+                }
+                Credential::OidcAssertion => {
+                    let as_delegated =
+                        h.signer
+                            .for_request_delegated(crate::AUDIENCE, tenant, caller, principal, method, &path);
+                    let as_service =
+                        h.signer
+                            .for_request_as(crate::AUDIENCE, tenant, principal, Amr::Service, method, &path);
+                    for (case, assertion) in [("delegated", as_delegated), ("service", as_service)] {
+                        let status = send(method, &path, assertion, None).await;
+                        assert!(
+                            status == 401 || status == 403,
+                            "{method} {template}: a {case} caller answers {status}"
+                        );
+                    }
+                }
+            }
+        }
+        served.stop().await;
+
+        // Only the bearer check and the revocation endpoint verify an access token.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut verifying = Vec::new();
+        let mut stack = vec![root.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && !path.components().any(|c| c.as_os_str() == "it")
+                    && !["tests.rs", "it.rs", "testing.rs"].iter().any(|n| path.ends_with(n))
+                {
+                    let text = std::fs::read_to_string(&path).unwrap();
+                    let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+                    if code.contains("verify(Typ::AccessToken") {
+                        verifying.push(path.strip_prefix(&root).unwrap().display().to_string());
+                    }
+                }
+            }
+        }
+        verifying.sort();
+        assert_eq!(verifying, ["oidc/revocation.rs", "oidc/userinfo.rs"]);
     }
 
     /// Spec p1/09a → Internal calls: the public listener serves no `/internal/**` route.

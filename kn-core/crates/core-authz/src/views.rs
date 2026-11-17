@@ -7,7 +7,7 @@
 //! nor leave it, except as the admitted document.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
@@ -173,11 +173,12 @@ pub(crate) async fn caller_facts(
     tenant: Uuid,
     user: Uuid,
     granted: bool,
+    setup_grade: &[String],
 ) -> Result<(Option<String>, bool), sqlx::Error> {
     let row: Option<(Option<String>, Option<bool>)> = sqlx::query_as(CALLER_FACTS)
         .bind(tenant)
         .bind(user)
-        .bind(setup_grade())
+        .bind(setup_grade)
         .bind(granted)
         .fetch_optional(tx.conn())
         .await?;
@@ -219,26 +220,6 @@ const ROUTES: &str = "SELECT name FROM ui_route WHERE tenant_id = $1";
 pub(crate) const MANAGE_WORKFLOWS: &str = "MANAGE_WORKFLOWS";
 /// The flows a definition's `flow.launch` actions name (kn-dev spec p3/12 C13).
 const FLOWS: &str = "SELECT name FROM flow WHERE tenant_id = $1 AND name = ANY($2)";
-
-/// The setup-grade names: the embedded catalog's permissions marked `setupGrade` (spec p2/41 →
-/// Setup-grade permissions), sorted. Read from the binary, never from a row, so neither an author
-/// nor a SQL edit can make a member's permission open setup. A catalog that fails to parse gives
-/// no name, which fails closed.
-pub(crate) fn setup_grade() -> &'static [String] {
-    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
-    NAMES.get_or_init(|| {
-        core_model::package::core()
-            .map(|package| core_model::registry::setup_grade_permissions(&package))
-            .unwrap_or_default()
-            .into_iter()
-            .collect()
-    })
-}
-
-/// Whether `name` is setup-grade.
-pub(crate) fn is_setup_grade(name: &str) -> bool {
-    setup_grade().binary_search_by(|held| held.as_str().cmp(name)).is_ok()
-}
 
 fn broken(what: &str) -> ApiError {
     ApiError::busy(&format!("view admission: {what}"))
@@ -397,13 +378,14 @@ async fn prove(
     name: &str,
     granted: bool,
     extra: &str,
+    setup_grade: &[String],
 ) -> Result<Proof, ApiError> {
     let keys: Vec<&str> = LIMIT_KEYS.to_vec();
     let row = sqlx::query(PROOF)
         .bind(subject.tenant.as_uuid())
         .bind(subject.user)
         .bind(name)
-        .bind(setup_grade())
+        .bind(setup_grade)
         .bind(granted)
         .bind(keys)
         .bind(extra)
@@ -544,7 +526,15 @@ impl Views {
     /// `GET /api/ui-views/{name}/render`'s whole read.
     pub async fn render(&self, subject: &Subject, name: &str, deadline: Instant) -> Result<Rendered, ApiError> {
         let (mut tx, observation) = self.open(subject, deadline).await?;
-        let proof = prove(&mut tx, subject, name, observation.granted, AUTHOR).await?;
+        let proof = prove(
+            &mut tx,
+            subject,
+            name,
+            observation.granted,
+            AUTHOR,
+            self.authorization.registry().setup_grade(),
+        )
+        .await?;
         let ticket = self.check(subject, &proof)?;
         let Some(header) = proof.visible(observation.granted) else {
             return Err(not_found());
@@ -582,7 +572,15 @@ impl Views {
     /// The same admission without the definition: a watch and the manifest's view targets.
     pub async fn admit(&self, subject: &Subject, name: &str, deadline: Instant) -> Result<WatchAdmission, ApiError> {
         let (mut tx, observation) = self.open(subject, deadline).await?;
-        let proof = prove(&mut tx, subject, name, observation.granted, AUTHOR).await?;
+        let proof = prove(
+            &mut tx,
+            subject,
+            name,
+            observation.granted,
+            AUTHOR,
+            self.authorization.registry().setup_grade(),
+        )
+        .await?;
         let ticket = self.check(subject, &proof)?;
         let Some(header) = proof.visible(observation.granted) else {
             return Err(not_found());
@@ -680,7 +678,15 @@ impl Views {
         deadline: Instant,
     ) -> Result<Report, ApiError> {
         let (mut tx, observation) = self.open(subject, deadline).await?;
-        let proof = prove(&mut tx, subject, "", observation.granted, AUTHOR).await?;
+        let proof = prove(
+            &mut tx,
+            subject,
+            "",
+            observation.granted,
+            AUTHOR,
+            self.authorization.registry().setup_grade(),
+        )
+        .await?;
         let ticket = self.check(subject, &proof)?;
         if !proof.extra_held {
             return Err(ApiError::forbidden("Validating a view needs CUSTOMIZE_APPLICATION"));
@@ -734,7 +740,15 @@ impl Views {
             .map_err(|e| ApiError::busy(&e))?;
         let observation = observation(row)?;
         let mut tx = preparing.narrow().await.map_err(|e| ApiError::busy(&e))?;
-        let proof = prove(&mut tx, subject, "", observation.granted, AUTHOR).await?;
+        let proof = prove(
+            &mut tx,
+            subject,
+            "",
+            observation.granted,
+            AUTHOR,
+            self.authorization.registry().setup_grade(),
+        )
+        .await?;
         let ticket = self.check(subject, &proof)?;
         Ok(WriteSession {
             tx,

@@ -377,6 +377,48 @@ impl Principals {
         Ok(pending)
     }
 
+    /// Kn-dev spec p5/01 C6: writes the install's delegated grants (`grants` and `API_ACCESS`) to
+    /// its delegation profile `module-<install id>-delegated`, held by no user, creating the
+    /// profile when `profile` is `None` (an install, or an upgrade that first declares any).
+    /// Answers the profile's id. Uninstall leaves the profile: the principal's retirement ends
+    /// every delegated token, and a profile with no holder grants nobody anything.
+    pub async fn set_delegated_grants(
+        &self,
+        tx: &mut TenantTx<'_>,
+        install: &Install<'_>,
+        profile: Option<Uuid>,
+        grants: &Grants,
+    ) -> Result<Done<Uuid>, PrincipalError> {
+        let request = Self::request(install);
+        let resolved = self.resolve(tx, grants).await?;
+        let mut pending = Vec::new();
+        let profile_id = match profile {
+            Some(id) => id,
+            None => {
+                let row = record(json!({
+                    "name": format!("module-{}-delegated", install.id),
+                    "description": format!(
+                        "What an install of module {} may use for a caller (its delegated grants)",
+                        install.module_id
+                    ),
+                    "servicePrincipal": true,
+                    "delegation": true,
+                }));
+                let written = self
+                    .pipeline
+                    .create(&mut Tx::Tenant(tx), &request, self.collection(PROFILES)?, row)
+                    .await?;
+                pending.extend(written.pending);
+                id(&written.record)?
+            }
+        };
+        pending.extend(self.write_grants(tx, install, profile_id, &resolved).await?);
+        Ok(Done {
+            value: profile_id,
+            pending,
+        })
+    }
+
     /// Sets the principal `INACTIVE` (the install is disabled): its tokens end (C24). Audits
     /// `module-principal.suspended`; nothing when it is already inactive.
     pub async fn suspend(

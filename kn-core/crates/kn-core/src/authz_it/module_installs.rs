@@ -342,7 +342,7 @@ pub(super) struct Row {
     acknowledged: Option<String>,
     notice_sequence: i32,
     delivered_sequence: i32,
-    principal: Uuid,
+    pub(super) principal: Uuid,
     grants: Value,
 }
 

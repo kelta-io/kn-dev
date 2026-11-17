@@ -34,7 +34,6 @@ use futures::future::BoxFuture;
 use kn_settings::{Definition, Registry, SETTING_VALUES, Settings};
 use serde_json::Value;
 
-use crate::principal;
 use crate::records::trusted_evidence;
 
 /// The access hook of `setting-values`.
@@ -91,7 +90,7 @@ fn registry_of(settings: &Settings, context: &HookContext<'_>) -> Arc<Registry> 
 /// Whether the write's caller is on a signed-in session, by the gate's own evidence for this
 /// actor. Anything else, a missing `amr` included, is a PAT.
 fn on_session(context: &HookContext<'_>) -> bool {
-    let Actor::User { tenant_id, user_id } = context.actor else {
+    let Actor::User { tenant_id, user_id, .. } = context.actor else {
         return false;
     };
     context
@@ -100,16 +99,19 @@ fn on_session(context: &HookContext<'_>) -> bool {
         .is_some_and(|evidence| evidence.is_user(*tenant_id, *user_id) && evidence.amr_of() == Amr::Oidc)
 }
 
-/// Whether the write's caller is a service principal (spec p4/02 C18), by the gate's own
-/// evidence for this actor: the tenant's PAT opt-in never extends to it.
+/// Whether the write's caller is a service principal (spec p4/02 C18) or a module acting for its
+/// caller (kn-dev spec p5/01 C12), by the gate's own evidence for this actor: the tenant's PAT
+/// opt-in never extends to either.
 fn on_service_token(context: &HookContext<'_>) -> bool {
-    let Actor::User { tenant_id, user_id } = context.actor else {
+    let Actor::User { tenant_id, user_id, .. } = context.actor else {
         return false;
     };
     context
         .user_authorization
         .and_then(trusted_evidence)
-        .is_some_and(|evidence| evidence.is_user(*tenant_id, *user_id) && evidence.amr_of() == Amr::Service)
+        .is_some_and(|evidence| {
+            evidence.is_user(*tenant_id, *user_id) && matches!(evidence.amr_of(), Amr::Service | Amr::Delegated)
+        })
 }
 
 /// What a write asks of [`PatConsent`].
@@ -412,7 +414,7 @@ impl AccessHook for SettingAccess {
         body: Option<&'a Record>,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
-            let Actor::User { tenant_id, user_id } = context.actor else {
+            let Actor::User { tenant_id, user_id, .. } = context.actor else {
                 return Ok(());
             };
             let row = if access == Access::Create { body } else { stored };
@@ -438,9 +440,7 @@ impl AccessHook for SettingAccess {
                     let Tx::Tenant(tenant) = &mut *tx else {
                         return Err(forbidden());
                     };
-                    read = principal::read(tenant, *user_id, evidence.is_platform_admin())
-                        .await?
-                        .ok_or_else(forbidden)?;
+                    read = evidence.read_principal(tenant, *user_id).await?.ok_or_else(forbidden)?;
                     Box::new(|name| read.has(name))
                 }
             };
@@ -527,6 +527,7 @@ mod tests {
         Actor::User {
             tenant_id: TenantId::generate(),
             user_id: Uuid::now_v7(),
+            via: None,
         }
     }
 

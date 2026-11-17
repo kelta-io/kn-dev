@@ -219,6 +219,7 @@ async fn define_once(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let registry = state.pipeline.registry();
     let (Some(collections_type), Some(fields_type)) = (registry.get(COLLECTIONS), registry.get(FIELDS)) else {

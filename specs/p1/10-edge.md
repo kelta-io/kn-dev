@@ -388,7 +388,10 @@ counted by reason.
 
 `auth_method` `internal` (spec 09a) becomes the assertion's `amr` `oidc`; a missing or unknown
 `auth_method` fails. `auth_method` `service` (spec p4/02 C23) becomes `amr` `service` and is
-accepted only for a service principal (`user_type` `SERVICE`); `internal` is refused for one. (review 2026-11-01, finding 12) The draft's "the edge does not check
+accepted only for a service principal (`user_type` `SERVICE`); `internal` is refused for one. Amended by spec
+[p5/01](../p5/01-delegated-tokens.md) C14: `auth_method` `delegated` becomes `amr` `delegated` with the
+assertion claim `act`; the edge also checks `act` and `source`, both principals' status and
+`statusChangedAt`, and the source's revocation marker (`j.` or `pid.`), each failure `401`. (review 2026-11-01, finding 12) The draft's "the edge does not check
 `aud`" is gone: check 6a makes API access client data in kn-identity (Q12).
 
 **Cost.** RS256 verification with `aws-lc-rs` replaces the ES256 `rust_crypto` cost spike i

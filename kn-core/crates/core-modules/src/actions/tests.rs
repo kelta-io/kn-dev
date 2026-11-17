@@ -173,6 +173,7 @@ fn the_body_matches_action_call_v1() {
         deadline: tokio::time::Instant::now(),
         root_run_id: Uuid::now_v7(),
         actor: None,
+        actor_via: None,
         parameters: &parameters,
         written: None,
     };

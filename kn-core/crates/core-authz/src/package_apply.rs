@@ -397,6 +397,7 @@ impl<'db> ApplySession<'db> {
         let actor = Actor::User {
             tenant_id: self.caller.tenant.id,
             user_id: self.caller.principal.user_id,
+            via: None,
         };
         let pipeline = self
             .state
