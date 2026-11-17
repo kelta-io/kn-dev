@@ -1422,7 +1422,11 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
     files.sort();
     assert_eq!(
         files,
-        ["ca.test-only.pem", "mailpit-relay-key.test-only.pem", "mailpit-relay.test-only.pem"],
+        [
+            "ca.test-only.pem",
+            "mailpit-relay-key.test-only.pem",
+            "mailpit-relay.test-only.pem"
+        ],
         "the CA's key is never written there (gen-certs.sh)"
     );
 
