@@ -1949,3 +1949,332 @@ async fn an_smtp_test_without_kn_notify_is_unavailable(pool: PgPoolOptions, conn
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+// Kn-dev spec p5/12 C7: `notify.relay`, the login to a tenant's own relay.
+
+const RELAY_READ: &str = "/internal/vault/capabilities/notify.relay/reads";
+
+/// Creates a tenant `smtp-login` credential as the tenant's admin: its id.
+async fn tenant_smtp(h: &Harness, tenant: &T, name: &str, host: &str, password: &str) -> String {
+    let body = json!({"data": {"type": CREDENTIALS, "attributes": {
+        "name": name,
+        "credentialType": "smtp-login",
+        "properties": {"host": host, "username": "relay-user"},
+        "secret": {"password": password},
+    }}});
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &collection_path(tenant),
+            tenant,
+            Some(tenant.admin),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// Writes the tenant value `key` (an update when it has one).
+async fn tenant_set(h: &Harness, tenant: &T, key: &str, value: Value) {
+    let values = format!("/{}/api/admin/setting-values", tenant.slug);
+    let body =
+        json!({"data": {"type": "setting-values", "attributes": {"scope": "tenant", "key": key, "value": value}}});
+    let (status, answer) = h
+        .call(Method::POST, &values, tenant, Some(tenant.admin), Some(body))
+        .await;
+    if status == StatusCode::CONFLICT {
+        let id = answer["errors"][0]["meta"]["id"].as_str().unwrap().to_owned();
+        let body = json!({"data": {"type": "setting-values", "id": id, "attributes": {"value": value}}});
+        let (status, answer) = h
+            .call(
+                Method::PATCH,
+                &format!("{values}/{id}"),
+                tenant,
+                Some(tenant.admin),
+                Some(body),
+            )
+            .await;
+        assert!(status.is_success(), "{key}: {answer}");
+        return;
+    }
+    assert!(status.is_success(), "{key}: {answer}");
+}
+
+/// The tenant relay settings `notify.relay` reads.
+async fn tenant_relay(h: &Harness, tenant: &T, host: &str, credential: Option<&str>) {
+    tenant_set(h, tenant, "notify.relay.host", json!(host)).await;
+    tenant_set(h, tenant, "notify.relay.credential", json!(credential)).await;
+}
+
+/// One `notify.relay` read with `body`: status, `Cache-Control`, body.
+async fn relay_read_with(h: &Harness, body: &Value) -> (StatusCode, Option<String>, Value) {
+    let response = h
+        .http
+        .post(h.running.url(RELAY_READ))
+        .bearer_auth(TOKEN)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, cache, body)
+}
+
+/// Reads `tenant`'s relay login until the answer is `status` (settings arrive by broadcast).
+async fn relay_read_until(h: &Harness, tenant: &T, status: StatusCode, code_of: Option<&str>) -> Value {
+    let mut last = Value::Null;
+    for _ in 0..100 {
+        let (got, _, body) = relay_read_with(h, &json!({"tenantId": tenant.uuid()})).await;
+        if got == status && code_of.is_none_or(|c| code(&body) == c) {
+            return body;
+        }
+        last = json!({"status": got.as_u16(), "body": body});
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("never {status} {code_of:?}: {last}");
+}
+
+/// C7: the read opens the tenant credential `notify.relay.credential` names, and only in that
+/// tenant; unset settings are `CREDENTIAL_UNAVAILABLE`; a read sets `lastUsedAt`.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_opens_the_named_tenant_credential(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    relay_read_until(
+        &h,
+        &h.b,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_UNAVAILABLE"),
+    )
+    .await;
+    tenant_smtp(&h, &h.b, "relay-a", "smtp.example.com", "tenantPasswordA").await;
+    let id = tenant_smtp(&h, &h.b, "relay-b", "smtp.example.com", "tenantPasswordB").await;
+    // The other tenant's credential of the same name is never opened for this one.
+    tenant_smtp(&h, &h.a, "relay-b", "smtp.example.com", "otherTenantPassword").await;
+    tenant_set(&h, &h.b, "notify.relay.host", json!("smtp.example.com")).await;
+    relay_read_until(
+        &h,
+        &h.b,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_UNAVAILABLE"),
+    )
+    .await;
+    tenant_set(&h, &h.b, "notify.relay.credential", json!("relay-b")).await;
+    let body = relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    assert_eq!(
+        body,
+        json!({"credential": "relay-b", "credentialType": "smtp-login",
+            "properties": {"host": "smtp.example.com", "username": "relay-user"},
+            "secret": {"password": "tenantPasswordB"}})
+    );
+    assert!(attributes(&fetched(&h, &h.b, &id).await)["lastUsedAt"].is_string());
+    // Tenant A names nothing.
+    relay_read_until(
+        &h,
+        &h.a,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_UNAVAILABLE"),
+    )
+    .await;
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            RELAY_READ,
+            Some("wrong"),
+            Some(json!({"tenantId": h.b.uuid()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// C7 (4): a credential bound to another host is `CREDENTIAL_BINDING_MISMATCH`, normalized;
+/// another type or an inactive credential is `CREDENTIAL_UNAVAILABLE`.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_refuses_a_binding_mismatch(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = tenant_smtp(&h, &h.b, "relay", "smtp.example.com", "boundTenantPassword").await;
+    tenant_relay(&h, &h.b, "other.example.com", Some("relay")).await;
+    let body = relay_read_until(
+        &h,
+        &h.b,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_BINDING_MISMATCH"),
+    )
+    .await;
+    assert!(!body.to_string().contains("boundTenantPassword"), "{body}");
+    tenant_set(&h, &h.b, "notify.relay.host", json!("SMTP.Example.com.")).await;
+    relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    patched(&h, &h.b, &id, json!({"active": false})).await;
+    relay_read_until(
+        &h,
+        &h.b,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_UNAVAILABLE"),
+    )
+    .await;
+}
+
+/// C7 (1): an unknown tenant or one that is not `ACTIVE` is `CREDENTIAL_UNAVAILABLE`.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_refuses_an_inactive_or_suspended_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tenant_smtp(&h, &h.b, "relay", "smtp.example.com", "suspendedPassword").await;
+    tenant_relay(&h, &h.b, "smtp.example.com", Some("relay")).await;
+    relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    let (status, _, body) = relay_read_with(&h, &json!({"tenantId": Uuid::now_v7()})).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE"),
+        "{body}"
+    );
+    let suspend = json!({"data": {"type": "tenants", "id": h.b.uuid(), "attributes": {"status": "SUSPENDED"}}});
+    let admin = format!("/{}/api/admin/tenants/{}", h.a.slug, h.b.uuid());
+    let (status, answer) = h
+        .call(Method::PATCH, &admin, &h.a, Some(h.a.admin), Some(suspend))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let body = relay_read_until(
+        &h,
+        &h.b,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Some("CREDENTIAL_UNAVAILABLE"),
+    )
+    .await;
+    assert!(!body.to_string().contains("suspendedPassword"), "{body}");
+}
+
+/// C7: the answer is `Cache-Control: no-store`, and its secret reaches no log line or span.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_answer_is_no_store_and_unlogged(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let h = Harness::new(pool, connect).await;
+    let canary = "relayPasswordCanary9Qx";
+    tenant_smtp(&h, &h.b, "relay", "smtp.example.com", canary).await;
+    tenant_relay(&h, &h.b, "smtp.example.com", Some("relay")).await;
+    relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    let (status, cache, body) = relay_read_with(&h, &json!({"tenantId": h.b.uuid()})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(body["secret"]["password"], json!(canary));
+    let (status, cache, _) = relay_read_with(&h, &json!({"tenantId": Uuid::now_v7()})).await;
+    assert_eq!(
+        (status, cache.as_deref()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("no-store"))
+    );
+    let lines = lines.0.lock().unwrap();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|line| !line.contains(canary)));
+}
+
+/// C7, spec p3/05 C19: reads are audited `vault-credential.read` in the tenant, capability
+/// `notify.relay`, consumer `kn-notify`, once per window with `repeats`.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_reads_are_audited_in_the_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id = tenant_smtp(&h, &h.b, "relay", "smtp.example.com", "auditedRelayPassword").await;
+    tenant_relay(&h, &h.b, "smtp.example.com", Some("relay")).await;
+    relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    let (status, _, body) = relay_read_with(&h, &json!({"tenantId": h.b.uuid()})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let reads = |rows: &[(String, Value)]| -> Vec<Value> {
+        rows.iter()
+            .filter(|(t, _)| t == "vault-credential.read")
+            .map(|(_, d)| d.clone())
+            .collect()
+    };
+    let rows = audited(&h, &h.b, &id, 2).await;
+    let first = reads(&rows);
+    assert_eq!(first.len(), 1, "{rows:?}");
+    assert_eq!(first[0]["capability"], json!("notify.relay"));
+    assert_eq!(first[0]["consumer"], json!("kn-notify"));
+    assert_eq!(first[0]["coalescing"]["phase"], json!("first"));
+    h.tdb
+        .run_as_platform("UPDATE credential_read_window SET ends_at = clock_timestamp() - interval '1 second'")
+        .await;
+    let (status, _, body) = relay_read_with(&h, &json!({"tenantId": h.b.uuid()})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let rows = audited(&h, &h.b, &id, 4).await;
+    let all = reads(&rows);
+    let closed = all
+        .iter()
+        .find(|d| d["coalescing"]["phase"] == json!("closed"))
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    assert_eq!(closed["repeats"], json!(1), "{rows:?}");
+    assert!(!format!("{rows:?}").contains("auditedRelayPassword"));
+    // Nothing reaches the platform log.
+    assert!(platform_audited(&h, &id, 0).await.is_empty());
+}
+
+/// C7: the caller names the tenant only: a credential name, another member or no tenant is
+/// `400 INVALID_PAYLOAD`, and the named credential is still the setting's.
+#[sqlx::test(migrations = false)]
+async fn notify_relay_takes_no_credential_name(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    tenant_smtp(&h, &h.b, "relay", "smtp.example.com", "namedPassword").await;
+    tenant_smtp(&h, &h.b, "chosen", "smtp.example.com", "chosenPassword").await;
+    tenant_relay(&h, &h.b, "smtp.example.com", Some("relay")).await;
+    relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    for body in [
+        json!({"tenantId": h.b.uuid(), "credential": "chosen"}),
+        json!({"tenantId": h.b.uuid(), "name": "chosen"}),
+        json!({}),
+        json!({"tenantId": "not-a-uuid"}),
+    ] {
+        let (status, cache, answer) = relay_read_with(&h, &body).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"),
+            "{body}"
+        );
+        assert_eq!(cache.as_deref(), Some("no-store"));
+        assert!(!answer.to_string().contains("Password"), "{answer}");
+    }
+    let body = relay_read_until(&h, &h.b, StatusCode::OK, None).await;
+    assert_eq!(body["credential"], json!("relay"));
+}
+
+/// Kn-dev spec p5/12 C11: a tenant `smtp-login` test is a tenant-scope native call of
+/// kn-notify's `POST /credential-tests/smtp-login`: the tenant's id and slug in the claims, no
+/// access token, the properties and the opened secret; recorded on the tenant's test log.
+#[sqlx::test(migrations = false)]
+async fn a_tenant_smtp_login_test_is_a_tenant_native_call(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (address, seen) =
+        native_stand_in("kn-notify", json!({"status": "PASSED", "code": "OK", "durationMs": 7})).await;
+    let native = core_modules::native::NativeAddresses::of([("kn-notify", address.as_str())]).unwrap();
+    let h = Harness::with_native(
+        pool,
+        connect,
+        &[("platform.public-base-url", "\"https://platform.example.test\"")],
+        native,
+    )
+    .await;
+    let id = tenant_smtp(&h, &h.b, "relay", "smtp.example.com", "tenantTestPassword").await;
+    let body = tested(&h, &h.b, &id).await;
+    assert_eq!(attributes(&body)["code"], json!("OK"), "{body}");
+    let seen = seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0]["type"], json!("smtp-login"));
+    assert_eq!(seen[0]["accessToken"], Value::Null);
+    let claims = assertion_claims(&seen[0]["authorization"]);
+    assert_eq!(claims["aud"], json!("kn-native://kn-notify"), "{claims}");
+    assert_ne!(claims["scope"], json!("platform"), "{claims}");
+    assert_eq!(claims["tenant_id"], json!(h.b.uuid().to_string()), "{claims}");
+    assert_eq!(claims["tenant_slug"], json!(h.b.slug), "{claims}");
+    assert_eq!(
+        claims["htu"],
+        json!("kn-native://kn-notify/credential-tests/smtp-login"),
+        "{claims}"
+    );
+    assert_eq!(
+        seen[0]["body"]["properties"],
+        json!({"host": "smtp.example.com", "username": "relay-user"})
+    );
+    assert_eq!(seen[0]["body"]["secret"], json!({"password": "tenantTestPassword"}));
+}

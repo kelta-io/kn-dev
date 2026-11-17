@@ -29,6 +29,7 @@ mod github;
 pub mod module_read;
 mod native;
 pub mod platform;
+pub mod relay;
 pub(crate) mod store;
 pub mod webhook;
 
@@ -112,6 +113,8 @@ pub struct VaultState {
     pub(crate) token: kn_config::Secret<String>,
     pub(crate) metrics: capability::Metrics,
     pub(crate) types: &'static CredentialTypes,
+    /// The tenants: `notify.relay`'s `ACTIVE` check and scope (kn-dev spec p5/12 C7).
+    pub(crate) tenants: core_tenancy::TenantRegistry,
 }
 
 impl std::fmt::Debug for VaultState {
@@ -154,7 +157,7 @@ impl VaultState {
         let egress = Arc::new(
             kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
         );
-        let owners = native::Owners::new(native, db.clone(), tenants, settings.clone());
+        let owners = native::Owners::new(native, db.clone(), tenants.clone(), settings.clone());
         Ok(Self {
             records,
             authz,
@@ -166,6 +169,7 @@ impl VaultState {
             token,
             metrics: capability::Metrics::global(),
             types: embedded_types(),
+            tenants,
         })
     }
 }

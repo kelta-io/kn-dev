@@ -299,7 +299,7 @@ pub(super) async fn enqueue(
 }
 
 /// The first event of `window`, with the id the window recorded.
-async fn open_event(
+pub(super) async fn open_event(
     emitter: &Emitter,
     tx: &mut TenantTx<'_>,
     window: &Window,
