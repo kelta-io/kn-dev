@@ -1,9 +1,11 @@
 # ops — One repository for the Kelta Next platform
 
-> **Status:** 🟡 Spec reviewed — Craig, 2026-11-16: "i will accept your recomendations" (Q1–Q5
-> decided as recommended, §5). The move was decided by Craig on 2026-11-16
-> ("lets do it"). This spec records how it is done. The build is its own slice: after Phase 5
-> wave 1 (p5/02, p5/19) lands and before wave 2 starts.
+> **Status:** 🟡 In progress — §M steps 1–7 are done (T12, the gate, is recorded separately);
+> step 8 (freeze ends: archive, docs, memory) is in progress. Spec reviewed by Craig, 2026-11-16:
+> "i will accept your recomendations" (Q1–Q5 decided as recommended, §5). The move was decided by
+> Craig on 2026-11-16 ("lets do it"). This spec is now a record of what was built: where the code
+> and an earlier draft differed, the text follows the code. The build is its own slice: after
+> Phase 5 wave 1 (p5/02, p5/19) lands and before wave 2 starts.
 > **Repos:** kn-dev (target), kn-core, kn-sdk-rust, kn-identity, kn-edge, kn-notify, kn-protocol,
 > kn-sdk-web, kn-shell, kn-cli (imported, then archived); kn-sdk-rust and kn-sdk-web also live on
 > as release mirrors; kn-billing and `kelta-io/pingora` stay separate; homelab-argo (runner pools).
@@ -98,7 +100,7 @@ kn-dev/
   kn-core/  kn-sdk-rust/  kn-identity/  kn-edge/  kn-notify/        Rust: each keeps crates/, docs/,
   kn-protocol/  kn-sdk-web/  kn-shell/  kn-cli/                      CLAUDE.md, .claude/docs, Dockerfile, …
   kn/  acceptance/  specs/  inventory/  compose*.yaml  compose/  scripts/  github-stand-in/
-  clock-provider/  samples/  candidates/  reports/  spikes/  gate0/  docs/  ROADMAP.md  CLAUDE.md
+  clock-provider/  samples/  reports/  spikes/  gate0/  docs/  monorepo/  ROADMAP.md  CLAUDE.md
 ```
 
 **Why repo-named directories, and not `crates/` + `packages/` at the root:**
@@ -236,20 +238,24 @@ script and its copy goes. Each byte-equality check is replaced by one of three m
 
 | Today | In the monorepo |
 |---|---|
-| `kn-core/scripts/vendor-protocol-schemas.sh`, `vendor-wit.sh`, `vendor-modules.sh`, `vendor-ui-messages.sh`, `vendor-component-catalog.sh` | **Read in place.** Rust embeds with `include_str!`/`include_bytes!` through a symlink inside the crate, `crates/<c>/protocol -> ../../../kn-protocol/<dir>`. Docker build contexts are the repo root (D10), so the link resolves. |
-| `kn-sdk-rust/scripts/vendor-module-protocol.sh`, `vendor-wit.sh`, `vendor-api-prefixes.sh`; `crates/kn-module/protocol/SOURCE`, `kn-conformance/protocol/SOURCE` | Same symlinks. The SDK mirror export (D13) dereferences them (`cp -L`), so the mirror holds real files. |
-| `kn-notify/scripts/vendor-package.sh`, `module/SOURCE` | Read in place: kn-notify's manifest and package are `kn-protocol/modules/kn-notify/`. Its manifest `version` stays a semver: it is module data, the registry version a tenant installs, not a build version. It changes only in kn-protocol. |
-| `kn-sdk-web/scripts/vendor-protocol.sh` | `@kn/protocol` (`kn-protocol/packages/protocol`) is a workspace dependency. |
-| kn-core's "published copies" of generated config-type schemas, written with `KN_UPDATE_DOCS=1` and copied to kn-protocol by hand | **Generate and diff.** The generator writes to `kn-protocol/schemas/...` directly, and the test fails if the output differs from the committed file. One PR changes both. |
-| `distribution.py check`'s component catalog skew (kn-shell `catalog/components.json` vs kn-core `metadata/system/records/components.json`) and setup copy skew (kn-shell `mfe/setup/messages/en.json` vs kn-core `metadata/ui-messages.en.json`) | **One file.** kn-shell's build reads kn-core's file through a workspace path, or kn-core's through a symlink. The implementer picks the owner by who generates it: today kn-shell generates the catalog and kn-core the messages. |
-| kn-notify `routes.json` "byte-identical to kn-protocol"; the kn-audit catalog that must equal kn-protocol's `event-types` | Read in place (symlink or `include_str!`). |
-| kn-protocol's `generated/*.json`, `generate-protocol-types.mjs` | **Generate and diff**, run by the `protocol` CI job (D7). |
-| The formula WASM: kn-core builds it, kn-sdk-web ships it, and `candidate_formula.py` proves the bytes cross-repo | `@kn/formula` builds from `kn-core/crates/core-formula` in the same commit, and a CI job diffs it against the committed asset. `candidate_formula.py` goes. |
+| `kn-core/scripts/vendor-protocol-schemas.sh`, `vendor-wit.sh`, `vendor-modules.sh`, `vendor-ui-messages.sh`, `vendor-component-catalog.sh` | **Read in place.** Each old vendored path is now a symlink into `kn-protocol/`, at the path the code already read: `kn-core/schemas -> ../kn-protocol/schemas`, `kn-core/modules -> ../kn-protocol/modules`, `kn-core/crates/core-wasm/wit -> ../../../kn-protocol/wit`, `kn-core/crates/core-modules/module-surface.json`. Rust embeds through the link with `include_str!`/`include_bytes!`. Docker build contexts are the repo root (D10), so the link resolves. |
+| `kn-sdk-rust/scripts/vendor-module-protocol.sh`, `vendor-wit.sh`, `vendor-api-prefixes.sh`; `crates/kn-module/protocol/SOURCE`, `kn-conformance/protocol/SOURCE` | Symlinks the same way: `kn-module/protocol/{module,modules,schemas}`, `kn-conformance/protocol/*`, `kn-extension/wit`, `kn-routes/public-api`. The SDK mirror export (D13) dereferences them, so the mirror holds real files. |
+| `kn-notify/scripts/vendor-package.sh`, `module/SOURCE` | Read in place: `kn-notify/crates/kn-notify/module` links `kn-protocol/modules/kn-notify/`, and kn-identity's and kn-edge's packages link theirs. kn-notify's manifest `version` stays a semver: it is module data, the registry version a tenant installs, not a build version. It changes only in kn-protocol. |
+| `kn-sdk-web/scripts/vendor-protocol.sh` | `@kn/protocol` (`kn-protocol/packages/protocol`) is a workspace dependency. The schemas and vectors `@kn/sdk` and `@kn/mfe-vite` read are symlinks into kn-protocol. |
+| kn-core's "published copies" of generated config-type schemas, written with `KN_UPDATE_DOCS=1` and copied to kn-protocol by hand | **Generate and diff.** `kn-core/schemas` is the link above, so the generator writes `kn-protocol/schemas/...` directly, and the test fails if the output differs from the committed file. One PR changes both. `kn-core-generated-contracts.yml` is a manual diagnostic that regenerates them with the update flags and keeps the patch. |
+| `distribution.py check`'s component catalog skew (kn-shell `catalog/components.json` vs kn-core `metadata/system/records/components.json`) and setup copy skew (kn-shell `mfe/setup/messages/en.json` vs kn-core `metadata/ui-messages.en.json`) | **One file each, both owned by kn-shell.** `kn-shell/catalog/components.json` and `kn-shell/mfe/setup/messages/en.json` are the files. kn-core's `metadata/system/records/components.json` and kn-protocol's `packages/core/records/components.json` link the catalog; kn-core's `metadata/ui-messages.en.json` links the messages. |
+| kn-notify `routes.json` "byte-identical to kn-protocol"; the kn-audit catalog that must equal kn-protocol's `event-types` | Read in place: `kn-edge/crates/kn-edge-core/fixtures/notify-routes.json` and `kn-sdk-rust/crates/kn-audit/catalog/event-types.v1.yaml` are symlinks. |
+| kn-protocol's `generated/*.json`, `generate-protocol-types.mjs` | **Generate and diff**, run by the `protocol` CI job (D7): `pnpm --filter kn-protocol run check`. |
+| The formula WASM: kn-core builds it, kn-sdk-web ships it, and `candidate_formula.py` proves the bytes cross-repo | The `Formula WASM` job builds it from `kn-core/crates/core-formula` in the same commit, runs the 365 vectors (`kn-core/scripts/formula-wasm-proof.mjs`) and fails unless it equals `kn-sdk-web/packages/formula/wasm/`. `candidate_formula.py` is gone. |
+| The JavaScript engine of the wasm guests (spec p4/11): kn-core's `engine/SOURCE` and `engine-provenance.yml` | Still two committed copies, `kn-core/crates/core-wasm/engine/` and `kn-sdk-web/packages/extension/engine/`. The `Wasm guests` job proves `kn-sdk-rust/crates/kn-js-engine` builds to its committed digest, and a `Guards` step fails unless each copy is that build. |
+
+Every symlink is listed in `monorepo/symlinks.txt` (37 today).
 
 **Symlink rule.** A symlink in the tree must resolve inside the repo, must not point at a
-directory that contains a symlink, and is listed in `monorepo/symlinks.txt`. A CI guard checks all
-three. Symlinks need nothing on Craig's Mac or on the Linux runners. Windows is unsupported for
-development today.
+directory that contains a symlink, and is listed in `monorepo/symlinks.txt`. `scripts/symlinks.py
+--check`, a `Guards` step, checks all three. The `One source per file` step of `Guards` (T6) fails on
+any `scripts/vendor-*.sh` or `SOURCE` file outside `spikes/`. Symlinks need nothing on Craig's Mac
+or on the Linux runners. Windows is unsupported for development today.
 
 ### D7 — CI: one workflow, affected-set jobs, one required check
 
@@ -258,43 +264,66 @@ and `workflow_dispatch`. Its jobs:
 
 | Job | Pool | Runs when |
 |---|---|---|
-| `Changes` | `kn-runner` | always: computes the affected set (below) |
-| `Guards` | `kn-runner` | always, ~1 min: self-registration, SQL guard (allow `kn-sdk-rust/crates/kn-db`), symlink rule, CODEOWNERS generated and error-free (D11), actionlint, the timeout rule |
-| `Rust lint` | `kn-rust-runner` | any affected Rust package: `fmt --check`, `clippy -D warnings` on the affected packages, `cargo deny check` (when a manifest or lock changed) |
-| `Rust tests (<shard>)` | `kn-rust-runner` matrix | below |
-| `SDK semver` | `kn-rust-runner` | `kn-sdk-rust/**` changed: `cargo semver-checks --baseline-rev sdk-rust/v<last>` |
-| `SDK mirror` | `kn-rust-runner` | `kn-sdk-rust/**` changed: the D13 export builds and tests standalone |
-| `TypeScript` | `kn-runner` | affected pnpm packages: `biome ci`, `typecheck`, `test`, `build`, route-literal check, `pnpm audit --prod --audit-level high` (on a lock change) |
-| `Browser` | `kn-runner` | affected packages with `test:browser` (Playwright image, as today) |
-| `protocol` | `kn-runner` | `kn-protocol/**` or a generator changed: `npm run check` (now `pnpm --filter kn-protocol check`) and every generate-and-diff check |
-| `acceptance` | `kn-runner` | `acceptance/**` changed: today's acceptance workflow (`verdict.mjs counts`, `tsc`) |
-| `Wasm guests` | `kn-rust-runner` | the engine, the guest stubs or their build script changed: kn-sdk-rust's `wasm-guests.yml` (two builds, one digest, the committed engine). `Guards` checks every vendored engine copy against that digest, which replaces kn-core's `engine-provenance.yml` and `engine/SOURCE` |
-| `Formula WASM` | `kn-rust-runner` | `core-formula-wasm` or `@kn/formula` affected: builds the WASM, runs the 365 vectors and diffs it against `kn-sdk-web/packages/formula/wasm/` (D6) |
-| `CLI binaries` | `kn-runner` | `kn-cli` affected: kn-cli's three Bun targets, the smokes and the darwin signature (p5/19 C21) |
-| `GitHub stand-in`, `Clock provider` | `kn-runner` | their directories (and `compose/postgres/**` for the clock) changed: their tests and image smokes; `Images` pushes them |
-| `Images` | `kn-runner` | `push: main` only: D8 |
-| `Quality Gate` | `kn-runner` | always: `needs` every job. A skipped job passes; a failed or cancelled job fails. |
+| `Changes` | `kelta-small` | always: computes the affected set (below) and each unit's input key (D7.6) |
+| `Guards` | `kelta-small` | always, ~1 min: self-registration, SQL guard (allow `kn-sdk-rust/crates/kn-db`), one source per file (T6), the vendored JS engine is the SDK's build, symlink rule, CODEOWNERS generated and error-free (D11), actionlint, the timeout rule, the tooling unit tests |
+| `Rust lint` | `kelta-large` | any affected Rust package: `fmt --check`, `clippy -D warnings` on the affected packages, `cargo deny check` (when a manifest or lock changed) |
+| `Rust build` | `kelta-large` | any affected Rust tests: one `cargo nextest archive` of every package a shard tests, compiled once |
+| `Rust doc tests` | `kelta-large` | any affected Rust tests: the doc tests, which are not in the archive |
+| `Rust tests (<shard>)` | `kelta-large` matrix | below: each shard runs its tests from the one archive |
+| `SDK semver` | `kelta-large` | a `kn-sdk-rust/` package is affected: `cargo semver-checks` against the last `sdk-rust/v*` tag |
+| `SDK mirror` | `sdk-mirror-check.yml` | a `kn-sdk-rust/` package is affected: the D13 export builds and tests standalone |
+| `TypeScript` | `kelta-medium` | affected pnpm packages: `biome ci`, `typecheck`, `test`, `build`, route-literal check, `pnpm audit --prod --audit-level high` (on a lock change) |
+| `Browser` | `kelta-medium` | affected packages with `test:browser` (Playwright image, as today) |
+| `protocol` | `kelta-small` | `kn-protocol/**` changed: `pnpm --filter kn-protocol run check`, its generate-and-diff checks included |
+| `acceptance` | `acceptance.yml` | `acceptance/**` changed: today's acceptance workflow (`verdict.mjs counts`, `tsc`) |
+| `Wasm guests` | `kelta-medium` | the engine, its build script or the guest stubs (`kn-extension`, `kn-extension-stub`, `kn-extension-net`) changed: two builds, one digest, the committed engine. `Guards` checks every vendored engine copy against that digest, which replaces kn-core's `engine-provenance.yml` and `engine/SOURCE` |
+| `Formula WASM` | `kelta-medium` | `core-formula-wasm` or `@kn/formula` affected: builds the WASM, runs the 365 vectors and diffs it against `kn-sdk-web/packages/formula/wasm/` (D6) |
+| `CLI binaries` | `kelta-medium` | `kn-cli` affected: kn-cli's three Bun targets, the smokes and the darwin signature (p5/19 C21) |
+| `GitHub stand-in`, `Clock provider` | `kelta-medium` | their directories (and `compose/postgres/**` for the clock) changed: their tests and image smokes; `Images` pushes them |
+| `Image (<image>)` | `kelta-medium` matrix | `main` only, not on pull requests: each image whose inputs are affected (D8) |
+| `Re-tag unchanged images` | `kelta-small` | `push: main`, unless everything ran: every other image's previous `:<commit>` gets this commit's tag (D8) |
+| `Quality Gate` | `kelta-small` | always: `needs` every job. A skipped job passes; a failed or cancelled job fails. |
 
-Every job and step keeps a `timeout-minutes` (R11).
+The pools are the three shared ARC sizes (D7.3). `SDK mirror` and `acceptance` call reusable
+workflows, which pick their own pools. Every job and step keeps a `timeout-minutes` (R11), and
+every job narrows its token to `contents: read` except `Changes` (`actions: read`, for the pass
+markers) and the image jobs (`packages: write`).
 
 **D7.1 Affected set.** `scripts/affected.py` is Python, like the rest of kn-dev's tooling, with
-unit tests:
+unit tests (`scripts/test_affected.py`, run by `Guards`):
 
-- **Input:** the changed paths, `git diff --name-only <base>...HEAD`. On `push: main` the base is
-  the previous main commit.
-- **Graph:** the workspace graphs, `cargo metadata --format-version 1 --locked` and
-  `pnpm ls -r --json --depth -1` plus each package's `workspace:` dependencies.
-- **File map:** a small committed `monorepo/affects.yaml` maps non-package paths to packages. For
-  example, `kn-protocol/modules/**` affects `kn-core` and `kn-notify`, and `rust-toolchain.toml`,
-  `Cargo.lock` and `.github/**` affect everything.
+- **Input:** the changed paths, `git diff --name-only --no-renames <merge-base> HEAD`. The base is
+  the PR's base commit, the merge group's base, or on `push: main` the previous main commit
+  (`github.event.before`). A dispatch has no base, so everything runs.
+- **Graph:** the workspace graphs, read from the manifests (the root `Cargo.toml` members and each
+  crate's dependency tables; `pnpm-workspace.yaml` and each package's `workspace:` dependencies),
+  so `Changes` needs no Rust or Node toolchain.
+- **File map:** a small committed `monorepo/affects.toml` maps every path that is not inside a
+  package. It has, first match winning:
+  - `[everything]`: the root build inputs (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`,
+    `deny.toml`, `.config/**`, the root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`,
+    `biome.json`, `.node-version`, `.github/workflows/ci.yml`, `.github/actions/**`,
+    `scripts/affected.py`, `monorepo/affects.toml`, `monorepo/symlinks.txt`);
+  - `[nothing]`: prose and specs (`**/*.md`, `specs/**`, `docs/**`, `**/.claude/**`, `reports/**`,
+    `inventory/**`, `samples/**`, …): no job but `Guards`;
+  - `[[path]]` rules that map a non-package path to packages, jobs or images: for example
+    `compose*.yaml` and `compose/**` affect `kn`, `kn-protocol/**` runs `protocol`, other
+    `.github/**` runs `Guards` only, and `kn-core/metadata/**` affects `kn-core`.
+  - An unmatched file inside an area (a top-level directory with packages) affects every package
+    of that area; an unmatched root path affects everything.
+- `affects.toml` also holds the test shards (`[groups.*]`, D7.2) and the image map (`[images.*]`,
+  D8).
 
-**Output:** the packages that own a changed file, plus all their reverse dependencies, as two
-lists, Rust `-p` arguments and pnpm `--filter` arguments, plus flags for the non-package jobs.
+**Output:** the packages that own a changed file, plus all their reverse dependencies, as Rust `-p`
+arguments grouped into test shards and pnpm `--filter` arguments, plus flags for the non-package
+jobs (`protocol`, `acceptance`, `tooling`, `stand-in`, `clock`, `wasm-guests`, and `sdk` when a
+`kn-sdk-rust/` package is affected), the images to rebuild, and why each other image is kept.
 
-- **Symlink targets count as package files.** A change to a symlinked kn-protocol file affects
-  every crate that links it. `affected.py` resolves `monorepo/symlinks.txt` for this.
-- **Fail-safe.** If the script fails, or the change touches a root build file, the output is
-  "everything".
+- **Symlink targets count as package files.** A change to a symlinked kn-protocol file is also a
+  change at each link that points at it, so it affects every package that holds the link.
+  `affected.py` resolves `monorepo/symlinks.txt` for this.
+- **Fail-safe.** If the script fails, or there is no usable base, or the change touches an
+  `[everything]` path, the output is "everything", and nothing is skipped.
 
 nextest's `rdeps()` filterset is not enough on its own: it filters which tests run but still
 compiles every test binary. `-p` limits compilation.
@@ -307,7 +336,7 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
 1. **A shared compiler cache.** `sccache` with an S3 backend on the homelab's Garage, in a bucket
    `kn-ci-sccache` with a 14-day lifecycle. Third-party crates and unchanged workspace crates come
    from the cache. CI sets `CARGO_INCREMENTAL=0` and `CARGO_PROFILE_DEV_DEBUG=line-tables-only`.
-   That shrinks objects, and the 15 GiB `emptyDir` is the binding limit.
+   That shrinks objects, and the runner's work `emptyDir` is the binding limit (D7.3).
    - **Who reads and writes it.** Rust CI jobs only, on PRs and `main`.
    - **Release images never read it.** They build in Docker with the existing locked target cache
      (CLAUDE.md → Image cache integrity). A poisoned cache entry can make a test lie, but it cannot
@@ -319,8 +348,11 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
    - `core` and `kn` further split with `cargo nextest run --partition hash:<k>/<n>`: `core` n=3,
      `kn` n=2.
 
-   Each shard compiles only its group's packages. With the cache, compiling is mostly linking.
-   `postgres: true` and `nats: true` are per shard, as today.
+   **As built, the shards compile once.** The `Rust build` job builds one `cargo nextest archive`
+   of every package a shard tests, and each shard runs its own `package(...)` filter and partition
+   from that archive. `Rust doc tests` builds the doc tests beside it. With the cache, compiling is
+   mostly linking. Each group's `postgres` and `nats` test services are set per shard in
+   `affects.toml`'s `[groups.*]`, as the old repo's CI started them.
 
    The Docker-fixture tests keep their `docker-fixtures` test group (`max-threads = 8`) per shard.
    Each shard's database and NATS containers are its own, as the template already does per job.
@@ -337,15 +369,25 @@ kn-identity, kn-notify and `kn`. Three measures keep that work fast:
 
 If a target is missed, more partitions come first. Disk is checked before more pods.
 
-**D7.3 Runner capacity and disk (homelab-argo).** A core change now uses up to 7 `kn-rust-runner`
-pods at once: core×3, identity, notify, kn×2. The `kn-rust` scale set changes:
+**D7.3 Runner capacity and disk (homelab-argo).** The draft planned to grow the `kn-rust` scale
+set (`maxRunners` 8 → 12, work `emptyDir` 15 Gi → 30 Gi, `ephemeral-storage` limit 20 Gi → 40 Gi).
+That homelab-argo change landed, and then the `kn`, `kn-rust` and the other kelta-io sets were
+replaced on 2026-11-16 by three shared size classes for every kelta-io job, Java and Rust alike
+(runner group `kelta`; homelab-argo `arc/values/kelta-*.yaml`, `arc/README.md`):
 
-- `maxRunners`: 8 → **12**. That is 96 of the three nodes' 144 cores at the limit. Requests stay
-  4 CPU / 1 GiB.
-- `work` `emptyDir.sizeLimit`: 15 Gi → **30 Gi**.
-- `ephemeral-storage` limit: 20 Gi → **40 Gi**.
+| Size | `maxRunners` | CPU request / limit | Memory request / limit | `ephemeral-storage` request / limit | work `emptyDir` |
+|---|---|---|---|---|---|
+| `kelta-small` | 24 | 0.5 / 4 | 1 Gi / 4 Gi | 2 Gi / 10 Gi | 8 Gi |
+| `kelta-medium` | 16 | 2 / 8 | 4 Gi / 10 Gi | 5 Gi / 30 Gi | 25 Gi |
+| `kelta-large` | 10 | 6 / 10 | 12 Gi / 24 Gi | 30 Gi / 80 Gi | 50 Gi |
 
-This is one homelab-argo PR before the rehearsal. The `kn` pool (16) is unchanged.
+`ci.yml` runs `Changes`, `Guards`, `protocol`, `Re-tag unchanged images` and `Quality Gate` on
+`kelta-small`; `TypeScript`, `Browser`, `Wasm guests`, `Formula WASM`, `CLI binaries`, the stand-in,
+the clock and the image builds on `kelta-medium`; and every Rust compile or test job (`Rust lint`,
+`Rust build`, `Rust doc tests`, the `Rust tests` shards, `SDK semver`) on `kelta-large`. A
+`kn-core/crates/core-authz` change starts 7 shards (core×3, identity, notify, kn×2; `affected.py
+--paths`), after lint, build and doc tests: the 10 `kelta-large` runners are shared with
+kelta-io/kelta's jobs and the gate.
 
 **On worker-01**, a whole-workspace `target/` is larger than kn-core's 30–70 GB. The local rule:
 build with `-p`, keep `CARGO_TARGET_DIR` per worktree, and `rm -rf target` once a branch merges
@@ -366,78 +408,126 @@ GitHub Enterprise Cloud, and `kelta-io` is on the **Team** plan (one seat). So:
 
 **D7.5 Nightly.** `nightly.yml` (`schedule`, `workflow_dispatch`, on `main`) runs everything:
 
-- `cargo nextest run --workspace --run-ignored all` with the same shards;
-- `pnpm -r test` and `test:browser`;
-- the SDK mirror export.
+- every Rust test of the workspace, the `#[ignore]`d ones too (`--run-ignored all`), in `ci.yml`'s
+  shards;
+- `pnpm -r test` and `test:browser`.
 
+The SDK mirror export is not part of it: `ci.yml`'s `SDK mirror` job runs it whenever the SDK is
+affected (D13). A unit whose inputs have not moved since a nightly passed it is skipped (D7.6).
 It replaces the three nightlies. Its `nightly / Quality Gate` is not required, as today. kn-identity's
 OpenID conformance run stays a scheduled workflow of its own (`identity-conformance.yml`), and kn-core's
 two manual diagnostics become `kn-core-generated-contracts.yml` and `kn-core-postgres-diagnostics.yml`.
 The SDK web release check runs on `sdk-web/v*` tags (`sdk-web-release-check.yml`) and installs
 `pnpm pack` tarballs, since `workspace:*` cannot be installed by git path.
 
-**D7.6 The org templates stay.** `rust-ci.yml` and `ts-ci.yml` stay at their paths for kn-billing
-and future module repos. Their `KN_DEPLOY_KEYS` input stays: an external module still needs a key
-to read a private mirror. `ci-template-selftest.yml` stays. The monorepo's own `ci.yml` reuses
-their steps through composite actions under `.github/actions/`, so the two cannot drift.
+**D7.6 Pass markers.** A run that may skip work (a `push: main`, the nightly) skips a unit that
+already passed at the same inputs:
+
+- **Units.** Each Rust test shard, `Rust lint`, `TypeScript` and `Browser`.
+- **Input key.** `affected.py --markers` hashes, for each unit, every tracked file (path and blob
+  id) whose change would select one of the unit's packages, so the packages, their workspace
+  dependencies, the files they read through links or `[[path]]` rules and every `[everything]`
+  input, plus the unit's own definition. The key moves with those inputs only.
+- **The marker.** A unit that passes uploads an artifact `ci-pass-<key>` (the composite action
+  `.github/actions/pass-marker`, kept 30 days). Every `ci.yml` run uploads markers, pull requests
+  too. The nightly's keys carry the prefix `nightly-` (`--key-prefix`), so a PR's pass never
+  skips a nightly unit, whose run includes the ignored tests.
+- **The skip.** On a `push: main` the `Changes` job computes the keys, looks up each
+  `ci-pass-<key>` artifact with the Actions API, and counts only unexpired ones uploaded by a run
+  of a branch of this repository (`workflow_run.head_repository_id`): a fork's run cannot vouch
+  for main. It passes the found keys to `affected.py --passed`, which drops those units. The
+  nightly's `Plan` job does the same with its `nightly-` keys. Pull requests always run what they
+  affect.
+
+**The org templates stay.** `rust-ci.yml` and `ts-ci.yml` stay at their paths for kn-billing and
+future module repos. Their `KN_DEPLOY_KEYS` input stays: an external module still needs a key to
+read a private mirror. `ci-template-selftest.yml` stays. The monorepo's workflows (`ci.yml`, `nightly.yml`,
+`sdk-mirror-check.yml`, `sdk-release.yml` and the diagnostics) share their setup through composite
+actions under `.github/actions/` (`rust-setup`, `test-services`, `test-services-stop`,
+`pass-marker`). The two templates keep their own steps; they do not use these actions.
 
 **D7.7 The gate.** `gate.yml` and `scripts/gate.sh` are unchanged in shape. They already run the
-tests of the commit they run from. They now also run that commit's images (D8). A push that changes
-`distribution.yaml` still triggers the gate.
+tests of the commit they run from. They now also run the images of `distribution.yaml`'s
+`platform.commit`, which `gate.sh` requires to be that commit or an ancestor of it (D8). A push that
+changes `distribution.yaml` still triggers the gate. The gate phase may be at or below the
+distribution's phase, never above: an earlier phase's list still holds on a later pin, but a later
+list would run cases the pinned images were never built for (`gate.sh`'s `phase_matches`,
+`distribution.py`'s `check_gate_phase` in `stack-files`).
 
 ### D8 — Releases: a platform version is one commit plus its image digests
 
 - **Images.**
   - **Names are kept:** `kn`, `kn-core`, `kn-identity`, `kn-edge`, `kn-notify`, `kn-shell`,
     `kn-cli`, `kn-conformance`, `kn-module-stub`, `kn-github-stand-in`, `kn-postgres-clock` (built
-    from `clock-provider/`). Compose
-    files, staging and the candidate tooling name them.
-  - **On every `push: main`,** the `Images` job builds each image whose inputs are affected
-    (D7.1, with each Dockerfile's context mapped in `affects.yaml`) and pushes `:<commit>`.
-  - **An image whose inputs did not change is not rebuilt.** The job re-tags its previous digest
-    with the new `:<commit>` (`crane tag`), so **every main commit has a complete image set**, and
-    `affected.py` records why each image was not rebuilt.
+    from `clock-provider/`). Compose files and staging name them. `affects.toml`'s `[images.*]`
+    lists each one with its Dockerfile, its package (Rust or pnpm) and, for the stand-in and the
+    clock, its own build context; every other image builds with the repo root as context (D10).
+  - **On every `push: main`** (and a dispatch on main), the `Image (<image>)` matrix builds each
+    image whose inputs are affected (D7.1: its package is affected, a `[[path]]` rule names it, or
+    its Dockerfile or `.dockerignore` changed) and pushes `:<commit>`.
+  - **An image whose inputs did not change is not rebuilt.** The `Re-tag unchanged images` job
+    gives its previous main commit's `:<commit>` the new `:<commit>` too (`docker buildx
+    imagetools create`), so **every main commit has a complete image set**, and `affected.py`
+    records why each image was kept. It fails if the previous tag is missing.
   - **Labels.** `org.opencontainers.image.revision` is the commit an image was **built** from,
     `.source` is `https://github.com/kelta-io/kn-dev`. A re-tagged image keeps its build revision
     label, and the distribution records both (below).
   - **Pull requests** build no images. Main proves every Dockerfile, as kn-core's CI already does.
-- **`distribution.yaml` becomes:**
+- **`distribution.yaml` becomes** (written by `distribution.py pin`, never by hand):
 
   ```yaml
-  name: phase-5
+  schema: 2
   phase: 5
+  name: phase-5
   platform: {commit: <kn-dev main sha>, version: 2026.11.1}   # version only on a release
-  images:
+  images:                                                    # every image of affects.toml
     kn-core: {digest: sha256:…, builtFrom: <sha>}            # builtFrom ≤ commit, same inputs
+    kn-cli:  {digest: sha256:…, builtFrom: <sha>, files: {linux-x64: {sha256: …, size: …}, …}}
     …
   modules:                                                  # out-of-tree modules the stacks run
     kn-billing: {repo: kelta-io/kn-billing, tag: v0.2.1, commit: …, digest: sha256:…}
-  infrastructure: {postgres: …, nats: …, mailpit: …, github-stand-in: …}
-  gate: {playwright: …}
+  infrastructure: {postgres: <image@digest>, nats: …, mailpit: …, github-stand-in: …, …}
+  gate: {playwright: <image@digest>}
   ```
 
-  - `services[].tag` goes, and so do `libraries[]`, `gate.nodeSdk` (D9) and `candidate.*`.
-  - `phase` and `infrastructure` stay as they are.
+  - `services[]`, `libraries[]`, `gate.nodeSdk` (D9) and `candidate.*` go.
+  - `phase` and `infrastructure` stay as they are: `infrastructure` holds the compose files'
+    literal images, each `image@digest`.
+  - kn-cli's entry keeps its `files` (spec p5/19 C23), each target binary by `{sha256, size}`.
   - **Out-of-tree modules keep today's pinning**, by tag, peeled commit and digest. kn-billing is
-    one. `check` also verifies that each module's `kn-sdk-rust` pin is a released mirror tag
-    (D9), never a commit. This is the one place tag peeling survives.
-  - The schema `schemas/distribution.schema.json` changes. A platform is at `phase ≥ 5` or carries
-    `platform.commit`, and the old form stays readable for history (`reports/p*-gate.json` reference
-    old distributions).
+    one. `check` also verifies that each module builds on `kn-sdk-rust` only by a released mirror
+    tag (D9), never a commit. This is the one place tag peeling survives.
+  - The schema `schemas/distribution.schema.json` changes. A file is the current form when it
+    has `platform`, `schema: 2` or `phase ≥ 5`. The old form (schema 1, phases 1–4: `services`,
+    `libraries`) stays readable for history (`reports/p*-gate.json` reference old distributions):
+    `env`, `get` and `stack-files` read it, `pin` writes the current form, and `check` refuses
+    the old one.
 - **`distribution.py` keeps:**
-  - `pin`: newest main commit with a complete `:<commit>` image set; `--commit` overrides; `--phase`;
-  - `check`: schema; each digest exists and equals `:<commit>`; each `builtFrom` is an ancestor
-    of `commit` with no input change between them, re-run through `affected.py`; compose images
-    and image variables; the Playwright pin;
+  - `pin`: the newest first-parent `main` commit whose `:<commit>` exists for every image;
+    `--commit` overrides; `--phase N` (and `--name`); `--module NAME=TAG`; `--version`, which
+    `release.yml` uses. `builtFrom` is each image's revision label;
+  - `check`: schema; every image of `affects.toml` and no other; each digest equals `:<commit>`;
+    each source label is kn-dev and each revision label is `builtFrom`; each `builtFrom` is
+    `platform.commit` or an ancestor of it with none of the image's inputs changed between them,
+    re-run through `affected.py`; kn-cli's served files; each module's tag, commit, digest and SDK
+    pin; compose images and image variables; the Playwright pin; the conformance probe's copy of
+    kn-notify's manifest version;
   - `env`, `get`, `stack-files` and phase selection;
-  - the OCI verifier (`candidate_images.py`, `candidate_registry.py`, renamed `oci_verify.py`).
+  - the OCI verifier (`candidate_images.py`, `candidate_registry.py`), renamed
+    `scripts/oci_verify.py`.
 - **`distribution.py` drops:**
   - library discovery and tag peeling, the one-tag-per-library rule, and the check that a service
     links one tag of another;
   - `kn/Cargo.toml`/`Cargo.lock` reads at the kn commit;
   - the component catalog and setup copy skew checks (D6);
-  - the Image-job log fallback for digests: kn-dev's own token reads its own packages;
+  - the Image-job log fallback for digests: registry access is `GHCR_TOKEN` or `GITHUB_TOKEN`,
+    else `gh auth token`, and there is no CI-log fallback;
   - candidate mode, which follows below.
+- **Repository access.** `distribution.yml` and `gate.yml` run `check` with the job's own token
+  (`packages: read`) plus two read-only deploy keys, `KN_BILLING_DEPLOY_KEY` (kn-billing) and
+  `KN_SDK_RUST_DEPLOY_KEY` (the kn-sdk-rust mirror). `KN_DISTRIBUTION_REPO` and
+  `KN_IMAGE_TAG_PREFIX` point the tool at another repository and tag prefix (the rehearsal's
+  `rehearsal-`).
 - **The p2/39 candidate machinery is retired.** Every main commit already is a source candidate:
   one source graph, its CI on that commit and its images built from it. These go:
   - `candidate_sources.py`, `candidate_metadata.py`, `candidate_ci.py`, `candidate_actions.py`,
@@ -445,14 +535,18 @@ tests of the commit they run from. They now also run that commit's images (D8). 
   - `source-candidate.yml`, `source-verification.yml`;
   - `.github/actions/verify-candidate-source` and `publish-candidate`;
   - the `candidates/` files, which are kept in git history.
-  `candidates/evidence/` is history and moves under `reports/`.
+  `candidates/evidence/` is history and moved to `reports/candidates-evidence/`.
 - **Platform releases.**
   - `release.yml` (`workflow_dispatch`, `main` only) takes a commit whose `distribution.yaml` gate
     passed.
-  - It tags `platform/v<YYYY>.<MM>.<n>`, for example `platform/v2026.11.1`. That is CalVer: a
-    platform is a dated set, and nobody does semver arithmetic on it.
-  - It adds `:platform-v2026.11.1` to every image, and opens the PR that writes `version` into
-    `distribution.yaml`.
+  - It requires a successful `gate.yml` push run on that very commit, and a commit that is not
+    already a platform release.
+  - It tags `platform/v<YYYY>.<M>.<n>`, the n-th platform of the month, for example
+    `platform/v2026.11.1`. The month has no leading zero. That is CalVer: a platform is a dated
+    set, and nobody does semver arithmetic on it.
+  - It adds `:platform-v2026.11.1` to every image `distribution.yaml` pins, by digest (`crane
+    tag`), and opens the PR that writes `platform.version` into `distribution.yaml`
+    (`distribution.py pin --version`).
   - The `phase-N` tags stay as they are.
 - **Gone:** per-service versions and tags (kn-core `v0.57.0` etc.), `pin-only.sh` and its rule 10
   exception, the batched kn-core release ritual (memory `kn-core-batched-releases`) and Renovate for
@@ -462,9 +556,12 @@ tests of the commit they run from. They now also run that commit's images (D8). 
 
 External authors (R5) keep a stable, versioned SDK:
 
-- **Rust.** `sdk-release.yml` (`workflow_dispatch`, main only, input `version`):
-  1. bumps every `kn-sdk-rust/crates/*` `version` in a PR;
-  2. after merge, runs `semver-checks` against the last `sdk-rust/v*` tag;
+- **Rust.** `sdk-release.yml` (`workflow_dispatch`, main only, inputs `sdk` and `version`) is
+  dispatched twice with the same inputs:
+  1. while main's SDK is at another version, it opens the PR that bumps every
+     `kn-sdk-rust/crates/*` `version` (`scripts/sdk_version.py bump`) and stops;
+  2. once that PR is merged, it runs `semver-checks` against the last `sdk-rust/v*` tag (the
+     imported `kn-sdk-rust/v*` tags before the first one);
   3. tags kn-dev `sdk-rust/v<version>`;
   4. runs the mirror export (D13) and pushes the mirror commit and tag `v<version>` to
      `kelta-io/kn-sdk-rust`;
@@ -472,18 +569,21 @@ External authors (R5) keep a stable, versioned SDK:
 
   Module repos keep `git = "https://github.com/kelta-io/kn-sdk-rust", tag = "vX"`. Their manifests
   and lockfiles see no change in shape.
-- **Web.** `sdk-release.yml` with `sdk: web`:
-  1. bumps `kn-sdk-web/packages/*` versions;
-  2. tags `sdk-web/v<version>`;
+- **Web.** `sdk-release.yml` with `sdk: web`, dispatched twice the same way:
+  1. opens the PR that bumps `kn-sdk-web/packages/*` versions;
+  2. after merge, runs the release check (`sdk-web-release-check.yml`'s, here before the tag: a tag
+     the job's token pushes triggers no workflow) and tags `sdk-web/v<version>`;
   3. exports to `kelta-io/kn-sdk-web` with `workspace:*` rewritten to the exact versions
      (`pnpm pack` semantics) and tags `v<version>` there.
 
   Consumers outside the monorepo use `git+ssh://…kn-sdk-web.git#v<version>&path:/packages/<p>`,
   as kn-shell does today.
 
-  `gate.nodeSdk`'s installed-package probe stays as a CI job on the monorepo commit: it installs
-  `pnpm pack` tarballs of the packages into a scratch project. It no longer needs a
-  cross-repo artifact.
+  `gate.nodeSdk`'s installed-package probe stays in the gate. The gate host builds and packs
+  `@kn/sdk`'s Node package from its own checkout (`scripts/node_sdk_bundle.py`), after proving the
+  SDK's inputs did not change between `platform.commit` and that checkout. The runner revalidates
+  the bundle and installs it with no GitHub access (`scripts/node_sdk_probe.py`). It no longer
+  needs a cross-repo artifact.
 - **Unreleased SDK changes** are used immediately by the platform in the same commit. That is the
   point of the move. Releasing an SDK is needed only for external modules.
 
@@ -491,8 +591,10 @@ External authors (R5) keep a stable, versioned SDK:
 
 - **Context.** Each service's Dockerfile keeps its path (`kn-core/Dockerfile`, …) but builds with
   context `.`, the repo root, and a `.dockerignore` per image (`<Dockerfile>.dockerignore`, a
-  BuildKit feature) that admits only that image's inputs. Those are the same inputs `affects.yaml`
-  lists, and a test checks the two agree.
+  BuildKit feature) that admits only that image's inputs. `affects.toml` counts the Dockerfile and
+  its `.dockerignore` as the image's inputs, beside its package. No test compares a
+  `.dockerignore` with the package graph yet. The stand-in and the clock keep their own
+  directories as context.
 - **No private access.** Every `--mount=type=ssh,id=<repo>`, `url.insteadOf` and `github_token`
   BuildKit secret goes.
 - **Compose.** `compose.yaml`'s `kn-shell` build context becomes `./kn-shell` (with root context),
@@ -544,7 +646,7 @@ covers this.
       "allowed_merge_methods": ["squash", "merge"] }},
     {"type": "required_status_checks", "parameters": {
       "strict_required_status_checks_policy": false,
-      "required_status_checks": [{"context": "ci / Quality Gate", "integration_id": 15368}] }} ] }
+      "required_status_checks": [{"context": "Quality Gate", "integration_id": 15368}] }} ] }
 ```
 
 What this does:
@@ -560,7 +662,13 @@ What this does:
 - **Auto-merge is harmless.** On a security PR it waits for the approval, so it can stay enabled
   repo-wide. The "check the PR ~10 minutes after creating it" ritual goes, because a security PR
   with auto-merge on can no longer merge itself.
-- **`acceptance / Quality Gate`** folds into the one `ci / Quality Gate` (D7).
+- **The check's name is `Quality Gate`,** the job name GitHub reports for `ci.yml`'s job: a
+  workflow's own jobs report without the `ci / ` prefix that a reusable-workflow caller's jobs
+  had. `acceptance / Quality Gate` folds into it (D7).
+- The live ruleset (`gh api repos/kelta-io/kn-dev/rulesets/<id>`, read 2026-11-16) matches the
+  JSON above. GitHub also returns parameters the JSON does not set: `required_reviewers: []`,
+  `require_extra_approval_for_unattributed_changes: true`, `do_not_enforce_on_create: false` and a
+  disabled `dismissal_restriction`.
 
 **Craig cannot approve his own PRs, and today every agent PR is opened as `cklinker`.** GitHub
 never counts a PR author's approval. So the rule above alone would make every security PR
@@ -648,14 +756,42 @@ workflows. That keeps today's model.
 A part goes public as a **mirror repo**, never by making kn-dev public. Rule 0 already keeps every
 repo free of tenant data, and the license of core is still open (ROADMAP → Repos).
 
-- **Export.** `scripts/monorepo/export.sh <area> <out>` uses `git archive` of `<area>/`, dereferences
-  the listed symlinks and writes the area's standalone root files from templates in
-  `<area>/mirror/`: `Cargo.toml` with the SDK subset of `[workspace.dependencies]`, the toolchain,
-  `LICENSE`, and a README that says "mirror of kelta-io/kn-dev; PRs go there".
-  - It then generates the standalone lockfile and runs the area's tests in that tree.
-  - It commits onto the mirror's history with message `mirror: kn-dev@<sha>`, so the mirror has a
-    linear release history instead of the monorepo's. A first mirror commit continues the existing
-    kn-sdk-rust and kn-sdk-web history, so their old tags stay.
+- **Export.** `scripts/monorepo/export.sh <area> <out>` (`<area>` is `kn-sdk-rust` or
+  `kn-sdk-web`) writes `git archive` of `<area>/` at `KN_EXPORT_REF` (default `HEAD`), with every
+  symlink of `monorepo/symlinks.txt` dereferenced (`scripts/monorepo/export.py`). It adds the
+  area's standalone root files, from templates in `<area>/mirror/`:
+  - **kn-sdk-rust:** `Cargo.toml` (`mirror/Cargo.toml.in` plus the SDK subset of the root
+    `[workspace.dependencies]`), the root `rust-toolchain.toml`, `.config/nextest.toml`, and
+    `Cargo.lock`, the root lock trimmed by Cargo to the SDK, so the mirror builds the versions
+    the monorepo tested;
+  - **kn-sdk-web:** a copy of `kn-protocol/packages/protocol` (`@kn/sdk` imports
+    `@kn/protocol`), every `workspace:` range rewritten to the exact version (`pnpm pack`
+    semantics), `pnpm-workspace.yaml`, `.node-version` and a freshly resolved `pnpm-lock.yaml`;
+  - **both:** a README (`mirror/README.md`, "Mirror of kelta-io/kn-dev …; open issues and pull
+    requests on kn-dev", above the area's own README), the area's own `LICENSE`, and
+    `.github/CODEOWNERS` and `.gitignore` from `mirror/`.
+  - It then runs the area's tests in that tree (`KN_EXPORT_TEST`: `full`, the default; `check`;
+    `none`). The Rust tree runs nextest and the doc tests; the web tree runs `typecheck` and `test`.
+  - **The web export needs the full history and tags.** Its tests read release history (catalog
+    versions, the packed SDK's commit), so the export builds a throwaway git history: the latest
+    `sdk-web/v*` tag's tree (else the imported `kn-sdk-web/v*`), tagged `v<version>`, then the new
+    tree. In a shallow checkout it stops with an error, so every job that runs it checks out with
+    `fetch-depth: 0`.
+  - When `<out>` is a clone of the mirror, its tracked files are replaced by the tree and committed
+    as `mirror: kn-dev@<sha>`, so the mirror has a linear release history of its own. The first
+    mirror commits continued the existing kn-sdk-rust and kn-sdk-web history, so their old tags
+    stay. Tagging and pushing is `sdk-release.yml`'s (D9).
+- **The check.** `sdk-mirror-check.yml`, called as `ci.yml`'s `SDK mirror` job, exports and tests
+  each tree on every change that affects the SDK, and pushes nothing.
+- **The release push.** `sdk-release.yml` pushes the mirror commit and tag `v<version>` with
+  `KN_SDK_MIRROR_TOKEN`, a fine-grained token with contents write on the two mirrors only, and
+  pushes kn-dev's own `sdk-<sdk>/v<version>` tag with the job's `GITHUB_TOKEN`. The kn-dev tag is
+  on the commit the run checked out. **A release fails if `main` moves during the run:**
+  `GITHUB_TOKEN` cannot create a tag whose commit differs from `main` in workflow files. Dispatch
+  it again on the new `main`.
+- **Mirror rulesets.** Each mirror's `protect-main` ruleset has only `deletion` and
+  `non_fast_forward`: no required check and no review, so the release token can push the mirror
+  commit straight to `main`, and nobody can rewrite it.
 - **Mirrors today:** kn-sdk-rust and kn-sdk-web, both MIT, both private for now. Going public is a
   visibility flip plus `allow_forking`.
 - **Contributions** are PRs on kn-dev. Mirrors have issues and PRs disabled, and a CODEOWNERS of
@@ -676,7 +812,7 @@ repo free of tenant data, and the license of core is still open (ROADMAP → Rep
 | Every `vendor-*.sh`, `SOURCE` file and byte-equality check between platform repos | D6 |
 | `KN_DEPLOY_KEYS` & co., Dockerfile SSH mounts, `GH_TOKEN` for stack builds | D10, D11 |
 | Renovate for internal `@kn/*` and `kn-*` | workspace dependencies |
-| The separate `acceptance / Quality Gate` required check | folded into `ci / Quality Gate` |
+| The separate `acceptance / Quality Gate` required check | folded into `Quality Gate` |
 | kn-protocol's npm lockfile | pnpm workspace (D5) |
 
 ## 5. Open questions for Craig
@@ -725,7 +861,7 @@ weaker proof.
 | T6 | No `vendor-*.sh`, no `SOURCE` file, no `git+ssh://…kelta-io` in any `package.json`, no `type=ssh` in any Dockerfile | `Guards` job |
 | T7 | Every D6 generate-and-diff check runs, and each removed byte-equality check is named in the PR with the test that replaces it | `protocol` job; PR body |
 | T8 | `cargo nextest run --workspace` (all shards) and `pnpm -r test` / `test:browser` are green on the cut-over commit | `ci.yml`, `nightly.yml` |
-| T9 | `affected.py` unit tests: a docs path → nothing; `kn-sdk-rust/crates/kn-db` → sdk, core, identity, edge, notify, kn; a symlinked `kn-protocol/modules/…` file → its readers; a root file → everything; script failure → everything | `scripts/affected_test.py` |
+| T9 | `affected.py` unit tests: a docs path → nothing; `kn-sdk-rust/crates/kn-db` → sdk, core, identity, edge, notify, kn; a symlinked `kn-protocol/modules/…` file → its readers; a root file → everything; script failure → everything | `scripts/test_affected.py` |
 | T10 | Timing table for the four D7.2 cases, from rehearsal and the first week | spec §M step 2 note, PR |
 | T11 | Every image `:<cut-over commit>` exists, each `.source` label is kn-dev, and each `.revision` is an ancestor with no input change | `distribution.py check` on the new-form `distribution.yaml`: passed 2026-11-16. `check` reported "distribution.yaml matches kn-dev, the registries and the stacks" on the phase-5 pin (#609). |
 | T12 | **The gate passes** on the cut-over distribution, both topologies (Q5) | `gate.yml` |
