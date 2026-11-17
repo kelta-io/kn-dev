@@ -192,7 +192,7 @@ Each row is a job today's CLI does, with the reference that shows it. §3 says h
 None for Craig: every choice above is a design call (README → Design calls 8). The two calls a
 reviewer is most likely to question, with the reason kept:
 
-- **`flow-runs` instead of `flows run`** (C15): slice 20 generates `kelta flows …` from the config
+- **`flow-runs` instead of `flows run`** (C15): slice 20 generates `kelta config flows …` from the config
   type, and a fixed verb inside a generated group would shadow a future config action.
 - **`tokens create --expires-in` defaults to 30 days, not 90** (C27): the server's
   `pat.max-lifetime-days` decides the maximum, and a default above a tenant's maximum would fail
@@ -222,7 +222,7 @@ records every request, so a test asserts "no request".
 | C9 | `commands/records/coerce.test.ts › each field type coerces`, `› null on every type`, `› a bad integer, number or boolean is INVALID_VALUE`, `› a reference becomes a relationship with its target type`, `› UNKNOWN_FIELD names the nearest fields and sends nothing`, `› a systemMaintained field is FIELD_NOT_WRITABLE`, `› --data splits attributes and relationships and --set wins`; `commands/records/definition.test.ts › one definition read per run, no cache`, `› an unknown collection is exit 4` |
 | C10, R1, R7 | `commands/records/filter.test.ts › field=value and field.op=value`, `› an unknown filter field is UNKNOWN_FIELD`, `› no = or an empty part is exit 2`, `› operator and value are sent as given`, `› sort, fields and include` |
 | C11 | `commands/records/secret.test.ts › a writeOnly or secret field refuses --set`, `› --set-stdin reads one line without echo`, `› the value is in no output, verbose line or error` (a canary through `credentials/leaks.test.ts`) |
-| C12, R4, R5 | `commands/records/write.test.ts › create posts, update patches only the given fields`, `› --if-match sends If-Match and STALE_WRITE is exit 5`, `› delete asks, --yes skips, no terminal refuses`, `› a read-only collection gets the server's 403`, `› a config collection write notes kelta <type> apply` |
+| C12, R4, R5 | `commands/records/write.test.ts › create posts, update patches only the given fields`, `› --if-match sends If-Match and STALE_WRITE is exit 5`, `› delete asks, --yes skips, no terminal refuses`, `› a read-only collection gets the server's 403`, `› a config collection write notes kelta config <type> apply` |
 | C13, R6 | `commands/records/search.test.ts › filter[text] and page[size]`, `› no client length check`, `› the text columns` |
 | C14 | `commands/records/help.test.ts › help lists writable fields with a session`, `› help without a session prints the static help and a hint`, `› help never refreshes or fails` |
 | C15 | `commands/flowRuns/start.test.ts › a name resolves to the flow id`, `› an unknown flow is FLOW_NOT_FOUND`, `› --test sends test: true` |
