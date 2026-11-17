@@ -371,6 +371,7 @@ impl Fixture {
         crate::Actor::User {
             tenant_id: self.tenant,
             user_id: uuid::Uuid::now_v7(),
+            via: None,
         }
     }
 

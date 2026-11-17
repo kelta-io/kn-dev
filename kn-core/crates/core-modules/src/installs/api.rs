@@ -759,7 +759,9 @@ async fn assemble(
     // C5, C9–C12, C25: grants, capabilities, egress, credentials, ports, the UI, widening.
     let declared = target.map(|t| grants::declared(&t.manifest)).unwrap_or_default();
     // Kn-dev spec p5/01 C2, C3: what the module may use for a caller, and its acting routes.
-    let delegated = target.map(|t| grants::declared_delegated(&t.manifest)).unwrap_or_default();
+    let delegated = target
+        .map(|t| grants::declared_delegated(&t.manifest))
+        .unwrap_or_default();
     let mut widened = Vec::new();
     let consent = match target {
         Some(t) => {
@@ -771,16 +773,9 @@ async fn assemble(
                 .ok()
                 .flatten()
                 .is_some_and(|file| file.routes.iter().any(|route| route.acts_for));
-            let declares_delegated = grants::declares_delegated(&t.manifest);
             blockers.extend(grants::check_delegated(&delegated, &catalog));
             blockers.extend(grants::bound_delegated(&delegated, &catalog, &owned, &planned.access));
-            if declares_delegated && !acting {
-                warnings.push(Finding::at(
-                    "DELEGATED_UNUSED",
-                    "The version declares delegated grants but no route acts for its callers".to_owned(),
-                    "/permissions/delegated",
-                ));
-            }
+            warnings.extend(grants::delegated_unused(&t.manifest, acting));
             // Kn-dev spec p4/13 C3: one writer of `user-entitlements` per tenant, every install
             // counted, read in this transaction (the apply's, under the tenant guard).
             let installs = store::all(session.tx()).await.map_err(|e| versions::internal(&e))?;
@@ -905,8 +900,8 @@ async fn assemble(
             });
             // Kn-dev spec p5/01 C3, C4: `consent.delegated` when the version declares delegated
             // grants or has an acting route (`API_ACCESS` alone then), so the digest covers it.
-            if declares_delegated || acting {
-                consent["delegated"] = grants::consent(&delegated, &catalog, &owned);
+            if let Some(delegated) = grants::delegated_consent(&t.manifest, acting, &catalog, &owned) {
+                consent["delegated"] = delegated;
             }
             consent
         }
@@ -1192,6 +1187,7 @@ async fn refused(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let result: Result<(), ApiError> = async {
         let mut tx = state.db().begin_tenant(&caller.tenant.scope()).await?;
@@ -1841,6 +1837,7 @@ async fn apply_in(
     let actor = Actor::User {
         tenant_id: session.caller().tenant.id,
         user_id: actor_id,
+        via: None,
     };
     let client = session.caller().client.clone();
     let target = audit_target(install_id, module_id, &version.version);
@@ -2120,6 +2117,7 @@ async fn set_settings(
         let actor = Actor::User {
             tenant_id: caller.tenant.id,
             user_id: caller.principal.user_id,
+            via: None,
         };
         store::set_settings(&mut tx, id, &Value::Object(values.clone()), caller.principal.user_id).await?;
         let details = kn_audit::details::TenantModuleSettingsChanged {
@@ -2294,6 +2292,7 @@ async fn disable(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let details = TenantModuleDisabled {
         module_id: install.module_id.clone(),
@@ -2462,6 +2461,7 @@ async fn enable(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let details = TenantModuleEnabled {
         module_id: install.module_id.clone(),

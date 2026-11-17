@@ -112,7 +112,14 @@ pub(super) struct StandIn {
     /// Takes over the connection of each request it claims (kn-dev spec p4/06's route calls: a
     /// stream, a socket, a raw answer), after the request is recorded.
     pub(super) script: Arc<Mutex<Option<Script>>>,
+    /// Picks the answer of each request it claims, after the request is recorded; `None` (or no
+    /// responder) leaves it to [`StandIn::answer`]. Kn-dev spec p5/01: the identity stand-in
+    /// answers a delegation grant with a delegated token.
+    pub(super) respond: Arc<Mutex<Option<Respond>>>,
 }
+
+/// A request's answer, picked by the request: `None` leaves it to [`StandIn::answer`].
+pub(super) type Respond = Arc<dyn Fn(&Seen) -> Option<Answer> + Send + Sync>;
 
 /// The module's TLS connection, as a script gets it.
 pub(super) type ModuleStream = tokio_rustls::server::TlsStream<tokio::net::TcpStream>;
@@ -179,6 +186,7 @@ pub(super) async fn https_module_on(ip: IpAddr, answer: Answer) -> StandIn {
         seen: Arc::default(),
         answer: Arc::new(Mutex::new(answer)),
         script: Arc::default(),
+        respond: Arc::default(),
     };
     let serving = stand_in.clone();
     tokio::spawn(async move {
@@ -215,6 +223,7 @@ pub(super) async fn identity(answer: Answer) -> StandIn {
         seen: Arc::default(),
         answer: Arc::new(Mutex::new(answer)),
         script: Arc::default(),
+        respond: Arc::default(),
     };
     let serving = stand_in.clone();
     tokio::spawn(async move {
@@ -224,8 +233,14 @@ pub(super) async fn identity(answer: Answer) -> StandIn {
                 let Some(seen) = read_request(&mut tcp).await else {
                     return;
                 };
+                let picked = serving
+                    .respond
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .and_then(|respond| respond(&seen));
                 serving.seen.lock().unwrap().push(seen);
-                let answer = serving.answer.lock().unwrap().clone();
+                let answer = picked.unwrap_or_else(|| serving.answer.lock().unwrap().clone());
                 tokio::time::sleep(answer.delay).await;
                 let _ = tcp.write_all(answer.render().as_bytes()).await;
                 let _ = tcp.shutdown().await;

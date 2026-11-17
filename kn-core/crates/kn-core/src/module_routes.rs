@@ -53,10 +53,10 @@ use core_authz::records::{Identity, RecordCaller};
 use core_modules::admission::{self, InstallCall};
 use core_modules::api::ModulesState;
 use core_modules::call::{CallClient, CallError, Delegation, Install, PUBLIC_BASE_URL, RouteCall};
-use core_modules::token::Source;
 use core_modules::health::{self, Count};
 use core_modules::route_answer::{self, Invalid, Refused, Rules};
 use core_modules::routes::Served;
+use core_modules::token::Source;
 use core_settings::api::RequestHead;
 use futures::StreamExt as _;
 use kn_db::Db;
@@ -392,6 +392,12 @@ impl ModuleRoutes {
     pub fn in_flight(&self) -> u64 {
         self.inner.in_flight.open()
     }
+
+    /// The module call client, for tests to observe its token caches and to empty them.
+    #[cfg(test)]
+    pub(crate) fn calls(&self) -> Option<&CallClient> {
+        self.inner.calls.as_ref()
+    }
 }
 
 /// Adds the proxy: one handler for every method a module route may declare (`HEAD` arrives on
@@ -619,24 +625,27 @@ impl ModuleRoutes {
             (Some(Amr::Oidc), Some(Credential::AccessToken { jti, expires_at })) => {
                 Source::AccessToken { jti, expires_at }
             }
-            (Some(Amr::Pat), Some(Credential::Pat { id, expires_at })) => {
-                let live = core_identity_data::pats::get(tx, user, id)
-                    .await
-                    .map_err(|e| ApiError::busy(&e.to_string()))?
-                    .is_some_and(|token| token.expires_at > jiff::Timestamp::now());
-                if !live {
-                    return Err(ApiError::unauthorized().into());
-                }
-                Source::Pat { id, expires_at }
-            }
+            (Some(Amr::Pat), Some(Credential::Pat { id, expires_at })) => Source::Pat { id, expires_at },
             _ => return Err(ApiError::unauthorized().into()),
         };
+        // A revoked source drops its cached tokens (C10 (4)), a PAT's too: its marker is checked
+        // before the table, which refuses a PAT that is not the caller's without dropping
+        // anything of its owner's.
         let marker = source.marker();
         if self.inner.streams.is_revoked(&marker) {
             if let Some(calls) = &self.inner.calls {
                 calls.tokens().drop_source(&marker);
             }
             return Err(ApiError::unauthorized().into());
+        }
+        if let Source::Pat { id, .. } = &source {
+            let live = core_identity_data::pats::get(tx, user, *id)
+                .await
+                .map_err(|e| ApiError::busy(&e.to_string()))?
+                .is_some_and(|token| token.expires_at > jiff::Timestamp::now());
+            if !live {
+                return Err(ApiError::unauthorized().into());
+            }
         }
         Ok(Delegation {
             caller: user,
@@ -649,9 +658,10 @@ impl ModuleRoutes {
     async fn admit(&self, head: &RequestHead, body: Body) -> Result<Admission, Refusal> {
         let inner = &self.inner;
         let gate = &inner.gate;
-        // (1) The assertion, as on every route; never a module's own principal token.
+        // (1) The assertion, as on every route; never a module's own principal token, and never a
+        // module acting for its caller (kn-dev spec p5/01 C12): no module makes another act.
         let identity = gate.identify(head).await?;
-        if identity.is_service() {
+        if identity.is_service() || identity.is_delegated() {
             return Err(Refusal::forbidden());
         }
         // (2) The rest goes on a request line: an encoded separator would not survive it.
@@ -1450,7 +1460,17 @@ mod tests {
     /// claim has no `actsFor` member.
     #[test]
     fn route_claim_carries_acts_for() {
-        let claim = |acts| route_claim("k", "https://api.example.com", "/t/modules/m/k", None, "https://api.example.com/t", None, acts);
+        let claim = |acts| {
+            route_claim(
+                "k",
+                "https://api.example.com",
+                "/t/modules/m/k",
+                None,
+                "https://api.example.com/t",
+                None,
+                acts,
+            )
+        };
         let signed = serde_json::to_value(claim(true)).unwrap();
         assert_eq!(signed["actsFor"], "caller");
         let signed = serde_json::to_value(claim(false)).unwrap();

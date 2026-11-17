@@ -311,6 +311,7 @@ async fn an_apply_decides_on_the_pinned_principal(pool: PgPoolOptions, connect: 
     let actor = Actor::User {
         tenant_id: h.b.id,
         user_id: user,
+        via: None,
     };
 
     // The step removes the permission this write needs; the next step still passes.
@@ -379,6 +380,7 @@ async fn a_mixed_plan_checks_the_last_administrator_at_commit(pool: PgPoolOption
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     apply
         .update(
@@ -447,6 +449,7 @@ async fn an_apply_reads_the_frozen_definitions(pool: PgPoolOptions, connect: PgC
     let actor = Actor::User {
         tenant_id: h.b.id,
         user_id: h.b.admin,
+        via: None,
     };
     let body = json!({"scope": "tenant", "key": "ui.views.max-bytes", "value": 40});
     let refused = create(&h, &apply, &mut tx, &actor, "setting-values", body).await;

@@ -118,16 +118,19 @@ fn kernel_matches_reference() {
                 expected["readOnly"] = json!(false);
                 field_mut(&mut expected, "name").insert("unique".into(), json!(true));
                 field_mut(&mut expected, "isSystem").insert("systemMaintained".into(), json!(true));
-                // Kn-dev spec p4/02 C15: the service profile's flag is new.
+                // Kn-dev spec p4/02 C15: the service profile's flag is new; kn-dev spec p5/01
+                // C6: so is the delegation profile's.
                 let profiles = reference_shape(&kernel(&registry, "profiles"));
-                let flag = profiles["fields"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .find(|f| f["name"] == "servicePrincipal")
-                    .unwrap()
-                    .clone();
-                expected["fields"].as_array_mut().unwrap().push(flag);
+                for name in ["servicePrincipal", "delegation"] {
+                    let flag = profiles["fields"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|f| f["name"] == name)
+                        .unwrap()
+                        .clone();
+                    expected["fields"].as_array_mut().unwrap().push(flag);
+                }
             }
             // C23: system-maintained here. Spec p1/08 (spec p1/07 C19): `path` and
             // `currentVersion` are platform-set, so a revert leaves them out.

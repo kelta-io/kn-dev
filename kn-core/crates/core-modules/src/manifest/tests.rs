@@ -66,10 +66,11 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        35,
+        36,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
-         C19 the three collection-name ones (a leading hyphen, a space, upper case)"
+         C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \
+         `delegated-api-access`"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -92,13 +93,66 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        10,
-        "the eight earlier examples and spec p4/13 C19's two hyphenated collection names"
+        11,
+        "the eight earlier examples, spec p4/13 C19's two hyphenated collection names and spec p5/01 C2's \
+         `with-delegated`"
     );
     for (name, want) in &valid {
         let raw = std::fs::read(examples("valid").join(format!("{name}.json"))).unwrap();
         let source = source_of(want["source"].as_str().unwrap());
         check(&raw, source).unwrap_or_else(|p| panic!("{name}: {p:?}"));
+    }
+}
+
+/// Kn-dev spec p5/01 C2: `permissions.delegated` has the shape and the code checks of
+/// `permissions`, at its own pointers, and nothing else (no nested `delegated`).
+#[test]
+fn delegated_shape() {
+    let with = |delegated: Value| {
+        let mut document = base("tenant");
+        document["permissions"] = json!({ "delegated": delegated });
+        problems(&document, Source::Fetched)
+    };
+    assert!(with(json!({})).is_empty());
+    assert!(
+        with(json!({
+            "system": ["CUSTOMIZE_APPLICATION"],
+            "objects": [{ "collection": "gadgets", "actions": ["read", "edit"] }],
+            "fields": [{ "collection": "gadgets", "field": "cost", "visibility": "HIDDEN" }]
+        }))
+        .is_empty()
+    );
+    for (delegated, pointer, constraint) in [
+        (
+            json!({ "system": ["VIEW_SETUP", "API_ACCESS"] }),
+            "/permissions/delegated/system/1",
+            API_ACCESS_IMPLIED,
+        ),
+        (
+            json!({ "objects": [
+                { "collection": "gadgets", "actions": ["read"] },
+                { "collection": "gadgets", "actions": ["edit"] }
+            ] }),
+            "/permissions/delegated/objects/1/collection",
+            "unique",
+        ),
+        (
+            json!({ "fields": [
+                { "collection": "gadgets", "field": "cost", "visibility": "HIDDEN" },
+                { "collection": "gadgets", "field": "cost", "visibility": "READ_ONLY" }
+            ] }),
+            "/permissions/delegated/fields/1/field",
+            "unique",
+        ),
+        (json!({ "system": ["*"] }), "/permissions/delegated/system/0", "pattern"),
+        (
+            json!({ "delegated": {} }),
+            "/permissions/delegated/delegated",
+            "additionalProperties",
+        ),
+    ] {
+        let found = with(delegated.clone());
+        assert!(invalid_at(&found, pointer, constraint), "{delegated}: {found:?}");
     }
 }
 

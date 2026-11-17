@@ -403,6 +403,7 @@ async fn capacity_unavailable_before_lookup_has_uniform_503(pool: PgPoolOptions,
         &WriteActor::User {
             tenant_id: f.a.id,
             user_id: f.a.admin,
+            via: None,
         },
         &attributes("closed"),
         Limits::default(),
@@ -426,6 +427,7 @@ async fn audit_persistence_failure_rolls_back_action(pool: PgPoolOptions, connec
         &WriteActor::User {
             tenant_id: f.a.id,
             user_id: f.a.admin,
+            via: None,
         },
         &attributes("gone"),
         Limits::default(),
@@ -541,6 +543,7 @@ async fn pat_churn_past_the_limit_answers_429_and_commits_nothing(pool: PgPoolOp
     let actor = WriteActor::User {
         tenant_id: f.a.id,
         user_id: f.a.admin,
+        via: None,
     };
     let mut tx = f.db.begin_tenant(&f.a.scope).await.unwrap();
     let first = pats::mint(

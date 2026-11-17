@@ -152,6 +152,7 @@ async fn act(
     let actor = Actor::User {
         tenant_id: caller.tenant.id,
         user_id: caller.principal.user_id,
+        via: None,
     };
     let details = Details {
         module_id: install.module_id.clone(),

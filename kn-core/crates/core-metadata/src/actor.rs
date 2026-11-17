@@ -271,6 +271,11 @@ pub enum Actor {
         tenant_id: TenantId,
         /// The user.
         user_id: Uuid,
+        /// The module install's service principal the user acted through (kn-dev spec p5/01
+        /// C17): set only by core-authz from a verified `act` claim (or a run a delegated request
+        /// started, C21), never from a body. The write stays the user's: `createdBy`, `updatedBy`
+        /// and a default owner are `user_id`; history and the record event name both.
+        via: Option<Uuid>,
     },
     /// An anonymous visitor of a tenant with guest grants (spec p2/25): an API caller, judged by
     /// the same hooks as a user, who stamps nothing and owns nothing.
@@ -301,7 +306,16 @@ impl Actor {
     /// `NULL` (C27), so a foreign user id never lands in another tenant's rows.
     pub fn stamp(&self, tenant: TenantId) -> Option<Uuid> {
         match self {
-            Actor::User { tenant_id, user_id } if *tenant_id == tenant => Some(*user_id),
+            Actor::User { tenant_id, user_id, .. } if *tenant_id == tenant => Some(*user_id),
+            _ => None,
+        }
+    }
+
+    /// The service principal stamped into `changed_via` and set as the envelope's `via` (kn-dev
+    /// spec p5/01 C17): only beside a user [`Actor::stamp`] stamps, so it is never a foreign id.
+    pub fn stamp_via(&self, tenant: TenantId) -> Option<Uuid> {
+        match self {
+            Actor::User { tenant_id, via, .. } if *tenant_id == tenant => *via,
             _ => None,
         }
     }
@@ -354,6 +368,7 @@ mod tests {
         let user = Actor::User {
             tenant_id: tenant,
             user_id,
+            via: None,
         };
         assert_eq!(user.stamp(tenant), Some(user_id));
         assert_eq!(
@@ -375,6 +390,32 @@ mod tests {
             ChangeSource::Import
         );
         assert!(user.is_api_caller() && !admin.is_api_caller() && !Actor::MIGRATE.is_api_caller());
+    }
+
+    /// Kn-dev spec p5/01 C17: `via` is stamped only beside the user it acted for, in that user's
+    /// tenant, and the write stays the user's (`API`). No body can set it: `Actor` has no
+    /// `Deserialize`, and core-authz sets `via` only from a verified `act` claim.
+    #[test]
+    fn via_only_from_a_verified_act() {
+        let tenant = TenantId::generate();
+        let (user_id, principal) = (Uuid::now_v7(), Uuid::now_v7());
+        let delegated = Actor::User {
+            tenant_id: tenant,
+            user_id,
+            via: Some(principal),
+        };
+        assert_eq!(delegated.stamp(tenant), Some(user_id), "the write is the caller's");
+        assert_eq!(delegated.stamp_via(tenant), Some(principal));
+        assert_eq!(delegated.stamp_via(TenantId::generate()), None);
+        assert_eq!(delegated.data_change_source(), ChangeSource::Api);
+        let own = Actor::User {
+            tenant_id: tenant,
+            user_id,
+            via: None,
+        };
+        assert_eq!(own.stamp_via(tenant), None);
+        assert_eq!(Actor::MIGRATE.stamp_via(tenant), None);
+        assert_eq!(Actor::Guest { tenant_id: tenant }.stamp_via(tenant), None);
     }
 
     /// Spec p2/25 C3: a guest is an API caller, so every hook that judges callers judges it.

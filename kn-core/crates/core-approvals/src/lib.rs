@@ -225,7 +225,19 @@ pub(crate) fn writes<'a>(
     user: Option<Uuid>,
 ) -> Request<'a> {
     match (user, tenant) {
-        (Some(user), Some(tenant)) => Request::approval_outcome(request, tenant, user, context.correlation_id),
+        (Some(user), Some(tenant)) => {
+            // Kn-dev spec p5/01 C21: an answer given through a module acting for `user` records
+            // that module's principal beside the user.
+            let via = match context.actor {
+                Actor::User {
+                    tenant_id,
+                    user_id,
+                    via,
+                } if *tenant_id == tenant && *user_id == user => *via,
+                _ => None,
+            };
+            Request::approval_outcome(request, tenant, user, via, context.correlation_id)
+        }
         _ => Request::platform(PlatformWriter::APPROVALS, context.correlation_id, None),
     }
 }

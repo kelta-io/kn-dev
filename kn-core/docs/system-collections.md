@@ -120,6 +120,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `description` | `STRING` | `description` |  | Free-text description of what this record is for. |
 | `isSystem` | `BOOLEAN` | `is_system` | system-maintained, default `false` | Whether the row ships with the platform and cannot be deleted. |
 | `servicePrincipal` | `BOOLEAN` | `service_principal` | system-maintained, default `false` | Whether the profile is a module install's service profile, which only its module changes. |
+| `delegation` | `BOOLEAN` | `delegation` | system-maintained, default `false` | Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it. |
 
 ## `collections`
 
@@ -271,6 +272,7 @@ Audit events · table `audit_event` · core package · kind `log` · tenancy `te
 | `occurredAt` | `DATETIME` | `occurred_at` | required | When the action happened. |
 | `actorType` | `STRING` | `actor_type` | required, ≤ 20 chars | user, platform-admin, operator, system or anonymous. |
 | `actor` | `LOOKUP` → `users` | `actor_id` |  | The acting user; null unless actorType is user. |
+| `actorVia` | `LOOKUP` → `users` | `actor_via_id` |  | The module install's service principal the actor acted through with a delegated token (kn-dev spec p5/01 C18); null otherwise. |
 | `actorLogin` | `STRING` | `actor_login` | ≤ 320 chars | The typed login, on sign-in.failed only. |
 | `user` | `LOOKUP` → `users` | `user_id` |  | The account the event is about. |
 | `targetType` | `STRING` | `target_type` | ≤ 50 chars |  |
@@ -408,6 +410,7 @@ Immutable: `name`.
 | `dataActions` | `JSON` | `data_actions` | default `[]` | The record actions (read, create, edit, delete) holding the permission grants on every data collection. |
 | `copies` | `JSON` | `copies` | default `[]` | Qualified fields (`<collection>.<field>`) whose values this permission's route serves as stored copies. A profile with any of them HIDDEN loses the permission (kn-dev spec p2/24 → Copies). Refused on a permission a collection names in readPermission or writePermission. |
 | `serviceGrantable` | `BOOLEAN` | `service_grantable` | default `true` | False: a module's service principal is never granted it, so a module's consent cannot ask for it (kn-dev spec p4/02 C15a). False on the permissions that would let a principal create a credential or an identity, change another user, or act as one. Code reads the flag from the embedded catalog, never from this row. |
+| `delegationGrantable` | `BOOLEAN` | `delegation_grantable` | default `true` | False: a module never uses it for a caller, so a version's permissions.delegated cannot ask for it (kn-dev spec p5/01 C2). False on every platformOnly permission and on each one that lets its holder create a credential or a standing authority that outlives the delegated token. Code reads the flag from the embedded catalog, never from this row. |
 
 ## `profile-system-permissions`
 
@@ -892,6 +895,7 @@ Immutable: `flow`, `input`, `test`, `mode`, `retryOf`, `collection`, `record`.
 | `output` | `JSON` | `output` | system-maintained | The final run state of a SUCCEEDED run. |
 | `error` | `JSON` | `error` | system-maintained | Why a FAILED run failed (kn-protocol flow-run-error.v1): {name, cause}. |
 | `actor` | `LOOKUP` → `users` | `actor_id` | system-maintained | The user the run acts as (C14). |
+| `actorVia` | `LOOKUP` → `users` | `actor_via` | system-maintained | The module install's service principal the run's actor acts through, on a run a delegated request started (kn-dev spec p5/01 C21): every step is decided for the actor and the install's delegation profile. Null otherwise. |
 | `actorSource` | `STRING` | `actor_source` | system-maintained, ≤ 10 chars, pattern `^(CALLER\|RUN_AS\|ORIGINAL\|PARENT\|WRITER)$` | Why it acts as that user: CALLER, RUN_AS, ORIGINAL, PARENT or WRITER (the writer of the record change that started a record run, kn-dev spec p3/07 C5). |
 | `queuedAt` | `DATETIME` | `queued_at` | system-maintained | When the run was queued. |
 | `startedAt` | `DATETIME` | `started_at` | system-maintained | When its first state ran. |
@@ -1231,6 +1235,7 @@ Module applies · table `tenant_module_apply` · core package · kind `log` · t
 | `removeData` | `BOOLEAN` | `remove_data` |  | Whether an uninstall removed the module's data. |
 | `allowDestructive` | `BOOLEAN` | `allow_destructive` |  | Whether the apply allowed destructive steps. |
 | `grants` | `JSON` | `grants` | required | The consented grants: {system, objects, fields}. |
+| `delegatedGrants` | `JSON` | `delegated_grants` |  | The consented delegated grants: {system, objects, fields} (kn-dev spec p5/01 C4). Null when the version declares none and has no acting route, and on an uninstall. |
 | `egress` | `JSON` | `egress` | required | The consented egress hosts. |
 | `credentials` | `JSON` | `credentials` | required | The consented credential reads: {key, type}. |
 | `capabilities` | `JSON` | `capabilities` | required | The consented capabilities: {kind, key}. |
@@ -1268,6 +1273,7 @@ Modules · table `tenant_module` · core package · kind `log` · tenancy `tenan
 | `noticeSequence` | `INTEGER` | `notice_sequence` | required | The sequence of the install's last lifecycle notice. |
 | `deliveredSequence` | `INTEGER` | `delivered_sequence` | required | The sequence of the last notice settled. |
 | `grants` | `JSON` | `grants` | required | The service principal's current grants, API_ACCESS included: {system, objects, fields}. |
+| `delegatedGrants` | `JSON` | `delegated_grants` |  | What the module may use for a caller on its acting routes, API_ACCESS included: {system, objects, fields} (kn-dev spec p5/01 C4). Null for a version that declares no permissions.delegated and has no acting route. |
 | `settings` | `JSON` | `settings` | required | The install's own setting values by key (kn-dev spec p4/04 C20); the read also shows resolvedSettings and health. |
 | `installedAt` | `DATETIME` | `installed_at` | required | When the install was applied. |
 | `upgradedAt` | `DATETIME` | `upgraded_at` |  | When the last upgrade was applied. |

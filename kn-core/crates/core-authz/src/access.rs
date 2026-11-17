@@ -359,23 +359,78 @@ pub async fn load(
         grants.held.insert(MANAGE_TENANTS.to_owned());
     }
     if let Some(profile) = principal.profile_id {
-        grants.objects = object_grants(tx, tenant, profile).await?;
-        let rows: Vec<(String, String, String)> = sqlx::query_as(FIELD_GRANTS)
-            .bind(tenant)
-            .bind(profile)
-            .fetch_all(tx.conn())
-            .await?;
-        for (collection, field, visibility) in rows {
-            if let Some(visibility) = Visibility::parse(&visibility) {
-                grants.fields.entry(collection).or_default().insert(field, visibility);
-            }
+        (grants.objects, grants.fields) = profile_grants(tx, tenant, profile).await?;
+        // Kn-dev spec p5/01 C11: a delegated request's object grants are both sides', and each
+        // field's visibility is the stricter of the two.
+        if let Some(delegation) = principal.delegation {
+            let (objects, fields) = profile_grants(tx, tenant, delegation.profile_id).await?;
+            grants.objects = meet_objects(&grants.objects, &objects);
+            grants.fields = meet_fields(&grants.fields, &fields);
         }
+    } else if principal.delegation.is_some() {
+        grants.objects.clear();
     }
     Ok(Inputs {
         catalog,
         collections,
         grants,
     })
+}
+
+type FieldGrants = BTreeMap<String, BTreeMap<String, Visibility>>;
+
+async fn profile_grants(
+    tx: &mut TenantTx<'_>,
+    tenant: Uuid,
+    profile: Uuid,
+) -> Result<(BTreeMap<String, Crud>, FieldGrants), sqlx::Error> {
+    let objects = object_grants(tx, tenant, profile).await?;
+    let rows: Vec<(String, String, String)> = sqlx::query_as(FIELD_GRANTS)
+        .bind(tenant)
+        .bind(profile)
+        .fetch_all(tx.conn())
+        .await?;
+    let mut fields = FieldGrants::new();
+    for (collection, field, visibility) in rows {
+        if let Some(visibility) = Visibility::parse(&visibility) {
+            fields.entry(collection).or_default().insert(field, visibility);
+        }
+    }
+    Ok((objects, fields))
+}
+
+/// Each collection's actions both sides grant (kn-dev spec p5/01 C11).
+fn meet_objects(caller: &BTreeMap<String, Crud>, delegated: &BTreeMap<String, Crud>) -> BTreeMap<String, Crud> {
+    caller
+        .iter()
+        .filter_map(|(name, own)| {
+            let other = delegated.get(name)?;
+            Some((
+                name.clone(),
+                Crud {
+                    create: own.create && other.create,
+                    read: own.read && other.read,
+                    edit: own.edit && other.edit,
+                    delete: own.delete && other.delete,
+                },
+            ))
+        })
+        .collect()
+}
+
+/// Each field's stricter visibility of both sides (kn-dev spec p5/01 C11).
+fn meet_fields(caller: &FieldGrants, delegated: &FieldGrants) -> FieldGrants {
+    let mut met = caller.clone();
+    for (collection, fields) in delegated {
+        let entry = met.entry(collection.clone()).or_default();
+        for (field, visibility) in fields {
+            let current = entry.get(field).copied().unwrap_or(Visibility::Visible);
+            if visibility.tighter_than(current) {
+                entry.insert(field.clone(), *visibility);
+            }
+        }
+    }
+    met
 }
 
 async fn object_grants(

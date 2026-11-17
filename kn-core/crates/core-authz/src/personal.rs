@@ -94,6 +94,7 @@ impl<'a> Own<'a> {
         Actor::User {
             tenant_id: self.caller.tenant.id,
             user_id: self.owner(),
+            via: None,
         }
     }
 

@@ -733,7 +733,11 @@ mod tests {
     fn a_source_names_its_marker() {
         let id = Uuid::nil();
         assert_eq!(
-            Source::AccessToken { jti: "abc".into(), expires_at: 1 }.marker(),
+            Source::AccessToken {
+                jti: "abc".into(),
+                expires_at: 1
+            }
+            .marker(),
             kn_revocation::jwt_key("abc")
         );
         assert_eq!(

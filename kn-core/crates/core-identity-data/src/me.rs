@@ -42,9 +42,30 @@ pub struct Principal {
     pub system_permissions: BTreeMap<String, bool>,
     /// Whether the user holds an effective platform-admin grant.
     pub platform_admin: bool,
+    /// The install a delegated request acts through (kn-dev spec p5/01 C11): set only by
+    /// core-authz's admission of a verified `amr` `delegated` assertion, never from a body. When
+    /// set, `system_permissions` already holds only the intersection of both sides and
+    /// `platform_admin` is `false`; every object and field decision also asks the delegation
+    /// profile.
+    pub delegation: Option<Delegation>,
+}
+
+/// The second side of a delegated request (kn-dev spec p5/01 C6, C11): the install's service
+/// principal (the verified `act` claim) and its delegation profile, read server-side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Delegation {
+    /// The install's service principal: who the caller acts through.
+    pub principal_id: Uuid,
+    /// The install's delegation profile: a grant set only, held by no user.
+    pub profile_id: Uuid,
 }
 
 impl Principal {
+    /// The service principal a delegated request acts through; `None` on every other request.
+    pub fn via(&self) -> Option<Uuid> {
+        self.delegation.map(|delegation| delegation.principal_id)
+    }
+
     /// Whether the profile grants `permission` ([`MANAGE_TENANTS`] is the grant's).
     pub fn has(&self, permission: &str) -> bool {
         if permission == MANAGE_TENANTS {
@@ -137,6 +158,7 @@ mod tests {
             display_name: "a@example.com".into(),
             system_permissions: rows.iter().map(|(n, g)| ((*n).to_owned(), *g)).collect(),
             platform_admin,
+            delegation: None,
         }
     }
 

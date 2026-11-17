@@ -211,6 +211,7 @@ async fn concurrent_mints_respect_the_limit(pool: PgPoolOptions, connect: PgConn
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let h = &h;
     let results = futures::stream::iter(0..8)
@@ -396,6 +397,7 @@ async fn deactivation_revokes_tokens_in_the_write(pool: PgPoolOptions, connect: 
     let caller = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let refused = h
         .write_user(&h.a, &caller, Some(user), json!({"status": "ANONYMIZED"}))
@@ -434,16 +436,29 @@ async fn every_revoke_writes_pid_and_pat_markers(pool: PgPoolOptions, connect: P
     let (admin, admin_token) = h.mint(&user_tokens(&h.a, user), &h.a, h.a.admin, "admin").await;
     let (left, left_token) = h.mint(&user_tokens(&h.a, user), &h.a, h.a.admin, "leaver").await;
     let (status, _) = h
-        .call(Method::DELETE, &format!("{}/{own}", own_tokens(&h.a)), &h.a, Some(h.a.admin), None)
+        .call(
+            Method::DELETE,
+            &format!("{}/{own}", own_tokens(&h.a)),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _) = h
-        .call(Method::DELETE, &format!("{}/{admin}", user_tokens(&h.a, user)), &h.a, Some(h.a.admin), None)
+        .call(
+            Method::DELETE,
+            &format!("{}/{admin}", user_tokens(&h.a, user)),
+            &h.a,
+            Some(h.a.admin),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     let caller = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     h.write_user(&h.a, &caller, Some(user), json!({"status": "INACTIVE"}))
         .await
@@ -465,6 +480,7 @@ async fn revoke_enqueues_the_marker_in_its_transaction(pool: PgPoolOptions, conn
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let mut tx = h.db.begin_tenant(&scope).await.unwrap();
     {

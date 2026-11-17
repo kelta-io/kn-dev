@@ -238,8 +238,9 @@ mod tests {
     #[test]
     fn an_acting_route_discloses_that_it_acts_for_callers() {
         let files = file(json!([
-            {"key": "mcp", "path": "/mcp", "methods": ["POST"], "auth": "required", "actsFor": "caller"},
-            {"key": "own", "path": "/own", "methods": ["GET"], "auth": "required"},
+            {"key": "mcp", "path": "/mcp", "methods": ["POST"], "auth": "required", "permission": "API_ACCESS",
+             "actsFor": "caller"},
+            {"key": "own", "path": "/own", "methods": ["GET"], "auth": "required", "permission": "API_ACCESS"},
         ]));
         let found = planned(&files, &["API_ACCESS"]);
         assert!(found.blockers.is_empty(), "{:?}", found.blockers);

@@ -64,6 +64,7 @@ fn record(value: Value) -> Record {
 fn version(change_type: &str, snapshot: Map<String, Value>, changed: Vec<String>) -> Version {
     Version {
         id: id(1),
+        changed_via: None,
         collection_id: id(100),
         record_id: id(200),
         version_number: 1,

@@ -396,3 +396,57 @@ write on the collection; the plan counts them in `destructive` as `{type: "user-
 - **Flow access** (C12) is data: `collections.flowAccess` (`…::flow_access_is_data`).
 - **Acting as another user** (C17). `MANAGE_WORKFLOWS` is admin-grade ("a flow acts as other
   users"); kn-core's package grants it to the System Administrator only.
+
+## Delegated requests (kn-dev spec p5/01 C11, C12, C17, C21)
+
+A request whose assertion has `amr` `delegated` is a module acting for its `sub` through the
+install whose service principal is the verified `act` claim. Core decides it **two-sided**: the
+caller's grants and the install's delegation profile (`tenant_module.delegation_profile_id`, a
+service profile with `delegation`, held by no user) must both permit it.
+
+- **One choke point.** `principal::delegate` builds the delegated `Principal` once per read:
+  `Principal.delegation` names the principal and the delegation profile. The profile id comes from
+  the install row, never from the token. The install must be enabled. Its principal must be an
+  `ACTIVE`, unretired `SERVICE` user. `system_permissions` become the intersection
+  (`principal::intersect`). `API_ACCESS` always holds on the delegation side. `platform_admin` is
+  always `false`. A caller who is a service principal, or whose `act` is `sub`, is refused. A missing
+  or disabled install, or a missing delegation profile, is `403 FORBIDDEN`.
+- **Where it applies.** It is called from `caller::Authenticator::signed_in` (every settings and
+  admin route), from the record gate's `caller()`, and from every re-read of the writer in a hook
+  (`VerifiedUser::read_principal`, which carries `via`). It is also called from config plan, apply
+  and export (`config_plan::active_principal`, `config_export::build`, `principal::read_caller`).
+  `delegated::tests::no_raw_profile_read_for_delegated` fails on any new raw profile read until it
+  is reviewed.
+- **The delegation profile in the bundle.** The loader compiles a delegation profile apart from
+  the service profiles (`loader.rs`, `service_grants::Grantable::delegation`). A system grant
+  compiles only while the catalog marks it `delegationGrantable` and it is not `platformOnly`. Its
+  object grants keep what the plan admitted. `principal::delegate` reads the same rule
+  (`DELEGATED_PERMISSIONS`). So a catalog change that withdraws a delegable permission withdraws it
+  at the next compile on every pod.
+- **Hook reads follow both sides.** A hook's declared read that the delegation side cannot see
+  closes the write as it does for the caller (spec p2/24 N8). For example, a flow's run-as hook
+  reads `users`, so a module that saves flows for a caller also declares `users` read.
+- **The decision.** `Compiled::decide` decides the caller first. When that allows, it decides
+  `delegated::side` (the delegation profile, never platform admin) and conjoins the two
+  (`delegated::conjoin`). Rows, owner scope, the owner exemptions, sharing and create scope stay
+  the caller's. A delegation side that denies the action denies every row. Field visibility is the
+  stricter of the two (`ProfileFields::meet`, `FieldAccess::meet`, `access::load`'s
+  `meet_fields`). A field is writable only if both sides may write it. Held permissions are
+  `delegated::held` and `delegated::holds`. Guest admission never applies: a delegated assertion
+  always names a user.
+- **Refused outright** (C12, or a proof that reads the caller's profile in SQL): views (writes and
+  render), security preparation (`users`, profile grants), the generic `setting-values` route,
+  module routes (`module_routes::admit`), a queued git push (`config_export::export_caller`), and
+  every `amr != Oidc` rule (session-only routes, PAT mint, guards, plan approval). The PAT opt-in
+  `config.apply.destructive-by-pat` is checked as `== Pat`, so it never extends to `delegated`.
+- **Saved inactive** (C12, Q3). The normalize hook `delegated-draft`
+  (`delegated::DelegatedDraft`, on `flows` and `scheduled-jobs`) sets `active` to `false` on every
+  delegated create and update. A session activates it.
+- **Attribution** (C17, C18, C21). `Actor::User.via` is set only from a verified `act`. A write
+  records `data_record_version.changed_via`. The history serves the `changedVia` relationship
+  exactly when `changedBy` is readable. The record event's payload carries `via`. An audit event's
+  `actor.via` is stored in `audit_event.actor_via_id`. A run a delegated request starts records
+  `flow_run.actor_via` (migration `0093`); its steps are decided two-sided through
+  `RecordGate::run_identity(tenant, actor, via)`. When the install is disabled, the next step's
+  read is `403` and the run fails. An approval answered with a delegated token writes its outcome
+  with `via`.

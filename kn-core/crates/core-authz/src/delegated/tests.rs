@@ -1,0 +1,388 @@
+//! Kn-dev spec p5/01 C11: the two-sided decision, on compiled bundles.
+#![allow(clippy::unwrap_used)]
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use core_identity_data::me::{Delegation, MANAGE_TENANTS, Principal};
+use kn_db::TenantId;
+use uuid::Uuid;
+
+use super::*;
+use crate::access::{Action, CatalogEntry, CollectionAccess, Crud, Visibility};
+use crate::compiler::{CollectionInput, Compiled, Decision, Input, OwnerRule, ProfileInput, Subject};
+use crate::field_access::FieldAccess;
+use crate::snapshot::Generation;
+use core_model::OwnerScope;
+
+fn crud(create: bool, read: bool, edit: bool, delete: bool) -> Crud {
+    Crud {
+        create,
+        read,
+        edit,
+        delete,
+    }
+}
+
+fn profile(permissions: &[&str], objects: &[(Uuid, Crud)]) -> ProfileInput {
+    ProfileInput {
+        permissions: permissions.iter().map(|name| (*name).to_owned()).collect(),
+        objects: objects.iter().copied().collect(),
+        ..ProfileInput::default()
+    }
+}
+
+fn collection(id: Uuid, owner: Option<OwnerRule>) -> CollectionInput {
+    CollectionInput {
+        id,
+        access: CollectionAccess {
+            name: format!("items_{}", id.simple()),
+            system: false,
+            read_only: false,
+            read_permission: None,
+            write_permission: None,
+        },
+        owner,
+        config: false,
+        closed: false,
+        writers: None,
+    }
+}
+
+fn input(collections: Vec<CollectionInput>, profiles: BTreeMap<Uuid, ProfileInput>) -> Input {
+    Input {
+        tenant: TenantId::generate(),
+        generation: Generation::new(1).unwrap(),
+        profiles,
+        catalog: [
+            ("VIEW_ALL_DATA", BTreeSet::from([Action::Read])),
+            ("API_ACCESS", BTreeSet::new()),
+            ("VIEW_SETUP", BTreeSet::new()),
+            ("MANAGE_WORKFLOWS", BTreeSet::new()),
+        ]
+        .into_iter()
+        .map(|(name, data_actions)| CatalogEntry {
+            name: name.into(),
+            platform_only: false,
+            data_actions,
+            copies: Vec::new(),
+        })
+        .collect(),
+        collections,
+        fields: BTreeMap::new(),
+        field_rows: Vec::new(),
+        guest_profile: None,
+        module_routes: Vec::new(),
+    }
+}
+
+fn caller(tenant: TenantId, profile: Uuid, delegation: Option<Uuid>) -> Principal {
+    Principal {
+        tenant_id: tenant,
+        user_id: Uuid::now_v7(),
+        email: Some("caller@example.test".into()),
+        user_type: "INTERNAL".into(),
+        status: "ACTIVE".into(),
+        status_changed_at: jiff::Timestamp::UNIX_EPOCH,
+        retired_at: None,
+        profile_id: Some(profile),
+        profile_name: None,
+        display_name: "Caller".into(),
+        system_permissions: BTreeMap::new(),
+        platform_admin: false,
+        delegation: delegation.map(|profile_id| Delegation {
+            principal_id: Uuid::now_v7(),
+            profile_id,
+        }),
+    }
+}
+
+/// C11: a collection action and a held permission need both sides: the caller's grant and the
+/// delegation profile's. `API_ACCESS` always holds on the delegation side.
+#[test]
+fn both_sides_must_permit_a_route_and_an_action() {
+    let id = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![collection(id, None)],
+        BTreeMap::from([
+            (
+                own,
+                profile(
+                    &["API_ACCESS", "VIEW_SETUP", "MANAGE_WORKFLOWS"],
+                    &[(id, crud(true, true, false, true))],
+                ),
+            ),
+            (
+                delegated,
+                profile(&["VIEW_SETUP"], &[(id, crud(false, true, true, true))]),
+            ),
+        ]),
+    );
+    let compiled = Compiled::compile(&input).unwrap();
+    let alone = caller(input.tenant, own, None);
+    let acting = caller(input.tenant, own, Some(delegated));
+    let decide =
+        |principal: &Principal, action| compiled.decide(Subject::User(principal), id, action).unwrap().allows();
+    // The caller alone: create, read and delete.
+    assert!(decide(&alone, Action::Create) && decide(&alone, Action::Read) && !decide(&alone, Action::Edit));
+    // Delegated: only what both grant. Create is the caller's alone; edit the module's alone.
+    assert!(!decide(&acting, Action::Create), "the delegation side lacks create");
+    assert!(decide(&acting, Action::Read));
+    assert!(!decide(&acting, Action::Edit), "the caller lacks edit");
+    assert!(decide(&acting, Action::Delete));
+    assert_eq!(
+        held(&input, &acting),
+        BTreeSet::from(["API_ACCESS".to_owned(), "VIEW_SETUP".to_owned()]),
+        "MANAGE_WORKFLOWS is the caller's alone; API_ACCESS always holds on the delegation side"
+    );
+    assert!(holds(&input, &acting, "VIEW_SETUP") && !holds(&input, &acting, "MANAGE_WORKFLOWS"));
+    // The admission's own intersection agrees.
+    let caller_held: BTreeMap<String, bool> = ["API_ACCESS", "VIEW_SETUP", "MANAGE_WORKFLOWS"]
+        .iter()
+        .map(|name| ((*name).to_owned(), true))
+        .collect();
+    let intersected = crate::principal::intersect(&caller_held, &BTreeSet::from(["VIEW_SETUP".to_owned()]));
+    assert_eq!(
+        intersected.keys().cloned().collect::<BTreeSet<_>>(),
+        held(&input, &acting)
+    );
+}
+
+fn owned(reads: bool) -> OwnerRule {
+    OwnerRule {
+        field: "createdBy".into(),
+        scope: OwnerScope::All,
+        reads,
+        ownerless_readable: false,
+    }
+}
+
+/// C11: on an owner-scoped collection the row predicate is the caller's, conjoined with the
+/// delegation side's grant of the action: a grant the module lacks denies every row.
+#[test]
+fn row_predicates_are_conjoined() {
+    let id = Uuid::now_v7();
+    let (own, reads, none) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![collection(id, Some(owned(true)))],
+        BTreeMap::from([
+            (own, profile(&[], &[(id, crud(true, true, true, true))])),
+            (reads, profile(&[], &[(id, crud(false, true, false, false))])),
+            (none, profile(&[], &[])),
+        ]),
+    );
+    let compiled = Compiled::compile(&input).unwrap();
+    let acting = caller(input.tenant, own, Some(reads));
+    match compiled.decide(Subject::User(&acting), id, Action::Read).unwrap() {
+        Decision::Conditions(condition) => assert_eq!(condition.owner, acting.user_id, "the caller's rows"),
+        other => panic!("expected the caller's owner scope, got {other:?}"),
+    }
+    assert_eq!(
+        compiled.decide(Subject::User(&acting), id, Action::Edit).unwrap(),
+        Decision::Deny
+    );
+    let blocked = caller(input.tenant, own, Some(none));
+    assert_eq!(
+        compiled.decide(Subject::User(&blocked), id, Action::Read).unwrap(),
+        Decision::Deny
+    );
+}
+
+/// C11: rows, owner scope and the exemptions are the caller's alone. A caller exempt by
+/// `VIEW_ALL_DATA` reads every row through a module whose delegation profile only reads the
+/// collection; a caller who is not reads their own, whatever the delegation profile holds.
+#[test]
+fn rows_and_owner_scope_are_the_callers() {
+    let id = Uuid::now_v7();
+    let (exempt, plain, reads) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![collection(id, Some(owned(true)))],
+        BTreeMap::from([
+            (
+                exempt,
+                profile(&["VIEW_ALL_DATA"], &[(id, crud(false, true, false, false))]),
+            ),
+            (plain, profile(&[], &[(id, crud(false, true, false, false))])),
+            (
+                reads,
+                profile(&["VIEW_ALL_DATA"], &[(id, crud(false, true, false, false))]),
+            ),
+        ]),
+    );
+    let compiled = Compiled::compile(&input).unwrap();
+    let all = caller(input.tenant, exempt, Some(plain));
+    assert!(matches!(
+        compiled.decide(Subject::User(&all), id, Action::Read).unwrap(),
+        Decision::All(_)
+    ));
+    let own = caller(input.tenant, plain, Some(reads));
+    assert!(matches!(
+        compiled.decide(Subject::User(&own), id, Action::Read).unwrap(),
+        Decision::Conditions(_)
+    ));
+    assert!(
+        compiled.owner_exempt(Subject::User(&all), Action::Read)
+            == compiled.owner_exempt(Subject::User(&caller(input.tenant, exempt, None)), Action::Read),
+        "the exemption is the caller's"
+    );
+}
+
+/// C11: each field's visibility is the stricter of both sides, and a write closed by either side
+/// is closed.
+#[test]
+fn field_visibility_is_the_stricter() {
+    let own = FieldAccess::of(&[("salary", Visibility::Hidden), ("notes", Visibility::ReadOnly)]);
+    let side = FieldAccess::of(&[("notes", Visibility::Hidden), ("title", Visibility::ReadOnly)]);
+    let met = own.meet(&side);
+    assert_eq!(met.visibility("salary"), Visibility::Hidden);
+    assert_eq!(met.visibility("notes"), Visibility::Hidden);
+    assert_eq!(met.visibility("title"), Visibility::ReadOnly);
+    assert_eq!(met.visibility("name"), Visibility::Visible);
+    assert_eq!(met, side.meet(&own), "the meet is symmetric");
+    assert_eq!(own.meet(&FieldAccess::default()), own, "an open side changes nothing");
+}
+
+/// C11 (B2): a delegated request is never a platform admin, whatever the caller holds.
+#[test]
+fn never_platform_admin() {
+    let id = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        vec![collection(id, None)],
+        BTreeMap::from([(own, profile(&[], &[])), (delegated, profile(&[], &[]))]),
+    );
+    let mut acting = caller(input.tenant, own, Some(delegated));
+    acting.platform_admin = true;
+    assert!(!holds(&input, &acting, MANAGE_TENANTS));
+    assert!(!side(&acting).unwrap().platform_admin);
+    let caller_held = BTreeMap::from([(MANAGE_TENANTS.to_owned(), true), ("API_ACCESS".to_owned(), true)]);
+    let delegated_held = BTreeSet::from([MANAGE_TENANTS.to_owned()]);
+    assert!(!crate::principal::intersect(&caller_held, &delegated_held).contains_key(MANAGE_TENANTS));
+}
+
+/// C11: guest admission never applies. A delegated assertion always names a user (the verifier's
+/// check 11), one without `act` fails closed, and a guest's decision ignores delegation.
+#[test]
+fn guest_admission_never_applies() {
+    let assertion = |amr, actor| kn_service::assertion::Assertion {
+        tenant: Uuid::now_v7(),
+        subject: Some(Uuid::now_v7()),
+        amr: Some(amr),
+        actor,
+        issued_at: 0,
+        expires_at: 0,
+        credential: None,
+        client_ip: None,
+    };
+    use kn_service::assertion::Amr;
+    let principal = Uuid::now_v7();
+    assert_eq!(
+        crate::caller::delegated_via(&assertion(Amr::Delegated, Some(principal))).unwrap(),
+        Some(principal)
+    );
+    assert!(
+        crate::caller::delegated_via(&assertion(Amr::Delegated, None)).is_err(),
+        "fails closed"
+    );
+    assert_eq!(crate::caller::delegated_via(&assertion(Amr::Oidc, None)).unwrap(), None);
+    // A guest has no principal, so there is nothing to delegate.
+    let id = Uuid::now_v7();
+    let mut guest_input = input(vec![collection(id, None)], BTreeMap::new());
+    let guest = Uuid::now_v7();
+    guest_input
+        .profiles
+        .insert(guest, profile(&[], &[(id, crud(false, true, false, false))]));
+    guest_input.guest_profile = Some(guest);
+    let compiled = Compiled::compile(&guest_input).unwrap();
+    assert!(compiled.decide(Subject::Guest, id, Action::Read).unwrap().allows());
+    // A delegated caller on the guest profile (no user holds it) is refused like any user.
+    let on_guest = caller(guest_input.tenant, guest, Some(guest));
+    assert_eq!(
+        compiled.decide(Subject::User(&on_guest), id, Action::Read).unwrap(),
+        Decision::Deny
+    );
+}
+
+/// C11, C5: the decision reads both profiles from the compiled bundle, so a change of either
+/// recompiles into the next decision; a delegation profile the bundle lacks denies.
+#[test]
+fn either_profile_change_recompiles() {
+    let id = Uuid::now_v7();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let read = crud(false, true, false, false);
+    let build = |own_grant: Crud, delegated_grant: Option<Crud>| {
+        let mut profiles = BTreeMap::from([(own, profile(&[], &[(id, own_grant)]))]);
+        if let Some(grant) = delegated_grant {
+            profiles.insert(delegated, profile(&[], &[(id, grant)]));
+        }
+        input(vec![collection(id, None)], profiles)
+    };
+    let reads = |input: &Input| {
+        let compiled = Compiled::compile(input).unwrap();
+        let acting = caller(input.tenant, own, Some(delegated));
+        compiled
+            .decide(Subject::User(&acting), id, Action::Read)
+            .unwrap()
+            .allows()
+    };
+    assert!(reads(&build(read, Some(read))));
+    assert!(
+        !reads(&build(read, Some(Crud::default()))),
+        "the delegation profile narrowed"
+    );
+    assert!(
+        !reads(&build(Crud::default(), Some(read))),
+        "the caller's profile narrowed"
+    );
+    assert!(
+        !reads(&build(read, None)),
+        "a delegation profile the bundle lacks denies"
+    );
+}
+
+/// C11: one choke point. Every raw read of a caller's profile in a source file is either the
+/// delegated read itself, a read of someone who is not the request's caller, or a path a
+/// delegated request never reaches; a new one fails here until it is reviewed and listed.
+#[test]
+fn no_raw_profile_read_for_delegated() {
+    let reviewed = [
+        // `signed_in`: delegates right after the read.
+        "core-authz/src/caller.rs",
+        // The record gate's `caller()` delegates right after the read.
+        "core-authz/src/records.rs",
+        // `get_principal`: the internal route reads a named user for a system caller.
+        "core-authz/src/internal.rs",
+        // `available`: an approver other than the writer, judged on their own.
+        "core-authz/src/approvals.rs",
+        // `may_export`: a queued push's requester; a delegated request queues none (C12).
+        "core-authz/src/config_export.rs",
+        // The approver of a destructive plan, rechecked; approving needs a session (C12).
+        "core-authz/src/config_plan.rs",
+        // The compiled input: the decision meets both sides in `decide` and `fields`.
+        "core-authz/src/compiler.rs",
+        "core-authz/src/field_access.rs",
+        "core-authz/src/runtime.rs",
+        // `RUN_AS`: a named run-as user, never the request's caller.
+        "core-authz/src/run_as.rs",
+        // The edge's guest bundle.
+        "core-authz/src/tenant_edge.rs",
+        // A trigger's writer without pinned permissions; a delegated write is always pinned.
+        "core-authz/src/trigger_permission.rs",
+    ];
+    let found = crate::field_access::scans::users_of(&[
+        "principal::read(",
+        "input.profiles.get(",
+        "bundle.input.profiles.get(",
+        "bundle.fields.profile(",
+        "self.profiles.get(",
+    ]);
+    assert!(
+        found.contains("core-authz/src/caller.rs"),
+        "the scan reads the sources: {found:?}"
+    );
+    let unreviewed: Vec<&String> = found.iter().filter(|path| !reviewed.contains(&path.as_str())).collect();
+    assert!(
+        unreviewed.is_empty(),
+        "review each raw profile read for delegated requests: {unreviewed:?}"
+    );
+}

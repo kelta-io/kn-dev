@@ -1092,6 +1092,7 @@ async fn actual_prepared_user_write_rejects_late_footprint_and_rolls_back_prior_
     let actor = Actor::User {
         tenant_id: h.b.id,
         user_id: h.b.admin,
+        via: None,
     };
     let request = Request::testing(&actor, None, None);
     pipeline
@@ -1270,6 +1271,7 @@ async fn creation_protection_proof_is_bound_to_generated_user_transaction_and_te
     let actor = Actor::User {
         tenant_id: h.a.id,
         user_id: h.a.admin,
+        via: None,
     };
     let written = pipeline
         .create(

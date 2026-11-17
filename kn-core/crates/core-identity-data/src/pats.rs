@@ -710,7 +710,7 @@ pub async fn stamp_last_used(
 /// actor and, for a revoke, the reason. Never the token, its hash, or an email.
 pub fn security(action: &str, token: Uuid, tenant: TenantId, owner: Uuid, actor: &Actor, reason: Option<RevokeReason>) {
     let (actor_tenant, actor_user) = match actor {
-        Actor::User { tenant_id, user_id } => (Some(tenant_id.as_uuid()), Some(*user_id)),
+        Actor::User { tenant_id, user_id, .. } => (Some(tenant_id.as_uuid()), Some(*user_id)),
         Actor::PlatformAdmin {
             user_id,
             home_tenant_id,

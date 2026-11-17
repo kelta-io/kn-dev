@@ -428,7 +428,7 @@ impl Harness {
     async fn write_user(&self, tenant: &T, actor: &Actor, id: Option<Uuid>, body: Value) -> Result<Record, WriteError> {
         // User cases exercise the actual production prepared/narrowed HTTP path. Trusted
         // fixture maintenance remains an explicitly labelled, guarded platform transaction.
-        if let Actor::User { tenant_id, user_id } = actor {
+        if let Actor::User { tenant_id, user_id, .. } = actor {
             assert_eq!(*tenant_id, tenant.id, "test user targets its asserted tenant");
             let (status, answer) = if let Some(id) = id {
                 self.patch(tenant, *user_id, "users", &id.to_string(), body).await
@@ -1180,6 +1180,7 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
     let as_member = Actor::User {
         tenant_id: h.b.id,
         user_id: member,
+        via: None,
     };
     let taken = json!({"email": "admin@tenant-b.example.com", "firstName": "Copy"});
     let refused = h.write_user(&h.b, &as_member, None, taken).await.unwrap_err();
@@ -1197,6 +1198,7 @@ async fn permission_stage_by_actor(pool: PgPoolOptions, connect: PgConnectOption
     let as_admin = Actor::User {
         tenant_id: h.b.id,
         user_id: h.b.admin,
+        via: None,
     };
     let created = h
         .write_user(&h.b, &as_admin, None, json!({"email": "new@tenant-b.example.com"}))
@@ -1225,6 +1227,7 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
     let as_manager = Actor::User {
         tenant_id: h.b.id,
         user_id: manager,
+        via: None,
     };
     for body in [
         json!({"email": "moved@tenant-b.example.com"}),
@@ -1250,6 +1253,7 @@ async fn grant_holder_is_managed_by_platform_admins(pool: PgPoolOptions, connect
     let as_holder = Actor::User {
         tenant_id: h.b.id,
         user_id: h.b.admin,
+        via: None,
     };
     h.write_user(&h.b, &as_holder, Some(h.b.admin), json!({"username": "holder"}))
         .await
@@ -2517,6 +2521,7 @@ async fn every_write_path_checks_the_permission(pool: PgPoolOptions, connect: Pg
     let as_member = Actor::User {
         tenant_id: h.b.id,
         user_id: member,
+        via: None,
     };
     let scope = h.scope(&h.b).await;
     let collections = h.registry.get(core_model::kernel::COLLECTIONS).unwrap();
@@ -3174,6 +3179,7 @@ mod runtime_faults;
 mod config_export;
 mod config_git;
 mod config_plan;
+mod delegated;
 mod lifecycle_builds;
 mod member_quotas;
 mod message_templates;

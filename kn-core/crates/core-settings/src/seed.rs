@@ -210,6 +210,14 @@ mod tests {
         ("modules.assertion.lifetime-seconds", r#"30"#, "P", "platform", false),
         ("modules.jwks.max-age-seconds", r#"300"#, "P", "platform", false),
         ("modules.principal-token.timeout-ms", r#"2000"#, "P", "platform", false),
+        // Kn-dev spec p5/01 C10, C19: the delegated token cache's bound.
+        (
+            "modules.delegated-token.cache-entries",
+            r#"10000"#,
+            "P",
+            "platform",
+            false,
+        ),
         // Kn-dev spec p4/03 C33: the lifecycle notices.
         ("modules.notices.timeout-ms", r#"10000"#, "P", "platform", false),
         ("modules.notices.max-attempts", r#"8"#, "P", "platform", false),
@@ -1045,6 +1053,20 @@ mod tests {
         }
         let issuer = find(&defs, "platform.public-base-url").unwrap();
         assert!(issuer.guard, "platform.public-base-url is a guard setting");
+    }
+
+    /// Kn-dev spec p5/01 C19: the delegated token cache's bound is a platform guard setting, 100
+    /// to 100000, default 10000 (`core_modules::token::DELEGATED_CACHE_ENTRIES`).
+    #[test]
+    fn delegated_token_settings_are_guards() {
+        let defs = embedded();
+        let key = "modules.delegated-token.cache-entries";
+        let d = find(&defs, key).unwrap_or_else(|| panic!("{key} is not defined"));
+        assert!(d.guard, "{key} is a guard setting");
+        assert_eq!(sorted(d), [Scope::Platform], "{key} scopes");
+        assert_eq!(d.default, Value::from(10_000));
+        assert_eq!(d.schema["minimum"], Value::from(100));
+        assert_eq!(d.schema["maximum"], Value::from(100_000));
     }
 
     /// Kn-dev spec p4/13 C20: how many member quotas one collection may carry is a platform guard

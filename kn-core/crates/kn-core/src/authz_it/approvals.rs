@@ -616,6 +616,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
                 actor: Some(admin),
                 parameters: &parameters,
                 written: Some(&parameters),
+                actor_via: None,
             };
             let prepared = tool.prepare(call).await?;
             let mut tx = db.begin_tenant(scope).await.unwrap();
@@ -695,6 +696,7 @@ async fn submit_errors_have_flow_names(pool: PgPoolOptions, connect: PgConnectOp
         actor: Some(h.b.admin),
         parameters: &parameters,
         written: Some(&parameters),
+        actor_via: None,
     };
     let prepared = update.prepare(call).await.unwrap();
     let mut tx = h.db.begin_tenant(&scope).await.unwrap();

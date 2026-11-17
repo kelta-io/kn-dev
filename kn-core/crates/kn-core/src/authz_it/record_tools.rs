@@ -576,6 +576,7 @@ async fn route_and_tool_answer_alike(pool: PgPoolOptions, connect: PgConnectOpti
             actor: Some(user),
             parameters: &parameters,
             written: Some(&parameters),
+            actor_via: None,
         };
         let error = match tool.prepare(call).await {
             Err(error) => error,

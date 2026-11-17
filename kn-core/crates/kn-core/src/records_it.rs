@@ -269,6 +269,7 @@ impl Gate for TestGate {
         Some(Actor::User {
             tenant_id: caller.0,
             user_id: caller.1,
+            via: None,
         })
     }
 }
@@ -485,6 +486,7 @@ impl Harness {
         Actor::User {
             tenant_id: self.scope.id(),
             user_id: self.admin,
+            via: None,
         }
     }
 
@@ -1177,6 +1179,7 @@ async fn unique_race_answers_409_with_pointer(pool: PgPoolOptions, connect: PgCo
         let actor = Actor::User {
             tenant_id: scope.id(),
             user_id: Uuid::now_v7(),
+            via: None,
         };
         let request = Request::testing(&actor, None, None);
         let mut tx = db.begin_tenant(&scope).await.unwrap();
