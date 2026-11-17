@@ -64,6 +64,29 @@ pub struct Actor {
     pub tenant_id: Option<Uuid>,
     /// Only on `sign-in.failed`.
     pub login: Option<String>,
+    /// The module a `user` acted through: only on an event caused by a delegated token (kn-dev
+    /// spec p5/01 C18). Absent otherwise, which the schema reads as `null`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+}
+
+/// `actor.via` (kn-dev spec p5/01 C18): the install's service principal that acted for the user.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Via {
+    /// Always `module`.
+    #[serde(rename = "type")]
+    pub via_type: ViaType,
+    /// The service principal.
+    pub user_id: Uuid,
+}
+
+/// The kind of [`Via`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ViaType {
+    /// A module install's service principal.
+    Module,
 }
 
 impl Actor {
@@ -73,6 +96,7 @@ impl Actor {
             user_id: None,
             tenant_id: None,
             login: None,
+            via: None,
         }
     }
 
@@ -81,6 +105,18 @@ impl Actor {
         Self {
             user_id: Some(id),
             ..Self::of(ActorType::User)
+        }
+    }
+
+    /// A user of the event's tenant acting through a module install's service principal
+    /// `principal` (kn-dev spec p5/01 C18).
+    pub fn user_via(id: Uuid, principal: Uuid) -> Self {
+        Self {
+            via: Some(Via {
+                via_type: ViaType::Module,
+                user_id: principal,
+            }),
+            ..Self::user(id)
         }
     }
 

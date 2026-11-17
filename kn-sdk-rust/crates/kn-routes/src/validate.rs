@@ -118,12 +118,11 @@ pub fn validate(routes: &[Route], prefixes: &ApiPrefixes) -> Result<(), Refused>
         // Kn-dev spec p5/01 C1: only a module's derived required http or sse route acts for its
         // caller.
         if route.acts_for.is_some()
-            && (module::owner_module_id(&route.owner).is_none() || route.auth != Auth::Required || route.kind == Kind::Ws)
+            && (module::owner_module_id(&route.owner).is_none()
+                || route.auth != Auth::Required
+                || route.kind == Kind::Ws)
         {
-            one(
-                route,
-                "actsFor is only on a module's required http or sse route".into(),
-            );
+            one(route, "actsFor is only on a module's required http or sse route".into());
         }
         if let Some(permission) = &route.permission {
             if !is_permission(permission) {

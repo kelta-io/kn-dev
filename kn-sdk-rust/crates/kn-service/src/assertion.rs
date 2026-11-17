@@ -391,8 +391,8 @@ impl Verifier {
             (None, None) => (None, None),
             (Some(sub), Some(amr)) => {
                 let sub = Uuid::try_parse(sub).map_err(|_| AssertionError::Malformed("sub is not a UUID"))?;
-                let amr = Amr::parse(amr)
-                    .ok_or(AssertionError::Malformed("amr is not oidc, pat, service or delegated"))?;
+                let amr =
+                    Amr::parse(amr).ok_or(AssertionError::Malformed("amr is not oidc, pat, service or delegated"))?;
                 (Some(sub), Some(amr))
             }
             _ => return Err(AssertionError::Malformed("sub and amr go together")),
@@ -666,7 +666,7 @@ pub mod testing {
         }
 
         /// An acting module route's assertion by a PAT caller (kn-dev spec p5/01 C13): `amr`
-        /// `pat` with `cexp` and `cpid`.
+        /// `pat` with `cexp` and `cpid`; `pat` is the token's `(expiresAt, id)`.
         pub fn for_request_with_pat(
             &self,
             aud: &str,
@@ -674,9 +674,9 @@ pub mod testing {
             subject: Uuid,
             method: &str,
             path_and_query: &str,
-            pat_expires_at: i64,
-            pat_id: Uuid,
+            pat: (i64, Uuid),
         ) -> String {
+            let (pat_expires_at, pat_id) = pat;
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
@@ -886,15 +886,25 @@ mod tests {
             json!(id.to_string()),
         );
         let assertion = verify_at(&verifier, &signer.sign_claims(&signed), NOW).unwrap();
-        assert_eq!(assertion.credential, Some(Credential::Pat { expires_at: NOW + 600, id }));
+        assert_eq!(
+            assertion.credential,
+            Some(Credential::Pat {
+                expires_at: NOW + 600,
+                id
+            })
+        );
         assert_eq!(assertion.credential.as_ref().and_then(Credential::pat_id), Some(id));
-        let token = signer.for_request_with_pat(AUD, tenant(), user(), "GET", PATH, NOW + 600, id);
+        let token = signer.for_request_with_pat(AUD, tenant(), user(), "GET", PATH, (NOW + 600, id));
         let assertion = verifier
             .verify(&headers(&token), &Method::GET, &PATH.parse().unwrap())
             .unwrap();
         assert_eq!(assertion.credential.and_then(|c| c.pat_id()), Some(id));
         // Not a UUID.
-        let bad = with(with(with(claims(), "amr", json!("pat")), "cexp", json!(NOW + 600)), "cpid", json!("p-1"));
+        let bad = with(
+            with(with(claims(), "amr", json!("pat")), "cexp", json!(NOW + 600)),
+            "cpid",
+            json!("p-1"),
+        );
         assert!(matches!(
             verify_at(&verifier, &signer.sign_claims(&bad), NOW),
             Err(AssertionError::Malformed(_))
@@ -915,12 +925,19 @@ mod tests {
                 json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b"),
             );
             assert!(
-                matches!(verify_at(&verifier, &signer.sign_claims(&claims), NOW), Err(AssertionError::Malformed(_))),
+                matches!(
+                    verify_at(&verifier, &signer.sign_claims(&claims), NOW),
+                    Err(AssertionError::Malformed(_))
+                ),
                 "{amr}"
             );
         }
         // `cpid` without `cexp`.
-        let claims = with(with(claims(), "amr", json!("pat")), "cpid", json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b"));
+        let claims = with(
+            with(claims(), "amr", json!("pat")),
+            "cpid",
+            json!("0192f0c4-7b1a-7c3e-9a7d-3c1f2e4d5a6b"),
+        );
         assert!(matches!(
             verify_at(&verifier, &signer.sign_claims(&claims), NOW),
             Err(AssertionError::Malformed(_))
@@ -943,7 +960,11 @@ mod tests {
             ("delegated", "cpid", pid, false),
         ];
         for (amr, member, value, ok) in cases {
-            let mut claims = with(with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)), member, value);
+            let mut claims = with(
+                with(with(claims(), "amr", json!(amr)), "cexp", json!(NOW + 600)),
+                member,
+                value,
+            );
             if amr == "delegated" {
                 claims = with(claims, "act", act.clone());
             }
@@ -1017,10 +1038,7 @@ mod tests {
         let assertion = verifier
             .verify(&headers, &Method::GET, &"/acme/ws/realtime".parse().unwrap())
             .unwrap();
-        assert_eq!(
-            assertion.credential.as_ref().and_then(Credential::jti),
-            Some("j-2")
-        );
+        assert_eq!(assertion.credential.as_ref().and_then(Credential::jti), Some("j-2"));
     }
 
     #[test]

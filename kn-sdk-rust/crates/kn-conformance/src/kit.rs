@@ -1412,7 +1412,11 @@ impl Runner {
             let Ok(prepared) = self.platform.prepare(&call) else {
                 return errored("the kit could not prepare a route call");
             };
-            let says = prepared.claims.route.as_ref().is_some_and(|claim| claim.acts_for.is_some());
+            let says = prepared
+                .claims
+                .route
+                .as_ref()
+                .is_some_and(|claim| claim.acts_for.is_some());
             let bound = prepared.claims.ath.is_some() && prepared.headers.contains_key("kn-access-token");
             if says != route.acts_for || (route.acts_for && !bound) {
                 return errored("the kit's route call does not carry the route's actsFor and token");
@@ -1420,7 +1424,10 @@ impl Runner {
             // The control: the route's own claim is served.
             let (answer, _) = self.send(&call).await;
             if matches!(&answer, Ok(answer) if answer.status == StatusCode::UNAUTHORIZED) {
-                wrong.push(format!("{} refused a claim that matches its declaration: 401", route.key));
+                wrong.push(format!(
+                    "{} refused a claim that matches its declaration: 401",
+                    route.key
+                ));
                 continue;
             }
             let flipped = Route {

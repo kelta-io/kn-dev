@@ -801,15 +801,27 @@ mod tests {
                 declared("large", kn_routes::Kind::Http, Access::Public, 1024),
             ],
         };
-        assert_eq!(pick(&routes, Some(&caps), Some(("large", false)), 10), Ok("large endpoint"));
-        assert_eq!(pick(&routes, Some(&caps), Some(("small", false)), 4), Ok("small endpoint"));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("large", false)), 10),
+            Ok("large endpoint")
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("small", false)), 4),
+            Ok("small endpoint")
+        );
         assert_eq!(
             pick(&routes, Some(&caps), Some(("small", false)), 5),
             Err(StatusCode::PAYLOAD_TOO_LARGE)
         );
-        assert_eq!(pick(&routes, Some(&caps), Some(("other", false)), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("other", false)), 0),
+            Err(StatusCode::NOT_FOUND)
+        );
         assert_eq!(pick(&routes, Some(&caps), None, 0), Err(StatusCode::NOT_FOUND));
-        assert_eq!(pick(&routes, None, Some(("large", false)), 0), Err(StatusCode::NOT_FOUND));
+        assert_eq!(
+            pick(&routes, None, Some(("large", false)), 0),
+            Err(StatusCode::NOT_FOUND)
+        );
     }
 
     /// C17, R3: a public route's headers are untrusted and their `Debug` names only; a required
@@ -1065,18 +1077,41 @@ mod tests {
         let mut routes = BTreeMap::new();
         routes.insert("acting".to_owned(), (RouteKind::Http, "acting endpoint"));
         routes.insert("own".to_owned(), (RouteKind::Http, "own endpoint"));
-        let mut acting = declared("acting", kn_routes::Kind::Http, Access::Required { permission: "ACC__USE".into() }, 1024);
+        let mut acting = declared(
+            "acting",
+            kn_routes::Kind::Http,
+            Access::Required {
+                permission: "ACC__USE".into(),
+            },
+            1024,
+        );
         acting.acts_for = true;
         let caps = ModuleRoutesFile {
             routes: vec![
                 acting,
-                declared("own", kn_routes::Kind::Http, Access::Required { permission: "ACC__USE".into() }, 1024),
+                declared(
+                    "own",
+                    kn_routes::Kind::Http,
+                    Access::Required {
+                        permission: "ACC__USE".into(),
+                    },
+                    1024,
+                ),
             ],
         };
-        assert_eq!(pick(&routes, Some(&caps), Some(("acting", true)), 0), Ok("acting endpoint"));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("acting", true)), 0),
+            Ok("acting endpoint")
+        );
         assert_eq!(pick(&routes, Some(&caps), Some(("own", false)), 0), Ok("own endpoint"));
-        assert_eq!(pick(&routes, Some(&caps), Some(("acting", false)), 0), Err(StatusCode::UNAUTHORIZED));
-        assert_eq!(pick(&routes, Some(&caps), Some(("own", true)), 0), Err(StatusCode::UNAUTHORIZED));
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("acting", false)), 0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        assert_eq!(
+            pick(&routes, Some(&caps), Some(("own", true)), 0),
+            Err(StatusCode::UNAUTHORIZED)
+        );
     }
 
     /// C17, C19: a `ws` call has no platform client even with a token; `http` and `sse` do.

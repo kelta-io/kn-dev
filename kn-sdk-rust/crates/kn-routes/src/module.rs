@@ -1081,7 +1081,10 @@ mod tests {
         // No route but a module's carries it.
         let plain = compile(
             "acc",
-            &check(&file(json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "required", "permission": "ACC__MEMBER"}))).unwrap(),
+            &check(&file(
+                json!({"key": "a", "path": "/a", "methods": ["GET"], "auth": "required", "permission": "ACC__MEMBER"}),
+            ))
+            .unwrap(),
         );
         assert_eq!(plain[0].acts_for, None);
         let mut core = plain[0].clone();
