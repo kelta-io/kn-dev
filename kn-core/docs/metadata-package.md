@@ -137,7 +137,9 @@ A tenant that failed as a whole gets one `FAILED` line with `tenant` and `error`
 record read back, without `id`, `tenantId`, audit, server-only and system-maintained fields; a
 hash recorded under the earlier rule, which counted the system-maintained fields that existed
 then, is re-recorded while the row is unchanged, kn-dev spec p3/04 B13 and
-`provenance::NEWER_THAN_THE_LEGACY_RULE`):
+`provenance::NEWER_THAN_THE_LEGACY_RULE`; so is a hash recorded before a field joined the
+collection, which the row now reads back as `null` or at the field's default: unset members are
+tried left out, `provenance::recorded_by_legacy_rule`):
 
 | Row | Provenance | Hash | Action |
 |---|---|---|---|

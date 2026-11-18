@@ -106,12 +106,6 @@ pub fn content_hash(collection: &Collection, record: &Record) -> String {
     hash_without(collection, record, true)
 }
 
-/// R28 before kn-dev spec p3/04 B13: system-maintained fields counted, except the ones added
-/// to a collection since, which no row hashed under that rule had.
-fn legacy_content_hash(collection: &Collection, record: &Record) -> String {
-    hash_without(collection, record, false)
-}
-
 /// The system-maintained fields added to an existing collection after kn-dev spec p3/04 B13
 /// (collection, field). A row hashed under the previous rule never had one, so its read-back
 /// default is not content under that rule either. A field added later to a collection that
@@ -125,9 +119,14 @@ const NEWER_THAN_THE_LEGACY_RULE: &[(&str, &str)] = &[
 ];
 
 fn hash_without(collection: &Collection, record: &Record, system_maintained: bool) -> String {
+    hash_of(&Value::Object(content_of(collection, record, system_maintained)))
+}
+
+/// The members of `record` its content hash covers.
+fn content_of(collection: &Collection, record: &Record, system_maintained: bool) -> Record {
     let server_only = collection.server_only();
     let newer = |k: &str| NEWER_THAN_THE_LEGACY_RULE.contains(&(collection.name(), k));
-    let content: Record = record
+    record
         .iter()
         .filter(|(k, _)| {
             k.as_str() != "id"
@@ -138,15 +137,61 @@ fn hash_without(collection: &Collection, record: &Record, system_maintained: boo
                 && !server_only.contains(k)
         })
         .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
-    hash_of(&Value::Object(content))
+        .collect()
 }
 
-/// Whether `recorded` is `record`'s hash under the rule before kn-dev spec p3/04 B13, and differs
-/// from its hash now: such a row is unmodified, and its hash is re-recorded under the current rule.
+/// The most unset members [`recorded_by_legacy_rule`] tries leaving out, so a row's check stays
+/// bounded (2^10 hashes); a row with more reads as modified, as before.
+const MOST_UNSET: usize = 10;
+
+/// Whether `record`'s member `key` holds what a row stored before the field existed reads back
+/// with: `null`, or the field's declared default.
+fn unset(collection: &Collection, key: &str, value: &Value) -> bool {
+    value.is_null()
+        || collection
+            .field(key)
+            .and_then(|field| field.spec.default.as_ref())
+            .is_some_and(|default| default == value)
+}
+
+/// Whether `recorded` is `record`'s hash under an earlier rule, and differs from its hash now:
+/// such a row is unmodified, and its hash is re-recorded under the current rule. The earlier
+/// rules:
+///
+/// - R28 before kn-dev spec p3/04 B13, which counted system-maintained fields.
+/// - A hash recorded before a field joined the collection. The row read back without the key
+///   then, and with it now, as `null` or at the field's default, so the same content hashes
+///   differently and every package upgrade of the row was refused as a tenant edit. Every subset
+///   of the row's unset members is tried left out. A member that is not unset now (a value set or
+///   changed since) is always hashed, and a member the hash had stays in the subset that matches
+///   it, so an edit still reads as one.
 pub fn recorded_by_legacy_rule(collection: &Collection, record: &Record, recorded: Option<&str>) -> bool {
-    recorded.is_some_and(|recorded| {
-        recorded == legacy_content_hash(collection, record) && recorded != content_hash(collection, record)
+    let Some(recorded) = recorded else {
+        return false;
+    };
+    if recorded == content_hash(collection, record) {
+        return false;
+    }
+    [true, false].into_iter().any(|system_maintained| {
+        let content = content_of(collection, record, system_maintained);
+        let candidates: Vec<&String> = content
+            .iter()
+            .filter(|(key, value)| unset(collection, key, value))
+            .map(|(key, _)| key)
+            .take(MOST_UNSET + 1)
+            .collect();
+        if candidates.len() > MOST_UNSET {
+            return recorded == hash_of(&Value::Object(content.clone()));
+        }
+        (0..1_u32 << candidates.len()).any(|left_out| {
+            let mut subset = content.clone();
+            for (bit, key) in candidates.iter().enumerate() {
+                if left_out & (1 << bit) != 0 {
+                    subset.remove(*key);
+                }
+            }
+            recorded == hash_of(&Value::Object(subset))
+        })
     })
 }
 

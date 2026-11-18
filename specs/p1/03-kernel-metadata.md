@@ -662,6 +662,11 @@ only when its package version ships it.
   B13) system-maintained fields, which no tenant writes: a scheduled job's `nextRunAt` written by
   the scheduler never makes a package row read as modified. A hash recorded under the earlier
   rule still reads as unedited while it matches the row, and the package loader re-records it.
+  So does a hash recorded before a field joined the collection: the row read back without the
+  member then and with it unset (`null`, or the field's default) now, so its unset members are
+  tried left out (a value set or changed since is never unset on both sides). Without this,
+  adding a field to a package collection made every installed row read as tenant-modified, and
+  no upgrade reached it (kn-core `provenance::tests::db::a_hash_from_before_a_field_reads_as_unedited`).
 - **Apply rule** for each package record, by natural key, in one tenant:
 
   | Row in DB | Provenance row | Current hash vs recorded | Action |

@@ -86,6 +86,87 @@ fn the_legacy_rule_leaves_out_fields_added_after_it() {
     assert_eq!(content_hash(profiles, &stored), content_hash(profiles, &without));
 }
 
+/// A field added to a collection reads back as `null` on every row stored before it, and a hash
+/// recorded then never had the key. Such a row is unmodified: `components` gained `bundle` and
+/// `authorPermission` after rows were installed, and every installed component read as
+/// tenant-modified, so no package upgrade reached it (a view builder showed `kn.record-list` 1.0.0,
+/// placements `["route"]`, against views written for 1.6.1).
+#[test]
+fn a_field_added_since_the_hash_is_not_a_modification() {
+    let registry = registry_with(&[], Vec::new());
+    let components = registry.get("components").expect("core components");
+    let installed = json!({
+        "key": "kn.stack",
+        "displayName": "Stack",
+        "description": "A vertical stack.",
+        "category": "layout",
+        "icon": "rows",
+        "version": "1.0.0",
+        "placements": ["route"],
+        "codeExport": null,
+        "propsSchema": {"type": "object"},
+        "events": [],
+        "slots": [],
+        "testIds": [],
+        "a11y": {},
+    });
+    let installed = installed.as_object().cloned().unwrap_or_default();
+    // The hash as it was recorded: `codeExport` was a field then, so its null is content.
+    let recorded = content_hash(components, &installed);
+    let mut now = installed.clone();
+    now.insert("bundle".into(), Value::Null);
+    now.insert("authorPermission".into(), Value::Null);
+    assert_ne!(content_hash(components, &now), recorded, "the read-back shape changed");
+    assert!(recorded_by_legacy_rule(components, &now, Some(&recorded)));
+
+    // A real edit still reads as one, null or not.
+    let mut edited = now.clone();
+    edited.insert("codeExport".into(), json!({"module": "@x/y", "name": "Z"}));
+    assert!(!recorded_by_legacy_rule(components, &edited, Some(&recorded)));
+    let mut cleared = now.clone();
+    cleared.insert("icon".into(), Value::Null);
+    assert!(!recorded_by_legacy_rule(components, &cleared, Some(&recorded)));
+    let mut set = now.clone();
+    set.insert("bundle".into(), json!("setup"));
+    assert!(!recorded_by_legacy_rule(components, &set, Some(&recorded)));
+    // A hash under the current rule is not a legacy one.
+    assert!(!recorded_by_legacy_rule(
+        components,
+        &now,
+        Some(&content_hash(components, &now))
+    ));
+}
+
+/// A field added with a default reads back at it on older rows (`permissions` gained
+/// `serviceGrantable` and `delegationGrantable`, default `true`), and is not an edit either.
+#[test]
+fn a_defaulted_field_added_since_the_hash_is_not_a_modification() {
+    let registry = registry_with(&[], Vec::new());
+    let permissions = registry.get("permissions").expect("core permissions");
+    let installed = json!({
+        "name": "VIEW_SETUP",
+        "displayName": "View Setup",
+        "description": "View the setup and configuration area",
+        "category": "Application Setup",
+        "sortOrder": 10,
+        "platformOnly": false,
+        "dataActions": [],
+        "copies": [],
+    });
+    let installed = installed.as_object().cloned().unwrap_or_default();
+    let recorded = content_hash(permissions, &installed);
+    let mut now = installed.clone();
+    now.insert("serviceGrantable".into(), json!(true));
+    now.insert("delegationGrantable".into(), json!(true));
+    assert!(recorded_by_legacy_rule(permissions, &now, Some(&recorded)));
+    let mut edited = now.clone();
+    edited.insert("serviceGrantable".into(), json!(false));
+    assert!(!recorded_by_legacy_rule(permissions, &edited, Some(&recorded)));
+    let mut renamed = now.clone();
+    renamed.insert("displayName".into(), json!("Setup viewer"));
+    assert!(!recorded_by_legacy_rule(permissions, &renamed, Some(&recorded)));
+}
+
 /// The apply rule table of the Provenance contract.
 #[test]
 fn apply_rule_table() {
@@ -291,6 +372,59 @@ mod db {
         )
         .bind(a.as_uuid())
         .bind(STANDARD)
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        let items = install(&tdb.db(), upgraded("New text"), a).await;
+        assert_eq!(actions(&items, "profiles"), [(STANDARD.into(), "UPDATE")]);
+        assert_eq!(description(&tdb, a).await.as_deref(), Some("New text"));
+    }
+
+    /// A hash recorded before a field joined the collection: the row read back without the
+    /// member then, and with it unset (`null` or its default) now. The row is unedited, so an
+    /// upgrade updates it, as staging's `components` rows were not (kn-core 0.27.0 hashes, before
+    /// `bundle` and `authorPermission`).
+    #[sqlx::test(migrations = false)]
+    async fn a_hash_from_before_a_field_reads_as_unedited(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = database(pool, connect).await;
+        let a = tenant(&tdb, "acme").await;
+        let registry = base();
+        install(&tdb.db(), registry.clone(), a).await;
+        let profiles = registry.get("profiles").unwrap();
+        // `description` stands in for the field added since: the row reads it back as `null`, and
+        // the recorded hash never had the member.
+        let mut admin = tdb.admin().await;
+        sqlx::query("UPDATE profile SET description = NULL WHERE tenant_id = $1 AND name = $2")
+            .bind(a.as_uuid())
+            .bind(STANDARD)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let db = tdb.db();
+        let mut tx = db.begin_platform("test: read the row").await.unwrap();
+        let id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM profile WHERE tenant_id = $1 AND name = $2")
+            .bind(a.as_uuid())
+            .bind(STANDARD)
+            .fetch_one(tx.conn())
+            .await
+            .unwrap();
+        let row = crate::store::find(&mut crate::store::Tx::PlatformFor(&mut tx, a), profiles, id, false)
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(row.get("description"), Some(&serde_json::Value::Null), "{row:?}");
+        let mut before = row.clone();
+        before.remove("description");
+        let earlier = super::content_hash(profiles, &before);
+        assert_ne!(earlier, super::content_hash(profiles, &row));
+        sqlx::query(
+            "UPDATE package_resource SET content_hash = $3 \
+             WHERE tenant_id = $1 AND resource_type = 'profiles' AND natural_key = $2",
+        )
+        .bind(a.as_uuid())
+        .bind(STANDARD)
+        .bind(&earlier)
         .execute(&mut admin)
         .await
         .unwrap();
