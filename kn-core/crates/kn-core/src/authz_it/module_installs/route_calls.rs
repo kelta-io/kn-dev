@@ -924,8 +924,24 @@ pub(crate) async fn route_claim_url_and_client_only_on_public_routes(pool: PgPoo
     let [hook, plans] = p.calls().try_into().unwrap();
     let base = super::super::module_calls::PUBLIC_BASE;
     let slug = &p.f.h.b.slug;
+    // Kn-dev spec p5/14 C18: every route claim carries the call's absolute deadline (Unix ms),
+    // checked here as a later instant; `module_routes::tests::assertion_carries_route_deadline`
+    // checks its value.
+    let route_of = |seen: &Seen| {
+        let mut route = claims_of(seen)["route"].clone();
+        let deadline = route
+            .as_object_mut()
+            .and_then(|r| r.remove("deadline"))
+            .and_then(|d| d.as_i64())
+            .expect("route.deadline");
+        assert!(
+            deadline > jiff::Timestamp::now().as_millisecond() - 60_000,
+            "{deadline}"
+        );
+        route
+    };
     assert_eq!(
-        claims_of(&hook)["route"],
+        route_of(&hook),
         json!({
             "key": "hook",
             "url": format!("{base}/{slug}/modules/{MODULE}/webhooks/stripe?x=1"),
@@ -935,7 +951,7 @@ pub(crate) async fn route_claim_url_and_client_only_on_public_routes(pool: PgPoo
         })
     );
     assert_eq!(
-        claims_of(&plans)["route"],
+        route_of(&plans),
         json!({
             "key": "plans",
             "url": format!("{base}/{slug}/modules/{MODULE}/plans?page=2"),
