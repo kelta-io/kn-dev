@@ -563,11 +563,17 @@ async fn the_start_sends_s256_and_nothing_of_the_pending_request(pool: PgPoolOpt
         format!("{ISSUER_BASE}/{SLUG}/federation/callback/{PROVIDER}")
     );
     assert_eq!(started.query["code_challenge"].len(), 43);
-    // The pending request's state, nonce, challenge and client never reach the IdP.
+    // The pending request's state, nonce, challenge and client never reach the IdP: no
+    // parameter of the redirect, duplicates included, is named or valued as one of them. Whole
+    // names and values are compared, since the random state, nonce and challenge may hold a
+    // short field as a substring.
+    let (_, query) = location.split_once('?').expect("a query");
+    let pairs: Vec<(String, String)> = form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+    assert_eq!(pairs.len(), keys.len(), "{location}");
     for leaked in ["s1", "n1", super::CHALLENGE, super::CLIENT, REDIRECT] {
         assert!(
-            !started.query.values().any(|v| v == leaked) && !location.contains(&urlencode(leaked)),
-            "{leaked}"
+            !pairs.iter().any(|(name, value)| name == leaked || value == leaked),
+            "{leaked} in {location}"
         );
     }
 }
