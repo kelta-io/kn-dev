@@ -349,7 +349,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/connected-apps.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 92,
+    "line": 111,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.connected-apps",
@@ -360,15 +360,25 @@
   {
     "id": "kn-dev:acceptance/auth/tests/delegated-tokens.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 91,
+    "line": 110,
     "suite": "acceptance/auth",
     "rows": [],
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/auth/tests/jit-provisioning.spec.ts",
+    "file": "acceptance/auth/README.md",
+    "line": 113,
+    "suite": "acceptance/auth",
+    "rows": [
+      "identity.jit-provisioning"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 93,
+    "line": 112,
     "suite": "acceptance/auth",
     "rows": [
       "identity.oidc-federation"
@@ -378,7 +388,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-policy.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 88,
+    "line": 107,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.password-policy"
@@ -388,7 +398,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-methods.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 89,
+    "line": 108,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -398,7 +408,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-pages.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 90,
+    "line": 109,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -1314,7 +1324,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 130,
+    "line": 133,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.admin-commands",
@@ -1326,7 +1336,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 132,
+    "line": 135,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1337,7 +1347,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 128,
+    "line": 131,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -1348,7 +1358,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 131,
+    "line": 134,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1359,7 +1369,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 129,
+    "line": 132,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.resources",
@@ -1371,7 +1381,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 125,
+    "line": 128,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
@@ -1383,7 +1393,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 127,
+    "line": 130,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.ses-feedback",
@@ -1394,7 +1404,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 126,
+    "line": 129,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.suppression-unsubscribe"
@@ -1404,7 +1414,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 134,
+    "line": 137,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -1414,7 +1424,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 133,
+    "line": 136,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"

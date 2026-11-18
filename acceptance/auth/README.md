@@ -14,7 +14,9 @@ type `auth-methods` and the tenant sign-in pages drawn from it, the theme and `u
 p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and p5/06 (51,
 `tests/oidc-federation.spec.ts`: the config type `oidc-providers`, discovery, the client secret as a
 vault credential, the `oidc` method, the broker flow to Keycloak, federated identities and every
-refusal; added 2026-11-17) typecheck and list.
+refusal; added 2026-11-17) and p5/07 (26, `tests/jit-provisioning.spec.ts`: the `provisioning` member of
+`oidc-providers`, creation on a verified first federated sign-in, the profile rules and their default,
+`PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
@@ -52,6 +54,8 @@ run-secret inventory `support/run-secrets.ts`.
 | `KEYCLOAK_ISSUER_ORIGIN` | p5/06: the origin Keycloak issues (default `https://keycloak:8443`, its fixed `KC_HOSTNAME`); the helper sends each such URL to `KEYCLOAK_URL` |
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | p5/06: Keycloak's master-realm admin (the test overlay's local-only literals); every p5/06 case skips without them |
 | `GRANT_HOLDER_EMAIL` | optional (p5/06): the email of a tenant A user with a platform-admin grant and a password; the grant-holder link case skips without it |
+| `PLATFORM_TOKEN` | optional (p5/07): the seat-limit case sets tenant A's protected `quota.max-users` through `…/admin/tenants/{id}/setting-values` and skips without it |
+| `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -89,6 +93,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/connected-apps.spec.ts` | Playwright `request` spec (p5/08) | R1–R7, R9–R12, C1–C3a, C5–C7, C9–C22 |
 | `support/federation.ts` | p5/06: Keycloak's admin API (realms, clients, users), the `oidc-client` credential, providers and `oidc` methods, the federated sign-in driver (start, Keycloak's login, the callback, the code), federated identities, audit reads | — |
 | `tests/oidc-federation.spec.ts` | Playwright `request` spec (p5/06) | R1–R6, R9–R13, C1–C8, C10–C17 |
+| `support/provisioning.ts` | p5/07: Keycloak groups and the claims the rules read (the groups mapper, a nested claim), the `provisioning` value, the created users, the seat limit | — |
+| `tests/jit-provisioning.spec.ts` | Playwright `request` spec (p5/07) | R1–R6, R9, C1–C3, C5, C7–C14 |
 
 ## Inventory rows
 
@@ -104,6 +110,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/delegated-tokens.spec.ts` | — (p5/01 maps no row: it is the mechanism the mcp slices build on) |
 | `tests/connected-apps.spec.ts` | `core.identity-data.connected-apps`, `identity.connected-app-oauth` |
 | `tests/oidc-federation.spec.ts` | `identity.oidc-federation` |
+| `tests/jit-provisioning.spec.ts` | `identity.jit-provisioning` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
