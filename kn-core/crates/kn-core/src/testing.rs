@@ -88,22 +88,41 @@ pub(crate) async fn private_nats() -> (NatsHost, Nats) {
     (server, nats)
 }
 
+/// Provisioning attempts before a test gives up. Every step is idempotent, as `migrate`'s is.
+/// On a busy shared server (up to 128 tests creating file streams at once) one JetStream request
+/// can outlast the 5 s request timeout: the stream is then usually made, and the next attempt
+/// finds it.
+const PROVISION_ATTEMPTS: u32 = 3;
+
 async fn provision_core(nats: &Nats) {
-    if let Err(e) = kn_nats::streams::provision(nats, &STREAMS, StreamDecl::defaults).await {
-        panic!("provision the core streams: {e}");
+    let mut attempt = 1;
+    loop {
+        match try_provision_core(nats).await {
+            Ok(()) => return,
+            Err(e) if attempt < PROVISION_ATTEMPTS && e.contains("timed out") => {
+                attempt += 1;
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            Err(e) => panic!("{e} (attempt {attempt} of {PROVISION_ATTEMPTS})"),
+        }
     }
-    if let Err(e) = kn_nats::buckets::provision(nats, &kn_nats::buckets::CORE_BUCKETS).await {
-        panic!("provision the core buckets: {e}");
-    }
-    if let Err(e) = kn_nats::streams::audit::provision(nats, 64 << 20, Duration::from_secs(120)).await {
-        panic!("provision KN_AUDIT: {e}");
-    }
+}
+
+async fn try_provision_core(nats: &Nats) -> Result<(), String> {
+    kn_nats::streams::provision(nats, &STREAMS, StreamDecl::defaults)
+        .await
+        .map_err(|e| format!("provision the core streams: {e}"))?;
+    kn_nats::buckets::provision(nats, &kn_nats::buckets::CORE_BUCKETS)
+        .await
+        .map_err(|e| format!("provision the core buckets: {e}"))?;
+    kn_nats::streams::audit::provision(nats, 64 << 20, Duration::from_secs(120))
+        .await
+        .map_err(|e| format!("provision KN_AUDIT: {e}"))?;
     // Kn-dev spec p4/05 C9: the module delivery stream.
-    if let Err(e) =
-        kn_nats::streams::deliveries::provision(nats, kn_nats::streams::KN_MODULE_DELIVERIES.defaults()).await
-    {
-        panic!("provision KN_MODULE_DELIVERIES: {e}");
-    }
+    kn_nats::streams::deliveries::provision(nats, kn_nats::streams::KN_MODULE_DELIVERIES.defaults())
+        .await
+        .map_err(|e| format!("provision KN_MODULE_DELIVERIES: {e}"))?;
+    Ok(())
 }
 
 /// An emitter on `db` whose audit queue's partitions are loaded, as `service()` builds one.
