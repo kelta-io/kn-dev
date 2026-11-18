@@ -143,6 +143,7 @@ GET /{slug}/api/admin/platform-credential-tests/{id}
 GET /{slug}/api/config-git-pushes
 POST /{slug}/api/config-git-pushes
 POST /{slug}/api/oidc-provider-discoveries
+POST /internal/tenants/{tenantId}/federated-users
 GET /{slug}/api/flow-runs
 POST /{slug}/api/flow-runs
 GET /{slug}/api/flow-runs/{id}/steps

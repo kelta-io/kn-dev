@@ -588,7 +588,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         Arc::new(
             kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
         ),
-    );
+    )
+    // Kn-dev spec p5/07: the federated-users route, on the tenant write pipeline.
+    .with_provisioning(federation::provision::Provisioning::new(
+        db.clone(),
+        pipeline.clone(),
+        tenants.clone(),
+        settings.clone(),
+        internal_token.clone(),
+    ));
     // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
     let module_egress = Arc::new(
         kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,

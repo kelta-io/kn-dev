@@ -111,11 +111,42 @@ the pending request. It also holds the cookie binding and lives `link-confirm-tt
 **Anonymization**: kn-identity's user rule (`sweeps::apply_user_rule`) deletes an `ANONYMIZED`
 user's links in the transaction that ends their access.
 
+## Just-in-time provisioning (kn-dev spec p5/07)
+
+The provider's `provisioning` arrives in the sign-in data (v1.2, `core_client::provisioning::
+Provisioning`). kn-identity reads only `create`, `reapply` and the claim pointers the rules name;
+core evaluates the rules from its own row. The call is `POST /internal/tenants/{tenantId}/
+federated-users` (`core_client::provisioning::provision`: `KN_INTERNAL_TOKEN`, the live core
+timeout, a 64 KiB answer cap). Its body holds the SHA-256 of `sub` (never `sub`) and the value of
+each named pointer, and nothing else (`Provisioning::claims`). No transaction or lock is held
+across it. `federation/provision.rs` holds the call, the refusal map and the `jit` link.
+
+- **Create**: where the lookup finds no `ACTIVE` user and `create` is true, `mode: create` with
+  the verified email (`Resolved::Provisioned`). On `created` or `existing`, `provision::link`
+  writes the link in its own `TenantTx` under the user's lock: it re-reads (`issuer`, `sub`),
+  inserts `linked_via` `jit` (migration `0010`) and stages `federated-identity.linked` `via: jit`,
+  whatever the user's status. Another user's link, or another link of the issuer, is
+  `already-linked`. Then `admit_user`, and the session in a second `TenantTx` by
+  `Plan::Existing` (an unlink in between wins). `existing` is core's receipt: a link write lost
+  after a create is written at the next callback.
+- **Reapply**: on `Resolved::Linked` with `reapply` true, after `check_user` (`ACTIVE`, no grant)
+  and before the offer check, `mode: reapply` with the link's user. The offer check uses the
+  answered profile. The confirmation post never reapplies.
+- **Pending**: a `PENDING_ACTIVATION` user (`check_user`, on every path) is `pending-activation`:
+  the sign-in page with `#federation-pending` (`SignInForm.federation_pending`), status `200`,
+  after the failure floor, no session.
+- **Refusals** (`provision::refusal`): core's code to the reason; `code` and, for
+  `PROVISIONING_CONDITION`, `claim` go into `sign-in.failed` (`Extra.code`, `Extra.claim`). An
+  unknown code is `provisioning-refused` without `code`. Unavailable or a timeout is the `503`
+  page.
+- `sign-in.succeeded` carries `provisioned` `created` or `updated` (`events::federated_sign_in_succeeded`).
+
 ## Pages
 
 - The sign-in page renders each ready `oidc` method as a form posting to `I/federation/start`
   (`#method-<name>`, button `method-<name>-submit`).
-- A refused callback re-renders the page with `#federation-failed` naming the method.
+- A refused callback re-renders the page with `#federation-failed` naming the method; a
+  `pending-activation` one with `#federation-pending`.
 - The CSP's `form-action` adds each oidc authorization endpoint's origin.
 - The confirmation page is `templates/federation-confirm.html`. It shows the user's masked email
   and has one password field.
@@ -124,8 +155,8 @@ user's links in the transaction that ends their access.
 
 | Metric | Labels |
 |---|---|
-| `kn_identity_federated_sign_ins_total` | `outcome`: `succeeded` or a reason |
-| `kn_identity_federated_identities_linked_total` | `via` |
+| `kn_identity_federated_sign_ins_total` | `outcome`: `succeeded`, `provisioned` (created or reapplied), or a reason (`pending-activation` among them) |
+| `kn_identity_federated_identities_linked_total` | `via`: `verified-email`, `confirm-password` or `jit` |
 | `kn_identity_federated_identities_unlinked_total` | `reason`: `self`, `admin` or `anonymized` |
 
 ## Tests
@@ -134,3 +165,7 @@ user's links in the transaction that ends their access.
 `localhost` certificate, ES256 keys made per test, and a token endpoint that checks PKCE. The
 harness's federation client trusts that CA (`testing::test_idp_roots`). Each stack lists
 `localhost:<port>` in `net.egress.allowed-hosts`.
+
+`it::provisioning` (kn-dev spec p5/07) reuses that harness with a core stand-in for the
+federated-users route (`StubCore::answer_provisioning`, `provision_requests`): the receipt, the
+claims sent, and the reapply before the offer check.

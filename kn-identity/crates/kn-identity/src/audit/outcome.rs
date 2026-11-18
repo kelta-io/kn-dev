@@ -404,8 +404,7 @@ async fn window(
                     .as_ref()
                     .map(|f| f.auth_method.clone())
                     .or_else(|| auth_method.clone()),
-                idp_error: None,
-                check: None,
+                ..Extra::default()
             };
             let observation = Observation {
                 event_type: SIGN_IN_FAILED,

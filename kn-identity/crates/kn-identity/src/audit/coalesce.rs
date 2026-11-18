@@ -64,6 +64,12 @@ pub struct Extra {
     /// `id-token-invalid`'s first failed check.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
+    /// A provisioning refusal's core error code (kn-dev spec p5/07 → Refusals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    /// `PROVISIONING_CONDITION`'s failed claim pointer, never its value.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
 }
 
 impl Extra {
@@ -523,6 +529,8 @@ fn phase(
                 auth_method: extra.auth_method.clone(),
                 idp_error: extra.idp_error.clone(),
                 check: extra.check.clone(),
+                code: extra.code.clone(),
+                claim: extra.claim.clone(),
                 coalescing: Some(coalescing),
                 repeats,
             })),

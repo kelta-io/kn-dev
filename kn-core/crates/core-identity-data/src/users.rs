@@ -542,10 +542,28 @@ impl EffectHook for PersonalRows {
                         store::delete_owned(tx, collection, id).await?;
                     }
                 }
+                // Kn-dev spec p5/07: an anonymized user's provisioning receipts go with it, so a
+                // later sign-in of that identity is a new user, not this one.
+                delete_receipts(tx, id).await?;
             }
             Ok(Vec::new())
         })
     }
+}
+
+const DELETE_RECEIPTS: &str = "DELETE FROM federated_user_receipt WHERE tenant_id = $1 AND user_id = $2";
+
+/// Deletes `user`'s `federated_user_receipt` rows (kn-dev spec p5/07 → The receipt).
+async fn delete_receipts(tx: &mut Tx<'_, '_>, user: Uuid) -> Result<(), WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(());
+    };
+    let query = sqlx::query(DELETE_RECEIPTS).bind(tenant.as_uuid()).bind(user);
+    match tx {
+        Tx::Tenant(tx) => query.execute(tx.conn()).await?,
+        Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.execute(tx.conn()).await?,
+    };
+    Ok(())
 }
 
 /// Users are deactivated, never deleted through a write path; a later platform job removes rows

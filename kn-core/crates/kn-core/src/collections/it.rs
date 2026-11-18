@@ -1139,6 +1139,7 @@ async fn user_table_passes_check_catalog(pool: PgPoolOptions, connect: PgConnect
     let mut exceptions = history_exceptions(&[crate::schema::migrations()]);
     exceptions.extend(kn_outbox::testing::catalog_exceptions());
     exceptions.extend(crate::testing::module_store_exceptions());
+    exceptions.extend(crate::testing::federation_exceptions());
     exceptions.push(Exception::new(
         format!("{schema}.order-items"),
         Convention::Names,

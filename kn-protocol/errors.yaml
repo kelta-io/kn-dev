@@ -660,6 +660,66 @@ codes:
     detail: "This provider was discovered moments ago"
     since: p5/06
     description: "`POST /api/oidc-provider-discoveries` for a provider whose last requested discovery is less than `federation.discovery.min-interval-seconds` old, kn-dev spec p5/06 C4. `Retry-After` gives the seconds left."
+  - code: OIDC_PROVIDER_PROVISIONING_DOMAINS
+    status: 400
+    title: Bad Request
+    detail: "A provisioning that creates users lists the email domains it allows"
+    since: p5/07
+    description: "An `oidc-providers` write whose `provisioning` has `create: true` and no `emailDomains`, kn-dev spec p5/07 C2. `source.pointer` is `/data/attributes/provisioning/emailDomains`."
+  - code: OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE
+    status: 400
+    title: Bad Request
+    detail: "No provisioning rule may name a service, delegation or guest profile"
+    since: p5/07
+    description: "An `oidc-providers` write whose `provisioning` names, in a rule or as the default, a module's service profile, a delegation profile or the guest profile, kn-dev spec p5/07 C11. `source.pointer` is the rule's `profile` or `profile/default`."
+  - code: PROVIDER_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "No ready provider of the tenant has this name and issuer"
+    since: p5/07
+    description: "`POST /internal/tenants/{tenantId}/federated-users` (kn-dev spec p5/07): the provider row is missing, not ready, its issuer differs from the body's byte for byte, or no enabled oidc method names it. kn-identity refuses the sign-in `provider-unavailable`."
+  - code: PROVISIONING_OFF
+    status: 409
+    title: Conflict
+    detail: "The provider does not provision in this mode"
+    since: p5/07
+    description: "The federated-users route for a provider whose `provisioning` is null, or lacks `create: true` (mode create) or `reapply: true` (mode reapply), kn-dev spec p5/07. Nothing is written."
+  - code: PROVISIONING_DOMAIN
+    status: 409
+    title: Conflict
+    detail: "The email's domain is not one the provider provisions"
+    since: p5/07
+    description: "The federated-users route's create for an email whose domain (ASCII lower-cased) is not one of the provider's `emailDomains`, kn-dev spec p5/07 C2. Nothing is written."
+  - code: PROVISIONING_CONDITION
+    status: 409
+    title: Conflict
+    detail: "A required claim condition does not hold"
+    since: p5/07
+    description: "The federated-users route's create or reapply where a `require` condition fails; `meta.claim` is the first failed pointer, kn-dev spec p5/07 C2, C8. Nothing is written."
+  - code: PROVISIONING_EMAIL_TAKEN
+    status: 409
+    title: Conflict
+    detail: "A user of the tenant already has this email"
+    since: p5/07
+    description: "The federated-users route's create where a user with the email exists in any status and no receipt of the identity names it, kn-dev spec p5/07 C3. JIT never touches an existing user."
+  - code: PROVISIONING_UNMAPPED
+    status: 409
+    title: Conflict
+    detail: "The claims map no profile"
+    since: p5/07
+    description: "The federated-users route's reapply where no rule holds and `profile.default` is null, kn-dev spec p5/07 C8, D3. The user is left as it is."
+  - code: PROVISIONING_USER
+    status: 409
+    title: Conflict
+    detail: "The user cannot be reapplied"
+    since: p5/07
+    description: "The federated-users route's reapply for a user that is missing, not `ACTIVE`, a `SERVICE` user or a platform-admin grant holder, kn-dev spec p5/07."
+  - code: PROVISIONING_INVALID
+    status: 409
+    title: Conflict
+    detail: "The users write was refused by a field rule"
+    since: p5/07
+    description: "The federated-users route's write refused by a `users` field rule or hook; `meta.pointer` names the attribute, kn-dev spec p5/07. Nothing is committed."
   - code: TIER_IN_USE
     status: 409
     title: Conflict

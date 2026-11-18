@@ -586,7 +586,7 @@ The existing keys `tenancy.default-tier`, `users.locale.default` and `users.time
 | Tenant schema named by slug | C7 | `HOOKS/TenantLifecycleHook.java:79-94` |
 | Suspension dropping limits and IP-allowlist enforcement | Reference bug: suspension loosened security (C3) | `W/repository/BootstrapRepository.java:29-37` |
 | Tenant delete | A later platform job (spec 02 Q11) | the client has no delete; `UI/pages/TenantsPage/TenantsPage.tsx` |
-| Setting a user to `LOCKED` or `PENDING_ACTIVATION` from a Phase 1 flow | The enum keeps both values (spec 03), but no Phase 1 code sets them; JIT and delegated admin set `PENDING_ACTIVATION` (Phase 5 and later), and lockout lives in identity's credential row | 0 prod users in either status; `W/controller/InternalBootstrapController.java:459`; `W/controller/DelegatedUserAdminController.java:163` |
+| Setting a user to `LOCKED` or `PENDING_ACTIVATION` from a Phase 1 flow | The enum keeps both values (spec 03), but no Phase 1 code sets them; JIT (spec [p5/07](../p5/07-jit-provisioning.md), a provider's `provisioning.status` or a create with no mapped profile) and delegated admin set `PENDING_ACTIVATION` (Phase 5 and later), and lockout lives in identity's credential row | 0 prod users in either status; `W/controller/InternalBootstrapController.java:459`; `W/controller/DelegatedUserAdminController.java:163` |
 | (review 2026-11-01) Gateway-stamped identity headers (`X-User-*`) and the "no identity headers means internal" admission | Replaced by the edge-signed assertion (C22) | `W/listener/IdentityCollectionGuardHook.java:42`, `:138-140` |
 
 ## 5. Open questions

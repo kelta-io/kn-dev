@@ -5,6 +5,8 @@
 //!   I/federation/callback/<provider>` and `POST I/federation/confirm`.
 //! - [`token`]: the token request; [`idtoken`]: the C9 checks; [`jwks`]: the providers' keys.
 //! - [`link`]: link resolution (C10–C13) and the one transaction that signs the user in.
+//! - [`provision`]: just-in-time provisioning (kn-dev spec p5/07): core's create and reapply
+//!   calls, their refusals, and the `jit` link.
 //! - [`api`]: `GET` and `DELETE I/federated-identities` (C14).
 //!
 //! Every remote call (the capability read, the token request, the JWKS fetch) runs with no
@@ -16,6 +18,7 @@ pub mod flow;
 pub mod idtoken;
 pub mod jwks;
 pub mod link;
+pub mod provision;
 pub mod token;
 
 use std::time::Duration;
@@ -261,6 +264,16 @@ pub mod reasons {
     pub const GRANT_HOLDER: &str = "grant-holder";
     /// C11.
     pub const USER_NOT_ACTIVE: &str = "user-not-active";
+    /// Kn-dev spec p5/07 C9: the sign-in ended on a `PENDING_ACTIVATION` user (the notice page).
+    pub const PENDING_ACTIVATION: &str = "pending-activation";
+    /// Kn-dev spec p5/07: `PROVISIONING_DOMAIN`, `PROVISIONING_CONDITION`.
+    pub const PROVISIONING_NOT_ALLOWED: &str = "provisioning-not-allowed";
+    /// Kn-dev spec p5/07: `PROVISIONING_EMAIL_TAKEN`.
+    pub const PROVISIONING_CONFLICT: &str = "provisioning-conflict";
+    /// Kn-dev spec p5/07: `PROVISIONING_UNMAPPED`.
+    pub const PROFILE_UNMAPPED: &str = "profile-unmapped";
+    /// Kn-dev spec p5/07: a reapply that is off, or a pipeline refusal.
+    pub const PROVISIONING_REFUSED: &str = "provisioning-refused";
 }
 
 #[cfg(test)]

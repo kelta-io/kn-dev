@@ -932,6 +932,7 @@ mod federation;
 mod logout;
 mod outbox;
 pub(crate) mod password;
+mod provisioning;
 mod refresh;
 mod revoke;
 mod secrets;

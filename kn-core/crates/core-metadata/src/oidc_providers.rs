@@ -15,6 +15,12 @@
 //!   reference guard's `reference`); and no other provider of the tenant has the same `issuer`
 //!   (`409 OIDC_PROVIDER_DUPLICATE_ISSUER`, `meta.existing`).
 //!
+//! Kn-dev spec p5/07 adds `provisioning` (`oidc-provider-provisioning.v1`): its shape;
+//! `emailDomains` when `create` is true (`OIDC_PROVIDER_PROVISIONING_DOMAINS`); every profile a rule
+//! or the default names is assignable: not a service, delegation or guest profile
+//! (`OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE`; a profile that does not exist is the reference guard's
+//! `reference`, and G2 keeps a named one from being deleted). `emailDomains` is sorted on write.
+//!
 //! The discovered fields are system-maintained: only the platform writer `OIDC_DISCOVERY` writes them
 //! (the pipeline's maintained-field check refuses them from any other writer).
 
@@ -39,6 +45,15 @@ pub const NAME: &str = "oidc-provider-rules";
 /// The `$id` of the `scopes` schema.
 pub const SCOPES_SCHEMA_ID: &str =
     "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json";
+
+/// The `$id` of the `provisioning` schema (kn-dev spec p5/07).
+pub const PROVISIONING_SCHEMA_ID: &str =
+    "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json";
+
+/// `400`: `provisioning.create` is true and `emailDomains` is absent (kn-dev spec p5/07).
+pub const PROVISIONING_DOMAINS: &str = "OIDC_PROVIDER_PROVISIONING_DOMAINS";
+/// `400`: a rule or the default names a service, delegation or guest profile (kn-dev spec p5/07).
+pub const PROFILE_NOT_ASSIGNABLE: &str = "OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE";
 
 /// The credential type a provider's credential must have (kn-identity's package).
 pub const CREDENTIAL_TYPE: &str = "oidc-client";
@@ -111,6 +126,20 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
             "The client id holds no control character".to_owned(),
         ));
     }
+    if let Some(provisioning) = record.get("provisioning").filter(|v| !v.is_null()) {
+        let shape = crate::theme::shape("provisioning", PROVISIONING_SCHEMA_ID, provisioning);
+        if shape.is_empty()
+            && provisioning.get("create") == Some(&Value::Bool(true))
+            && provisioning.get("emailDomains").is_none()
+        {
+            errors.push(FieldError::new(
+                "provisioning/emailDomains",
+                PROVISIONING_DOMAINS,
+                "A provider that creates users names the email domains it creates them for".to_owned(),
+            ));
+        }
+        errors.extend(shape);
+    }
     if let Some(scopes) = record.get("scopes").filter(|v| !v.is_null()) {
         let shape = crate::theme::shape("scopes", SCOPES_SCHEMA_ID, scopes);
         if shape.is_empty() {
@@ -128,6 +157,45 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
         errors.extend(shape);
     }
     errors
+}
+
+/// The profiles `provisioning` names, each with its pointer below the field: every rule's
+/// `profile/rules/<i>/profile`, then `profile/default` when it is a name.
+pub fn provisioning_profiles(provisioning: &Value) -> Vec<(String, String)> {
+    let mut named = Vec::new();
+    let profile = provisioning.get("profile");
+    let rules = profile.and_then(|p| p.get("rules")).and_then(Value::as_array);
+    for (i, rule) in rules.into_iter().flatten().enumerate() {
+        if let Some(name) = rule.get("profile").and_then(Value::as_str) {
+            named.push((format!("provisioning/profile/rules/{i}/profile"), name.to_owned()));
+        }
+    }
+    if let Some(name) = profile.and_then(|p| p.get("default")).and_then(Value::as_str) {
+        named.push(("provisioning/profile/default".to_owned(), name.to_owned()));
+    }
+    named
+}
+
+/// The names among `names` of profiles a provisioned user cannot hold: a service or delegation
+/// profile (spec p4/02 C14, p5/01) or the guest profile (spec p2/25).
+async fn not_assignable(tx: &mut Tx<'_, '_>, names: Vec<String>) -> Result<Vec<String>, WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(Vec::new());
+    };
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let found: Vec<String> = on_conn!(tx, |conn| {
+        sqlx::query_scalar(
+            "SELECT name FROM profile WHERE tenant_id = $1 AND name = ANY($2) \
+             AND (service_principal OR delegation OR (name = 'Guest' AND is_system IS TRUE))",
+        )
+        .bind(tenant.as_uuid())
+        .bind(&names)
+        .fetch_all(conn)
+        .await?
+    });
+    Ok(found)
 }
 
 /// Whether a write changes the issuer: an update whose body names an issuer other than the
@@ -200,6 +268,15 @@ impl NormalizeHook for Rules {
         {
             scopes.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         }
+        // Kn-dev spec p5/07: the email domains are a set, sorted on write.
+        if let Some(domains) = body
+            .get_mut("provisioning")
+            .and_then(|p| p.get_mut("emailDomains"))
+            .and_then(Value::as_array_mut)
+            && domains.iter().all(Value::is_string)
+        {
+            domains.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
         // C4: a new issuer is not ready until its own discovery succeeds, so no sign-in can reach
         // it with the old endpoints (and the credential's binding no longer matches, C3).
         if issuer_changed(before, body) {
@@ -241,6 +318,22 @@ impl ValidatorHook for Rules {
                     ));
                 }
             }
+            let provisioning = after.get("provisioning").filter(|v| !v.is_null());
+            let changed = before.is_none_or(|b| b.get("provisioning") != after.get("provisioning"));
+            if errors.is_empty()
+                && changed
+                && let Some(provisioning) = provisioning
+            {
+                let named = provisioning_profiles(provisioning);
+                let refused = not_assignable(tx, named.iter().map(|(_, n)| n.clone()).collect()).await?;
+                for (at, name) in named.iter().filter(|(_, n)| refused.contains(n)) {
+                    errors.push(FieldError::new(
+                        at,
+                        PROFILE_NOT_ASSIGNABLE,
+                        format!("The profile '{name}' is a service, delegation or guest profile"),
+                    ));
+                }
+            }
             if !errors.is_empty() {
                 return Ok(errors);
             }
@@ -268,7 +361,7 @@ impl ValidatorHook for Rules {
         StoredRead::each(
             &Trigger::AnyUpdate,
             COLLECTION,
-            &["issuer", "clientId", "credential", "scopes"],
+            &["issuer", "clientId", "credential", "scopes", "provisioning"],
         )
     }
 }

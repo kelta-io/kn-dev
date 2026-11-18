@@ -20,6 +20,15 @@ const LOOKUP: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u
      AND (u.email = $2 OR lower(u.username) = $2) \
      ORDER BY (u.email = $2) DESC, u.id LIMIT 1";
 
+/// One user by id in any status, with the same columns as [`LOOKUP`] and the status (kn-dev spec
+/// p5/07: the federated-users route's answer).
+const BY_ID: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.first_name, u.last_name, \
+     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, \
+     (extract(epoch FROM u.updated_at) * 1000000)::bigint, u.status \
+     FROM platform_user u \
+     LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
+     WHERE u.tenant_id = $1 AND u.id = $2 AND u.email IS NOT NULL";
+
 /// `last_login_at` and `login_count` of an `ACTIVE` user, and nothing else: no history, no
 /// record event, `updated_at` left alone (finding 18). A `SERVICE` row never signs in (kn-dev spec
 /// p4/02 C14), so it is never recorded either.
@@ -111,6 +120,49 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
             user_type,
             updated_at: micros(updated),
             status_changed_at: micros(changed),
+        },
+    ))
+}
+
+/// A `BY_ID` row: id, email, profile id and name, user type, first and last name, the status
+/// change and update times (microseconds), status.
+type ByIdRow = (
+    Uuid,
+    String,
+    Option<Uuid>,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+    String,
+);
+
+/// The user `id` of `tx`'s tenant in any status, with its status; `None` for a missing user or one
+/// without an email (a `SERVICE` row). The answer of kn-dev spec p5/07's federated-users route.
+pub async fn by_id(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<(LoginMatch, String)>, sqlx::Error> {
+    let tenant = tx.tenant();
+    let row: Option<ByIdRow> = sqlx::query_as(BY_ID)
+        .bind(tenant.as_uuid())
+        .bind(id)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map(
+        |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated, status)| {
+            let found = LoginMatch {
+                display_name: display_name(first.as_deref(), last.as_deref(), &email),
+                first_name: held(first),
+                last_name: held(last),
+                user_id,
+                email,
+                profile_id,
+                profile_name,
+                user_type,
+                updated_at: micros(updated),
+                status_changed_at: micros(changed),
+            };
+            (found, status)
         },
     ))
 }

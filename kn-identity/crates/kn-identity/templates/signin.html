@@ -14,6 +14,7 @@
 {% if expired %}<div class="alert-warning" role="alert">{{ t["sign-in.expired"] }}</div>{% endif %}
 {% if failed %}<div class="alert-error" role="alert">{{ t["sign-in.failed"] }}</div>{% endif %}
 {% if federation_failed %}<div class="alert-error" id="federation-failed" role="alert">{{ federation_failed }}</div>{% endif %}
+{% if federation_pending %}<div class="alert-info" id="federation-pending" role="status">{{ t["sign-in.federation-pending"] }}</div>{% endif %}
 {% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">
 {% if m.kind == "password" %}<form method="post" action="{{ action }}">

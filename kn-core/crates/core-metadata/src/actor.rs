@@ -89,6 +89,7 @@ enum Purpose {
     NativeModule,
     ConnectedApps,
     OidcDiscovery,
+    Federation,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -210,6 +211,11 @@ impl PlatformWriter {
     /// An OIDC provider's discovery result: its outcome and endpoints (kn-dev spec p5/06 C4;
     /// kn-core's federation job). The only writer of them, and it writes nothing else.
     pub const OIDC_DISCOVERY: Self = Self(Purpose::OidcDiscovery);
+    /// Just-in-time provisioning of a federated sign-in's user (kn-dev spec p5/07; kn-core's
+    /// federated-users route): `users` rows only, and only the members that route sends (`email`,
+    /// `userType` and `status` at create; `profileId`, `firstName`, `lastName`, `locale`,
+    /// `timezone`). Every other stage of the `users` pipeline runs.
+    pub const FEDERATION: Self = Self(Purpose::Federation);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -229,6 +235,7 @@ impl PlatformWriter {
             Purpose::NativeModule => "native-module",
             Purpose::ConnectedApps => "connected-apps",
             Purpose::OidcDiscovery => "oidc-discovery",
+            Purpose::Federation => "federation",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -249,6 +256,7 @@ impl PlatformWriter {
             Purpose::NativeModule => &Actor::Platform(Self::NATIVE_MODULE),
             Purpose::ConnectedApps => &Actor::Platform(Self::CONNECTED_APPS),
             Purpose::OidcDiscovery => &Actor::Platform(Self::OIDC_DISCOVERY),
+            Purpose::Federation => &Actor::Platform(Self::FEDERATION),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -269,6 +277,7 @@ impl PlatformWriter {
             Self::NATIVE_MODULE,
             Self::CONNECTED_APPS,
             Self::OIDC_DISCOVERY,
+            Self::FEDERATION,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -290,7 +299,8 @@ impl PlatformWriter {
             | Purpose::ModuleHost
             | Purpose::NativeModule
             | Purpose::ConnectedApps
-            | Purpose::OidcDiscovery => false,
+            | Purpose::OidcDiscovery
+            | Purpose::Federation => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -310,6 +320,8 @@ impl PlatformWriter {
             Purpose::NativeModule => &[],
             Purpose::ConnectedApps => CONNECTED_APPS_FIELDS,
             Purpose::OidcDiscovery => OIDC_DISCOVERY_FIELDS,
+            // The fields it writes are no system-maintained ones (an admin writes them too).
+            Purpose::Federation => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

@@ -477,6 +477,17 @@ pub(crate) async fn https_server(answer: String) -> (u16, Arc<std::sync::Mutex<V
     (port, heads)
 }
 
+/// A federated identity's receipt (kn-dev spec p5/07 → The receipt) is keyed by the identity
+/// itself, (issuer, the SHA-256 of `sub`): the key is the lookup.
+pub(crate) fn federation_exceptions() -> Vec<kn_db::testing::Exception> {
+    use kn_db::testing::{Convention, Exception};
+    vec![Exception::new(
+        "federated_user_receipt",
+        Convention::Ids,
+        "keyed by the federated identity (kn-dev spec p5/07)",
+    )]
+}
+
 /// The catalog exceptions of the module stores (spec p4/01 C9, C15): a blob is content-addressed,
 /// keyed by its SHA-256 (with its tenant in a tenant's store), and a version's file rows are keyed
 /// by (version, ordinal) and reference their blob by digest. An install's route row (kn-dev spec

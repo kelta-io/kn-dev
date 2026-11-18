@@ -1,6 +1,6 @@
 //! `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 → Sign-in data, C7,
 //! C9, C15, C16; kn-protocol `openapi/internal/identity-sign-in.yaml`, schema
-//! `schemas/internal/sign-in-data.v1`, v1.1 since kn-dev spec p5/06): what kn-identity reads for
+//! `schemas/internal/sign-in-data.v1`, v1.1 since kn-dev spec p5/06, v1.2 since p5/07: the provider's `provisioning`): what kn-identity reads for
 //! one tenant page render.
 //!
 //! Behind `KN_INTERNAL_TOKEN`; read in one `TenantTx` of the tenant; `Cache-Control: no-store`;
@@ -230,7 +230,8 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
                  'authorizationEndpoint', p.authorization_endpoint, 'tokenEndpoint', p.token_endpoint, \
                  'jwksUri', p.jwks_uri, 'tokenEndpointAuthMethod', p.token_endpoint_auth_method, \
                  'idTokenSigningAlgs', p.id_token_signing_algs, \
-                 'issParameterSupported', p.iss_parameter_supported) END \
+                 'issParameterSupported', p.iss_parameter_supported, \
+                 'provisioning', p.provisioning) END \
          FROM auth_method m \
          LEFT JOIN oidc_provider p ON p.tenant_id = m.tenant_id AND p.name = m.provider \
              AND p.discovered_at IS NOT NULL \

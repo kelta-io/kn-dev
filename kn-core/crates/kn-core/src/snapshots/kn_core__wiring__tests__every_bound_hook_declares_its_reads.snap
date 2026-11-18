@@ -24,6 +24,8 @@ profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
 profiles on write name: auth-methods.name
 profiles on write name: auth-methods.profiles
+profiles on write name: oidc-providers.name
+profiles on write name: oidc-providers.provisioning
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
@@ -32,6 +34,8 @@ profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: auth-methods.name
 profiles on Delete: auth-methods.profiles
+profiles on Delete: oidc-providers.name
+profiles on Delete: oidc-providers.provisioning
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
@@ -935,11 +939,14 @@ oidc-providers on write credential: credentials.name
 oidc-providers on write name: auth-methods.name
 oidc-providers on write name: auth-methods.provider
 oidc-providers on write name: oidc-providers.name
+oidc-providers on write provisioning: profiles.name
 oidc-providers on AnyUpdate: credentials.name
 oidc-providers on AnyUpdate: oidc-providers.clientId
 oidc-providers on AnyUpdate: oidc-providers.credential
 oidc-providers on AnyUpdate: oidc-providers.issuer
+oidc-providers on AnyUpdate: oidc-providers.provisioning
 oidc-providers on AnyUpdate: oidc-providers.scopes
+oidc-providers on AnyUpdate: profiles.name
 oidc-providers on Delete: auth-methods.name
 oidc-providers on Delete: auth-methods.provider
 oidc-providers on Delete: oidc-providers.name

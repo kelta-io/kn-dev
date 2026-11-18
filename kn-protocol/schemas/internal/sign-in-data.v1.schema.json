@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1.1 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "title": "Sign-in data v1.2 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -285,6 +285,17 @@
         },
         "issParameterSupported": {
           "type": "boolean"
+        },
+        "provisioning": {
+          "description": "The provider's just-in-time provisioning, or null (v1.2, kn-dev spec p5/07). kn-identity reads only which call to make and which claim pointers to send; core evaluates the rules.",
+          "oneOf": [
+            {
+              "$ref": "../identity/oidc-provider-provisioning.v1.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     }
@@ -325,7 +336,8 @@
             "idTokenSigningAlgs": [
               "RS256"
             ],
-            "issParameterSupported": true
+            "issParameterSupported": true,
+            "provisioning": null
           }
         },
         {

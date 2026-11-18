@@ -73,6 +73,45 @@ pub(crate) struct StubCore {
     /// Values the password policy observation answers instead of the fixture's (kn-dev spec
     /// p5/04: depth, refusal limit, classes).
     password_overrides: Mutex<serde_json::Map<String, serde_json::Value>>,
+    /// What the federated-users route answers (kn-dev spec p5/07); none: unavailable.
+    provisioning: Mutex<Option<ProvisionAnswer>>,
+    /// Every provisioning request, as `(tenant, body)`.
+    provision_requests: Mutex<Vec<(Uuid, serde_json::Value)>>,
+}
+
+/// The stub's federated-users route: the tenant and the request, to core's answer.
+pub(crate) type ProvisionAnswer = Arc<
+    dyn Fn(
+            Uuid,
+            &crate::core_client::provisioning::Request,
+        )
+            -> Result<crate::core_client::provisioning::Provisioned, crate::core_client::provisioning::ProvisionError>
+        + Send
+        + Sync,
+>;
+
+/// A provisioned user of the stub's answers, `status` its status (`INTERNAL`, no profile unless
+/// `profile` names one).
+pub(crate) fn provisioned_user(
+    id: Uuid,
+    email: &str,
+    status: &str,
+    profile: Option<&str>,
+) -> crate::core_client::provisioning::User {
+    serde_json::from_value(serde_json::json!({
+        "userId": id,
+        "email": email,
+        "profileId": profile.map(|_| Uuid::nil()),
+        "profileName": profile,
+        "userType": "INTERNAL",
+        "displayName": email,
+        "firstName": null,
+        "lastName": null,
+        "updatedAt": Timestamp::now(),
+        "statusChangedAt": Timestamp::now(),
+        "status": status,
+    }))
+    .unwrap()
 }
 
 /// What the stub answers to the sign-in data read (kn-dev spec p5/02 C7).
@@ -134,6 +173,16 @@ pub(crate) struct Receipts {
 type Names = (Option<String>, Option<String>);
 
 impl StubCore {
+    /// Changes what the federated-users route answers (kn-dev spec p5/07).
+    pub(crate) fn answer_provisioning(&self, answer: ProvisionAnswer) {
+        *self.provisioning.lock().unwrap() = Some(answer);
+    }
+
+    /// Every provisioning request, as `(tenant, body)`.
+    pub(crate) fn provision_requests(&self) -> Vec<(Uuid, serde_json::Value)> {
+        self.provision_requests.lock().unwrap().clone()
+    }
+
     /// Changes what the sign-in data read answers.
     pub(crate) fn set_sign_in(&self, answer: SignInStub) {
         *self.sign_in.lock().unwrap() = answer;
@@ -431,6 +480,51 @@ impl StubCore {
 }
 
 impl CoreApi for StubCore {
+    fn provision_federated_user<'a>(
+        &'a self,
+        tenant: Uuid,
+        request: &'a crate::core_client::provisioning::Request,
+    ) -> BoxFuture<
+        'a,
+        Result<crate::core_client::provisioning::Provisioned, crate::core_client::provisioning::ProvisionError>,
+    > {
+        use crate::core_client::provisioning::ProvisionError;
+        Box::pin(async move {
+            self.provision_requests
+                .lock()
+                .unwrap()
+                .push((tenant, serde_json::to_value(request).unwrap()));
+            if self.check().is_err() {
+                return Err(ProvisionError::Unavailable("stub failing".to_owned()));
+            }
+            let answer = self.provisioning.lock().unwrap().clone();
+            let answer = answer.ok_or_else(|| ProvisionError::Unavailable("no answer".to_owned()))?;
+            let provisioned = answer(tenant, request)?;
+            // Core's write: the user a create answers exists from now on; a reapply's profile.
+            let user = &provisioned.user;
+            let mut principals = self.principals.lock().unwrap();
+            let entry = principals.entry((tenant, user.user_id)).or_insert_with(|| Principal {
+                user_id: user.user_id,
+                tenant_id: tenant,
+                email: Some(user.email.clone()),
+                user_type: user.user_type.clone(),
+                status: user.status.clone(),
+                status_changed_at: user.status_changed_at,
+                profile_id: None,
+                profile_name: None,
+                display_name: Some(user.display_name.clone()),
+                system_permissions: Vec::new(),
+                platform_admin: false,
+                retired_at: None,
+                tenant_module_id: None,
+                delegation_profile_id: None,
+            });
+            entry.profile_id = user.profile_id;
+            entry.profile_name.clone_from(&user.profile_name);
+            Ok(provisioned)
+        })
+    }
+
     fn security_admit(
         &self,
         request: crate::core_client::security::AdmissionRequest,

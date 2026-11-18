@@ -109,3 +109,62 @@ fn an_issuer_change_clears_the_endpoints() {
         &row(json!({"issuer": "https://login.example.com/acme/"}))
     ));
 }
+
+/// Kn-dev spec p5/07: `provisioning`'s shape, and `emailDomains` when it creates users.
+#[test]
+fn the_provisioning_rules() {
+    let good = json!({"create": true, "emailDomains": ["example.com"], "reapply": false,
+        "profile": {"rules": [{"claim": "/groups", "oneOf": ["staff"], "profile": "Standard User"}],
+        "default": null}});
+    let mut record = provider();
+    record.insert("provisioning".to_owned(), good.clone());
+    assert_eq!(codes(&record), vec![]);
+    record.insert("provisioning".to_owned(), Value::Null);
+    assert_eq!(codes(&record), vec![]);
+    let mut without = good.clone();
+    without.as_object_mut().unwrap().remove("emailDomains");
+    record.insert("provisioning".to_owned(), without.clone());
+    assert_eq!(
+        codes(&record),
+        vec![("provisioning/emailDomains".to_owned(), PROVISIONING_DOMAINS.to_owned())]
+    );
+    without["create"] = json!(false);
+    record.insert("provisioning".to_owned(), without);
+    assert_eq!(codes(&record), vec![]);
+    for bad in [
+        json!({"emailDomains": ["*.example.com"]}),
+        json!({"emailDomains": ["Example.COM"]}),
+        json!({"status": "INACTIVE"}),
+        json!({"require": [{"claim": "hd", "oneOf": ["example.com"]}]}),
+        json!({"attributes": {"email": "/email"}}),
+        json!({"attributes": {"userType": "/kind"}}),
+    ] {
+        let mut value = good.clone();
+        for (k, v) in bad.as_object().unwrap() {
+            value[k] = v.clone();
+        }
+        record.insert("provisioning".to_owned(), value);
+        let found = codes(&record);
+        assert!(!found.is_empty(), "{bad}");
+        assert!(
+            found.iter().all(|(at, _)| at.starts_with("provisioning")),
+            "{bad}: {found:?}"
+        );
+    }
+}
+
+/// Kn-dev spec p5/07: the profiles a rule and the default name, with their pointers.
+#[test]
+fn provisioning_names_its_profiles() {
+    let value = json!({"profile": {"rules": [{"claim": "/a", "oneOf": ["x"], "profile": "One"},
+        {"claim": "/b", "oneOf": ["y"], "profile": "Two"}], "default": "Three"}});
+    assert_eq!(
+        provisioning_profiles(&value),
+        vec![
+            ("provisioning/profile/rules/0/profile".to_owned(), "One".to_owned()),
+            ("provisioning/profile/rules/1/profile".to_owned(), "Two".to_owned()),
+            ("provisioning/profile/default".to_owned(), "Three".to_owned()),
+        ]
+    );
+    assert!(provisioning_profiles(&json!({"profile": {"default": null}})).is_empty());
+}

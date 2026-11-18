@@ -150,6 +150,16 @@ fn platform_writers_are_used_only_by_their_owners() {
             concat!("PlatformWriter::", "OIDC_DISCOVERY"),
             &["core-metadata/src/pipeline.rs", "kn-core/src/federation/job.rs"],
         ),
+        // Kn-dev spec p5/07: the federated-users route's creates and reapplies, and the pipeline's
+        // guard that closes its scope to `users`.
+        (
+            concat!("PlatformWriter::", "FEDERATION"),
+            &[
+                "core-authz/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/federation/provision.rs",
+            ],
+        ),
         (
             concat!("PlatformWriter::", "CONNECTED_APPS"),
             &[
@@ -471,6 +481,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // pipeline.
             "kn-core/src/federation.rs",
             "kn-core/src/federation/job.rs",
+            // Kn-dev spec p5/07: the provider row, the receipt and the stored user of a JIT
+            // provisioning, all in the URL's tenant; the route answers no `/api` field.
+            "kn-core/src/federation/provision.rs",
             // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
             // installs the supervisor keeps durables for and a delivery's dead-letter insert;
             // none serves a record field.
