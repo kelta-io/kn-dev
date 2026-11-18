@@ -13,7 +13,9 @@
 //! (`503` with `Retry-After: 1`) at once, and nothing is counted.
 
 pub mod change;
+pub mod expiry;
 pub mod forced;
+pub mod history;
 pub mod policy;
 pub mod verify;
 
@@ -217,9 +219,20 @@ impl Hasher {
         T: Send + 'static,
         F: FnOnce() -> T + Send + 'static,
     {
-        let waiting = self.waiting.fetch_add(1, Ordering::SeqCst);
-        let _left = Left(self.waiting.clone());
-        if waiting >= queue {
+        self.run_units(1, queue, work).await
+    }
+
+    /// [`Hasher::run`] for a job of `units` hashes, which takes `units` places of the queue at
+    /// once: [`Busy`] when they are not free (kn-dev spec p5/04 C6, review finding 2).
+    async fn run_units<T, F>(&self, units: usize, queue: usize, work: F) -> Result<T, Busy>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> T + Send + 'static,
+    {
+        let units = units.max(1);
+        let waiting = self.waiting.fetch_add(units, Ordering::SeqCst);
+        let _left = Left(self.waiting.clone(), units);
+        if waiting + units > queue {
             return Err(Busy);
         }
         let permit = self.permits.clone().acquire_owned().await.map_err(|_| Busy)?;
@@ -298,6 +311,51 @@ impl Hasher {
         .await
     }
 
+    /// kn-dev spec p5/04 C6, steps 2 and 3: verifies `password` against every one of `used` (the
+    /// current hash where it is checked by hash, then the history entries), whatever matched, and
+    /// on no match hashes it with `params`. One job of `used.len() + 1` queue units. An entry a
+    /// [`history::verifiable`] refuses is never computed and never matches. `Ok(None)` is a match.
+    pub async fn hash_unless_used(
+        &self,
+        password: Secret<String>,
+        used: Vec<Secret<String>>,
+        params: Argon2Params,
+        queue: usize,
+    ) -> Result<Option<Option<Secret<String>>>, Busy> {
+        #[cfg(test)]
+        {
+            let pause = self.hash_pause.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some((entered, release)) = pause {
+                entered.notify_one();
+                release.notified().await;
+            }
+        }
+        let counts = self.counts.clone();
+        self.run_units(used.len() + 1, queue, move || {
+            let pw = password.expose().as_bytes();
+            let mut matched = false;
+            for stored in &used {
+                match history::verifiable(stored.expose(), params) {
+                    Some(Scheme::Argon2(phc)) => {
+                        counts.argon2.fetch_add(1, Ordering::SeqCst);
+                        matched |= verify::argon2_verify(pw, phc, phc);
+                    }
+                    Some(Scheme::Bcrypt(hash)) => {
+                        counts.bcrypt.fetch_add(1, Ordering::SeqCst);
+                        matched |= verify::bcrypt_verify(pw, hash);
+                    }
+                    Some(Scheme::Never) | None => {}
+                }
+            }
+            if matched {
+                None
+            } else {
+                Some(verify::argon2_hash(pw, params).map(Secret::new))
+            }
+        })
+        .await
+    }
+
     /// A new `{argon2}` hash of `password` (claim, bootstrap).
     pub async fn hash(
         &self,
@@ -320,11 +378,11 @@ impl Hasher {
     }
 }
 
-struct Left(Arc<AtomicUsize>);
+struct Left(Arc<AtomicUsize>, usize);
 
 impl Drop for Left {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        self.0.fetch_sub(self.1, Ordering::SeqCst);
     }
 }
 

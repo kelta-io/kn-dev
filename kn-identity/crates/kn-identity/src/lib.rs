@@ -34,6 +34,7 @@ pub mod session;
 pub mod settings;
 pub mod store;
 pub mod sweeps;
+pub mod unlock;
 pub mod util;
 pub mod web;
 pub mod wiring;
@@ -170,7 +171,7 @@ pub fn service(
         routes = routes.merge(internal::routes(state.clone()))?;
     }
     let reloaded = Arc::new(tokio::sync::Notify::new());
-    let dispatcher = wiring::dispatcher(
+    let mut dispatcher = wiring::dispatcher(
         &settings,
         &tenants,
         reloaded.clone(),
@@ -179,6 +180,13 @@ pub fn service(
         &job_calls,
     )
     .on(connected_apps::CONFIG, wiring::connected_apps_handler(state.clone()));
+    // After the settings handler of each name (handlers run in order): a lowered history depth
+    // prunes (kn-dev spec p5/04 C5).
+    let prunes = password::history::Prunes::default();
+    for name in kn_settings::CONFIG_NAMES {
+        dispatcher = dispatcher.on(name, wiring::history_prune_handler(prunes.clone()));
+    }
+    prunes.enqueue(None);
     let (settings_load, settings_events) = wiring::settings_tasks(
         nats.clone(),
         settings.clone(),
@@ -219,6 +227,7 @@ pub fn service(
         .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .background_task(wiring::service_token_cleanup(state.clone()))
+        .background_task(wiring::history_prune(state.clone(), prunes))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));
     if let Some(port) = identity.internal_port {

@@ -86,13 +86,13 @@ async fn credential_writers_advance_but_failed_compare_does_not(pool: PgPoolOpti
     let lock = sql::lock_user(&mut tx, user.user_id).await.unwrap();
     let row = sql::credential_for_update(&mut tx, &lock).await.unwrap().unwrap();
     assert!(
-        !sql::change_password(&mut tx, &lock, row.id, &wrong, &next)
+        !sql::change_password(&mut tx, &lock, row.id, &wrong, &next, 3)
             .await
             .unwrap()
     );
     assert_eq!(delivery::credential_epoch(&mut tx, &lock).await.unwrap(), 2);
     assert!(
-        sql::change_password(&mut tx, &lock, row.id, &first, &next)
+        sql::change_password(&mut tx, &lock, row.id, &first, &next, 3)
             .await
             .unwrap()
     );
@@ -274,7 +274,7 @@ async fn final_fence_deadline_poison_rolls_back_and_pool_one_next_borrower_is_cl
 // Command lifecycle tests below intentionally mock Core A policy. They exercise the SAME
 // strict response parsers and real PostgreSQL Core projection/fences, SQL, outbox and KV;
 // they are not Core authorization or deployed end-to-end proof.
-async fn fixture_command_manager(s: &Stack) -> Principal {
+pub(crate) async fn fixture_command_manager(s: &Stack) -> Principal {
     let mut caller = s.admin_caller().await;
     let profile = Uuid::now_v7();
     let mut admin = s.tdb.admin().await;
@@ -298,7 +298,7 @@ async fn fixture_command_manager(s: &Stack) -> Principal {
         .enable_security_fixture(s.h.state.db.clone(), Duration::from_secs(30));
     caller
 }
-async fn command(s: &Stack, caller: Uuid, target: Uuid, kind: &str) -> Answer {
+pub(crate) async fn command(s: &Stack, caller: Uuid, target: Uuid, kind: &str) -> Answer {
     let body = json!({"data":{"type":kind,"attributes":{"userId":target}}}).to_string();
     s.send(
         "POST",
@@ -1401,7 +1401,8 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
                     &lock,
                     credential.id,
                     &credential.password_hash,
-                    replacement.as_ref().unwrap()
+                    replacement.as_ref().unwrap(),
+                    3
                 )
                 .await
                 .unwrap()
@@ -1961,4 +1962,50 @@ async fn lost_local_acceptance_record_replays_original_notify_key_and_bytes_afte
     assert_eq!(erased.message, Some(message));
     tx.rollback().await.unwrap();
     server.abort();
+}
+
+/// Kn-dev spec p5/04 C10: an unlock that lifts a lock stages the linkless `ACCOUNT_UNLOCKED`
+/// notice once, in the unlock's transaction; an unlock of a user who is not locked stages none.
+#[sqlx::test(migrations = false)]
+async fn an_unlock_stages_the_account_unlocked_notice_once(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack_with(
+        pool,
+        connect,
+        vec![(crate::settings::LOCKOUT_THRESHOLD, json!(3))],
+        false,
+    )
+    .await;
+    let caller = fixture_command_manager(&s).await;
+    let user = s.locked_user("unlock-notice@example.test").await;
+    for was_locked in [true, false] {
+        let answer = s.unlock(caller.user_id, user).await;
+        assert_eq!(answer.status, 201, "{}", answer.body);
+        assert_eq!(answer.json()["data"]["attributes"]["wasLocked"], was_locked);
+    }
+    let scope = crate::store::scope(s.tenant_id());
+    let mut tx = s.h.state.db.begin_tenant(&scope).await.unwrap();
+    let lock = sql::lock_user(&mut tx, user).await.unwrap();
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM identity.delivery_intent WHERE tenant_id=$1 AND user_id=$2 AND purpose='ACCOUNT_UNLOCKED'",
+    )
+    .bind(s.tenant)
+    .bind(user)
+    .fetch_all(tx.conn())
+    .await
+    .unwrap();
+    assert_eq!(ids.len(), 1, "one notice for the one lifted lock");
+    let intent = delivery::intent(&mut tx, &lock, ids[0], 65536).await.unwrap().unwrap();
+    assert_eq!(intent.state, delivery::State::Pending);
+    assert!(
+        intent.identity.link().is_none() && intent.expires_at.is_none(),
+        "linkless"
+    );
+    let request =
+        s.h.state
+            .delivery_key
+            .open(intent.identity, intent.envelope.as_ref().unwrap(), 65536)
+            .unwrap();
+    let body: Value = serde_json::from_slice(request.bytes()).unwrap();
+    assert_eq!(body["input"]["templateKey"], "user.account_unlocked", "{body}");
+    tx.rollback().await.unwrap();
 }

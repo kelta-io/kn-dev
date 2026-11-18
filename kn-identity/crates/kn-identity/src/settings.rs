@@ -163,6 +163,14 @@ pub const DICTIONARY_CHECK: &str = "identity.password.dictionary-check";
 pub const PERSONAL_DATA_CHECK: &str = "identity.password.personal-data-check";
 /// `identity.password.argon2`.
 pub const ARGON2: &str = "identity.password.argon2";
+/// `identity.password.history-depth` (kn-dev spec p5/04 C5).
+pub const HISTORY_DEPTH: &str = "identity.password.history-depth";
+/// `identity.password.history-refusal-limit` (kn-dev spec p5/04 C6).
+pub const HISTORY_REFUSAL_LIMIT: &str = "identity.password.history-refusal-limit";
+/// `identity.password.max-age-days` (kn-dev spec p5/04 C7).
+pub const MAX_AGE_DAYS: &str = "identity.password.max-age-days";
+/// `identity.password.required-character-classes` (kn-dev spec p5/04 C9).
+pub const REQUIRED_CLASSES: &str = "identity.password.required-character-classes";
 /// `identity.password.hash-queue`.
 pub const HASH_QUEUE: &str = "identity.password.hash-queue";
 /// `identity.federation.state-ttl-seconds` (kn-dev spec p5/06).
@@ -563,6 +571,22 @@ impl Values {
         Duration::from_secs(self.get_u64(LOCKOUT_DURATION))
     }
 
+    /// `identity.password.max-age-days`: `None` when 0 (passwords never expire; kn-dev spec p5/04
+    /// C7).
+    pub fn max_age(&self) -> Option<jiff::SignedDuration> {
+        match self.get_u64(MAX_AGE_DAYS) {
+            0 => None,
+            days => Some(jiff::SignedDuration::from_hours(
+                i64::try_from(days.min(3650)).unwrap_or(3650) * 24,
+            )),
+        }
+    }
+
+    /// `identity.password.history-depth` of this context (kn-dev spec p5/04 C5).
+    pub fn history_depth(&self) -> u32 {
+        u32::try_from(self.get_u64(HISTORY_DEPTH)).unwrap_or(3).clamp(1, 24)
+    }
+
     /// `identity.password.argon2`.
     pub fn argon2(&self) -> Argon2Params {
         let fallback = Argon2Params::default();
@@ -716,6 +740,9 @@ impl Values {
             max_length: usize::try_from(self.get_u64(MAX_LENGTH)).unwrap_or(128),
             dictionary_check: self.get::<bool>(DICTIONARY_CHECK),
             personal_data_check: self.get::<bool>(PERSONAL_DATA_CHECK),
+            classes: crate::password::policy::Classes::of(
+                &self.get::<Vec<crate::password::policy::CharacterClass>>(REQUIRED_CLASSES),
+            ),
         }
     }
 

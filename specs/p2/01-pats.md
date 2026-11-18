@@ -81,7 +81,7 @@ dedicated user and held in the CI system's secret store, never in the repo.
 | prefix | The token's first 8 characters (`klt_` and 4 more), stored and listed so a user can tell tokens apart. |
 | marker | The `KN_REVOCATIONS` key `pat.<sha256>` (spec p1/10 → Revocation view). |
 | amr | The `Kn-Assertion` claim saying how the edge authenticated the caller: `oidc` (an access token) or `pat` (spec p1/06 Caller identity contract). |
-| credential-issuance route | A route that creates a credential for a user: a PAT mint or a sign-in (claim) link mint. Tagged `credential-issuance` in the route table. |
+| credential-issuance route | A route that creates a credential for a user or lifts a lock on one: a PAT mint, a sign-in (claim) link mint, spec p2/17's invitation and reset commands, or spec p5/04's admin unlock (`POST I/account-unlocks`). Tagged `credential-issuance` in the route table. |
 
 ### Token
 

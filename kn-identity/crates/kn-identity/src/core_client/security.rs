@@ -87,6 +87,8 @@ pub enum Action {
     ClaimFirstPassword,
     /// Read one opaque durable work item.
     ViewDeliveryWork,
+    /// Clear a user's lockout (kn-dev spec p5/04 C10).
+    AccountUnlock,
 }
 
 /// Typed request target. A work UUID is never interpreted as a user UUID.
@@ -910,6 +912,12 @@ struct PasswordValues {
     personal: bool,
     #[serde(rename = "identity.password.argon2")]
     costs: Costs,
+    #[serde(rename = "identity.password.history-depth")]
+    history_depth: u32,
+    #[serde(rename = "identity.password.history-refusal-limit")]
+    refusal_limit: u32,
+    #[serde(rename = "identity.password.required-character-classes")]
+    classes: Vec<crate::password::policy::CharacterClass>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -924,6 +932,12 @@ struct PasswordSources {
     personal: PolicySource,
     #[serde(rename = "identity.password.argon2")]
     costs: PolicySource,
+    #[serde(rename = "identity.password.history-depth")]
+    history_depth: PolicySource,
+    #[serde(rename = "identity.password.history-refusal-limit")]
+    refusal_limit: PolicySource,
+    #[serde(rename = "identity.password.required-character-classes")]
+    classes: PolicySource,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -971,7 +985,17 @@ impl PasswordPolicy {
             max_length: self.values.max as usize,
             dictionary_check: self.values.dictionary,
             personal_data_check: self.values.personal,
+            classes: crate::password::policy::Classes::of(&self.values.classes),
         }
+    }
+    /// `identity.password.history-depth`: the current password and the `depth - 1` before it
+    /// are refused (kn-dev spec p5/04 C5).
+    pub fn history_depth(&self) -> u32 {
+        self.values.history_depth
+    }
+    /// `identity.password.history-refusal-limit`: history refusals per user per hour (C6).
+    pub fn refusal_limit(&self) -> u32 {
+        self.values.refusal_limit
     }
     /// Exact admitted Argon2id work parameters.
     pub fn argon2(&self) -> crate::settings::Argon2Params {
@@ -991,8 +1015,13 @@ fn password(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<
         "identity.password.dictionary-check",
         "identity.password.personal-data-check",
         "identity.password.argon2",
+        "identity.password.history-depth",
+        "identity.password.history-refusal-limit",
+        "identity.password.required-character-classes",
     ];
-    if raw.schema_version != 1
+    // Version 2 only (kn-dev spec p5/04 C16): an old core that answers 1 fails closed.
+    let classes = &raw.values.classes;
+    if raw.schema_version != 2
         || raw.request_id != request.request_id
         || raw.tenant_id != request.tenant_id
         || Instant::now() >= deadline
@@ -1001,6 +1030,12 @@ fn password(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<
         || !(19456..=1048576).contains(&raw.values.costs.memory_kib)
         || !(2..=10).contains(&raw.values.costs.iterations)
         || !(1..=8).contains(&raw.values.costs.parallelism)
+        || !(1..=24).contains(&raw.values.history_depth)
+        || !(3..=20).contains(&raw.values.refusal_limit)
+        || classes
+            .iter()
+            .enumerate()
+            .any(|(i, class)| classes[..i].contains(class))
     {
         return Err(Error::Unavailable);
     }
@@ -1010,6 +1045,9 @@ fn password(bytes: &[u8], request: &PolicyRequest, deadline: Instant) -> Result<
         &raw.sources.dictionary,
         &raw.sources.personal,
         &raw.sources.costs,
+        &raw.sources.history_depth,
+        &raw.sources.refusal_limit,
+        &raw.sources.classes,
     ]) {
         if matches!(source, PolicySource::FirstAdminIndependent { .. })
             || (key == keys[4] && matches!(source, PolicySource::Tenant { .. } | PolicySource::Tier { .. }))
@@ -1125,7 +1163,7 @@ pub async fn automatic_policy(
 pub async fn password_policy(core: &HttpCore, tenant: Uuid, deadline: Instant) -> Result<PasswordPolicy, Error> {
     let deadline = deadline.min(Instant::now() + MAX_OBSERVATION_TTL);
     let request = PolicyRequest {
-        schema_version: 1,
+        schema_version: 2,
         request_id: Uuid::new_v4(),
         tenant_id: tenant,
         origin: None,

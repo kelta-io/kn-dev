@@ -41,6 +41,8 @@ pub enum Purpose {
     PasswordChanged = 3,
     /// Linkless notice following an unlocked-to-locked transition.
     AccountLocked = 4,
+    /// Linkless notice following an admin unlock that lifted a lock (kn-dev spec p5/04 C10).
+    AccountUnlocked = 5,
 }
 
 impl Purpose {
@@ -51,6 +53,7 @@ impl Purpose {
             Self::AdminReset => "user.password_reset",
             Self::PasswordChanged => "user.password_changed",
             Self::AccountLocked => "user.account_locked",
+            Self::AccountUnlocked => "user.account_unlocked",
         }
     }
 
@@ -61,6 +64,7 @@ impl Purpose {
             Self::AdminReset => "ADMIN_RESET",
             Self::PasswordChanged => "PASSWORD_CHANGED",
             Self::AccountLocked => "ACCOUNT_LOCKED",
+            Self::AccountUnlocked => "ACCOUNT_UNLOCKED",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -70,6 +74,7 @@ impl Purpose {
             "ADMIN_RESET" => Ok(Self::AdminReset),
             "PASSWORD_CHANGED" => Ok(Self::PasswordChanged),
             "ACCOUNT_LOCKED" => Ok(Self::AccountLocked),
+            "ACCOUNT_UNLOCKED" => Ok(Self::AccountUnlocked),
             _ => Err(Error),
         }
     }
@@ -89,6 +94,7 @@ impl TryFrom<u8> for Purpose {
             2 => Ok(Self::AdminReset),
             3 => Ok(Self::PasswordChanged),
             4 => Ok(Self::AccountLocked),
+            5 => Ok(Self::AccountUnlocked),
             _ => Err(Error),
         }
     }
@@ -233,6 +239,8 @@ struct Variables {
     changed_at: Option<String>,
     #[serde(default, deserialize_with = "optional_string")]
     unlock_at: Option<String>,
+    #[serde(default, deserialize_with = "optional_string")]
+    unlocked_at: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -294,18 +302,28 @@ fn check_input(
                 && timestamp(&variables.expires_at)
                 && variables.changed_at.is_none()
                 && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
         }
         Purpose::PasswordChanged => {
             timestamp(&variables.changed_at)
                 && variables.action_url.is_none()
                 && variables.expires_at.is_none()
                 && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
         }
         Purpose::AccountLocked => {
             timestamp(&variables.unlock_at)
                 && variables.action_url.is_none()
                 && variables.expires_at.is_none()
                 && variables.changed_at.is_none()
+                && variables.unlocked_at.is_none()
+        }
+        Purpose::AccountUnlocked => {
+            timestamp(&variables.unlocked_at)
+                && variables.action_url.is_none()
+                && variables.expires_at.is_none()
+                && variables.changed_at.is_none()
+                && variables.unlock_at.is_none()
         }
     };
     // Parse optional fields as concrete strings; null is never an admitted optional variable.

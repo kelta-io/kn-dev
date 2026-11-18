@@ -5,6 +5,9 @@
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
+use serde::Deserialize;
+use unicode_general_category::{GeneralCategory, get_general_category};
+
 use crate::pages::copy::{Key, Message};
 
 /// The bundled list (`data/common-passwords.txt`): data of the package, not a setting.
@@ -21,6 +24,79 @@ pub struct Rules {
     pub dictionary_check: bool,
     /// Refuse a password holding part of the email or name.
     pub personal_data_check: bool,
+    /// `identity.password.required-character-classes` (kn-dev spec p5/04 C9).
+    pub classes: Classes,
+}
+
+/// One class of `identity.password.required-character-classes`, by Unicode general category
+/// (kn-dev spec p5/04 C9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CharacterClass {
+    /// `Lu`.
+    Uppercase,
+    /// `Ll`.
+    Lowercase,
+    /// `Nd`.
+    Digit,
+    /// Not a letter (`L*`) and not a number (`N*`): spaces and marks (`M*`) count.
+    Symbol,
+}
+
+impl CharacterClass {
+    const ALL: [Self; 4] = [Self::Uppercase, Self::Lowercase, Self::Digit, Self::Symbol];
+
+    fn bit(self) -> u8 {
+        1 << self as u8
+    }
+
+    /// Whether `c` is of this class. `Lo`, `Lm` and `Lt` letters are neither upper- nor
+    /// lowercase; nothing is normalized.
+    pub fn holds(self, c: char) -> bool {
+        use GeneralCategory as G;
+        let category = get_general_category(c);
+        match self {
+            Self::Uppercase => category == G::UppercaseLetter,
+            Self::Lowercase => category == G::LowercaseLetter,
+            Self::Digit => category == G::DecimalNumber,
+            Self::Symbol => !matches!(
+                category,
+                G::UppercaseLetter
+                    | G::LowercaseLetter
+                    | G::TitlecaseLetter
+                    | G::ModifierLetter
+                    | G::OtherLetter
+                    | G::DecimalNumber
+                    | G::LetterNumber
+                    | G::OtherNumber
+            ),
+        }
+    }
+
+    fn message(self) -> Key {
+        match self {
+            Self::Uppercase => NO_UPPERCASE,
+            Self::Lowercase => NO_LOWERCASE,
+            Self::Digit => NO_DIGIT,
+            Self::Symbol => NO_SYMBOL,
+        }
+    }
+}
+
+/// The set of required classes (a value, so [`Rules`] stays `Copy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Classes(u8);
+
+impl Classes {
+    /// The set of `list`.
+    pub fn of(list: &[CharacterClass]) -> Self {
+        Self(list.iter().fold(0, |set, class| set | class.bit()))
+    }
+
+    /// Whether `class` is required.
+    pub fn contains(self, class: CharacterClass) -> bool {
+        self.0 & class.bit() != 0
+    }
 }
 
 impl Default for Rules {
@@ -30,6 +106,7 @@ impl Default for Rules {
             max_length: 128,
             dictionary_check: true,
             personal_data_check: true,
+            classes: Classes::default(),
         }
     }
 }
@@ -66,6 +143,14 @@ pub const TOO_LONG: Key = Key("module.kn-identity.password.too-long");
 pub const TOO_COMMON: Key = Key("module.kn-identity.password.too-common");
 /// The copy key of a password holding the user's name or email.
 pub const PERSONAL_DATA: Key = Key("module.kn-identity.password.personal-data");
+/// The copy key of a password without an uppercase letter (kn-dev spec p5/04 C9).
+pub const NO_UPPERCASE: Key = Key("module.kn-identity.password.needs-uppercase");
+/// The copy key of a password without a lowercase letter.
+pub const NO_LOWERCASE: Key = Key("module.kn-identity.password.needs-lowercase");
+/// The copy key of a password without a digit.
+pub const NO_DIGIT: Key = Key("module.kn-identity.password.needs-digit");
+/// The copy key of a password without a special character.
+pub const NO_SYMBOL: Key = Key("module.kn-identity.password.needs-symbol");
 
 /// Every rule `password` fails, as copy keys with their values (a page shows the tenant's text,
 /// an API error the packaged `en` one: [`Message::en`]); empty when it passes.
@@ -88,6 +173,11 @@ pub fn violations(rules: &Rules, password: &str, email: &str, display_name: &str
             .any(|segment| lower.contains(segment.as_str()))
     {
         violations.push(PERSONAL_DATA.into());
+    }
+    for class in CharacterClass::ALL {
+        if rules.classes.contains(class) && !password.chars().any(|c| class.holds(c)) {
+            violations.push(class.message().into());
+        }
     }
     violations
 }
@@ -144,5 +234,48 @@ mod tests {
         );
         // Segments under 3 characters are ignored.
         assert!(violation_texts(&rules, "lorem ipsum dolor jo", "jo@x.test", "Jo").is_empty());
+    }
+
+    /// kn-dev spec p5/04 C9: Unicode general categories, no normalization.
+    #[test]
+    fn character_classes_follow_unicode_categories() {
+        use CharacterClass::*;
+        assert!(Uppercase.holds('A') && Uppercase.holds('Ä') && Uppercase.holds('Ω'));
+        assert!(Lowercase.holds('a') && Lowercase.holds('ß') && Lowercase.holds('ω'));
+        assert!(Digit.holds('7') && Digit.holds('٣'));
+        // Lo, Lm and Lt are neither upper- nor lowercase, and not symbols.
+        for c in ['字', 'ʰ', 'ǅ'] {
+            assert!(!Uppercase.holds(c) && !Lowercase.holds(c) && !Symbol.holds(c), "{c}");
+        }
+        // A space, punctuation and a combining mark are symbols; a letter number is not.
+        for c in [' ', '!', '€', '\u{0301}'] {
+            assert!(Symbol.holds(c), "{c:?}");
+        }
+        assert!(!Symbol.holds('Ⅻ') && !Digit.holds('Ⅻ'));
+    }
+
+    #[test]
+    fn each_missing_class_is_one_message() {
+        let rules = Rules {
+            min_length: 1,
+            dictionary_check: false,
+            personal_data_check: false,
+            classes: Classes::of(&CharacterClass::ALL),
+            ..Rules::default()
+        };
+        assert_eq!(
+            violation_texts(&rules, "abc", "", ""),
+            [
+                "Password must contain at least one uppercase letter",
+                "Password must contain at least one digit",
+                "Password must contain at least one special character",
+            ]
+        );
+        assert!(violation_texts(&rules, "aB3 ", "", "").is_empty());
+        let none = Rules {
+            classes: Classes::default(),
+            ..rules
+        };
+        assert!(violation_texts(&none, "abc", "", "").is_empty());
     }
 }

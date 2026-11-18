@@ -469,7 +469,7 @@ impl Stack {
                 proven.audit.commit(&self.h.state.audit, proven.tx).await.unwrap();
                 Check::Ok
             }
-            Checked::MustChange(_, _) => Check::MustChange,
+            Checked::MustChange(..) => Check::MustChange,
             Checked::Failed | Checked::NotOffered => Check::Failed,
             Checked::Limited(_) => Check::Unavailable,
             Checked::Unavailable => Check::Unavailable,
@@ -927,11 +927,11 @@ fn marker_subject(jti: Uuid) -> String {
 }
 
 mod connected_apps;
-mod delivery;
+pub(crate) mod delivery;
 mod federation;
 mod logout;
 mod outbox;
-mod password;
+pub(crate) mod password;
 mod refresh;
 mod revoke;
 mod secrets;

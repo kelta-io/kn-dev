@@ -31,6 +31,7 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/claim-links",
     "/{slug}/user-invitations",
     "/{slug}/admin-password-resets",
+    "/{slug}/account-unlocks",
     "/{slug}/user-delivery-work/{operationId}",
     "/{slug}/connected-app-secrets",
     "/{slug}/connected-app-secrets/{id}",
@@ -96,6 +97,8 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/user-invitations", Credential::NoBearer),
     ("POST", "/{slug}/admin-password-resets", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/admin-password-resets", Credential::NoBearer),
+    ("POST", "/{slug}/account-unlocks", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/account-unlocks", Credential::NoBearer),
     (
         "GET",
         "/{slug}/user-delivery-work/{operationId}",
@@ -176,6 +179,8 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
             crate::delivery::commands::reset,
         )
         .options("/{slug}/admin-password-resets", preflight::admin_password_resets)
+        .post_api("/{slug}/account-unlocks", &NO_QUERY, crate::unlock::unlock)
+        .options("/{slug}/account-unlocks", preflight::account_unlocks)
         .get_api(
             "/{slug}/user-delivery-work/{operationId}",
             &WORK_QUERY,

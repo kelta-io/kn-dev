@@ -2,10 +2,11 @@
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-14: "i will accept your recommendations"; Q1
 > decided as recommended, §5). The reviewer bot's 19 findings are answered in §9.
+> 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review).
 > Security slice (README → Security slices): the code PRs touch kn-identity (rule 10) and kn-core's
 > metadata; they need Craig's review and never auto-merge (Phase 5 Decisions, Q5).
 > **Repos:** kn-identity, kn-core, kn-protocol, kn-dev · **Extractor session:** this PR ·
-> **Implementer session:** —
+> **Implementer session:** the build PR (2026-11-17)
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. `A/` is `kelta-auth/src/main/java/io/kelta/auth/`, `W/` is
 > `kelta-worker/src/main/java/io/kelta/worker/`, `U/` is `kelta-ui/app/src/`.
@@ -390,8 +391,8 @@ kn-core's system metadata gets the component `core.users.unlock`: `placements: [
 - states the effect: "Clears the failed sign-in count and ends a lockout. The user's password is
   not changed.";
 - one confirm button, disabled while pending;
-- the outcome as a live status: "Unlocked." when `wasLocked`, "The account was not locked. Its
-  failed sign-in count is cleared." otherwise; a refusal shows the error's detail.
+- the outcome as a live status: "Unlocked." when `wasLocked`, "The account was not locked. Nothing
+  was changed." otherwise (C10: a running count stays); a refusal shows the error's detail.
 
 The seeded view `core.users.detail` adds `core.users.unlock` to its `actions`, after
 `core.users.reset-password`. The `ui-messages` rows carry the texts (spec p2/41), and kn-shell's
@@ -535,7 +536,7 @@ black-box forced-change case covers the same check on the flagged sign-in.
 | C6 | `password::history::tests::argon2_and_bcrypt_entries_both_match` |
 | C6 | `password::history::tests::a_lower_depth_applies_before_the_prune` |
 | C6 | `password::history::tests::rule_failures_read_no_history` |
-| C6 | `password::history::it::the_check_uses_the_hashing_queue` (one unit per hash; too few free → `503`) |
+| C6 | `password::history::it::the_check_uses_the_hashing_queue` (one unit per hash; too few free → `503`), `password::history::tests::too_few_queue_units_compute_nothing` |
 | C6 | `password::history::tests::out_of_bounds_parameters_never_compute` |
 | C6 | `password::history::it::no_hash_runs_under_the_user_lock` (a sign-in failure of the same user commits while a set verifies) |
 | C6 | `password::history::it::a_concurrent_replace_during_verification_answers_conflict` |
@@ -562,11 +563,11 @@ black-box forced-change case covers the same check on the flagged sign-in.
 | C11 | `commands::tests::only_a_users_code_flow_token_runs_a_command` (PAT, service, principal-grant, delegated `act`, ID token; every command) |
 | C10 | `routes::tests::route_table` (snapshot gains `/{slug}/account-unlocks`) |
 | C16 | `core_client::security::tests::password_policy_v2_reads_depth_and_classes`, `::an_old_core_fails_closed_never_defaults` |
-| C16 | kn-core: `identity_security::tests::password_policy_observation_answers_the_asked_version` |
-| C2, C3 | kn-core: `metadata::tests::identity_package_policy_keys_are_category_password_policy` |
+| C16 | kn-core: `authz_it::identity_security::password_policy_observation_answers_the_asked_version` |
+| C2, C3 | kn-core: `tests::identity_package_policy_keys_are_category_password_policy` |
 | C12, C13 | kn-core: the seeded-rows snapshot (`core.password-policy` view and route, `core.users.unlock`, `core.users.detail` actions) |
-| C12 | kn-shell: `setup/actions/unlock.test.tsx` (confirm, pending, both outcomes, refusal) |
-| C14 | kn-core: `event_types::tests::catalog_validates` (two new rows) |
+| C12 | kn-shell: `mfe/setup/src/core/unlock.test.tsx` (confirm, pending, both outcomes, refusal) |
+| C14 | kn-core: `core_catalogs::event_types::tests::package_records_match_protocol_catalog` (two new rows) |
 
 ## 7. Contracts touched
 

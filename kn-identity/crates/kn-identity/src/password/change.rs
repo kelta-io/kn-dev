@@ -36,7 +36,7 @@ use crate::oidc::signin::{CredentialCheck, Matched, check_credential};
 use crate::oidc::userinfo::{bearer_of, verify_bearer};
 use crate::pages::{CURRENT_PASSWORD_INCORRECT, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, security_headers};
 use crate::password::forced::{list_sessions, live, purge_sessions, refused, sessions_ended};
-use crate::password::policy;
+use crate::password::{history, policy};
 use crate::store::revoke::{Reason, Revocations, Selector};
 use crate::store::sql::{self, LiveGrant};
 use crate::web::{
@@ -117,6 +117,16 @@ impl Answers<'_> {
             HeaderValue::from_static(r#"Bearer error="invalid_token""#),
         );
         response
+    }
+
+    /// `identity.password.history-refusal-limit` (kn-dev spec p5/04 C6).
+    fn too_many(&self, retry_after: std::time::Duration) -> Response {
+        let error = ErrorObject::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "TOO_MANY_ATTEMPTS",
+            crate::pages::TOO_MANY_ATTEMPTS.en(),
+        );
+        limited(self.one(error), retry_after)
     }
 
     /// The member limit (spec p2/11 → Member limit).
@@ -360,6 +370,12 @@ async fn run_bounded(
         Err(_) => return answers.unavailable(false),
     };
     let reused = new.expose() == current.expose();
+    // The history-refusal limit answers before any hash (kn-dev spec p5/04 C6).
+    match history::limited(state, tenant_id, caller.user, admitted.refusal_limit()).await {
+        Ok(None) => {}
+        Ok(Some(retry)) => return answers.too_many(retry),
+        Err(_) => return answers.unavailable(false),
+    }
     let purpose = Purpose::Change { user: caller.user };
     let checked = check_credential(
         attempt,
@@ -392,13 +408,7 @@ async fn run_bounded(
     let Matched {
         credential, decided, ..
     } = *matched;
-    if reused {
-        refused(ctx, caller.user, "reused");
-        if !settle_change(attempt, decided, caller.user, POLICY).await {
-            return answers.unavailable(false);
-        }
-        return answers.validation(&[PASSWORD_REUSED.en().to_owned()]);
-    }
+    // kn-dev spec p5/04 C6: the rules first, then new equals current, then the history.
     let violations = policy::violation_texts(&admitted.rules(), new.expose(), "", "");
     if !violations.is_empty() {
         refused(ctx, caller.user, "rule");
@@ -407,14 +417,41 @@ async fn run_bounded(
         }
         return answers.validation(&violations);
     }
-    let hashed = match state
-        .hasher
-        .hash(new.clone(), admitted.argon2(), values.hash_queue())
+    if reused && history::count_refusal(state, tenant_id, caller.user).await.is_err() {
+        return answers.unavailable(false);
+    }
+    let prepared = if reused {
+        Err(history::Refused::Used)
+    } else {
+        let limits = history::Limits {
+            depth: admitted.history_depth(),
+            refusal_limit: admitted.refusal_limit(),
+            argon2: admitted.argon2(),
+            queue: values.hash_queue(),
+        };
+        history::prepare(
+            state,
+            tenant_id,
+            caller.user,
+            &new,
+            history::Current::Compared,
+            limits,
+            deadline,
+        )
         .await
-    {
-        Ok(Some(hash)) => hash,
-        Ok(None) => return answers.unavailable(false),
-        Err(_) => return answers.unavailable(true),
+    };
+    let history::Prepared { hash: hashed, snapshot } = match prepared {
+        Ok(prepared) => prepared,
+        Err(history::Refused::Used) => {
+            refused(ctx, caller.user, "reused");
+            if !settle_change(attempt, decided, caller.user, POLICY).await {
+                return answers.unavailable(false);
+            }
+            return answers.validation(&[PASSWORD_REUSED.en().to_owned()]);
+        }
+        Err(history::Refused::Limited(retry)) => return answers.too_many(retry),
+        Err(history::Refused::Busy) => return answers.unavailable(true),
+        Err(history::Refused::Unavailable) => return answers.unavailable(false),
     };
     let changed = async {
         let mut tx = state
@@ -461,9 +498,25 @@ async fn run_bounded(
             {
                 return Err(Unchanged::Unauthorized);
             }
-            let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+            // Nothing replaced the credential or wrote an entry while the history was verified
+            // (kn-dev spec p5/04 C6).
+            if !snapshot
+                .unchanged(&mut tx, &lock, Some(&credential.password_hash))
                 .await
-                .map_err(|_| Unchanged::Unavailable)?;
+                .map_err(|_| Unchanged::Unavailable)?
+            {
+                return Err(Unchanged::Conflict);
+            }
+            let written = sql::change_password(
+                &mut tx,
+                &lock,
+                credential.id,
+                &credential.password_hash,
+                &hashed,
+                admitted.history_depth(),
+            )
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
             if !written {
                 return Err(Unchanged::Conflict);
             }
@@ -546,6 +599,7 @@ async fn run_bounded(
         }
         Err(Unchanged::Unavailable) => return answers.unavailable(false),
     };
+    history::clear_refusals(state, tenant_id, caller.user).await;
     sessions_ended(ctx, caller.user, sessions);
     tracing::info!(
         target: "security",

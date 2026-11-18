@@ -495,7 +495,7 @@
       "key": "identity.password.lockout-threshold",
       "label": "Lockout threshold",
       "description": "Failed sign-ins that lock an account.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 3,
@@ -515,7 +515,7 @@
       "key": "identity.password.lockout-duration-seconds",
       "label": "Lockout duration",
       "description": "How long a locked account stays locked.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 600,
@@ -532,10 +532,99 @@
       "guard": true
     },
     {
+      "key": "identity.password.history-depth",
+      "label": "Password history",
+      "description": "Passwords a user may not reuse, the current one included.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.history-refusal-limit",
+      "label": "History refusal limit",
+      "description": "Reused-password refusals per hour before changes wait.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 20
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.max-age-days",
+      "label": "Maximum password age",
+      "description": "Days until a password must be changed; 0 never. NIST SP 800-63B and OWASP ASVS advise against this.",
+      "category": "password-policy",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3650
+      },
+      "default": 0,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.password.required-character-classes",
+      "label": "Required character classes",
+      "description": "Each new password needs one character of each class. NIST SP 800-63B and OWASP ASVS advise against this. Letters without case, such as CJK, count toward neither uppercase nor lowercase.",
+      "category": "password-policy",
+      "schema": {
+        "type": "array",
+        "uniqueItems": true,
+        "maxItems": 4,
+        "items": {
+          "type": "string",
+          "enum": [
+            "uppercase",
+            "lowercase",
+            "digit",
+            "symbol"
+          ]
+        }
+      },
+      "default": [],
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
       "key": "identity.password.min-length",
       "label": "Password minimum length",
       "description": "The shortest new password, in characters.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 12,
@@ -555,7 +644,7 @@
       "key": "identity.password.max-length",
       "label": "Password maximum length",
       "description": "The longest new password, in characters.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "integer",
         "minimum": 64,
@@ -575,7 +664,7 @@
       "key": "identity.password.dictionary-check",
       "label": "Common-password check",
       "description": "Refuse a new password that is a common password.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "boolean"
       },
@@ -593,7 +682,7 @@
       "key": "identity.password.personal-data-check",
       "label": "Personal-data check",
       "description": "Refuse a new password that contains part of the email or name.",
-      "category": "identity",
+      "category": "password-policy",
       "schema": {
         "type": "boolean"
       },

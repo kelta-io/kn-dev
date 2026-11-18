@@ -507,6 +507,33 @@
       }
     },
     {
+      "name": "core.password-policy",
+      "displayName": "Password policy",
+      "description": "Password rules, history, expiry and lockout.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "settings",
+            "type": "kn.settings",
+            "componentVersion": "1.0.0",
+            "props": {
+              "category": "password-policy"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.quotas",
       "displayName": "Quotas",
       "description": "Usage against each limit.",
@@ -948,6 +975,7 @@
               "actions": [
                 "core.users.invite",
                 "core.users.reset-password",
+                "core.users.unlock",
                 "core.users.api-tokens"
               ]
             },

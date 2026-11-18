@@ -118,6 +118,22 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-identity"],
     },
     CatalogEntry {
+        name: "account.unlocked",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "password.expired",
+        category: "sign-in",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "session.ended",
         category: "session",
         severity: Severity::Info,
@@ -804,7 +820,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 81);
+        assert_eq!(file.len(), 83);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();
@@ -824,7 +840,7 @@ mod tests {
     #[test]
     fn triggerable_entries_carry_their_permission_and_input() {
         let triggerable: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.triggerable).collect();
-        assert_eq!(triggerable.len(), 10);
+        assert_eq!(triggerable.len(), 11);
         for entry in triggerable {
             assert!(entry.audit && entry.scope == "tenant", "{}", entry.event_type);
             // Kn-dev spec p4/04 C31: a module's health entries are read with the installs' permission.

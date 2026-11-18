@@ -10,7 +10,7 @@ use crate::{
         links::{self, Acting},
     },
     core_client::security::{self, Generation},
-    password::policy,
+    password::{history, policy},
     store::{
         revoke::{Reason, Revocations, Selector},
         sql,
@@ -28,6 +28,11 @@ pub enum Outcome {
     Expired,
     /// Current password policy failed; render the existing form with these safe errors.
     Invalid(Vec<crate::pages::copy::Message>),
+    /// `identity.password.history-refusal-limit` (kn-dev spec p5/04 C6): `429` with
+    /// `Retry-After`, the form showing "Too many attempts. Try again later.".
+    TooMany(std::time::Duration),
+    /// The hashing queue lacks the units the history check needs: `503` with `Retry-After: 1`.
+    Busy,
 }
 /// Constant dependency failure, never raw password/SQL/Core diagnostics.
 #[derive(Clone, Copy, Debug, thiserror::Error)]
@@ -84,12 +89,31 @@ async fn run(
     if !errors.is_empty() {
         return Ok(Outcome::Invalid(errors));
     }
-    let hashed = state
-        .hasher
-        .hash(password.clone(), policy.argon2(), values.hash_queue())
-        .await
-        .map_err(|_| Unavailable)?
-        .ok_or(Unavailable)?;
+    // kn-dev spec p5/04 C6: after the rules, the current password (by hash: a link knows no
+    // plain text) and the history, outside every lock.
+    let limits = history::Limits {
+        depth: policy.history_depth(),
+        refusal_limit: policy.refusal_limit(),
+        argon2: policy.argon2(),
+        queue: values.hash_queue(),
+    };
+    let history::Prepared { hash: hashed, snapshot } = match history::prepare(
+        state,
+        tenant,
+        link.user_id,
+        &password,
+        history::Current::ByHash,
+        limits,
+        deadline,
+    )
+    .await
+    {
+        Ok(prepared) => prepared,
+        Err(history::Refused::Used) => return Ok(Outcome::Invalid(vec![crate::pages::PASSWORD_REUSED.into()])),
+        Err(history::Refused::Limited(retry)) => return Ok(Outcome::TooMany(retry)),
+        Err(history::Refused::Busy) => return Ok(Outcome::Busy),
+        Err(history::Refused::Unavailable) => return Err(Unavailable),
+    };
     let scope = crate::store::scope(tenant);
     loop {
         let observation = match state
@@ -195,15 +219,31 @@ async fn run(
         {
             return Ok(Outcome::Expired);
         }
+        // Nothing replaced the credential or wrote an entry while the history was verified.
+        if !snapshot
+            .unchanged(&mut tx, &lock, credential.as_ref().map(|c| &c.password_hash))
+            .await
+            .map_err(|_| Unavailable)?
+        {
+            tx.rollback().await.map_err(|_| Unavailable)?;
+            return Ok(Outcome::Invalid(vec![crate::pages::PASSWORD_CHANGED_MEANWHILE.into()]));
+        }
         // Mark consumed before the credential helper cancels all OTHER open links. Every
         // subsequent failure rolls back this consumption and the password/grant writes.
         if !sql::redeem_link(&mut tx, link.id).await.map_err(|_| Unavailable)? {
             return Ok(Outcome::Expired);
         }
         let changed = if let Some(credential) = credential {
-            sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
-                .await
-                .map_err(|_| Unavailable)?
+            sql::change_password(
+                &mut tx,
+                &lock,
+                credential.id,
+                &credential.password_hash,
+                &hashed,
+                policy.history_depth(),
+            )
+            .await
+            .map_err(|_| Unavailable)?
         } else {
             sql::insert_credential(&mut tx, link.user_id, &hashed, false)
                 .await
@@ -248,6 +288,7 @@ async fn run(
             .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
             .await
             .map_err(|_| Unavailable)?;
+        history::clear_refusals(state, tenant, link.user_id).await;
         return Ok(Outcome::Changed(values.ui_base_url()));
     }
 }

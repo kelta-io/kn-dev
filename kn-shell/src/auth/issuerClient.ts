@@ -1,5 +1,5 @@
 // The issuer client (spec p1/11 and p2/17): explicit authenticated password,
-// claim-link and delivery commands, and the connected-app secret and grant commands (kn-dev spec
+// claim-link, delivery and unlock (kn-dev spec p5/04 C10) commands, and the connected-app secret and grant commands (kn-dev spec
 // p5/08 C6, C7, C20, C21). Discovery, the token
 // and revocation endpoints and end-session go through oauth4webapi with `oidcFetch`, which
 // includes credentials only on the token and revocation endpoints.
@@ -12,6 +12,7 @@ export const BEARER_ISSUER_PATHS = [
   '/claim-links',
   '/user-invitations',
   '/admin-password-resets',
+  '/account-unlocks',
 ] as const;
 export type BearerIssuerPath = (typeof BEARER_ISSUER_PATHS)[number];
 
@@ -47,6 +48,8 @@ export interface IssuerClient {
   inviteUser(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** Revoke sessions and queue a single-use password reset after explicit confirmation. */
   resetUserPassword(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `POST {issuer}/account-unlocks` (kn-dev spec p5/04 C10); 201 with `wasLocked`. */
+  unlockUser(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `GET {issuer}/connected-app-secrets?filter[connectedApp]=` (spec p5/08 C7): never a secret. */
   listConnectedAppSecrets(appId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `POST {issuer}/connected-app-secrets` (spec p5/08 C6); 201 carries the secret, once. */
@@ -147,6 +150,8 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
       post('/user-invitations', { data: { type: 'user-invitations', attributes: { userId } } }, signal),
     resetUserPassword: (userId, signal) =>
       post('/admin-password-resets', { data: { type: 'admin-password-resets', attributes: { userId } } }, signal),
+    unlockUser: (userId, signal) =>
+      post('/account-unlocks', { data: { type: 'account-unlocks', attributes: { userId } } }, signal),
     listConnectedAppSecrets: (appId, signal) =>
       send('GET', collection('/connected-app-secrets', { 'filter[connectedApp]': appId }), undefined, signal),
     mintConnectedAppSecret: (appId, expiresAt, signal) =>

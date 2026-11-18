@@ -75,22 +75,29 @@ pub(crate) fn creation_fixture(
     creation(&bytes, &request, deadline)
 }
 
-pub(crate) fn password_fixture(
+/// The password policy observation (version 2, the seeded defaults) with some values replaced (`{"identity.password.history-depth": 5}`).
+pub(crate) fn password_fixture_with(
     tenant: Uuid,
     now: Timestamp,
     ttl: Duration,
     deadline: Instant,
+    overrides: serde_json::Value,
 ) -> Result<PasswordPolicy, Error> {
     let request = PolicyRequest {
-        schema_version: 1,
+        schema_version: 2,
         request_id: Uuid::now_v7(),
         tenant_id: tenant,
         origin: None,
     };
     let values = serde_json::json!({"identity.password.min-length":15,"identity.password.max-length":128,"identity.password.dictionary-check":true,
-        "identity.password.personal-data-check":true,"identity.password.argon2":{"memoryKib":19456,"iterations":2,"parallelism":1}});
+        "identity.password.personal-data-check":true,"identity.password.argon2":{"memoryKib":19456,"iterations":2,"parallelism":1},
+        "identity.password.history-depth":3,"identity.password.history-refusal-limit":5,"identity.password.required-character-classes":[]});
+    let mut values = values;
+    for (key, value) in overrides.as_object().ok_or(Error::Unavailable)? {
+        values[key] = value.clone();
+    }
     let sources=values.as_object().ok_or(Error::Unavailable)?.iter().map(|(key,value)|(key.clone(),serde_json::json!({"kind":"PACKAGED_DEFAULT","key":key,"catalogVersion":"1.0.0","definitionHash":"a".repeat(64),"value":value}))).collect::<serde_json::Map<_,_>>();
-    let bytes=serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"requestId":request.request_id,"tenantId":tenant,"values":values,"sources":sources,"observedAt":now.to_string(),"expiresAt":(now+ttl).to_string()})).map_err(|_|Error::Unavailable)?;
+    let bytes=serde_json::to_vec(&serde_json::json!({"schemaVersion":2,"requestId":request.request_id,"tenantId":tenant,"values":values,"sources":sources,"observedAt":now.to_string(),"expiresAt":(now+ttl).to_string()})).map_err(|_|Error::Unavailable)?;
     password(&bytes, &request, deadline)
 }
 

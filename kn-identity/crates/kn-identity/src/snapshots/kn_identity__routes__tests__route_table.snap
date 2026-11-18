@@ -35,6 +35,8 @@ POST /{slug}/user-invitations
 OPTIONS /{slug}/user-invitations
 POST /{slug}/admin-password-resets
 OPTIONS /{slug}/admin-password-resets
+POST /{slug}/account-unlocks
+OPTIONS /{slug}/account-unlocks
 GET /{slug}/user-delivery-work/{operationId}
 OPTIONS /{slug}/user-delivery-work/{operationId}
 POST /{slug}/connected-app-secrets

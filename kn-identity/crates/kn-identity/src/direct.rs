@@ -122,7 +122,7 @@ async fn attempt_login(
         Checked::Ok(found, proven) => (found, proven),
         // Spec p1/09b C17: a flagged credential gets no token until its user changes it at the
         // sign-in form. The password was right, so this is not counted as a failure.
-        Checked::MustChange(_, _) => {
+        Checked::MustChange(..) => {
             return json_no_store(
                 StatusCode::FORBIDDEN,
                 &json!({

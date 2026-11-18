@@ -313,6 +313,60 @@ async fn strict_admission_and_policy_rpcs_use_authoritative_current_sources(
     assert_eq!(body["sources"].as_object().unwrap().len(), 5);
 }
 
+/// kn-dev spec p5/04 C16: core answers the version asked for. An absent version is 1, which
+/// carries none of version 2's keys; version 2 adds the depth, the refusal limit and the classes,
+/// a tenant value with its source.
+#[sqlx::test(migrations = false)]
+async fn password_policy_observation_answers_the_asked_version(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let mut tx = h.db.begin_tenant(&h.scope(&h.b).await).await.unwrap();
+    let setting = Uuid::now_v7();
+    sqlx::query("INSERT INTO setting_value(id,tenant_id,scope,key,value,updated_at) VALUES($1,$2,'tenant','identity.password.required-character-classes','[\"digit\"]',clock_timestamp())").bind(setting).bind(h.b.uuid()).execute(tx.conn()).await.unwrap();
+    tx.commit().await.unwrap();
+    let ask = |version: Option<u8>| {
+        let mut body = json!({"requestId":Uuid::now_v7(),"tenantId":h.b.uuid()});
+        if let Some(v) = version {
+            body["schemaVersion"] = json!(v);
+        }
+        h.internal(
+            Method::POST,
+            "/internal/identity-security/password-policy",
+            Some(TOKEN),
+            Some(body),
+        )
+    };
+    for version in [None, Some(1)] {
+        let (status, body) = ask(version).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["schemaVersion"], json!(1));
+        assert_eq!(body["values"].as_object().unwrap().len(), 5);
+        assert!(body["values"].get("identity.password.history-depth").is_none());
+    }
+    let (status, body) = ask(Some(2)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["schemaVersion"], json!(2));
+    assert_eq!(body["values"]["identity.password.history-depth"], json!(3));
+    assert_eq!(body["values"]["identity.password.history-refusal-limit"], json!(5));
+    assert_eq!(
+        body["values"]["identity.password.required-character-classes"],
+        json!(["digit"])
+    );
+    assert_eq!(
+        body["sources"]["identity.password.required-character-classes"]["kind"],
+        json!("TENANT")
+    );
+    assert_eq!(
+        body["sources"]["identity.password.required-character-classes"]["id"],
+        json!(setting)
+    );
+    assert_eq!(
+        body["sources"]["identity.password.history-depth"]["kind"],
+        json!("PACKAGED_DEFAULT")
+    );
+    let (status, _) = ask(Some(3)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
 #[sqlx::test(migrations = false)]
 async fn ordinary_runtime_user_creation_commits_canonical_id_only_trigger_with_final_generation(
     pool: PgPoolOptions,

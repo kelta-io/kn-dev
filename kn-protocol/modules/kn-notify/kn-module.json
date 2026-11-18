@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-notify",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "name": "Kelta notify",
   "description": "Email: the SMTP relay, message templates, the email log, the kn-notify.email flow action and the kn-notify.send port.",
   "tier": "platform",
   "package": {
     "path": "kn-package.json",
-    "sha256": "5a9375a1551b1dff49f16577191d6316bb468e4511c8a0105232d5ca025677ea"
+    "sha256": "318793aa0ca5cd878ca2ad05b712a49c82430e47e7fdbaf5336dd99d16df9eac"
   },
   "actions": [
     {

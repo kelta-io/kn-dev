@@ -127,6 +127,10 @@ details! {
     }
     /// `account.locked`.
     "account.locked" => AccountLocked { failed_attempts: u32, locked_until: String }
+    /// `account.unlocked` (kn-dev spec p5/04 C10, C14): whether the account was locked.
+    "account.unlocked" => AccountUnlocked { was_locked: bool }
+    /// `password.expired` (kn-dev spec p5/04 C8, C14): when the expired password was set (RFC 3339).
+    "password.expired" => PasswordExpired { password_set_at: String }
     /// `session.ended`.
     "session.ended" => SessionEnded { sessions: u32, grants_revoked: u32 }
     /// `token.reuse-detected`.

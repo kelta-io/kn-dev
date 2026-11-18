@@ -103,6 +103,8 @@ export interface Issuer {
   inviteUser(userId: string): Promise<IssuerAnswer>;
   /** Explicit confirmed session-ending password reset. */
   resetUserPassword(userId: string): Promise<IssuerAnswer>;
+  /** Ends a user's sign-in lockout (kn-dev spec p5/04 C10): `201` carries `wasLocked`. */
+  unlockUser(userId: string): Promise<IssuerAnswer>;
   /** An app's secrets, oldest first; never a secret's value (kn-dev spec p5/08 C7). */
   listConnectedAppSecrets(appId: string): Promise<IssuerAnswer>;
   /** Mints an app secret (spec p5/08 C6): `201` carries `secret` in this answer only. */

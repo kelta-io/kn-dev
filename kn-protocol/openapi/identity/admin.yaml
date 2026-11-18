@@ -216,6 +216,67 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: Current authority, target facts or dependency unavailable.
+  /{slug}/account-unlocks:
+    post:
+      operationId: requestAccountUnlock
+      x-kn-jsonapi: true
+      x-kn-no-location: A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation.
+      x-kn-caller: admin
+      description: kn-dev spec p5/04 C10, C11. Clears a lockout. Only a user's code-flow access token (no PAT, no
+        service or delegated token); spec p2/17 R1's admission (MANAGE_USERS for the tenant, platform admin across
+        tenants or for a platform-admin grant holder). A user who is not locked answers wasLocked false and nothing
+        changes. 201 with no Location; the account-unlocks resource has no read URL.
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/identity/account-unlock.v1.schema.json#/$defs/unlockRequest
+      responses:
+        '201':
+          description: The unlock committed (or found no lock); Cache-Control:no-store, no Location.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/identity/account-unlock.v1.schema.json#/$defs/unlockAnswer
+        '400':
+          $ref: '#/components/responses/Error'
+          description: Malformed body, another attribute, or a SERVICE user.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: Missing or invalid authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Denied current authority/PAT; before target disclosure.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Authorized missing target/work.
+        '406':
+          $ref: '#/components/responses/Error'
+          description: Unacceptable JSON:API media type.
+        '409':
+          $ref: '#/components/responses/Error'
+          description: TYPE_CONFLICT, or CREDENTIAL_MISSING for a user with no credential.
+        '415':
+          $ref: '#/components/responses/Error'
+          description: Unsupported JSON:API media type.
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Current authority, target facts or dependency unavailable.
   /{slug}/user-delivery-work/{operationId}:
     get:
       operationId: getUserDeliveryWork

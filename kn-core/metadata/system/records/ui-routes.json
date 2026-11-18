@@ -1232,6 +1232,25 @@
       "enabled": true
     },
     {
+      "name": "core.password-policy",
+      "path": "/password-policy",
+      "target": {
+        "kind": "view",
+        "ref": "core.password-policy"
+      },
+      "title": "Password policy",
+      "description": "Password rules, history, expiry and lockout",
+      "icon": "key",
+      "setupCategory": "administration",
+      "sortOrder": 15,
+      "area": "setup",
+      "chrome": "setup",
+      "permissions": [
+        "VIEW_SETUP"
+      ],
+      "enabled": true
+    },
+    {
       "name": "core.settings",
       "path": "/settings",
       "target": {

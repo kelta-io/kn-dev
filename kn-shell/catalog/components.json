@@ -828,6 +828,54 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; the outcome is a live status.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Clears the failed sign-in count and ends a lockout after confirmation; never changes the user's password.",
+      "displayName": "Unlock",
+      "events": [],
+      "icon": "key",
+      "key": "core.users.unlock",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Confirms one explicit unlock; disabled while pending.",
+            "id": "user-unlock-confirm"
+          },
+          {
+            "description": "Closes without submitting another command.",
+            "id": "user-unlock-close"
+          },
+          {
+            "description": "The unlock outcome: unlocked, or the account was not locked.",
+            "id": "user-unlock-outcome"
+          }
+        ],
+        "root": "user-unlock-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Follows the link.",
             "keys": "Enter"
           }

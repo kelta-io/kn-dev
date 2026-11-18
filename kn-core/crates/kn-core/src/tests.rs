@@ -75,3 +75,73 @@ fn module_port_settings_definitions() {
         "modules.ports.max-payload-bytes"
     );
 }
+
+/// Kn-dev spec p5/04 C2, C3: kn-identity's tenant password policy is the category
+/// `password-policy` (the setup page's one filter), each key at scopes P T N, exposure `admin`,
+/// `MANAGE_USERS`, a guard; the platform-only hashing keys stay `identity`. Read in place from
+/// kn-protocol through the link `kn-core/modules`.
+#[test]
+fn identity_package_policy_keys_are_category_password_policy() {
+    let path = format!("{ROOT}/modules/kn-identity/package/platform/setting-definitions.json");
+    let file: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let records = file["records"].as_array().unwrap();
+    let category = |key: &str| {
+        records
+            .iter()
+            .find(|r| r["key"] == key)
+            .unwrap_or_else(|| panic!("{key} is not defined"))
+    };
+    let policy: BTreeSet<&str> = records
+        .iter()
+        .filter(|r| r["category"] == "password-policy")
+        .map(|r| r["key"].as_str().unwrap())
+        .collect();
+    let expected: BTreeSet<&str> = [
+        "min-length",
+        "max-length",
+        "dictionary-check",
+        "personal-data-check",
+        "lockout-threshold",
+        "lockout-duration-seconds",
+        "history-depth",
+        "history-refusal-limit",
+        "max-age-days",
+        "required-character-classes",
+    ]
+    .map(|key| Box::leak(format!("identity.password.{key}").into_boxed_str()) as &str)
+    .into_iter()
+    .collect();
+    assert_eq!(policy, expected);
+    for key in &expected {
+        let row = category(key);
+        assert_eq!(
+            row["allowedScopes"],
+            serde_json::json!(["platform", "tier", "tenant"]),
+            "{key}"
+        );
+        assert_eq!(row["exposure"], "admin", "{key}");
+        assert_eq!(row["writePermission"], "MANAGE_USERS", "{key}");
+        assert_eq!(row["guard"], true, "{key}");
+    }
+    for key in ["argon2", "hash-queue", "hash-workers"] {
+        assert_eq!(
+            category(&format!("identity.password.{key}"))["category"],
+            "identity",
+            "{key}"
+        );
+    }
+    for (key, min, max, default) in [
+        ("history-depth", 1, 24, serde_json::json!(3)),
+        ("history-refusal-limit", 3, 20, serde_json::json!(5)),
+        ("max-age-days", 0, 3650, serde_json::json!(0)),
+    ] {
+        let row = category(&format!("identity.password.{key}"));
+        assert_eq!(row["schema"]["minimum"], min, "{key}");
+        assert_eq!(row["schema"]["maximum"], max, "{key}");
+        assert_eq!(row["default"], default, "{key}");
+    }
+    assert_eq!(
+        category("identity.password.required-character-classes")["default"],
+        serde_json::json!([])
+    );
+}

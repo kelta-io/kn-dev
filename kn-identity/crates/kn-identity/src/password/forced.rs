@@ -38,8 +38,9 @@ use crate::pages::copy::Message;
 use crate::pages::read::tenant_pages;
 use crate::pages::{
     CURRENT_PASSWORD_INCORRECT, ChangeForm, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED, PASSWORDS_DIFFER,
+    TOO_MANY_ATTEMPTS,
 };
-use crate::password::policy;
+use crate::password::{history, policy};
 use crate::session::{self, CookieValue};
 use crate::settings::Values;
 use crate::store::kv::{Bucket, Expires, KvError};
@@ -71,6 +72,14 @@ pub struct Ticket {
     pub binding: String,
     /// The end.
     pub expires_at: Timestamp,
+    /// The sign-in found the password expired (kn-dev spec p5/04 C8, `reason: expired`): the
+    /// form's notice says so. A ticket of a flagged credential has `false`.
+    #[serde(default)]
+    pub expired: bool,
+    /// An expired ticket's `auth-methods` row name: the completed change's `sign-in.succeeded`
+    /// names it (the expired sign-in wrote none, C8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_method: Option<String>,
 }
 
 impl Expires for Ticket {
@@ -138,6 +147,7 @@ pub(crate) async fn start(
     pending: Pending,
     cookie: &str,
     credential_epoch: i64,
+    expired: Option<String>,
     pages: &crate::pages::Pages,
 ) -> Response {
     if credential_epoch <= 0 {
@@ -154,6 +164,8 @@ pub(crate) async fn start(
         binding: pending.binding.clone(),
         pending,
         expires_at: now + ttl,
+        expired: expired.is_some(),
+        auth_method: expired,
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES + TICKET_OVERHEAD_BYTES;
     if state
@@ -170,6 +182,7 @@ pub(crate) async fn start(
         change_request: &ticket,
         authorize_url: &value.pending.authorize_url,
         error: &[],
+        expired: value.expired,
     };
     let mut response = pages.change_password(&form, &origin_of(&value.pending.grant.redirect_uri));
     if matches!(session::parse(cookie), Some(CookieValue::Anonymous(_))) {
@@ -282,6 +295,7 @@ async fn submit_bounded(
             change_request: form.ticket.expose(),
             authorize_url: &ticket.pending.authorize_url,
             error,
+            expired: ticket.expired,
         };
         pages.change_password(&form, &origin)
     };
@@ -312,6 +326,16 @@ async fn submit_bounded(
         None => None,
     };
     let reused = form.new.expose() == form.current.expose();
+    let admitted = match state.core.password_policy(ctx.id(), deadline).await {
+        Ok(value) => value,
+        Err(_) => return pages.unavailable(),
+    };
+    // The history-refusal limit answers before any hash (kn-dev spec p5/04 C6).
+    match history::limited(&state, tenant_id, ticket.user_id, admitted.refusal_limit()).await {
+        Ok(None) => {}
+        Ok(Some(retry)) => return limited(refuse("history-limit", &[TOO_MANY_ATTEMPTS.into()]), retry),
+        Err(_) => return pages.unavailable(),
+    }
     let user = found.as_ref().map(|f| f.user_id);
     let current = Secret::new(form.current.expose().clone());
     let purpose = Purpose::Change { user: ticket.user_id };
@@ -332,16 +356,7 @@ async fn submit_bounded(
     let Some(observed) = observed else {
         return refuse("current-password", &[CURRENT_PASSWORD_INCORRECT.into()]);
     };
-    if reused {
-        if !settled(decided, POLICY).await {
-            return pages.unavailable();
-        }
-        return refuse("reused", &[PASSWORD_REUSED.into()]);
-    }
-    let admitted = match state.core.password_policy(ctx.id(), deadline).await {
-        Ok(value) => value,
-        Err(_) => return pages.unavailable(),
-    };
+    // kn-dev spec p5/04 C6: the rules first, then new equals current, then the history.
     let violations = policy::violations(&admitted.rules(), form.new.expose(), "", "");
     if !violations.is_empty() {
         if !settled(decided, POLICY).await {
@@ -349,14 +364,42 @@ async fn submit_bounded(
         }
         return refuse("rule", &violations);
     }
+    if reused && history::count_refusal(&state, tenant_id, ticket.user_id).await.is_err() {
+        return pages.unavailable();
+    }
     let new = Secret::new(form.new.expose().clone());
-    let hashed = match state
-        .hasher
-        .hash(new, admitted.argon2(), tenant_values.hash_queue())
+    let prepared = if reused {
+        Err(history::Refused::Used)
+    } else {
+        let limits = history::Limits {
+            depth: admitted.history_depth(),
+            refusal_limit: admitted.refusal_limit(),
+            argon2: admitted.argon2(),
+            queue: tenant_values.hash_queue(),
+        };
+        history::prepare(
+            &state,
+            tenant_id,
+            found.user_id,
+            &new,
+            history::Current::Compared,
+            limits,
+            deadline,
+        )
         .await
-    {
-        Ok(Some(hash)) => hash,
-        Ok(None) | Err(_) => return pages.unavailable(),
+    };
+    let history::Prepared { hash: hashed, snapshot } = match prepared {
+        Ok(prepared) => prepared,
+        Err(history::Refused::Used) => {
+            if !settled(decided, POLICY).await {
+                return pages.unavailable();
+            }
+            return refuse("reused", &[PASSWORD_REUSED.into()]);
+        }
+        Err(history::Refused::Limited(retry)) => {
+            return limited(refuse("history-limit", &[TOO_MANY_ATTEMPTS.into()]), retry);
+        }
+        Err(history::Refused::Busy | history::Refused::Unavailable) => return pages.unavailable(),
     };
     let changed = async {
         let mut tx = state
@@ -406,9 +449,23 @@ async fn submit_bounded(
             if epoch != ticket.credential_epoch || ticket.credential_epoch <= 0 {
                 return Err(Unchanged::Conflict);
             }
-            let written = sql::change_password(&mut tx, &lock, credential.id, &credential.password_hash, &hashed)
+            if !snapshot
+                .unchanged(&mut tx, &lock, Some(&credential.password_hash))
                 .await
-                .map_err(|_| Unchanged::Unavailable)?;
+                .map_err(|_| Unchanged::Unavailable)?
+            {
+                return Err(Unchanged::Conflict);
+            }
+            let written = sql::change_password(
+                &mut tx,
+                &lock,
+                credential.id,
+                &credential.password_hash,
+                &hashed,
+                admitted.history_depth(),
+            )
+            .await
+            .map_err(|_| Unchanged::Unavailable)?;
             if !written {
                 return Err(Unchanged::Conflict);
             }
@@ -439,6 +496,23 @@ async fn submit_bounded(
                 .enqueue(&state.audit, &mut tx, event)
                 .await
                 .map_err(Unchanged::audit)?;
+            // An expired sign-in wrote no `sign-in.succeeded`: the completed change writes it
+            // (kn-dev spec p5/04 C8, review finding 14). A flagged one wrote it at sign-in.
+            if ticket.expired {
+                let event = events::sign_in_succeeded(
+                    found.user_id,
+                    &ticket.pending.grant.client_id,
+                    crate::oidc::signin::PASSWORD,
+                    ticket.auth_method.as_deref().unwrap_or_default(),
+                    None,
+                    true,
+                );
+                let event = attempt.stamp(event).build().map_err(|_| Unchanged::Unavailable)?;
+                audit
+                    .enqueue(&state.audit, &mut tx, event)
+                    .await
+                    .map_err(Unchanged::audit)?;
+            }
             let actor = Acting::user(found.user_id);
             links::stage_revoked(&state.audit, &mut tx, &mut audit, &actor, found.user_id)
                 .await
@@ -492,6 +566,7 @@ async fn submit_bounded(
         }
         Err(Unchanged::Unavailable) => return pages.unavailable(),
     };
+    history::clear_refusals(&state, tenant_id, found.user_id).await;
     sessions_ended(&ctx, found.user_id, sessions);
     tracing::info!(
         target: "security",

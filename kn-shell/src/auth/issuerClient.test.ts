@@ -23,6 +23,7 @@ describe('the issuer client', () => {
     expect(mayCarryBearer(`${ISSUER}/claim-links`, CONFIG, SLUG)).toBe(true);
     expect(mayCarryBearer(`${ISSUER}/user-invitations`, CONFIG, SLUG)).toBe(true);
     expect(mayCarryBearer(`${ISSUER}/admin-password-resets`, CONFIG, SLUG)).toBe(true);
+    expect(mayCarryBearer(`${ISSUER}/account-unlocks`, CONFIG, SLUG)).toBe(true);
     for (const url of [
       `${ISSUER}/oauth2/token`,
       `${ISSUER}/userinfo`,
@@ -30,6 +31,8 @@ describe('the issuer client', () => {
       `${ISSUER}/claim-links/extra`,
       `${ISSUER}/user-invitations/extra`,
       `${ISSUER}/admin-password-resets?tenantId=foreign`,
+      `${ISSUER}/account-unlocks/extra`,
+      'https://evil.example.com/acme-co/account-unlocks',
       'https://auth.example.com/other-co/user-invitations',
       'https://evil.example.com/acme-co/admin-password-resets',
       'https://auth.example.com/other-co/claim-links',
@@ -44,14 +47,16 @@ describe('the issuer client', () => {
         json(201, { data: { type: 'claim-links', id: '1', attributes: { url: 'u', expiresAt: 'e' } } }),
       [`${ISSUER}/user-invitations`]: () => json(202, { data: { type: 'user-invitations' } }),
       [`${ISSUER}/admin-password-resets`]: () => json(202, { data: { type: 'admin-password-resets' } }),
+      [`${ISSUER}/account-unlocks`]: () => json(201, { data: { type: 'account-unlocks' } }),
     });
     const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
     await expect(client.changePassword('old', 'new-password-long')).resolves.toMatchObject({ status: 204 });
     await expect(client.mintClaimLink('user-1')).resolves.toMatchObject({ status: 201 });
     await expect(client.inviteUser('user-1')).resolves.toMatchObject({ status: 202 });
     await expect(client.resetUserPassword('user-1')).resolves.toMatchObject({ status: 202 });
-    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(Array(4).fill('Bearer tok'));
-    expect(calls.map((c) => c.credentials)).toEqual(Array(4).fill('omit'));
+    await expect(client.unlockUser('user-1')).resolves.toMatchObject({ status: 201 });
+    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(Array(5).fill('Bearer tok'));
+    expect(calls.map((c) => c.credentials)).toEqual(Array(5).fill('omit'));
     expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
       data: { type: 'password-changes', attributes: { currentPassword: 'old', newPassword: 'new-password-long' } },
     });
@@ -61,6 +66,7 @@ describe('the issuer client', () => {
     for (const [index, type] of [
       [2, 'user-invitations'],
       [3, 'admin-password-resets'],
+      [4, 'account-unlocks'],
     ] as const)
       expect(JSON.parse(calls[index]?.body ?? '{}')).toEqual({ data: { type, attributes: { userId: 'user-1' } } });
   });

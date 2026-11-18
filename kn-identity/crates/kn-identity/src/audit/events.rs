@@ -1,9 +1,10 @@
 //! One builder per kn-identity catalog entry: the actor, user, target and details the catalog names.
 
 use kn_audit::details::{
-    AccountLocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
+    AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
     DelegatedTokenIssued, DelegationSource, FederatedIdentityLinked, FederatedIdentityUnlinked, PasswordChangeFailed,
-    PasswordChanged, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
+    PasswordChanged, PasswordExpired, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
+    TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -131,6 +132,27 @@ pub fn account_locked(user: Uuid, failed_attempts: u32, locked_until: String) ->
         .details(&AccountLocked {
             failed_attempts,
             locked_until,
+        })
+}
+
+/// `account.unlocked` (kn-dev spec p5/04 C10, C14), without its actor: the caller sets the
+/// administrator with `links::Acting::on` (a user, or a platform admin of another tenant).
+/// `wasLocked` says whether a lock was lifted. Written by every unlock.
+pub fn account_unlocked(user: Uuid, was_locked: bool) -> AuditEventBuilder {
+    AuditEvent::builder("account.unlocked")
+        .user(Some(user))
+        .details(&AccountUnlocked { was_locked })
+}
+
+/// `password.expired` (kn-dev spec p5/04 C8, C14): a right password whose age passed
+/// `identity.password.max-age-days`. The sign-in writes no `sign-in.succeeded`.
+pub fn password_expired(user: Uuid, client_id: &str, password_set_at: jiff::Timestamp) -> AuditEventBuilder {
+    AuditEvent::builder("password.expired")
+        .actor(Actor::anonymous())
+        .user(Some(user))
+        .target(Some(oauth_client(client_id)))
+        .details(&PasswordExpired {
+            password_set_at: password_set_at.to_string(),
         })
 }
 

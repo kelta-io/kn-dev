@@ -35,6 +35,8 @@ enum Action {
     AdminReset,
     ClaimFirstPassword,
     ViewDeliveryWork,
+    /// Clear a lockout (kn-dev spec p5/04 C10): spec p2/17 R1's admission, on a user.
+    AccountUnlock,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
