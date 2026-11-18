@@ -1,0 +1,123 @@
+{
+  "collection": "ui-views",
+  "records": [
+    {
+      "name": "kn-observability.logs",
+      "displayName": "Logs",
+      "description": "The tenant's log lines over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.logs.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.log-list",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.request",
+      "displayName": "Request",
+      "description": "One request: its spans and its log lines.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.request.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.request-detail",
+            "componentVersion": "1.0.0",
+            "props": {
+              "traceId": {
+                "$route": "traceId"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "kn-observability.requests",
+      "displayName": "Request log",
+      "description": "The tenant's HTTP requests over a time range.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "heading",
+            "type": "kn.page-header",
+            "componentVersion": "1.1.0",
+            "props": {
+              "title": {
+                "$message": "module.kn-observability.requests.title"
+              }
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
+            "id": "main",
+            "type": "kn-observability.request-list",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    }
+  ]
+}

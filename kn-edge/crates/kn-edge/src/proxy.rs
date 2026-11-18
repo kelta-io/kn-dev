@@ -85,6 +85,12 @@ pub(crate) struct RequestCtx {
     counted: bool,
     /// The final error is handled (counted or logged by the edge).
     handled: bool,
+    /// When the request head was read, for `kn_edge_request_duration_seconds`.
+    started: Option<Instant>,
+    /// The answer's metrics route label.
+    label: Option<String>,
+    /// The request's method.
+    method: Option<String>,
 }
 
 impl RequestCtx {
@@ -175,6 +181,7 @@ impl EdgeProxy {
             headers: parts.headers,
             body,
             close: false,
+            stamp: Box::default(),
         };
         write_reply(session, &reply, head_request).await
     }
@@ -334,6 +341,8 @@ impl ProxyHttp for EdgeProxy {
         }
         let head = request_head(session.req_header(), peer, ctx.proxy_source);
         ctx.head_request = session.req_header().method == Method::HEAD;
+        ctx.started = Some(Instant::now());
+        ctx.method = Some(head.method.clone());
         match self.edge.decide(&head, phase).await {
             Decision::Health => {
                 ctx.counted = true;
@@ -342,19 +351,17 @@ impl ProxyHttp for EdgeProxy {
             }
             Decision::Reply(reply) => {
                 ctx.counted = true;
-                let span = trace::request_span(&head.method);
+                let span = trace::request_span(&head.method, &head.target);
+                trace::stamp(&span, &reply.stamp);
                 span.record("http.response.status_code", reply.status.as_u16());
+                ctx.label = Some(reply.stamp.label.clone());
                 ctx.span = Some(span);
                 write_reply(session, &reply, ctx.head_request).await?;
                 Ok(true)
             }
             Decision::Forward(plan) => {
-                let span = trace::request_span(&head.method);
-                span.record("route", plan.route_id.as_str());
+                let span = trace::request_span(&head.method, &head.target);
                 span.record("upstream", plan.service.as_str());
-                if let Some(tenant) = plan.tenant {
-                    span.record("tenant", tracing::field::display(tenant));
-                }
                 if let Some(amr) = plan.amr {
                     span.record("amr", amr);
                 }
@@ -362,6 +369,8 @@ impl ProxyHttp for EdgeProxy {
                     span.record("actor", tracing::field::display(actor));
                 }
                 trace::join(&span, &plan.trace);
+                trace::stamp(&span, &plan.stamp);
+                ctx.label = Some(plan.stamp.label.clone());
                 if plan.close {
                     session.set_keepalive(None);
                 }
@@ -388,7 +397,10 @@ impl ProxyHttp for EdgeProxy {
             headers: &header.headers,
         });
         let head_request = header.is_some_and(|header| header.method == Method::HEAD);
-        let span = trace::request_span(header.map_or("-", |header| header.method.as_str()));
+        let span = trace::request_span(
+            header.map_or("-", |header| header.method.as_str()),
+            header.map_or(b"".as_slice(), |header| header.raw_path()),
+        );
         let client = session
             .client_addr()
             .and_then(|address| address.as_inet())
@@ -667,6 +679,10 @@ impl ProxyHttp for EdgeProxy {
         };
         if let Some(span) = &ctx.span {
             span.record("http.response.status_code", status.as_u16());
+        }
+        if let (Some(started), Some(method)) = (ctx.started, ctx.method.as_deref()) {
+            let label = ctx.label.as_deref().unwrap_or("-");
+            self.edge.record_duration(label, method, status, started.elapsed());
         }
         if let Some(plan) = ctx.plan.as_ref()
             && !ctx.counted

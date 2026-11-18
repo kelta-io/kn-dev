@@ -26,6 +26,7 @@ kn-config.workspace = true
 kn-edge-core.workspace = true
 kn-nats.workspace = true
 kn-service.workspace = true
+kn-telemetry.workspace = true
 opentelemetry.workspace = true
 pingora-core.workspace = true
 pingora-error.workspace = true
@@ -43,6 +44,7 @@ tracing-opentelemetry.workspace = true
 kn-edge-core = { workspace = true, features = ["testing"] }
 kn-nats = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
+kn-telemetry = { workspace = true, features = ["testing"] }
 opentelemetry_sdk = { workspace = true, features = ["trace", "metrics", "testing"] }
 reqwest = { workspace = true, features = ["json"] }
 serde_json.workspace = true

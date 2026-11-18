@@ -275,6 +275,8 @@ impl FlowRecords {
         let Some(scope) = scope_of(&self.db, &self.tenants, tenant).await.map_err(transient)? else {
             return Ok(Outcome::NoFlow);
         };
+        // Checked: the subject, the header and the envelope name one existing tenant.
+        kn_telemetry::tenant::record(&tracing::Span::current(), scope.id().as_uuid());
         let mut tx = self.db.begin_tenant(&scope).await.map_err(transient)?;
         let outcome = self.within(&mut tx, tenant, &event).await?;
         match outcome {
@@ -380,9 +382,14 @@ impl FlowRecords {
     }
 }
 
+/// The span of one delivery: a root of its own, stamped with the delivery's tenant once the
+/// message names it consistently and it exists (kn-dev spec p5/17 C5).
+pub const DELIVERY_SPAN: &str = "kn.flow.record-delivery";
+
 impl WorkHandler for FlowRecords {
     fn handle<'a>(&'a self, message: &'a WorkMessage) -> BoxFuture<'a, Result<(), WorkFailure>> {
-        Box::pin(self.handle_one(message))
+        let span = tracing::info_span!(parent: None, DELIVERY_SPAN, stream_seq = message.stream_seq);
+        Box::pin(tracing::Instrument::instrument(self.handle_one(message), span))
     }
 
     fn dead_letter<'a>(&'a self, letter: &'a DeadLetter) -> BoxFuture<'a, Result<(), String>> {

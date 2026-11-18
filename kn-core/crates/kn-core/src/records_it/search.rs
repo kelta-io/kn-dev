@@ -71,7 +71,7 @@ async fn jobs(h: &Harness) -> Jobs {
     )
 }
 
-async fn consumer(h: &Harness) -> SearchIndexer {
+pub(super) async fn consumer(h: &Harness) -> SearchIndexer {
     SearchIndexer::new(
         h.db.clone(),
         Arc::new(Scopes(h.tenants.clone())),
@@ -81,7 +81,7 @@ async fn consumer(h: &Harness) -> SearchIndexer {
 }
 
 /// `tickets`: `subject` (the display field), `body`, `code` (exact), `size`, `note`.
-async fn tickets(h: &Harness) -> (Uuid, BTreeMap<String, Uuid>) {
+pub(super) async fn tickets(h: &Harness) -> (Uuid, BTreeMap<String, Uuid>) {
     let id = h
         .define(
             "tickets",
@@ -127,7 +127,7 @@ async fn index(h: &Harness, record: Uuid) -> Outcome {
     done
 }
 
-async fn ticket(h: &Harness, attributes: Value) -> Uuid {
+pub(super) async fn ticket(h: &Harness, attributes: Value) -> Uuid {
     let created = h.create("tickets", attributes).await;
     Uuid::parse_str(created["id"].as_str().unwrap()).unwrap()
 }
@@ -188,7 +188,7 @@ fn hit_ids(body: &Value) -> Vec<String> {
         .collect()
 }
 
-fn message(h: &Harness, record: Uuid, change: &str, slim: bool) -> WorkMessage {
+pub(super) fn message(h: &Harness, record: Uuid, change: &str, slim: bool) -> WorkMessage {
     let tenant = h.scope.id().to_string();
     let mut payload = json!({"collectionName": "tickets", "recordId": record, "changeType": change});
     if slim {

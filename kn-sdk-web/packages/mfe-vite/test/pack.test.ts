@@ -3,7 +3,17 @@
 // (`test/vectors/`, a symlink to kn-protocol's `modules/`: one directory per module, beside its
 // `index.json`), and the digests it fills match the files.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { jcs, packModule, sha256 } from '../src/pack.ts';
@@ -31,6 +41,10 @@ function sourceOf(vector: string, keepPath: boolean): string {
   }
   writeFileSync(join(dir, 'kn-module.src.json'), `${JSON.stringify(source, null, 2)}\n`);
   cpSync(join(VECTORS, vector, 'package'), join(dir, 'package'), { recursive: true });
+  // A native platform module carries its built UI bundle beside the package (kn-dev spec p5/17 C22).
+  if (existsSync(join(VECTORS, vector, 'ui'))) {
+    cpSync(join(VECTORS, vector, 'ui'), join(dir, 'ui'), { recursive: true });
+  }
   return dir;
 }
 

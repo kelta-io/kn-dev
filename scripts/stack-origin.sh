@@ -46,12 +46,14 @@
 #                    `edge.isolated-ui.origin` set to `module-ui.localhost` on STACK_ORIGIN's
 #                    scheme and port, the isolated module UI host (spec p4/14 C21).
 #                    5: `mailpit-relay:587` there too, so kn-notify reaches the tenant relay
-#                    stand-in (compose/mailpit-relay.yaml, spec p5/12), and `sns-fixture:8444`
+#                    stand-in (compose/mailpit-relay.yaml, spec p5/12), `sns-fixture:8444`
 #                    there and in notify.feedback.ses.cert-hosts, with `sns-fixture` in
 #                    notify.feedback.ses.cert-subjects: the SNS fixture (spec p5/13 Annex B),
 #                    and `keycloak:8443` in net.egress.allowed-hosts, so core's discovery and
 #                    kn-identity's federation calls reach the test IdP (compose/keycloak.yaml,
-#                    spec p5/06).
+#                    spec p5/06), and the telemetry backends' URLs `observability.traces.query-url`
+#                    (http://lgtm:3200) and `observability.logs.query-url` (http://lgtm:3100)
+#                    (compose/lgtm.yaml, spec p5/17 C32).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -316,6 +318,23 @@ if ((KN_PHASE >= 5)); then
   allow_egress sns-fixture:8444
   add_to_list notify.feedback.ses.cert-hosts sns-fixture:8444
   add_to_list notify.feedback.ses.cert-subjects sns-fixture
+fi
+
+# The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32):
+# kn-observability reads Tempo and Loki there. A value that already holds the URL is not written.
+if ((KN_PHASE >= 5)); then
+  for pair in 'observability.traces.query-url=http://lgtm:3200' 'observability.logs.query-url=http://lgtm:3100'; do
+    key="${pair%%=*}"
+    url="${pair#*=}"
+    read_setting "$key" "$WORK/telemetry"
+    if jq -e --arg u "$url" '.data.attributes.value == $u' "$WORK/telemetry" >/dev/null; then
+      say "$key already is $url"
+    else
+      jq -n --arg u "$url" '$u' >"$WORK/telemetry.next"
+      write_setting "$key" "$WORK/telemetry.next"
+      say "set $key to $url"
+    fi
+  done
 fi
 
 # The isolated origin (spec p4/14 C21): isolated module UI runs on a host of its own,

@@ -323,6 +323,8 @@ async fn port_calls(State(state): State<InternalCalls>, headers: HeaderMap, body
         let error = ApiError::new(StatusCode::NOT_FOUND, TENANT_NOT_FOUND, "The tenant is not active");
         return refused(Some(port), Some(op), "tenant-not-found", error);
     };
+    // Checked: the token, the verified system call and an ACTIVE tenant (kn-dev spec p5/17 C5).
+    kn_telemetry::tenant::record(&tracing::Span::current(), tenant.id.as_uuid());
 
     // (6) The provider, the call and its answer.
     let requester = Requester::System { module_id };

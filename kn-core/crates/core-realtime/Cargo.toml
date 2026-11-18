@@ -25,6 +25,7 @@ kn-nats.workspace = true
 kn-revocation.workspace = true
 kn-service.workspace = true
 kn-settings.workspace = true
+kn-telemetry.workspace = true
 opentelemetry.workspace = true
 serde.workspace = true
 serde_json.workspace = true

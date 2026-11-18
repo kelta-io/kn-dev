@@ -28,6 +28,7 @@ jsonschema.workspace = true
 kn-config.workspace = true
 kn-jose.workspace = true
 kn-routes.workspace = true
+kn-telemetry.workspace = true
 percent-encoding.workspace = true
 regress.workspace = true
 reqwest = { workspace = true, features = ["json", "rustls"] }

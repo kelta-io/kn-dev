@@ -1,0 +1,26 @@
+# The telemetry backends of the Phase 5 test stacks (kn-dev spec p5/17 C32): Grafana's LGTM image,
+# whose Tempo and Loki kn-observability reads (README design call 11). One definition, which the
+# Phase 5 test overlays include (compose.p5.test.yaml, compose.split.p5.test.yaml).
+# TEST ONLY: no dev or install stack includes this file (kn/tests/compose.rs).
+#
+#   OTLP/HTTP  http://lgtm:4318, where every platform service exports spans, metrics and logs
+#              (the test overlays' OTEL_EXPORTER_OTLP_ENDPOINT). The ingest boundary (spec C33):
+#              only the platform's own processes get the endpoint, and it is reachable on the
+#              stack's network only.
+#   Tempo      http://lgtm:3200 (`observability.traces.query-url`)
+#   Loki       http://lgtm:3100 (`observability.logs.query-url`)
+#              acceptance/gate/fixtures.sh and scripts/stack-origin.sh with KN_PHASE=5 write both
+#              settings. No port is published.
+#
+# The image is distribution.yaml `infrastructure.lgtm`, by digest.
+x-kn-phase: 5
+
+services:
+  lgtm:
+    image: grafana/otel-lgtm:0.39.0@sha256:4c8056c9c05fcb3c8fd93800e85334bfd79b4d0271b47a54a121a64af41fe1fe
+    healthcheck:
+      # Tempo's and Loki's own readiness, on the image's own curl.
+      test: [CMD-SHELL, "curl -sf http://127.0.0.1:3200/ready && curl -sf http://127.0.0.1:3100/ready"]
+      interval: 3s
+      timeout: 3s
+      retries: 60

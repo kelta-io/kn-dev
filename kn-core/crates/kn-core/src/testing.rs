@@ -183,6 +183,135 @@ pub(crate) fn load_kn_notify() {
     }
 }
 
+/// The generic platform module of kn-dev spec p5/17 C20–C22's tests (no kn-core source names a
+/// real one): tier `platform`, no capability (only routes, so all are native), two `required`
+/// `http` routes (`reports`, `GET /reports/**`, and `notes`, `POST /notes`, both behind
+/// [`PLATFORM_MODULE_PERMISSION`]), its package content for every tenant (a permission granted to
+/// the System Administrator, a `ui-views`, `ui-routes`, `ui-messages`, `ui-setup-categories` and
+/// `components` row) and a UI bundle exposing the block [`PLATFORM_MODULE_BLOCK`].
+pub(crate) fn platform_module() -> core_modules::seed::SeedModule {
+    use serde_json::json;
+    use sha2::Digest as _;
+    let id = PLATFORM_MODULE;
+    let records = |collection: &str, rows: serde_json::Value| {
+        json!({ "path": format!("records/{collection}.json"),
+            "content": json!({ "collection": collection, "records": rows }).to_string() })
+    };
+    let routes = json!({ "formatVersion": 1, "routes": [
+        { "key": "reports", "path": "/reports/**", "methods": ["GET"], "auth": "required",
+          "permission": PLATFORM_MODULE_PERMISSION, "kind": "http" },
+        { "key": "notes", "path": "/notes", "methods": ["POST"], "auth": "required",
+          "permission": PLATFORM_MODULE_PERMISSION, "kind": "http" },
+    ]});
+    let files = vec![
+        json!({ "path": "package.json",
+            "content": json!({ "formatVersion": 1, "id": id, "settingNamespaces": [] }).to_string() }),
+        json!({ "path": "module-routes.json", "content": routes.to_string() }),
+        records(
+            "permissions",
+            json!([{ "name": PLATFORM_MODULE_PERMISSION, "displayName": "View insights",
+            "description": "Read the insights pages", "category": "Insights", "sortOrder": 10,
+            "setupGrade": true, "platformOnly": false, "dataActions": [] }]),
+        ),
+        records(
+            "profile-system-permissions",
+            json!([{ "profileId": "System Administrator",
+            "permissionName": PLATFORM_MODULE_PERMISSION }]),
+        ),
+        records(
+            "ui-setup-categories",
+            json!([{ "name": "insights", "displayName": "Insights",
+            "description": "What the platform observed", "icon": "chart", "group": "core", "sortOrder": 90 }]),
+        ),
+        records(
+            "ui-messages",
+            json!([{ "key": "module.acme-insights.title", "locale": "en",
+            "area": "setup", "text": "Insights" }]),
+        ),
+        records(
+            "components",
+            json!([{
+            "key": PLATFORM_MODULE_BLOCK, "displayName": "Insights panel", "category": "modules",
+            "version": "1.0.0", "placements": ["view", "slot"], "codeExport": null,
+            "propsSchema": {"type": "object", "additionalProperties": false, "properties": {}},
+            "events": [], "slots": [], "testIds": {"root": null, "parts": []},
+            "a11y": {"pattern": "region", "notes": "A module block.", "keyboard": []} }]),
+        ),
+        records(
+            "ui-views",
+            json!([{ "name": "acme-insights.overview", "displayName": "Insights",
+            "description": "The insights overview", "active": true, "published": true, "area": "setup",
+            "definition": { "schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [
+                { "kind": "component", "id": "heading", "type": "kn.page-header", "componentVersion": "1.1.0",
+                  "props": { "title": { "$message": "module.acme-insights.title" } }, "slots": {}, "events": {} },
+                { "kind": "component", "id": "panel", "type": PLATFORM_MODULE_BLOCK, "componentVersion": "1.0.0",
+                  "props": {}, "slots": {}, "events": {} } ] } }]),
+        ),
+        records(
+            "ui-routes",
+            json!([{ "name": "acme-insights.overview", "path": "/m/acme-insights/overview",
+            "area": "setup", "chrome": "setup", "target": { "kind": "view", "ref": "acme-insights.overview" },
+            "title": "Insights", "description": "The insights overview", "icon": "chart",
+            "permissions": [PLATFORM_MODULE_PERMISSION, "VIEW_SETUP"], "setupCategory": "insights",
+            "sortOrder": 10, "enabled": true }]),
+        ),
+    ];
+    let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap_or_default();
+    let asset = b"export function Panel() { return null; }\n".to_vec();
+    let sri = format!(
+        "sha256-{}",
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, sha2::Sha256::digest(&asset))
+    );
+    let ui = serde_json::to_vec(&json!({
+        "name": id, "version": "1.0.0", "shared": {},
+        "exposes": { PLATFORM_MODULE_BLOCK: { "kind": "block", "file": "assets/panel.js", "export": "Panel", "imports": [] } },
+        "files": { "assets/panel.js": sri },
+    }))
+    .unwrap_or_default();
+    let manifest = serde_json::to_vec(&json!({
+        "protocolVersion": 2, "id": id, "version": "1.0.0", "name": "Insights", "tier": "platform",
+        "package": { "path": core_modules::seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(&package) },
+        "ui": { "manifest": { "path": "ui/ui-manifest.json", "sha256": core_modules::sha256_hex(&ui) } },
+    }))
+    .unwrap_or_default();
+    core_modules::seed::check_with_files(
+        id,
+        bytes::Bytes::from(manifest),
+        bytes::Bytes::from(package),
+        &[
+            ("ui/ui-manifest.json".to_owned(), bytes::Bytes::from(ui)),
+            ("ui/assets/panel.js".to_owned(), bytes::Bytes::from(asset)),
+        ],
+    )
+    .unwrap_or_else(|problems| panic!("the platform module fixture: {problems:?}"))
+}
+
+/// [`platform_module`]'s id.
+pub(crate) const PLATFORM_MODULE: &str = "acme-insights";
+/// The permission its routes need.
+pub(crate) const PLATFORM_MODULE_PERMISSION: &str = "VIEW_INSIGHTS";
+/// The block its UI bundle exposes.
+pub(crate) const PLATFORM_MODULE_BLOCK: &str = "acme-insights.panel";
+
+/// [`platform_module`]'s seeder: its migrate step, as kn-notify's registers kn-notify.
+pub(crate) async fn register_platform_module(db: &Db) {
+    let module = platform_module();
+    let mut items = Vec::new();
+    if let Err(problems) =
+        crate::module_seed::seed(db, &[PLATFORM_MODULE], std::slice::from_ref(&module), &mut items).await
+    {
+        panic!("register {PLATFORM_MODULE}: {problems:?}");
+    }
+}
+
+/// This process's distribution set as serve loads it once kn-notify and [`platform_module`]
+/// registered.
+pub(crate) fn load_with_platform_module() {
+    if let Err(problems) = core_modules::seed::load(&[kn_notify(), platform_module()]) {
+        panic!("load the distribution set: {problems:?}");
+    }
+}
+
 /// The checked compiled package graph's readiness hash, including module tenant content.
 pub(crate) fn core_hash() -> String {
     crate::wiring::registry()

@@ -1103,7 +1103,7 @@ codes:
     title: Service Unavailable
     detail: "Module '<id>' is unavailable"
     since: p4/11
-    description: "A module's hook or validator could not run now; a retry may pass (kn-dev spec p4/11 → What the client sees, C6). `Retry-After: <api.retry-after-seconds>`. `meta.reason`: `deadline` (the call's wall-clock deadline or the write's budget), `busy` (no instance slot, tenant slot or tenant fuel in time; the process's or the tenant's guest memory is full), `compiling` (its code was not compiled in time, or the tenant is past its compile rate), `unavailable` (its code could not be loaded or fails its digest, its principal is not active, or a read's savepoint could not be restored). `meta.module`, `meta.version` and `meta.capability`. A hook with `failurePolicy: ignore` lets the write through instead."
+    description: "A module's hook or validator could not run now; a retry may pass (kn-dev spec p4/11 → What the client sees, C6). `Retry-After: <api.retry-after-seconds>`. `meta.reason`: `deadline` (the call's wall-clock deadline or the write's budget), `busy` (no instance slot, tenant slot or tenant fuel in time; the process's or the tenant's guest memory is full), `compiling` (its code was not compiled in time, or the tenant is past its compile rate), `unavailable` (its code could not be loaded or fails its digest, its principal is not active, or a read's savepoint could not be restored). `not-deployed` (kn-dev spec p5/17 C20: a native platform module's route called in a process without its address). `meta.module`, `meta.version` and `meta.capability`. A hook with `failurePolicy: ignore` lets the write through instead."
   - code: INVALID_MANIFEST
     status: 422
     title: Unprocessable Content
@@ -1274,6 +1274,57 @@ codes:
     detail: "Port '<port>' answered outside the protocol"
     since: p4/07
     description: "A port call whose provider answered a status other than `200`, `502`, `503` and `504`, or a `200` body that is neither `{\"output\": <object>}` nor `{\"error\": {name, cause?}}` (`schemas/modules/port-call.v1.schema.json#/$defs/answer`), or over `modules.ports.max-payload-bytes` (kn-dev spec p4/07 C12). `meta.port`, and `meta.status` (the provider's status) or `meta.reason` (`shape`, `too-large`). The provider's body is never echoed."
+  - code: INVALID_FILTER
+    status: 400
+    title: Bad Request
+    detail: "The filter value is not valid"
+    source: parameter
+    since: p5/17
+    description: "(kn-dev spec p5/17 C13, C14, C17) A kn-observability list filter whose value breaks its syntax or bounds, whose rendered literal is over 1024 bytes, or a `page[cursor]` that does not parse or was made for other filters or another range. `source.parameter` names it."
+  - code: INVALID_RANGE
+    status: 400
+    title: Bad Request
+    detail: "filter[from] must be before filter[to]"
+    source: parameter
+    since: p5/17
+    description: "(kn-dev spec p5/17 C13) A kn-observability list whose `filter[from]` is not before its `filter[to]`."
+  - code: RANGE_TOO_LONG
+    status: 400
+    title: Bad Request
+    detail: "The range is longer than the maximum"
+    source: parameter
+    since: p5/17
+    description: "(kn-dev spec p5/17 C13) A kn-observability list whose range is over `observability.query.max-range-hours`; `meta.maxHours` is the maximum."
+  - code: INVALID_TRACE_ID
+    status: 400
+    title: Bad Request
+    detail: "A trace id is 32 hexadecimal digits, not all zeros"
+    since: p5/17
+    description: "(kn-dev spec p5/17 C13) `GET /{slug}/modules/kn-observability/requests/{traceId}` with a malformed trace id."
+  - code: REQUEST_NOT_FOUND
+    status: 404
+    title: Not Found
+    detail: "This request is not in the tenant's telemetry"
+    since: p5/17
+    description: "(kn-dev spec p5/17 C13, C15) A trace with no entry span of the caller's tenant, decided before the trace is fetched: an unknown trace and another tenant's answer the same status, code, title and detail."
+  - code: TELEMETRY_UNAVAILABLE
+    status: 424
+    title: Failed Dependency
+    detail: "Telemetry is unavailable"
+    since: p5/17
+    description: "(kn-dev spec p5/17 C17) The trace or log backend is not configured, unreachable, timed out or answered `5xx`, or its credential could not be read. `meta.backend` is `traces` or `logs`. Never an empty list."
+  - code: TELEMETRY_QUERY_FAILED
+    status: 424
+    title: Failed Dependency
+    detail: "The telemetry backend refused the query"
+    since: p5/17
+    description: "(kn-dev spec p5/17 C17) The backend answered `3xx` or `4xx` to a query kn-observability built (redirects are never followed); the module logs the status only. `meta.backend`."
+  - code: TELEMETRY_ANSWER_TOO_LARGE
+    status: 424
+    title: Failed Dependency
+    detail: "The telemetry backend's answer is over the maximum"
+    since: p5/17
+    description: "(kn-dev spec p5/17 C17) The backend's answer is over `observability.query.max-response-bytes`. `meta.backend`."
   - code: NATIVE_WRITE_NOT_DECLARED
     status: 403
     title: Forbidden
@@ -1532,6 +1583,12 @@ constraints:
     since: p4/07
     description: "A module manifest that requires a port it provides (`INVALID_MANIFEST`, kn-dev spec p4/07 C1). `meta.pointer` is `/requires/<n>/port`."
 meta:
+  - key: backend
+    since: p5/17
+    description: "The telemetry backend a kn-observability failure came from: `traces` or `logs` (`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED`, `TELEMETRY_ANSWER_TOO_LARGE`; kn-dev spec p5/17 C17)."
+  - key: maxHours
+    since: p5/17
+    description: "The longest range a kn-observability list allows (`RANGE_TOO_LONG`)."
   - key: diagnostic
     since: p2/29
     description: The stable diagnostic code of a `VIEW_INVALID` error (`view-validation.v1` `$defs/code`).
@@ -1636,7 +1693,7 @@ meta:
     description: "The module id of the install that already writes the tenant's `user-entitlements` (`ENTITLEMENTS_WRITER_CONFLICT`)."
   - key: reason
     since: p4/01
-    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`."
+    description: "Why a module fetch failed (`MODULE_FETCH_FAILED`): `CONNECT`, `TLS`, `TIMEOUT`, `STATUS`, `REDIRECT`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE` or `DEADLINE`. Why a route call could not be made (`MODULE_UNREACHABLE`: `CONNECT`, `TLS`, `BLOCKED`, `RESET`) or its answer not passed on (`MODULE_RESPONSE_INVALID`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`; kn-dev spec p4/06 C16, C17). (kn-dev spec p4/11) Why a module's hook or validator could not answer: `MODULE_FAILED`'s `fuel`, `memory`, `stack`, `trap`, `invalid-verdict`, `invalid-change`, `input-too-large`, `output-too-large`, `call-limit`, `forbidden`; `MODULE_UNAVAILABLE`'s `deadline`, `busy`, `compiling`, `unavailable`, `not-deployed`. (kn-dev spec p4/14 C2) The rule a settings value breaks (`SETTING_INVALID`): `ISOLATED_ORIGIN_SHARED`. (kn-dev spec p4/07 C10, C12) Why a port call's provider could not serve it (`PORT_PROVIDER_UNAVAILABLE`): `no-provider`, `not-active`, `degraded`, `not-deployed`, `unreachable`; or why its answer was refused (`PORT_ANSWER_INVALID`): `shape`, `too-large`. (kn-dev spec p4/13 C5) Why a `member-quotas` collection is refused beyond its kind (`MEMBER_QUOTA_COLLECTION_INVALID`): `owner-scope`."
   - key: status
     since: p4/01
     description: "The HTTP status the module's host answered (`MODULE_FETCH_FAILED` `STATUS`), or the module's `5xx` on a route call (`MODULE_ERROR`, kn-dev spec p4/06 C16), or a port provider's status other than `200`, `502`, `503` and `504` (`PORT_ANSWER_INVALID`, kn-dev spec p4/07 C12)."

@@ -29,7 +29,7 @@ class AffectedTest(unittest.TestCase):
     def test_kn_db_affects_every_rust_group(self):
         res = affected.compute(["kn-sdk-rust/crates/kn-db/src/lib.rs"])
         self.assertFalse(res.everything)
-        self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "kn"})
+        self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "observability", "kn"})
         self.assertIn("sdk", res.jobs)
         self.assertEqual(res.pnpm, set())
 
@@ -55,7 +55,7 @@ class AffectedTest(unittest.TestCase):
             with self.subTest(path=path):
                 res = affected.compute([path])
                 self.assertTrue(res.everything)
-                self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "kn"})
+                self.assertEqual(groups(res), {"sdk", "core", "identity", "edge", "notify", "observability", "kn"})
                 self.assertTrue(res.pnpm)
                 self.assertEqual(res.kept, {})
 

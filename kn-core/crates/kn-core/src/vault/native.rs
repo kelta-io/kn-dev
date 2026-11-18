@@ -169,6 +169,8 @@ impl Owners {
             idempotency_key: None,
             caller: None,
             traceparent: None,
+            route: None,
+            headers: Vec::new(),
         };
         drop(bytes);
         let limit = Duration::from_millis(timeout_ms) + SLACK;

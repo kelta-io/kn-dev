@@ -5,8 +5,9 @@
 //! no-store`. No handler or layer logs a request or an answer body (kn-service's trace span
 //! records the method, route and request id only), and a refusal logs its reason, never a value.
 //!
-//! Three capabilities are served here. `identity.oidc-client` (kn-dev spec p5/06 C3, a tenant's
-//! OpenID Provider client secret) is [`super::oidc_client`]. `notify.relay` (kn-dev spec p5/12 C7, a tenant's own relay)
+//! Four capabilities are served here. `identity.oidc-client` (kn-dev spec p5/06 C3, a tenant's
+//! OpenID Provider client secret) is [`super::oidc_client`]. `module.platform-credential` (kn-dev spec p5/17 C18, a
+//! distribution module's own platform credential) is [`super::module_platform`]. `notify.relay` (kn-dev spec p5/12 C7, a tenant's own relay)
 //! is [`super::relay`]. `notify.smtp` is kn-notify's platform relay login: the platform credential
 //! `notify.smtp.credential` names, of type `smtp-login`, only when `notify.smtp.tls` is
 //! `starttls` or `tls` (else `CREDENTIAL_NEEDS_TLS`) and its `host` is `notify.smtp.host` after
@@ -196,11 +197,22 @@ pub async fn read(
             };
             super::oidc_client::read(&state, &request).await
         }
+        super::module_platform::MODULE_PLATFORM_CREDENTIAL => {
+            let Some(request) = super::module_platform::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be exactly {\"module\", \"credential\"}",
+                );
+            };
+            super::module_platform::read(&state, &request).await
+        }
         _ => return errors(StatusCode::NOT_FOUND, "NOT_FOUND", "No such capability"),
     };
     let capability = match key.as_str() {
         NOTIFY_SMTP => NOTIFY_SMTP,
         super::oidc_client::OIDC_CLIENT => super::oidc_client::OIDC_CLIENT,
+        super::module_platform::MODULE_PLATFORM_CREDENTIAL => super::module_platform::MODULE_PLATFORM_CREDENTIAL,
         _ => super::relay::NOTIFY_RELAY,
     };
     match outcome {
@@ -218,6 +230,10 @@ pub async fn read(
                 reason = refusal.reason,
                 "a capability read was refused"
             );
+            // Kn-dev spec p5/17 C18: a module's read learns nothing of what it may not open.
+            if refusal.code == super::module_platform::NOT_FOUND {
+                return errors(StatusCode::NOT_FOUND, "NOT_FOUND", "No such credential");
+            }
             errors(StatusCode::UNPROCESSABLE_ENTITY, refusal.code, detail(refusal.code))
         }
         Err(error) => {
@@ -382,7 +398,7 @@ async fn enqueue(
 }
 
 /// The first event of `window`, with the id the window recorded.
-async fn open_event(
+pub(crate) async fn open_event(
     emitter: &Emitter,
     tx: &mut PlatformTx<'_>,
     window: &Window,
@@ -402,7 +418,7 @@ async fn open_event(
 }
 
 /// The closed event of `window`: always written, `repeats` `0` included (spec p2/11).
-async fn close(
+pub(crate) async fn close(
     emitter: &Emitter,
     tx: &mut PlatformTx<'_>,
     window: &Window,

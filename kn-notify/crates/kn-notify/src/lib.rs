@@ -89,15 +89,14 @@ pub fn service(
     let outbox = store::outbox();
     let admission = wiring::Admission::default();
     let loaded = Arc::new(AtomicBool::new(false));
+    // Kn-dev spec p5/17 C3: a request the edge signed joins the edge's trace.
+    let trace_keys = AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?;
     let api = api::Api::new_gated(
         db.clone(),
         outbox.clone(),
         core.clone(),
         settings.clone(),
-        Verifier::new(
-            AssertionKeys::from_pems(&bootstrap.assertion_public_keys)?,
-            AUDIENCE,
-        ),
+        Verifier::new(trace_keys.clone(), AUDIENCE),
         calls.clone(),
         admission.live(),
         config.tls_roots.clone(),
@@ -108,6 +107,7 @@ pub fn service(
         routes = routes.merge(api::modules(api.clone()))?;
     }
     let mut service = Service::new(SERVICE_NAME, routes)
+        .trust_trace_context(trace_keys)
         .body_limit(api.body_limit())
         .payload_too_large(api::payload_too_large)
         .timings(wiring::timings(&settings))

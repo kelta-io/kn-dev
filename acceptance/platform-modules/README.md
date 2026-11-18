@@ -6,7 +6,8 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 (`support/slices.ts`, a re-export of `../support/slices.ts`), so it is tagged `@p5-NN` and skips
 until the stack under test has built that slice.
 
-**Status (2026-11-16):** new with spec p5/17 (draft); slices p5/12's, p5/13's, p5/14's, p5/19's and p5/20's cases
+**Status (2026-11-17):** new with spec p5/17; slice p5/17 is built (its LGTM backends are in both
+Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/19's and p5/20's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
 their variables; its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
@@ -14,7 +15,7 @@ their variables; its cases have not run in a gate. The suite is in no gate list:
 
 | File | Spec |
 |---|---|
-| `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `503`; four browser cases (35 cases) |
+| `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
 | `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
@@ -51,8 +52,10 @@ The observability cases (spec p5/17) also read, as
   the platform settings `observability.traces.query-url` and `observability.logs.query-url`,
   restores them, and skips without both.
 
-The stack's services export to the LGTM backends of the Phase 5 test overlays, and `KN_PHASE=5`
-fixtures set the backend URLs (spec p5/17 C32). A case finds its own request by the `X-Request-Id`
+The stack's services export to the LGTM backends of the Phase 5 test overlays
+(`compose.p5.test.yaml`, `compose.split.p5.test.yaml`, both including `compose/lgtm.yaml`), and
+`scripts/stack-origin.sh` with `KN_PHASE=5` (which `../gate/fixtures.sh` runs) sets the backend
+URLs (spec p5/17 C32). A case finds its own request by the `X-Request-Id`
 the edge answered with and waits up to 90 s for its telemetry.
 
 The suppression and SES feedback cases (spec p5/13) read `TENANT_B_BASE_URL` and `TENANT_B_TOKEN`

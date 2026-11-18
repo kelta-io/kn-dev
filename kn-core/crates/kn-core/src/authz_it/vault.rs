@@ -2316,6 +2316,134 @@ async fn an_idle_closer_waits_between_passes(pool: PgPoolOptions, connect: PgCon
     assert!((1..=7).contains(&passes), "{passes} passes in {idle:?}");
 }
 
+// ---- Kn-dev spec p5/17 C18: the generic `module.platform-credential` read ----
+
+const MODULE_READ: &str = "/internal/vault/capabilities/module.platform-credential/reads";
+
+/// One `module.platform-credential` read of `credential` for `module` with `token`: status,
+/// `Cache-Control`, body.
+async fn module_read(
+    h: &Harness,
+    token: Option<&str>,
+    module: &str,
+    credential: &str,
+) -> (StatusCode, Option<String>, Value) {
+    let mut request = h
+        .http
+        .post(h.running.url(MODULE_READ))
+        .header("content-type", "application/json")
+        .body(json!({"module": module, "credential": credential}).to_string());
+    if let Some(token) = token {
+        request = request.bearer_auth(token);
+    }
+    let response = request.send().await.unwrap();
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, cache, body)
+}
+
+/// C18: a distribution module (kn-notify, whose `smtp-login` type is `owner: module:kn-notify`
+/// and allows the platform scope) reads its own type's platform credential by name, `no-store`,
+/// audited; another module asking for the same credential is `404`, and so is an unknown name.
+#[sqlx::test(migrations = false)]
+async fn module_platform_credential_answers_only_the_modules_own_type(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    platform_created(&h, "module-login", "smtp.example.com", Some("modulePassword1")).await;
+    let (status, cache, body) = module_read(&h, Some(TOKEN), "kn-notify", "module-login").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(
+        body,
+        json!({"credential": "module-login", "credentialType": "smtp-login",
+            "properties": {"host": "smtp.example.com", "username": "relay-user"},
+            "secret": {"password": "modulePassword1"}})
+    );
+    // A distribution module whose types do not include `smtp-login` (kn-edge, core's index).
+    for (module, credential) in [("kn-edge", "module-login"), ("kn-notify", "missing")] {
+        let (status, cache, body) = module_read(&h, Some(TOKEN), module, credential).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{module} {credential}: {body}");
+        assert_eq!(cache.as_deref(), Some("no-store"));
+        assert_eq!(code(&body), "NOT_FOUND", "{body}");
+        assert!(!body.to_string().contains("modulePassword1"), "{body}");
+    }
+    // The read is audited as the module's, never with the value.
+    let mut admin = h.tdb.admin().await;
+    let consumers: Vec<String> = sqlx::query_scalar(
+        "SELECT consumer FROM platform_credential_read_window WHERE capability = 'module.platform-credential'",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    assert_eq!(consumers, ["module:kn-notify"]);
+}
+
+/// C18: a tenant credential is never answered, whatever its name or type, nor is a credential for
+/// a module with no distribution version (none, or only another origin's), nor a malformed body.
+#[sqlx::test(migrations = false)]
+async fn tenant_scope_and_non_distribution_modules_are_404(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    // A tenant `smtp-login` credential of the same name: the platform table only is read.
+    let body = json!({"data": {"type": CREDENTIALS, "attributes": {
+        "name": "tenant-login", "credentialType": "smtp-login",
+        "properties": {"host": "smtp.example.com", "username": "relay-user"},
+        "secret": {"password": "tenantPassword1"}}}});
+    let (status, answer) = h
+        .call(Method::POST, &collection_path(&h.b), &h.b, Some(h.b.admin), Some(body))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let (status, _, body) = module_read(&h, Some(TOKEN), "kn-notify", "tenant-login").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(!body.to_string().contains("tenantPassword1"), "{body}");
+    platform_created(&h, "platform-login", "smtp.example.com", Some("platformPassword1")).await;
+    // No distribution version of the module: not one at all, or withdrawn.
+    let (status, _, body) = module_read(&h, Some(TOKEN), "acc-unknown", "platform-login").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    h.tdb
+        .run_as_platform("UPDATE module_version SET withdrawn = true WHERE module_id = 'kn-notify'")
+        .await;
+    let (status, _, body) = module_read(&h, Some(TOKEN), "kn-notify", "platform-login").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert!(!body.to_string().contains("platformPassword1"), "{body}");
+    h.tdb
+        .run_as_platform("UPDATE module_version SET withdrawn = false WHERE module_id = 'kn-notify'")
+        .await;
+    let (status, _, body) = module_read(&h, Some(TOKEN), "kn-notify", "platform-login").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The body is exactly `{module, credential}`.
+    let (status, body) = h
+        .internal(
+            Method::POST,
+            MODULE_READ,
+            Some(TOKEN),
+            Some(json!({"module": "kn-notify", "credential": "platform-login", "tenantId": h.b.uuid()})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+/// C18: without `KN_INTERNAL_TOKEN`, or with another one, the read is `401` with no body, before
+/// anything is read.
+#[sqlx::test(migrations = false)]
+async fn needs_the_internal_token(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    platform_created(&h, "module-login", "smtp.example.com", Some("modulePassword1")).await;
+    for token in [None, Some("wrong")] {
+        let (status, _, body) = module_read(&h, token, "kn-notify", "module-login").await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert!(!body.to_string().contains("modulePassword1"), "{body}");
+    }
+    let mut admin = h.tdb.admin().await;
+    let windows: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_credential_read_window")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    assert_eq!(windows, 0);
+}
+
 // Kn-dev spec p5/06 C3: `identity.oidc-client`, the client secret of a tenant's OpenID Provider.
 
 const OIDC_READ: &str = "/internal/vault/capabilities/identity.oidc-client/reads";

@@ -28,3 +28,32 @@ async fn rls_scopes_rows_to_their_tenant(pool: PgPoolOptions, connect: PgConnect
 async fn served_set_is_active_installs_only(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::served_set_is_active_installs_only(pool, connect).await;
 }
+
+// ---- Kn-dev spec p5/17 C20, C23: a distribution platform module's routes ----
+
+use crate::authz_it::platform_modules as platform;
+
+#[sqlx::test(migrations = false)]
+async fn platform_module_routes_serve_every_tenant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::platform_module_routes_serve_every_tenant(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_module_route_call_is_native_with_its_claims(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::platform_module_route_call_is_native_with_its_claims(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_module_route_checks_the_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::platform_module_route_checks_the_permission(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn no_native_address_is_not_deployed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::no_native_address_is_not_deployed(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn platform_module_routes_wait_for_the_seed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    platform::platform_module_routes_wait_for_the_seed(pool, connect).await;
+}

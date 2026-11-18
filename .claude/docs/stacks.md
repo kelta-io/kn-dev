@@ -398,6 +398,27 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
 ```
 
+Spec p5/17 C32, C33 → the telemetry backends: `compose/lgtm.yaml` defines `lgtm`
+(`grafana/otel-lgtm` by digest, distribution.yaml `infrastructure.lgtm`): OTLP/HTTP on 4318, Tempo
+on 3200, Loki on 3100, on the stack's network only, no published port. `compose.p5.test.yaml`
+(all-in-one) and `compose.split.p5.test.yaml` (split, layered after `compose.split.p5.yaml`)
+include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platform's own services
+only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`). The split stack gets
+`kn-observability` (`KN_OBSERVABILITY_IMAGE`, and its entry in `kn-core`'s `KN_NATIVE_MODULE_URLS`)
+once `distribution.yaml` pins its image: a compose file reads only the variables
+`scripts/distribution.py env` exports. `scripts/stack-origin.sh` with `KN_PHASE=5` (which
+`fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
+`observability.logs.query-url` = `http://lgtm:3100`, writing nothing when they already hold them.
+No other file runs `lgtm` or sets the endpoint
+(`kn/tests/compose.rs › lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`).
+
+```bash
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
+  -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+```
+
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

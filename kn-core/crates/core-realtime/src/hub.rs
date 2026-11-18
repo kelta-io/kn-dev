@@ -57,6 +57,15 @@ const SHUTDOWN_WAIT: Duration = Duration::from_secs(5);
 /// own check with `1009` and a clean close.
 const LIBRARY_MAX_MESSAGE: usize = 65_536;
 
+/// The span of one record event's work for its tenant's subscribers.
+pub(crate) const DELIVERY_SPAN: &str = "kn.realtime.delivery";
+/// The span of one socket, from its admission to its close.
+pub(crate) const SOCKET_SPAN: &str = "kn.realtime.socket";
+/// The span of one user's scope recompute.
+pub(crate) const RECOMPUTE_SPAN: &str = "kn.realtime.recompute";
+/// The span of one tenant's coalesced `manifest.changed`.
+pub(crate) const MANIFEST_SPAN: &str = "kn.realtime.manifest";
+
 /// How long a burst of manifest inputs of one tenant waits for one frame (spec p2/33 R26).
 const MANIFEST_COALESCE: Duration = Duration::from_millis(250);
 
@@ -380,6 +389,13 @@ where
     }
 
     async fn serve(self, socket: WebSocket, admission: Admission<G::Identity>) {
+        // One socket is one tenant's unit of work, its tenant from the verified assertion.
+        let span = tracing::info_span!(parent: None, SOCKET_SPAN);
+        kn_telemetry::tenant::record(&span, admission.tenant.as_uuid());
+        tracing::Instrument::instrument(self.serve_socket(socket, admission), span).await;
+    }
+
+    async fn serve_socket(self, socket: WebSocket, admission: Admission<G::Identity>) {
         let inner = &self.inner;
         let platform = inner.settings.platform();
         let tenant_view = match inner.settings.tenant(admission.tenant).await {
@@ -682,6 +698,14 @@ where
         if !inner.registry.has_subscribers(tenant, collection) {
             return;
         }
+        // The event's work for its tenant's subscribers (kn-dev spec p5/17 C5).
+        let span = tracing::info_span!(parent: None, DELIVERY_SPAN, collection);
+        kn_telemetry::tenant::record(&span, tenant.as_uuid());
+        tracing::Instrument::instrument(self.deliver_to(received, tenant, collection), span).await;
+    }
+
+    async fn deliver_to(&self, received: &Received, tenant: TenantId, collection: &str) {
+        let inner = &self.inner;
         let Some(event) = consumer::decode(&received.payload) else {
             return;
         };
@@ -886,18 +910,23 @@ where
             return;
         }
         let this = self.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                () = tokio::time::sleep(MANIFEST_COALESCE) => {}
-                () = this.inner.shutdown.cancelled() => {}
-            }
-            this.manifest_pending().remove(&tenant);
-            for socket in this.inner.registry.held(|socket| socket.tenant == tenant) {
-                if let Pushed::Overflowed(dropped) = socket.queue.push_control(protocol::manifest_changed()) {
-                    this.inner.metrics.dropped(dropped);
+        let span = tracing::info_span!(parent: None, MANIFEST_SPAN);
+        kn_telemetry::tenant::record(&span, tenant.as_uuid());
+        tokio::spawn(tracing::Instrument::instrument(
+            async move {
+                tokio::select! {
+                    () = tokio::time::sleep(MANIFEST_COALESCE) => {}
+                    () = this.inner.shutdown.cancelled() => {}
                 }
-            }
-        });
+                this.manifest_pending().remove(&tenant);
+                for socket in this.inner.registry.held(|socket| socket.tenant == tenant) {
+                    if let Pushed::Overflowed(dropped) = socket.queue.push_control(protocol::manifest_changed()) {
+                        this.inner.metrics.dropped(dropped);
+                    }
+                }
+            },
+            span,
+        ));
     }
 
     /// Queues a recompute of `tenant`, or of every socket (spec p2/31 R35). Deliveries run one at
@@ -907,7 +936,7 @@ where
     fn schedule(&self, tenant: Option<TenantId>) {
         if self.dirty().mark(tenant) {
             let hub = self.clone();
-            tokio::spawn(async move { hub.drain().await });
+            kn_telemetry::spawn_detached("realtime recompute", async move { hub.drain().await });
         }
     }
 
@@ -1004,6 +1033,14 @@ where
     }
 
     async fn recompute_user(&self, sockets: Vec<Held<G::Identity>>) {
+        let Some(first) = sockets.first() else { return };
+        // One user's sockets are one tenant's (kn-dev spec p5/17 C5).
+        let span = tracing::info_span!(parent: None, RECOMPUTE_SPAN);
+        kn_telemetry::tenant::record(&span, first.tenant.as_uuid());
+        tracing::Instrument::instrument(self.recompute_sockets(sockets), span).await;
+    }
+
+    async fn recompute_sockets(&self, sockets: Vec<Held<G::Identity>>) {
         let inner = &self.inner;
         let Some(first) = sockets.first() else { return };
         let names: Vec<String> = sockets

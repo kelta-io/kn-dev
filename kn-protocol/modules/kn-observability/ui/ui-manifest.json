@@ -1,0 +1,66 @@
+{
+  "exposes": {
+    "kn-observability.log-list": {
+      "export": "logList",
+      "file": "assets/components-ePU9o0ee.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.request-detail": {
+      "export": "requestDetail",
+      "file": "assets/components-ePU9o0ee.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.request-list": {
+      "export": "requestList",
+      "file": "assets/components-ePU9o0ee.js",
+      "imports": [],
+      "kind": "block"
+    }
+  },
+  "files": {
+    "assets/components-ePU9o0ee.js": "sha256-JmoGKubWxJtKQxj4Zgbt8r7F0YLf+w+e5ac3nAlgOng="
+  },
+  "name": "kn-observability",
+  "shared": {
+    "@kn/sdk/react": {
+      "imports": [
+        "useApi"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/shell-api": {
+      "imports": [
+        "registerComponent",
+        "useNavigation"
+      ],
+      "range": "^1.0"
+    },
+    "@kn/ui": {
+      "imports": [
+        "useT"
+      ],
+      "range": "^1.0"
+    },
+    "react": {
+      "imports": [
+        "Fragment",
+        "useCallback",
+        "useEffect",
+        "useId",
+        "useState"
+      ],
+      "range": "^1.0"
+    },
+    "react/jsx-runtime": {
+      "imports": [
+        "Fragment",
+        "jsx",
+        "jsxs"
+      ],
+      "range": "^1.0"
+    }
+  },
+  "version": "1.0.0"
+}

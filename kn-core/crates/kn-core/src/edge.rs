@@ -30,7 +30,7 @@ use core_outbox::Emitter;
 use kn_db::migrate::{Failures, Step};
 use kn_db::{Db, PlatformTx};
 use kn_nats::EventContext;
-use kn_outbox::{EventScope, Outbox};
+use kn_outbox::{EventScope, Outbox, PendingReceipt};
 use kn_routes::{ApiPrefixes, Base, Pattern, Route, RoutesFile, Segment, Service, Target};
 use serde::Serialize;
 use serde_json::Value;
@@ -271,10 +271,57 @@ pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome
     let outbox = Outbox::connect(db).await.map_err(|e| one(format!("outbox: {e}")))?;
     let emitter = Emitter::new(outbox, || None);
     let mut tx = db.begin_platform(ROUTES_STEP).await?;
-    let stored = lock_routes(&mut tx).await?;
-    let written: BTreeSet<&str> = files.iter().map(|f| f.owner.as_str()).collect();
+    let owners: Vec<String> = files.iter().map(|f| f.owner.clone()).collect();
+    let declared: Vec<Route> = files.iter().cloned().flat_map(RoutesFile::into_routes).collect();
+    let written = match replace_routes_in(&mut tx, &emitter, &owners, declared).await {
+        Ok(written) => written,
+        Err(failures) => {
+            tx.rollback().await?;
+            return Err(failures);
+        }
+    };
+    match written.pending {
+        None => tx.rollback().await?,
+        Some(pending) => {
+            emitter
+                .outbox()
+                .commit_platform(tx, vec![pending])
+                .await
+                .map_err(|e| one(format!("commit the route table: {e}")))?;
+        }
+    }
+    Ok(written.outcome)
+}
 
-    // The resulting table: every other owner's stored routes, then the files' routes.
+/// What [`replace_routes_in`] wrote in its transaction.
+pub struct Written {
+    /// The routes created, updated or deleted, and the table's version.
+    pub outcome: RoutesOutcome,
+    /// `kn.config.edge-routes.changed`, to commit with the transaction; `None` when nothing
+    /// changed.
+    pub pending: Option<PendingReceipt>,
+}
+
+/// [`apply_routes`] inside `tx`: makes each of `owners`' sets in `edge_route` exactly the routes
+/// of `declared` it owns, after the whole resulting table passes `kn_routes::validate`, bumps the
+/// version and enqueues the event when anything changed. The caller commits the receipt with
+/// `tx` (kn-dev spec p5/17 C20: a platform module's routes and its version commit together).
+///
+/// # Errors
+/// Every problem of the resulting table, or the database's refusal; `tx` must then roll back.
+pub async fn replace_routes_in(
+    tx: &mut PlatformTx<'_>,
+    emitter: &Emitter,
+    owners: &[String],
+    declared: Vec<Route>,
+) -> Result<Written, Failures> {
+    let stored = lock_routes(tx).await?;
+    let written: BTreeSet<&str> = owners.iter().map(String::as_str).collect();
+    if let Some(route) = declared.iter().find(|r| !written.contains(r.owner.as_str())) {
+        return Err(one(format!("route {} is not of an owner written", route.id)));
+    }
+
+    // The resulting table: every other owner's stored routes, then the declared routes.
     let mut table = Vec::new();
     let mut problems = Vec::new();
     for (route_id, row) in &stored {
@@ -286,13 +333,11 @@ pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome
             Err(e) => problems.push(format!("edge_route {route_id} (owner {}): {e}", row.owner)),
         }
     }
-    let declared: Vec<Route> = files.iter().cloned().flat_map(RoutesFile::into_routes).collect();
     table.extend(declared.iter().cloned());
     if let Err(refused) = kn_routes::validate(&table, ApiPrefixes::contract()) {
         problems.extend(refused.to_string().lines().map(|l| format!("route table refused: {l}")));
     }
     if !problems.is_empty() {
-        tx.rollback().await?;
         return Err(all(problems));
     }
 
@@ -348,12 +393,14 @@ pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome
         });
     }
 
-    let current = version_row(&mut tx, "SELECT id, version FROM edge_route_version").await?;
+    let current = version_row(tx, "SELECT id, version FROM edge_route_version").await?;
     if items.is_empty() {
-        tx.rollback().await?;
-        return Ok(RoutesOutcome {
-            items,
-            version: current.map_or(0, |(_, v)| v),
+        return Ok(Written {
+            outcome: RoutesOutcome {
+                items,
+                version: current.map_or(0, |(_, v)| v),
+            },
+            pending: None,
         });
     }
     let (record_id, version, change) = match current {
@@ -388,16 +435,13 @@ pub async fn apply_routes(db: &Db, files: &[RoutesFile]) -> Result<RoutesOutcome
         },
         parents: BTreeMap::new(),
     };
-    let pending =
-        emit_platform_config_changed(&emitter, &mut tx, EventScope::Platform, &EventContext::default(), event)
-            .await
-            .map_err(|e| one(format!("enqueue {ROUTES_RESOURCE}: {e}")))?;
-    emitter
-        .outbox()
-        .commit_platform(tx, vec![pending])
+    let pending = emit_platform_config_changed(emitter, tx, EventScope::Platform, &EventContext::default(), event)
         .await
-        .map_err(|e| one(format!("commit the route table: {e}")))?;
-    Ok(RoutesOutcome { items, version })
+        .map_err(|e| one(format!("enqueue {ROUTES_RESOURCE}: {e}")))?;
+    Ok(Written {
+        outcome: RoutesOutcome { items, version },
+        pending: Some(pending),
+    })
 }
 
 /// What [`apply_policies`] did.

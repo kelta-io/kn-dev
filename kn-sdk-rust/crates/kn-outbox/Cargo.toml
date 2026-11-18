@@ -23,6 +23,7 @@ jiff.workspace = true
 jiff.features = ["serde"]
 kn-config.workspace = true
 kn-db.workspace = true
+kn-telemetry.workspace = true
 opentelemetry.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true

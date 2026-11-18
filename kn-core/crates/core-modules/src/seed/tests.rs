@@ -116,38 +116,159 @@ fn edge_files_come_from_the_packages() {
     }
 }
 
-/// Spec p4/06 C2: `module-routes.json` is an installed module's file. No seeded version holds
-/// one, and a distribution package that did would fail the seed check.
+/// A seeded version of `acme-insights` at tier `tier` with `capabilities` (manifest members) and
+/// `routes` as its `module-routes.json` entries: (manifest bytes, package bytes).
+fn version(tier: &str, capabilities: Value, routes: Option<Value>) -> (Bytes, Bytes) {
+    let package = json!({ "formatVersion": 1, "id": "acme-insights", "settingNamespaces": [] }).to_string();
+    let mut files = vec![json!({ "path": "package.json", "content": package })];
+    if let Some(routes) = routes {
+        files.push(json!({
+            "path": "module-routes.json",
+            "content": json!({ "formatVersion": 1, "routes": routes }).to_string(),
+        }));
+    }
+    let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap();
+    let mut manifest = json!({
+        "protocolVersion": 2,
+        "id": "acme-insights",
+        "version": "1.0.0",
+        "name": "Insights",
+        "tier": tier,
+        "package": { "path": PACKAGE_FILE, "sha256": sha256_hex(&package) },
+    });
+    for (key, value) in capabilities.as_object().unwrap() {
+        manifest[key] = value.clone();
+    }
+    (
+        Bytes::from(serde_json::to_vec(&manifest).unwrap()),
+        Bytes::from(package),
+    )
+}
+
+fn route(key: &str, access: Value, kind: &str) -> Value {
+    let mut route = json!({ "key": key, "path": format!("/{key}"), "methods": ["GET"], "kind": kind });
+    for (name, value) in access.as_object().unwrap() {
+        route[name] = value.clone();
+    }
+    route
+}
+
+fn required(key: &str) -> Value {
+    route(key, json!({ "auth": "required", "permission": "VIEW_SETUP" }), "http")
+}
+
+fn refused(problems: &[String]) -> bool {
+    problems.iter().any(|p| p.contains(ROUTE_NOT_ALLOWED))
+}
+
+/// Kn-dev spec p5/17 C20 (amends spec p4/06 C2): only a platform version whose capabilities are
+/// all native holds `module-routes.json` (a version with only routes counts); a system version, a
+/// tenant-tier one or one with an `http` capability is refused `MODULE_ROUTE_NOT_ALLOWED`. No
+/// seeded version of core's index holds one.
 #[test]
-fn a_distribution_version_holds_no_module_routes() {
+fn only_a_native_platform_distribution_version_holds_module_routes() {
     for module in modules().unwrap() {
         assert!(module.package.routes.is_none(), "{}", module.id);
+    }
+    let native = json!({ "jobs": [{ "key": "sweep", "runtime": "native", "timeoutMs": 1000 }] });
+    for capabilities in [json!({}), native.clone()] {
+        let (manifest, package) = version("platform", capabilities, Some(json!([required("reports")])));
+        let module = check("acme-insights", manifest, package).unwrap_or_else(|p| panic!("{p:?}"));
+        assert_eq!(module.package.routes.as_ref().unwrap().routes.len(), 1);
+        assert!(serves_every_tenant(&module.manifest));
+    }
+    let http = json!({ "baseUrl": "https://insights.example.test",
+        "jobs": [{ "key": "sweep", "runtime": "http", "timeoutMs": 1000 }] });
+    for (tier, capabilities) in [("system", json!({})), ("platform", http), ("tenant", native)] {
+        let (manifest, package) = version(tier, capabilities, Some(json!([required("reports")])));
+        let problems = check("acme-insights", manifest, package).unwrap_err();
+        assert!(refused(&problems), "{tier}: {problems:?}");
+    }
+    // Without routes, a system version is a seed as before.
+    let (manifest, package) = version("system", json!({}), None);
+    assert!(check("acme-insights", manifest, package).is_ok());
+}
+
+/// Kn-dev spec p5/17 C20: every route of a platform version is `required` and `http`, acting for
+/// no one; a `public`, `sse`, `ws` or acting route is refused.
+#[test]
+fn public_or_streaming_platform_routes_are_refused() {
+    let cases = [
+        route("open", json!({ "auth": "public" }), "http"),
+        route(
+            "events",
+            json!({ "auth": "required", "permission": "VIEW_SETUP" }),
+            "sse",
+        ),
+        route(
+            "socket",
+            json!({ "auth": "required", "permission": "VIEW_SETUP" }),
+            "ws",
+        ),
+        {
+            let mut acting = required("acting");
+            acting["actsFor"] = json!("caller");
+            acting
+        },
+    ];
+    for case in cases {
+        let (manifest, package) = version("platform", json!({}), Some(json!([required("reports"), case.clone()])));
+        let problems = check("acme-insights", manifest, package).unwrap_err();
+        assert!(refused(&problems), "{case}: {problems:?}");
+        let key = case["key"].as_str().unwrap();
         assert!(
-            module
-                .package
-                .files
-                .iter()
-                .all(|file| !core_model::package::MODULE_FILES.contains(&file.path.as_str())),
-            "{}",
-            module.id
+            problems.iter().any(|p| p.contains(&format!("route {key} "))),
+            "{problems:?}"
         );
     }
-    let package = json!({ "formatVersion": 1, "id": "kn-example", "settingNamespaces": [] }).to_string();
-    let routes = json!({ "formatVersion": 1, "routes": [] }).to_string();
-    let document = serde_json::to_vec(&json!({ "formatVersion": 1, "files": [
-        { "path": "package.json", "content": package },
-        { "path": "module-routes.json", "content": routes },
-    ]}))
+}
+
+/// Kn-dev spec p5/17 C22: a native platform version carries its UI bundle, each file by its
+/// digest; another version carries none, and a file its manifest does not pin is refused.
+#[test]
+fn a_native_platform_version_carries_its_ui_bundle() {
+    let asset = b"export const x = 1;\n".to_vec();
+    let sri = format!(
+        "sha256-{}",
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            <sha2::Sha256 as sha2::Digest>::digest(&asset)
+        )
+    );
+    let ui = serde_json::to_vec(&json!({
+        "name": "acme-insights", "version": "1.0.0", "shared": {},
+        "exposes": { "acme-insights.panel": { "kind": "block", "file": "assets/panel.js", "export": "Panel", "imports": [] } },
+        "files": { "assets/panel.js": sri },
+    }))
     .unwrap();
-    let problem = crate::package::check(
-        &document,
-        "kn-example",
-        "1.0.0",
-        crate::manifest::Tier::System,
-        crate::manifest::Source::Seed,
-        usize::MAX,
-    )
-    .unwrap_err();
-    assert_eq!(problem.code(), "ROUTES");
-    assert_eq!(problem.entry(), Some("module-routes.json"));
+    let with_ui = |tier: &str| {
+        let (manifest, package) = version(tier, json!({}), None);
+        let mut manifest: Value = serde_json::from_slice(&manifest).unwrap();
+        manifest["ui"] = json!({ "manifest": { "path": "ui/ui-manifest.json", "sha256": sha256_hex(&ui) } });
+        (Bytes::from(serde_json::to_vec(&manifest).unwrap()), package)
+    };
+    let extra = vec![
+        ("ui/ui-manifest.json".to_owned(), Bytes::from(ui.clone())),
+        ("ui/assets/panel.js".to_owned(), Bytes::from(asset.clone())),
+    ];
+    let (manifest, package) = with_ui("platform");
+    let module = check_with_files("acme-insights", manifest, package, &extra).unwrap_or_else(|p| panic!("{p:?}"));
+    let kinds: Vec<(Kind, &str)> = module.files.iter().map(|f| (f.kind, f.path.as_str())).collect();
+    assert_eq!(
+        kinds,
+        [
+            (Kind::Manifest, MANIFEST_FILE),
+            (Kind::Package, PACKAGE_FILE),
+            (Kind::UiManifest, "ui/ui-manifest.json"),
+            (Kind::UiAsset, "ui/assets/panel.js"),
+        ]
+    );
+    let (manifest, package) = with_ui("system");
+    assert!(check_with_files("acme-insights", manifest, package, &extra).is_err());
+    let (manifest, package) = with_ui("platform");
+    let mut more = extra.clone();
+    more.push(("ui/assets/other.js".to_owned(), Bytes::from_static(b"1")));
+    assert!(check_with_files("acme-insights", manifest, package, &more).is_err());
+    let (manifest, package) = with_ui("platform");
+    assert!(check_with_files("acme-insights", manifest, package, &extra[..1]).is_err());
 }
