@@ -16,7 +16,7 @@ p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and
 vault credential, the `oidc` method, the broker flow to Keycloak, federated identities and every
 refusal; added 2026-11-17) and p5/07 (26, `tests/jit-provisioning.spec.ts`: the `provisioning` member of
 `oidc-providers`, creation on a verified first federated sign-in, the profile rules and their default,
-`PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) and p5/10 (30,
+`PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) and p5/10 (34,
 `tests/portal-sign-in.spec.ts`: portal users through the users API, the portal invite, the
 `magic-link` method on the one sign-in page, the request, the landing and the redemption of a mailed
 link, and the portal home; added 2026-11-17, from its reviewed spec) typecheck and list.

@@ -62,7 +62,7 @@ self-signup on this slice's links (→ How later slices extend this one).
 | magic link | A sign-in link of purpose `MAGIC_LINK`, which the user asked for on the sign-in page. |
 | portal invite | A sign-in link of purpose `PORTAL_INVITE`, which an admin's invite (or the automatic invite on create) mailed. |
 | offered | A `magic-link` method is offered to a user when it is enabled, its `userTypes` holds the user's `userType` and its `profiles` is absent or holds the user's profile (spec p5/06's offer check). |
-| eligible | A user may receive a sign-in link when the user is `ACTIVE`, has an email, and a `magic-link` method is offered to them. |
+| eligible | A user may receive a sign-in link when the user is `ACTIVE`, has an email, is not a grant holder (an effective platform-admin grant, C11), and a `magic-link` method is offered to them. |
 | the landing | `I/magic-link/continue`, the page a mailed link opens. |
 
 ### The `magic-link` method kind (extends spec p5/02)
@@ -123,7 +123,10 @@ post (the client address's permit, its `Retry-After`).
 4. **The answer is the same for every address** from here on: the page "Check your email"
    (`#magic-link-sent`, status `200`) with the address as typed (autoescaped), the TTL in minutes,
    and a link back to the sign-in page for the pending request. It is sent no sooner than
-   `identity.sign-in.min-failure-ms` after the post arrived, whatever was done (C6).
+   `identity.sign-in.min-failure-ms` after the post arrived, whatever was done (C6). The floor
+   hides timing only while the mint path (the lock, the sealed intent, the outbox row) ends inside
+   it: the setting's documented minimum must exceed that path's p99, and a mint that overruns the
+   floor is a `WARN` metric `identity_magic_link_floor_overrun_total` (no label but the tenant).
 5. In one `TenantTx` of the tenant, the user is looked up by email. Then, in order, the first that
    holds decides, and only the last one mints:
    - no user: `sign-in.failed` reason `unknown-login`, `actor.login` the address (p2/11 Q4's rule),
@@ -132,9 +135,10 @@ post (the client address's permit, its `Retry-After`).
    - the method is not offered to the user (type or profile): reason `method-not-offered`;
    - the user is a grant holder (an effective platform-admin grant, p5/06): reason
      `method-not-offered` (C11);
-   - the user's `MAGIC_LINK` links created in the last `identity.magic-link.window-seconds` number
-     `identity.magic-link.max-per-window` or more: reason `throttled` (new);
-   - otherwise, under the user's `UserLock` (09b), a `MAGIC_LINK` link is minted (C3) and its mail
+   - under the user's `UserLock` (09b), taken before the count so parallel posts cannot all pass
+     it: the user's `MAGIC_LINK` links created in the last `identity.magic-link.window-seconds`
+     number `identity.magic-link.max-per-window` or more: reason `throttled` (new);
+   - otherwise, still under that lock, a `MAGIC_LINK` link is minted (C3) and its mail
      intent committed in the same transaction (p2/17 R10), with the pending request's id and
      `sha256(binding)` in the link row (C7). `claim-link.created` records it.
 6. No refusal reason reaches the browser, a log line at `INFO` or above, or a metric label.
@@ -149,16 +153,20 @@ is stored.
 `module.kn-identity.magic-link.continue.heading` ("Sign in to {tenant}"), one form
 `POST I/magic-link/redeem` with the hidden `token` (filled from the fragment by the page's one
 hashed script, as the claim page does) and `csrf`, and the button `#magic-link-continue`. It sets
-the landing cookie (`<session cookie name>-ml`, the binding rules of p5/06's federation cookie:
-`__Host-` on https, `HttpOnly`, `Secure` on https, `SameSite=Strict`, `Path=/`, `Max-Age` 600) to a
-fresh 32-byte value whose SHA-256 is the form's `csrf`. **A `GET` never redeems** (C8), so a mail
-scanner that fetches the link spends nothing.
+the landing cookie (named as p5/06's federation cookie with `-ml` for `-fed`: on https
+`__Host-<name>-<tenant id>-ml`, so one per tenant; `HttpOnly`, `Secure` on https, `SameSite=Strict`,
+`Path=/`, no `Domain`, `Max-Age` 600) to a fresh 32-byte value whose SHA-256 is the form's `csrf`.
+The page's script removes the fragment from the address bar and history (`history.replaceState`)
+once it has copied the token. **A `GET` never redeems** (C8), so a mail scanner that fetches the
+link spends nothing.
 
-**`POST I/magic-link/redeem`** (form `token`, `csrf`):
+**`POST I/magic-link/redeem`** (form `token`, `csrf`, and `confirm` on the second post of the
+other-browser case below), under p2/11's pre-authentication admission like the request:
 
-1. `sha256(landing cookie)` must equal `csrf`, else the "Sign-in error" page (`400`), reason
-   `magic-link-invalid`, and the link is not looked up (C8).
-2. The link is looked up by the token's hash. Unknown, a purpose other than `MAGIC_LINK` or
+1. `sha256(landing cookie)` must equal `csrf`, else the "Sign-in error" page (`400`),
+   `sign-in.failed` reason `magic-link-invalid` (user `null`), and the link is not looked up (C8).
+2. The link is looked up by the token's hash **in the `TenantTx` of the issuer path's tenant**, so
+   another tenant's token is unknown here (RLS) and answers the same "Link expired" bytes. Unknown, a purpose other than `MAGIC_LINK` or
    `PORTAL_INVITE`, expired, revoked or redeemed: the "Link expired" page (`400`,
    `#magic-link-expired`: "This sign-in link is invalid, expired or was already used." and a link to
    the tenant's shell sign-in, below), `claim-link.redeem-failed` with its reason (p2/11). Every case
@@ -168,15 +176,23 @@ scanner that fetches the link spends nothing.
    `statusChangedAt` and email, as 09a's redeem), still eligible (a `magic-link` method offered,
    not a grant holder). A failure revokes the link (`revoke_reason` `ineligible`) and answers the
    "Link expired" page; `sign-in.failed` records its reason (`inactive-user`, `method-not-offered`).
-4. Otherwise, in that transaction: the link is redeemed (`redeemed_at`), every other open sign-in
+4. **Another browser confirms the account first** (login CSRF, C8). When the link carries no
+   pending request whose binding cookie in this browser matches the link's `sha256(binding)`, and
+   the post has no valid `confirm`, nothing is redeemed: the page "Continue as {masked email}"
+   (`#magic-link-confirm`, `200`; the address masked as `j•••@example.com`) answers with the same
+   form plus a hidden `confirm`, a fresh 32-byte value whose SHA-256 is stored on the link row for
+   300 s. Only a post whose `sha256(confirm)` matches goes on to step 5. Someone who mails a victim
+   their own link therefore cannot sign the victim in with one click: the page names the account.
+5. Otherwise, in that transaction: the link is redeemed (`redeemed_at`), every other open sign-in
    link of the user is revoked (`superseded`), the browser's existing session of this tenant, if
    any, is purged (09b), a **new** session is created (a fresh id: C10) with `authMethod` the
    method's `name` and `auth_time` now, `POST /internal/users/{userId}/logins` stamps the sign-in,
    and `sign-in.succeeded` records `method` `magic-link`, `authMethod` and `purpose`. The landing
    cookie is cleared.
-5. **Where it goes** (C7):
+6. **Where it goes** (C7). Every `Location` is absolute:
    - The link carries a pending request that is still open, and the request's binding cookie in this
-     browser matches the link's `sha256(binding)`: `303` to that request's `authorize_url`. The
+     browser matches the link's `sha256(binding)`: `303` to the issuer origin plus that request's
+     `authorize_url` (09a stores its path and query). The
      authorize endpoint finds the new session and answers the client with a code, as for any
      signed-in browser (09a).
    - Otherwise (another browser, an invite, an expired request): `303` to the tenant's shell sign-in,
@@ -195,7 +211,7 @@ admin) takes a `PORTAL` target too:
 - A `PORTAL` target gets a `PORTAL_INVITE` link, TTL `identity.portal-invite.ttl-seconds`, mailed
   with `user.portal_invite`. It needs an eligible target: not `ACTIVE`, or no email, answers p2/17's
   `400` `INVALID_PAYLOAD`; no `magic-link` method offered to the target answers `409`
-  `MAGIC_LINK_NOT_OFFERED` (new). A password credential does not matter: the invite sets none.
+  `MAGIC_LINK_NOT_OFFERED` (new); a grant holder target (C11) answers the same `409`, whoever asks. A password credential does not matter: the invite sets none.
 - A resend supersedes the user's open sign-in link (one open link per user, p2/17 R3). The answer is
   p2/17's `202` with its pending receipt; the link and its URL are never in it.
 - **Automatic invite on create** (p2/17 R7, `identity.auto-invite-on-create`): a `PORTAL` user
@@ -328,7 +344,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C5 | **The offer check runs on the user found**: type, profile (`profiles`), `ACTIVE`, not a grant holder, at the request and again at redemption. A link minted before a method was disabled or the user changed cannot be redeemed. | yes | p5/06's rule for every method; today verify checks only `ACTIVE` and `PORTAL`. |
 | C6 | **The request answers in equal time**: the mail is an intent committed in the request's transaction and sent by kn-identity's delivery worker, and the answer waits for the failure floor. Today the mail is sent inline, so a known address answers slower. | no | Account enumeration by timing (ASVS V2.1, V6.3). |
 | C7 | **The same browser resumes its request**: a link redeemed in the browser that asked for it continues that pending authorization (its client and return path); any other browser lands on the shell's sign-in. Today verify always redirects to `{ui}/{slug}/app`. | yes | The user returns where they started; another device still works, as today. |
-| C8 | **A `GET` never redeems**, and the redemption is a post bound to a landing cookie. Today `GET /portal/login/verify?token=` consumes the link. | yes | Mail scanners prefetch links and spend single-use tokens; the token in a query reaches logs; the cookie stops a forged cross-site redeem (login CSRF). |
+| C8 | **A `GET` never redeems**, and the redemption is a post bound to a landing cookie. Today `GET /portal/login/verify?token=` consumes the link. | yes | Mail scanners prefetch links and spend single-use tokens; the token in a query reaches logs. The landing cookie stops a cross-site post of a token the attacker holds into a victim's browser; the confirm page (redeem step 4) stops the other form of login CSRF, a victim clicking an attacker's own link, by naming the account before any session starts. |
 | C9 | **Re-invite supersedes the old link** and refuses an inactive target. Today a re-invite leaves earlier links valid and mails an inactive user a link that cannot work. | yes | Reference bug fixed: one open link per user. |
 | C10 | **A new session id on every sign-in**, and the browser's earlier session of the tenant ends. Today the verify handler saves the authentication into the existing HTTP session. | no | Session fixation (ASVS V7.2.4). |
 | C11 | **A grant holder never signs in by email link**, and `magic-link` does not serve `INTERNAL` (Q2). | yes | A mailbox must not be the only factor of a platform admin. Today the flow is portal-only, so the case did not arise. |
@@ -337,7 +353,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C14 | **The seeded users pages** offer "New portal user" (the record form over `users` with `userType` `PORTAL` and the profile `Portal User` preset) and show `userType`; the user detail's Invite action shows for an eligible portal user. | yes | Spec p2/41: setup screens are views. Today `UsersPage` has an "Invite Portal User" dialog. |
 | C15 | **The portal home**: the manifest's `home` and the seeded `core.portal` rows; a portal user lands on the portal, not `/app`. | yes | Spec p2/33 Q3 gives `PORTAL` callers only `portal` rows, so `/app` would be not-found. |
 | C16 | **`portal` views and menu items**, and the view admission by caller type. | yes | Without them a `portal` route has nothing to show, and a portal user could read an `app` view's tree. |
-| C17 | **Audit as structured entries** (p2/11): `claim-link.*` gain `purpose`; `sign-in.succeeded` gains `method` `magic-link` and `purpose`; `sign-in.failed` gains reason `throttled` and `authMethod` (when the attempt named a method). The submitted email is `actor.login`, never interpolated into a line. Today the service lines interpolate the raw email (log injection) and nothing is written for a refused invite. | yes (audit API) | README → Definition of done. |
+| C17 | **Audit as structured entries** (p2/11): `claim-link.*` gain `purpose`; `sign-in.succeeded` gains `method` `magic-link` and `purpose`; `sign-in.failed` gains the reasons `throttled` and `magic-link-invalid` and `authMethod` (when the attempt named a method). The submitted email is `actor.login`, never interpolated into a line. Today the service lines interpolate the raw email (log injection) and nothing is written for a refused invite. | yes (audit API) | README → Definition of done. |
 | C18 | **Spent links are deleted** after `identity.sign-in-link.retention-days`. Today no job deletes `portal_login_token` rows. | no | Retention: a table of hashes nobody reads. |
 | C19 | **Branded copy and mail**: the pages and mails take the tenant's theme and copy (p5/02 C8, C9, C17). Today the portal pages say "Kelta Platform". | yes | p5/02. |
 
@@ -396,7 +412,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 
 ## 6. Test map
 
-`portal` = `acceptance/auth/tests/portal-sign-in.spec.ts` (`forSlice('p5/10')`): the cases under `P5.10 portal sign-in › <users|method|request|redeem|shell> ›`, 30 in all. They typecheck and list; none has run against a stack.
+`portal` = `acceptance/auth/tests/portal-sign-in.spec.ts` (`forSlice('p5/10')`): the cases under `P5.10 portal sign-in › <users|method|request|redeem|shell> ›`, 34 in all. They typecheck and list; none has run against a stack.
 
 | Rule | Test | Where |
 |---|---|---|
@@ -405,23 +421,25 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | R3, C9 | `portal › a resend mails a new link and the old one no longer works`; `portal › an inactive portal user cannot be invited` | black-box |
 | R4 | `portal › an internal user's email cannot be reused for a portal user` | black-box |
 | R5, C13 | `portal › a portal user create at the portal seat limit is refused`; spec p2/06's `quota-enforcement.spec.ts` | black-box |
-| R6, C6 | `portal › the request answers the same page for every address`; `kn_identity::it::portal::request_answers_after_the_floor_whatever_the_outcome`, `::no_reason_reaches_the_answer_or_a_log_line` | black-box; kn-identity |
+| R6, C6 | `portal › the request answers the same page for every address`; `portal › a malformed email answers the invalid notice`; `kn_identity::it::portal::request_answers_after_the_floor_whatever_the_outcome` (known and unknown answers fall in one interval above the floor, not only both at or above it), `::no_reason_reaches_the_answer_or_a_log_line` | black-box; kn-identity |
 | R7, C5, C11 | `portal › only an eligible portal user gets a link`; `portal › a magic-link method does not serve internal users`; `kn_identity::it::portal::a_grant_holder_gets_no_link` | black-box; kn-identity |
+| R8, C3 | `kn_identity::it::portal::parallel_requests_mint_at_most_the_window` (N concurrent posts, at most `max-per-window` links) | kn-identity |
 | R8 | `portal › a link works once`; `portal › an expired link is refused`; `portal › the fourth request in the window sends nothing`; `kn_identity::claim::tests::sign_in_links_store_only_the_hash` | black-box; kn-identity unit |
 | R9 | `portal › a used, expired or unknown link answers one page` | black-box |
-| R10, C7 | `portal › a link opened in the same browser continues the pending sign-in`; `portal › a link opened in another browser lands on the shell sign-in` | black-box |
+| R10, C7 | `portal › a link opened in the same browser continues the pending sign-in`; `portal › a link opened in another browser lands on the shell sign-in`; `kn_identity::it::portal::without_a_shell_base_the_redeem_answers_signed_in` | black-box; kn-identity |
+| R9, redeem step 2 | `portal › another tenant's link is unknown here` | black-box |
 | R11, R12 | spec p2/25's `caller-context.spec.ts` cases, now with a portal user's session: `portal › a portal session is refused admin routes` | black-box |
 | R13, C17 | `portal › every outcome is an audit entry`; `kn_identity::it::portal::the_email_is_actor_login_only` | black-box; kn-identity |
 | C1 | `portal › the config type serves magic-link with no provider and one row`; `portal › the sign-in page shows the magic-link section only while it is enabled` | black-box |
 | C2 | `portal › one page shows internal and portal methods in order`; `kn_identity::pages::tests::every_enabled_method_has_a_section` | black-box; kn-identity unit |
 | C3 | `kn_identity::it::portal::a_new_link_supersedes_the_open_one`, `::a_user_change_revokes_open_sign_in_links`, `::claim_links_refuse_portal_targets` | kn-identity |
 | C5 | `portal › a link is refused once the method is disabled`; `portal › a link is refused once the user is deactivated` | black-box |
-| C8 | `portal › opening the link redeems nothing until Continue`; `portal › a redeem without the landing cookie is refused` | black-box |
+| C8 | `portal › opening the link redeems nothing until Continue`; `portal › a redeem without the landing cookie is refused`; `portal › another browser confirms the account before signing in`; `kn_identity::it::portal::the_landing_cookie_is_host_prefixed_strict_and_per_tenant` (the exact `Set-Cookie`) | black-box; kn-identity |
 | C10 | `kn_identity::it::portal::redemption_starts_a_new_session_and_ends_the_old` | kn-identity |
 | C12 | `portal › the invite of a portal user answers the pending receipt and needs a magic-link method` | black-box |
 | C14 | `kn_core::ui_seed::tests::users_pages_offer_a_new_portal_user` | kn-core unit |
 | C15 | `portal › a portal user lands on the portal home`; `portal › the manifest's home follows the caller type`; `kn_shell src/auth/returnPath.test.ts › the fallback is the manifest home` | black-box; kn-shell unit |
-| C16 | `portal › a portal caller renders only portal views`; `portal › a portal route must target a portal view`; `kn-shell src/chrome/menus.test.ts › portal items show in the portal area` | black-box; kn-shell unit |
+| C16 | `portal › a portal caller renders only portal views`; `portal › a portal route must target a portal view`; `portal › an internal caller previews a portal view only with VIEW_SETUP`; `kn_core::views::tests::a_portal_view_holds_no_setup_block`; `kn-shell src/chrome/menus.test.ts › portal items show in the portal area` | black-box; kn-shell unit |
 | C18 | `kn_identity::it::portal::spent_sign_in_links_are_deleted_after_retention` | kn-identity |
 | C19 | `kn_notify::template::tests::portal_templates_render_the_brand` | kn-notify unit |
 
@@ -468,4 +486,19 @@ paths), the chrome's area. kn-sdk-web: `MenuArea`. kn-notify: the two templates.
 
 ## 9. Review dispositions
 
-The reviewer bot's findings on this spec's PR, each answered here when it lands.
+An independent reviewer read the spec and its cases on PR #650 (2026-11-17). Each finding and what
+changed:
+
+| Finding | Disposition |
+|---|---|
+| 1. Login CSRF: a victim clicks the attacker's own link in another browser and is signed in as the attacker | Redeem step 4: in another browser the first post answers "Continue as {masked email}" with a stored one-time `confirm`; only the confirmed post starts the session. C8 corrected; case `another browser confirms the account before signing in`. |
+| 2. Parallel requests pass the throttle count | Request step 5: the `UserLock` is taken before the count; `parallel_requests_mint_at_most_the_window`. |
+| 3. Cross-tenant redemption unspecified | Redeem step 2: the lookup runs in the issuer tenant's `TenantTx`; case `another tenant's link is unknown here`. |
+| 4. The floor hides timing only if the mint path ends inside it | Request step 4: the floor's minimum exceeds the mint path's p99, an overrun is counted; the kn-identity test compares the two intervals. |
+| 5. The landing cookie name lacked the tenant id | Landing: `__Host-<name>-<tenant id>-ml`, as p5/06; `the_landing_cookie_is_host_prefixed_strict_and_per_tenant` checks the exact `Set-Cookie`. The script also drops the fragment from history. |
+| 6. The automatic invite (default true) mails every new user and supersedes the link under test | Cases: `setup()` and every user create turn `identity.auto-invite-on-create` off, except the case that tests it. |
+| 7. Duplicate method answers `409`, provider `AUTH_METHOD_PROVIDER_UNEXPECTED` | Cases fixed to p5/02 rules 3 and 5. |
+| 8. The disabled-method case could pass by spending the link | The case waits for the section to leave the sign-in page, then redeems once. |
+| 9. `authorize_url` is a path | Redeem step 6: every `Location` is absolute (issuer origin plus `authorize_url`). |
+| 10. Contract gaps: `magic-link-invalid`'s event, eligibility and grant holders, the redeem's admission | Terms (eligible), redeem steps 1 and the admission, the invite's grant-holder `409`, C17. |
+| 11. Rules with no test | Added: the malformed email case, the `VIEW_SETUP` preview case, the setup-block unit test, the signed-in page test. `/api/users` is dropped from the admin-route case (R11 is `/api/admin/**` only). |

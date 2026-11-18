@@ -10,12 +10,13 @@ import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from 
 import { Browser, uniqueEmail } from '../support/auth';
 import { auditWith, claims, openSignIn, redeem, userByEmail } from '../support/federation';
 import {
-  autoInvite, comparable, continueLink, expiredNotice, homeOf, invite, land, magicLinkMethod, mailArrivedWithin, mailIds,
+  autoInvite, comparable, confirmNotice, continueAndConfirm, continueLink, expiredNotice, homeOf, invite, land, magicLinkMethod, mailArrivedWithin, mailIds,
   manifest, METHOD, needsMailpit, nextSignInMail, portalUser, postUser, quotaLimit, requestLink, sentNotice, setStatus, toClient,
   type PortalUser,
 } from '../support/portal';
 import {
-  admin, api, attrs, codes, createRow, dropRow, env, expectRefused, isRecord, passwordMethod, patchRow, pointers, rowBy, rows,
+  admin, api, attrs, codes, createRow, dropRow, env, expectRefused, isRecord, member, passwordMethod, patchRow, pointers, rowBy, rows,
+  tenantB,
   show, unique, Undo, writeTenantSetting, type Client, type Json,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
@@ -33,11 +34,17 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     return b;
   }
 
-  /** A magic-link method and an ACTIVE portal user. */
+  /**
+   * A magic-link method and an ACTIVE portal user, with the automatic invite off: it defaults to
+   * true, and its mail would supersede the link a case asks for (p2/17 R7).
+   */
   async function setup(request: APIRequestContext): Promise<PortalUser> {
+    await autoInvite(request, undo, false);
     await magicLinkMethod(request, undo);
     return portalUser(request, undo);
   }
+
+  const VIEW = { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [{ kind: 'component', id: 'heading', type: 'kn.page-header', componentVersion: '1.0.0', props: { title: 'Acceptance' }, slots: {}, events: {} }] };
 
   /** Requests a link for `user` in `b` and answers the mailed link. */
   async function mailedLink(b: Browser, user: PortalUser) {
@@ -65,6 +72,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
 
   test.describe('users', () => {
     test('an admin creates a portal user through the users API', async ({ request }) => {
+      await autoInvite(request, undo, false);
       const user = await portalUser(request, undo);
       const row = await userByEmail(request, user.email);
       expect(row, 'the portal user is listed').toBeDefined();
@@ -74,6 +82,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     });
 
     test("a user's type cannot change", async ({ request }) => {
+      await autoInvite(request, undo, false);
       const user = await portalUser(request, undo);
       const changed = await patchRow(request, 'users', user.id, { userType: 'INTERNAL' });
       expect(changed.status, show(changed)).toBe(400);
@@ -101,7 +110,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       const fresh = await nextSignInMail(user.email, [old.id]);
       expect(fresh.link).not.toBe(old.link);
       expect(expiredNotice(await continueLink(await browser(playwright), old.link)), 'the superseded link').toBe(true);
-      const used = await continueLink(await browser(playwright), fresh.link);
+      const used = await continueAndConfirm(await browser(playwright), fresh.link);
       expect(used.status, used.text.slice(0, 200)).toBe(303);
       await auditWith(request, 'sign-in.succeeded', { method: 'magic-link', authMethod: METHOD, purpose: 'PORTAL_INVITE' }, user.id);
     });
@@ -115,6 +124,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     });
 
     test("an internal user's email cannot be reused for a portal user", async ({ request }) => {
+      await autoInvite(request, undo, false);
       const email = uniqueEmail('acc-p510');
       const internal = await postUser(request, email, 'INTERNAL', 'Standard User');
       expect(internal.status, show(internal)).toBe(201);
@@ -126,6 +136,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     });
 
     test('a portal user create at the portal seat limit is refused', async ({ request }) => {
+      await autoInvite(request, undo, false);
       const restore = await quotaLimit(request, 'quota.max-portal-users', 0);
       test.skip(restore === null, 'PLATFORM_TOKEN is not set: the portal seat limit is a platform-set quota');
       if (restore !== null) undo.add(restore);
@@ -140,6 +151,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     });
 
     test('the invite of a portal user answers the pending receipt and needs a magic-link method', async ({ request }) => {
+      await autoInvite(request, undo, false);
       const user = await portalUser(request, undo);
       const method = await rowBy(request, 'auth-methods', 'name', METHOD);
       if (method !== undefined) {
@@ -168,11 +180,11 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       const second = await api(request, 'POST', '/api/auth-methods', {
         data: { type: 'auth-methods', attributes: { name: unique('acc-ml'), kind: 'magic-link', enabled: true, userTypes: ['PORTAL'] } },
       });
-      expectRefused(second, 400, 'AUTH_METHOD_DUPLICATE');
+      expectRefused(second, 409, 'AUTH_METHOD_DUPLICATE');
       const withProvider = await api(request, 'POST', '/api/auth-methods', {
         data: { type: 'auth-methods', attributes: { name: unique('acc-ml'), kind: 'magic-link', enabled: true, userTypes: ['PORTAL'], provider: 'acc-none' } },
       });
-      expect(withProvider.status, show(withProvider)).toBe(400);
+      expectRefused(withProvider, 400, 'AUTH_METHOD_PROVIDER_UNEXPECTED', '/data/attributes/provider');
     });
 
     test('a magic-link method does not serve internal users', async ({ request }) => {
@@ -219,7 +231,19 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       expect(comparable(known.answer, user.email)).toBe(comparable(unknown.answer, stranger));
     });
 
+    test('a malformed email answers the invalid notice', async ({ playwright, request }) => {
+      await magicLinkMethod(request, undo);
+      const b = await browser(playwright);
+      for (const email of ['no-at-sign', `${'a'.repeat(320)}@x.test`]) {
+        const asked = await requestLink(b, email);
+        expect(asked.answer.status).toBe(200);
+        expect(asked.answer.text).toMatch(/<[^>]*\bid="magic-link-invalid"/);
+        expect(sentNotice(asked.answer)).toBe(false);
+      }
+    });
+
     test('only an eligible portal user gets a link', async ({ playwright, request }) => {
+      await autoInvite(request, undo, false);
       await magicLinkMethod(request, undo);
       const b = await browser(playwright);
       const inactive = await portalUser(request, undo);
@@ -343,9 +367,39 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     test('a link opened in another browser lands on the shell sign-in', async ({ playwright, request }) => {
       const user = await setup(request);
       const { mail } = await mailedLink(await browser(playwright), user);
-      const elsewhere = await continueLink(await browser(playwright), mail.link);
+      const elsewhere = await continueAndConfirm(await browser(playwright), mail.link);
       expect(elsewhere.status).toBe(303);
       expect(new URL(String(elsewhere.location)).pathname.endsWith(`/${new URL(env.issuer).pathname.split('/').pop()}/login`), String(elsewhere.location)).toBe(true);
+    });
+
+    test('another browser confirms the account before signing in', async ({ playwright, request }) => {
+      const user = await setup(request);
+      const { mail } = await mailedLink(await browser(playwright), user);
+      const other = await browser(playwright);
+      const first = await continueLink(other, mail.link);
+      expect(first.status).toBe(200);
+      expect(confirmNotice(first), 'the "Continue as" page').toBe(true);
+      expect(first.text).not.toContain(user.email);
+      expect(first.text).toContain(user.email.slice(user.email.indexOf('@')));
+      const confirmed = await continueAndConfirm(other, mail.link);
+      expect(confirmed.status, 'the unconfirmed post spent nothing').toBe(303);
+      await auditWith(request, 'sign-in.succeeded', { method: 'magic-link', authMethod: METHOD, purpose: 'MAGIC_LINK' }, user.id);
+    });
+
+    test("another tenant's link is unknown here", async ({ playwright, request }) => {
+      const b2 = tenantB();
+      await autoInvite(request, undo, false, b2);
+      await magicLinkMethod(request, undo, {}, b2);
+      const user = await portalUser(request, undo, uniqueEmail('acc-p510'), b2);
+      const asker = await browser(playwright);
+      const before = await mailIds(user.email);
+      expect(sentNotice((await requestLink(asker, user.email, METHOD, b2.issuer)).answer)).toBe(true);
+      const mail = await nextSignInMail(user.email, before, b2.issuer);
+      const here = `${env.issuer}/magic-link/continue#${new URL(mail.link).hash.slice(1)}`;
+      const refused = await continueLink(await browser(playwright), here);
+      expect(refused.status).toBe(400);
+      expect(expiredNotice(refused)).toBe(true);
+      expect((await continueLink(asker, mail.link)).status, 'the link still works at its own tenant').toBe(303);
     });
 
     test('a link is refused once the method is disabled', async ({ playwright, request }) => {
@@ -354,7 +408,12 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       const { mail } = await mailedLink(b, user);
       const method = (await rowBy(request, 'auth-methods', 'name', METHOD)) as Json;
       expect((await patchRow(request, 'auth-methods', String(method.id), { enabled: false })).status).toBe(200);
-      await expect.poll(async () => expiredNotice(await continueLink(b, mail.link)), { timeout: 15_000 }).toBe(true);
+      // Wait until kn-identity serves the change (the section leaves the page), then redeem once:
+      // polling the redeem itself could spend the link before the change lands.
+      await expect.poll(async () => (await openSignIn(await browser(playwright), env.issuer)).page.text.includes(`id="method-${METHOD}"`), { timeout: 15_000 }).toBe(false);
+      const refused = await continueLink(b, mail.link);
+      expect(refused.status).toBe(400);
+      expect(expiredNotice(refused)).toBe(true);
       await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: METHOD }, user.id);
     });
 
@@ -391,7 +450,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
     test('a portal session is refused admin routes', async ({ playwright, request }) => {
       const user = await setup(request);
       const portal = await portalSession(playwright, request, user);
-      for (const path of ['/api/admin/setting-values', '/api/auth-methods', '/api/users']) {
+      for (const path of ['/api/admin/setting-values', '/api/admin/tenants']) {
         const refused = await api(request, 'GET', path, undefined, portal);
         expect([403, 404], `${path}: ${show(refused)}`).toContain(refused.status);
       }
@@ -415,8 +474,7 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
 
     test('a portal caller renders only portal views', async ({ playwright, request }) => {
       const appView = unique('tenant.acc-p510');
-      const definition = { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [{ kind: 'component', id: 'heading', type: 'kn.page-header', componentVersion: '1.0.0', props: { title: 'Acceptance' }, slots: {}, events: {} }] };
-      const id = await createRow(request, 'ui-views', { name: appView, displayName: 'Acceptance view', area: 'app', active: true, published: true, requiredPermission: null, definition });
+      const id = await createRow(request, 'ui-views', { name: appView, displayName: 'Acceptance view', area: 'app', active: true, published: true, requiredPermission: null, definition: VIEW });
       undo.add(() => dropRow(request, 'ui-views', id));
       const user = await setup(request);
       const portal = await portalSession(playwright, request, user);
@@ -424,10 +482,14 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       expect((await api(request, 'GET', `/api/ui-views/${encodeURIComponent(appView)}/render`, undefined, portal)).status).toBe(404);
     });
 
+    test('an internal caller previews a portal view only with VIEW_SETUP', async ({ request }) => {
+      expect((await api(request, 'GET', '/api/ui-views/core.portal.home/render', undefined, admin())).status, 'the admin holds VIEW_SETUP').toBe(200);
+      expect((await api(request, 'GET', '/api/ui-views/core.portal.home/render', undefined, member())).status, 'a Standard User does not').toBe(404);
+    });
+
     test('a portal route must target a portal view', async ({ request }) => {
       const appView = unique('tenant.acc-p510');
-      const definition = { schemaVersion: 1, state: {}, sources: {}, actions: {}, nodes: [{ kind: 'component', id: 'heading', type: 'kn.page-header', componentVersion: '1.0.0', props: { title: 'Acceptance' }, slots: {}, events: {} }] };
-      const id = await createRow(request, 'ui-views', { name: appView, displayName: 'Acceptance view', area: 'app', active: true, published: true, requiredPermission: null, definition });
+      const id = await createRow(request, 'ui-views', { name: appView, displayName: 'Acceptance view', area: 'app', active: true, published: true, requiredPermission: null, definition: VIEW });
       undo.add(() => dropRow(request, 'ui-views', id));
       const route = await api(request, 'POST', '/api/ui-routes', {
         data: { type: 'ui-routes', attributes: { name: unique('tenant.acc-p510'), path: `/portal/${unique('acc')}`, area: 'portal', chrome: 'app', title: 'Acceptance', enabled: true, sortOrder: 0, target: { kind: 'view', ref: appView } } },

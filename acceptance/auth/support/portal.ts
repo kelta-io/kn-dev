@@ -238,6 +238,22 @@ export async function continueLink(browser: Browser, link: string): Promise<Page
   return browser.postForm((form as Form).action, { ...(form as Form).hidden, token: new URL(link).hash.slice(1) });
 }
 
+export function confirmNotice(page: Page): boolean {
+  return /<[^>]*\bid="magic-link-confirm"/.test(page.text);
+}
+
+/**
+ * Lands and continues in `browser`; in another browser (no matching pending request) the first post
+ * answers the "Continue as" page, and this posts its confirm form (spec redeem step 4).
+ */
+export async function continueAndConfirm(browser: Browser, link: string): Promise<Page> {
+  const first = await continueLink(browser, link);
+  if (!confirmNotice(first)) return first;
+  const form = formWith(first, 'confirm');
+  expect(form, 'the confirm page has its form').not.toBeNull();
+  return browser.postForm((form as Form).action, { ...(form as Form).hidden, token: new URL(link).hash.slice(1) });
+}
+
 /** Follows redirects from `page` on any origin up to the client's redirect URI; null if none reaches it. */
 export async function toClient(browser: Browser, page: Page): Promise<{ last: Page; code: URL | null }> {
   let current = page;
