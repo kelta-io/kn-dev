@@ -7,10 +7,17 @@ import { Command, CommanderError } from 'commander';
 import type { BuildInfo } from './build.ts';
 import { type CommandDefinition, type Context, type OutputMode, type Result, render } from './command.ts';
 import { api } from './commands/api.ts';
+import { AUDIT_COMMANDS } from './commands/audit.ts';
 import { login, logout, status } from './commands/auth.ts';
 import { config } from './commands/config/index.ts';
+import { FLOW_RUN_COMMANDS } from './commands/flowRuns/index.ts';
 import { list, remove, rename, show, use } from './commands/profile.ts';
+import { QUOTA_COMMANDS } from './commands/quotas.ts';
+import { records } from './commands/records/index.ts';
+import { TENANT_COMMANDS } from './commands/tenants.ts';
+import { TOKEN_COMMANDS } from './commands/tokens.ts';
 import { update } from './commands/update.ts';
+import { USER_COMMANDS } from './commands/users/index.ts';
 import { version } from './commands/version.ts';
 import { readBaseUrl } from './config/baseUrl.ts';
 import { select } from './config/resolve.ts';
@@ -31,6 +38,13 @@ export const COMMANDS: readonly CommandDefinition[] = [
   remove,
   api,
   config,
+  records,
+  ...FLOW_RUN_COMMANDS,
+  ...USER_COMMANDS,
+  ...TOKEN_COMMANDS,
+  ...QUOTA_COMMANDS,
+  ...TENANT_COMMANDS,
+  ...AUDIT_COMMANDS,
   version,
   update,
 ];
@@ -38,6 +52,12 @@ export const COMMANDS: readonly CommandDefinition[] = [
 const GROUPS: Record<string, string> = {
   auth: 'Sign in and out, and show the session',
   profile: 'Manage profiles (one tenant each)',
+  'flow-runs': 'Start, read, cancel and retry flow runs',
+  users: 'Invitations, password resets, claim links and sign-in history (list and edit users with kelta records)',
+  tokens: "Personal access tokens: your own, or with --user a user's",
+  quotas: "The tenant's quotas; a platform admin sets them per tenant",
+  tenants: 'Tenants (platform admin)',
+  audit: 'The audit logs: events, configuration changes, the platform',
 };
 
 /** The `--output` the arguments ask for, read before parsing so a parse failure renders right. */

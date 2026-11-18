@@ -7274,6 +7274,7 @@
     finding: no CLI smoke test covers the 13 flow commands.
     planned: slice p5/21
     spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17): flow runs as `kelta flow-runs`; definitions, publish, versions and webhook-url are slice p5/20's `flows` config type (spec p3/02 C4, p3/14 C14).
+    building: slice p5/21 (2026-11-18): kn-cli's `kelta flow-runs start|list|get|cancel|retry` (`--wait`) with their unit tests. Not built until the PR merges and cli-commands.spec.ts passes on a Phase 5 stack.
 
 - id: cli.record-commands
   name: "CLI record commands"
@@ -7305,6 +7306,7 @@
   notes: |
     planned: slice p5/21
     spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17). Not built here: `records bulk` waits for `core.query.atomic-operations` (later); `records semantic-search` moved out with `ai.semantic-search`.
+    building: slice p5/21 (2026-11-18): kn-cli's `kelta records list|get|create|update|delete|search` (typed `--set`, `--all`/`--max`/`--size`) with their unit tests. Not built until the PR merges and cli-commands.spec.ts passes on a Phase 5 stack.
 
 - id: cli.admin-commands
   name: "CLI admin commands: users, tokens, limits, tenants, audit, notifications"
@@ -7341,6 +7343,7 @@
     finding: no CLI smoke test covers users/token/limits/tenants/audit commands.
     planned: slice p5/21
     spec: specs/p5/21-cli-records-flows-admin.md (🟡 2026-11-17). Not built here: `users portal-invite` (slice p5/10), `notifications list` (with `notify.in-app-notifications`, later), `tenants bootstrap-token` (replaced by claim links, spec §4).
+    building: slice p5/21 (2026-11-18): kn-cli's `kelta users invite|reset-password|claim-link|sign-ins`, `tokens list|create|revoke`, `quotas list|set|clear`, `tenants list|get|create|update` and `audit events|config|platform` with their unit tests. Not built until the PR merges and cli-commands.spec.ts passes on a Phase 5 stack.
 
 - id: cli.metadata-commands
   name: "CLI metadata, promotion and sandbox commands"

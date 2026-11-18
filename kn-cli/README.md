@@ -118,6 +118,104 @@ the `kn config approve --digest <digest>` that records one. With `--output json`
 
 A whole configuration tree (export, plan, apply, bundles) is `kn config` (docs/config-repo.md).
 
+## Records
+
+```bash
+kelta records list accounts --filter amount.gte=40 --sort -amount --size 50
+kelta records list accounts --all --max 500 --output json
+kelta records get accounts <id> --include owner
+kelta records create accounts --set name=Acme --set amount=42 --set owner=<user id>
+kelta records update accounts <id> --set done=true --if-match '"3"'
+kelta records delete accounts <id> --yes
+kelta records search acme
+kelta records create accounts --help        # adds the collection's writable fields
+```
+
+`records` works on every collection you can read. Each command first reads the collection's
+definition, so the fields you can name are the ones the server shows you: an unknown name is
+`UNKNOWN_FIELD` (exit 2, with the nearest names), and nothing is sent. `--set <field>=<value>`
+repeats and is typed by the field:
+
+| Field type | `--set` value |
+|---|---|
+| `INTEGER`, `LONG` | an integer |
+| `DOUBLE`, `CURRENCY`, `PERCENT` | a JSON number |
+| `BOOLEAN` | `true` or `false` |
+| `JSON`, `ARRAY` | JSON text |
+| a reference (`LOOKUP`, `MASTER_DETAIL`, …) | the related record's id; it is sent as a relationship |
+| any other | the text as given |
+
+`null` clears a field of any type. A value that does not parse is `INVALID_VALUE`; a field the
+platform maintains is `FIELD_NOT_WRITABLE`. `--data` takes a JSON object of field names to values
+(`@file`, or `-` for standard input), and `--set` wins over it. A secret field never takes a
+`--set` value (`SECRET_ON_COMMAND_LINE`): pass it with `--set-stdin <field>` (one line, not
+echoed) or in a `--data @file`. `update` sends only the fields you give. Every rule about values
+(required fields, patterns, picklists) is the server's, and its error is shown as it is.
+
+`--filter <field>[.<op>]=<value>` repeats and is ANDed (`amount.gte=40`, `name=Acme`);
+`--sort`, `--fields` and `--include` are sent as given. Users are records too: `kelta records list
+users`, `kelta records update users <id> --set status=INACTIVE`.
+
+## Lists
+
+Every command that lists (`records list`, `records search`, `flow-runs list`, `tokens list`,
+`quotas list`, `tenants list`, `audit …`, `users sign-ins`) reads one page; text ends with `more
+rows: use --all` when there are more. `--all` follows the server's next links until the end, up to
+`--max` rows (default 10000, at most 100000): it stops there with a warning and exits 0.
+`--size <n>` asks for a page size; the server caps it. With `--output json`, one page is printed as
+the server sent it; `--all` prints `{"data": [...], "included": [...], "meta": {"pages": n,
+"truncated": bool}}`. A next link outside your tenant's API is refused (`NEXT_LINK_REFUSED`).
+
+## Flow runs
+
+```bash
+kelta flow-runs start onboard --set count=3 --wait --timeout 120
+kelta flow-runs start sync-account --record accounts:<id> --test
+kelta flow-runs list --flow onboard --status FAILED
+kelta flow-runs get <run id> --steps
+kelta flow-runs cancel <run id> --yes
+kelta flow-runs retry <run id> --mode from-failure --wait
+```
+
+`start` takes a flow's name or id. `--input` gives the whole input (JSON, `@file` or `-`);
+`--set <key>=<value>` sets one property, typed by the flow's `inputSchema`. `--wait` polls (1 s,
+doubling to 5 s) until the run is final or `--timeout` seconds pass (default 300): a failed run
+exits 1 with `FLOW_RUN_FAILED`, a cancelled one with `FLOW_RUN_CANCELLED`, a timeout with
+`WAIT_TIMEOUT`, and Ctrl-C with `WAIT_INTERRUPTED`; each names the run, which goes on. A flow's
+definition is `kelta config flows …`.
+
+## Users, tokens, quotas, tenants and audit
+
+```bash
+kelta users invite ada@example.com
+kelta users reset-password ada@example.com --yes
+kelta users claim-link <user id> --out ./ada-link --yes
+kelta users sign-ins ada@example.com
+kelta tokens create --name ci --expires-in 7 > ci-token     # shown once
+kelta tokens list
+kelta tokens revoke <token id> --yes
+kelta quotas list
+kelta audit events --category sign-in --since 2026-11-01T00:00:00Z
+kelta audit config --type collections
+```
+
+- `users invite`, `reset-password` and `claim-link` are sent to your tenant's issuer, and need a
+  signed-in session: with a personal access token they are refused (`SESSION_REQUIRED`, exit 3),
+  as are `tokens create` and `tenants create --claim-link-out`. An invitation and a reset are
+  queued mail, not a delivery. A claim link is printed once, or with `--out` written to a new
+  `0600` file (an existing path is `FILE_EXISTS`). A user is an id or an email.
+- `tokens` acts on your own tokens; `--user <user>` on a user's (an admin's job). `create` takes
+  `--name` and `--expires-in <days>` (default 30) or `--expires-at <RFC 3339>`; the server decides
+  the longest lifetime. The token is printed once, on standard output, and never stored.
+- `quotas list` shows each quota's limit, where it comes from and its usage. A platform admin sets
+  them per tenant: `kelta quotas set <key> <limit|none> --tenant <slug>`, `kelta quotas clear <key>
+  --tenant <slug>`. A key that is not a quota is `NOT_A_QUOTA`.
+- `tenants list|get|create|update` and `audit platform` are platform-admin commands; anyone else
+  gets the server's `403`. `tenants create --claim-link-out <path>` writes the first admin's claim
+  link. `--tier` sets a tenant's tier. `--tenant <slug or id>` on `users …` acts on another tenant's
+  user (by id).
+- `--since` and `--until` take RFC 3339 instants.
+
 ## Output and exit codes
 
 `--output text|json` (default `text`). With `--output json`, or when stderr is not a
@@ -127,10 +225,14 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 |---|---|
 | 0 | Done |
 | 1 | The request or the machine failed (network, store, server, digest) |
-| 2 | Invalid arguments, or a confirmation was needed; an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`) |
-| 3 | Not signed in, or the session ended |
-| 4 | No such profile, or no such config item (`CONFIG_ITEM_NOT_FOUND`) |
-| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`) |
+| 2 | Invalid arguments, or a confirmation was needed; an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
+| 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
+| 4 | No such profile, config item, record, flow, user or tenant (`CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`) |
+| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
+
+Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a
+wait that timed out or was interrupted (`WAIT_TIMEOUT`, `WAIT_INTERRUPTED`), a next link off the
+tenant's API (`NEXT_LINK_REFUSED`) and the server's `403`.
 
 ## Where it keeps things
 
