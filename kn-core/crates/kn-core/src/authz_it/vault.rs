@@ -2189,7 +2189,9 @@ async fn notify_relay_reads_are_audited_in_the_tenant(pool: PgPoolOptions, conne
             .map(|(_, d)| d.clone())
             .collect()
     };
-    let rows = audited(&h, &h.b, &id, 2).await;
+    // `created` and `secret-set`, then the read: the read's row is written after the answer, so
+    // waiting for two rows could stop before it.
+    let rows = audited(&h, &h.b, &id, 3).await;
     let first = reads(&rows);
     assert_eq!(first.len(), 1, "{rows:?}");
     assert_eq!(first[0]["capability"], json!("notify.relay"));
