@@ -10,8 +10,10 @@ paths:
       operationId: admitIdentitySecurityAction
       security:
       - internalToken: []
-      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
-        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      description: P2/17 internal only, authenticated before parsing. Closed; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline. The request's
+        schemaVersion (absent = 1) selects the answer's; version 2 adds the history depth, the history-refusal limit and
+        the required character classes (kn-dev spec p5/04 C16).
       requestBody:
         required: true
         content:
@@ -60,8 +62,10 @@ paths:
       operationId: observeIdentitySecuritySubject
       security:
       - internalToken: []
-      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
-        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      description: P2/17 internal only, authenticated before parsing. Closed; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline. The request's
+        schemaVersion (absent = 1) selects the answer's; version 2 adds the history depth, the history-refusal limit and
+        the required character classes (kn-dev spec p5/04 C16).
       requestBody:
         required: true
         content:
@@ -110,8 +114,10 @@ paths:
       operationId: observeIdentityAutomaticPolicy
       security:
       - internalToken: []
-      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
-        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      description: P2/17 internal only, authenticated before parsing. Closed; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline. The request's
+        schemaVersion (absent = 1) selects the answer's; version 2 adds the history depth, the history-refusal limit and
+        the required character classes (kn-dev spec p5/04 C16).
       requestBody:
         required: true
         content:
@@ -160,8 +166,10 @@ paths:
       operationId: observeIdentityPasswordPolicy
       security:
       - internalToken: []
-      description: P2/17 internal only, authenticated before parsing. Closed v1; exact bindings required; no missing-fact
-        defaults, no cache; maximum30s DB-clock observation bound and original request deadline.
+      description: P2/17 internal only, authenticated before parsing. Closed; exact bindings required; no missing-fact
+        defaults, no cache; maximum30s DB-clock observation bound and original request deadline. The request's
+        schemaVersion (absent = 1) selects the answer's; version 2 adds the history depth, the history-refusal limit and
+        the required character classes (kn-dev spec p5/04 C16).
       requestBody:
         required: true
         content:

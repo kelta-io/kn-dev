@@ -202,15 +202,16 @@ fn automatic_policy_requires_actual_strong_source_and_independent_first_admin() 
 #[test]
 fn authoritative_password_policy_has_exact_keys_bounds_and_source_values() {
     let request = PolicyRequest {
-        schema_version: 1,
+        schema_version: 2,
         request_id: id(8),
         tenant_id: id(2),
         origin: None,
     };
     let values = json!({"identity.password.min-length":15,"identity.password.max-length":128,"identity.password.dictionary-check":true,
-        "identity.password.personal-data-check":true,"identity.password.argon2":{"memoryKib":19456,"iterations":2,"parallelism":1}});
+        "identity.password.personal-data-check":true,"identity.password.argon2":{"memoryKib":19456,"iterations":2,"parallelism":1},
+        "identity.password.history-depth":3,"identity.password.history-refusal-limit":5,"identity.password.required-character-classes":[]});
     let sources=values.as_object().unwrap().iter().map(|(key,value)| (key.clone(),json!({"kind":"PACKAGED_DEFAULT","key":key,"catalogVersion":"1.0.0","definitionHash":"a".repeat(64),"value":value}))).collect::<serde_json::Map<_,_>>();
-    let raw = json!({"schemaVersion":1,"requestId":id(8),"tenantId":id(2),"values":values,"sources":sources,"observedAt":"2026-11-03T00:00:00Z","expiresAt":"2026-11-03T00:00:30Z"});
+    let raw = json!({"schemaVersion":2,"requestId":id(8),"tenantId":id(2),"values":values,"sources":sources,"observedAt":"2026-11-03T00:00:00Z","expiresAt":"2026-11-03T00:00:30Z"});
     let policy = password(&serde_json::to_vec(&raw).unwrap(), &request, deadline()).unwrap();
     assert_eq!(policy.rules().min_length, 15);
     for member in ["values", "sources"] {
@@ -369,4 +370,80 @@ fn coarse_collection_admission_never_authorizes_a_work_lookup_or_issuance() {
     ));
     assert!(serde_json::from_value::<Resource>(json!({"kind":"DELIVERY_WORK_COLLECTION","workId":id(20)})).is_err());
     assert!(serde_json::from_value::<Resource>(json!({"kind":"DELIVERY_WORK_COLLECTION","workId":null})).is_err());
+}
+
+/// The version-2 observation's three values (kn-dev spec p5/04 C16).
+fn policy_v2(values: serde_json::Value, version: u8) -> (Vec<u8>, PolicyRequest) {
+    let request = PolicyRequest {
+        schema_version: 2,
+        request_id: id(8),
+        tenant_id: id(2),
+        origin: None,
+    };
+    let sources = values.as_object().unwrap().iter().map(|(key, value)| (key.clone(), json!({"kind":"PACKAGED_DEFAULT","key":key,"catalogVersion":"1.0.0","definitionHash":"a".repeat(64),"value":value}))).collect::<serde_json::Map<_, _>>();
+    let raw = json!({"schemaVersion":version,"requestId":id(8),"tenantId":id(2),"values":values,"sources":sources,"observedAt":"2026-11-03T00:00:00Z","expiresAt":"2026-11-03T00:00:30Z"});
+    (serde_json::to_vec(&raw).unwrap(), request)
+}
+
+fn v2_values() -> serde_json::Value {
+    json!({"identity.password.min-length":15,"identity.password.max-length":128,"identity.password.dictionary-check":true,
+        "identity.password.personal-data-check":true,"identity.password.argon2":{"memoryKib":19456,"iterations":2,"parallelism":1},
+        "identity.password.history-depth":7,"identity.password.history-refusal-limit":4,"identity.password.required-character-classes":["digit","uppercase"]})
+}
+
+#[test]
+fn password_policy_v2_reads_depth_and_classes() {
+    use crate::password::policy::{CharacterClass, Classes};
+    let (bytes, request) = policy_v2(v2_values(), 2);
+    let policy = password(&bytes, &request, deadline()).unwrap();
+    assert_eq!(policy.history_depth(), 7);
+    assert_eq!(policy.refusal_limit(), 4);
+    assert_eq!(
+        policy.rules().classes,
+        Classes::of(&[CharacterClass::Digit, CharacterClass::Uppercase])
+    );
+    for (key, value) in [
+        ("identity.password.history-depth", json!(0)),
+        ("identity.password.history-depth", json!(25)),
+        ("identity.password.history-refusal-limit", json!(2)),
+        (
+            "identity.password.required-character-classes",
+            json!(["digit", "digit"]),
+        ),
+        ("identity.password.required-character-classes", json!(["emoji"])),
+    ] {
+        let mut values = v2_values();
+        values[key] = value;
+        let (bytes, request) = policy_v2(values, 2);
+        assert!(password(&bytes, &request, deadline()).is_err(), "{key}");
+    }
+}
+
+#[test]
+fn an_old_core_fails_closed_never_defaults() {
+    // An old core answers version 1 with version 1's five keys: kn-identity never fills the three
+    // new values with defaults, it answers 503.
+    let mut values = v2_values();
+    for key in [
+        "identity.password.history-depth",
+        "identity.password.history-refusal-limit",
+        "identity.password.required-character-classes",
+    ] {
+        values.as_object_mut().unwrap().remove(key);
+    }
+    let (bytes, request) = policy_v2(values.clone(), 1);
+    assert!(matches!(
+        password(&bytes, &request, deadline()),
+        Err(Error::Unavailable)
+    ));
+    let (bytes, request) = policy_v2(values, 2);
+    assert!(matches!(
+        password(&bytes, &request, deadline()),
+        Err(Error::Unavailable)
+    ));
+    let (bytes, request) = policy_v2(v2_values(), 1);
+    assert!(matches!(
+        password(&bytes, &request, deadline()),
+        Err(Error::Unavailable)
+    ));
 }

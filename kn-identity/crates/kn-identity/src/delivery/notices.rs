@@ -17,6 +17,8 @@ pub enum Transition {
     PasswordChanged(Timestamp),
     /// This actual lock transition selected this fixed unlock time.
     AccountLocked(Timestamp),
+    /// An admin unlock lifted a lock in force at this fresh database time (kn-dev spec p5/04 C10).
+    AccountUnlocked(Timestamp),
 }
 /// Inserts one sealed immutable intent and ID-only wake in the SAME transaction as the actual
 /// password/lock transition. Call only after determining the SQL transition really occurred.
@@ -38,6 +40,7 @@ pub async fn enqueue(
     let (purpose, key, at) = match transition {
         Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at),
         Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at),
+        Transition::AccountUnlocked(at) => (Purpose::AccountUnlocked, "unlockedAt", at),
     };
     let id = Uuid::now_v7();
     let identity =

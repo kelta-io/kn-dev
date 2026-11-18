@@ -64,6 +64,7 @@ tokio.workspace = true
 tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
 tokio-util.workspace = true
 tracing.workspace = true
+unicode-general-category = "1.1"
 url.workspace = true
 uuid.workspace = true
 uuid.features = ["serde", "v4", "v7"]

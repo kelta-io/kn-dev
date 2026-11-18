@@ -40,8 +40,9 @@ pub enum Checked<'a> {
     /// lock. The caller writes the session or grant under that lock, then commits.
     Ok(Box<LoginMatch>, Box<Proven<'a>>),
     /// The password matched a credential flagged `force_change` (spec p1/09b → Forced change at
-    /// sign-in): no session, no code and no token until the user changes it. Not a failure.
-    MustChange(Box<LoginMatch>, i64),
+    /// sign-in) or expired (kn-dev spec p5/04 C7, the `bool`): no session, no code and no token
+    /// until the user changes it. Not a failure.
+    MustChange(Box<LoginMatch>, i64, bool),
     /// Any failure: unknown login, no credential, locked, wrong password. Answered at the floor,
     /// after its outcome write committed.
     Failed,
@@ -310,22 +311,49 @@ pub async fn check_password<'a>(
         drop(tx);
         return stale(Reason::StaleCredential).await;
     }
-    let written = async {
-        sql::reset_failures(&mut tx, current.id).await.ok()?;
-        if let Some(new) = &rehash {
-            sql::rehash(&mut tx, current.id, &current.password_hash, new)
-                .await
-                .ok()?;
-        }
-        sql::now(&mut tx).await.ok()
-    }
-    .await;
-    let Some(db_now) = written else {
+    let Ok(db_now) = sql::now(&mut tx).await else {
         return Checked::Unavailable;
     };
-    // Direct login answers 403 to a flagged credential: it signed nobody in.
+    // kn-dev spec p5/04 C7: after every other check, on the database clock. A federated sign-in
+    // that confirmed a link with the password signs in with the IdP, not the password.
+    let expired =
+        how.federation.is_none() && crate::password::expiry::expired(current.password_set_at, values.max_age(), db_now);
+    // An expired password is neither a failure nor a reset of the count (C8).
+    let written = async {
+        if !expired {
+            sql::reset_failures(&mut tx, current.id).await.ok()?;
+            if let Some(new) = &rehash {
+                sql::rehash(&mut tx, current.id, &current.password_hash, new)
+                    .await
+                    .ok()?;
+            }
+        }
+        Some(())
+    }
+    .await;
+    if written.is_none() {
+        return Checked::Unavailable;
+    }
+    // Direct login answers 403 to a flagged credential: it signed nobody in. An expired one
+    // writes `password.expired` only (C8, review finding 14).
     let mut audit = Staged::new();
-    if !current.force_change || how.method != DIRECT_LOGIN {
+    if expired {
+        let Ok(event) = attempt
+            .stamp(events::password_expired(
+                found.user_id,
+                how.client_id,
+                current.password_set_at,
+            ))
+            .build()
+        else {
+            return Checked::Unavailable;
+        };
+        match audit.enqueue(&state.audit, &mut tx, event).await {
+            Ok(()) => {}
+            Err(kn_audit::AuditError::MemberLimited { retry_after }) => return Checked::Limited(retry_after),
+            Err(_) => return Checked::Unavailable,
+        }
+    } else if !current.force_change || how.method != DIRECT_LOGIN {
         let event = match how.federation {
             Some(federation) => events::sign_in_succeeded(
                 found.user_id,
@@ -353,12 +381,12 @@ pub async fn check_password<'a>(
             Err(_) => return Checked::Unavailable,
         }
     }
-    if current.force_change {
+    if current.force_change || expired {
         let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
             return Checked::Unavailable;
         };
         return match audit.commit(&state.audit, tx).await {
-            Ok(()) => Checked::MustChange(Box::new(found), epoch),
+            Ok(()) => Checked::MustChange(Box::new(found), epoch, expired),
             Err(_) => Checked::Unavailable,
         };
     }
@@ -371,6 +399,12 @@ pub async fn check_password<'a>(
             audit,
         }),
     )
+}
+
+/// The `auth-methods` row name a form sign-in used: an expired change's `sign-in.succeeded`
+/// names it (kn-dev spec p5/04 C8).
+fn how_method_name(data: &SignInData) -> String {
+    data.password_method().map(|m| m.name.clone()).unwrap_or_default()
 }
 
 /// The token subject of a lookup match.
@@ -609,9 +643,10 @@ async fn submit_attempt(
         }
         Checked::Failed => return render(true),
         Checked::NotOffered => return render(false),
-        Checked::MustChange(found, epoch) => (found, None, epoch),
-        Checked::Ok(found, proven) => (found, Some(proven), 0),
+        Checked::MustChange(found, epoch, expired) => (found, None, (epoch, expired)),
+        Checked::Ok(found, proven) => (found, Some(proven), (0, false)),
     };
+    let (credential_epoch, expired) = credential_epoch;
     // Taken under the user lock when the password proved a sign-in; a restart or a failure
     // rolls the proof back.
     match state
@@ -659,6 +694,7 @@ async fn submit_attempt(
                 pending.value,
                 cookie,
                 credential_epoch,
+                expired.then(|| how_method_name(&data)),
                 &pages,
             )
             .await

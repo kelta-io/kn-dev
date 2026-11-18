@@ -47,7 +47,7 @@ mod tests {
         let file: Value = serde_json::from_str(RECORDS).unwrap();
         let records = file["records"].as_array().unwrap();
         let triggerable: Vec<&Value> = records.iter().filter(|r| r["triggerable"] == json!(true)).collect();
-        assert_eq!(triggerable.len(), 10);
+        assert_eq!(triggerable.len(), 11);
         for record in triggerable {
             let name = record["name"].as_str().unwrap();
             let schema = &record["inputSchema"];

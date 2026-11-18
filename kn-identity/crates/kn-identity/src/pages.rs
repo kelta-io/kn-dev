@@ -65,6 +65,10 @@ pub const PASSWORDS_DIFFER: Key = Key("module.kn-identity.change-password.passwo
 pub const CURRENT_PASSWORD_INCORRECT: Key = Key("module.kn-identity.change-password.current-incorrect");
 /// The text of a new password that equals the current one.
 pub const PASSWORD_REUSED: Key = Key("module.kn-identity.change-password.reused");
+/// The text of a set refused at `identity.password.history-refusal-limit` (kn-dev spec p5/04 C6).
+pub const TOO_MANY_ATTEMPTS: Key = Key("module.kn-identity.change-password.too-many");
+/// The change form's notice for an expired password (kn-dev spec p5/04 C8).
+pub const PASSWORD_EXPIRED_NOTICE: Key = Key("module.kn-identity.change-password.expired");
 /// The text of a rehash-guard miss (spec p1/09b finding 14).
 pub const PASSWORD_CHANGED_MEANWHILE: Key = Key("module.kn-identity.change-password.changed-meanwhile");
 /// The end-session error page's title (spec p1/09b → End-session).
@@ -174,6 +178,9 @@ pub struct ChangeForm<'a> {
     /// The failure texts, if any (joined by `; `): fixed texts and the rule messages, never a
     /// request value.
     pub error: &'a [Message],
+    /// The password expired (kn-dev spec p5/04 C8): the notice says so instead of "You must
+    /// change your password before continuing.".
+    pub expired: bool,
 }
 
 /// One section of the sign-in page.
@@ -435,6 +442,7 @@ impl Pages {
                 change_request => form.change_request,
                 authorize_url => form.authorize_url,
                 error,
+                expired => form.expired,
             },
         );
         self.page(
@@ -795,6 +803,7 @@ mod tests {
             change_request: "ticket",
             authorize_url: "/acme/oauth2/authorize?x=1",
             error: &[CURRENT_PASSWORD_INCORRECT.into()],
+            expired: false,
         };
         let response = pages.change_password(&form, "https://app.test");
         assert_eq!(response.status(), StatusCode::OK);
@@ -822,6 +831,18 @@ mod tests {
         }
         let clean = body(pages.change_password(&ChangeForm::default(), "https://app.test")).await;
         assert!(!clean.contains(r#"class="alert-error""#));
+        // kn-dev spec p5/04 C8: an expired password's notice.
+        let expired = ChangeForm {
+            expired: true,
+            ..ChangeForm::default()
+        };
+        let html = body(pages.change_password(&expired, "https://app.test")).await;
+        assert!(
+            html.contains(
+                r#"<div class="alert-info" role="status">Your password has expired. Choose a new one.</div>"#
+            )
+        );
+        assert!(!html.contains("You must change your password"));
         let escaped = ChangeForm {
             error: &[Message::with(
                 crate::password::policy::TOO_SHORT,
@@ -1297,6 +1318,8 @@ mod tests {
             CURRENT_PASSWORD_INCORRECT,
             PASSWORD_REUSED,
             PASSWORD_CHANGED_MEANWHILE,
+            TOO_MANY_ATTEMPTS,
+            PASSWORD_EXPIRED_NOTICE,
             SIGN_OUT_ERROR,
             SIGNED_OUT,
             SIGNED_OUT_TEXT,
@@ -1317,6 +1340,10 @@ mod tests {
             crate::password::policy::TOO_LONG,
             crate::password::policy::TOO_COMMON,
             crate::password::policy::PERSONAL_DATA,
+            crate::password::policy::NO_UPPERCASE,
+            crate::password::policy::NO_LOWERCASE,
+            crate::password::policy::NO_DIGIT,
+            crate::password::policy::NO_SYMBOL,
             OIDC_LABEL,
             FEDERATION_FAILED,
             FEDERATION_CONFIRM_TEXT,

@@ -425,6 +425,37 @@ pub fn service_token_cleanup(state: AppState) -> BackgroundTask {
     })
 }
 
+/// The task `history prune` (kn-dev spec p5/04 C5): the tenant prunes a lowered history depth
+/// enqueued from the settings handlers ([`history_prune_handler`]).
+pub fn history_prune(state: AppState, prunes: crate::password::history::Prunes) -> BackgroundTask {
+    BackgroundTask::restartable(HISTORY_PRUNE, move |cancel| {
+        let (state, prunes) = (state.clone(), prunes.clone());
+        async move {
+            prunes.run(&state, cancel).await;
+            Ok(())
+        }
+    })
+}
+
+/// The name of [`history_prune`].
+pub const HISTORY_PRUNE: &str = "history prune";
+
+/// A settings handler that only enqueues a history-depth check (rule 3 binds the registry, which
+/// the settings handler before it applied): the tenant of a tenant event, every tenant otherwise.
+pub fn history_prune_handler(
+    prunes: crate::password::history::Prunes,
+) -> impl Fn(
+    kn_nats::config::ConfigDelivery,
+) -> futures::future::BoxFuture<'static, Result<(), kn_nats::config::HandlerError>>
++ Send
++ Sync
++ 'static {
+    move |delivery| {
+        prunes.enqueue(delivery.tenant().map(|tenant| tenant.as_uuid()));
+        Box::pin(async { Ok(()) })
+    }
+}
+
 /// The admission limits, read live.
 pub fn admission_limits(settings: &IdentitySettings) -> Live<crate::audit::admission::Limits> {
     let settings = settings.clone();

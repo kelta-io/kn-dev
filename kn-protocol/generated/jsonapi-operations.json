@@ -2831,6 +2831,20 @@
     {
       "server": "{issuer}",
       "method": "POST",
+      "path": "/{slug}/account-unlocks",
+      "operationId": "requestAccountUnlock",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/admin.yaml",
+      "noLocation": "A command; its id is kept only in the answer and the audit entry, with no GET, list or retained representation."
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
       "path": "/{slug}/admin-password-resets",
       "operationId": "requestAdminPasswordReset",
       "caller": "admin",

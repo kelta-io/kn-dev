@@ -26,6 +26,12 @@
       "text": "Current Password"
     },
     {
+      "key": "module.kn-identity.change-password.expired",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your password has expired. Choose a new one."
+    },
+    {
       "key": "module.kn-identity.change-password.heading",
       "locale": "en",
       "area": "identity",
@@ -66,6 +72,12 @@
       "locale": "en",
       "area": "identity",
       "text": "Change Password — Kelta Platform"
+    },
+    {
+      "key": "module.kn-identity.change-password.too-many",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many attempts. Try again later."
     },
     {
       "key": "module.kn-identity.claim.confirm-password",
@@ -168,6 +180,30 @@
       "locale": "en",
       "area": "identity",
       "text": "Link Your Account — Kelta Platform"
+    },
+    {
+      "key": "module.kn-identity.password.needs-digit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one digit"
+    },
+    {
+      "key": "module.kn-identity.password.needs-lowercase",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one lowercase letter"
+    },
+    {
+      "key": "module.kn-identity.password.needs-symbol",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one special character"
+    },
+    {
+      "key": "module.kn-identity.password.needs-uppercase",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password must contain at least one uppercase letter"
     },
     {
       "key": "module.kn-identity.password.personal-data",

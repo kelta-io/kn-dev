@@ -770,6 +770,7 @@ fn sql_copy(credential: &crate::store::sql::Credential) -> crate::store::sql::Cr
         failed_attempts: credential.failed_attempts,
         locked_until: credential.locked_until,
         force_change: credential.force_change,
+        password_set_at: credential.password_set_at,
     }
 }
 
@@ -991,4 +992,68 @@ async fn revocation_marker_is_published_with_kn_audit_full(pool: PgPoolOptions, 
         "no event among them"
     );
     assert_eq!(queued(&s).await, 2, "sign-in and sign-out, on the audit queue alone");
+}
+
+/// Kn-dev spec p5/04 C8, C14: an expired sign-in records `password.expired` (no `sign-in.succeeded`,
+/// no failure); the change then records `password.changed` and the sign-in's `sign-in.succeeded`
+/// with `forcedChange`, and nothing else.
+#[sqlx::test(migrations = false)]
+async fn an_expired_sign_in_records_password_expired(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut values = fast();
+    values.push((crate::settings::MAX_AGE_DAYS, json!(30)));
+    let s = stack_with(pool, connect, values, false).await;
+    let ada = s.user_with_password("ada@example.test", PASSWORD).await;
+    s.age_password(ada.user_id, 31).await;
+    let before = events(&s).await.len();
+    let mut jar = Jar::default();
+    let form = s.sign_in(&mut jar, "ada@example.test", PASSWORD).await;
+    assert_eq!(form.status, 200, "{}", form.body);
+    let after_sign_in: Vec<Value> = events(&s).await.split_off(before);
+    let kinds: Vec<&str> = after_sign_in.iter().map(|e| e["eventType"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["password.expired"], "{after_sign_in:?}");
+    let payload = &after_sign_in[0]["payload"];
+    assert_eq!(payload["user"], json!(ada.user_id));
+    assert_eq!(payload["actor"]["type"], "anonymous");
+    assert!(
+        payload["details"]["passwordSetAt"]
+            .as_str()
+            .unwrap()
+            .parse::<jiff::Timestamp>()
+            .is_ok()
+    );
+    let ticket = crate::it::password::hidden(&form.body, "change_request");
+    let done = s
+        .change_form(&mut jar, &ticket, PASSWORD, NEW_PASSWORD, NEW_PASSWORD)
+        .await;
+    assert_eq!(done.status, 303, "{}", done.body);
+    let all = events(&s).await;
+    let mut kinds: Vec<&str> = all[before + 1..]
+        .iter()
+        .map(|e| e["eventType"].as_str().unwrap())
+        .collect();
+    kinds.sort_unstable();
+    assert_eq!(kinds, ["password.changed", "sign-in.succeeded"], "{all:?}");
+    let succeeded = named(&s, "sign-in.succeeded").await;
+    assert_eq!(succeeded[0]["payload"]["details"]["forcedChange"], true);
+}
+
+/// Kn-dev spec p5/04 C10, C14: every unlock records `account.unlocked` with the admin as the actor
+/// and `wasLocked`.
+#[sqlx::test(migrations = false)]
+async fn an_unlock_records_account_unlocked(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let mut values = fast();
+    values.push((LOCKOUT_THRESHOLD, json!(3)));
+    let s = stack_with(pool, connect, values, false).await;
+    let caller = crate::it::delivery::fixture_command_manager(&s).await;
+    let user = s.locked_user("ada@example.test").await;
+    for was_locked in [true, false] {
+        assert_eq!(s.unlock(caller.user_id, user).await.status, 201);
+        let unlocked = named(&s, "account.unlocked").await;
+        let event = unlocked.last().unwrap();
+        assert_eq!(event["payload"]["user"], json!(user));
+        assert_eq!(event["payload"]["actor"]["type"], "user");
+        assert_eq!(event["payload"]["actor"]["userId"], caller.user_id.to_string());
+        assert_eq!(event["payload"]["details"]["wasLocked"], was_locked);
+    }
+    assert_eq!(named(&s, "account.unlocked").await.len(), 2);
 }

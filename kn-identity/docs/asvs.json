@@ -781,9 +781,10 @@
       "tests": [
         "kn-identity::password::policy::tests::length_bounds",
         "kn-identity::password::policy::tests::dictionary_is_a_whole_value_match",
-        "kn-identity::password::policy::tests::personal_data"
+        "kn-identity::password::policy::tests::personal_data",
+        "kn-identity::password::policy::tests::each_missing_class_is_one_message"
       ],
-      "note": "The rules are length, the common-password list and personal data; no composition rule."
+      "note": "The rules are length, the common-password list and personal data; no composition rule at the platform defaults. identity.password.required-character-classes (kn-dev spec p5/04 C9) defaults to []: a tenant that sets it departs from 6.2.5 by its own choice (spec p5/04 Q1, Craig 2026-11-14), and the setting's description warns against it."
     },
     {
       "id": "V6.2.6",
@@ -821,7 +822,11 @@
       "files": [
         "kn-identity/.claude/docs/passwords.md"
       ],
-      "note": "No password expiry. 09b's forced change applies only to kn bootstrap's password, a first-use secret (V6.4.1)."
+      "note": "No password expiry at the platform defaults: identity.password.max-age-days (kn-dev spec p5/04 C7) defaults to 0, never. A tenant that sets it departs from 6.2.10 by its own choice (spec p5/04 Q1, Craig 2026-11-14); the setting's description warns against it. 09b's forced change also applies to kn bootstrap's password, a first-use secret (V6.4.1).",
+      "tests": [
+        "kn-identity::password::expiry::it::zero_never_expires",
+        "kn-identity::password::expiry::it::an_expired_password_goes_to_the_change_form"
+      ]
     },
     {
       "id": "V6.2.11",
@@ -849,7 +854,10 @@
         "kn-identity::it::success_resets",
         "kn-identity::it::unknown_and_no_credential_logins_fail_alike",
         "kn-identity::it::failure_timing_is_equal",
-        "kn-identity::settings::tests::lockout_bounds_allow_at_most_60_attempts_per_hour"
+        "kn-identity::settings::tests::lockout_bounds_allow_at_most_60_attempts_per_hour",
+        "kn-identity::unlock::it::unlock_zeroes_the_count_and_the_lock_under_the_user_lock",
+        "kn-identity::unlock::it::unlocking_a_running_count_changes_nothing",
+        "kn-identity::password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock"
       ]
     },
     {

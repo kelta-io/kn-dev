@@ -8,15 +8,15 @@ use crate::core_client::CoreApi as _;
 use crate::pages::{CURRENT_PASSWORD_INCORRECT, PASSWORD_CHANGED_MEANWHILE, PASSWORD_REUSED};
 use crate::password::change::INVALID_TOKEN;
 
-const CHANGE: &str = "/acme/auth/password/change";
+pub(crate) const CHANGE: &str = "/acme/auth/password/change";
 const THIRD_PASSWORD: &str = "harbor violet copper summit 19";
 
-fn change_body(current: &str, new: &str) -> String {
+pub(crate) fn change_body(current: &str, new: &str) -> String {
     json!({"data": {"type": "password-changes", "attributes": {"currentPassword": current, "newPassword": new}}})
         .to_string()
 }
 
-fn access_of(tokens: &Value) -> String {
+pub(crate) fn access_of(tokens: &Value) -> String {
     tokens["access_token"].as_str().unwrap().to_owned()
 }
 
@@ -28,7 +28,7 @@ fn jti_of(token: &str) -> Uuid {
 }
 
 /// The value of the hidden field `name` in a rendered form.
-fn hidden(html: &str, name: &str) -> String {
+pub(crate) fn hidden(html: &str, name: &str) -> String {
     let marker = format!(r#"name="{name}" value=""#);
     let start = html.find(&marker).unwrap_or_else(|| panic!("no {name} in {html}")) + marker.len();
     let end = html[start..].find('"').unwrap();
@@ -37,7 +37,7 @@ fn hidden(html: &str, name: &str) -> String {
 
 impl Stack {
     /// `POST I/auth/password/change` with `bearer` and `X-Request-Id: req-1`.
-    async fn change(&self, bearer: Option<&str>, current: &str, new: &str) -> Answer {
+    pub(crate) async fn change(&self, bearer: Option<&str>, current: &str, new: &str) -> Answer {
         let mut headers = vec![("x-request-id", "req-1".to_owned())];
         if let Some(bearer) = bearer {
             headers.push(("authorization", format!("Bearer {bearer}")));
@@ -59,7 +59,7 @@ impl Stack {
         user
     }
 
-    async fn flag(&self, user: Uuid) {
+    pub(crate) async fn flag(&self, user: Uuid) {
         let mut admin = self.tdb.admin().await;
         sqlx::query("UPDATE identity.password_credential SET force_change = true WHERE user_id = $1")
             .bind(user)
@@ -68,7 +68,7 @@ impl Stack {
             .unwrap();
     }
 
-    async fn failed_attempts(&self, user: Uuid) -> i32 {
+    pub(crate) async fn failed_attempts(&self, user: Uuid) -> i32 {
         self.credential(user).await.unwrap().failed_attempts
     }
 
@@ -107,7 +107,7 @@ impl Stack {
     }
 
     /// Whether `password` signs `email` in now (a fresh browser).
-    async fn signs_in(&self, email: &str, password: &str) -> bool {
+    pub(crate) async fn signs_in(&self, email: &str, password: &str) -> bool {
         self.sign_in(&mut Jar::default(), email, password).await.status == 303
     }
 

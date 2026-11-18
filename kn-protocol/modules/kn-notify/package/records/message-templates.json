@@ -116,6 +116,31 @@
       }
     },
     {
+      "key": "user.account_unlocked",
+      "locale": "en",
+      "name": "Account unlocked",
+      "subject": "Your {{ tenant.name }} account was unlocked",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>An administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.</p><p>If you did not expect this, contact your administrator.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nAn administrator lifted the sign-in lock on your {{ tenant.name }} account at {{ unlockedAt }}.\n\nIf you did not expect this, contact your administrator.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "unlockedAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "unlockedAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.relay_test",
       "locale": "en",
       "name": "Mail settings test",

@@ -65,6 +65,7 @@ import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
 import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
+import { usersUnlockDescriptor } from './users-unlock.ts';
 
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   ...CHROME_DESCRIPTORS,
@@ -87,6 +88,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   usersSignInLinkDescriptor,
   usersInviteDescriptor,
   usersResetPasswordDescriptor,
+  usersUnlockDescriptor,
   // Spec p5/08: the connected-app record actions.
   connectedAppsSecretsDescriptor,
   connectedAppsGrantsDescriptor,

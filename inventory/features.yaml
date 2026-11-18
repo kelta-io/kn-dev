@@ -1854,6 +1854,7 @@
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
     spec: specs/p5/04-password-policy.md (reviewed, Craig 2026-11-14; Q1 as recommended): the policy is identity.password.*
     settings, history in identity.password_history, POST I/account-unlocks, seeded view core.password-policy.
+    built: slice p5/04 (kn-identity: history, expiry, character classes, the refusal limit and POST I/account-unlocks; kn-core: the v2 policy observation, ACCOUNT_UNLOCK admission and the seeded policy page and unlock action).
 
 - id: core.flows.definitions
   name: "Flow definitions, versions and publishing"

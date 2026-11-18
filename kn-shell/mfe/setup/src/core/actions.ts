@@ -10,6 +10,7 @@ import { SETUP_MESSAGES } from '../i18n.ts';
 import { ConnectedAppGrantsDialog, ConnectedAppSecretsDialog } from './connectedApps.tsx';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
+import { UserUnlockDialog } from './unlock.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
 import { UserInvitationDialog, UserPasswordResetDialog } from './userDelivery.tsx';
 
@@ -42,6 +43,14 @@ export const userPasswordResetAction: RecordAction & { readonly messages: Messag
   labelKey: 'core.userDelivery.resetAction',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: UserPasswordResetDialog,
+  messages: SETUP_MESSAGES,
+};
+/** `core.users.unlock` (kn-dev spec p5/04 C12): ends a sign-in lockout; the issuer decides. */
+export const userUnlockAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.unlock',
+  labelKey: 'core.unlock.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserUnlockDialog,
   messages: SETUP_MESSAGES,
 };
 

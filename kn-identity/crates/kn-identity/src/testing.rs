@@ -70,6 +70,9 @@ pub(crate) struct StubCore {
     module_call_keys: Mutex<Vec<u8>>,
     oidc_secrets: Mutex<HashMap<(Uuid, String), String>>,
     oidc_secret_reads: AtomicUsize,
+    /// Values the password policy observation answers instead of the fixture's (kn-dev spec
+    /// p5/04: depth, refusal limit, classes).
+    password_overrides: Mutex<serde_json::Map<String, serde_json::Value>>,
 }
 
 /// What the stub answers to the sign-in data read (kn-dev spec p5/02 C7).
@@ -164,6 +167,11 @@ impl StubCore {
     /// The users each `security_subject` call asked about.
     pub(crate) fn security_subjects(&self) -> Vec<Uuid> {
         self.subject_asked.lock().unwrap().clone()
+    }
+
+    /// The password policy observation answers `key` = `value` from now on.
+    pub(crate) fn password_policy_value(&self, key: &str, value: serde_json::Value) {
+        self.password_overrides.lock().unwrap().insert(key.to_owned(), value);
     }
 
     pub(crate) fn automatic_policy_value(&self, value: bool) {
@@ -583,7 +591,8 @@ impl CoreApi for StubCore {
             let now = crate::store::sql::fresh_now(&mut tx)
                 .await
                 .map_err(|_| Error::Unavailable)?;
-            let result = fixtures::password_fixture(tenant, now, ttl, deadline)?;
+            let overrides = serde_json::Value::Object(self.password_overrides.lock().unwrap().clone());
+            let result = fixtures::password_fixture_with(tenant, now, ttl, deadline, overrides)?;
             tx.rollback().await.map_err(|_| Error::Unavailable)?;
             Ok(result)
         })

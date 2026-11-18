@@ -24,6 +24,11 @@
     "entry": "src/core/actions.ts",
     "export": "userPasswordResetAction"
   },
+  "core.users.unlock": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userUnlockAction"
+  },
   "core.connected-apps.secrets": {
     "kind": "action",
     "entry": "src/core/actions.ts",

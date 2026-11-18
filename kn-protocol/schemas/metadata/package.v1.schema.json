@@ -2100,6 +2100,54 @@
           "a11y": {
             "keyboard": [
               {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Returns focus to the record action menu; the outcome is a live status.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Clears the failed sign-in count and ends a lockout after confirmation; never changes the user's password.",
+          "displayName": "Unlock",
+          "events": [],
+          "icon": "key",
+          "key": "core.users.unlock",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Confirms one explicit unlock; disabled while pending.",
+                "id": "user-unlock-confirm"
+              },
+              {
+                "description": "Closes without submitting another command.",
+                "id": "user-unlock-close"
+              },
+              {
+                "description": "The unlock outcome: unlocked, or the account was not locked.",
+                "id": "user-unlock-outcome"
+              }
+            ],
+            "root": "user-unlock-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
                 "action": "Follows the link.",
                 "keys": "Enter"
               }
@@ -13040,6 +13088,239 @@
         },
         {
           "audit": true,
+          "category": "sign-in",
+          "description": "An administrator cleared an account's lockout.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "wasLocked": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "wasLocked"
+            ],
+            "type": "object"
+          },
+          "displayName": "Account unlocked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "wasLocked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "wasLocked"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "account.unlocked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.account.unlocked",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A correct password was older than the tenant's maximum password age; the user must change it.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "passwordSetAt": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "passwordSetAt"
+            ],
+            "type": "object"
+          },
+          "displayName": "Password expired",
+          "lane": "ordinary",
+          "name": "password.expired",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.password.expired"
+        },
+        {
+          "audit": true,
           "category": "session",
           "description": "The user signed out: sessions ended and their grants revoked.",
           "detailsSchema": {
@@ -21332,6 +21613,25 @@
         {
           "area": "setup",
           "chrome": "setup",
+          "description": "Password rules, history, expiry and lockout",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.password-policy",
+          "path": "/password-policy",
+          "permissions": [
+            "VIEW_SETUP"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 15,
+          "target": {
+            "kind": "view",
+            "ref": "core.password-policy"
+          },
+          "title": "Password policy"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
           "description": "Settings in effect and this workspace's values",
           "enabled": true,
           "icon": "sliders",
@@ -28887,6 +29187,72 @@
         },
         {
           "area": "setup",
+          "key": "core.unlock.action",
+          "locale": "en",
+          "text": "Unlock"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.confirm",
+          "locale": "en",
+          "text": "Unlock"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.effect",
+          "locale": "en",
+          "text": "Clears the failed sign-in count and ends a lockout. The user's password is not changed."
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.failed",
+          "locale": "en",
+          "text": "Unlock refused"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.notLocked",
+          "locale": "en",
+          "text": "The account was not locked. Nothing was changed."
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.pending",
+          "locale": "en",
+          "text": "Unlocking…"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.title",
+          "locale": "en",
+          "text": "Unlock account?"
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.unconfirmed",
+          "locale": "en",
+          "text": "The unlock could not be confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.unlock.unlocked",
+          "locale": "en",
+          "text": "Unlocked."
+        },
+        {
+          "area": "setup",
           "key": "core.userDelivery.cancel",
           "locale": "en",
           "text": "Cancel"
@@ -30828,6 +31194,33 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "settings",
+                "kind": "component",
+                "props": {
+                  "category": "password-policy"
+                },
+                "slots": {},
+                "type": "kn.settings"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Password rules, history, expiry and lockout.",
+          "displayName": "Password policy",
+          "name": "core.password-policy",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "quotas",
                 "kind": "component",
                 "props": {},
@@ -31246,6 +31639,7 @@
                   "actions": [
                     "core.users.invite",
                     "core.users.reset-password",
+                    "core.users.unlock",
                     "core.users.api-tokens"
                   ],
                   "collection": "users",

@@ -12,6 +12,7 @@ use crate::util::sha256;
 
 pub mod apps;
 pub mod federation;
+pub mod history;
 
 /// The user id an unknown login reads, so every attempt reads a credential row (finding 8).
 pub const NO_USER: Uuid = Uuid::from_u128(0);
@@ -131,6 +132,8 @@ pub struct Credential {
     pub locked_until: Option<Timestamp>,
     /// Set by `kn bootstrap`'s password; 09b enforces it.
     pub force_change: bool,
+    /// When the password was set: its expiry is computed from it at sign-in (kn-dev spec p5/04 C7).
+    pub password_set_at: Timestamp,
 }
 
 impl std::fmt::Debug for Credential {
@@ -152,11 +155,13 @@ impl Credential {
 }
 
 const CREDENTIAL: &str = "SELECT id, user_id, password_hash, failed_attempts, \
-     (extract(epoch FROM locked_until) * 1000000)::bigint, force_change \
+     (extract(epoch FROM locked_until) * 1000000)::bigint, force_change, \
+     (extract(epoch FROM password_set_at) * 1000000)::bigint \
      FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2";
 
 const CREDENTIAL_FOR_UPDATE: &str = "SELECT id, user_id, password_hash, failed_attempts, \
-     (extract(epoch FROM locked_until) * 1000000)::bigint, force_change \
+     (extract(epoch FROM locked_until) * 1000000)::bigint, force_change, \
+     (extract(epoch FROM password_set_at) * 1000000)::bigint \
      FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2 FOR UPDATE";
 
 /// The credential of `user` (an unknown login reads [`NO_USER`]).
@@ -191,6 +196,7 @@ fn credential_row(row: &sqlx::postgres::PgRow) -> Result<Credential, sqlx::Error
         failed_attempts: row.try_get(3)?,
         locked_until: ts(row.try_get(4)?),
         force_change: row.try_get(5)?,
+        password_set_at: ts(row.try_get(6)?).ok_or_else(|| sqlx::Error::Protocol("password_set_at".into()))?,
     })
 }
 
@@ -280,6 +286,7 @@ pub async fn change_password(
     credential: Uuid,
     old: &Secret<String>,
     new: &Secret<String>,
+    history_depth: u32,
 ) -> Result<bool, sqlx::Error> {
     lock.check(tx)?;
     credential_fence(tx, lock, false).await?;
@@ -298,6 +305,9 @@ pub async fn change_password(
     .await?;
     if done.rows_affected() == 1 {
         credential_fence(tx, lock, true).await?;
+        // A replace keeps the hash it replaced (kn-dev spec p5/04 C5), in this transaction.
+        history::insert(tx, lock, old).await?;
+        history::prune(tx, lock, history_depth).await?;
         crate::delivery::store::cancel_links(tx, lock)
             .await
             .map_err(|_| sqlx::Error::Protocol("credential link cancellation unavailable".into()))?;
@@ -354,18 +364,39 @@ pub async fn force_password_change(tx: &mut TenantTx<'_>, lock: &UserLock) -> Re
     }
 }
 
+/// Lifts the locked user's lockout (kn-dev spec p5/04 C10): `failed_attempts = 0` and no
+/// `locked_until`. Nothing else of the credential changes. `Ok(false)` when it has none.
+pub async fn unlock(tx: &mut TenantTx<'_>, lock: &UserLock, credential: Uuid) -> Result<bool, sqlx::Error> {
+    lock.check(tx)?;
+    let done = sqlx::query(
+        "UPDATE identity.password_credential SET failed_attempts = 0, locked_until = NULL, updated_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND user_id = $3",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(credential)
+    .bind(lock.user())
+    .execute(tx.conn())
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// Deletes `user`'s credential (`kn bootstrap --reset-admin-credential`).
 pub async fn delete_credential(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sqlx::Error> {
     let lock = lock_user(tx, user).await?;
     credential_fence(tx, &lock, false).await?;
     let tenant = tx.tenant().as_uuid();
-    let done = sqlx::query("DELETE FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2")
-        .bind(tenant)
-        .bind(user)
-        .execute(tx.conn())
-        .await?;
-    if done.rows_affected() == 1 {
+    let removed: Option<String> = sqlx::query_scalar(
+        "DELETE FROM identity.password_credential WHERE tenant_id = $1 AND user_id = $2 RETURNING password_hash",
+    )
+    .bind(tenant)
+    .bind(user)
+    .fetch_optional(tx.conn())
+    .await?;
+    if let Some(removed) = removed {
         credential_fence(tx, &lock, true).await?;
+        // The removed hash stays in the history, and the older entries with it, so the next first
+        // password is checked against it too (kn-dev spec p5/04 C5, review finding 8).
+        history::insert(tx, &lock, &Secret::new(removed)).await?;
         crate::delivery::store::cancel_links(tx, &lock)
             .await
             .map_err(|_| sqlx::Error::Protocol("credential link cancellation unavailable".into()))?;

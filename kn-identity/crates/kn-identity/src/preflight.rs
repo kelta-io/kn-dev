@@ -136,6 +136,10 @@ preflight_route!(
     /// `OPTIONS /{slug}/admin-password-resets`.
     admin_password_resets => CLAIM_LINKS
 );
+preflight_route!(
+    /// `OPTIONS /{slug}/account-unlocks` (kn-dev spec p5/04 C10).
+    account_unlocks => CLAIM_LINKS
+);
 
 preflight_route!(
     /// `OPTIONS /{slug}/connected-app-secrets` (kn-dev spec p5/08 C6, C7).
@@ -280,6 +284,7 @@ mod tests {
             ("/acme/claim-links", "POST", false),
             ("/acme/user-invitations", "POST", false),
             ("/acme/admin-password-resets", "POST", false),
+            ("/acme/account-unlocks", "POST", false),
             (
                 "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
                 "GET",
@@ -350,6 +355,7 @@ mod tests {
             "/acme/claim-links",
             "/acme/user-invitations",
             "/acme/admin-password-resets",
+            "/acme/account-unlocks",
             "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
         ] {
             let (status, headers, body) = h.call(&served, tenant, "PUT", path, None).await;

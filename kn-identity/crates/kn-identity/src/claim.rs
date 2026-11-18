@@ -514,6 +514,27 @@ async fn redeem_attempt(
                 pages.unavailable()
             }
         }
+        Ok(Outcome::TooMany(retry)) => {
+            let refused = Refused::Policy {
+                link: link.id,
+                user: link.user_id,
+            };
+            if settle_redeem(&attempt, decided, refused, &values).await {
+                let errors = [crate::pages::TOO_MANY_ATTEMPTS.into()];
+                crate::audit::attempt::limited(pages.claim(StatusCode::BAD_REQUEST, &action, &token, &errors), retry)
+            } else {
+                pages.unavailable()
+            }
+        }
+        Ok(Outcome::Busy) => {
+            attempt.pad().await;
+            let mut response = pages.unavailable();
+            response.headers_mut().insert(
+                axum::http::header::RETRY_AFTER,
+                axum::http::HeaderValue::from_static("1"),
+            );
+            response
+        }
         Ok(Outcome::Changed(base)) => {
             audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
             let sign_in = base.map(|base| format!("{base}/{}", ctx.tenant.slug));

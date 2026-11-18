@@ -391,6 +391,7 @@ mod tests {
             "expiresAt": "2030-01-01T00:00:00Z",
             "changedAt": "2030-01-01T00:00:00Z",
             "unlockAt": "2030-01-01T00:00:00Z",
+            "unlockedAt": "2030-01-01T00:00:00Z",
         });
         let (html, text) = packaged(key);
         render(
@@ -410,11 +411,12 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 4] = [
+    const IDENTITY: [&str; 5] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
         "user.account_locked",
+        "user.account_unlocked",
     ];
     #[test]
     fn tenant_brand_is_in_the_context() {

@@ -73,6 +73,25 @@
       ]
     },
     {
+      "id": "identity.account-unlocks",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/account-unlocks",
+      "methods": [
+        "POST",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "tags": [
+        "credential-issuance"
+      ]
+    },
+    {
       "id": "identity.user-delivery-work",
       "base": "issuer",
       "tenant": true,

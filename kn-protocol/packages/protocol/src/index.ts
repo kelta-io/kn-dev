@@ -1798,7 +1798,7 @@ export type IdentitySecurityAdmissionRequest = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK";
   target: {
     tenantId: string;
     resource: ({
@@ -1824,7 +1824,7 @@ export type IdentitySecurityAdmission = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK";
   target: {
     tenantId: string;
     resource: ({
@@ -1962,14 +1962,19 @@ export type IdentitySecurityAutomaticPolicyObservation = {
 
 /** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyRequest`. */
 export type IdentitySecurityPasswordPolicyRequest = {
-  schemaVersion: 1;
+  /** Absent means 1 (kn-dev spec p5/04 C16). Core answers the version asked for. */
+  schemaVersion?: 1 | 2;
   requestId: string;
   tenantId: string;
 };
 
-/** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyObservation`. */
+/**
+ * Version 2 (kn-dev spec p5/04 C16) adds the history depth, the history-refusal limit and the required character classes.
+ *
+ * Source: `schemas/internal/identity-security.v1.schema.json#/$defs/passwordPolicyObservation`.
+ */
 export type IdentitySecurityPasswordPolicyObservation = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   requestId: string;
   tenantId: string;
   values: {
@@ -1982,6 +1987,9 @@ export type IdentitySecurityPasswordPolicyObservation = {
       iterations: number;
       parallelism: number;
     };
+    "identity.password.history-depth"?: number;
+    "identity.password.history-refusal-limit"?: number;
+    "identity.password.required-character-classes"?: ("uppercase" | "lowercase" | "digit" | "symbol")[];
   };
   sources: {
     "identity.password.min-length": IdentitySecurityPolicySource;
@@ -1999,10 +2007,13 @@ export type IdentitySecurityPasswordPolicyObservation = {
       definitionHash: string;
       value: unknown;
     });
+    "identity.password.history-depth"?: IdentitySecurityPolicySource;
+    "identity.password.history-refusal-limit"?: IdentitySecurityPolicySource;
+    "identity.password.required-character-classes"?: IdentitySecurityPolicySource;
   };
   observedAt: string;
   expiresAt: string;
-};
+} & unknown;
 
 /** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/creationReceiptRequest`. */
 export type IdentitySecurityCreationReceiptRequest = {

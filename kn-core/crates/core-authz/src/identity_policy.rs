@@ -19,6 +19,7 @@ use uuid::Uuid;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PolicyRequest {
+    #[serde(default = "version_one")]
     schema_version: u8,
     request_id: Uuid,
     tenant_id: Uuid,
@@ -37,6 +38,9 @@ struct AutomaticRequest {
     tenant_id: Uuid,
     origin: Origin,
 }
+fn version_one() -> u8 {
+    1
+}
 const AUTO: &str = "identity.auto-invite-on-create";
 const PASSWORD: [&str; 5] = [
     "identity.password.min-length",
@@ -45,6 +49,18 @@ const PASSWORD: [&str; 5] = [
     "identity.password.personal-data-check",
     "identity.password.argon2",
 ];
+/// Version 2 of the observation (kn-dev spec p5/04 C16): version 1's keys and these three.
+const PASSWORD_V2: [&str; 8] = [
+    PASSWORD[0],
+    PASSWORD[1],
+    PASSWORD[2],
+    PASSWORD[3],
+    PASSWORD[4],
+    "identity.password.history-depth",
+    "identity.password.history-refusal-limit",
+    "identity.password.required-character-classes",
+];
+const CLASSES: [&str; 4] = ["uppercase", "lowercase", "digit", "symbol"];
 const READ: &str = "WITH target AS (SELECT edition FROM tenant WHERE id=$1 AND status='ACTIVE') \
  SELECT d.key,d.schema::text,d.default_value::text,pr.package_version,pr.content_hash, \
  chosen.value::text,chosen.kind,chosen.id,chosen.scope_id,chosen.updated_text,chosen.updated_micros \
@@ -92,6 +108,14 @@ fn acceptable(key: &str, v: &Value) -> bool {
         AUTO | "identity.password.dictionary-check" | "identity.password.personal-data-check" => v.is_boolean(),
         "identity.password.min-length" => integer(v, 12, 64),
         "identity.password.max-length" => integer(v, 64, 128),
+        "identity.password.history-depth" => integer(v, 1, 24),
+        "identity.password.history-refusal-limit" => integer(v, 3, 20),
+        "identity.password.required-character-classes" => v.as_array().is_some_and(|items| {
+            items.len() <= CLASSES.len()
+                && items.iter().enumerate().all(|(i, item)| {
+                    item.as_str().is_some_and(|name| CLASSES.contains(&name)) && !items[..i].contains(item)
+                })
+        }),
         "identity.password.argon2" => v.as_object().is_some_and(|o| {
             o.len() == 3
                 && integer(&v["memoryKib"], 19456, 1048576)
@@ -195,20 +219,38 @@ pub(crate) async fn password(
 ) -> Result<Response, ApiError> {
     check(&state, &headers)?;
     let r: PolicyRequest = parse(&bytes)?;
-    valid(r.schema_version, &[r.request_id, r.tenant_id])?;
+    // The version asked for, 1 or 2 (kn-dev spec p5/04 C16): a new core keeps answering 1 to an old
+    // kn-identity during a rolling upgrade.
+    let keys: &[&str] = match r.schema_version {
+        1 => &PASSWORD,
+        2 => &PASSWORD_V2,
+        _ => return Err(ApiError::invalid("Invalid identity observation version or identity")),
+    };
+    valid(1, &[r.request_id, r.tenant_id])?;
     let tenant = tenant(r.tenant_id)?;
     let mut tx = state.db.begin_platform_read("identity-password-policy").await?;
-    let (values, sources) = observe(&mut tx, tenant, &PASSWORD).await?;
+    let (values, sources) = observe(&mut tx, tenant, keys).await?;
     let (observed_at, expires_at) = times(&mut tx).await?;
     tx.commit().await?;
     Ok(no_store(answer(
         StatusCode::OK,
-        json!({"schemaVersion":1,"requestId":r.request_id,"tenantId":r.tenant_id,"values":values,"sources":sources,"observedAt":observed_at,"expiresAt":expires_at}),
+        json!({"schemaVersion":r.schema_version,"requestId":r.request_id,"tenantId":r.tenant_id,"values":values,"sources":sources,"observedAt":observed_at,"expiresAt":expires_at}),
     )))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn version_two_values_are_closed() {
+        assert!(acceptable(PASSWORD_V2[5], &json!(1)) && acceptable(PASSWORD_V2[5], &json!(24)));
+        assert!(!acceptable(PASSWORD_V2[5], &json!(0)) && !acceptable(PASSWORD_V2[5], &json!(25)));
+        assert!(acceptable(PASSWORD_V2[6], &json!(3)) && !acceptable(PASSWORD_V2[6], &json!(21)));
+        assert!(acceptable(PASSWORD_V2[7], &json!([])));
+        assert!(acceptable(PASSWORD_V2[7], &json!(["digit", "symbol"])));
+        assert!(!acceptable(PASSWORD_V2[7], &json!(["digit", "digit"])));
+        assert!(!acceptable(PASSWORD_V2[7], &json!(["emoji"])));
+        assert!(!acceptable(PASSWORD_V2[7], &json!("digit")));
+    }
     #[test]
     fn policy_values_are_closed_and_never_relax_on_malformed() {
         assert!(!acceptable(AUTO, &json!("true")));

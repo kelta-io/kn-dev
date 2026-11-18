@@ -37,6 +37,13 @@ Federation refusals run in the same detached attempt and floor as the password p
 (`outcome::settle_federation`), coalesced with `provider`, `authMethod`, `idpError` and `check`
 in the window key. A wrong password at the link confirmation is `link-confirm-failed`.
 
+Password policy (kn-dev spec p5/04 C8, C14): an expired sign-in writes only `password.expired`
+(anonymous actor, the client as target, `passwordSetAt`), never `sign-in.succeeded` or a failure;
+the change form then writes `password.changed` and `sign-in.succeeded` with `forcedChange: true`.
+Every admin unlock writes `account.unlocked` (`wasLocked`), its actor the caller
+(`Acting::caller`), in the unlock's transaction (`audit::it::an_expired_sign_in_records_password_expired`,
+`an_unlock_records_account_unlocked`).
+
 `audit::tests::publish_subjects_cover_exactly_its_entries` keeps `audit::PUBLISH_SUBJECTS` equal to
 the catalog: an install's NATS permissions for kn-identity list those subjects.
 
@@ -94,5 +101,5 @@ floor of at least 100 ms and a window cap of at least 10.
 ## Tests
 
 `audit::it`, `audit::coalesce::it`, `audit::pending::it`, `audit::capacity::{it,tests}`,
-`audit::admission::tests`, `audit::tests`; `it::failure_timing_is_equal`, and the nightly
+`audit::admission::tests`, `audit::tests`, `audit::it::an_expired_sign_in_records_password_expired`, `audit::it::an_unlock_records_account_unlocked`; `it::failure_timing_is_equal`, and the nightly
 `it::failure_rate_is_equal`; kn-identity-admin's `bootstrap::tests`.

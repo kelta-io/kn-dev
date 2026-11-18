@@ -72,7 +72,14 @@ pub struct Target {
 /// members and null optional tenant IDs through a closed struct decoder.
 #[allow(clippy::result_large_err)]
 pub fn parse(body: &str, command: Command) -> Result<Target, ErrorObject> {
-    let attributes = crate::web::create_attributes(body, command.resource_type())?;
+    parse_as(body, command.resource_type())
+}
+
+/// [`parse`] for the resource type `kind` (spec p2/17's two commands and kn-dev spec p5/04's
+/// `account-unlocks`, whose body is the same).
+#[allow(clippy::result_large_err)]
+pub fn parse_as(body: &str, kind: &str) -> Result<Target, ErrorObject> {
+    let attributes = crate::web::create_attributes(body, kind)?;
     for name in ["userId", "tenantId"] {
         let value = attributes.get(name);
         if name == "tenantId" && value.is_none() {
@@ -94,7 +101,7 @@ pub fn parse(body: &str, command: Command) -> Result<Target, ErrorObject> {
             .with_source(Source::Pointer("/data/attributes".to_owned()))
     };
     let request: Document = serde_json::from_str(body).map_err(|_| invalid())?;
-    if request.data.kind != command.resource_type() {
+    if request.data.kind != kind {
         return Err(invalid());
     }
     let attributes = request.data.attributes;
@@ -111,6 +118,59 @@ pub fn parse(body: &str, command: Command) -> Result<Target, ErrorObject> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Kn-dev spec p5/04 C11 (review finding 4): every administrator command runs only for a
+    /// user's code-flow token. A PAT, a service principal's (or principal-grant) token, a
+    /// connected app's token and a delegated token (`act`) are `403` before core or the target is
+    /// asked; no caller is `401`. (An ID token never reaches a route: the edge admits only access
+    /// tokens, `oidc::userinfo`.)
+    #[sqlx::test(migrations = false)]
+    async fn only_a_users_code_flow_token_runs_a_command(
+        pool: sqlx::postgres::PgPoolOptions,
+        connect: sqlx::postgres::PgConnectOptions,
+    ) {
+        let s = crate::it::stack(pool, connect).await;
+        let caller = crate::it::delivery::fixture_command_manager(&s).await;
+        let actor = s.service_user().await;
+        s.h.core.track_principal_reads(0);
+        for kind in ["user-invitations", "admin-password-resets", crate::unlock::TYPE] {
+            let path = format!("/acme/{kind}");
+            let body = json!({"data":{"type":kind,"attributes":{"userId":Uuid::now_v7()}}}).to_string();
+            let signed = s.h.assertion(s.tenant, Some(caller.user_id), "POST", &path);
+            let payload = signed.split('.').nth(1).unwrap();
+            let claims: serde_json::Value =
+                serde_json::from_slice(&crate::util::b64url_decode(payload).unwrap()).unwrap();
+            let mut cases = Vec::new();
+            for amr in ["pat", "service", "app", "delegated"] {
+                let mut refused = claims.clone();
+                refused["amr"] = json!(amr);
+                if amr == "delegated" {
+                    refused["act"] = json!(actor.to_string());
+                }
+                cases.push((amr.to_owned(), refused, 403));
+            }
+            // `act` beside `oidc` is no valid assertion at all (kn-service refuses it: `401`).
+            let mut anonymous = claims.clone();
+            let object = anonymous.as_object_mut().unwrap();
+            object.remove("sub");
+            object.remove("amr");
+            cases.push(("no caller".to_owned(), anonymous, 401));
+            for (case, claims, status) in cases {
+                let answer = s
+                    .http
+                    .post(format!("http://{}{path}", s.served.addr))
+                    .header("kn-assertion", s.h.signer.sign_claims(&claims))
+                    .header("content-type", "application/vnd.api+json")
+                    .body(body.clone())
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(answer.status().as_u16(), status, "{kind}: {case}");
+            }
+        }
+        assert!(s.h.core.security_requests().is_empty(), "core was never asked");
+        assert_eq!(s.h.core.peak_principal_reads(), 0);
+    }
     #[test]
     fn fixed_commands_refuse_delivery_overrides_duplicates_and_null_tenant() {
         for command in [Command::Invite, Command::Reset] {
@@ -527,6 +587,22 @@ impl Failure {
         }
     }
 }
+/// kn-dev spec p5/04 C11 (review finding 4): the allowlist of every administrator command (the two
+/// of spec p2/17 and the unlock). The caller is a user's access token from the code flow: a
+/// subject, `amr` `oidc`, no `act`. Anything else, a PAT, a service principal's or a connected
+/// app's token, a delegated token and any token kind added later, is `403` before the target is
+/// looked up; no caller is `401`.
+pub(crate) fn code_flow_caller(assertion: &kn_service::assertion::Assertion) -> Result<(), Failure> {
+    use kn_service::assertion::Amr;
+    if assertion.subject.is_none() {
+        return Err(Failure::Unauthorized);
+    }
+    if assertion.amr != Some(Amr::Oidc) || assertion.actor.is_some() {
+        return Err(Failure::Forbidden);
+    }
+    Ok(())
+}
+
 struct Http<'a> {
     state: &'a crate::web::Identity,
     ctx: &'a crate::web::TenantCtx,
@@ -536,12 +612,8 @@ struct Http<'a> {
 impl Http<'_> {
     async fn answer(&self, body: &str, command: Command) -> axum::response::Response {
         use crate::web::{api_created, api_error};
-        use kn_service::assertion::Amr;
-        if self.ctx.assertion.subject.is_none() {
-            return api_error(self.request, self.path, Failure::Unauthorized.object());
-        }
-        if self.ctx.assertion.amr != Some(Amr::Oidc) {
-            return api_error(self.request, self.path, Failure::Forbidden.object());
+        if let Err(failure) = code_flow_caller(&self.ctx.assertion) {
+            return api_error(self.request, self.path, failure.object());
         }
         let target = match parse(body, command) {
             Ok(target) => target,

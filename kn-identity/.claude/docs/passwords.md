@@ -38,6 +38,19 @@ the credential row (`sql::count_failure`, not under the user lock), so concurren
 count. A locked attempt is not counted and does the same work. A
 success resets the count; an expired lock starts fresh.
 
+## Admin unlock (`unlock`, `POST I/account-unlocks`)
+
+Kn-dev spec p5/04 C10, C11. A JSON:API command (`account-unlocks`, `userId`, optional
+`tenantId` for a platform admin), admitted as spec p2/17's commands are: only a user's code-flow
+access token (`delivery::commands::code_flow_caller`: a subject, `amr` `oidc`, no `act`; a PAT, a
+service, app or delegated token is `403` before core is asked), then core's admission for
+`ACCOUNT_UNLOCK`. The decision is one `TenantTx` under the user lock: `wasLocked` is
+`locked_until > now()`, and only then are the count and the lock cleared and the linkless notice
+`user.account_unlocked` staged (`ACCOUNT_UNLOCKED`). An unlock of a user who is not locked changes
+nothing (a running count stays). Every unlock writes `account.unlocked`. A `SERVICE` user is
+`400` at `userId`; no credential is `409` `CREDENTIAL_MISSING`; a tenant manager cannot unlock a
+platform admin (`403`). The answer is `201` `{userId, wasLocked, unlockedAt}`.
+
 ## New-password rules (`password::policy`)
 
 Length (`identity.password.min-length`, default 15; `max-length` 128), the common-password list
@@ -48,6 +61,51 @@ the display name). Today's messages are kept.
 `data/common-passwords.txt` is data of the package (not a setting). Its header names its
 sources: the NCSC's top 100,000 of the Pwned Passwords corpus (via SecLists). Replace it only
 with a list of the same kind and update the header.
+
+`identity.password.required-character-classes` (kn-dev spec p5/04 C9; default `[]`) adds one
+message per missing class: `uppercase` (`Lu`, `Lt`), `lowercase` (`Ll`), `digit` (`Nd`), `symbol`
+(every other non-letter, non-space character; letters without case such as `Lo` count as none of
+them). The classes come from core's policy observation (version 2), like the other rules.
+
+## History (`password::history`, `store::sql::history`)
+
+Kn-dev spec p5/04 C5, C6. `identity.password_history` (migration `0009`) holds each replaced hash.
+Every replace (`sql::change_password`: the change routes, the forced and expired change, spec
+p2/17's links) inserts the old hash and prunes the user to the newest `history-depth - 1` rows in
+the same transaction; `sql::delete_credential` inserts the removed hash and prunes nothing. A
+rehash at sign-in writes no entry.
+
+The check on every set, in this order: the rules; new equals current (plain text on the change
+routes, by hash on a link, `history::Current`); then `history::prepare`:
+
+1. at `identity.password.history-refusal-limit` refusals this hour (KV `h.<tenant>.<user>` in
+   `KN_IDENTITY_PENDING`, a CAS count with a one-hour window) the set is `429`
+   `TOO_MANY_ATTEMPTS` before any hash; a refusal never counts toward the lockout;
+2. a short `TenantTx` under the user lock reads the credential and the newest `depth - 1` entries,
+   then commits: **no hash runs under the lock**;
+3. `Hasher::hash_unless_used` verifies the new password against every entry, whatever matched (one
+   job of `entries + 1` queue units, `503` with `Retry-After: 1` when the queue lacks them), and
+   hashes it when none did. An entry outside `identity.password.argon2`'s bounds, above the
+   current parameters, or a bcrypt cost outside 4–14 is never computed (`history::verifiable`).
+
+The final write takes the user lock again and commits only when `history::Snapshot::unchanged`
+(the same credential hash, no newer entry): otherwise `409` `CONFLICT`. A successful set clears
+the refusal count.
+
+A lowered depth prunes every user of the tenant: the settings handler only enqueues
+(`wiring::history_prune_handler`), the background task `history prune` (`history::Prunes`) runs
+one `TenantTx` per tenant, when the depth is lower than the one it last saw or on its first sight
+of the tenant.
+
+## Expiry (`password::expiry`)
+
+Kn-dev spec p5/04 C7, C8. `identity.password.max-age-days` (kn-identity's own settings view; `0`,
+the default, never) is read at each sign-in: a credential expired when `password_set_at` plus the
+maximum has passed on the database clock. Nothing is stored, so raising the maximum ends an expiry
+at once. The check runs after every other sign-in check and is skipped for a federated sign-in. An
+expired sign-in resets no count and does not rehash, writes only `password.expired`, and goes to
+the change form with the expired notice (the ticket's `expired`); the change then writes
+`sign-in.succeeded` with `forcedChange: true`. Direct login answers `403` `credentials_expired`.
 
 ## The shared check (`oidc::signin::check_credential`)
 
