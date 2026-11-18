@@ -223,8 +223,9 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
         ? { ...file, content: JSON.stringify({ ...(JSON.parse(file.content) as Json), linkRule: 'never' }) }
         : file));
       const plan = await planTree(request, files);
-      expect(plan.status, show(plan)).toBe(201);
-      expect(JSON.stringify(plan.body)).toMatch(/"access"\s*:\s*true/);
+      expect(plan.status, show(plan)).toBe(200);
+      const access = attrs(plan.body.data as Json).access;
+      expect(JSON.stringify(Array.isArray(access) ? access : []), 'linkRule is an access attribute').toContain(TYPE);
     });
 
     test('rediscovery is an action with a cooldown', async ({ playwright, request }) => {
@@ -647,7 +648,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const { kc, p, user, account } = await linked(playwright, request);
       expect((await signsIn(playwright, kc, p, account)).run.code).not.toBeNull();
       const row = await rowBy(request, 'users', 'email', user.email);
-      undo.add(await changeRow(request, 'users', row as Json, { status: 'SUSPENDED' }));
+      undo.add(await changeRow(request, 'users', row as Json, { status: 'INACTIVE' }));
       const refused = await signsIn(playwright, kc, p, account);
       expect(refused.run.code).toBeNull();
       await auditWith(request, 'sign-in.failed', { reason: 'user-not-active', provider: p.name }, user.id);
