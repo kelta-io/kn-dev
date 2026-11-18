@@ -194,6 +194,7 @@ describe('knModule', { timeout: 30_000 }, () => {
       {
         'src/components.ts': (FILES['src/components.ts'] ?? '').replace(
           "'acc-example.resend'",
+          // biome-ignore lint/suspicious/noTemplateCurlyInString: the replacement is source text, a template literal key.
           "`acc-example.${'resend'}`",
         ),
       },
