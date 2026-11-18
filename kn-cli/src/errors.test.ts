@@ -58,4 +58,29 @@ describe('errors (spec p5/19 C20, R12)', () => {
       'error: X: d\nhint: do this\n',
     );
   });
+
+  it('every new code has its exit (kn-dev spec p5/21 C33)', () => {
+    const expected = {
+      UNKNOWN_FIELD: 2,
+      INVALID_VALUE: 2,
+      FIELD_NOT_WRITABLE: 2,
+      SECRET_ON_COMMAND_LINE: 2,
+      NOT_A_QUOTA: 2,
+      SESSION_REQUIRED: 3,
+      FLOW_NOT_FOUND: 4,
+      USER_NOT_FOUND: 4,
+      TENANT_NOT_FOUND: 4,
+      FILE_EXISTS: 5,
+      NEXT_LINK_REFUSED: 1,
+      FLOW_RUN_FAILED: 1,
+      FLOW_RUN_CANCELLED: 1,
+      WAIT_TIMEOUT: 1,
+      WAIT_INTERRUPTED: 1,
+    } as const;
+    const exits = Object.fromEntries(
+      (Object.keys(expected) as Array<keyof typeof expected>).map((code) => [code, CLI_ERRORS[code].exit]),
+    );
+    expect(exits).toEqual(expected);
+    expect(new CliError('FLOW_RUN_FAILED', 'x', { runId: 'r1' }).toObject().meta).toEqual({ runId: 'r1', exitCode: 1 });
+  });
 });

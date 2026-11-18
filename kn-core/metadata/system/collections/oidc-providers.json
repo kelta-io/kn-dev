@@ -1,7 +1,7 @@
 {
   "name": "oidc-providers",
   "displayName": "OIDC providers",
-  "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
+  "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
   "table": "oidc_provider",
   "fieldGrants": false,
   "naturalKey": [
@@ -113,6 +113,13 @@
       ],
       "access": true,
       "description": "claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified."
+    },
+    {
+      "name": "provisioning",
+      "type": "JSON",
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
+      "access": true,
+      "description": "Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing."
     },
     {
       "name": "discoveryStatus",

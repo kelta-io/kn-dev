@@ -1,0 +1,94 @@
+# kn-core's internal route for just-in-time provisioning of federated users (kn-dev spec p5/07).
+# kn-identity calls it from the federation callback. Never routed by the edge (it answers 404 for
+# `/internal/**`). Plain JSON, like every internal route; errors use the JSON:API error envelope
+# of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal federated users
+  version: 1.0.0
+  description: |
+    Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>`, compared in constant time before the body is read; a missing
+    or wrong token answers 401 with no body. The body is at most
+    `federation.provisioning.max-request-bytes` (`413` past it).
+
+    In one tenant transaction of the URL's tenant, in order:
+
+    1. The tenant is `ACTIVE`, else `404 TENANT_NOT_FOUND`.
+    2. The provider row named `provider` exists, is ready (discovered), its `issuer` equals the
+       body's byte for byte, and some enabled `oidc` method names it; else `404 PROVIDER_NOT_FOUND`.
+    3. Its `provisioning` is not null and has `create: true` for `create` or `reapply: true` for
+       `reapply`; else `409 PROVISIONING_OFF`.
+    4. Create: the email's domain (ASCII lower-cased) is one of `emailDomains`, else
+       `409 PROVISIONING_DOMAIN`; every `require` condition holds, else `409 PROVISIONING_CONDITION`
+       with `meta.claim`. Under a transaction lock on (issuer, subjectSha256), a receipt whose user
+       exists and is not `ANONYMIZED` answers it (`existing`, nothing written); else a user with
+       this email in any status is `409 PROVISIONING_EMAIL_TAKEN`; else the user is created with
+       the rules' profile and the mapped attributes, and the receipt with it (`created`).
+    5. Reapply: the user exists, is `ACTIVE`, not `SERVICE`, and holds no platform-admin grant,
+       else `409 PROVISIONING_USER`; every `require` holds, else `409 PROVISIONING_CONDITION`; the
+       rules give a profile, else `409 PROVISIONING_UNMAPPED`; the profile and every mapped
+       attribute that differ are written in one update (`updated`), or nothing (`unchanged`).
+    6. The write pipeline's refusals answer `409` with their code: `QUOTA_EXCEEDED`,
+       `AUTH_METHODS_LOCKOUT`, `PROVISIONING_INVALID` (a users field rule, `meta.pointer`).
+       Nothing is committed.
+
+    Every write runs the `users` pipeline as the platform writer `FEDERATION`, and is audited
+    `federated-user.provisioned` or `federated-user.remapped` (actor `system`); no entry holds a
+    claim value, the email, the subject's hash or a name.
+paths:
+  /internal/tenants/{tenantId}/federated-users:
+    post:
+      operationId: provisionFederatedUser
+      summary: Creates or reapplies a federated sign-in's user by the provider's rules (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - name: tenantId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/federated-user.v1.schema.json#/$defs/request' }
+            example:
+              mode: create
+              provider: acme
+              issuer: https://login.example.com/acme
+              subjectSha256: 9f2c5e7a0b3d4c6e8f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70
+              email: ada@example.com
+              claims: { /groups: [kelta-sales], /given_name: Ada, /family_name: Lovelace }
+      responses:
+        '200':
+          description: What core did, and the user.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/federated-user.v1.schema.json' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '413': { $ref: '#/components/responses/Error' }
+        '503':
+          description: The database, or a busy lock; `Retry-After`.
+          headers:
+            Retry-After: { schema: { type: integer } }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }

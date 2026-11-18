@@ -125,6 +125,10 @@ pub struct OidcProvider {
     pub id_token_signing_algs: Vec<String>,
     /// RFC 9207: the callback must carry `iss`.
     pub iss_parameter_supported: bool,
+    /// Just-in-time provisioning, or none (v1.2, kn-dev spec p5/07): which call the callback
+    /// makes and which claims it sends; core evaluates the rules.
+    #[serde(default)]
+    pub provisioning: Option<super::provisioning::Provisioning>,
 }
 
 impl SignInMethod {

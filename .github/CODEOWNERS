@@ -215,6 +215,12 @@
 /kn-cli/src/http/ @cklinker
 # spec rule 10: kn-cli security path (rule 10)
 /kn-cli/src/commands/api.ts @cklinker
+# spec p5/21: prints a minted personal access token once (spec p5/21 C28)
+/kn-cli/src/commands/tokens.ts @cklinker
+# spec p5/21: issuer admin calls with the session's token, prints a claim link (spec p5/21 C3, C23)
+/kn-cli/src/commands/users/ @cklinker
+# spec p5/21: writes the first admin's claim link (spec p5/21 C31)
+/kn-cli/src/commands/tenants.ts @cklinker
 # spec rule 10: kn-cli security path (rule 10)
 /kn-cli/docker/entrypoint.sh @cklinker
 # spec rule 10: kn-cli security path (rule 10)

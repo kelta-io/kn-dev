@@ -31,6 +31,7 @@ mod tests {
         // The outbox's queue tables are keyed by (partition, seq), not a uuid (spec p1/05 Q29).
         exceptions.extend(kn_outbox::testing::catalog_exceptions());
         exceptions.extend(crate::testing::module_store_exceptions());
+        exceptions.extend(crate::testing::federation_exceptions());
         // The export fence is a lock target with no column and no row (spec p2/20).
         exceptions.extend(
             [Convention::Ids, Convention::Types, Convention::Names]
@@ -140,6 +141,7 @@ mod tests {
             "email_suppression",
             "event_dead_letter",
             "event_type",
+            "federated_user_receipt",
             "field",
             "field_type",
             "flow",
@@ -303,6 +305,7 @@ mod tests {
             "email_suppression",
             "event_dead_letter",
             "event_type",
+            "federated_user_receipt",
             "field",
             "field_type",
             "flow",

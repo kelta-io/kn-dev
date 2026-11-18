@@ -37,7 +37,30 @@ pub fn sign_in_succeeded(
             method: method.to_owned(),
             auth_method: Some(auth_method.to_owned()),
             provider: provider.map(str::to_owned),
+            provisioned: None,
             forced_change: forced,
+        })
+}
+
+/// `sign-in.succeeded` of a federated sign-in that just-in-time provisioning wrote (kn-dev spec
+/// p5/07 C14): `provisioned` `created` or `updated`.
+pub fn federated_sign_in_succeeded(
+    user: Uuid,
+    client_id: &str,
+    auth_method: &str,
+    provider: &str,
+    provisioned: Option<&str>,
+) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.succeeded")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(oauth_client(client_id)))
+        .details(&SignInSucceeded {
+            method: crate::oidc::signin::FEDERATION.to_owned(),
+            auth_method: Some(auth_method.to_owned()),
+            provider: Some(provider.to_owned()),
+            provisioned: provisioned.map(str::to_owned),
+            forced_change: false,
         })
 }
 
@@ -60,6 +83,8 @@ fn counted_failure(
             auth_method: federation.map(|f| f.auth_method.clone()),
             idp_error: None,
             check: None,
+            code: None,
+            claim: None,
             coalescing: None,
             repeats: None,
         })

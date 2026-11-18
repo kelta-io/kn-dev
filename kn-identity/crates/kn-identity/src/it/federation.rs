@@ -32,12 +32,12 @@ const CERT: &[u8] =
 const KEY: &[u8] =
     include_bytes!("../../../../../kn-sdk-rust/crates/kn-egress/tests/fixtures/localhost-key.test-only.pem");
 
-const METHOD: &str = "corp";
-const PROVIDER: &str = "corp-idp";
+pub(super) const METHOD: &str = "corp";
+pub(super) const PROVIDER: &str = "corp-idp";
 const CLIENT_ID: &str = "kelta-at-corp";
 const SECRET: &str = "corp client secret 9";
 const KID: &str = "k1";
-const SUBJECT: &str = "idp-subject-0001";
+pub(super) const SUBJECT: &str = "idp-subject-0001";
 
 // -----------------------------------------------------------------------------------------------
 // The test IdP
@@ -82,7 +82,7 @@ struct IdpState {
 }
 
 #[derive(Clone)]
-struct Idp {
+pub(super) struct Idp {
     issuer: String,
     port: u16,
     key: Arc<EcdsaKeyPair>,
@@ -252,7 +252,7 @@ impl Idp {
             .collect()
     }
 
-    fn provider(&self) -> Value {
+    pub(super) fn provider(&self) -> Value {
         json!({
             "displayName": "Corp", "issuer": self.issuer, "clientId": CLIENT_ID,
             "scopes": ["openid", "email", "profile"], "linkRule": "verified-email", "emailTrust": "claim",
@@ -288,13 +288,13 @@ fn sign(key: &EcdsaKeyPair, extra: &Value, claims: &Value) -> String {
 // The stack
 // -----------------------------------------------------------------------------------------------
 
-struct Fed {
-    s: Stack,
-    idp: Idp,
+pub(super) struct Fed {
+    pub(super) s: Stack,
+    pub(super) idp: Idp,
 }
 
 /// The sign-in data: the seeded password row and the `oidc` method [`METHOD`] of `provider`.
-fn data(idp: &Idp, change: impl FnOnce(&mut Value)) -> Value {
+pub(super) fn data(idp: &Idp, change: impl FnOnce(&mut Value)) -> Value {
     let mut data = seeded_sign_in();
     let mut method = json!({
         "name": METHOD, "kind": "oidc", "label": null, "position": 10,
@@ -306,7 +306,7 @@ fn data(idp: &Idp, change: impl FnOnce(&mut Value)) -> Value {
     data
 }
 
-async fn fed_with(pool: PgPoolOptions, connect: PgConnectOptions, extra: Vec<(&'static str, Value)>) -> Fed {
+pub(super) async fn fed_with(pool: PgPoolOptions, connect: PgConnectOptions, extra: Vec<(&'static str, Value)>) -> Fed {
     let idp = Idp::start().await;
     let host: &'static str = Box::leak(format!("localhost:{}", idp.port).into_boxed_str());
     let mut values = fast();
@@ -322,7 +322,7 @@ async fn fed_with(pool: PgPoolOptions, connect: PgConnectOptions, extra: Vec<(&'
     Fed { s, idp }
 }
 
-async fn fed(pool: PgPoolOptions, connect: PgConnectOptions) -> Fed {
+pub(super) async fn fed(pool: PgPoolOptions, connect: PgConnectOptions) -> Fed {
     fed_with(pool, connect, Vec::new()).await
 }
 
@@ -333,7 +333,7 @@ struct Started {
 }
 
 impl Fed {
-    fn set_method(&self, change: impl FnOnce(&mut Value)) {
+    pub(super) fn set_method(&self, change: impl FnOnce(&mut Value)) {
         self.s.h.core.set_sign_in(SignInStub::Data(data(&self.idp, change)));
     }
 
@@ -418,7 +418,7 @@ impl Fed {
     }
 
     /// A whole federated sign-in with `claims` (`None`: valid ones).
-    async fn sign_in(&self, jar: &mut Jar, claims: impl FnOnce(Value) -> Value) -> Answer {
+    pub(super) async fn sign_in(&self, jar: &mut Jar, claims: impl FnOnce(Value) -> Value) -> Answer {
         let started = self.start(jar, &[]).await;
         assert_eq!(started.answer.status, 303, "{}", started.answer.body);
         let code = Uuid::now_v7().to_string();
@@ -427,7 +427,7 @@ impl Fed {
     }
 
     /// The reasons of every `sign-in.failed` so far.
-    async fn reasons(&self) -> Vec<Value> {
+    pub(super) async fn reasons(&self) -> Vec<Value> {
         named(&self.s, "sign-in.failed")
             .await
             .into_iter()
@@ -457,7 +457,7 @@ impl Fed {
             .sum()
     }
 
-    async fn links_of(&self, user: Uuid) -> Vec<links::Link> {
+    pub(super) async fn links_of(&self, user: Uuid) -> Vec<links::Link> {
         let mut tx = self
             .s
             .h
@@ -472,14 +472,14 @@ impl Fed {
     }
 }
 
-fn signed_in(answer: &Answer) {
+pub(super) fn signed_in(answer: &Answer) {
     assert_eq!(answer.status, 303, "{}", answer.body);
     assert!(answer.location().starts_with(REDIRECT), "{}", answer.location());
     assert!(answer.location_query().contains_key("code"));
 }
 
 /// The last refusal's details, after `answer` showed the failure page.
-async fn refused_with(f: &Fed, answer: &Answer) -> Value {
+pub(super) async fn refused_with(f: &Fed, answer: &Answer) -> Value {
     assert_ne!(answer.status, 303, "{}", answer.location());
     f.reasons().await.pop().expect("a sign-in.failed entry")
 }

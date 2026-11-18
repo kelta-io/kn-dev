@@ -1399,7 +1399,7 @@ Immutable: `clientType`.
 
 ## `oidc-providers`
 
-External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).
+External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).
 
 OIDC providers · table `oidc_provider` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
@@ -1419,6 +1419,7 @@ Immutable: `name`.
 | `scopes` | `JSON` | `scopes` | required, default `["email","openid","profile"]` | The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write. |
 | `linkRule` | `STRING` | `link_rule` | required, default `"confirm-password"`, one of verified-email, confirm-password, never | Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never. |
 | `emailTrust` | `STRING` | `email_trust` | required, default `"claim"`, one of claim, asserted | claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified. |
+| `provisioning` | `JSON` | `provisioning` |  | Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing. |
 | `discoveryStatus` | `STRING` | `discovery_status` | system-maintained, default `"pending"`, one of pending, discovered, error | The last discovery attempt's outcome. Written by discovery only. |
 | `discoveryError` | `STRING` | `discovery_error` | system-maintained, ≤ 63 chars | The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null. |
 | `discoveredAt` | `DATETIME` | `discovered_at` | system-maintained | When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready. |

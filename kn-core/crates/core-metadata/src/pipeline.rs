@@ -997,6 +997,7 @@ impl Pipeline {
         native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
         oidc_discovery_scope(request.actor, collection)?;
+        federation_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2210,6 +2211,18 @@ fn oidc_discovery_scope(actor: &Actor, collection: &Collection) -> Result<(), Wr
     }
     Err(WriteError::Forbidden(format!(
         "The OIDC discovery writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p5/07: `FEDERATION`'s scope is closed: it writes `users` rows only. Which members it
+/// sends is the federated-users route's.
+fn federation_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::FEDERATION) || collection.name() == "users" {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The federation writer does not write {}",
         collection.name()
     )))
 }

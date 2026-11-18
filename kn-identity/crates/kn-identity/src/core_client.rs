@@ -2,6 +2,7 @@
 //! a caller, each with `KN_INTERNAL_TOKEN` and bounded by `identity.core-call.timeout-ms`
 //! (rule 8). kn-identity reads and writes no core table.
 
+pub mod provisioning;
 pub mod security;
 pub mod sign_in;
 
@@ -17,7 +18,7 @@ use url::Url;
 use uuid::Uuid;
 
 /// Every core route kn-identity calls, as `(method, path)`; the client calls no other.
-pub const ROUTES: [(&str, &str); 17] = [
+pub const ROUTES: [(&str, &str); 18] = [
     ("GET", "/internal/tenants"),
     ("GET", "/internal/tenants/{id}"),
     ("GET", "/internal/principals/{tenantId}/{userId}"),
@@ -35,6 +36,7 @@ pub const ROUTES: [(&str, &str); 17] = [
     ("GET", CONNECTED_APP),
     ("GET", MODULE_CALL_JWKS),
     ("POST", OIDC_CLIENT_READS),
+    ("POST", provisioning::FEDERATED_USERS),
 ];
 
 /// The capability read of an `oidc-providers` row's client secret (kn-dev spec p5/06 → The client
@@ -413,6 +415,20 @@ pub trait CoreApi: Send + Sync + 'static {
     ) -> BoxFuture<'a, Result<Secret<String>, CoreError>> {
         Box::pin(async { Err(CoreError::Unavailable("no oidc-client capability".to_owned())) })
     }
+    /// `POST /internal/tenants/{tenantId}/federated-users` (kn-dev spec p5/07): creates or
+    /// reapplies a federated sign-in's user by the provider's rules, which core evaluates from its
+    /// own row. A core without it fails closed.
+    fn provision_federated_user<'a>(
+        &'a self,
+        _tenant: Uuid,
+        _request: &'a provisioning::Request,
+    ) -> BoxFuture<'a, Result<provisioning::Provisioned, provisioning::ProvisionError>> {
+        Box::pin(async {
+            Err(provisioning::ProvisionError::Unavailable(
+                "no federated-users route".to_owned(),
+            ))
+        })
+    }
 }
 
 /// Core over HTTP.
@@ -704,6 +720,13 @@ impl CoreApi for HttpCore {
             Ok(read.secret.client_secret)
         })
     }
+    fn provision_federated_user<'a>(
+        &'a self,
+        tenant: Uuid,
+        request: &'a provisioning::Request,
+    ) -> BoxFuture<'a, Result<provisioning::Provisioned, provisioning::ProvisionError>> {
+        Box::pin(provisioning::provision(self, tenant, request))
+    }
 }
 
 #[cfg(test)]
@@ -733,7 +756,7 @@ mod tests {
             .push((method, path.clone(), String::from_utf8_lossy(&body).into_owned()));
         let answer = if path == "/internal/tenants" {
             r#"{"tenants":[]}"#.to_owned()
-        } else if path.starts_with("/internal/tenants/") {
+        } else if path.starts_with("/internal/tenants/") && !path.ends_with("/federated-users") {
             r#"{"id":"00000000-0000-7000-8000-000000000001","slug":"a","name":"Tenant A","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else if path.starts_with("/internal/principals/") {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","tenantId":"00000000-0000-7000-8000-000000000001","email":"a@x.test","userType":"INTERNAL","status":"ACTIVE","statusChangedAt":"2026-01-01T00:00:00Z","systemPermissions":[],"platformAdmin":false}"#.to_owned()
@@ -755,6 +778,8 @@ mod tests {
             )
         } else if path == OIDC_CLIENT_READS {
             r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()
+        } else if path.ends_with("/federated-users") {
+            r#"{"outcome":"created","user":{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","profileId":null,"profileName":null,"userType":"INTERNAL","displayName":"A","firstName":null,"lastName":null,"updatedAt":"2026-01-01T00:00:00Z","statusChangedAt":"2026-01-01T00:00:00Z","status":"PENDING_ACTIVATION"}}"#.to_owned()
         } else if path == "/internal/users/lookup" {
             r#"{"userId":"00000000-0000-7000-8000-000000000002","email":"a@x.test","userType":"INTERNAL","displayName":"A","statusChangedAt":"2026-01-01T00:00:00Z"}"#.to_owned()
         } else {
@@ -782,6 +807,7 @@ mod tests {
                         (true, _) if app => "{appId}",
                         (true, _) => "{userId}",
                         (false, 3) if path.starts_with("/internal/users/") => "{userId}",
+                        (false, 3) if path.ends_with("/federated-users") => "{tenantId}",
                         _ => "{id}",
                     }
                     .to_owned()
@@ -836,6 +862,17 @@ mod tests {
         core.connected_apps(Some(t), Some("a.b")).await.unwrap();
         core.connected_app(t, u, Some(u)).await.unwrap();
         core.module_call_jwks().await.unwrap();
+        let request = provisioning::Request {
+            mode: provisioning::Mode::Create,
+            provider: "acme".to_owned(),
+            issuer: "https://idp.test".to_owned(),
+            subject_sha256: provisioning::subject_sha256("s"),
+            email: Some("a@x.test".to_owned()),
+            user_id: None,
+            claims: serde_json::Map::new(),
+        };
+        let provisioned = core.provision_federated_user(t, &request).await.unwrap();
+        assert_eq!(provisioned.outcome, provisioning::Outcome::Created);
         let secret = core.oidc_client_secret(t, "acme").await.unwrap();
         assert_eq!(secret.expose(), "s3cret-value");
         assert_eq!(format!("{secret:?}"), "<redacted>");

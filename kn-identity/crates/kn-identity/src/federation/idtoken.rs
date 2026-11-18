@@ -68,6 +68,9 @@ pub struct Verified {
     pub email_verified: bool,
     /// `auth_time`, when present.
     pub auth_time: Option<Timestamp>,
+    /// The verified payload: read only for the claims a provider's provisioning names (kn-dev spec
+    /// p5/07), never logged or stored.
+    pub claims: Map<String, Value>,
 }
 
 impl std::fmt::Debug for Verified {
@@ -231,6 +234,7 @@ pub fn check(parsed: Parsed, key: Option<&Key>, expect: &Expect<'_>) -> Result<V
         email: text("email").map(str::to_owned),
         email_verified: claims.get("email_verified") == Some(&Value::Bool(true)),
         auth_time,
+        claims,
     })
 }
 

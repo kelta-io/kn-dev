@@ -324,6 +324,15 @@ paths:
   - path: /kn-cli/src/commands/api.ts
     spec: rule 10
     reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/src/commands/tokens.ts
+    spec: p5/21
+    reason: "prints a minted personal access token once (spec p5/21 C28)"
+  - path: /kn-cli/src/commands/users/
+    spec: p5/21
+    reason: "issuer admin calls with the session's token, prints a claim link (spec p5/21 C3, C23)"
+  - path: /kn-cli/src/commands/tenants.ts
+    spec: p5/21
+    reason: "writes the first admin's claim link (spec p5/21 C31)"
   - path: /kn-cli/docker/entrypoint.sh
     spec: rule 10
     reason: "kn-cli security path (rule 10)"

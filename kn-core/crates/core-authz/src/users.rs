@@ -17,7 +17,7 @@ use std::sync::Arc;
 use core_identity_data::users::PRINCIPAL_FIELDS;
 use core_metadata::hooks::{Access, AccessHook, HookContext, HooksBuilder, StoredRead, Trigger};
 use core_metadata::store::{Record, Tx};
-use core_metadata::{Actor, WriteError};
+use core_metadata::{Actor, PlatformWriter, WriteError};
 use core_model::Collection;
 use core_model::kernel::USERS;
 use futures::future::BoxFuture;
@@ -97,6 +97,12 @@ impl AccessHook for GrantHolders {
             if matches!(context.actor, Actor::Platform(_))
                 && stored.get("userType").and_then(Value::as_str) == Some(core_identity_data::users::SERVICE)
             {
+                return Ok(());
+            }
+            // Federation's reapply (kn-dev spec p5/07 C8) refuses a grant holder itself: it locks the
+            // user row, then reads the grant (a grant write takes `FOR SHARE` on that row), all
+            // before this write, so no holder reaches here (`kn_core::federation::provision`).
+            if *context.actor == Actor::Platform(PlatformWriter::FEDERATION) && matches!(tx, Tx::Tenant(_)) {
                 return Ok(());
             }
             let Some(tenant) = tx.tenant() else {

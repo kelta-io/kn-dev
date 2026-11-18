@@ -1,14 +1,15 @@
 # P5.07 — JIT provisioning (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). **Security slice**: the reviewer bot reviews this spec on its PR, and §9
+> drafted 2026-11-17). 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review; §10
+> records the build's departures). **Security slice**: the reviewer bot reviews this spec on its PR, and §9
 > answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
 > `crates/core-metadata/src/oidc_providers.rs` and `oidc_providers/`, `crates/kn-core/src/federation.rs`
 > and `federation/`, `crates/core-authz/src/internal/sign_in.rs`, and the new internal route
 > `crates/kn-core/src/federation/provision.rs`, which is under `federation/` and so already listed)
 > and wait for Craig's review (CLAUDE.md rule 10).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-dev (monorepo directories) ·
-> **Extractor session:** p5/07 extraction, 2026-11-17 · **Implementer session:** —
+> **Extractor session:** p5/07 extraction, 2026-11-17 · **Implementer session:** p5/07 build, 2026-11-17
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
 
@@ -368,12 +369,12 @@ a stand-in of core's route where a fault is needed).
 | C3 | `jit › create › an existing user is linked by p5/06's rules, never duplicated`; `jit › create › an inactive user's email is a conflict` | black-box |
 | C8 | `jit › reapply › a group change at the IdP changes the profile at the next sign-in`; `jit › reapply › a sign-in whose claims map no profile is refused and changes nothing`; `jit › reapply › reapply off leaves the user as it is`; `jit › reapply › reapply also follows a user the provider did not create` (D4); `jit › reapply › a user made inactive is not signed in or reapplied`; `KC-it::reapply_unchanged_writes_nothing`; `KC-it::reapply_that_locks_out_is_refused` (`AUTH_METHODS_LOCKOUT`); `KI-it::reapply_runs_before_the_offer_check` | black-box; kn-core; kn-identity |
 | C10 | `jit › create › an absent claim leaves the attribute unset and never clears it`; `KC-it::an_invalid_attribute_is_skipped` (`skipped` in the audit entry); `KC-it::email_and_status_are_never_mapped` | black-box; kn-core |
-| C12 | `jit › create › the seat quota refuses a created user`; `KC-it::history_and_events_name_the_federation_writer`; `KC-it::a_profile_change_invalidates_the_principal` | black-box; kn-core |
+| C12 | `jit › create › the seat quota refuses a created user`; `KC-it::audit_and_events_name_the_federation_writer` (§10: users keep no history); `KC-it::a_profile_change_invalidates_the_principal` | black-box; kn-core |
 | C13 | `jit › create › a first sign-in creates an ACTIVE user from the claims and signs in` (Mailpit receives nothing for the address when `MAILPIT_URL` is set) | black-box |
 | C14 | `jit › audit › each provisioning outcome is audited without claims`; `kn_core::federation::provision::tests::audit_entries_hold_no_claim_or_subject`; `kn_identity::audit::tests::provisioning_entries_hold_no_claim_or_subject` | black-box; unit |
 | Isolation | `KC-it::another_tenants_provider_is_not_found` (the route's tenant is the URL's, the provider is read in that tenant's `TenantTx`); `KC-it::another_tenants_receipt_is_not_read`; p5/06's `fed › refusals › a callback at another tenant's issuer is refused` | kn-core; black-box |
 
-kn-identity's `docs/asvs.json`: V3.5 (federated) gains the KI-it cases.
+kn-identity's `docs/asvs.json`: V6.8.1 and V10.5.2 (federated identity) gain the KI-it cases (§10).
 
 ## 7. Contracts touched
 
@@ -416,3 +417,18 @@ a `provisioning` pass-through in `support/federation.ts`'s `provider`).
 ## 9. Review dispositions
 
 Reviewer bot findings and their dispositions go here.
+
+## 10. Build notes
+
+What the build decided where this spec was open or did not match the code (2026-11-17).
+
+| Topic | As built | Why |
+|---|---|---|
+| History (C12) | A JIT write keeps no `users` history: `users` is a kernel `data` collection with no versions. The test `history_and_events_name_the_federation_writer` is `KC-it::audit_and_events_name_the_federation_writer`: the audit entry's actor is `system` (no actor id), and the record event is published with `userId` null. | `RecordChanged` has no writer field, and a platform writer stamps no user (rule: only `Actor::User` is stamped). The audit entries carry the writer. |
+| Claim values (C4) | A claim value that is not a string of 1–1024 characters or an array of 1–500 such strings is absent (it holds no condition and maps no attribute), not a `400`. | The test map's `rules_in_order` ("an over-long value or array is absent"); a too-long group claim must not lock a user out of signing in. `federated-user.v1`'s `claims` says so. |
+| Answer `userType` | `federated-user.v1`'s `user.userType` is `INTERNAL` or `PORTAL`. kn-identity signs in only an `INTERNAL` answer and treats any other as unavailable. | A reapply may answer an existing portal user the link names; the schema describes the row, kn-identity decides the sign-in. |
+| Attribute checks (C10) | An attribute is checked against constants that mirror the kernel `users` fields (names 1–100, `locale` ≤ 10 in `language[-_]subtags` form, `timezone` ≤ 50 and an IANA zone `jiff` knows); a value that fails is skipped. | The pipeline would refuse the whole write; C10 skips one attribute instead. |
+| `SERVICE` receipts (R7) | The receipt lookup skips a `SERVICE` user as it skips an `ANONYMIZED` one; the create goes on and re-points the receipt. | `KC-it::create_never_answers_a_service_user`. |
+| `linkedVia` | kn-protocol `openapi/identity/federated-identities.yaml` gains `jit`. | The served link of a JIT user; §7 did not list the file. |
+| ASVS | The KI-it cases map to V6.8.1 and V10.5.2, not V3.5. | V3.5 is browser origin and CSRF; federated identity is V6.8 and V10.5. |
+| `oidc-providers` description | Shortened to stay within the 500-character limit of a collection description. | Package check. |

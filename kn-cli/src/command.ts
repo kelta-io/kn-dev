@@ -88,6 +88,12 @@ export async function confirm(ctx: Context, yes: boolean, question: string): Pro
   if (!(await io.confirm(question))) throw new CliError('CONFIRMATION_REQUIRED', 'not confirmed');
 }
 
+/** Whether a failure printed by the command itself is a JSON error document (spec p5/19 C20). */
+export function describeOutput(ctx: Context): boolean {
+  if (ctx.output === 'json') return true;
+  return !ctx.outputExplicit && !ctx.rt.io.stderrIsTTY;
+}
+
 /** A string option's value, or undefined. */
 export function stringOption(options: Readonly<Record<string, unknown>>, name: string): string | undefined {
   const value = options[name];

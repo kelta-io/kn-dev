@@ -36,6 +36,7 @@ edge_route_version
 email_suppression
 event_dead_letter
 event_type
+federated_user_receipt
 field
 field_type
 flow
