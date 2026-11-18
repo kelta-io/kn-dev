@@ -683,5 +683,7 @@ What the build decided where this spec was open or did not match the code (2026-
 | `federated-identities` callers | A session (`amr` with a sign-in method) or a PAT; an app or delegated token is `403`. The `{id}` preflight answers `DELETE` only. | — |
 | Test CA bundle | Keycloak's CA is the fifth certificate (the bundle already held four). | — |
 | Port | Keycloak is published on `8443`, which the p5/01 module fixture also uses on the host: a run of both moves `KN_DEV_KEYCLOAK_PORT` and `KEYCLOAK_URL` (`.claude/docs/stacks.md`). | — |
+| Password post's `method-not-offered` | Carries `authMethod` only when a password method is offered: a disabled method is not in the sign-in data, so its name is unknown and the member is absent. | C17 says "when known". |
+| `link-not-allowed` | Refused after the user lookup, so the entry names the matched user; no match is `no-account`. | C17: the user when one was identified. |
 | Not seeded yet | The edit view's "Discover again" action. | Follow-up: the generated editor's blocks need an action that posts `oidc-provider-discoveries`. |
 

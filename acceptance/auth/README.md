@@ -17,7 +17,7 @@ vault credential, the `oidc` method, the broker flow to Keycloak, federated iden
 refusal; added 2026-11-17) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
-has run against a stack yet.
+had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
 `support/delegation.ts` and `support/test.ts` for p5/01; `support/issuer.ts` and

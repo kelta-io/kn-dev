@@ -265,7 +265,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const tokens = await redeem(request, run.code as URL, run.start.auth.verifier);
       const token = claims(String(tokens.access_token));
       expect(token.sub).toBe(user.id);
-      expect(token.tid).toBeDefined();
+      expect(token.tenant_id).toBeDefined();
       // The provider's own tokens never reach the client.
       expect(JSON.stringify(tokens)).not.toContain(keycloak.issuerOrigin);
     });
