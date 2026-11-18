@@ -153,15 +153,17 @@ pub async fn resolve(
     if !(claimed.email_verified || provider.email_trust == TRUST_ASSERTED) {
         return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None));
     }
-    if provider.link_rule != RULE_VERIFIED_EMAIL && provider.link_rule != RULE_CONFIRM_PASSWORD {
-        return Err(Stop::Refused(reasons::LINK_NOT_ALLOWED, None));
-    }
     let found = match state.core.lookup(ctx.id(), email).await {
         // ASCII case-insensitive only: a lookup that folds more is no match (C11).
         Ok(m) if m.email.eq_ignore_ascii_case(email) => m,
         Ok(_) | Err(CoreError::NotFound) => return Err(Stop::Refused(reasons::NO_ACCOUNT, None)),
         Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable),
     };
+    // After the lookup, so the refusal names the user the identity matched (C17): `never` links
+    // nobody, whoever it is.
+    if provider.link_rule != RULE_VERIFIED_EMAIL && provider.link_rule != RULE_CONFIRM_PASSWORD {
+        return Err(Stop::Refused(reasons::LINK_NOT_ALLOWED, Some(found.user_id)));
+    }
     let principal = admit_user(state, ctx, method, found.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
