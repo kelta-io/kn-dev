@@ -4314,7 +4314,7 @@
     - "kn-acc:ui/tests/admin/customization/oidc-providers.spec.ts"
     - "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts"
   notes: |
-    planned: slice p5/06 (spec reviewed, specs/p5/06-oidc-federation.md)
+    built: slice p5/06 (kn-core: the `oidc-providers` config type, discovery through kn-egress as a queued job, the `identity.oidc-client` vault capability, sign-in data v1.1; kn-identity: the broker flow with PKCE, state and nonce, the ID token checks, federated identities linked only on proof; Keycloak in the Phase 5 test stacks).
     Client secret encrypted on save, discovery on save; needs KELTA_ENCRYPTION_KEY.
 
 - id: identity.saml-sso
