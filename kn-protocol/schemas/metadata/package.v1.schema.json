@@ -12640,7 +12640,7 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A password check passed: the code flow continued, or direct login answered.",
+          "description": "A password check or a federated sign-in passed: the code flow continued, or direct login answered.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -12656,8 +12656,15 @@
               "method": {
                 "enum": [
                   "password",
-                  "direct-login"
+                  "direct-login",
+                  "federation"
                 ],
+                "type": "string"
+              },
+              "provider": {
+                "description": "On a federated sign-in: the oidc-providers row's name (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
                 "type": "string"
               }
             },
@@ -12683,10 +12690,32 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A password check failed and its outcome write committed. Failures other than a wrong password are coalesced: a first event at once, a closed event with the count when the window ends.",
+          "description": "A password check or a federated sign-in failed and its outcome write committed. Failures with no user, and other than a wrong password, are coalesced: a first event at once, a closed event with the count when the window ends.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "authMethod": {
+                "description": "The auth-methods row, when known (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "check": {
+                "description": "On id-token-invalid: the first ID token check that failed (kn-dev spec p5/06 C9).",
+                "enum": [
+                  "alg",
+                  "signature",
+                  "iss",
+                  "aud",
+                  "azp",
+                  "exp",
+                  "iat",
+                  "nonce",
+                  "auth_time",
+                  "sub"
+                ],
+                "type": "string"
+              },
               "coalescing": {
                 "additionalProperties": false,
                 "properties": {
@@ -12726,6 +12755,26 @@
                 ],
                 "type": "object"
               },
+              "idpError": {
+                "description": "On idp-error: the provider's error code when it is one of RFC 6749 4.1.2.1's, else other. error_description is never read.",
+                "enum": [
+                  "invalid_request",
+                  "unauthorized_client",
+                  "access_denied",
+                  "unsupported_response_type",
+                  "invalid_scope",
+                  "server_error",
+                  "temporarily_unavailable",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "description": "A federated sign-in's oidc-providers row (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
               "reason": {
                 "enum": [
                   "wrong-password",
@@ -12734,7 +12783,20 @@
                   "inactive-user",
                   "locked",
                   "stale-credential",
-                  "method-not-offered"
+                  "method-not-offered",
+                  "federation-state-invalid",
+                  "idp-mix-up",
+                  "idp-error",
+                  "idp-token-refused",
+                  "id-token-invalid",
+                  "provider-unavailable",
+                  "email-unverified",
+                  "no-account",
+                  "link-not-allowed",
+                  "already-linked",
+                  "grant-holder",
+                  "user-not-active",
+                  "link-confirm-failed"
                 ],
                 "type": "string"
               },
@@ -18251,6 +18313,99 @@
           "since": "p5/08",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.connected-app.grants-revoked"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, or the user's password (kn-dev spec p5/06 C11, C12). The subject is never in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "federatedIdentityId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "via": {
+                "enum": [
+                  "verified-email",
+                  "confirm-password"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "federatedIdentityId",
+              "provider",
+              "via"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated identity linked",
+          "lane": "ordinary",
+          "name": "federated-identity.linked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-identity.linked"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A federated identity was removed, by its user or an admin; the sessions it opened ended (kn-dev spec p5/06 C14). The subject is never in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "federatedIdentityId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "self",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "federatedIdentityId",
+              "provider",
+              "reason",
+              "sessionsEnded"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated identity unlinked",
+          "lane": "containment",
+          "name": "federated-identity.unlinked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-identity.unlinked"
         }
       ]
     },
