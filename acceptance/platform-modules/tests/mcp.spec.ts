@@ -296,7 +296,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
     expect(rpcErrorOf(unknown).code).toBe(-32602);
   });
 
-  test('a result over maxResultBytes is RESULT_TOO_LARGE', async ({ request }) => {
+  test('a result over max-result-bytes is RESULT_TOO_LARGE', async ({ request }) => {
     const big = await scratchCollection(request, admin, uniqueName('acc_mcp_big'), ['title']);
     const before = await settingsOf(request, admin, installId);
     try {
@@ -304,7 +304,7 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
         const created = await call(request, admin, 'POST', `/api/${big.name}`, { data: { type: big.name, attributes: { title: `${'y'.repeat(2000)}-${index}` } } });
         expect(created.status, show(created)).toBe(201);
       }
-      await setSettings(request, admin, installId, { ...before, maxResultBytes: 65536 });
+      await setSettings(request, admin, installId, { ...before, 'max-result-bytes': 65536 });
       const error = expectToolError(await callTool(request, admin, 'list_records', { collection: big.name, page: { size: 200 } }), 413, 'RESULT_TOO_LARGE');
       expect(isRecord(error.meta) && error.meta.maxBytes).toBe(65536);
     } finally {

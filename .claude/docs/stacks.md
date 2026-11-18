@@ -406,7 +406,12 @@ include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platfor
 only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`). The split stack gets
 `kn-observability` (`KN_OBSERVABILITY_IMAGE`, and its entry in `kn-core`'s `KN_NATIVE_MODULE_URLS`)
 once `distribution.yaml` pins its image: a compose file reads only the variables
-`scripts/distribution.py env` exports. `scripts/stack-origin.sh` with `KN_PHASE=5` (which
+`scripts/distribution.py env` exports. kn-mcp (spec p5/14 C21) waits for its pin the same way:
+then `compose.split.p5.yaml` adds `kn-mcp` (`KN_MCP_IMAGE`, listener 8081,
+`KN_MODULE_API_BASE: http://kn-edge:8080`, the stack's module issuer), `kn-mcp-migrate` after
+`kn-core-migrate`, and the whole `KN_NATIVE_MODULE_URLS` of both `kn-core` replicas with
+`kn-mcp=http://kn-mcp:8081/modules/kn-mcp`. Until then the gate's fixtures install kn-mcp only
+where a version is listed (`fixtures.sh` step 9). `scripts/stack-origin.sh` with `KN_PHASE=5` (which
 `fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
 `observability.logs.query-url` = `http://lgtm:3100`, writing nothing when they already hold them.
 No other file runs `lgtm` or sets the endpoint

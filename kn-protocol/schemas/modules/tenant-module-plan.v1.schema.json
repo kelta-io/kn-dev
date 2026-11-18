@@ -139,6 +139,25 @@
         "own": { "type": "boolean", "description": "A permission this install owns: one this plan creates or this install created (`CREATED`, C8), never an adopted one. Exempt from the consent bound (C9)." }
       }
     },
+    "userCollectionsGrant": {
+      "type": "object",
+      "required": ["kind", "actions", "dataWide", "disclosure"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p5/14 C5) The manifest's `permissions.delegated.userCollections`: those record actions on every user collection of the tenant, now and later, for each signed-in caller, never beyond what the caller may do. Absent when the manifest has none. Adding it or an action widens (`kind: object`, `pointer` `/permissions/delegated/userCollections/actions`). The consenting admin holds a permission whose `dataActions` has each action, else `CONSENT_EXCEEDS_CALLER` with `meta.grant` `{userCollections: <action>}`.",
+      "properties": {
+        "kind": { "const": "userCollections" },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "enum": ["read", "create", "edit", "delete"] },
+          "description": "In the manifest's order."
+        },
+        "dataWide": { "const": true },
+        "disclosure": { "const": "This module may use these record actions on every collection of this workspace that is not a system collection, including collections created later, for each signed-in caller, never beyond what the caller may do." }
+      }
+    },
     "objectGrant": {
       "type": "object",
       "required": ["collection", "actions", "own"],
@@ -227,7 +246,8 @@
         "permission": { "type": ["string", "null"], "pattern": "^[A-Z][A-Z0-9_]{0,99}$", "description": "The permission a caller needs; null on a `public` route. One that resolves in neither the tenant's catalog nor the package is the blocker `PERMISSION_UNKNOWN` (`meta.file` `module-routes.json`, `pointer` `/routes/<n>/permission`)." },
         "answer": { "type": "object", "additionalProperties": false, "required": ["kind", "hosts"], "properties": { "kind": { "const": "redirect" }, "hosts": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "maxLength": 253, "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$" } } }, "description": "(kn-dev spec p4/12 C19) Present when the route declares a redirect answer: the hosts the module may send the caller's browser to, which the admin consents to. An upgrade that adds the member or a host widens (`kind: capability`, `file` `module-routes.json`, `pointer` `/routes/<n>/answer`, `before` and `after` the `answer` members, null when absent)." },
         "disclosure": { "type": "string", "maxLength": 2000, "description": "On a `public` route: \"Anyone can call this route without signing in. The module answers it with its own grants, and receives each caller's address and request headers.\" On a route whose permission is `API_ACCESS`: \"Every user who can use the API can call this route. The module answers it with its own grants.\" On an acting route (kn-dev spec p5/01 C3), whatever its permission, in place of either: \"This route acts for each signed-in caller: the module uses the caller's own access, limited to the delegated grants above. It never gets more than the caller has.\" Absent otherwise." },
-        "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`)." }
+        "actsFor": { "const": "caller", "description": "(kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`)." },
+        "requestHeaders": { "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$" }, "description": "(kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent)." }
       }
     },
     "portCapability": {
@@ -387,11 +407,12 @@
           "type": "object",
           "required": ["system", "objects", "fields"],
           "additionalProperties": false,
-          "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers.",
+          "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`.",
           "properties": {
             "system": { "type": "array", "items": { "$ref": "#/$defs/systemGrant" } },
             "objects": { "type": "array", "items": { "$ref": "#/$defs/objectGrant" } },
-            "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } }
+            "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } },
+            "userCollections": { "$ref": "#/$defs/userCollectionsGrant" }
           }
         }
       }

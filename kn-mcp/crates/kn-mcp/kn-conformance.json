@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "version": 1,
+  "settings": {
+    "max-result-bytes": 1048576,
+    "max-collections": 500,
+    "instructions": null
+  },
+  "routes": {
+    "mcp": {
+      "request": {
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json",
+          "Accept": "application/json, text/event-stream",
+          "MCP-Protocol-Version": "2025-11-25"
+        },
+        "body": {
+          "text": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"kn-conformance\",\"version\":\"1\"}}}"
+        }
+      }
+    }
+  }
+}

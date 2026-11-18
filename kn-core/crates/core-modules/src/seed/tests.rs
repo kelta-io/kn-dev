@@ -161,25 +161,28 @@ fn refused(problems: &[String]) -> bool {
     problems.iter().any(|p| p.contains(ROUTE_NOT_ALLOWED))
 }
 
-/// Kn-dev spec p5/17 C20 (amends spec p4/06 C2): only a platform version whose capabilities are
-/// all native holds `module-routes.json` (a version with only routes counts); a system version, a
-/// tenant-tier one or one with an `http` capability is refused `MODULE_ROUTE_NOT_ALLOWED`. No
+/// Kn-dev spec p5/17 C20 as spec p5/14 C2 amends it: only a platform or tenant version whose
+/// capabilities are all native holds `module-routes.json` (a version with only routes counts); a
+/// system version or one with an `http` capability is refused `MODULE_ROUTE_NOT_ALLOWED`. No
 /// seeded version of core's index holds one.
 #[test]
-fn only_a_native_platform_distribution_version_holds_module_routes() {
+fn only_a_native_platform_or_tenant_version_holds_module_routes() {
     for module in modules().unwrap() {
         assert!(module.package.routes.is_none(), "{}", module.id);
     }
     let native = json!({ "jobs": [{ "key": "sweep", "runtime": "native", "timeoutMs": 1000 }] });
-    for capabilities in [json!({}), native.clone()] {
-        let (manifest, package) = version("platform", capabilities, Some(json!([required("reports")])));
-        let module = check("acme-insights", manifest, package).unwrap_or_else(|p| panic!("{p:?}"));
-        assert_eq!(module.package.routes.as_ref().unwrap().routes.len(), 1);
-        assert!(serves_every_tenant(&module.manifest));
+    for tier in ["platform", "tenant"] {
+        for capabilities in [json!({}), native.clone()] {
+            let (manifest, package) = version(tier, capabilities, Some(json!([required("reports")])));
+            let module = check("acme-insights", manifest, package).unwrap_or_else(|p| panic!("{p:?}"));
+            assert_eq!(module.package.routes.as_ref().unwrap().routes.len(), 1);
+            assert_eq!(serves_every_tenant(&module.manifest), tier == "platform");
+            assert_eq!(installs_natively(&module.manifest), tier == "tenant");
+        }
     }
     let http = json!({ "baseUrl": "https://insights.example.test",
         "jobs": [{ "key": "sweep", "runtime": "http", "timeoutMs": 1000 }] });
-    for (tier, capabilities) in [("system", json!({})), ("platform", http), ("tenant", native)] {
+    for (tier, capabilities) in [("system", json!({})), ("platform", http.clone()), ("tenant", http)] {
         let (manifest, package) = version(tier, capabilities, Some(json!([required("reports")])));
         let problems = check("acme-insights", manifest, package).unwrap_err();
         assert!(refused(&problems), "{tier}: {problems:?}");
@@ -187,6 +190,49 @@ fn only_a_native_platform_distribution_version_holds_module_routes() {
     // Without routes, a system version is a seed as before.
     let (manifest, package) = version("system", json!({}), None);
     assert!(check("acme-insights", manifest, package).is_ok());
+}
+
+/// Kn-dev spec p5/14 C1, C2: a tenant-tier version whose capabilities are all native seeds, with
+/// every route kind an install may hold: a public route, an `sse` route that acts for its caller.
+#[test]
+fn a_tenant_tier_native_version_seeds() {
+    let mut acting = route("mcp", json!({ "auth": "required", "permission": "VIEW_SETUP" }), "sse");
+    acting["actsFor"] = json!("caller");
+    acting["methods"] = json!(["GET", "POST"]);
+    let routes = json!([acting, route("hook", json!({ "auth": "public" }), "http")]);
+    let (manifest, package) = version("tenant", json!({}), Some(routes));
+    let module = check("acme-insights", manifest, package).unwrap_or_else(|p| panic!("{p:?}"));
+    assert!(installs_natively(&module.manifest));
+    assert!(!serves_every_tenant(&module.manifest));
+    assert_eq!(module.package.routes.as_ref().unwrap().routes.len(), 2);
+}
+
+/// Kn-dev spec p5/14 C1: the seed is the one source of `native`; a fetched or registered
+/// tenant version with a native capability is `RUNTIME_NOT_ALLOWED`.
+#[test]
+fn a_fetched_native_version_is_refused() {
+    let native = json!({ "jobs": [{ "key": "sweep", "runtime": "native", "timeoutMs": 1000 }] });
+    let (manifest, _) = version("tenant", native, None);
+    for source in [crate::manifest::Source::Fetched, crate::manifest::Source::Registered] {
+        let problems = crate::manifest::check(&manifest, source).unwrap_err();
+        assert!(
+            problems.iter().any(|p| p.code() == "RUNTIME_NOT_ALLOWED"),
+            "{source:?}: {problems:?}"
+        );
+    }
+}
+
+/// Kn-dev spec p5/14 C2: a tenant-tier version's routes are written per install, never as the
+/// platform rows a platform version's are (`serves_every_tenant` is what writes them).
+#[test]
+fn a_tenant_tier_version_writes_no_platform_rows() {
+    let (manifest, package) = version("tenant", json!({}), Some(json!([required("reports")])));
+    let module = check("acme-insights", manifest, package).unwrap();
+    assert!(!serves_every_tenant(&module.manifest));
+    let (manifest, package) = version("platform", json!({}), Some(json!([required("reports")])));
+    assert!(serves_every_tenant(
+        &check("acme-insights", manifest, package).unwrap().manifest
+    ));
 }
 
 /// Kn-dev spec p5/17 C20: every route of a platform version is `required` and `http`, acting for

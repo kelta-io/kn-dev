@@ -58,7 +58,7 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
 
 | Directory | What |
 |---|---|
-| `kn-core/`, `kn-identity/`, `kn-edge/`, `kn-notify/`, `kn-observability/` | the Rust services (`crates/*`) |
+| `kn-core/`, `kn-identity/`, `kn-edge/`, `kn-notify/`, `kn-observability/`, `kn-mcp/` | the Rust services (`crates/*`) |
 | `kn-sdk-rust/` | the module SDK crates, released to the mirror `kelta-io/kn-sdk-rust` |
 | `kn-protocol/` | the contracts: OpenAPI, JSON Schema, AsyncAPI, WIT, module packages |
 | `kn-sdk-web/` | the `@kn/*` packages, released to the mirror `kelta-io/kn-sdk-web` |
@@ -133,7 +133,8 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
     [`.github/security-paths.yaml`](.github/security-paths.yaml): each path with its spec and
     reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole (kn-notify's unsubscribe
     token and SNS verifier also by name, spec p5/13), kn-observability's query port, tenant
-    scope, backend credential and UI bundle, kn-core's authz, vault, internal routes,
+    scope, backend credential and UI bundle, kn-mcp's crates whole (spec p5/14: it acts as every
+    caller), kn-core's authz, vault, internal routes,
     module-host, webhook, wasm and OIDC federation paths (spec p5/06), kn-sdk-rust's signing, routing and egress crates and
     `kn-telemetry`'s tenant context, the
     listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own

@@ -5034,7 +5034,9 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     Today's URLs `/{tenantSlug}/mcp/{profile}` are a black-box contract; PAT auth, stateless.
-    planned: slice p5/14
+    built: slice p5/14 (kn-mcp `kn-mcp/`, a tenant-tier native distribution module a tenant installs:
+    one acting `sse` module route `mcp` at `/{slug}/modules/kn-mcp/`, MCP Streamable HTTP 2025-11-25,
+    stateless; PAT and access-token bearers through the edge; no session store).
 
 - id: mcp.admin-schema-tools
   name: "MCP admin tools: collections, fields, picklists, rules, constraints"
@@ -5191,7 +5193,9 @@
     - "ci-script:ci/mcp-smoke.sh"
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
-    planned: slice p5/14
+    built: slice p5/14 (kn-mcp: seven generic tools list_collections, describe_collection, list_records,
+    get_record, create_record, update_record, delete_record, whose collection enums are built per request
+    from the caller's view; today's per-tool names are not kept, spec p5/14 §4).
 
 - id: mcp.user-automation-tools
   name: "MCP user tools: flows, approvals, notifications"
@@ -5248,7 +5252,8 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts"
   notes: |
     8 `kelta://docs/<topic>` docs per toolset + collections + openapi.json.
-    planned: slice p5/14
+    built: slice p5/14 (kn-mcp: `kn://docs/{api,records,collections}`, `kn://collections` and the template
+    `kn://collections/{name}`, read as the caller; no openapi.json resource, spec p5/14 §4).
 
 - id: observability.request-log
   name: "Request log and request detail"

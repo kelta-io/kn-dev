@@ -9,7 +9,7 @@ import { test } from 'node:test'
 import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 
-import { CALL_TYP, isNativeBase, isRoutePath, normalizeBaseUrl, pathEscapes, readVectors, sha256, thumbprint, verifyCall } from './module-call.mjs'
+import { CALL_TYP, isInstallId, isNativeBase, isRoutePath, normalizeBaseUrl, pathEscapes, readVectors, sha256, thumbprint, verifyCall } from './module-call.mjs'
 
 const vectors = readVectors()
 const ajv = new Ajv2020({ strict: false })
@@ -68,13 +68,33 @@ test('a native call is signed for its native base, without a token, and the two 
   for (const vector of native.filter((v) => v.request.url.startsWith(base))) {
     assert.equal(vector.receivedUrl, `${address}${vector.request.url.slice(base.length)}`, vector.name)
   }
-  for (const vector of native.filter((v) => v.expect.ok)) {
+  const hasToken = (vector) => Object.keys(vector.request.headers).some((h) => h.toLowerCase() === 'kn-access-token')
+  for (const vector of native.filter((v) => v.expect.ok && decoded(v).claims.sub === 'kn-notify')) {
     const { claims } = decoded(vector)
-    assert.deepEqual([claims.aud, claims.sub], [base, 'kn-notify'], vector.name)
+    assert.equal(claims.aud, base, vector.name)
     assert.ok(claims.htu.startsWith(`${base}/`), vector.name)
     assert.equal(claims.ath, undefined, vector.name)
-    assert.equal(Object.keys(vector.request.headers).some((h) => h.toLowerCase() === 'kn-access-token'), false, vector.name)
+    assert.equal(hasToken(vector), false, vector.name)
   }
+  // Kn-dev spec p5/14 C2, C3: an installed native call's `sub` is the install id, with the token
+  // bound by `ath` and the tenant claims; the two kinds each fail the other's check (M10).
+  const installed = native.filter((v) => v.expect.ok && decoded(v).claims.sub !== 'kn-notify')
+  assert.deepEqual(installed.map((v) => v.name), ['native-installed-route-call'])
+  for (const vector of installed) {
+    const { claims } = decoded(vector)
+    assert.equal(isInstallId(claims.sub), true, vector.name)
+    assert.equal(claims.aud, base, vector.name)
+    assert.equal(hasToken(vector), true, vector.name)
+    assert.equal(claims.ath, sha256(Buffer.from(vector.request.headers['kn-access-token'], 'utf8')), vector.name)
+    assert.equal(typeof claims.tenant_id, 'string', vector.name)
+    assert.equal(typeof claims.route, 'object', vector.name)
+  }
+  for (const name of ['native-installed-call-without-a-token', 'native-module-sub-with-ath', 'native-with-an-access-token']) {
+    const vector = vectors.vectors.find((v) => v.name === name)
+    assert.equal(vector.expect.check, 'M10', name)
+  }
+  assert.equal(isInstallId(decoded(vectors.vectors.find((v) => v.name === 'native-installed-call-without-a-token')).claims.sub), true)
+  assert.equal(decoded(vectors.vectors.find((v) => v.name === 'native-module-sub-with-ath')).claims.sub, 'kn-notify')
   const crossing = (name) => vectors.vectors.find((v) => v.name === name)
   const nativeAtHttp = crossing('native-assertion-at-an-http-module')
   assert.equal(decoded(nativeAtHttp).claims.aud, base)
@@ -154,6 +174,14 @@ test('a valid vector carries the contract\'s header and claims', () => {
     assert.equal(assertion(strict), true, `${vector.name}: ${JSON.stringify(assertion.errors)}`)
     assert.equal(claims.body_sha256, sha256(bodyOf(vector)))
   }
+})
+
+test('route.deadline is an absolute instant in epoch milliseconds (kn-dev spec p5/14 C18)', () => {
+  const vector = vectors.vectors.find((v) => v.name === 'route-with-deadline')
+  const { claims } = decoded(vector)
+  assert.equal(vector.expect.ok, true)
+  assert.equal(Number.isInteger(claims.route.deadline), true)
+  assert.ok(claims.route.deadline > claims.iat * 1000, 'after the call starts, in milliseconds')
 })
 
 test('the empty body hashes as the empty string (C10)', () => {

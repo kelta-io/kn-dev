@@ -131,13 +131,32 @@ const MEDIA_TYPES: [&str; 11] = [
 pub(crate) struct Refusal {
     error: ApiError,
     retry: bool,
+    /// `WWW-Authenticate`, on a `401` that tells the client to refresh its token.
+    challenge: Option<&'static str>,
 }
+
+/// The challenge of a source token too close to its expiry (kn-dev spec p5/14 C10, RFC 6750 §3.1).
+const INVALID_TOKEN: &str = "Bearer error=\"invalid_token\"";
 
 impl Refusal {
     fn new(status: StatusCode, code: &str, detail: &str) -> Self {
         Self {
             error: ApiError::new(status, code, detail),
             retry: false,
+            challenge: None,
+        }
+    }
+
+    /// Kn-dev spec p5/14 C10: the caller's token expires before the call could end, so no
+    /// delegated token is minted. `401` with `invalid_token`, so a client refreshes, not `503`.
+    fn source_expiring() -> Self {
+        Self {
+            challenge: Some(INVALID_TOKEN),
+            ..Self::new(
+                StatusCode::UNAUTHORIZED,
+                "UNAUTHORIZED",
+                "The access token expires too soon for this call; refresh it",
+            )
         }
     }
 
@@ -239,7 +258,11 @@ impl Refusal {
 
 impl From<ApiError> for Refusal {
     fn from(error: ApiError) -> Self {
-        Self { error, retry: false }
+        Self {
+            error,
+            retry: false,
+            challenge: None,
+        }
     }
 }
 
@@ -584,7 +607,13 @@ pub(crate) fn route_claim(
         ui: Some(ui_base.to_owned()),
         settings,
         acts_for: acts_for.then_some(kn_jose::call::ActsFor::Caller),
+        deadline: None,
     }
+}
+
+/// The `route.deadline` of a call that starts at `now_ms` (Unix epoch milliseconds) with `timeout`.
+pub(crate) fn deadline_of(now_ms: i64, timeout: Duration) -> i64 {
+    now_ms.saturating_add(i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX))
 }
 
 /// The route call of `admission` to its module.
@@ -600,7 +629,14 @@ pub(crate) fn call_of<'a>(
         .uri
         .path_and_query()
         .map_or_else(|| head.uri.path(), |target| target.as_str());
-    let mut forwarded = headers::forwarded(&head.headers, !admission.required());
+    // Kn-dev spec p5/14 C4: the matched route's declared `requestHeaders`.
+    let listed = admission
+        .served
+        .routes
+        .iter()
+        .find(|served| served.key == admission.key)
+        .map_or(&[][..], |served| served.request_headers.as_slice());
+    let mut forwarded = headers::forwarded(&head.headers, !admission.required(), listed);
     forwarded.extend(extra);
     RouteCall {
         socket,
@@ -612,15 +648,20 @@ pub(crate) fn call_of<'a>(
         idempotency_key: text(&head.headers, header::HeaderName::from_static("idempotency-key")),
         caller: admission.caller.clone(),
         delegation: admission.delegation.clone(),
-        route: route_claim(
-            &admission.key,
-            &admission.public_base,
-            target,
-            client,
-            &admission.ui_base,
-            admission.served.settings.clone(),
-            admission.route.acts_for.is_some(),
-        ),
+        route: RouteClaim {
+            // Kn-dev spec p5/14 C18: the call's absolute deadline, the call's start plus the
+            // route's timeout, so a module gives up on the platform before core gives up on it.
+            deadline: Some(deadline_of(kn_revocation::now_ms(), admission.timeout)),
+            ..route_claim(
+                &admission.key,
+                &admission.public_base,
+                target,
+                client,
+                &admission.ui_base,
+                admission.served.settings.clone(),
+                admission.route.acts_for.is_some(),
+            )
+        },
         headers: forwarded,
         traceparent: None,
     }
@@ -655,6 +696,9 @@ impl ModuleRoutes {
                 calls.tokens().drop_source(&marker);
             }
             return Err(ApiError::unauthorized().into());
+        }
+        if !source.outlives(jiff::Timestamp::now().as_second(), timeout_of(route)) {
+            return Err(Refusal::source_expiring());
         }
         if let Source::Pat { id, .. } = &source {
             let live = core_identity_data::pats::get(tx, user, *id)
@@ -873,7 +917,35 @@ impl ModuleRoutes {
             .calls
             .as_ref()
             .ok_or_else(|| Refusal::unavailable("MODULE_SIGNING_UNAVAILABLE"))?;
-        let base_url = admission.served.base_url.clone().ok_or_else(Refusal::not_found)?;
+        // Kn-dev spec p5/14 C2: an installed native version has no base URL; its route call goes
+        // to this process's native address of the module, or is `502 NOT_DEPLOYED`.
+        let installed_native = admission.served.base_url.is_none()
+            && admission
+                .install_call
+                .as_ref()
+                .is_some_and(|call| core_modules::seed::version_installs_natively(&call.version));
+        let native = if installed_native {
+            let native = inner
+                .native
+                .as_ref()
+                .and_then(|client| {
+                    client
+                        .addresses()
+                        .get(&admission.served.module_id)
+                        .map(|address| (client, address.to_owned()))
+                })
+                .ok_or_else(|| Refusal::unreachable("NOT_DEPLOYED"))?;
+            if admission.route.kind == Kind::Ws {
+                return Err(Refusal::not_found());
+            }
+            Some(native)
+        } else {
+            None
+        };
+        let base_url = match &native {
+            Some(_) => String::new(),
+            None => admission.served.base_url.clone().ok_or_else(Refusal::not_found)?,
+        };
         let tenant = admission.identity.tenant().clone();
         let install = Install {
             id: admission.served.install_id,
@@ -897,7 +969,15 @@ impl ModuleRoutes {
                     total: Some(admission.timeout),
                     max_body: admission.limits.max_response,
                 };
-                let answer = calls.send_route(&install, call, limits).await;
+                let answer = send_route(
+                    calls,
+                    native.as_ref(),
+                    &install,
+                    &admission.served.module_id,
+                    call,
+                    limits,
+                )
+                .await;
                 self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
                     .await;
                 let answer = answer?;
@@ -941,7 +1021,15 @@ impl ModuleRoutes {
                     total: None,
                     max_body: u64::MAX,
                 };
-                let answer = calls.send_route(&install, call, limits).await;
+                let answer = send_route(
+                    calls,
+                    native.as_ref(),
+                    &install,
+                    &admission.served.module_id,
+                    call,
+                    limits,
+                )
+                .await;
                 self.counted(&admission, count_of(answer.as_ref().map(|a| a.status)))
                     .await;
                 let answer = answer?;
@@ -1041,11 +1129,15 @@ impl ModuleRoutes {
     }
 
     /// Records an admitted call's outcome for the install's breaker (slice p4/04 C28, C29). A
-    /// failed write is logged: the call's own outcome stands.
+    /// failed write is logged: the call's own outcome stands. A native install has no breaker
+    /// (kn-dev spec p5/14 C1), so nothing is recorded.
     pub(crate) async fn counted(&self, admission: &Admission, count: Count) {
         let (Some(modules), Some(call)) = (&self.inner.modules, &admission.install_call) else {
             return;
         };
+        if call.is_native() {
+            return;
+        }
         let scope = self.inner.gate.scope(&admission.identity);
         let recorded = health::Monitor::new(modules.clone())
             .record(&scope, health::Subject::of(&call.install), call.had_failures(), count)
@@ -1073,6 +1165,31 @@ impl ModuleRoutes {
     pub(crate) fn metrics(&self) -> &Metrics {
         &self.inner.metrics
     }
+}
+
+/// An `http` or `sse` route call through `kn-egress` to `install`'s base URL, or, for an
+/// installed native version (kn-dev spec p5/14 C2), to `native`'s address of `module_id`.
+async fn send_route(
+    calls: &core_modules::call::CallClient,
+    native: Option<&(&NativeClient, String)>,
+    install: &Install<'_>,
+    module_id: &str,
+    call: RouteCall<'_>,
+    limits: StreamLimits,
+) -> Result<Streamed, CallError> {
+    let Some((client, address)) = native else {
+        return calls.send_route(install, call, limits).await;
+    };
+    let http = client.http(limits.connect)?;
+    let target = core_modules::call::NativeInstall {
+        id: install.id,
+        principal: install.principal,
+        tenant_id: install.tenant_id,
+        tenant_slug: install.tenant_slug,
+        module_id,
+        address,
+    };
+    calls.send_route_native(&target, &http, call, limits).await
 }
 
 /// Kn-dev spec p4/07 C17 for a platform module's route call: no native address here.
@@ -1367,6 +1484,11 @@ async fn handle(
                     .headers_mut()
                     .insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
             }
+            if let Some(challenge) = refusal.challenge {
+                response
+                    .headers_mut()
+                    .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static(challenge));
+            }
             (outcome, response)
         }
     };
@@ -1641,6 +1763,61 @@ mod tests {
             let signed = serde_json::to_value(claim(settings_of(&json!({}), &own))).unwrap();
             assert!(signed.get("settings").is_none(), "{signed}");
         }
+    }
+
+    /// Kn-dev spec p5/14 C10: a source that expires before the call could end is `401` with
+    /// `WWW-Authenticate: Bearer error="invalid_token"` (a client refreshes), never a retryable
+    /// `503`; other refusals carry no challenge.
+    #[test]
+    fn short_lived_source_is_401_invalid_token() {
+        let source = Source::AccessToken {
+            jti: "j".into(),
+            expires_at: 1_010,
+        };
+        assert!(!source.outlives(1_000, Duration::from_secs(30)));
+        let refusal = Refusal::source_expiring();
+        assert_eq!(refusal.error.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(refusal.code(), "UNAUTHORIZED");
+        assert!(!refusal.retry);
+        assert_eq!(refusal.challenge, Some(r#"Bearer error="invalid_token""#));
+        assert_eq!(Refusal::from(CallError::Token).challenge, None);
+        assert_eq!(Refusal::from(ApiError::unauthorized()).challenge, None);
+    }
+
+    /// Kn-dev spec p5/14 C18: a route call's `route.deadline` is its start plus the route's
+    /// timeout, in Unix epoch milliseconds, signed in the claim; it saturates, never wraps.
+    #[test]
+    fn assertion_carries_route_deadline() {
+        assert_eq!(
+            deadline_of(1_700_000_000_000, Duration::from_millis(120_000)),
+            1_700_000_120_000
+        );
+        assert_eq!(deadline_of(i64::MAX - 1, Duration::from_secs(5)), i64::MAX);
+        let claim = RouteClaim {
+            deadline: Some(deadline_of(1_000, Duration::from_millis(1500))),
+            ..route_claim(
+                "k",
+                "https://api.example.com",
+                "/t/modules/m/k",
+                None,
+                "https://api.example.com/t",
+                None,
+                true,
+            )
+        };
+        let signed = serde_json::to_value(&claim).unwrap();
+        assert_eq!(signed["deadline"], 2_500);
+        // A claim built without a call (the tests above) carries none.
+        let bare = route_claim(
+            "k",
+            "https://api.example.com",
+            "/t/modules/m/k",
+            None,
+            "https://api.example.com/t",
+            None,
+            false,
+        );
+        assert!(serde_json::to_value(&bare).unwrap().get("deadline").is_none());
     }
 
     #[test]

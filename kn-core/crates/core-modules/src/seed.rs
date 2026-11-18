@@ -123,17 +123,55 @@ pub fn version_serves_every_tenant(version: &crate::store::Version) -> bool {
         && version.manifest.as_ref().is_some_and(serves_every_tenant_document)
 }
 
-/// The problems of `module`'s routes as a platform module's (kn-dev spec p5/17 C20): only a
-/// version that [`serves_every_tenant`] holds them, and every route is `required` and `http`
-/// and acts for no one and declares no answer. A `public` route would be anonymous ingress into
-/// every tenant; a stream, an acting route or a redirect answer needs an install.
+/// Whether a seeded version is a **tenant-tier native** version (kn-dev spec p5/14 C1): its tier
+/// is `tenant` and every capability it declares runs `native` (a version with only routes
+/// counts). A tenant installs it like a registry version; its code is the platform's.
+pub fn installs_natively(manifest: &Manifest) -> bool {
+    installs_natively_document(&manifest.document)
+}
+
+/// [`installs_natively`] of a stored manifest document.
+pub fn installs_natively_document(document: &Value) -> bool {
+    document.get("tier").and_then(Value::as_str) == Some(manifest::Tier::Tenant.as_str())
+        && document.get("baseUrl").is_none()
+        && manifest::all_native(document)
+}
+
+/// [`installs_natively`] of a registry row: a distribution version (withdrawn or not: kn-dev
+/// spec p5/14 C1, a withdrawn version keeps serving the installs on it).
+pub fn version_installs_natively(version: &crate::store::Version) -> bool {
+    version.origin == Origin::Distribution && version.manifest.as_ref().is_some_and(installs_natively_document)
+}
+
+/// The problems of `module`'s routes (kn-dev spec p5/17 C20 as spec p5/14 C2 amends it): only a
+/// version whose capabilities are all native holds them. A `platform`-tier one
+/// ([`serves_every_tenant`]) holds only `required` `http` routes that act for no one and declare
+/// no answer: a `public` route would be anonymous ingress into every tenant, and a stream, an
+/// acting route or a redirect answer needs an install. A `tenant`-tier one
+/// ([`installs_natively`]) holds any route an install may (spec p4/06, already checked by
+/// `kn_routes::module::check`): its rows are written per install at apply, never as platform rows.
 fn route_problems(manifest: &Manifest, routes: Option<&kn_routes::module::ModuleRoutesFile>) -> Vec<String> {
     let Some(routes) = routes else {
         return Vec::new();
     };
+    if installs_natively(manifest) {
+        // Design call (kn-dev spec p5/14 §3): a native module's route call is `http` or `sse`;
+        // a socket of an installed native version is not built until a module needs one.
+        return routes
+            .routes
+            .iter()
+            .filter(|route| route.kind == kn_routes::Kind::Ws)
+            .map(|route| {
+                format!(
+                    "{ROUTE_NOT_ALLOWED}: module-routes.json route {} of a tenant version whose capabilities are all native is http or sse",
+                    route.key
+                )
+            })
+            .collect();
+    }
     if !serves_every_tenant(manifest) {
         return vec![format!(
-            "{ROUTE_NOT_ALLOWED}: only a platform version whose capabilities are all native holds module-routes.json"
+            "{ROUTE_NOT_ALLOWED}: only a platform or tenant version whose capabilities are all native holds module-routes.json"
         )];
     }
     routes

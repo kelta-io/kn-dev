@@ -771,10 +771,53 @@ fn host_types_are_the_catalogs() {
         !hosted.contains("collections") && !hosted.contains("fields"),
         "{hosted:?}"
     );
-    for name in &hosted {
+    assert!(hosted.contains(SYSTEM_GRANTS), "{hosted:?}");
+    for name in hosted.iter().filter(|name| *name != SYSTEM_GRANTS) {
         assert_eq!(
             types.collection(name).unwrap().spec.module_write,
             Some(core_model::ModuleWrite::Host)
+        );
+    }
+}
+
+/// Kn-dev spec p5/14 C7: a package grants only a permission it declares itself, in its own
+/// namespace and not `setupGrade`.
+#[test]
+fn a_package_grants_only_its_own_permissions() {
+    let files = |grants: Value| {
+        vec![
+            crate::package::TreeFile {
+                path: "records/permissions.json".into(),
+                content: json!({"collection": "permissions", "records": [
+                    {"name": "ACC_EXAMPLE__USE"},
+                    {"name": "ACC_EXAMPLE__ADMIN", "setupGrade": true},
+                ]})
+                .to_string(),
+            },
+            crate::package::TreeFile {
+                path: "records/profile-system-permissions.json".into(),
+                content: json!({"collection": "profile-system-permissions", "records": grants}).to_string(),
+            },
+        ]
+    };
+    let prefix = permission_prefix("acc-example");
+    let own = grantable_own_permissions(&files(json!([])), &prefix);
+    assert_eq!(own, BTreeSet::from(["ACC_EXAMPLE__USE".to_owned()]));
+    let row = |name: &str| json!({"profileId": "Standard User", "permissionName": name});
+    assert_eq!(
+        module_grant_problem(&prefix, &own, row("ACC_EXAMPLE__USE").as_object().unwrap()),
+        None
+    );
+    for name in [
+        "ACC_EXAMPLE__ADMIN",
+        "ACC_EXAMPLE__UNDECLARED",
+        "MANAGE_USERS",
+        "OTHER__USE",
+        "",
+    ] {
+        assert!(
+            module_grant_problem(&prefix, &own, row(name).as_object().unwrap()).is_some(),
+            "{name}"
         );
     }
 }
@@ -849,6 +892,13 @@ fn route_widening_table() {
             json!({"path": "/plans"}),
             json!({"path": "/plans/*"}),
         ),
+        (
+            "a newly listed request header (kn-dev spec p5/14 C4)",
+            json!([with(json!({"requestHeaders": ["MCP-Protocol-Version"]}))]),
+            "/routes/0",
+            json!({"requestHeaders": []}),
+            json!({"requestHeaders": ["MCP-Protocol-Version"]}),
+        ),
     ] {
         assert_eq!(
             widened(after),
@@ -888,6 +938,41 @@ fn route_widening_table() {
             "{name}"
         );
     }
+    // Kn-dev spec p5/14 C4: a removed request header, or one listed again in another case,
+    // widens nothing; a header added beside them does.
+    let listing = routes_file(json!([with(
+        json!({"requestHeaders": ["MCP-Protocol-Version", "X-Trace"]})
+    )]));
+    for (name, after) in [
+        (
+            "a removed request header",
+            json!([with(json!({"requestHeaders": ["X-Trace"]}))]),
+        ),
+        ("every request header removed", json!([base])),
+        (
+            "a request header in another case",
+            json!([with(json!({"requestHeaders": ["mcp-protocol-version", "X-Trace"]}))]),
+        ),
+    ] {
+        assert_eq!(
+            route_widening(Some(&listing), Some(&routes_file(after))),
+            Vec::<Value>::new(),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        route_widening(
+            Some(&listing),
+            Some(&routes_file(json!([with(
+                json!({"requestHeaders": ["X-Trace", "X-Hint"]})
+            )])))
+        ),
+        vec![
+            json!({"kind": "capability", "file": "module-routes.json", "pointer": "/routes/0",
+            "before": {"requestHeaders": ["MCP-Protocol-Version", "X-Trace"]},
+            "after": {"requestHeaders": ["X-Trace", "X-Hint"]}})
+        ]
+    );
     // A version that drops the file widens nothing; a first file widens with every route.
     assert!(route_widening(Some(&old), None).is_empty());
     assert_eq!(route_widening(None, Some(&old)).len(), 1);
@@ -1121,4 +1206,54 @@ fn widening_table_delegated() {
     );
     assert_eq!(added[0]["after"]["actsFor"], "caller");
     assert!(route_widening(Some(&routes_file(json!([acting]))), Some(&routes_file(json!([plain])))).is_empty());
+}
+
+/// Kn-dev spec p5/14 C5: adding `permissions.delegated.userCollections`, or an action to it,
+/// widens (`kind: object` at its `actions`); the same or fewer actions do not. Its consent entry is
+/// consent, so it moves the digest.
+#[test]
+fn user_collections_widens() {
+    let manifest = |user: Option<Value>| {
+        let mut delegated = json!({"objects": [{"collection": "users", "actions": ["read"]}]});
+        if let Some(user) = user {
+            delegated["userCollections"] = json!({"actions": user});
+        }
+        json!({"permissions": {"delegated": delegated}})
+    };
+    let none = manifest(None);
+    let read = manifest(Some(json!(["read"])));
+    let all = manifest(Some(json!(["read", "create", "edit", "delete"])));
+    let found = |before: &Value, after: &Value| widened(&side(before, None, "tenant"), &side(after, None, "tenant"));
+    let added = found(&none, &read);
+    assert_eq!(added.len(), 1, "{added:?}");
+    assert_eq!(added[0]["kind"], "object");
+    assert_eq!(added[0]["pointer"], "/permissions/delegated/userCollections/actions");
+    assert_eq!(added[0]["before"], Value::Null);
+    assert_eq!(added[0]["after"], json!({"actions": ["read"]}));
+    let more = found(&read, &all);
+    assert_eq!(more.len(), 1, "{more:?}");
+    assert_eq!(more[0]["before"], json!({"actions": ["read"]}));
+    assert_eq!(
+        more[0]["after"],
+        json!({"actions": ["read", "create", "edit", "delete"]})
+    );
+    assert!(found(&all, &all).is_empty(), "the same actions widen nothing");
+    assert!(found(&all, &read).is_empty(), "fewer actions are no widening");
+    assert!(found(&read, &none).is_empty(), "dropping it is no widening");
+    // Through the consent, it is part of the digest.
+    let file = vectors();
+    let plan = &file["plans"].as_array().unwrap()[0];
+    let mut assembly = assembly_of(&plan["input"]);
+    let mut consent = assembly.consent.clone();
+    consent["delegated"] = json!({"system": [{"name": "API_ACCESS"}], "objects": [], "fields": []});
+    assembly.consent = consent.clone();
+    let without = assembly.finish().digest;
+    consent["delegated"]["userCollections"] = json!({
+        "kind": "userCollections",
+        "actions": ["read"],
+        "dataWide": true,
+        "disclosure": grants::USER_COLLECTIONS_DISCLOSURE,
+    });
+    assembly.consent = consent;
+    assert_ne!(assembly.finish().digest, without);
 }

@@ -119,9 +119,10 @@ fn kernel_matches_reference() {
                 field_mut(&mut expected, "name").insert("unique".into(), json!(true));
                 field_mut(&mut expected, "isSystem").insert("systemMaintained".into(), json!(true));
                 // Kn-dev spec p4/02 C15: the service profile's flag is new; kn-dev spec p5/01
-                // C6: so is the delegation profile's.
+                // C6: so is the delegation profile's, and kn-dev spec p5/14 C5 its user
+                // collections.
                 let profiles = reference_shape(&kernel(&registry, "profiles"));
-                for name in ["servicePrincipal", "delegation"] {
+                for name in ["servicePrincipal", "delegation", "delegatedUserCollections"] {
                     let flag = profiles["fields"]
                         .as_array()
                         .unwrap()

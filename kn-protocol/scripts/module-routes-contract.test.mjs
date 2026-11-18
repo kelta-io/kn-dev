@@ -8,7 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js'
 import addFormats from 'ajv-formats'
 import YAML from 'yaml'
 
-import { compile, isPassiveMediaType } from './module-routes.mjs'
+import { compile, isPassiveMediaType, isRefusedRequestHeader } from './module-routes.mjs'
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'))
 const ajv = new Ajv2020({ strict: false, allErrors: true })
@@ -85,6 +85,10 @@ test('the plan lists a route capability with its disclosure, and a route widenin
   const { disclosure: _none, ...plain } = { ...annexB, auth: 'required', permission: 'ACC_BILLING__VIEW' }
   assert.equal(capability(plain), true)
   assert.equal(capability({ ...annexB, cors: 'upstream' }), false)
+  // kn-dev spec p5/14 C4: a route's listed request headers are consented to.
+  assert.equal(capability({ ...plain, requestHeaders: ['MCP-Protocol-Version'] }), true, JSON.stringify(capability.errors))
+  assert.equal(capability({ ...plain, requestHeaders: [] }), false)
+  assert.equal(capability({ ...plain, requestHeaders: ['X_Bad'] }), false)
   const widened = { kind: 'capability', file: 'module-routes.json', pointer: '/routes/5', before: { auth: 'required', permission: 'API_ACCESS' }, after: { auth: 'public', permission: null } }
   assert.equal(widening(widened), true, JSON.stringify(widening.errors))
   assert.equal(widening({ ...widened, file: 'routes.json' }), false)
@@ -146,4 +150,11 @@ test('the error catalog holds the route codes with their statuses (§7)', () => 
   assert.match(text('INVALID_PACKAGE'), /`ROUTES`/)
   assert.match(text('INVALID_PACKAGE'), /`routes\.json` or `route-policies\.cedar`/)
   assert.match(catalog.findings.find((f) => f.code === 'MODULE_CAPABILITY_UNSUPPORTED').description, /`module-routes\.json`/)
+})
+
+test('a route lists no credential, framing or platform header (kn-dev spec p5/14 C4)', () => {
+  for (const name of ['Authorization', 'kn-assertion', 'X-Forwarded-Host', 'Accept', 'Last-Event-ID', 'Sec-Fetch-Site', 'X-CSRF-Token', 'X-Api-Key', 'X-Auth-User', 'Mcp-Session-Id', 'Set-Cookie', 'Origin', 'Referer', 'Priority', 'Range', 'If-Unmodified-Since', 'Accept-Encoding', 'TE', 'Expect', 'Content-Length']) {
+    assert.equal(isRefusedRequestHeader(name), true, name)
+  }
+  for (const name of ['MCP-Protocol-Version', 'X-Trace-Hint', 'X-Keyboard', 'Author']) assert.equal(isRefusedRequestHeader(name), false, name)
 })

@@ -340,6 +340,196 @@ fn either_profile_change_recompiles() {
     );
 }
 
+/// A delegation profile with `userCollections` (kn-dev spec p5/14 C5) and nothing else.
+fn user_collections(actions: Crud) -> ProfileInput {
+    ProfileInput {
+        user_collections: actions,
+        ..ProfileInput::default()
+    }
+}
+
+fn system_collection(id: Uuid, name: &str) -> CollectionInput {
+    let mut collection = collection(id, None);
+    collection.access.name = name.into();
+    collection.access.system = true;
+    // A permission list no profile holds, so only an object grant opens it.
+    collection.access.read_permission = Some(vec!["MANAGE_WORKFLOWS".into()]);
+    collection.access.write_permission = Some(vec!["MANAGE_WORKFLOWS".into()]);
+    collection
+}
+
+/// Kn-dev spec p5/14 C5: `userCollections` grants its actions on every user collection, a
+/// collection created after the install included (the next compile sees it); the caller's side
+/// still decides each one.
+#[test]
+fn user_collections_covers_a_new_collection() {
+    let (first, later) = (Uuid::now_v7(), Uuid::now_v7());
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let caller_grants =
+        |ids: &[Uuid]| -> Vec<(Uuid, Crud)> { ids.iter().map(|id| (*id, crud(true, true, true, true))).collect() };
+    let before = input(
+        vec![collection(first, None)],
+        BTreeMap::from([
+            (own, profile(&[], &caller_grants(&[first]))),
+            (delegated, user_collections(crud(false, true, true, false))),
+        ]),
+    );
+    let compiled = Compiled::compile(&before).unwrap();
+    let acting = caller(before.tenant, own, Some(delegated));
+    let decide =
+        |compiled: &Compiled, id, action| compiled.decide(Subject::User(&acting), id, action).unwrap().allows();
+    assert!(decide(&compiled, first, Action::Read) && decide(&compiled, first, Action::Edit));
+    assert!(
+        !decide(&compiled, first, Action::Create) && !decide(&compiled, first, Action::Delete),
+        "only the declared actions"
+    );
+    // A collection the tenant adds later: the recompiled bundle covers it with no new consent.
+    let mut after = input(
+        vec![collection(first, None), collection(later, None)],
+        BTreeMap::from([
+            (own, profile(&[], &caller_grants(&[first, later]))),
+            (delegated, user_collections(crud(false, true, true, false))),
+        ]),
+    );
+    after.tenant = before.tenant;
+    let compiled = Compiled::compile(&after).unwrap();
+    assert!(decide(&compiled, later, Action::Read) && decide(&compiled, later, Action::Edit));
+    assert!(!decide(&compiled, later, Action::Delete));
+    // The caller still decides: a collection the caller cannot read stays closed.
+    let mut narrow = after.clone();
+    narrow.profiles.insert(own, profile(&[], &caller_grants(&[first])));
+    let compiled = Compiled::compile(&narrow).unwrap();
+    assert!(!decide(&compiled, later, Action::Read), "never beyond the caller");
+    // A caller who reads every data collection by a catalog permission reaches it too.
+    let mut wide = after.clone();
+    wide.profiles.insert(own, profile(&["VIEW_ALL_DATA"], &[]));
+    let compiled = Compiled::compile(&wide).unwrap();
+    assert!(decide(&compiled, later, Action::Read) && !decide(&compiled, later, Action::Edit));
+    // Without it, the delegation side grants nothing there.
+    let mut without = after;
+    without.profiles.insert(delegated, profile(&[], &[]));
+    let compiled = Compiled::compile(&without).unwrap();
+    assert!(!decide(&compiled, later, Action::Read));
+}
+
+/// Kn-dev spec p5/14 C5: `userCollections` never covers a system collection; that keeps needing
+/// its own `objects` entry on the delegation side.
+#[test]
+fn never_a_system_collection() {
+    let (users, items) = (Uuid::now_v7(), Uuid::now_v7());
+    let (own, delegated, listed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let mut with_object = user_collections(crud(true, true, true, true));
+    with_object.objects.insert(users, crud(false, true, false, false));
+    let input = input(
+        vec![system_collection(users, "users"), collection(items, None)],
+        BTreeMap::from([
+            (
+                own,
+                profile(
+                    &[],
+                    &[
+                        (users, crud(true, true, true, true)),
+                        (items, crud(true, true, true, true)),
+                    ],
+                ),
+            ),
+            (delegated, user_collections(crud(true, true, true, true))),
+            (listed, with_object),
+        ]),
+    );
+    let compiled = Compiled::compile(&input).unwrap();
+    let acting = caller(input.tenant, own, Some(delegated));
+    let decide =
+        |principal: &Principal, id, action| compiled.decide(Subject::User(principal), id, action).unwrap().allows();
+    for action in Action::ALL {
+        assert!(decide(&acting, items, action), "{action:?} on a user collection");
+        assert!(!decide(&acting, users, action), "{action:?} on a system collection");
+    }
+    let with = caller(input.tenant, own, Some(listed));
+    assert!(decide(&with, users, Action::Read), "its objects entry grants the read");
+    assert!(!decide(&with, users, Action::Edit), "and nothing more");
+}
+
+/// Kn-dev spec p5/14 C5: `userCollections` makes every field `VISIBLE` on the delegation side, so
+/// each field's visibility is the caller's: a field hidden or read-only for the caller stays so.
+#[test]
+fn caller_side_still_decides_fields() {
+    // The users definition's fields, served as a user collection's (the field compile reads a
+    // collection's fields from its definition).
+    let files: Vec<(&str, &str)> = core_model::package::CORE_FILES
+        .iter()
+        .filter(|(path, _)| !path.starts_with("platform/"))
+        .copied()
+        .collect();
+    let package = core_model::Package::parse(
+        &files,
+        &core_model::kernel::collections(),
+        core_model::package::CORE_VERSION,
+    )
+    .unwrap();
+    let registry = core_model::SystemCollectionRegistry::build(
+        package,
+        Vec::new(),
+        &[],
+        core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT,
+    )
+    .unwrap();
+    let definition = registry.get("users").unwrap().clone();
+    let id = Uuid::now_v7();
+    let mut data = collection(id, None);
+    data.access.name = "users".into();
+    let ids: BTreeMap<String, Uuid> = definition
+        .fields
+        .iter()
+        .map(|field| (field.name().to_owned(), Uuid::now_v7()))
+        .collect();
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let mut caller_profile = profile(&[], &[(id, crud(true, true, true, true))]);
+    caller_profile.field_grants.insert(ids["email"], Visibility::Hidden);
+    caller_profile
+        .field_grants
+        .insert(ids["firstName"], Visibility::ReadOnly);
+    let mut input = input(
+        vec![data],
+        BTreeMap::from([
+            (own, caller_profile),
+            (delegated, user_collections(crud(false, true, true, false))),
+        ]),
+    );
+    input.field_rows = ids
+        .iter()
+        .map(|(name, field)| crate::compiler::FieldRow {
+            id: *field,
+            collection: id,
+            name: name.clone(),
+            active: true,
+        })
+        .collect();
+    let served = BTreeMap::from([(id, definition)]);
+    let table = crate::field_access::compile(&mut input, &served, &BTreeMap::new()).unwrap();
+    let side_fields = table.profile(delegated).unwrap();
+    assert!(
+        side_fields.reads("users"),
+        "the delegation side reads the user collection"
+    );
+    assert!(
+        side_fields.access("users").is_open(),
+        "every field VISIBLE on the delegation side"
+    );
+    let acting = caller(input.tenant, own, Some(delegated));
+    let met = fields(&table, &acting).unwrap();
+    assert!(met.reads("users"));
+    let access = met.access("users");
+    assert_eq!(access.visibility("email"), Visibility::Hidden);
+    assert_eq!(access.visibility("firstName"), Visibility::ReadOnly);
+    assert_eq!(access.visibility("lastName"), Visibility::Visible);
+    assert_eq!(
+        *met,
+        *table.profile(own).unwrap(),
+        "the caller's own decisions, unchanged"
+    );
+}
+
 /// C11: one choke point. Every raw read of a caller's profile in a source file is either the
 /// delegated read itself, a read of someone who is not the request's caller, or a path a
 /// delegated request never reaches; a new one fails here until it is reviewed and listed.

@@ -6,6 +6,7 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod native_installs;
 mod platform_content;
 mod route_calls;
 mod routes;

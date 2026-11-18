@@ -1,0 +1,202 @@
+//! An MCP server for AI agents that act as the signed-in user (kn-dev spec p5/14): record tools
+//! and collection resources generated from the caller's view of the tenant. A `tenant`-tier
+//! native distribution module on `kn-module` (C1, C6): a tenant admin installs it, core calls its
+//! one route `mcp` at its native address for that install (C2), and every tool reaches the
+//! platform API with the caller's delegated token (C11–C14). It holds no data and opens no
+//! database (C20).
+pub mod catalog;
+pub mod cli;
+pub mod config;
+pub mod metrics;
+pub mod migrate;
+pub mod package;
+pub mod platform;
+pub mod resources;
+pub mod settings;
+pub mod tools;
+pub mod transport;
+pub mod wiring;
+
+#[cfg(test)]
+mod conformance_tests;
+#[cfg(test)]
+mod route_harness;
+
+use kn_config::Bootstrap;
+use kn_module::installs::KeyRefresh;
+use kn_nats::{Nats, NatsOptions};
+use kn_service::{BoxError, BuildInfo, Service};
+use kn_settings::{HttpLayers, Settings};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// The service inventory name in split and all-in-one processes.
+pub const SERVICE_NAME: &str = "mcp";
+/// Services hosted by the split binary.
+pub const SERVICE_NAMES: &[&str] = &[SERVICE_NAME];
+/// Split executable build identity.
+pub const BUILD: BuildInfo = BuildInfo {
+    name: "kn-mcp",
+    version: env!("CARGO_PKG_VERSION"),
+};
+
+/// The settings client's request deadline (rule 8).
+const CORE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Builds the module service, the same in both topologies (C20, C21). It opens no database: the
+/// version is registered by the migrate command alone, so there is no startup version check;
+/// `migrate_command` is kept for the uniform service signature.
+///
+/// # Errors
+/// A client cannot be set up.
+pub fn service(
+    bootstrap: &Bootstrap,
+    config: &config::Config,
+    topology: config::Topology,
+    binary: &'static str,
+    migrate_command: &'static str,
+) -> Result<Service, BoxError> {
+    let _ = migrate_command;
+    let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
+    let layers = Arc::new(HttpLayers::new(
+        &config.core_url,
+        bootstrap.internal_token.clone(),
+        settings::PREFIXES.iter().map(|p| (*p).to_owned()).collect(),
+        CORE_TIMEOUT,
+    )?);
+    let settings = settings::McpSettings::new(Settings::new(layers, settings::fallback_registry()));
+    let tenants = Arc::new(wiring::CoreTenants::new(
+        config.core_url.clone(),
+        bootstrap.internal_token.clone(),
+    )?);
+    let (keys, refresh) = KeyRefresh::channel();
+    let loaded = Arc::new(AtomicBool::new(false));
+    let parts = Arc::new(wiring::ModuleParts {
+        config: config.clone(),
+        internal_token: bootstrap.internal_token.clone(),
+        settings: settings.clone(),
+        loaded: loaded.clone(),
+        mcp: transport::Mcp::new(&package::version()),
+        tenants,
+        refresh: Mutex::new(Some(refresh)),
+        slot: wiring::Slot::default(),
+    });
+    let mut service = Service::new(SERVICE_NAME, wiring::routes(parts.clone()))
+        .timings(wiring::timings(&settings))
+        .before_ready_task(wiring::config_task(nats.clone(), settings, keys, loaded))
+        .startup_task(wiring::module_task(parts))
+        .health_check(wiring::health(nats.clone()))
+        .shutdown_step(wiring::shutdown(nats));
+    if topology == config::Topology::Split
+        && let Some(address) = config.probe_listen
+    {
+        service = service.intake(wiring::health_listener(address));
+    }
+    Ok(service)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use serde_json::Value;
+
+    /// The routes file in kn-protocol `modules/kn-mcp/package/`.
+    const ROUTES: &str = include_str!("../module/package/module-routes.json");
+    /// The module settings file in kn-protocol `modules/kn-mcp/package/`.
+    const SETTINGS: &str = include_str!("../module/package/module-settings.json");
+    /// The bound of a route call's signed `route.settings` claim (spec p4/12 C33): 8 KiB.
+    const ROUTE_SETTINGS_BYTES: usize = 8 * 1024;
+
+    /// Every route this binary has ever served: key, path, methods, kind. A release may add to
+    /// it, never change or drop an entry (spec C1: one binary serves every installed version).
+    const SERVED: &[(&str, &str, &[&str], &str)] = &[("mcp", "/", &["GET", "POST"], "sse")];
+
+    /// C6, C7: the version files the module serves pack to kn-protocol's package, and the
+    /// manifest and routes are kn-protocol's.
+    #[test]
+    fn version_files() {
+        let packed = kn_module::pack::pack(&crate::package::version_files(), None).unwrap();
+        assert_eq!(packed.package_bytes(), crate::package::PACKAGE);
+        let registered: Value = serde_json::from_slice(crate::package::MANIFEST).unwrap();
+        assert_eq!(packed.manifest()["package"], registered["package"]);
+        let routes = packed.module_routes().unwrap().unwrap();
+        let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["mcp"]);
+        assert_eq!(crate::package::file("module-routes.json"), ROUTES);
+    }
+
+    /// C1: the route table only grows from one release to the next.
+    #[test]
+    fn route_table_only_grows() {
+        let routes: Value = serde_json::from_str(ROUTES).unwrap();
+        let routes = routes["routes"].as_array().unwrap();
+        for (key, path, methods, kind) in SERVED {
+            let route = routes
+                .iter()
+                .find(|route| route["key"] == *key)
+                .unwrap_or_else(|| panic!("the route {key} is gone"));
+            assert_eq!(route["path"], *path, "{key}: path");
+            assert_eq!(route["kind"], *kind, "{key}: kind");
+            let now: Vec<&str> = route["methods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m.as_str().unwrap())
+                .collect();
+            for method in *methods {
+                assert!(now.contains(method), "{key}: {method} is gone from {now:?}");
+            }
+        }
+    }
+
+    /// C17: the package's `module-settings.json` passes core's checks (module-settings.v1),
+    /// with its three settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// upper case.
+    #[test]
+    fn module_settings_parse() {
+        let definitions = core_modules::module_settings::parse(SETTINGS, ROUTE_SETTINGS_BYTES)
+            .unwrap_or_else(|problem| panic!("{problem:?}"));
+        let keys: Vec<&str> = definitions.iter().map(|d| d.key.as_str()).collect();
+        assert_eq!(
+            keys,
+            ["max-result-bytes", "max-collections", "instructions"]
+        );
+        let defaults = core_modules::module_settings::defaults(&definitions);
+        assert_eq!(defaults["max-result-bytes"], 1_048_576);
+        assert_eq!(defaults["max-collections"], 500);
+        assert_eq!(defaults["instructions"], Value::Null);
+    }
+
+    /// C17: the largest settings object fits the signed `route.settings` bound. The widest
+    /// 1000-character `instructions` is a control character, which JSON escapes to six bytes
+    /// (`\u0001`); a four-byte UTF-8 character and a two-byte escape (`\\`) are narrower.
+    #[test]
+    fn instructions_fit_the_route_settings_bound() {
+        let definitions =
+            core_modules::module_settings::parse(SETTINGS, ROUTE_SETTINGS_BYTES).unwrap();
+        let largest = serde_json::json!({
+            "max-result-bytes": 4_194_304,
+            "max-collections": 2000,
+            "instructions": "\u{1}".repeat(1000),
+        });
+        let values = largest.as_object().unwrap().clone();
+        assert!(
+            core_modules::module_settings::check_values(&definitions, &values).is_empty(),
+            "the largest values are valid"
+        );
+        let size = serde_json::to_vec(&largest).unwrap().len();
+        assert!(size <= ROUTE_SETTINGS_BYTES, "{size} bytes");
+        for widest in ["\\", "\u{1D11E}", "\u{1}"] {
+            let mut values = values.clone();
+            values.insert("instructions".to_owned(), widest.repeat(1000).into());
+            assert!(core_modules::module_settings::check_values(&definitions, &values).is_empty());
+            let size = serde_json::to_vec(&values).unwrap().len();
+            assert!(size <= ROUTE_SETTINGS_BYTES, "{widest:?}: {size} bytes");
+        }
+        // One character more is refused, so nothing wider can be stored.
+        let mut over = values;
+        over.insert("instructions".to_owned(), "a".repeat(1001).into());
+        assert!(!core_modules::module_settings::check_values(&definitions, &over).is_empty());
+    }
+}

@@ -496,6 +496,18 @@ same_job() { [[ "$(jq -r .workflow.runId "$T/out/split/run-1/meta.json")" == "$(
 check "a local pair passes" code_is 0
 check "  and its two runs carry one local run id (one job for merge)" same_job
 
+# Spec p5/14 C22: the fixtures install kn-mcp in tenant A once, from Phase 5: plan, then apply
+# with the plan's digest, as tenant A's admin, and nothing when it is installed. fixtures.sh needs
+# a stack, so its kn-mcp step is checked by its text.
+FIXTURES="$ROOT/acceptance/gate/fixtures.sh"
+mcp_step() { sed -n '/^# --- 9\. kn-mcp/,/^# --- the file/p' "$FIXTURES"; }
+in_mcp_step() { grep -qF -- "$1" <<<"$(mcp_step)"; }
+check "fixtures: kn-mcp's install is a Phase 5 step" in_mcp_step 'if ((KN_PHASE >= 5)); then'
+check "  as tenant A's admin" bash -c '! grep -E "\bapi [^a]" <<<"$0" | grep -q .' "$(mcp_step)"
+check "  writes nothing when it is installed" in_mcp_step 'is already installed in tenant'
+check "  plans the install" in_mcp_step '/api/tenant-module-plans'
+check "  applies it with the plan's digest" in_mcp_step 'planDigest: $d'
+
 if ((failures > 0)); then
   printf '%s failed\n' "$failures"
   exit 1

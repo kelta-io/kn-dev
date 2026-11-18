@@ -161,6 +161,8 @@
 /kn-observability/ui/ @cklinker
 # spec p5/17: the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26).
 /kn-protocol/modules/kn-observability/ui/ @cklinker
+# spec p5/14: kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do
+/kn-mcp/crates/ @cklinker
 # spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list
 /kn-notify/crates/kn-notify/src/unsubscribe/ @cklinker
 # spec p5/13: the SNS signature verifier: the only authenticator of a public route that writes a tenant's suppression list

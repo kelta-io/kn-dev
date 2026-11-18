@@ -1,0 +1,20 @@
+[
+  {
+    "topic": "api",
+    "title": "The record API",
+    "description": "How list_records reads: filters and their operators, sort, sparse fields, include, pages and their clamps, and the error envelope.",
+    "file": "api.md"
+  },
+  {
+    "topic": "records",
+    "title": "Records",
+    "description": "The record form: attributes, relationships, the four audit fields and reading a record by its display value.",
+    "file": "records.md"
+  },
+  {
+    "topic": "collections",
+    "title": "Collection schemas",
+    "description": "Reading a collection's JSON Schema: x-kn-type, x-kn-ref, readOnly, required and picklists.",
+    "file": "collections.md"
+  }
+]

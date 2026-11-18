@@ -124,6 +124,7 @@ Profiles · table `profile` · kernel · kind `config` · tenancy `tenant` · na
 | `isSystem` | `BOOLEAN` | `is_system` | system-maintained, default `false` | Whether the row ships with the platform and cannot be deleted. |
 | `servicePrincipal` | `BOOLEAN` | `service_principal` | system-maintained, default `false` | Whether the profile is a module install's service profile, which only its module changes. |
 | `delegation` | `BOOLEAN` | `delegation` | system-maintained, default `false` | Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it. |
+| `delegatedUserCollections` | `JSON` | `delegated_user_collections` | system-maintained | On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it. |
 
 ## `collections`
 

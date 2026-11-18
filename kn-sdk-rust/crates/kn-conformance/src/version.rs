@@ -413,6 +413,15 @@ impl Version {
         out
     }
 
+    /// The manifest's `tier` (`platform` or `tenant`), when it has one.
+    pub fn tier(&self) -> Option<String> {
+        self.manifest
+            .as_ref()
+            .and_then(|manifest| manifest.get("tier"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    }
+
     /// What the version declares.
     pub fn declared(&self) -> Declared {
         let Some(manifest) = &self.manifest else {

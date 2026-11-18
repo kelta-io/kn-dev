@@ -77,6 +77,12 @@ impl InstallCall {
     pub fn had_failures(&self) -> bool {
         self.health.is_some()
     }
+
+    /// Whether this is a tenant's install of a native distribution version (kn-dev spec p5/14 C1):
+    /// no base URL on either row, so no consented URL to compare and no breaker or health probe.
+    pub fn is_native(&self) -> bool {
+        self.install.base_url.is_none() && crate::seed::version_installs_natively(&self.version)
+    }
 }
 
 fn same_base(consented: Option<&str>, version: Option<&str>) -> bool {
@@ -90,7 +96,8 @@ fn same_base(consented: Option<&str>, version: Option<&str>) -> bool {
 }
 
 /// C27, in order: the install is `active`; its breaker is closed; the version's base URL is the
-/// one the last apply consented to (the install row's, which only an apply writes).
+/// one the last apply consented to (the install row's, which only an apply writes). A native
+/// install has no base URL to consent to (kn-dev spec p5/14 C1).
 ///
 /// # Errors
 /// The first refusal.
@@ -103,7 +110,7 @@ pub fn admit(call: &InstallCall) -> Result<(), Refusal> {
             retry_at: row.retry_at(),
         });
     }
-    if !same_base(call.install.base_url.as_deref(), call.version.base_url.as_deref()) {
+    if !call.is_native() && !same_base(call.install.base_url.as_deref(), call.version.base_url.as_deref()) {
         tracing::error!(
             install = %call.install.id,
             module = %call.install.module_id,

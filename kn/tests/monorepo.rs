@@ -16,6 +16,7 @@ const IMAGE_BINARIES: &[&str] = &[
     "kn-edge",
     "kn-notify",
     "kn-observability",
+    "kn-mcp",
 ];
 
 fn root() -> PathBuf {
@@ -84,6 +85,7 @@ fn one_cargo_graph() {
         "kn-edge",
         "kn-notify",
         "kn-observability",
+        "kn-mcp",
     ] {
         let dir = root.join(area);
         for f in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"] {

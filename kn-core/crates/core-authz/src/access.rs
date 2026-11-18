@@ -91,7 +91,7 @@ impl Crud {
         }
     }
 
-    fn set(&mut self, action: Action) {
+    pub(crate) fn set(&mut self, action: Action) {
         match action {
             Action::Read => self.read = true,
             Action::Create => self.create = true,
@@ -363,7 +363,17 @@ pub async fn load(
         // Kn-dev spec p5/01 C11: a delegated request's object grants are both sides', and each
         // field's visibility is the stricter of the two.
         if let Some(delegation) = principal.delegation {
-            let (objects, fields) = profile_grants(tx, tenant, delegation.profile_id).await?;
+            let (mut objects, fields) = profile_grants(tx, tenant, delegation.profile_id).await?;
+            // Kn-dev spec p5/14 C5: the delegation side's actions on every user collection.
+            let user = user_collections(tx, tenant, delegation.profile_id).await?;
+            for collection in collections.iter().filter(|c| !c.system) {
+                let crud = objects.entry(collection.name.clone()).or_default();
+                for action in Action::ALL {
+                    if user.allows(action) {
+                        crud.set(action);
+                    }
+                }
+            }
             grants.objects = meet_objects(&grants.objects, &objects);
             grants.fields = meet_fields(&grants.fields, &fields);
         }
@@ -397,6 +407,31 @@ async fn profile_grants(
         }
     }
     Ok((objects, fields))
+}
+
+/// A delegation profile's `delegatedUserCollections` (kn-dev spec p5/14 C5); none on any other
+/// profile, and an unknown word grants nothing.
+async fn user_collections(tx: &mut TenantTx<'_>, tenant: Uuid, profile: Uuid) -> Result<Crud, sqlx::Error> {
+    let stored: Option<Value> = sqlx::query_scalar(
+        "SELECT delegated_user_collections FROM profile WHERE tenant_id = $1 AND id = $2 AND delegation",
+    )
+    .bind(tenant)
+    .bind(profile)
+    .fetch_optional(tx.conn())
+    .await?
+    .flatten();
+    let mut crud = Crud::default();
+    for action in stored
+        .as_ref()
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(Action::from_word)
+    {
+        crud.set(action);
+    }
+    Ok(crud)
 }
 
 /// Each collection's actions both sides grant (kn-dev spec p5/01 C11).

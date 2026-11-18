@@ -76,7 +76,7 @@ async fn wait_for_reads(h: &Harness, head: bool) {
     let mut admin = h.tdb.admin().await;
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            let query = if head { "SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1" } else { "SELECT id, service_principal, delegation FROM profile WHERE tenant_id = $1 ORDER BY id" };
+            let query = if head { "SELECT a.revision, t.status FROM authz_revision a JOIN tenant t ON t.id = a.tenant_id WHERE a.tenant_id = $1" } else { core_authz::loader::PROFILES };
             let blocked: i64 = sqlx::query_scalar("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = $1").bind(query)
                 .fetch_one(&mut admin).await.unwrap();
             // The production process plus both independent subscription/controller replicas.

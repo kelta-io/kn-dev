@@ -643,7 +643,7 @@ export type ModuleVersion = {
 /**
  * Module routes file v1 (module-routes.json)
  *
- * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
+ * The file `module-routes.json` of a module version's package (kn-dev spec p4/06 C1): the HTTP routes, streams, sockets and inbound webhooks the module serves below its prefix `/{slug}/modules/{moduleId}`. Each entry declares its methods and either `auth: required` with a `permission`, or `auth: public` (an inbound webhook, which the module verifies itself). Nothing else is declared: the platform derives the edge route from each entry (C3: id `module.<moduleId>.<key>`, owner `module:<moduleId>`, target kn-core, CORS at the edge, the `module` response-header profile, no forwarded credentials, `timeouts.readMs` `timeoutMs + 5000`), and core makes the module call `{baseUrl}/routes{rest}` (`module/openapi.yaml` → Routes). Beyond this schema, kn-sdk-rust's `kn_routes::module::check` (and `scripts/module-routes.mjs` here) refuses a `key` used twice (`unique`), a path with a dot segment (`path`), and two routes a request could match with equal specificity (`ambiguous`, the route table's rule). A route may declare a redirect `answer` (kn-dev spec p4/12 C19): only a `required` `http` route whose methods are exactly `POST`, else the member is `notAllowed`. A route may declare `actsFor: "caller"` (kn-dev spec p5/01 C1): only a `required` route of `kind` `http` or `sse`, else the member is `notAllowed`. A route may list `requestHeaders` (kn-dev spec p5/14 C4): only a `required` route, else the member is `notAllowed`; a credential, framing or platform header name is `notAllowed` at its own pointer, and two names equal but for case are `uniqueItems`. A version whose package holds this file needs a manifest `baseUrl`. A distribution module's package never holds it; a fetched or registered version never holds the edge's `routes.json` or `route-policies.cedar` (C2). Not `edge-route.v1`'s `routesFile`, which only `kn migrate` reads from the distribution's seed. `schemas/module/examples/module-routes/` holds valid and invalid vectors with their expected problem and, for the valid ones, their derived routes.
  *
  * Source: `schemas/module/module-routes.v1.schema.json`.
  */
@@ -3311,7 +3311,29 @@ export type ModuleManifestPermissions = {
     visibility: "READ_ONLY" | "HIDDEN";
   })[];
   /** kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: "caller"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: "delegated"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`. */
-  delegated?: ModuleManifestGrantSet;
+  delegated?: ModuleManifestDelegatedGrantSet;
+};
+
+/**
+ * `permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5).
+ *
+ * Source: `schemas/module/manifest.v2.schema.json#/$defs/delegatedGrantSet`.
+ */
+export type ModuleManifestDelegatedGrantSet = {
+  system?: string[];
+  objects?: ({
+    collection: ModuleManifestCollectionName;
+    actions: ("read" | "create" | "edit" | "delete")[];
+  })[];
+  fields?: ({
+    collection: ModuleManifestCollectionName;
+    field: ModuleManifestFieldName;
+    visibility: "READ_ONLY" | "HIDDEN";
+  })[];
+  /** kn-dev spec p5/14 C5: the record actions the module may use for a caller on every user collection of the tenant (`collections.system = false`), now and later, every field `VISIBLE` on the delegation side; the caller's side still decides rows, owner scope, sharing and each field's visibility. Never a system collection, which keeps needing its `objects` entry. Allowed only in `permissions.delegated`, never in `permissions`. The consenting admin must hold a permission whose catalog `dataActions` has each action (`VIEW_ALL_DATA` for `read`, `MODIFY_ALL_DATA` for the writes, else `CONSENT_EXCEEDS_CALLER`); field bounds (c) and (d) of spec p4/03 C9 do not apply. */
+  userCollections?: {
+    actions: ("read" | "create" | "edit" | "delete")[];
+  };
 };
 
 /**
@@ -3419,6 +3441,8 @@ export type ModuleRoutesFileRoute = {
   kind?: "http" | "sse" | "ws";
   /** kn-dev spec p5/01 C1: the module acts for the signed-in caller. Core sends the call a delegated token (`auth_method` `delegated`: `sub` the caller, `act.sub` the install's principal; what the caller may do intersected with the install's `permissions.delegated`) as `Kn-Access-Token` in place of the principal token, and the call's `route` claim carries `actsFor`. Only on a `required` route of `kind` `http` or `sse`: on a `public` or `ws` route the member is `notAllowed`. The derived edge route carries it, so the edge signs the source credential (and admits a PAT on an acting `sse` route). The plan shows it; an upgrade that adds it widens consent. */
   actsFor?: "caller";
+  /** kn-dev spec p5/14 C4: request headers core forwards to the module beside kn-dev spec p4/06 C14's allowlist, each when the request carries it exactly once with a value of at most 256 bytes of visible ASCII and spaces (else that header is dropped). Names compare case-insensitively and must be distinct. Only on a `required` route: on a `public` route the member is `notAllowed`. Beyond this schema, `kn_routes::module::check` (and `scripts/module-routes.mjs`) refuses, `notAllowed` at `/routes/<n>/requestHeaders/<i>`, a name C14 strips from a `public` route, a name of the `required` allowlist, a name matching `Sec-*`, `*-Token`, `*-Key`, `*-Auth*`, `*Session*` or `*Cookie*`, and `Origin`, `Referer`, `Priority`, `Range`, `If-*`, `Accept-Encoding`, `TE`, `Expect` and `Content-Length`. The derived edge route does not carry it: the edge passes end-to-end headers already. The plan lists it in the route's consent capability, and an upgrade that lists a new name widens consent. */
+  requestHeaders?: string[];
   /** The call's deadline (C17): the whole answer of an `http` call, the status line or handshake of a stream. */
   timeoutMs?: number;
   /** The request body cap; core also applies `modules.routes.max-body-bytes`. */
@@ -3472,6 +3496,10 @@ export type TenantModuleGrants = {
     field: ModuleManifestFieldName;
     visibility: "READ_ONLY" | "HIDDEN";
   })[];
+  /** (kn-dev spec p5/14 C5) Only in `delegatedGrants`, and only when the manifest declares `permissions.delegated.userCollections`: its actions in the order read, create, edit, delete, on every user collection of the tenant. Stored as the delegation profile's `delegatedUserCollections`. Never in a principal's own `grants`. */
+  userCollections?: {
+    actions: ("read" | "create" | "edit" | "delete")[];
+  };
 };
 
 /**
@@ -3685,6 +3713,19 @@ export type TenantModulePlanSystemGrant = {
   own: boolean;
 };
 
+/**
+ * (kn-dev spec p5/14 C5) The manifest's `permissions.delegated.userCollections`: those record actions on every user collection of the tenant, now and later, for each signed-in caller, never beyond what the caller may do. Absent when the manifest has none. Adding it or an action widens (`kind: object`, `pointer` `/permissions/delegated/userCollections/actions`). The consenting admin holds a permission whose `dataActions` has each action, else `CONSENT_EXCEEDS_CALLER` with `meta.grant` `{userCollections: <action>}`.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/userCollectionsGrant`.
+ */
+export type TenantModulePlanUserCollectionsGrant = {
+  kind: "userCollections";
+  /** In the manifest's order. */
+  actions: ("read" | "create" | "edit" | "delete")[];
+  dataWide: true;
+  disclosure: "This module may use these record actions on every collection of this workspace that is not a system collection, including collections created later, for each signed-in caller, never beyond what the caller may do.";
+};
+
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/objectGrant`. */
 export type TenantModulePlanObjectGrant = {
   collection: ModuleManifestCollectionName;
@@ -3757,6 +3798,8 @@ export type TenantModulePlanRouteCapability = {
   disclosure?: string;
   /** (kn-dev spec p5/01 C3) Present on an acting route: the module answers it with the caller's own access, limited to `consent.delegated`. An upgrade whose route gains it widens (`kind: capability`, `pointer` `/routes/<n>`, `before.actsFor` null, `after.actsFor` `caller`). */
   actsFor?: "caller";
+  /** (kn-dev spec p5/14 C4) Present when the route lists `requestHeaders`: the caller's request headers the module receives beside the fixed allowlist, as declared. An upgrade whose route lists a name it did not list before (compared case-insensitively) widens (`kind: capability`, `pointer` `/routes/<n>`, `before.requestHeaders` and `after.requestHeaders` the lists, `[]` when absent). */
+  requestHeaders?: string[];
 };
 
 /**
@@ -3890,11 +3933,12 @@ export type TenantModulePlanConsent = {
   ui: TenantModulePlanUi;
   /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */
   widened: TenantModulePlanWidening[];
-  /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. */
+  /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`. */
   delegated?: {
     system: TenantModulePlanSystemGrant[];
     objects: TenantModulePlanObjectGrant[];
     fields: TenantModulePlanFieldGrant[];
+    userCollections?: TenantModulePlanUserCollectionsGrant;
   };
 };
 

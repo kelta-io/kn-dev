@@ -1,0 +1,104 @@
+# kn-mcp's module route (kn-dev spec p5/14 C6, C8, C9): one MCP endpoint, Streamable HTTP in the
+# stateless mode of MCP 2025-11-25. Served by the edge at `/{slug}/modules/kn-mcp` to the tenants
+# that installed kn-mcp, each call checked for `KN_MCP__USE` and forwarded by core as a signed
+# native route call with the caller's delegated token. The body and the answer are MCP's JSON-RPC
+# 2.0 messages, a standard JSON:API does not cover (rule 2); a platform refusal before kn-mcp is
+# the JSON:API error document (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next MCP
+  version: 1.0.0
+  description: |
+    Supported protocol versions, newest first: `2025-11-25`, `2025-06-18`, `2025-03-26`. A request
+    after `initialize` carries `MCP-Protocol-Version`; absent, `2025-03-26` is assumed. Nothing is
+    kept between requests: no `Mcp-Session-Id`, no resumption.
+
+    Methods: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`,
+    `resources/templates/list`, `resources/read`; any other is JSON-RPC `-32601`. Tools:
+    `list_collections`, `describe_collection`, `list_records`, `get_record`, `create_record`,
+    `update_record`, `delete_record`, each `collection` argument an enum of what the caller may do.
+    Resources: `kn://collections`, `kn://collections/{name}`, `kn://docs/{topic}`.
+servers:
+  - url: /{tenantSlug}/modules/kn-mcp
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /:
+    post:
+      operationId: mcpMessage
+      summary: One JSON-RPC message.
+      x-kn-caller: user
+      parameters:
+        - name: MCP-Protocol-Version
+          in: header
+          required: false
+          schema: { enum: ['2025-11-25', '2025-06-18', '2025-03-26'] }
+        - name: Accept
+          in: header
+          required: true
+          schema: { type: string }
+          description: Lists `text/event-stream` (or `*/*`), else `406`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/message' }
+      responses:
+        '200':
+          description: "A request's answer: one SSE event `message` whose data is the JSON-RPC response, with `: keep-alive` comments while a tool call runs."
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '202':
+          description: A notification or a response; empty body.
+          content:
+            text/event-stream:
+              schema: { type: string, maxLength: 0 }
+        '400': { $ref: '#/components/responses/RpcError' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '406': { $ref: '#/components/responses/RpcError' }
+        '413': { $ref: '#/components/responses/Error' }
+        '415': { $ref: '#/components/responses/RpcError' }
+    get:
+      operationId: mcpStream
+      summary: Not served; there is no server-initiated stream.
+      x-kn-caller: user
+      responses:
+        '405':
+          description: Method Not Allowed.
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  responses:
+    Error:
+      description: A JSON:API error document.
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    RpcError:
+      description: 'A JSON-RPC error with `id: null`: `-32700` malformed JSON, `-32600` an invalid message, a batch, an unsupported protocol version, a media type or an `Accept` refused.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/message' }
+  schemas:
+    message:
+      type: object
+      required: [jsonrpc]
+      properties:
+        jsonrpc: { const: '2.0' }
+        id: { type: [string, integer, 'null'] }
+        method: { type: string }
+        params: { type: object }
+        result: { type: object }
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: integer }
+            message: { type: string }
+            data: {}

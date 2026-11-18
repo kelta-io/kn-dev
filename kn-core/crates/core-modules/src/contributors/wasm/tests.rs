@@ -67,6 +67,7 @@ fn grants() -> Grants {
             },
         ],
         fields: Vec::new(),
+        ..Grants::default()
     }
 }
 

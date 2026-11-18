@@ -1,0 +1,847 @@
+//! Streamable HTTP, stateless (kn-dev spec p5/14 C8, C9; MCP 2025-11-25 → Transports).
+//!
+//! The route `mcp` is an `sse` route. A `POST` carries one JSON-RPC message: a request is answered
+//! `200 text/event-stream` with exactly one event `message`, after which the stream ends (the SDK
+//! writes `: keep-alive` comments while the answer is computed); a notification or a response is
+//! `202` with an empty body. `GET` is `405`: there is no server-initiated stream, no session and
+//! no resumption. Every HTTP-level refusal carries a JSON-RPC error body with `id: null`.
+//!
+//! Nothing is kept between requests: each request reads the caller's catalog again with the call's
+//! delegated token ([`crate::platform::Platform`]) and the install's settings from the call's
+//! signed `route.settings`.
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use futures::Stream;
+use http::{Method, StatusCode};
+use kn_module::routes::{RouteAnswer, RouteCall, RouteHeaders, SseEvent};
+use serde_json::{Map, Value, json};
+use tracing::Instrument as _;
+
+use crate::catalog::{Catalog, TOOL_NAMES};
+use crate::metrics::{Metrics, RequestOutcome, method_label};
+use crate::platform::{Api, ApiError, Platform};
+use crate::resources::{self, ReadError};
+use crate::tools;
+
+/// The route key of `module-routes.json`.
+pub const ROUTE: &str = "mcp";
+
+/// The protocol versions served, newest first (C9).
+pub const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
+/// The newest: `initialize`'s answer to a version it does not serve.
+pub const LATEST: &str = VERSIONS[0];
+/// The version assumed when a request carries no `MCP-Protocol-Version` (MCP → Transports →
+/// Protocol version header).
+pub const ASSUMED: &str = "2025-03-26";
+/// The request header of the negotiated version, forwarded by core as a declared
+/// `requestHeaders` entry (C4).
+pub const VERSION_HEADER: &str = "mcp-protocol-version";
+
+/// JSON-RPC: invalid JSON.
+pub const PARSE_ERROR: i64 = -32700;
+/// JSON-RPC: not a valid request object.
+pub const INVALID_REQUEST: i64 = -32600;
+/// JSON-RPC: no such method.
+pub const METHOD_NOT_FOUND: i64 = -32601;
+/// JSON-RPC: invalid parameters (an unknown tool included).
+pub const INVALID_PARAMS: i64 = -32602;
+/// JSON-RPC: an internal error (the platform could not answer).
+pub const INTERNAL_ERROR: i64 = -32603;
+/// MCP: a resource that is not found.
+pub const RESOURCE_NOT_FOUND: i64 = -32002;
+
+const EVENT_STREAM: &str = "text/event-stream";
+
+/// The packaged instructions (C17), used when the install's `instructions` is null.
+pub const INSTRUCTIONS: &str = include_str!("../../../instructions.md");
+
+/// The install's settings (C17), from the call's signed `route.settings`; a missing or
+/// out-of-range value is its default.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// `max-result-bytes`.
+    pub max_result_bytes: usize,
+    /// `max-collections`.
+    pub max_collections: usize,
+    /// `instructions`.
+    pub instructions: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            max_result_bytes: 1_048_576,
+            max_collections: 500,
+            instructions: None,
+        }
+    }
+}
+
+impl Settings {
+    /// The settings of `values` (the resolved object of `route.settings`).
+    pub fn of(values: &Map<String, Value>) -> Self {
+        let d = Self::default();
+        let bounded = |key: &str, low: u64, high: u64, default: usize| {
+            values
+                .get(key)
+                .and_then(Value::as_u64)
+                .filter(|value| (low..=high).contains(value))
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or(default)
+        };
+        Self {
+            max_result_bytes: bounded("max-result-bytes", 65_536, 4_194_304, d.max_result_bytes),
+            max_collections: bounded("max-collections", 1, 2_000, d.max_collections),
+            instructions: values
+                .get("instructions")
+                .and_then(Value::as_str)
+                .filter(|text| !text.trim().is_empty() && text.chars().count() <= 4_000)
+                .map(str::to_owned),
+        }
+    }
+
+    /// The instructions `initialize` answers.
+    pub fn instructions(&self) -> &str {
+        self.instructions
+            .as_deref()
+            .unwrap_or_else(|| INSTRUCTIONS.trim())
+    }
+}
+
+/// What the transport reads of a request.
+#[derive(Clone, Copy, Debug)]
+pub struct Request<'a> {
+    /// The method.
+    pub method: &'a Method,
+    /// `Content-Type`.
+    pub content_type: Option<&'a str>,
+    /// `Accept`.
+    pub accept: Option<&'a str>,
+    /// `MCP-Protocol-Version`.
+    pub protocol_version: Option<&'a str>,
+    /// The body.
+    pub body: &'a [u8],
+}
+
+/// One JSON-RPC request to answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rpc {
+    /// Its `id`.
+    pub id: Value,
+    /// Its `method`.
+    pub method: String,
+    /// Its `params` (an empty object when absent).
+    pub params: Value,
+    /// The protocol version of the request: the header's, else [`ASSUMED`].
+    pub version: &'static str,
+}
+
+/// What a request becomes before any platform call.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Parsed {
+    /// An HTTP refusal: the status and its JSON-RPC error body.
+    Refused(StatusCode, Value),
+    /// A notification or a response: `202`, empty.
+    Accepted(String),
+    /// A request to answer on the event stream.
+    Call(Rpc),
+}
+
+/// A JSON-RPC error response.
+pub fn rpc_error(id: Value, code: i64, message: &str, data: Option<Value>) -> Value {
+    let mut error = json!({"code": code, "message": message});
+    if let Some(data) = data {
+        error["data"] = data;
+    }
+    json!({"jsonrpc": "2.0", "id": id, "error": error})
+}
+
+fn refused(status: StatusCode, code: i64, message: &str) -> Parsed {
+    Parsed::Refused(status, rpc_error(Value::Null, code, message, None))
+}
+
+/// A media type's essence: type and subtype, lower case.
+fn essence(value: &str) -> String {
+    value
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
+/// Whether `accept` lists the event stream (or a range that covers it).
+pub fn accepts_event_stream(accept: Option<&str>) -> bool {
+    accept.is_some_and(|accept| {
+        accept.split(',').any(|range| {
+            let mut parts = range.split(';');
+            let media = parts.next().unwrap_or_default().trim().to_ascii_lowercase();
+            let refused = parts.any(|p| {
+                let p = p.trim().to_ascii_lowercase();
+                p == "q=0" || p == "q=0.0" || p == "q=0.00" || p == "q=0.000"
+            });
+            !refused && matches!(media.as_str(), EVENT_STREAM | "text/*" | "*/*")
+        })
+    })
+}
+
+/// A `MCP-Protocol-Version` this server does not serve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnsupportedVersion;
+
+/// The version a request names: `Ok(None)` without the header, `Err` for one this server does
+/// not serve.
+///
+/// # Errors
+/// [`UnsupportedVersion`].
+pub fn version_of(header: Option<&str>) -> Result<Option<&'static str>, UnsupportedVersion> {
+    match header.map(str::trim) {
+        None => Ok(None),
+        Some(value) => VERSIONS
+            .iter()
+            .find(|v| **v == value)
+            .copied()
+            .map(Some)
+            .ok_or(UnsupportedVersion),
+    }
+}
+
+/// C8, C9: the HTTP rules, then the message, in that order: `405`, `406`, `415`, the version
+/// header, then the body (`-32700`, `-32600`).
+pub fn parse(request: Request<'_>) -> Parsed {
+    if request.method != Method::POST {
+        return refused(
+            StatusCode::METHOD_NOT_ALLOWED,
+            INVALID_REQUEST,
+            "Method not allowed: this server opens no stream; POST one JSON-RPC message",
+        );
+    }
+    if !accepts_event_stream(request.accept) {
+        return refused(
+            StatusCode::NOT_ACCEPTABLE,
+            INVALID_REQUEST,
+            "Not acceptable: Accept must list text/event-stream",
+        );
+    }
+    if !request.body.is_empty() || request.content_type.is_some() {
+        let json = request
+            .content_type
+            .map(essence)
+            .is_some_and(|essence| essence == "application/json");
+        if !json {
+            return refused(
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                INVALID_REQUEST,
+                "Unsupported media type: the body is application/json",
+            );
+        }
+    }
+    let Ok(version) = version_of(request.protocol_version) else {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            INVALID_REQUEST,
+            "Unsupported MCP-Protocol-Version",
+        );
+    };
+    if request.body.iter().all(u8::is_ascii_whitespace) {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            INVALID_REQUEST,
+            "Invalid request: the body is empty",
+        );
+    }
+    let Ok(message) = serde_json::from_slice::<Value>(request.body) else {
+        return refused(StatusCode::BAD_REQUEST, PARSE_ERROR, "Parse error");
+    };
+    let Value::Object(message) = message else {
+        return refused(
+            StatusCode::BAD_REQUEST,
+            INVALID_REQUEST,
+            "Invalid request: one JSON-RPC message, never a batch",
+        );
+    };
+    classify(&message, version.unwrap_or(ASSUMED))
+}
+
+/// A request, a notification or a response of JSON-RPC 2.0, else `-32600`.
+fn classify(message: &Map<String, Value>, version: &'static str) -> Parsed {
+    let invalid = || refused(StatusCode::BAD_REQUEST, INVALID_REQUEST, "Invalid request");
+    if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
+        return invalid();
+    }
+    let id = message.get("id");
+    let id_ok = |id: &Value| id.is_string() || id.is_i64() || id.is_u64();
+    match message.get("method") {
+        Some(Value::String(method)) => {
+            let params = message.get("params").cloned().unwrap_or_else(|| json!({}));
+            if !params.is_object() {
+                return invalid();
+            }
+            match id {
+                None => Parsed::Accepted(method.clone()),
+                Some(id) if id_ok(id) => Parsed::Call(Rpc {
+                    id: id.clone(),
+                    method: method.clone(),
+                    params,
+                    version,
+                }),
+                Some(_) => invalid(),
+            }
+        }
+        Some(_) => invalid(),
+        None => {
+            let response = message.contains_key("result") ^ message.contains_key("error");
+            if response && id.is_some_and(|id| id_ok(id) || id.is_null()) {
+                Parsed::Accepted("response".to_owned())
+            } else {
+                invalid()
+            }
+        }
+    }
+}
+
+/// The MCP endpoint's handlers.
+#[derive(Clone)]
+pub struct Mcp {
+    version: Arc<str>,
+    metrics: Metrics,
+}
+
+impl Default for Mcp {
+    fn default() -> Self {
+        Self::new(env!("CARGO_PKG_VERSION"))
+    }
+}
+
+impl Mcp {
+    /// The handlers of this build (`version`: the module version, `serverInfo.version`).
+    pub fn new(version: &str) -> Self {
+        Self {
+            version: Arc::from(version),
+            metrics: Metrics::global(),
+        }
+    }
+
+    /// Registers the route [`ROUTE`] (an `sse` route) on `builder`.
+    pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
+        builder.sse(ROUTE, move |call| {
+            let mcp = self.clone();
+            async move { mcp.serve(call) }
+        })
+    }
+
+    /// One route call: a refusal or a `202` as a plain answer, a request as a one-event stream.
+    ///
+    /// # Errors
+    /// The plain answer (boxed, as the SDK's `sse` handler takes it).
+    pub fn serve(
+        &self,
+        call: RouteCall,
+    ) -> Result<impl Stream<Item = SseEvent> + Send + use<>, Box<RouteAnswer>> {
+        let (content_type, accept, protocol_version) = headers_of(&call);
+        let parsed = parse(Request {
+            method: call.method(),
+            content_type: content_type.as_deref(),
+            accept: accept.as_deref(),
+            protocol_version: protocol_version.as_deref(),
+            body: call.body(),
+        });
+        let rpc = match parsed {
+            Parsed::Refused(status, body) => {
+                self.metrics.request("refused", RequestOutcome::Refused);
+                return Err(Box::new(RouteAnswer::json(status, &body)));
+            }
+            Parsed::Accepted(method) => {
+                self.metrics.request(&method, RequestOutcome::Accepted);
+                let mut answer = RouteAnswer::empty(StatusCode::ACCEPTED);
+                answer.content_type = Some(EVENT_STREAM.to_owned());
+                return Err(Box::new(answer));
+            }
+            Parsed::Call(rpc) => rpc,
+        };
+        let settings = Settings::of(call.settings());
+        let (version, metrics) = (self.version.clone(), self.metrics.clone());
+        let label = method_label(&rpc.method);
+        let span = tracing::info_span!(
+            "mcp.request",
+            mcp.method = label,
+            mcp.tool = tracing::field::Empty
+        );
+        Ok(futures::stream::once(
+            async move {
+                let api: Box<dyn Api + '_> = match call.platform() {
+                    Some(client) => Box::new(Platform(client)),
+                    None => Box::new(NoPlatform),
+                };
+                let response = answer(&rpc, api.as_ref(), &settings, &version, &metrics).await;
+                drop(api);
+                let outcome = if response.get("error").is_some() {
+                    RequestOutcome::RpcError
+                } else {
+                    RequestOutcome::Ok
+                };
+                metrics.request(&rpc.method, outcome);
+                drop(call);
+                SseEvent {
+                    event: Some("message".to_owned()),
+                    data: response.to_string(),
+                    ..SseEvent::default()
+                }
+            }
+            .instrument(span),
+        ))
+    }
+}
+
+/// A call without a platform client (no token: never on an acting `sse` call): every platform
+/// request is unavailable.
+struct NoPlatform;
+
+impl Api for NoPlatform {
+    fn send<'a>(
+        &'a self,
+        _call: crate::platform::ApiCall,
+    ) -> futures::future::BoxFuture<'a, Result<Value, ApiError>> {
+        Box::pin(async { Err(ApiError::Unavailable) })
+    }
+}
+
+/// `Content-Type`, `Accept` and `MCP-Protocol-Version` of a call. A `required` route's headers
+/// are the ones core forwards (spec p4/06 C14) plus the route's declared `requestHeaders` (C4).
+fn headers_of(call: &RouteCall) -> (Option<String>, Option<String>, Option<String>) {
+    match call.headers() {
+        RouteHeaders::Allowed(allowed) => (
+            allowed.content_type.clone(),
+            allowed.accept.clone(),
+            allowed.declared(VERSION_HEADER).map(str::to_owned),
+        ),
+        RouteHeaders::Untrusted(headers) => {
+            let text = |name: &str| {
+                headers
+                    .get(name)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_owned)
+            };
+            (text("content-type"), text("accept"), text(VERSION_HEADER))
+        }
+    }
+}
+
+/// The JSON-RPC response of `rpc`, as the caller.
+pub async fn answer(
+    rpc: &Rpc,
+    api: &dyn Api,
+    settings: &Settings,
+    version: &str,
+    metrics: &Metrics,
+) -> Value {
+    let id = rpc.id.clone();
+    let result = match rpc.method.as_str() {
+        "initialize" => Ok(initialize(&rpc.params, settings, version)),
+        "ping" => Ok(json!({})),
+        "tools/list" => match Catalog::read(api, settings.max_collections).await {
+            Ok(catalog) => Ok(json!({"tools": catalog.tools()})),
+            Err(error) => Err(platform(&error)),
+        },
+        "tools/call" => tools_call(&rpc.params, api, settings, metrics).await,
+        "resources/list" => Ok(json!({"resources": resources::list()})),
+        "resources/templates/list" => Ok(json!({"resourceTemplates": resources::templates()})),
+        "resources/read" => match rpc.params.get("uri").and_then(Value::as_str) {
+            None => Err((
+                INVALID_PARAMS,
+                "Invalid params: uri is required".to_owned(),
+                None,
+            )),
+            Some(uri) => match resources::read(uri, api, settings.max_collections).await {
+                Ok(contents) => Ok(contents),
+                Err(ReadError::NotFound) => Err((
+                    RESOURCE_NOT_FOUND,
+                    "Resource not found".to_owned(),
+                    Some(json!({"uri": uri})),
+                )),
+                Err(ReadError::Platform(error)) => Err(platform(&error)),
+            },
+        },
+        _ => Err((METHOD_NOT_FOUND, "Method not found".to_owned(), None)),
+    };
+    match result {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Err((code, message, data)) => rpc_error(id, code, &message, data),
+    }
+}
+
+type RpcFailure = (i64, String, Option<Value>);
+
+/// The JSON-RPC error of a request the platform could not answer: its status, never its body.
+fn platform(error: &ApiError) -> RpcFailure {
+    let status = match error {
+        ApiError::Api { status, .. } => status.as_u16(),
+        ApiError::Timeout => 504,
+        ApiError::TooLarge => 413,
+        ApiError::Unavailable | ApiError::Answer => 502,
+    };
+    (
+        INTERNAL_ERROR,
+        "The platform could not answer".to_owned(),
+        Some(json!({"status": status})),
+    )
+}
+
+/// `initialize` (C9): the requested version when served, else [`LATEST`].
+fn initialize(params: &Value, settings: &Settings, version: &str) -> Value {
+    let requested = params.get("protocolVersion").and_then(Value::as_str);
+    let negotiated = requested
+        .and_then(|requested| VERSIONS.iter().find(|v| **v == requested))
+        .copied()
+        .unwrap_or(LATEST);
+    json!({
+        "protocolVersion": negotiated,
+        "capabilities": {
+            "tools": {"listChanged": false},
+            "resources": {"subscribe": false, "listChanged": false}
+        },
+        "serverInfo": {"name": "kn-mcp", "title": "Kelta MCP", "version": version},
+        "instructions": settings.instructions(),
+    })
+}
+
+async fn tools_call(
+    params: &Value,
+    api: &dyn Api,
+    settings: &Settings,
+    metrics: &Metrics,
+) -> Result<Value, RpcFailure> {
+    let Some(name) = params.get("name").and_then(Value::as_str) else {
+        return Err((
+            INVALID_PARAMS,
+            "Invalid params: name is required".to_owned(),
+            None,
+        ));
+    };
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if !arguments.is_object() {
+        return Err((
+            INVALID_PARAMS,
+            "Invalid params: arguments is an object".to_owned(),
+            None,
+        ));
+    }
+    let unknown = || (INVALID_PARAMS, "Unknown tool".to_owned(), None);
+    let Some(tool) = TOOL_NAMES.iter().find(|t| **t == name) else {
+        return Err(unknown());
+    };
+    tracing::Span::current().record("mcp.tool", *tool);
+    let catalog = Catalog::read(api, settings.max_collections)
+        .await
+        .map_err(|error| platform(&error))?;
+    tools::call(
+        &catalog,
+        api,
+        tool,
+        &arguments,
+        settings.max_result_bytes,
+        metrics,
+    )
+    .await
+    .map(|result| result.to_json())
+    .ok_or_else(unknown)
+}
+
+/// The bytes of one `message` event (what the stream sends for `response`).
+pub fn event_bytes(response: &Value) -> Bytes {
+    Bytes::from(format!("event: message\ndata: {response}\n\n"))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+    use crate::tools::tests::Fake;
+
+    const ACCEPT: &str = "application/json, text/event-stream";
+
+    fn post<'a>(body: &'a [u8], version: Option<&'a str>) -> Request<'a> {
+        Request {
+            method: &Method::POST,
+            content_type: Some("application/json"),
+            accept: Some(ACCEPT),
+            protocol_version: version,
+            body,
+        }
+    }
+
+    fn status_and_code(parsed: &Parsed) -> (StatusCode, i64) {
+        match parsed {
+            Parsed::Refused(status, body) => (*status, body["error"]["code"].as_i64().unwrap()),
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+
+    async fn answered(method: &str, params: Value) -> Value {
+        let rpc = Rpc {
+            id: json!(7),
+            method: method.to_owned(),
+            params,
+            version: LATEST,
+        };
+        answer(
+            &rpc,
+            &Fake::new(Vec::new()),
+            &Settings::default(),
+            "1.0.0",
+            &Metrics::global(),
+        )
+        .await
+    }
+
+    /// C9: `initialize` answers the requested version when served, else the newest.
+    #[tokio::test]
+    async fn version_negotiation() {
+        for version in VERSIONS {
+            let response = answered("initialize", json!({"protocolVersion": version})).await;
+            assert_eq!(response["result"]["protocolVersion"], version);
+        }
+        let response = answered("initialize", json!({"protocolVersion": "1999-01-01"})).await;
+        assert_eq!(response["result"]["protocolVersion"], LATEST);
+        assert_eq!(
+            response["result"]["capabilities"],
+            json!({"tools": {"listChanged": false}, "resources": {"subscribe": false, "listChanged": false}})
+        );
+        assert_eq!(response["result"]["serverInfo"]["name"], "kn-mcp");
+        assert_eq!(response["result"]["serverInfo"]["version"], "1.0.0");
+        assert_eq!(response["id"], 7);
+        assert!(
+            !response["result"]["instructions"]
+                .as_str()
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// C9: without the header a request is `2025-03-26`'s.
+    #[test]
+    fn absent_header_assumes_2025_03_26() {
+        let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        match parse(post(body, None)) {
+            Parsed::Call(rpc) => assert_eq!(rpc.version, ASSUMED),
+            other => panic!("{other:?}"),
+        }
+        match parse(post(body, Some("2025-06-18"))) {
+            Parsed::Call(rpc) => assert_eq!(rpc.version, "2025-06-18"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// C9: an unsupported header is `400 -32600`; a notification and a response are `202`; an
+    /// unknown method is `-32601`; `ping` is `{}`.
+    #[tokio::test]
+    async fn header_rules() {
+        let body = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        assert_eq!(
+            status_and_code(&parse(post(body, Some("1999-01-01")))),
+            (StatusCode::BAD_REQUEST, INVALID_REQUEST)
+        );
+        assert_eq!(
+            parse(post(
+                br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+                Some(LATEST)
+            )),
+            Parsed::Accepted("notifications/initialized".to_owned())
+        );
+        assert_eq!(
+            parse(post(
+                br#"{"jsonrpc":"2.0","id":3,"result":{}}"#,
+                Some(LATEST)
+            )),
+            Parsed::Accepted("response".to_owned())
+        );
+        assert_eq!(answered("ping", json!({})).await["result"], json!({}));
+        assert_eq!(
+            answered("prompts/list", json!({})).await["error"]["code"],
+            METHOD_NOT_FOUND
+        );
+        let unknown = answered(
+            "tools/call",
+            json!({"name": "no_such_tool", "arguments": {}}),
+        )
+        .await;
+        assert_eq!(unknown["error"]["code"], INVALID_PARAMS);
+    }
+
+    /// C9: a batch is refused in every version.
+    #[test]
+    fn batch_refused() {
+        for version in VERSIONS {
+            let parsed = parse(post(
+                br#"[{"jsonrpc":"2.0","id":1,"method":"ping"}]"#,
+                Some(version),
+            ));
+            assert_eq!(
+                status_and_code(&parsed),
+                (StatusCode::BAD_REQUEST, INVALID_REQUEST)
+            );
+        }
+    }
+
+    /// C8, C9: `405`, `406`, malformed JSON, an empty body, a non-message; every refusal's body is
+    /// a JSON-RPC error with `id: null`.
+    #[test]
+    fn http_refusals() {
+        let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let get = Request {
+            method: &Method::GET,
+            ..post(b"", None)
+        };
+        assert_eq!(
+            status_and_code(&parse(get)).0,
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        for accept in [
+            None,
+            Some("application/json"),
+            Some("text/event-stream;q=0"),
+        ] {
+            let request = Request {
+                accept,
+                ..post(ping, None)
+            };
+            assert_eq!(
+                status_and_code(&parse(request)).0,
+                StatusCode::NOT_ACCEPTABLE,
+                "{accept:?}"
+            );
+        }
+        for accept in [
+            "*/*",
+            "text/event-stream",
+            "text/*",
+            "application/json, text/event-stream",
+        ] {
+            let request = Request {
+                accept: Some(accept),
+                ..post(ping, None)
+            };
+            assert!(matches!(parse(request), Parsed::Call(_)), "{accept}");
+        }
+        assert_eq!(
+            status_and_code(&parse(post(br#"{"jsonrpc": "2.0", "id": 1,"#, None))),
+            (StatusCode::BAD_REQUEST, PARSE_ERROR)
+        );
+        assert_eq!(
+            status_and_code(&parse(post(b"", None))),
+            (StatusCode::BAD_REQUEST, INVALID_REQUEST)
+        );
+        for body in [
+            &br#""ping""#[..],
+            br#"{"id":1,"method":"ping"}"#,
+            br#"{"jsonrpc":"1.0","id":1,"method":"ping"}"#,
+            br#"{"jsonrpc":"2.0","id":{},"method":"ping"}"#,
+            br#"{"jsonrpc":"2.0","id":1,"method":"ping","params":[]}"#,
+            br#"{"jsonrpc":"2.0","id":1}"#,
+        ] {
+            assert_eq!(
+                status_and_code(&parse(post(body, None))),
+                (StatusCode::BAD_REQUEST, INVALID_REQUEST),
+                "{}",
+                String::from_utf8_lossy(body)
+            );
+        }
+        match parse(post(b"[]", None)) {
+            Parsed::Refused(_, body) => assert_eq!(body["id"], Value::Null),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// C9: a body that is not `application/json` is `415`.
+    #[test]
+    fn content_type_not_json_is_415() {
+        let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        for content_type in [
+            Some("text/plain"),
+            None,
+            Some("application/x-www-form-urlencoded"),
+        ] {
+            let request = Request {
+                content_type,
+                ..post(ping, None)
+            };
+            assert_eq!(
+                status_and_code(&parse(request)),
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, INVALID_REQUEST),
+                "{content_type:?}"
+            );
+        }
+        let charset = Request {
+            content_type: Some("application/json; charset=utf-8"),
+            ..post(ping, None)
+        };
+        assert!(matches!(parse(charset), Parsed::Call(_)));
+    }
+
+    /// C17: settings outside their range are their defaults, and null instructions are the
+    /// packaged ones.
+    #[test]
+    fn settings_read_from_the_route_claim() {
+        let values: Map<String, Value> = serde_json::from_value(json!({
+            "max-result-bytes": 65536,
+            "max-collections": 0,
+            "instructions": null
+        }))
+        .unwrap();
+        let settings = Settings::of(&values);
+        assert_eq!(settings.max_result_bytes, 65_536);
+        assert_eq!(settings.max_collections, 500);
+        assert_eq!(settings.instructions(), INSTRUCTIONS.trim());
+        let own: Map<String, Value> =
+            serde_json::from_value(json!({"instructions": "Be brief."})).unwrap();
+        assert_eq!(Settings::of(&own).instructions(), "Be brief.");
+    }
+
+    #[tokio::test]
+    async fn resources_and_tools_answer_through_the_platform() {
+        let listed = answered("resources/list", json!({})).await;
+        assert!(listed["result"]["resources"].as_array().unwrap().len() >= 4);
+        let templates = answered("resources/templates/list", json!({})).await;
+        assert_eq!(
+            templates["result"]["resourceTemplates"][0]["uriTemplate"],
+            "kn://collections/{name}"
+        );
+        let missing = answered("resources/read", json!({"uri": "kn://docs/none"})).await;
+        assert_eq!(missing["error"]["code"], RESOURCE_NOT_FOUND);
+        let tools = answered("tools/list", json!({})).await;
+        assert_eq!(tools["result"]["tools"][0]["name"], "list_collections");
+        assert_eq!(
+            event_bytes(&json!({"a": 1})),
+            Bytes::from_static(b"event: message\ndata: {\"a\":1}\n\n")
+        );
+    }
+
+    /// C8: while a request waits on the platform, the SDK writes `: keep-alive` comments every
+    /// `KN_MODULE_SSE_KEEPALIVE_MS` before the one `message` event: kn-mcp returns its stream at
+    /// once and keeps no keep-alive of its own.
+    #[tokio::test]
+    async fn keepalive_uses_the_sdk_setting() {
+        use crate::route_harness::{Harness, message_of};
+        let harness = Harness::start(1000, std::time::Duration::from_millis(1300)).await;
+        let answer = harness
+            .post(
+                &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+                None,
+            )
+            .await;
+        assert_eq!(answer.status, StatusCode::OK);
+        let text = std::str::from_utf8(&answer.body).unwrap();
+        let (before, after) = text
+            .split_once("event: message")
+            .expect("one message event");
+        assert!(before.contains(": keep-alive"), "{text:?}");
+        assert!(!after.contains("event: message"), "{text:?}");
+        assert_eq!(message_of(&answer)["id"], 1);
+        assert!(harness.api_requests() >= 1);
+    }
+}

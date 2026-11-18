@@ -309,8 +309,34 @@
         "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
         "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
         "delegated": {
-          "$ref": "#/$defs/grantSet",
+          "$ref": "#/$defs/delegatedGrantSet",
           "description": "kn-dev spec p5/01 C2: what the module may use **for a caller** on an acting route (`module-routes.json` `actsFor: \"caller\"`), never what its principal holds: the principal's profile keeps exactly the grants above plus `API_ACCESS`. Default absent: an acting route's delegated grants are then `API_ACCESS` alone. The same shape and code checks; `API_ACCESS` is implied and never listed (`apiAccessImplied`, at `/permissions/delegated/system/<n>`). The plan resolves each name as it resolves the principal's, except that a system permission is checked against the catalog's `delegationGrantable` instead of `serviceGrantable` (`PERMISSION_NOT_GRANTABLE`, `meta.reason: \"delegated\"`), and a version with `delegated` and no acting route warns `DELEGATED_UNUSED`."
+        }
+      }
+    },
+    "delegatedGrantSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "default": {},
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5).",
+      "properties": {
+        "system": { "$ref": "#/$defs/grantSet/properties/system" },
+        "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
+        "fields": { "$ref": "#/$defs/grantSet/properties/fields" },
+        "userCollections": {
+          "type": "object",
+          "required": ["actions"],
+          "additionalProperties": false,
+          "description": "kn-dev spec p5/14 C5: the record actions the module may use for a caller on every user collection of the tenant (`collections.system = false`), now and later, every field `VISIBLE` on the delegation side; the caller's side still decides rows, owner scope, sharing and each field's visibility. Never a system collection, which keeps needing its `objects` entry. Allowed only in `permissions.delegated`, never in `permissions`. The consenting admin must hold a permission whose catalog `dataActions` has each action (`VIEW_ALL_DATA` for `read`, `MODIFY_ALL_DATA` for the writes, else `CONSENT_EXCEEDS_CALLER`); field bounds (c) and (d) of spec p4/03 C9 do not apply.",
+          "properties": {
+            "actions": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "items": { "enum": ["read", "create", "edit", "delete"] }
+            }
+          }
         }
       }
     },

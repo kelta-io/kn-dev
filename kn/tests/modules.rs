@@ -993,3 +993,97 @@ async fn observability_routes_answer_through_the_loopback_listener(pool: PgPoolO
     assert_eq!(anonymous.status(), 401);
     drop(serve);
 }
+
+/// Kn-dev spec p5/14 C1, C2, C21: kn-mcp's distribution version is listed to the tenant, its
+/// install is planned and applied as any version's, and an MCP `initialize` through the edge
+/// reaches kn-mcp's route `mcp` at its native address on the loopback listener: one SSE event
+/// holding the JSON-RPC result.
+#[sqlx::test(migrations = false)]
+async fn mcp_initialize_through_the_edge(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let claim = common::bootstrap_with_claim_link(&url, port);
+    let serve = Serve::start_with_env(&url, &nats, port, port, "warn", &[]);
+    common::wait_for("readiness", Duration::from_secs(90), || {
+        common::status(port, "/actuator/health/readiness") == Some(200)
+    });
+    let client = Client::new(port);
+    client.claim(&claim).await;
+    let (access, _) = client.sign_in().await;
+    let api = Api {
+        http: reqwest::Client::builder().timeout(WAIT).build().unwrap(),
+        base: format!("{}/{}", common::origin(port), common::SLUG),
+        token: access,
+    };
+    api.ready().await;
+    api.platform_setting("platform.public-base-url", json!(common::origin(port)))
+        .await;
+
+    let (status, versions) = api
+        .call("GET", "/api/module-versions?filter%5BmoduleId%5D=kn-mcp", None)
+        .await;
+    assert_eq!(status, 200, "{versions}");
+    let version = versions["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["attributes"]["moduleId"] == "kn-mcp")
+        .unwrap_or_else(|| panic!("kn-mcp is not listed: {versions}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    api.install(&version).await;
+
+    let initialize = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"kn-test","version":"1"}}});
+    let send = || {
+        api.http
+            .post(format!("{}/modules/kn-mcp", api.base))
+            .bearer_auth(&api.token)
+            .header("content-type", "application/json")
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-11-25")
+            .body(initialize.to_string())
+            .send()
+    };
+    // The issuer reaches the module through its ConfigChanged follower: `503` until then.
+    let mut answer = send().await.unwrap();
+    let started = Instant::now();
+    while answer.status() == 503 && started.elapsed() < WAIT {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        answer = send().await.unwrap();
+    }
+    assert_eq!(answer.status(), 200);
+    assert!(
+        answer
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/event-stream")),
+        "{:?}",
+        answer.headers()
+    );
+    let text = answer.text().await.unwrap();
+    let data = text
+        .lines()
+        .find_map(|line| line.strip_prefix("data:"))
+        .unwrap_or_else(|| panic!("no SSE data: {text}"));
+    let message: Value = serde_json::from_str(data.trim()).unwrap();
+    assert_eq!(message["id"], 1, "{message}");
+    assert_eq!(message["result"]["protocolVersion"], "2025-11-25", "{message}");
+    assert_eq!(message["result"]["serverInfo"]["name"], "kn-mcp", "{message}");
+
+    let anonymous = api
+        .http
+        .post(format!("{}/modules/kn-mcp", api.base))
+        .header("content-type", "application/json")
+        .body(initialize.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), 401);
+    drop(serve);
+}

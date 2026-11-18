@@ -91,8 +91,13 @@ fn aud_htu_and_sub_use_the_native_base() {
         let request = &vector["request"];
         let headers = &request["headers"];
         let header = |name: &str| headers.get(name).and_then(Value::as_str);
-        assert_eq!(header("kn-access-token"), None, "{}", vector["name"]);
         let expected = claims_of(header("authorization").unwrap().strip_prefix("Bearer ").unwrap());
+        // An installed native version's route call (kn-dev spec p5/14 C2: `sub` the install id,
+        // with a token) is the module routes' call, not this native call's.
+        if expected["sub"].as_str() != Some(module_id) {
+            continue;
+        }
+        assert_eq!(header("kn-access-token"), None, "{}", vector["name"]);
         let rest = request["url"].as_str().unwrap().strip_prefix(audience).unwrap();
         let (path, query) = match rest.split_once('?') {
             Some((path, query)) => (path, Some(query)),
@@ -377,4 +382,76 @@ fn admission_needs_a_version_and_an_address() {
         &json!({"provides": [{"port": "x.y", "operations": [{"op": "send", "runtime": "native"}]}]}),
         Capability::Any
     ));
+}
+
+/// Kn-dev spec p5/14 C2: an installed native version's route call is an `http` install's route
+/// call with the native base as its base URL: `aud` `kn-native://<id>`, `htu` that base and the
+/// path, `sub` the install id, the tenant claims, `ath` for the token, the `route` claim, and no
+/// other new claim; it goes to the native address with the same path and query.
+#[test]
+fn installed_route_call_claims() {
+    let all = fixture();
+    let issuer = all["issuer"].as_str().unwrap();
+    let address = all["native"]["address"].as_str().unwrap();
+    let vector = all["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|vector| vector["name"] == "native-installed-route-call")
+        .unwrap();
+    let audience = vector["audience"].as_str().unwrap();
+    let module_id = kn_jose::call::native_module_id(audience).unwrap();
+    let request = &vector["request"];
+    let headers = &request["headers"];
+    let header = |name: &str| headers.get(name).and_then(Value::as_str);
+    let expected = claims_of(header("authorization").unwrap().strip_prefix("Bearer ").unwrap());
+    let rest = request["url"].as_str().unwrap().strip_prefix(audience).unwrap();
+    let (path, query) = match rest.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (rest, None),
+    };
+    assert_eq!(target(address, path, query), vector["receivedUrl"].as_str().unwrap());
+    let base = native_base(module_id).unwrap();
+    let install = crate::call::Install {
+        id: Uuid::parse_str(expected["sub"].as_str().unwrap()).unwrap(),
+        principal: Uuid::nil(),
+        tenant_id: Uuid::parse_str(expected["tenant_id"].as_str().unwrap()).unwrap(),
+        tenant_slug: expected["tenant_slug"].as_str().unwrap(),
+        base_url: &base,
+    };
+    let body = STANDARD.decode(request["body"].as_str().unwrap()).unwrap();
+    let call = crate::call::RouteCall {
+        socket: false,
+        method: Method::from_bytes(request["method"].as_str().unwrap().as_bytes()).unwrap(),
+        path,
+        query,
+        body: Bytes::from(body),
+        content_type: header("content-type"),
+        idempotency_key: header("idempotency-key"),
+        caller: expected
+            .get("caller")
+            .map(|c| serde_json::from_value(c.clone()).unwrap()),
+        route: serde_json::from_value(expected["route"].clone()).unwrap(),
+        delegation: None,
+        headers: Vec::new(),
+        traceparent: None,
+    };
+    let iat = expected["iat"].as_i64().unwrap();
+    let bound = crate::call::bind_route(
+        issuer,
+        &install,
+        &call,
+        header("kn-access-token"),
+        iat,
+        expected["exp"].as_i64().unwrap() - iat,
+        expected["jti"].as_str().unwrap().to_owned(),
+    );
+    let mut bound = serde_json::to_value(bound).unwrap();
+    let mut expected = expected;
+    bound.as_object_mut().unwrap().sort_keys();
+    expected.as_object_mut().unwrap().sort_keys();
+    assert_eq!(bound, expected);
+    assert_eq!(bound["aud"], audience);
+    assert!(bound["htu"].as_str().unwrap().starts_with(audience));
+    assert!(bound.get("ath").is_some() && bound.get("scope").is_none());
 }

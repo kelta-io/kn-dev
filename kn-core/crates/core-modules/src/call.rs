@@ -480,12 +480,32 @@ impl CallClient {
             .map_err(CallError::Egress)
     }
 
-    /// The egress policy and the signed request of `parts`: the URL check (C9), the principal
-    /// token of a call that may use the API, the claims and their signature, then the headers.
+    /// The egress policy and the signed request of `parts`: the URL check (C9), then
+    /// [`Self::sign`].
     async fn signed(&self, install: &Install<'_>, parts: Parts<'_>) -> Result<(Policy, Request), CallError> {
         let url = target_of(install, parts.path, parts.query)?;
         let platform = self.settings.platform();
         let policy = policy(&platform).ok_or(CallError::Egress(EgressError::Blocked(Blocked::Address)))?;
+        let mut outbound = Request::new(parts.method.clone(), url);
+        for (name, value) in self.sign(install, &parts).await? {
+            outbound = outbound.header(name, value);
+        }
+        if let Some((bytes, _)) = parts.body {
+            outbound = outbound.body(bytes.clone());
+        }
+        Ok((policy, outbound))
+    }
+
+    /// The headers of the signed call of `parts` to `install`: the principal token of a call that
+    /// may use the API (or the caller's delegated token on an acting route), the claims and their
+    /// signature, then the forwarded and framing headers. `install.base_url` is the audience, an
+    /// `https` base or, for an installed native version (kn-dev spec p5/14 C2), `kn-native://<id>`.
+    async fn sign(
+        &self,
+        install: &Install<'_>,
+        parts: &Parts<'_>,
+    ) -> Result<Vec<(HeaderName, HeaderValue)>, CallError> {
+        let platform = self.settings.platform();
         let issuer = issuer(&platform).ok_or(CallError::Signing)?;
         let lifetime = lifetime(&platform);
         let ring = self.rings.ring(Purpose::ModuleCall).ok_or(CallError::Signing)?;
@@ -522,7 +542,7 @@ impl CallClient {
         let claims = claims(
             &issuer,
             install,
-            &parts,
+            parts,
             token.as_deref().map(|t| t.expose().as_str()),
             jiff::Timestamp::now().as_second(),
             lifetime,
@@ -535,35 +555,102 @@ impl CallClient {
         }
         let assertion = claims.sign(ring.current()).map_err(|_| CallError::Signing)?;
         self.metrics().signed(Purpose::ModuleCall);
-        let mut outbound = Request::new(parts.method.clone(), url);
+        let mut headers = Vec::new();
         for (name, value) in parts.headers {
             if !RESERVED.contains(&name.as_str()) {
-                outbound = outbound.header(name.clone(), value.clone());
+                headers.push((name.clone(), value.clone()));
             }
         }
-        outbound = outbound.header(AUTHORIZATION, sensitive(&format!("Bearer {assertion}"))?);
+        headers.push((AUTHORIZATION, sensitive(&format!("Bearer {assertion}"))?));
         drop(assertion);
         if let Some(token) = &token {
-            outbound = outbound.header(ACCESS_TOKEN, sensitive(token.expose())?);
+            headers.push((ACCESS_TOKEN, sensitive(token.expose())?));
         }
         if let Some((_, Some(content_type))) = parts.body {
-            outbound = outbound.header(CONTENT_TYPE, plain(content_type)?);
+            headers.push((CONTENT_TYPE, plain(content_type)?));
         }
         if let Some(key) = parts.idempotency_key {
-            outbound = outbound.header(IDEMPOTENCY_KEY, plain(key)?);
+            headers.push((IDEMPOTENCY_KEY, plain(key)?));
         }
         if let Some(traceparent) = parts.traceparent {
-            outbound = outbound.header(TRACEPARENT, plain(traceparent)?);
+            headers.push((TRACEPARENT, plain(traceparent)?));
         }
         if parts.route.is_some() {
             // C14, C16: a module answers a route call unencoded.
-            outbound = outbound.header(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+            headers.push((ACCEPT_ENCODING, HeaderValue::from_static("identity")));
+        }
+        Ok(headers)
+    }
+
+    /// Kn-dev spec p5/14 C2: an `http` or `sse` route call of an installed native version, sent to
+    /// `{address}/routes{rest}?{query}` on `http` (no `kn-egress`, no redirect), and signed as an
+    /// `http` install's route call with `aud` `kn-native://<module id>`, `htu` that base followed by
+    /// the path and query as sent, `sub` the install id and `Kn-Access-Token` with `ath`. Answers
+    /// once the module's response head is read: the body streams under `limits`.
+    pub async fn send_route_native(
+        &self,
+        install: &NativeInstall<'_>,
+        http: &reqwest::Client,
+        call: RouteCall<'_>,
+        limits: StreamLimits,
+    ) -> Result<Streamed, CallError> {
+        let base = kn_jose::call::native_base(install.module_id).ok_or(CallError::Invalid)?;
+        if call.socket
+            || !call.path.starts_with('/')
+            || path_escapes(call.path)
+            || call.query.is_some_and(|q| q.contains('#'))
+        {
+            return Err(CallError::Invalid);
+        }
+        let signing = Install {
+            id: install.id,
+            principal: install.principal,
+            tenant_id: install.tenant_id,
+            tenant_slug: install.tenant_slug,
+            base_url: &base,
+        };
+        let parts = route_parts(&call);
+        let headers = self.sign(&signing, &parts).await?;
+        let url = request_url(install.address, call.path, call.query);
+        let mut builder = http.request(call.method.clone(), &url);
+        for (name, value) in headers {
+            builder = builder.header(name, value);
         }
         if let Some((bytes, _)) = parts.body {
-            outbound = outbound.body(bytes.clone());
+            builder = builder.body(bytes.clone());
         }
-        Ok((policy, outbound))
+        let started = tokio::time::Instant::now();
+        let head = limits.total.map_or(limits.head, |total| total.min(limits.head));
+        let answer = tokio::time::timeout(head, builder.send())
+            .await
+            .map_err(|_| CallError::Egress(EgressError::Timeout))?
+            .map_err(|error| {
+                CallError::Egress(if error.is_timeout() {
+                    EgressError::Timeout
+                } else {
+                    EgressError::Unreachable
+                })
+            })?;
+        kn_egress::streamed_answer(answer, limits, started).map_err(CallError::Egress)
     }
+}
+
+/// An install of a native version (kn-dev spec p5/14 C1, C2): what its route call is signed for
+/// and where this process reaches the module.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeInstall<'a> {
+    /// The install: the assertion's `sub`.
+    pub id: Uuid,
+    /// The install's service principal.
+    pub principal: Uuid,
+    /// The tenant.
+    pub tenant_id: Uuid,
+    /// Its slug.
+    pub tenant_slug: &'a str,
+    /// The module id: the audience `kn-native://<id>`.
+    pub module_id: &'a str,
+    /// The module's native address in this process (`KN_NATIVE_MODULE_URLS`).
+    pub address: &'a str,
 }
 
 fn route_parts<'a>(call: &'a RouteCall<'_>) -> Parts<'a> {

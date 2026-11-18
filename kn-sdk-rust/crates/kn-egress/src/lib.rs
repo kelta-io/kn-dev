@@ -24,7 +24,7 @@ mod tcp;
 
 pub use client::{
     BodyStream, Egress, EgressError, Limits, Lookup, Request, Response, StreamLimits, Streamed, SystemLookup, Upgrade,
-    Upgraded, UpgradedIo,
+    Upgraded, UpgradedIo, streamed_answer,
 };
 pub use policy::{Blocked, Cidr, Policy, PolicyError};
 pub use roots::{EXTRA_CA_VAR, Roots, RootsError};

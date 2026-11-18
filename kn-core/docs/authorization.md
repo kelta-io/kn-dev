@@ -434,6 +434,17 @@ service profile with `delegation`, held by no user) must both permit it.
   `meet_fields`). A field is writable only if both sides may write it. Held permissions are
   `delegated::held` and `delegated::holds`. Guest admission never applies: a delegated assertion
   always names a user.
+- **Every user collection** (kn-dev spec p5/14 C5). A version's
+  `permissions.delegated.userCollections: {actions}` is stored on the delegation profile as
+  `profiles.delegatedUserCollections` (migration `0099`, written only by `MODULE_HOST`). The loader
+  reads it into `ProfileInput::user_collections`, and `compiler::grants_action` grants those
+  actions on every collection with `system = false`, so a collection created later is covered at
+  the next compile. It never covers a system collection, which keeps needing an `objects` entry.
+  It adds no field grant, so every field is `VISIBLE` on the delegation side and each field's
+  visibility is the caller's. Rows, owner scope and sharing stay the caller's as above. The plan
+  bounds it by the consenting admin's data-wide permissions (`installs::grants::bound_delegated`:
+  a catalog permission whose `dataActions` has each action, `VIEW_ALL_DATA` or
+  `MODIFY_ALL_DATA` in the shipped catalog); field bounds (c) and (d) do not apply to it.
 - **Refused outright** (C12, or a proof that reads the caller's profile in SQL): views (writes and
   render), security preparation (`users`, profile grants), the generic `setting-values` route,
   module routes (`module_routes::admit`), a queued git push (`config_export::export_caller`), and

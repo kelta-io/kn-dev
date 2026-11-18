@@ -4,7 +4,8 @@
 //! - **Plan.** The file is checked again with kn-routes' `check` (C4). Each `required` route's
 //!   permission must resolve in the tenant's catalog or the package's own permission rows, else
 //!   the blocker `PERMISSION_UNKNOWN` at its pointer into the file. Each route is a consent
-//!   capability (Annex B), and a `public` route and an `API_ACCESS` route carry a disclosure.
+//!   capability (Annex B), and a `public` route and an `API_ACCESS` route carry a disclosure; a
+//!   route's `requestHeaders` are listed in it (kn-dev spec p5/14 C4).
 //! - **Apply.** Install and upgrade replace the install's rows with the version's derived routes
 //!   (`kn_routes::module::compile`), then run `check_set` on the tenant's whole set in the same
 //!   transaction. Uninstall deletes them. Enable, disable and a notice settle write nothing: the
@@ -66,6 +67,10 @@ pub fn capability(module_id: &str, route: &ModuleRoute) -> Value {
     // Kn-dev spec p4/12 C19: the hosts a redirect answer may send the caller's browser to.
     if let Some(answer) = &route.answer {
         entry["answer"] = crate::routes::answer_json(answer);
+    }
+    // Kn-dev spec p5/14 C4: the caller's headers the module receives beside the allowlist.
+    if !route.request_headers.is_empty() {
+        entry["requestHeaders"] = json!(route.request_headers);
     }
     entry
 }
@@ -150,9 +155,22 @@ impl Contributor for Routes {
                 .iter()
                 .filter_map(|route| Some((route.key.clone(), crate::routes::answer_json(route.answer.as_ref()?))))
                 .collect();
-            crate::routes::replace(tx, target.install_id, target.module_id, &routes, &answers)
-                .await
-                .map_err(|e| e.to_string())?;
+            let request_headers = file
+                .routes
+                .iter()
+                .filter(|route| !route.request_headers.is_empty())
+                .map(|route| (route.key.clone(), route.request_headers.clone()))
+                .collect();
+            crate::routes::replace(
+                tx,
+                target.install_id,
+                target.module_id,
+                &routes,
+                &answers,
+                &request_headers,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
             crate::routes::check_set(tx).await?;
             Ok(Vec::new())
         })
