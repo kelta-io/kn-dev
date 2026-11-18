@@ -18,7 +18,7 @@
  * list-views: 8e5351193b56a12aca44ab766c4299019d18945ab199787bca2d81e8a52502e5
  * member-quotas: eeff4b50e991e61579ee619524eda6a7ae074f533a14898b8dc2d63b973f8da8
  * message-templates: 3f2bdc433f5d1437c425f5af74ad39f117a9c1d475ead5fd8d27e78c88d74206
- * oidc-providers: fe29d347949237602819022e8ff4f1f3cf9200a187ab5b171ba7c6f70b73d495
+ * oidc-providers: f4bc9500955b1a6eb97472979448dd74e72b54836b2bc5ef7e60a1acab3c497b
  * permissions: c10228824b1dfb267bd4a524e4f77f3f73ed9630867534e4209a5c7014ae4edb
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
@@ -3651,6 +3651,11 @@ export interface OidcProvidersAttributes {
    */
   readonly emailTrust: "claim" | "asserted" | null;
   /**
+   * provisioning
+   * Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.
+   */
+  readonly provisioning: NonNullable<JsonValue> | null;
+  /**
    * discoveryStatus
    * The last discovery attempt's outcome. Written by discovery only.
    * @readOnly true
@@ -3777,6 +3782,11 @@ export interface OidcProvidersCreate {
    * @default "claim"
    */
     readonly emailTrust?: "claim" | "asserted" | null;
+  /**
+   * provisioning
+   * Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.
+   */
+    readonly provisioning?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -3828,6 +3838,11 @@ export interface OidcProvidersUpdate {
    * @default "claim"
    */
     readonly emailTrust?: "claim" | "asserted" | null;
+  /**
+   * provisioning
+   * Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.
+   */
+    readonly provisioning?: NonNullable<JsonValue> | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
