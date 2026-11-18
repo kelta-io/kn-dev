@@ -863,6 +863,57 @@
       "sortOrder": 0
     },
     {
+      "name": "core.oidc-providers",
+      "path": "/oidc-providers",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.oidc-providers"
+      },
+      "title": "OIDC providers",
+      "description": "External identity providers people can sign in with, and their discovery status",
+      "icon": "key",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "setupCategory": "administration",
+      "enabled": true,
+      "sortOrder": 35
+    },
+    {
+      "name": "core.oidc-providers.new",
+      "path": "/oidc-providers/new",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.oidc-providers.new"
+      },
+      "title": "New OIDC provider",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.oidc-providers.edit",
+      "path": "/oidc-providers/:id",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.oidc-providers.edit"
+      },
+      "title": "OIDC provider",
+      "permissions": [
+        "MANAGE_USERS"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.connected-apps",
       "path": "/connected-apps",
       "area": "setup",

@@ -216,7 +216,7 @@ pub struct ApplySession<'db> {
     pipeline: Option<Pipeline>,
     apply: Option<Arc<ApplyContext>>,
     /// A step wrote `auth-methods`: [`ApplySession::finish`] runs the lockout guard (kn-dev spec p5/02 C3).
-    wrote_auth_methods: bool,
+    written_guarded: std::collections::BTreeSet<String>,
 }
 
 struct AdmittedParts {
@@ -298,7 +298,7 @@ impl<'db> ApplySession<'db> {
             deadline,
             pipeline: None,
             apply: None,
-            wrote_auth_methods: false,
+            written_guarded: std::collections::BTreeSet::new(),
         })
     }
 
@@ -442,12 +442,14 @@ impl<'db> ApplySession<'db> {
             RunError::NotConverged(node) => not_converged(&node),
         })?;
         package_writes(self.state, &mut self.tx, &self.types, frozen, plan, installed, tree).await?;
-        self.wrote_auth_methods |= plan.steps.iter().any(|s| {
-            s.node.kind == core_metadata::auth_methods::COLLECTION
-                || s.cascade
-                    .iter()
-                    .any(|m| m.kind == core_metadata::auth_methods::COLLECTION)
-        });
+        // Kn-dev spec p5/02 C3, p5/06: every written type the lockout guard reads.
+        for step in &plan.steps {
+            for kind in std::iter::once(&step.node.kind).chain(step.cascade.iter().map(|m| &m.kind)) {
+                if core_metadata::auth_methods::guarded(kind) {
+                    self.written_guarded.insert(kind.clone());
+                }
+            }
+        }
         self.pipeline = Some(pipeline);
         self.apply = Some(apply);
         Ok(pending)
@@ -464,11 +466,9 @@ impl<'db> ApplySession<'db> {
                 .pipeline
                 .with_user_authorization(Some(self.admission.evidence.clone()))
         });
-        if self.wrote_auth_methods {
-            core_metadata::auth_methods::lockout_in(&mut self.tx)
-                .await
-                .map_err(config_plan::write_error)?;
-        }
+        core_metadata::auth_methods::guard_in(&mut self.tx, self.written_guarded.iter().map(String::as_str))
+            .await
+            .map_err(config_plan::write_error)?;
         pipeline
             .check_security_commit(&mut self.tx)
             .await

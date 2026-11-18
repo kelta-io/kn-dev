@@ -565,6 +565,16 @@ mod tests {
         ("vault.secret.max-bytes", r#"16384"#, "P", "platform", false),
         ("quota.credentials", r#"200"#, "P T", "admin", true),
         ("vault.test.timeout-ms", r#"10000"#, "P", "platform", false),
+        // Kn-dev spec p5/06 → Settings: OIDC Discovery of a tenant's providers.
+        ("federation.discovery.timeout-ms", r#"5000"#, "P", "platform", false),
+        ("federation.discovery.max-bytes", r#"262144"#, "P", "platform", false),
+        (
+            "federation.discovery.min-interval-seconds",
+            r#"10"#,
+            "P",
+            "platform",
+            false,
+        ),
         ("vault.test.min-interval-seconds", r#"10"#, "P", "platform", false),
         ("vault.test.max-per-minute", r#"30"#, "P T", "platform", false),
         ("vault.tests.keep-per-credential", r#"20"#, "P", "platform", false),

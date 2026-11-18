@@ -1490,6 +1490,110 @@
       }
     },
     {
+      "name": "core.oidc-providers",
+      "displayName": "OIDC providers",
+      "description": "The external OpenID Connect providers of this workspace and whether each is ready.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-list",
+            "type": "kn.record-list",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "oidc-providers",
+              "routes": {
+                "list": "core.oidc-providers",
+                "detail": "core.oidc-providers.edit",
+                "new": "core.oidc-providers.new"
+              },
+              "columns": [
+                "name",
+                "displayName",
+                "issuer",
+                "discoveryStatus",
+                "discoveryError",
+                "discoveredAt"
+              ]
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.oidc-providers.new",
+      "displayName": "New OIDC provider",
+      "description": "The OIDC provider form.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "oidc-providers",
+              "mode": "new",
+              "listRoute": "core.oidc-providers",
+              "recordRoute": "core.oidc-providers.edit",
+              "newRoute": "core.oidc-providers.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.oidc-providers.edit",
+      "displayName": "OIDC provider",
+      "description": "One OIDC provider: its form, its redirect URI, its discovery status and its history.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "editor",
+            "type": "kn.config-editor",
+            "componentVersion": "1.0.0",
+            "props": {
+              "configType": "oidc-providers",
+              "id": {
+                "$route": "id"
+              },
+              "listRoute": "core.oidc-providers",
+              "recordRoute": "core.oidc-providers.edit",
+              "newRoute": "core.oidc-providers.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.connected-apps",
       "displayName": "Connected apps",
       "description": "The OAuth clients of this workspace: their type, client id and whether they are active.",

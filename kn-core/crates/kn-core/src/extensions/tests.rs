@@ -61,6 +61,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("module-host", false),
         ("native-module", false),
         ("connected-apps", false),
+        ("oidc-discovery", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

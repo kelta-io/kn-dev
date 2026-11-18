@@ -61,6 +61,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`auth-methods`](#auth-methods) | `auth_method` | core package | `config` |
 | [`email-suppressions`](#email-suppressions) | `email_suppression` | core package | `data` |
 | [`connected-apps`](#connected-apps) | `connected_app` | core package | `config` |
+| [`oidc-providers`](#oidc-providers) | `oidc_provider` | core package | `config` |
 
 ## `tenants`
 
@@ -1328,7 +1329,7 @@ Message templates · table `message_template` · core package · kind `config` �
 
 ## `auth-methods`
 
-How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.
+How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.
 
 Sign-in methods · table `auth_method` · core package · kind `config` · tenancy `tenant` · natural key `name`
 
@@ -1341,13 +1342,14 @@ Immutable: `name`, `kind`.
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
-| `kind` | `STRING` | `kind` | required, one of password | What the method is. Only kinds kn-identity serves can be saved. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of password, oidc | What the method is. Only kinds kn-identity serves can be saved. Immutable. |
 | `label` | `STRING` | `label` | ≤ 100 chars | The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it. |
 | `position` | `INTEGER` | `position` | required, default `100` | The page lists methods by position, then name. |
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | A disabled method keeps its place and settings but is not offered, and its post is refused. |
 | `userTypes` | `JSON` | `user_types` | required, default `["INTERNAL"]` | The user types this method signs in (1-8, unique, each served). |
-| `provider` | `STRING` | `provider` | ≤ 100 chars | The natural key of the provider row a kind that needs one names. Null for every kind that needs none. |
+| `provider` | `STRING` | `provider` | ≤ 100 chars | The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted. |
 | `mfa` | `JSON` | `mfa` | required, default `{"required":"never"}` | The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved. |
+| `profiles` | `JSON` | `profiles` |  | The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it. |
 
 ## `email-suppressions`
 
@@ -1393,6 +1395,38 @@ Immutable: `clientType`.
 | `permissions` | `JSON` | `permissions` | required, default `{}` | The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant. |
 | `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |
 | `principalId` | `STRING` | `principal_id` | system-maintained, ≤ 36 chars | The app's SERVICE user, created when the app first gets client_credentials; managed only by the app. |
+
+## `oidc-providers`
+
+External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).
+
+OIDC providers · table `oidc_provider` · core package · kind `config` · tenancy `tenant` · natural key `name`
+
+Immutable: `name`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, unique, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: an auth-methods row's provider names it, and the redirect URI ends with it. Immutable. |
+| `displayName` | `STRING` | `display_name` | required, ≤ 100 chars | The admin's name for the provider, plain text; the sign-in button's default label says Continue with it. |
+| `issuer` | `STRING` | `issuer` | required, ≤ 500 chars | The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds. |
+| `clientId` | `STRING` | `client_id` | required, ≤ 255 chars | This tenant's client_id at the provider, without control characters. |
+| `credential` | `STRING` | `credential` | required, ≤ 100 chars | The name of the tenant credential of type oidc-client that holds the client secret, bound to this issuer and clientId. A credential a provider names cannot be deleted. |
+| `scopes` | `JSON` | `scopes` | required, default `["email","openid","profile"]` | The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write. |
+| `linkRule` | `STRING` | `link_rule` | required, default `"confirm-password"`, one of verified-email, confirm-password, never | Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never. |
+| `emailTrust` | `STRING` | `email_trust` | required, default `"claim"`, one of claim, asserted | claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified. |
+| `discoveryStatus` | `STRING` | `discovery_status` | system-maintained, default `"pending"`, one of pending, discovered, error | The last discovery attempt's outcome. Written by discovery only. |
+| `discoveryError` | `STRING` | `discovery_error` | system-maintained, ≤ 63 chars | The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null. |
+| `discoveredAt` | `DATETIME` | `discovered_at` | system-maintained | When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready. |
+| `authorizationEndpoint` | `STRING` | `authorization_endpoint` | system-maintained, ≤ 500 chars | From the discovery document of the current issuer; null while not ready. |
+| `tokenEndpoint` | `STRING` | `token_endpoint` | system-maintained, ≤ 500 chars | From the discovery document of the current issuer; null while not ready. |
+| `jwksUri` | `STRING` | `jwks_uri` | system-maintained, ≤ 500 chars | From the discovery document of the current issuer; null while not ready. |
+| `tokenEndpointAuthMethod` | `STRING` | `token_endpoint_auth_method` | system-maintained, one of client_secret_basic, client_secret_post | How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first). |
+| `idTokenSigningAlgs` | `JSON` | `id_token_signing_algs` | system-maintained | The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order. |
+| `issParameterSupported` | `BOOLEAN` | `iss_parameter_supported` | system-maintained, default `false` | The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss. |
 
 # Platform resources
 

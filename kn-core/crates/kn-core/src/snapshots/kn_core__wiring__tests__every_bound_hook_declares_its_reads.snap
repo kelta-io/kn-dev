@@ -22,12 +22,16 @@ users on Delete: users.userType
 profiles on write description: profiles.description
 profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
+profiles on write name: auth-methods.name
+profiles on write name: auth-methods.profiles
 profiles on write name: profiles.isSystem
 profiles on write name: profiles.name
 profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
 profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
+profiles on Delete: auth-methods.name
+profiles on Delete: auth-methods.profiles
 profiles on Delete: profile-field-permissions.profileId
 profiles on Delete: profile-object-permissions.profileId
 profiles on Delete: profile-system-permissions.profileId
@@ -850,6 +854,8 @@ credentials on write active: flows.name
 credentials on write active: flows.trigger
 credentials on write credentialType: credential-types.key
 credentials on write name: credentials.name
+credentials on write name: oidc-providers.credential
+credentials on write name: oidc-providers.name
 credentials on write properties: credentials.credentialType
 credentials on write properties: credentials.name
 credentials on write properties: credentials.properties
@@ -866,6 +872,8 @@ credentials on Delete: credentials.credentialType
 credentials on Delete: credentials.name
 credentials on Delete: flows.name
 credentials on Delete: flows.trigger
+credentials on Delete: oidc-providers.credential
+credentials on Delete: oidc-providers.name
 approval-processes on write collection: collections.name
 approval-processes on write fieldUpdates: collections.name
 approval-processes on write fieldUpdates: fields.collectionId
@@ -901,10 +909,15 @@ message-templates on AnyUpdate: message-templates.variables
 message-templates on Delete: message-templates.key
 message-templates on Delete: message-templates.locale
 auth-methods on write name: auth-methods.name
+auth-methods on write profiles: profiles.name
+auth-methods on write provider: oidc-providers.name
 auth-methods on AnyUpdate: auth-methods.kind
 auth-methods on AnyUpdate: auth-methods.mfa
+auth-methods on AnyUpdate: auth-methods.profiles
 auth-methods on AnyUpdate: auth-methods.provider
 auth-methods on AnyUpdate: auth-methods.userTypes
+auth-methods on AnyUpdate: oidc-providers.name
+auth-methods on AnyUpdate: profiles.name
 auth-methods on Delete: auth-methods.name
 connected-apps on write name: connected-apps.name
 connected-apps on write permissions: connected-apps.permissions
@@ -918,3 +931,15 @@ connected-apps on AnyUpdate: connected-apps.principalId
 connected-apps on AnyUpdate: connected-apps.redirectUris
 connected-apps on AnyUpdate: connected-apps.scopes
 connected-apps on Delete: connected-apps.name
+oidc-providers on write credential: credentials.name
+oidc-providers on write name: auth-methods.name
+oidc-providers on write name: auth-methods.provider
+oidc-providers on write name: oidc-providers.name
+oidc-providers on AnyUpdate: credentials.name
+oidc-providers on AnyUpdate: oidc-providers.clientId
+oidc-providers on AnyUpdate: oidc-providers.credential
+oidc-providers on AnyUpdate: oidc-providers.issuer
+oidc-providers on AnyUpdate: oidc-providers.scopes
+oidc-providers on Delete: auth-methods.name
+oidc-providers on Delete: auth-methods.provider
+oidc-providers on Delete: oidc-providers.name

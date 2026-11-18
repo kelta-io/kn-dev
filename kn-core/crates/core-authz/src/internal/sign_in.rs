@@ -1,6 +1,7 @@
 //! `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 → Sign-in data, C7,
 //! C9, C15, C16; kn-protocol `openapi/internal/identity-sign-in.yaml`, schema
-//! `schemas/internal/sign-in-data.v1`): what kn-identity reads for one tenant page render.
+//! `schemas/internal/sign-in-data.v1`, v1.1 since kn-dev spec p5/06): what kn-identity reads for
+//! one tenant page render.
 //!
 //! Behind `KN_INTERNAL_TOKEN`; read in one `TenantTx` of the tenant; `Cache-Control: no-store`;
 //! nothing is cached here or in kn-identity (rule 3). The answer holds the enabled `auth-methods`
@@ -204,13 +205,37 @@ pub fn answer(
     (Value::Object(document), dropped)
 }
 
-/// The enabled methods, by `position` then `name`, and whether the tenant has any row at all.
+/// The enabled methods, by `position` then `name`, and whether the tenant has any row at all
+/// (schema v1.1, kn-dev spec p5/06). Each carries `profiles`; a method that names a provider is
+/// sent only while that provider is ready (`discovered_at` set, C5), with its `oidc` object: the
+/// row's settings and its discovered endpoints, never a secret.
 async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Error> {
-    type Row = (String, String, Option<String>, i32, Value, Option<String>, Value);
+    type Row = (
+        String,
+        String,
+        Option<String>,
+        i32,
+        Value,
+        Option<Value>,
+        Option<String>,
+        Value,
+        Option<Value>,
+    );
     let tenant = tx.tenant().as_uuid();
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT name, kind, label, position, user_types, provider, mfa FROM auth_method \
-         WHERE tenant_id = $1 AND enabled ORDER BY position, name LIMIT $2",
+        "SELECT m.name, m.kind, m.label, m.position, m.user_types, m.profiles, m.provider, m.mfa, \
+             CASE WHEN p.id IS NULL THEN NULL ELSE jsonb_build_object( \
+                 'displayName', p.display_name, 'issuer', p.issuer, 'clientId', p.client_id, \
+                 'scopes', p.scopes, 'linkRule', p.link_rule, 'emailTrust', p.email_trust, \
+                 'authorizationEndpoint', p.authorization_endpoint, 'tokenEndpoint', p.token_endpoint, \
+                 'jwksUri', p.jwks_uri, 'tokenEndpointAuthMethod', p.token_endpoint_auth_method, \
+                 'idTokenSigningAlgs', p.id_token_signing_algs, \
+                 'issParameterSupported', p.iss_parameter_supported) END \
+         FROM auth_method m \
+         LEFT JOIN oidc_provider p ON p.tenant_id = m.tenant_id AND p.name = m.provider \
+             AND p.discovered_at IS NOT NULL \
+         WHERE m.tenant_id = $1 AND m.enabled AND (m.provider IS NULL OR p.id IS NOT NULL) \
+         ORDER BY m.position, m.name LIMIT $2",
     )
     .bind(tenant)
     .bind(MAX_METHODS)
@@ -226,10 +251,16 @@ async fn methods(tx: &mut TenantTx<'_>) -> Result<(Vec<Value>, bool), sqlx::Erro
     };
     let methods = rows
         .into_iter()
-        .map(|(name, kind, label, position, user_types, provider, mfa)| {
-            json!({"name": name, "kind": kind, "label": label, "position": position,
-                "userTypes": user_types, "provider": provider, "mfa": mfa})
-        })
+        .map(
+            |(name, kind, label, position, user_types, profiles, provider, mfa, oidc)| {
+                let mut method = json!({"name": name, "kind": kind, "label": label, "position": position,
+                "userTypes": user_types, "profiles": profiles, "provider": provider, "mfa": mfa});
+                if let (Some(oidc), Some(object)) = (oidc, method.as_object_mut()) {
+                    object.insert("oidc".to_owned(), oidc);
+                }
+                method
+            },
+        )
         .collect();
     Ok((methods, seeded))
 }

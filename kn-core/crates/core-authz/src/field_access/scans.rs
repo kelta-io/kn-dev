@@ -144,6 +144,12 @@ fn platform_writers_are_used_only_by_their_owners() {
         // Kn-dev spec p5/08 C14: an app principal's lifecycle and its grant pruning, the guard
         // that admits only it on an app's SERVICE user, and the pipeline's maintained fields.
         // core-authz's service-profile guard names no writer: it asks `PrincipalOwner`.
+        // Kn-dev spec p5/06 C4: the discovery job's write of a provider's discovered fields, and
+        // the pipeline's guard that closes its scope to `oidc-providers`.
+        (
+            concat!("PlatformWriter::", "OIDC_DISCOVERY"),
+            &["core-metadata/src/pipeline.rs", "kn-core/src/federation/job.rs"],
+        ),
         (
             concat!("PlatformWriter::", "CONNECTED_APPS"),
             &[
@@ -369,6 +375,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-metadata/src/loader.rs",
             "core-metadata/src/menus.rs",
             "core-metadata/src/message_templates.rs",
+            // Kn-dev spec p5/06 C1: `oidc-providers`' rules read a credential's type and another
+            // provider's name by issuer; they serve no field.
+            "core-metadata/src/oidc_providers.rs",
             "core-metadata/src/owner_rules.rs",
             "core-metadata/src/provenance.rs",
             // Kn-dev spec p4/13 C5: the member-quota write checks read the collection's definition
@@ -457,6 +466,11 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/config_git/store.rs",
             "kn-core/src/edge.rs",
             "kn-core/src/edge/internal.rs",
+            // Kn-dev spec p5/06 C4: the discovery cooldown (`oidc_provider_state`, no collection)
+            // and the job's lock of the provider's issuer; the result is written through the
+            // pipeline.
+            "kn-core/src/federation.rs",
+            "kn-core/src/federation/job.rs",
             // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
             // installs the supervisor keeps durables for and a delivery's dead-letter insert;
             // none serves a record field.
@@ -482,6 +496,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "kn-core/src/vault/config_git.rs",
             // Kn-dev spec p4/04 C24: the credential a module's consent lists, opened for its install.
             "kn-core/src/vault/module_read.rs",
+            // Kn-dev spec p5/06 C3: the provider row and its credential, opened for kn-identity's
+            // token request (`identity.oidc-client`).
+            "kn-core/src/vault/oidc_client.rs",
             "kn-core/src/vault/platform.rs",
             // Kn-dev spec p5/12 C7: the tenant credential `notify.relay.credential` names, opened
             // for kn-notify's relay login.

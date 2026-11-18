@@ -3209,6 +3209,8 @@ mod module_ui;
 mod modules;
 mod native_jobs;
 mod notify_seed;
+mod oidc_discovery;
+mod oidc_providers;
 mod record_tools;
 mod recovery;
 mod routes;

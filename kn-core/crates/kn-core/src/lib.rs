@@ -20,6 +20,7 @@ pub mod config_git;
 pub mod connected_apps;
 pub mod edge;
 pub mod extensions;
+pub mod federation;
 pub mod flow_events;
 pub mod flow_records;
 pub mod flow_runs;
@@ -459,6 +460,11 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         core_modules::health_api::EXTENDED,
         Arc::new(core_modules::health_api::InstallAttributes),
     )
+    // Kn-dev spec p5/06 C1: a provider's computed `redirectUri`, kn-identity's callback for it.
+    .with_extension(
+        federation::OIDC_PROVIDERS,
+        Arc::new(federation::RedirectUri::new(issuer_base.clone(), tenants.clone())),
+    )
     // Kn-dev spec p3/12 C1: a single-record read serves the caller's approval state.
     .with_meta(Arc::new(core_approvals::meta::ApprovalMeta));
     // Kn-dev spec p4/11 → Host functions: a capability's record reads go through this entry, as
@@ -569,6 +575,14 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         )),
         clock: Arc::new(core_config_git::client::SystemClock),
     });
+    // Kn-dev spec p5/06 C4: OIDC Discovery of the tenants' providers, through kn-egress.
+    let federation = federation::Federation::new(
+        records.clone(),
+        job_queue.clone(),
+        Arc::new(
+            kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
+        ),
+    );
     // Spec p4/01: module versions, fetched through kn-egress under core's outbound guard.
     let module_egress = Arc::new(
         kn_egress::Egress::new(&outbound.egress_roots).map_err(|e| format!("core's outbound TLS roots: {e}"))?,
@@ -655,6 +669,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (config_git::PUSH_KIND, config_git.push_handler()),
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
+                (federation::DISCOVERY_KIND, federation.handler()),
             ],
         },
     );
@@ -758,6 +773,7 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
         isolated_ui.clone(),
         internal_calls,
         connected_apps::AppsState::new(db.clone(), registry.clone(), tenants.clone(), internal_token.clone()),
+        federation,
     );
     let package_hash = registry.package().hash.clone();
     let body_limit = settings::body_limit(&settings, &tenants);

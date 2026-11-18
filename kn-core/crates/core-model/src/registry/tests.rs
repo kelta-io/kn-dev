@@ -72,6 +72,7 @@ fn built_from_embedded_package_without_db() {
             "auth-methods",
             "email-suppressions",
             "connected-apps",
+            "oidc-providers",
         ]
     );
     assert_eq!(registry.package().key(), "core");

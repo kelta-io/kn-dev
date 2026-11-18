@@ -1,0 +1,195 @@
+{
+  "name": "oidc-providers",
+  "displayName": "OIDC providers",
+  "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
+  "table": "oidc_provider",
+  "fieldGrants": false,
+  "naturalKey": [
+    "name"
+  ],
+  "displayField": "displayName",
+  "immutableFields": [
+    "name"
+  ],
+  "readPermission": [
+    "VIEW_SETUP",
+    "MANAGE_USERS",
+    "MANAGE_CREDENTIALS"
+  ],
+  "writePermission": [
+    "MANAGE_USERS"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "unique": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 63,
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "description": "The natural key: an auth-methods row's provider names it, and the redirect URI ends with it. Immutable."
+    },
+    {
+      "name": "displayName",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 100
+      },
+      "description": "The admin's name for the provider, plain text; the sign-in button's default label says Continue with it."
+    },
+    {
+      "name": "issuer",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 500
+      },
+      "access": true,
+      "description": "The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds."
+    },
+    {
+      "name": "clientId",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 1,
+        "maxLength": 255
+      },
+      "access": true,
+      "description": "This tenant's client_id at the provider, without control characters."
+    },
+    {
+      "name": "credential",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "reference": {
+        "collection": "credentials"
+      },
+      "access": true,
+      "description": "The name of the tenant credential of type oidc-client that holds the client secret, bound to this issuer and clientId. A credential a provider names cannot be deleted."
+    },
+    {
+      "name": "scopes",
+      "type": "JSON",
+      "required": true,
+      "default": [
+        "email",
+        "openid",
+        "profile"
+      ],
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json",
+      "description": "The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write."
+    },
+    {
+      "name": "linkRule",
+      "type": "STRING",
+      "required": true,
+      "default": "confirm-password",
+      "enum": [
+        "verified-email",
+        "confirm-password",
+        "never"
+      ],
+      "access": true,
+      "description": "Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never."
+    },
+    {
+      "name": "emailTrust",
+      "type": "STRING",
+      "required": true,
+      "default": "claim",
+      "enum": [
+        "claim",
+        "asserted"
+      ],
+      "access": true,
+      "description": "claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified."
+    },
+    {
+      "name": "discoveryStatus",
+      "type": "STRING",
+      "systemMaintained": true,
+      "default": "pending",
+      "enum": [
+        "pending",
+        "discovered",
+        "error"
+      ],
+      "description": "The last discovery attempt's outcome. Written by discovery only."
+    },
+    {
+      "name": "discoveryError",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null."
+    },
+    {
+      "name": "discoveredAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready."
+    },
+    {
+      "name": "authorizationEndpoint",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "From the discovery document of the current issuer; null while not ready."
+    },
+    {
+      "name": "tokenEndpoint",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "From the discovery document of the current issuer; null while not ready."
+    },
+    {
+      "name": "jwksUri",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "From the discovery document of the current issuer; null while not ready."
+    },
+    {
+      "name": "tokenEndpointAuthMethod",
+      "type": "STRING",
+      "systemMaintained": true,
+      "enum": [
+        "client_secret_basic",
+        "client_secret_post"
+      ],
+      "description": "How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first)."
+    },
+    {
+      "name": "idTokenSigningAlgs",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order."
+    },
+    {
+      "name": "issParameterSupported",
+      "type": "BOOLEAN",
+      "systemMaintained": true,
+      "default": false,
+      "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss."
+    }
+  ]
+}

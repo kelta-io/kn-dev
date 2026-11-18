@@ -393,3 +393,225 @@ async fn a_label_row_translates_the_label(pool: PgPoolOptions, connect: PgConnec
     let (_, data) = h.internal(Method::GET, &path, Some(TOKEN), None).await;
     assert!(data["messages"].get(key).is_none(), "{data}");
 }
+
+// Kn-dev spec p5/06 C5, C15: what counts as a usable method, and the writes that run the guard.
+
+/// Tenant B with a ready provider `idp` and its method `idp-sign-in` open to the profile `Ops`
+/// (which holds `MANAGE_USERS`, held by the `ACTIVE` user `ops`), and its password method
+/// disabled: the oidc method is the tenant's only usable one. The harness, the credential's,
+/// `Ops`' and `ops`' ids, and the Ops grant of `MANAGE_USERS`.
+struct OidcOnly {
+    h: Harness,
+    credential: String,
+    profile: String,
+    user: Uuid,
+    grant: String,
+}
+
+async fn oidc_only(pool: PgPoolOptions, connect: PgConnectOptions) -> OidcOnly {
+    use super::oidc_providers::{
+        document, issuer_server, oidc_credential, oidc_method, provider, provider_status, serve, with_issuer_host,
+    };
+    let (port, routes, _) = issuer_server().await;
+    let h = with_issuer_host(pool, connect, port, &[]).await;
+    let issuer = format!("https://localhost:{port}/idp");
+    serve(
+        &routes,
+        "/idp",
+        &document(&issuer, &format!("https://localhost:{port}/idp")),
+    );
+    let credential = oidc_credential(&h, &h.b, "idp-client", &issuer, "kn", "guardSecret1").await;
+    let id = provider(&h, &h.b, "idp", &issuer, "kn", "idp-client").await;
+    provider_status(&h, &h.b, &id, "discovered").await;
+    let (status, body) = h.post(&h.b, h.b.admin, "profiles", json!({"name": "Ops"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let (status, body) = h
+        .post(
+            &h.b,
+            h.b.admin,
+            "profile-system-permissions",
+            json!({"profileId": profile, "permissionName": "MANAGE_USERS"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let grant = resource_id(&body);
+    let user = h.user(&h.b, "ops@tenant-b.example.com", "Ops").await;
+    oidc_method(&h, &h.b, "idp-sign-in", "idp", json!({"profiles": ["Ops"]})).await;
+    let password = password_id(&h, &h.b).await;
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, TYPE, &password, json!({"enabled": false}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    OidcOnly {
+        h,
+        credential,
+        profile,
+        user,
+        grant,
+    }
+}
+
+fn lockout(status: StatusCode, body: &Value) {
+    assert_eq!((status, code(body)), (StatusCode::CONFLICT, LOCKOUT), "{body}");
+}
+
+/// C5, C15: a ready oidc method open to a held `MANAGE_USERS` profile counts, so the password
+/// method may be disabled; an unready provider's method, one whose credential is inactive, and one
+/// open only to a profile without `MANAGE_USERS` do not; an unknown profile is refused.
+#[sqlx::test(migrations = false)]
+async fn an_inactive_credential_or_an_unheld_profile_does_not_count(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let OidcOnly { h, credential, .. } = oidc_only(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("credentials/{credential}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "credentials", "id": credential, "attributes": {"active": false}}})),
+        )
+        .await;
+    lockout(status, &body);
+    let method = row(&h, &h.b, "idp-sign-in").await["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, TYPE, &method, json!({"profiles": ["Standard User"]}))
+        .await;
+    lockout(status, &body);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, TYPE, &method, json!({"profiles": ["Nobody Has This"]}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_PROFILE_UNKNOWN"),
+        "{body}"
+    );
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/profiles/0"),
+        "{body}"
+    );
+    // A second oidc method whose provider is not ready does not count either.
+    let (status, body) = h.patch(&h.b, h.b.admin, TYPE, &method, json!({"profiles": null})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["profiles"], Value::Null, "{body}");
+    let mut admin = h.tdb.admin().await;
+    sqlx::query("UPDATE oidc_provider SET discovered_at = NULL WHERE tenant_id = $1")
+        .bind(h.b.uuid())
+        .execute(&mut admin)
+        .await
+        .unwrap_err();
+    // The trigger refuses the unready state at commit: the database's backstop.
+}
+
+/// C15: a write of a credential (its secret cleared) and of a user (suspended, or moved to a
+/// profile the method does not name) runs the guard.
+#[sqlx::test(migrations = false)]
+async fn credential_and_user_writes_run_the_guard(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let OidcOnly {
+        h, credential, user, ..
+    } = oidc_only(pool, connect).await;
+    let (status, body) = h
+        .call(
+            Method::PATCH,
+            &api_path(&h.b, &format!("credentials/{credential}")),
+            &h.b,
+            Some(h.b.admin),
+            Some(json!({"data": {"type": "credentials", "id": credential, "attributes": {"secret": null}}})),
+        )
+        .await;
+    lockout(status, &body);
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "users",
+            &user.to_string(),
+            json!({"status": "INACTIVE"}),
+        )
+        .await;
+    lockout(status, &body);
+    let standard = h.profile(&h.b, "Standard User").await;
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "users",
+            &user.to_string(),
+            json!({"profileId": standard}),
+        )
+        .await;
+    lockout(status, &body);
+    // A second Ops user makes the first one's suspension safe.
+    h.user(&h.b, "ops2@tenant-b.example.com", "Ops").await;
+    let (status, body) = h
+        .patch(
+            &h.b,
+            h.b.admin,
+            "users",
+            &user.to_string(),
+            json!({"status": "INACTIVE"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+/// C15: removing the profile's `MANAGE_USERS` grant runs the guard; renaming the profile the
+/// method names is the reference guard's `409 IN_USE` (the name is a `by: key` reference).
+#[sqlx::test(migrations = false)]
+async fn profile_and_grant_writes_run_the_guard(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let OidcOnly { h, profile, grant, .. } = oidc_only(pool, connect).await;
+    let (status, body) = h.delete(&h.b, h.b.admin, "profile-system-permissions", &grant).await;
+    lockout(status, &body);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "profiles", &profile, json!({"name": "Operations"}))
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+    // Nothing changed.
+    assert_eq!(
+        h.count(
+            "SELECT count(*) FROM profile WHERE tenant_id = $1 AND name = 'Ops'",
+            &h.b
+        )
+        .await,
+        1
+    );
+}
+
+/// C15: a profile an `auth-methods` row names cannot be deleted: `409 IN_USE` naming the method.
+#[sqlx::test(migrations = false)]
+async fn a_profile_a_method_names_cannot_be_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.post(&h.a, h.a.admin, "profiles", json!({"name": "Unused"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let password = password_id(&h, &h.a).await;
+    let (status, body) = h
+        .patch(
+            &h.a,
+            h.a.admin,
+            TYPE,
+            &password,
+            json!({"profiles": ["Unused", "System Administrator"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["profiles"],
+        json!(["System Administrator", "Unused"]),
+        "sorted on write: {body}"
+    );
+    let (status, body) = h.delete(&h.a, h.a.admin, "profiles", &profile).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+    let dependant = &body["errors"][0]["meta"]["dependants"][0];
+    assert_eq!(
+        (&dependant["type"], &dependant["key"]),
+        (&json!("auth-methods"), &json!("password")),
+        "{body}"
+    );
+    let (status, body) = h
+        .patch(&h.a, h.a.admin, TYPE, &password, json!({"profiles": null}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.delete(&h.a, h.a.admin, "profiles", &profile).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}

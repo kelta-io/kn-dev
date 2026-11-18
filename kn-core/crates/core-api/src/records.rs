@@ -1478,12 +1478,11 @@ async fn within<G: Gate>(
         Some(jsonapi::receipt(collection, &written.record, &ctx.links).map_err(document_error)?)
     };
     state.engine.check_definition(tx, &resolved).await?;
-    // Kn-dev spec p5/02 C3: the lockout guard, once, after the write and before the commit.
-    if collection.name() == core_metadata::auth_methods::COLLECTION {
-        core_metadata::auth_methods::lockout_in(tx)
-            .await
-            .map_err(ApiError::from)?;
-    }
+    // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, after a write of a collection that can
+    // change whether a method is usable and before the commit.
+    core_metadata::auth_methods::guard_in(tx, [collection.name()])
+        .await
+        .map_err(ApiError::from)?;
     request_state
         .engine
         .pipeline()
@@ -3015,9 +3014,7 @@ async fn seed_attempt<G: Gate>(
     let engine = state.engine.with_user_authorization(evidence);
     let mut pending = Vec::new();
     let mut stamps = Vec::new();
-    let wrote_auth_methods = records
-        .iter()
-        .any(|record| record.collection == core_metadata::auth_methods::COLLECTION);
+    let written_collections: Vec<String> = records.iter().map(|record| record.collection.clone()).collect();
     for record in records {
         let (resolved, _) = admit_collection(
             &*state.gate,
@@ -3043,12 +3040,11 @@ async fn seed_attempt<G: Gate>(
         state.engine.check_definition(&mut tx, &resolved).await?;
         pending.extend(written.pending);
     }
-    // Kn-dev spec p5/02 C3: the lockout guard, once per transaction that wrote a method.
-    if wrote_auth_methods {
-        core_metadata::auth_methods::lockout_in(&mut tx)
-            .await
-            .map_err(ApiError::from)?;
-    }
+    // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once per transaction that wrote a guarded
+    // collection.
+    core_metadata::auth_methods::guard_in(&mut tx, written_collections.iter().map(String::as_str))
+        .await
+        .map_err(ApiError::from)?;
     engine
         .pipeline()
         .check_security_commit(&mut tx)

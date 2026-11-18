@@ -48,6 +48,7 @@ pub struct CoreState {
     isolated_ui: core_modules::isolated_ui::IsolatedUi,
     internal_calls: crate::internal::InternalCalls,
     connected_apps: crate::connected_apps::AppsState,
+    federation: crate::federation::Federation,
 }
 
 impl std::fmt::Debug for CoreState {
@@ -81,6 +82,7 @@ impl CoreState {
         isolated_ui: core_modules::isolated_ui::IsolatedUi,
         internal_calls: crate::internal::InternalCalls,
         connected_apps: crate::connected_apps::AppsState,
+        federation: crate::federation::Federation,
     ) -> Self {
         Self {
             layers,
@@ -104,7 +106,14 @@ impl CoreState {
             isolated_ui,
             internal_calls,
             connected_apps,
+            federation,
         }
+    }
+}
+
+impl FromRef<CoreState> for crate::federation::Federation {
+    fn from_ref(state: &CoreState) -> Self {
+        state.federation.clone()
     }
 }
 
@@ -249,6 +258,7 @@ fn table(routes: Routes<CoreState>) -> Routes<CoreState> {
     let routes = core_search::api::add::<CoreState, RecordGate>(routes);
     let routes = crate::vault::add(routes);
     let routes = crate::config_git::add(routes);
+    let routes = crate::federation::add(routes);
     let routes = crate::flow_runs::add(routes);
     let routes = crate::webhooks::add(routes);
     let routes = core_modules::api::add(routes);

@@ -59,6 +59,7 @@ fn phase1_types_snapshot() {
             "list-views",
             "member-quotas",
             "message-templates",
+            "oidc-providers",
             "permissions",
             "profile-field-permissions",
             "profile-object-permissions",

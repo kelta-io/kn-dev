@@ -2315,3 +2315,243 @@ async fn an_idle_closer_waits_between_passes(pool: PgPoolOptions, connect: PgCon
     let passes = passes.load(Ordering::SeqCst);
     assert!((1..=7).contains(&passes), "{passes} passes in {idle:?}");
 }
+
+// Kn-dev spec p5/06 C3: `identity.oidc-client`, the client secret of a tenant's OpenID Provider.
+
+const OIDC_READ: &str = "/internal/vault/capabilities/identity.oidc-client/reads";
+
+/// One `identity.oidc-client` read with `body`: status, `Cache-Control`, body.
+async fn oidc_read_with(h: &Harness, body: &Value) -> (StatusCode, Option<String>, Value) {
+    let response = h
+        .http
+        .post(h.running.url(OIDC_READ))
+        .bearer_auth(TOKEN)
+        .header("content-type", "application/json")
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let cache = response
+        .headers()
+        .get("cache-control")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let (status, body) = read(response).await;
+    (status, cache, body)
+}
+
+/// Reads `provider` of `tenant`: status and body.
+async fn oidc_read(h: &Harness, tenant: &T, provider: &str) -> (StatusCode, Value) {
+    let (status, _, body) = oidc_read_with(h, &json!({"tenantId": tenant.uuid(), "provider": provider})).await;
+    (status, body)
+}
+
+/// A ready provider `idp` of tenant B at a local issuer, its credential `idp-client` holding
+/// `secret`, offered by the enabled method `idp-sign-in`: the harness, the issuer, the server's
+/// routes and the credential's and provider's ids.
+async fn offered_provider(
+    pool: PgPoolOptions,
+    connect: PgConnectOptions,
+    secret: &str,
+) -> (Harness, String, crate::testing::ServedRoutes, String, String) {
+    use super::oidc_providers::{
+        document, issuer_server, oidc_credential, oidc_method, provider, provider_status, serve, with_issuer_host,
+    };
+    let (port, routes, _) = issuer_server().await;
+    let h = with_issuer_host(pool, connect, port, &[]).await;
+    let origin = format!("https://localhost:{port}");
+    let issuer = format!("{origin}/idp");
+    serve(&routes, "/idp", &document(&issuer, &format!("{origin}/idp")));
+    let credential = oidc_credential(&h, &h.b, "idp-client", &issuer, "kn-client", secret).await;
+    let id = provider(&h, &h.b, "idp", &issuer, "kn-client", "idp-client").await;
+    provider_status(&h, &h.b, &id, "discovered").await;
+    oidc_method(&h, &h.b, "idp-sign-in", "idp", json!({})).await;
+    (h, issuer, routes, credential, id)
+}
+
+/// C3: the answer is the credential's name, type, binding and secret, `Cache-Control:
+/// no-store`; the secret reaches no log line or span; a read sets `lastUsedAt`; a body that names
+/// a credential, another member or a bad provider name is `400 INVALID_PAYLOAD`, `no-store` too;
+/// a wrong token is `401`.
+#[sqlx::test(migrations = false)]
+async fn oidc_client_answer_is_no_store_and_unlogged(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let lines = Lines::default();
+    let _guard = tracing::subscriber::set_default(tracing_subscriber::registry().with(lines.clone()));
+    let canary = "oidcClientSecretCanary7Zq";
+    let (h, issuer, _, credential, _) = offered_provider(pool, connect, canary).await;
+    let (status, cache, body) = oidc_read_with(&h, &json!({"tenantId": h.b.uuid(), "provider": "idp"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(cache.as_deref(), Some("no-store"));
+    assert_eq!(
+        body,
+        json!({"credential": "idp-client", "credentialType": "oidc-client",
+            "properties": {"issuer": issuer, "clientId": "kn-client"},
+            "secret": {"clientSecret": canary}})
+    );
+    assert!(attributes(&fetched(&h, &h.b, &credential).await)["lastUsedAt"].is_string());
+    for bad in [
+        json!({"tenantId": h.b.uuid(), "provider": "idp", "credential": "idp-client"}),
+        json!({"tenantId": h.b.uuid()}),
+        json!({"tenantId": h.b.uuid(), "provider": "Not A Name"}),
+        json!([h.b.uuid(), "idp"]),
+        json!({"tenantId": "not-a-uuid", "provider": "idp"}),
+    ] {
+        let (status, cache, answer) = oidc_read_with(&h, &bad).await;
+        assert_eq!(
+            (status, code(&answer)),
+            (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"),
+            "{bad}: {answer}"
+        );
+        assert_eq!(cache.as_deref(), Some("no-store"));
+        assert!(!answer.to_string().contains(canary), "{answer}");
+    }
+    let (status, _) = h
+        .internal(
+            Method::POST,
+            OIDC_READ,
+            Some("wrong"),
+            Some(json!({"tenantId": h.b.uuid(), "provider": "idp"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let lines = lines.0.lock().unwrap();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|line| !line.contains(canary)));
+}
+
+/// C3 steps 1–4: an unknown tenant, another tenant, an unknown provider, a provider no enabled
+/// method offers, a provider that is not ready and an inactive credential are each `422
+/// CREDENTIAL_UNAVAILABLE`, and none answers the secret.
+#[sqlx::test(migrations = false)]
+async fn oidc_client_refuses_an_unready_or_unoffered_provider(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::oidc_providers::{oidc_credential, provider, provider_status};
+    let secret = "unofferedSecret4Kp";
+    let (h, issuer, routes, credential, _) = offered_provider(pool, connect, secret).await;
+    assert_eq!(oidc_read(&h, &h.b, "idp").await.0, StatusCode::OK);
+    let unavailable = |(status, body): (StatusCode, Value)| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_UNAVAILABLE"),
+            "{body}"
+        );
+        assert!(!body.to_string().contains(secret), "{body}");
+    };
+    let (status, _, body) = oidc_read_with(&h, &json!({"tenantId": Uuid::now_v7(), "provider": "idp"})).await;
+    unavailable((status, body));
+    unavailable(oidc_read(&h, &h.a, "idp").await);
+    unavailable(oidc_read(&h, &h.b, "nobody").await);
+
+    // Ready but offered by no method.
+    let origin = issuer.trim_end_matches("/idp").to_owned();
+    super::oidc_providers::serve(
+        &routes,
+        "/spare",
+        &super::oidc_providers::document(&format!("{origin}/spare"), &origin),
+    );
+    oidc_credential(
+        &h,
+        &h.b,
+        "spare-client",
+        &format!("{origin}/spare"),
+        "kn",
+        "spareSecret1",
+    )
+    .await;
+    let spare = provider(&h, &h.b, "spare", &format!("{origin}/spare"), "kn", "spare-client").await;
+    provider_status(&h, &h.b, &spare, "discovered").await;
+    unavailable(oidc_read(&h, &h.b, "spare").await);
+    // Not ready: an issuer that answers no document.
+    oidc_credential(&h, &h.b, "dark-client", &format!("{origin}/dark"), "kn", "darkSecret1").await;
+    let dark = provider(&h, &h.b, "dark", &format!("{origin}/dark"), "kn", "dark-client").await;
+    provider_status(&h, &h.b, &dark, "error").await;
+    super::oidc_providers::oidc_method(&h, &h.b, "dark-sign-in", "dark", json!({})).await;
+    unavailable(oidc_read(&h, &h.b, "dark").await);
+
+    // The method disabled: not offered.
+    let methods = format!("{}?filter[name]=idp-sign-in", api_path(&h.b, "auth-methods"));
+    let (status, list) = h.get(&methods, &h.b, h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let method = list["data"][0]["id"].as_str().unwrap().to_owned();
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "auth-methods", &method, json!({"enabled": false}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    unavailable(oidc_read(&h, &h.b, "idp").await);
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "auth-methods", &method, json!({"enabled": true}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(oidc_read(&h, &h.b, "idp").await.0, StatusCode::OK);
+
+    // The credential inactive.
+    patched(&h, &h.b, &credential, json!({"active": false})).await;
+    unavailable(oidc_read(&h, &h.b, "idp").await);
+}
+
+/// C3 step 5: after the provider's issuer changes, the credential bound to the old issuer is
+/// `422 CREDENTIAL_BINDING_MISMATCH` once the new issuer is discovered; rebinding the credential
+/// (with a new secret) reads again.
+#[sqlx::test(migrations = false)]
+async fn oidc_client_binding_mismatch_after_an_issuer_change(pool: PgPoolOptions, connect: PgConnectOptions) {
+    use super::oidc_providers::{document, provider_status, serve};
+    let (h, issuer, routes, credential, id) = offered_provider(pool, connect, "boundOidcSecret2").await;
+    let moved = issuer.replace("/idp", "/moved");
+    serve(&routes, "/moved", &document(&moved, &moved));
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "oidc-providers", &id, json!({"issuer": moved}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    provider_status(&h, &h.b, &id, "discovered").await;
+    let (status, body) = oidc_read(&h, &h.b, "idp").await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "CREDENTIAL_BINDING_MISMATCH"),
+        "{body}"
+    );
+    assert!(!body.to_string().contains("boundOidcSecret2"), "{body}");
+    patched(
+        &h,
+        &h.b,
+        &credential,
+        json!({"properties": {"issuer": moved, "clientId": "kn-client"}, "secret": {"clientSecret": "reboundSecret3"}}),
+    )
+    .await;
+    let (status, body) = oidc_read(&h, &h.b, "idp").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["secret"]["clientSecret"], json!("reboundSecret3"));
+}
+
+/// C3, spec p3/05 C19: reads are audited `vault-credential.read` in the tenant, capability
+/// `identity.oidc-client`, consumer `kn-identity`, once per window with `repeats`.
+#[sqlx::test(migrations = false)]
+async fn oidc_client_reads_are_audited_in_windows(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let (h, _, _, credential, _) = offered_provider(pool, connect, "auditedOidcSecret5").await;
+    // Two reads in one window: one entry, and a repeat.
+    assert_eq!(oidc_read(&h, &h.b, "idp").await.0, StatusCode::OK);
+    assert_eq!(oidc_read(&h, &h.b, "idp").await.0, StatusCode::OK);
+    let reads = |rows: &[(String, Value)]| -> Vec<Value> {
+        rows.iter()
+            .filter(|(t, _)| t == "vault-credential.read")
+            .map(|(_, d)| d.clone())
+            .collect()
+    };
+    let rows = audited(&h, &h.b, &credential, 3).await;
+    let first = reads(&rows);
+    assert_eq!(first.len(), 1, "{rows:?}");
+    assert_eq!(first[0]["capability"], json!("identity.oidc-client"));
+    assert_eq!(first[0]["consumer"], json!("kn-identity"));
+    assert_eq!(first[0]["coalescing"]["phase"], json!("first"));
+    h.tdb
+        .run_as_platform("UPDATE credential_read_window SET ends_at = clock_timestamp() - interval '1 second'")
+        .await;
+    assert_eq!(oidc_read(&h, &h.b, "idp").await.0, StatusCode::OK);
+    let rows = audited(&h, &h.b, &credential, 5).await;
+    let all = reads(&rows);
+    let closed = all
+        .iter()
+        .find(|d| d["coalescing"]["phase"] == json!("closed"))
+        .unwrap_or_else(|| panic!("{rows:?}"));
+    assert_eq!(closed["repeats"], json!(1), "{rows:?}");
+    assert!(!format!("{rows:?}").contains("auditedOidcSecret5"));
+    assert!(platform_audited(&h, &credential, 0).await.is_empty());
+}

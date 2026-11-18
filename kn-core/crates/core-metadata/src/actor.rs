@@ -88,6 +88,7 @@ enum Purpose {
     ModuleHost,
     NativeModule,
     ConnectedApps,
+    OidcDiscovery,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -151,6 +152,20 @@ const CONNECTED_APPS_FIELDS: &[(&str, &str)] = &[
     ("connected-apps", "principalId"),
 ];
 
+/// Discovery's maintained fields of `oidc-providers` (kn-dev spec p5/06 C4): the outcome and the
+/// endpoints of the current issuer's discovery document.
+pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
+    ("oidc-providers", "discoveryStatus"),
+    ("oidc-providers", "discoveryError"),
+    ("oidc-providers", "discoveredAt"),
+    ("oidc-providers", "authorizationEndpoint"),
+    ("oidc-providers", "tokenEndpoint"),
+    ("oidc-providers", "jwksUri"),
+    ("oidc-providers", "tokenEndpointAuthMethod"),
+    ("oidc-providers", "idTokenSigningAlgs"),
+    ("oidc-providers", "issParameterSupported"),
+];
+
 /// A package's maintained fields: the definition fields and `profiles.isSystem`.
 const PACKAGE_FIELDS: &[(&str, &str)] = &[
     ("field-types", "platformDerived"),
@@ -192,6 +207,9 @@ impl PlatformWriter {
     /// profile's grants, and the app's `principalId` and pruned `permissions` (kn-dev spec p5/08
     /// C13, C14; core-modules). The only writer of an app's principal.
     pub const CONNECTED_APPS: Self = Self(Purpose::ConnectedApps);
+    /// An OIDC provider's discovery result: its outcome and endpoints (kn-dev spec p5/06 C4;
+    /// kn-core's federation job). The only writer of them, and it writes nothing else.
+    pub const OIDC_DISCOVERY: Self = Self(Purpose::OidcDiscovery);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -210,6 +228,7 @@ impl PlatformWriter {
             Purpose::ModuleHost => "module-host",
             Purpose::NativeModule => "native-module",
             Purpose::ConnectedApps => "connected-apps",
+            Purpose::OidcDiscovery => "oidc-discovery",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -229,6 +248,7 @@ impl PlatformWriter {
             Purpose::ModuleHost => &Actor::Platform(Self::MODULE_HOST),
             Purpose::NativeModule => &Actor::Platform(Self::NATIVE_MODULE),
             Purpose::ConnectedApps => &Actor::Platform(Self::CONNECTED_APPS),
+            Purpose::OidcDiscovery => &Actor::Platform(Self::OIDC_DISCOVERY),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -248,6 +268,7 @@ impl PlatformWriter {
             Self::MODULE_HOST,
             Self::NATIVE_MODULE,
             Self::CONNECTED_APPS,
+            Self::OIDC_DISCOVERY,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -268,7 +289,8 @@ impl PlatformWriter {
             | Purpose::UiReset
             | Purpose::ModuleHost
             | Purpose::NativeModule
-            | Purpose::ConnectedApps => false,
+            | Purpose::ConnectedApps
+            | Purpose::OidcDiscovery => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -287,6 +309,7 @@ impl PlatformWriter {
             // reads them from the collection, which this name-only check does not hold.
             Purpose::NativeModule => &[],
             Purpose::ConnectedApps => CONNECTED_APPS_FIELDS,
+            Purpose::OidcDiscovery => OIDC_DISCOVERY_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

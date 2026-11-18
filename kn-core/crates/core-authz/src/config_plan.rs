@@ -1140,15 +1140,16 @@ async fn apply_in(
     if let (Some(writes), Some(installed)) = (&plan.bundle, &started.installed) {
         bundle_writes(state, tx, types, frozen, writes, installed).await?;
     }
-    // Kn-dev spec p5/02 C3: the lockout guard, once, on the apply's end state.
-    if plan.steps.iter().any(|s| {
-        s.node.kind == core_metadata::auth_methods::COLLECTION
-            || s.cascade
-                .iter()
-                .any(|m| m.kind == core_metadata::auth_methods::COLLECTION)
-    }) {
-        core_metadata::auth_methods::lockout_in(tx).await.map_err(write_error)?;
+    // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, on the apply's end state, when the
+    // apply wrote a type it reads.
+    let mut written: Vec<String> = Vec::new();
+    for step in &plan.steps {
+        written.push(step.node.kind.clone());
+        written.extend(step.cascade.iter().map(|member| member.kind.clone()));
     }
+    core_metadata::auth_methods::guard_in(tx, written.iter().map(String::as_str))
+        .await
+        .map_err(write_error)?;
     pipeline.check_security_commit(tx).await.map_err(write_error)?;
     let public = apply.take_public();
     let timeout = Duration::from_millis(frozen.limit(PUBLIC_DDL_LOCK_TIMEOUT)? as u64);
