@@ -515,6 +515,7 @@ pub async fn page(
         expired,
         start_action: &start,
         federation_failed: None,
+        federation_pending: false,
     };
     let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
         &data.methods,
@@ -633,6 +634,7 @@ async fn submit_attempt(
             expired: false,
             start_action: &start,
             federation_failed: None,
+            federation_pending: false,
         };
         pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
     };

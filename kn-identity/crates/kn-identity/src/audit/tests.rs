@@ -118,6 +118,12 @@ fn federation_entries_hold_no_secret_or_subject() {
         assert_eq!(schema["additionalProperties"], serde_json::json!(false), "{name}");
         let properties = schema["properties"].as_object().unwrap();
         for key in forbidden {
+            // Kn-dev spec p5/07: `sign-in.failed`'s `code` is core's error code, a closed enum;
+            // never the authorization code.
+            if key == "code" && name == "sign-in.failed" {
+                assert!(properties[key]["enum"].is_array(), "{name}: code is not closed");
+                continue;
+            }
             assert!(!properties.contains_key(key), "{name} names {key}");
         }
     }
@@ -130,5 +136,61 @@ fn federation_entries_hold_no_secret_or_subject() {
         let details: serde_json::Value = serde_json::from_str(built.payload().details.get()).unwrap();
         let keys: BTreeSet<&str> = details.as_object().unwrap().keys().map(String::as_str).collect();
         assert!(keys.iter().all(|k| !forbidden.contains(k)), "{keys:?}");
+    }
+}
+
+/// Kn-dev spec p5/07 C14: the provisioning entries kn-identity writes hold no claim value, `sub`,
+/// its hash or an email: `code` is a closed enum of core's error codes and `claim` a pointer.
+#[test]
+fn provisioning_entries_hold_no_claim_or_subject() {
+    let entries = kn_audit::catalog::file_entries().unwrap();
+    let failed = entries.iter().find(|e| e.event_type == "sign-in.failed").unwrap();
+    let schema = failed.details_schema.as_ref().unwrap();
+    let codes: Vec<&str> = schema["properties"]["code"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap())
+        .collect();
+    assert!(
+        codes
+            .iter()
+            .all(|c| c.chars().all(|ch| ch.is_ascii_uppercase() || ch == '_'))
+    );
+    assert_eq!(
+        schema["properties"]["claim"]["pattern"],
+        serde_json::json!("^(/([^/~]|~[01])*)+$")
+    );
+    let extra = coalesce::Extra {
+        provider: Some("corp".to_owned()),
+        auth_method: Some("corp".to_owned()),
+        code: Some("PROVISIONING_CONDITION".to_owned()),
+        claim: Some("/groups".to_owned()),
+        ..coalesce::Extra::default()
+    };
+    let text = serde_json::to_string(&extra).unwrap();
+    assert_eq!(
+        text,
+        r#"{"provider":"corp","authMethod":"corp","code":"PROVISIONING_CONDITION","claim":"/groups"}"#
+    );
+    let (user, identity) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    for event in [
+        events::federated_identity_linked(user, identity, "corp", "jit"),
+        events::federated_sign_in_succeeded(user, "client", "corp", "corp", Some("created")),
+    ] {
+        let built = event.build().unwrap();
+        let details: serde_json::Value = serde_json::from_str(built.payload().details.get()).unwrap();
+        let keys: BTreeSet<&str> = details.as_object().unwrap().keys().map(String::as_str).collect();
+        for forbidden in [
+            "sub",
+            "subject",
+            "subjectSha256",
+            "email",
+            "claims",
+            "firstName",
+            "lastName",
+        ] {
+            assert!(!keys.contains(forbidden), "{keys:?}");
+        }
     }
 }

@@ -952,9 +952,11 @@
       "tests": [
         "kn-identity::it::federation::a_new_provider_of_the_same_issuer_finds_the_links",
         "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only",
-        "kn-identity::it::federation::a_grant_given_after_the_link_refuses_the_link"
+        "kn-identity::it::federation::a_grant_given_after_the_link_refuses_the_link",
+        "kn-identity::it::provisioning::a_lost_link_write_is_recovered_by_the_receipt",
+        "kn-identity::it::provisioning::reapply_runs_before_the_offer_check"
       ],
-      "note": "Federation (kn-dev spec p5/06): a link is the pair (issuer, subject), one per user per issuer; an unlinked identity joins a user only on a verified email or the user's password, and a grant holder never signs in by federation."
+      "note": "Federation (kn-dev spec p5/06): a link is the pair (issuer, subject), one per user per issuer; an unlinked identity joins a user only on a verified email or the user's password, and a grant holder never signs in by federation. Just-in-time provisioning (p5/07): a created user is linked (iss, sub) via jit whatever its status, a PENDING_ACTIVATION user is refused, and a reapply runs before the offer check."
     },
     {
       "id": "V6.8.2",
@@ -1462,9 +1464,10 @@
       "id": "V10.5.2",
       "tests": [
         "kn-identity::it::federation::a_new_provider_of_the_same_issuer_finds_the_links",
-        "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only"
+        "kn-identity::it::federation::email_match_is_ascii_case_insensitive_only",
+        "kn-identity::it::provisioning::sends_only_the_named_claims"
       ],
-      "note": "A user is found by (iss, sub), never by email alone; an email only proposes a link under the provider's link rule."
+      "note": "A user is found by (iss, sub), never by email alone; an email only proposes a link under the provider's link rule. Core never receives sub, only its SHA-256, and only the claims the provider's provisioning names."
     },
     {
       "id": "V10.5.3",

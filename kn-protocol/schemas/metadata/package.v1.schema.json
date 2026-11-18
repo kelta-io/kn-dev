@@ -12714,6 +12714,14 @@
                 "maxLength": 63,
                 "pattern": "^[a-z][a-z0-9-]*$",
                 "type": "string"
+              },
+              "provisioned": {
+                "description": "On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): created, a created user's first sign-in; updated, a reapply that changed the user.",
+                "enum": [
+                  "created",
+                  "updated"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -12764,6 +12772,13 @@
                 ],
                 "type": "string"
               },
+              "claim": {
+                "description": "On PROVISIONING_CONDITION: the first failed condition's claim pointer, never its value.",
+                "maxLength": 255,
+                "minLength": 2,
+                "pattern": "^(/([^/~]|~[01])*)+$",
+                "type": "string"
+              },
               "coalescing": {
                 "additionalProperties": false,
                 "properties": {
@@ -12802,6 +12817,18 @@
                   "windowEndsAt"
                 ],
                 "type": "object"
+              },
+              "code": {
+                "description": "On a provisioning refusal (kn-dev spec p5/07 → Refusals): core's error code.",
+                "enum": [
+                  "PROVISIONING_OFF",
+                  "PROVISIONING_DOMAIN",
+                  "PROVISIONING_CONDITION",
+                  "QUOTA_EXCEEDED",
+                  "AUTH_METHODS_LOCKOUT",
+                  "PROVISIONING_INVALID"
+                ],
+                "type": "string"
               },
               "idpError": {
                 "description": "On idp-error: the provider's error code when it is one of RFC 6749 4.1.2.1's, else other. error_description is never read.",
@@ -12844,7 +12871,12 @@
                   "already-linked",
                   "grant-holder",
                   "user-not-active",
-                  "link-confirm-failed"
+                  "link-confirm-failed",
+                  "pending-activation",
+                  "provisioning-not-allowed",
+                  "provisioning-conflict",
+                  "profile-unmapped",
+                  "provisioning-refused"
                 ],
                 "type": "string"
               },
@@ -18598,7 +18630,7 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, or the user's password (kn-dev spec p5/06 C11, C12). The subject is never in the entry.",
+          "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, the user's password (kn-dev spec p5/06 C11, C12), or the user just-in-time provisioning created (jit, kn-dev spec p5/07). The subject is never in the entry.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -18614,7 +18646,8 @@
               "via": {
                 "enum": [
                   "verified-email",
-                  "confirm-password"
+                  "confirm-password",
+                  "jit"
                 ],
                 "type": "string"
               }
@@ -18687,6 +18720,146 @@
           "since": "p5/06",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.federated-identity.unlinked"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "Just-in-time provisioning created a user from a verified federated sign-in by the provider's rules (kn-dev spec p5/07). The actor is `system`, the created user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "profile": {
+                "description": "The mapped profile's name, or null: then the user is PENDING_ACTIVATION.",
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "skipped": {
+                "description": "The mapped attributes whose claim value broke the users field's rules and was left out.",
+                "items": {
+                  "enum": [
+                    "firstName",
+                    "lastName",
+                    "locale",
+                    "timezone"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "status": {
+                "enum": [
+                  "ACTIVE",
+                  "PENDING_ACTIVATION"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "status",
+              "profile",
+              "skipped"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated user provisioned",
+          "lane": "ordinary",
+          "name": "federated-user.provisioned",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-user.provisioned"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A federated sign-in reapplied the provider's rules and changed the user's profile or attributes (kn-dev spec p5/07). The actor is `system`, the user the entry's user. Never a claim value, the email, the subject or its hash, or a name.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "profileId",
+                    "firstName",
+                    "lastName",
+                    "locale",
+                    "timezone"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "fromProfile": {
+                "description": "When the profile changed: the previous profile's name.",
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "skipped": {
+                "items": {
+                  "enum": [
+                    "firstName",
+                    "lastName",
+                    "locale",
+                    "timezone"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "toProfile": {
+                "description": "When the profile changed: the new profile's name.",
+                "maxLength": 255,
+                "type": "string"
+              }
+            },
+            "required": [
+              "provider",
+              "changed",
+              "skipped"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated user remapped",
+          "lane": "ordinary",
+          "name": "federated-user.remapped",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/07",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-user.remapped"
         }
       ]
     },
@@ -40018,7 +40191,7 @@
       ]
     },
     {
-      "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
+      "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. provisioning creates and updates users at sign-in (spec p5/07). A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
       "displayField": "displayName",
       "displayName": "OIDC providers",
       "fieldGrants": false,
@@ -40116,6 +40289,13 @@
           "name": "emailTrust",
           "required": true,
           "type": "STRING"
+        },
+        {
+          "access": true,
+          "description": "Just-in-time provisioning (kn-dev spec p5/07): whether a verified first sign-in that matches no user creates one, its status, the allowed email domains, required claim conditions, ordered profile rules by claim pointer with a default, the mapped attributes, and whether the rules run again at each sign-in. Null provisions nothing.",
+          "name": "provisioning",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-provisioning.v1.schema.json",
+          "type": "JSON"
         },
         {
           "default": "pending",
@@ -46175,6 +46355,22 @@
           "schema": {
             "maximum": 3600,
             "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "federation",
+          "default": 65536,
+          "description": "The largest body POST /internal/tenants/{tenantId}/federated-users reads; a larger one answers 413 (kn-dev spec p5/07).",
+          "exposure": "platform",
+          "key": "federation.provisioning.max-request-bytes",
+          "label": "Federated provisioning request limit",
+          "schema": {
+            "maximum": 262144,
+            "minimum": 4096,
             "type": "integer"
           }
         }

@@ -109,6 +109,9 @@ details! {
         /// On a federated sign-in (`method` `federation`): the `oidc-providers` row's name (kn-dev
         /// spec p5/06 C17).
         #[serde(skip_serializing_if = "Option::is_none")] provider: Option<String>,
+        /// On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): `created` or
+        /// `updated`.
+        #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
         forced_change: bool,
     }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
@@ -122,6 +125,10 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] idp_error: Option<String>,
         /// On `id-token-invalid`: the first failed ID token check (kn-dev spec p5/06 C9).
         #[serde(skip_serializing_if = "Option::is_none")] check: Option<String>,
+        /// On a provisioning refusal: core's error code (kn-dev spec p5/07 → Refusals).
+        #[serde(skip_serializing_if = "Option::is_none")] code: Option<String>,
+        /// On `PROVISIONING_CONDITION`: the failed condition's claim pointer, never its value.
+        #[serde(skip_serializing_if = "Option::is_none")] claim: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -401,6 +408,18 @@ details! {
     "federated-identity.linked" => FederatedIdentityLinked { federated_identity_id: Uuid, provider: String, via: String }
     /// `federated-identity.unlinked` (kn-dev spec p5/06 C14, C17): `reason` `self` or `admin`.
     "federated-identity.unlinked" => FederatedIdentityUnlinked { federated_identity_id: Uuid, provider: String, reason: String, sessions_ended: u32 }
+    /// `federated-user.provisioned` (kn-dev spec p5/07 C14): the provider, the created user's
+    /// status and profile name, the skipped attributes. Never a claim value, email or subject.
+    "federated-user.provisioned" => FederatedUserProvisioned { provider: String, status: String, profile: Option<String>, skipped: Vec<String> }
+    /// `federated-user.remapped` (kn-dev spec p5/07 C14): the changed fields, the profile names
+    /// when the profile changed, the skipped attributes.
+    "federated-user.remapped" => FederatedUserRemapped {
+        provider: String,
+        changed: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] from_profile: Option<Option<String>>,
+        #[serde(skip_serializing_if = "Option::is_none")] to_profile: Option<String>,
+        skipped: Vec<String>,
+    }
     /// `connected-app.token-issued` (kn-dev spec p5/08 C22), coalesced per app and subject: the
     /// last issue's grant, `jti`, grant type, scope and `exp`. Never a token.
     "connected-app.token-issued" => ConnectedAppTokenIssued {
@@ -493,6 +512,7 @@ mod tests {
             method: "password".into(),
             auth_method: Some("password".into()),
             provider: None,
+            provisioned: None,
             forced_change: false,
         };
         assert_eq!(
@@ -529,6 +549,60 @@ mod tests {
         assert!(reasons.as_array().unwrap().iter().any(|r| r == "method-not-offered"));
     }
 
+    /// Kn-dev spec p5/07 C14: the provisioning reasons and details, the `jit` link, and core's
+    /// two entries; none names a claim value, an email or a subject.
+    #[test]
+    fn provisioning_entries_follow_the_catalog() {
+        let entries = file_entries().unwrap();
+        let schema = |name: &str| {
+            entries
+                .iter()
+                .find(|e| e.event_type == name)
+                .unwrap()
+                .details_schema
+                .clone()
+                .unwrap()
+        };
+        let failed = schema("sign-in.failed");
+        let reasons = failed["properties"]["reason"]["enum"].as_array().unwrap().clone();
+        for reason in [
+            "pending-activation",
+            "provisioning-not-allowed",
+            "provisioning-conflict",
+            "profile-unmapped",
+            "provisioning-refused",
+        ] {
+            assert!(reasons.iter().any(|r| r == reason), "{reason}");
+        }
+        let linked = schema("federated-identity.linked");
+        assert!(
+            linked["properties"]["via"]["enum"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "jit")
+        );
+        let remapped = FederatedUserRemapped {
+            provider: "acme".into(),
+            changed: vec!["profileId".into()],
+            from_profile: Some(None),
+            to_profile: Some("Standard User".into()),
+            skipped: vec![],
+        };
+        assert_eq!(
+            serde_json::to_string(&remapped).unwrap(),
+            r#"{"provider":"acme","changed":["profileId"],"fromProfile":null,"toProfile":"Standard User","skipped":[]}"#
+        );
+        for name in ["federated-user.provisioned", "federated-user.remapped"] {
+            let found = crate::catalog::entry(name).unwrap();
+            assert_eq!(found.producers, ["kn-core"]);
+            let text = schema(name).to_string();
+            for word in ["email", "subject", "sub\"", "claimValue"] {
+                assert!(!text.contains(word), "{name}: {word}");
+            }
+        }
+    }
+
     /// Kn-dev spec p5/06 C17: the federation reasons and details, and the link events.
     #[test]
     fn federation_entries_follow_the_catalog() {
@@ -538,6 +612,8 @@ mod tests {
             auth_method: Some("acme-sso".into()),
             idp_error: None,
             check: Some("aud".into()),
+            code: None,
+            claim: None,
             coalescing: None,
             repeats: None,
         };

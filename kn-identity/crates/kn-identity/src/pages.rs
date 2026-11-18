@@ -142,6 +142,9 @@ pub struct SignInForm<'a> {
     /// After a failed federated sign-in: the method's name, for `#federation-failed` (kn-dev
     /// spec p5/06).
     pub federation_failed: Option<&'a str>,
+    /// After a federated sign-in that ended on a `PENDING_ACTIVATION` user: `#federation-pending`
+    /// (kn-dev spec p5/07 C9).
+    pub federation_pending: bool,
 }
 
 /// The link confirmation's values (kn-dev spec p5/06 C12).
@@ -387,6 +390,7 @@ impl Pages {
                 failed => form.failed,
                 expired => form.expired,
                 federation_failed,
+                federation_pending => form.federation_pending,
             },
         );
         self.page(

@@ -3196,6 +3196,7 @@ mod module_versions;
 mod identity_security;
 
 mod admin_views;
+mod federated_users;
 mod isolated_ui;
 mod list_views;
 mod menus;

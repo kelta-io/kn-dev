@@ -163,9 +163,11 @@ components:
               type: string
               maxLength: 500
             linkedVia:
+              description: How the link was made; `jit` when just-in-time provisioning created the user (kn-dev spec p5/07).
               enum:
               - verified-email
               - confirm-password
+              - jit
             emailAtLink:
               type: string
               description: The user's email when the link was made.

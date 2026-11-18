@@ -15,6 +15,8 @@ use super::{UserLock, ts};
 pub const VIA_VERIFIED_EMAIL: &str = "verified-email";
 /// `linked_via` of a link made after the user's own password (link rule `confirm-password`).
 pub const VIA_CONFIRM_PASSWORD: &str = "confirm-password";
+/// `linked_via` of a link to the user just-in-time provisioning created (kn-dev spec p5/07).
+pub const VIA_JIT: &str = "jit";
 
 /// One link, as the routes and the sign-in read it (no `subject`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +29,7 @@ pub struct Link {
     pub provider: String,
     /// The IdP's issuer.
     pub issuer: String,
-    /// `verified-email` or `confirm-password`.
+    /// `verified-email`, `confirm-password` or `jit`.
     pub linked_via: String,
     /// The user's email when it was made.
     pub email_at_link: String,

@@ -399,6 +399,42 @@ write of `auth-methods`, `oidc-providers`, `credentials`, `profiles`, `profile-s
 only for a seeded tenant otherwise; migration `0097`'s deferred triggers on those tables are the
 backstop.
 
+### Provisioning (p5/07)
+
+`oidc-providers.provisioning` (`oidc-provider-provisioning.v1`, an access attribute; null by
+default) lets a provider's federated first sign-in create the user, and its later sign-ins reapply
+the profile and attributes: `create`, `reapply`, `status` (`ACTIVE` default, or
+`PENDING_ACTIVATION`), `emailDomains` (required with `create`; exact lower-case domains, sorted),
+`require` (conditions `{claim, oneOf}`), `profile` (`rules`: the first `{claim, oneOf, profile}`
+whose claim holds one of the values; else `default`) and `attributes` (the closed set `firstName`,
+`lastName`, `locale`, `timezone`, each an RFC 6901 pointer into the ID token's claims; default
+`firstName` `/given_name`, `lastName` `/family_name`). `oidc-provider-rules` refuses a malformed
+value and `400 OIDC_PROVIDER_PROVISIONING_DOMAINS` for `create` without domains; every profile a
+rule or the default names is a `by: key` reference (G2 keeps it), and a service principal,
+delegation or system `Guest` profile is `400 OIDC_PROVIDER_PROFILE_NOT_ASSIGNABLE`.
+
+kn-identity sends the verified identity and the named claims to
+`POST /internal/tenants/{tenantId}/federated-users` (`kn_core::federation::provision`;
+kn-protocol `openapi/internal/federated-users.yaml`), behind `KN_INTERNAL_TOKEN`, the body capped
+by `federation.provisioning.max-request-bytes`. Core evaluates its own row in one `TenantTx`: the
+tenant `ACTIVE` (`404 TENANT_NOT_FOUND`), a ready provider with this issuer that an enabled `oidc`
+method names (`404 PROVIDER_NOT_FOUND`), the mode on (`409 PROVISIONING_OFF`); a create checks
+the domain and the conditions (`PROVISIONING_DOMAIN`, `PROVISIONING_CONDITION` with `meta.claim`),
+then, under a transaction lock on the identity, answers the user its receipt names (`existing`,
+never a `SERVICE` or `ANONYMIZED` user), refuses an email any user has
+(`PROVISIONING_EMAIL_TAKEN`), or creates the user and the receipt (`created`); a reapply refuses a
+user not `ACTIVE`, a `SERVICE` user or a platform-admin grant holder (`PROVISIONING_USER`), then
+the conditions, `PROVISIONING_UNMAPPED` with no profile, and writes only what differs (`updated`,
+`unchanged`). A claim value that is not a string of 1–1024 characters or an array of 1–500 such
+strings is absent, and an attribute value the users fields would refuse is skipped (named in the
+audit entry). Every write runs the `users` pipeline as `PlatformWriter::FEDERATION` (scope:
+`users`), so the quota (`409 QUOTA_EXCEEDED`), the lockout guard (`409 AUTH_METHODS_LOCKOUT`), the
+record event and the principal invalidation apply; another refusal is `409 PROVISIONING_INVALID`
+with `meta.pointer`. Audited `federated-user.provisioned` and `federated-user.remapped` (actor
+`system`, no claim, email, name or subject hash). Counter `kn.core.federated_users{mode,outcome}`.
+The receipt table `federated_user_receipt` (migration `0098`) keys the identity by issuer and the
+SHA-256 of `sub`; a user's anonymization deletes its receipts.
+
 kn-identity reads the client secret through the capability `identity.oidc-client`
 (`docs/vault.md`) and a provider's sign-in data through the `oidc` member of each `oidc` method in
 `GET /internal/identity/sign-in/{tenantId}` (`docs/ui-routes.md` → Sign-in data).

@@ -11,6 +11,7 @@ use tokio::time::Instant;
 use url::Url;
 
 use super::link::{self, Claimed, Plan, Resolved, Stop};
+use super::provision::{self, Identified, Refused};
 use super::{FedState, LinkRequest, STATE_MAX_BYTES, idtoken, jwks, reasons, token};
 use crate::audit::Staged;
 use crate::audit::attempt::{self, Attempt, detach};
@@ -18,6 +19,7 @@ use crate::audit::coalesce::Extra;
 use crate::audit::events;
 use crate::audit::outcome::{self, Federation, FederationRefusal};
 use crate::core_client::LoginMatch;
+use crate::core_client::provisioning::{Outcome, Provisioned};
 use crate::core_client::sign_in::{OidcProvider, SignInData, SignInMethod};
 use crate::oidc::signin::{
     self, Checked, FEDERATION, NO_REQUEST, OTHER_BROWSER, Proven, SignInHow, cookie_spec, form_data, origin_of,
@@ -81,7 +83,8 @@ async fn refused(
     outcome::settle_federation(attempt, decided, refusal, values).await
 }
 
-/// The sign-in page of `pending` with `#federation-failed` for `method` (status `200`).
+/// The sign-in page of `pending` with `#federation-failed` for `method`, or with
+/// `#federation-pending` when `notice` (kn-dev spec p5/07 → Pending activation); status `200`.
 fn failed_page(
     ctx: &TenantCtx,
     pages: &Pages,
@@ -89,6 +92,7 @@ fn failed_page(
     auth_request: &str,
     pending: &Pending,
     method: &str,
+    notice: bool,
 ) -> Response {
     let action = ctx.path("/login");
     let start = ctx.path(START);
@@ -100,7 +104,8 @@ fn failed_page(
         failed: false,
         expired: false,
         start_action: &start,
-        federation_failed: Some(method),
+        federation_failed: (!notice).then_some(method),
+        federation_pending: notice,
     };
     pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
 }
@@ -321,7 +326,7 @@ async fn start_attempt(
     {
         return pages.unavailable();
     }
-    failed_page(&ctx, &pages, &data, &auth_request, &pending, &name)
+    failed_page(&ctx, &pages, &data, &auth_request, &pending, &name, false)
 }
 
 // -----------------------------------------------------------------------------------------------
@@ -394,6 +399,7 @@ impl Taken<'_> {
                         &self.fed.auth_request,
                         &pending.value,
                         &self.fed.method,
+                        reason == reasons::PENDING_ACTIVATION,
                     )
                 }
                 None => pages.unavailable(),
@@ -401,6 +407,12 @@ impl Taken<'_> {
             None => pages.sign_in_error(NO_REQUEST),
         };
         self.done(response)
+    }
+
+    /// [`Self::refuse`] with a provisioning refusal's details.
+    async fn refuse_with(&self, refused: Refused, base: Extra) -> Response {
+        let extra = refused.extra(base);
+        self.refuse(refused.stop, extra).await
     }
 
     fn done(&self, mut response: Response) -> Response {
@@ -612,19 +624,34 @@ async fn callback_attempt(
     };
     // Steps 10, 11.
     let claimed = Claimed {
+        provider: &fed.provider,
         issuer: &fed.issuer,
         subject: &verified.subject,
         email: verified.email.as_deref(),
         email_verified: verified.email_verified,
+        claims: &verified.claims,
     };
     let resolved = match link::resolve(&state, &ctx, method, provider, &claimed).await {
         Ok(resolved) => resolved,
-        Err(stop) => return taken.refuse(stop, base).await,
+        Err(refused) => return taken.refuse_with(refused, base).await,
     };
     let auth_time = link::auth_time(verified.auth_time, now);
-    let (user, plan) = match resolved {
-        Resolved::Linked { link, user } => (user, Plan::Existing(link)),
-        Resolved::Link { user } => (user, Plan::new_by_email()),
+    let (user, plan, provisioned) = match resolved {
+        Resolved::Linked {
+            link,
+            user,
+            provisioned,
+        } => (user, Plan::Existing(link), provisioned),
+        Resolved::Provisioned(answer) => {
+            match provisioned_user(&state, &attempt, &ctx, method, &claimed.identified(), &answer).await {
+                Ok((user, link)) => {
+                    let created = (answer.outcome == Outcome::Created).then_some(provision::CREATED);
+                    (user, Plan::Existing(link), created)
+                }
+                Err(stop) => return taken.refuse(stop, base).await,
+            }
+        }
+        Resolved::Link { user } => (user, Plan::new_by_email(), None),
         Resolved::Confirm { user } => {
             return confirm_page(
                 &taken,
@@ -648,6 +675,7 @@ async fn callback_attempt(
         subject: &verified.subject,
         auth_time,
         auth_request: &fed.auth_request,
+        provisioned,
     };
     match sign_in(
         &state,
@@ -677,6 +705,30 @@ struct Who<'a> {
     auth_time: jiff::Timestamp,
     /// The pending request's id, taken at the commit.
     auth_request: &'a str,
+    /// `sign-in.succeeded`'s `provisioned` (kn-dev spec p5/07): `created` or `updated`.
+    provisioned: Option<&'static str>,
+}
+
+/// Kn-dev spec p5/07 → Create, steps 2 and 3: the `jit` link of the user core answered, written
+/// whatever its status, then the user checks (`pending-activation` for a `PENDING_ACTIVATION`
+/// user) and the offer check. The user and the link's id.
+async fn provisioned_user(
+    state: &Identity,
+    attempt: &Attempt,
+    ctx: &TenantCtx,
+    method: &SignInMethod,
+    who: &Identified<'_>,
+    answer: &Provisioned,
+) -> Result<(LoginMatch, uuid::Uuid), Stop> {
+    let link = provision::link(state, attempt, ctx, who, &answer.user).await?;
+    let principal = link::admit_user(state, ctx, method, answer.user.user_id).await?;
+    let user = LoginMatch {
+        profile_id: principal.profile_id,
+        profile_name: principal.profile_name.clone(),
+        user_type: principal.user_type.clone(),
+        ..answer.user.login_match()
+    };
+    Ok((user, link))
 }
 
 /// The success path (spec p5/06 → Success): one `TenantTx` under the user's lock that re-reads
@@ -762,13 +814,12 @@ async fn complete(
     let db_now = sql::now(&mut tx).await.map_err(|_| Stop::Unavailable)?;
     if !staged_by_password {
         let event = attempt
-            .stamp(events::sign_in_succeeded(
+            .stamp(events::federated_sign_in_succeeded(
                 user.user_id,
                 &pending.value.grant.client_id,
-                FEDERATION,
                 who.method,
-                Some(who.provider),
-                false,
+                who.provider,
+                who.provisioned,
             ))
             .build()
             .map_err(|_| Stop::Unavailable)?;
@@ -800,7 +851,11 @@ async fn complete(
         Err(_) => return Err(Stop::Unavailable),
     }
     staged.commit(&state.audit, tx).await.map_err(|_| Stop::Unavailable)?;
-    crate::metrics::federated_sign_in("succeeded");
+    crate::metrics::federated_sign_in(if who.provisioned.is_some() {
+        "provisioned"
+    } else {
+        "succeeded"
+    });
     Ok(signin::finish_sign_in(
         state,
         ctx,
@@ -1076,6 +1131,7 @@ async fn confirm_attempt(
                 &request.auth_request,
                 &pending.value,
                 &request.method,
+                false,
             ));
         }
         Checked::Failed => {
@@ -1102,6 +1158,7 @@ async fn confirm_attempt(
                 &request.auth_request,
                 &pending.value,
                 &request.method,
+                false,
             ));
         }
         Checked::Ok(found, proven) => (found, proven),
@@ -1120,6 +1177,7 @@ async fn confirm_attempt(
         subject: &subject,
         auth_time: request.auth_time,
         auth_request: &request.auth_request,
+        provisioned: None,
     };
     // Step 5.
     let plan = Plan::new_by_password();

@@ -575,6 +575,14 @@ mod tests {
             "platform",
             false,
         ),
+        // Kn-dev spec p5/07 → Settings: the federated-users route's body cap.
+        (
+            "federation.provisioning.max-request-bytes",
+            r#"65536"#,
+            "P",
+            "platform",
+            false,
+        ),
         ("vault.test.min-interval-seconds", r#"10"#, "P", "platform", false),
         ("vault.test.max-per-minute", r#"30"#, "P T", "platform", false),
         ("vault.tests.keep-per-credential", r#"20"#, "P", "platform", false),

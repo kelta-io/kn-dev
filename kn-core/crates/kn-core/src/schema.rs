@@ -36,6 +36,13 @@ mod tests {
             [Convention::Ids, Convention::Types, Convention::Names]
                 .map(|c| Exception::new("kn_export_catalog_guard", c, "a lock target")),
         );
+        // A federated identity's receipt is keyed by the identity itself, (issuer, SHA-256 of `sub`):
+        // the key is the lookup (kn-dev spec p5/07 → The receipt).
+        exceptions.push(Exception::new(
+            "federated_user_receipt",
+            Convention::Ids,
+            "keyed by the federated identity (kn-dev spec p5/07)",
+        ));
         if let Err(violations) = check_catalog(&mut tx, &["public"], &exceptions).await {
             panic!("the core schema breaks the conventions:\n{violations}");
         }
@@ -140,6 +147,7 @@ mod tests {
             "email_suppression",
             "event_dead_letter",
             "event_type",
+            "federated_user_receipt",
             "field",
             "field_type",
             "flow",
@@ -303,6 +311,7 @@ mod tests {
             "email_suppression",
             "event_dead_letter",
             "event_type",
+            "federated_user_receipt",
             "field",
             "field_type",
             "flow",

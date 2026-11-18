@@ -11,11 +11,14 @@
 use jiff::Timestamp;
 use kn_config::Secret;
 use kn_db::TenantTx;
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use super::provision::{self, Identified, Refused};
 use super::reasons;
 use crate::audit::attempt::Attempt;
 use crate::audit::{Staged, events};
+use crate::core_client::provisioning::{Mode, Outcome, Provisioned};
 use crate::core_client::sign_in::{OidcProvider, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch, Principal};
 use crate::store::sql::UserLock;
@@ -40,6 +43,8 @@ pub enum Stop {
 
 /// The verified identity of a callback.
 pub struct Claimed<'a> {
+    /// The `oidc-providers` row's name.
+    pub provider: &'a str,
     /// The state's issuer.
     pub issuer: &'a str,
     /// `sub`.
@@ -48,6 +53,20 @@ pub struct Claimed<'a> {
     pub email: Option<&'a str>,
     /// `email_verified`.
     pub email_verified: bool,
+    /// The verified ID token's payload (kn-dev spec p5/07: only the named claims are sent).
+    pub claims: &'a Map<String, Value>,
+}
+
+impl Claimed<'_> {
+    /// The identity a provisioning call names.
+    pub fn identified(&self) -> Identified<'_> {
+        Identified {
+            provider: self.provider,
+            issuer: self.issuer,
+            subject: self.subject,
+            claims: self.claims,
+        }
+    }
 }
 
 /// What resolution found.
@@ -57,9 +76,14 @@ pub enum Resolved {
     Linked {
         /// The link.
         link: Uuid,
-        /// The user.
+        /// The user (after a reapply, the answered user).
         user: LoginMatch,
+        /// `updated` when a reapply wrote (kn-dev spec p5/07 → `sign-in.succeeded`).
+        provisioned: Option<&'static str>,
     },
+    /// An unlinked identity core just provisioned (kn-dev spec p5/07 → Create): the `jit` link,
+    /// then the user checks.
+    Provisioned(Provisioned),
     /// An unlinked identity the rule `verified-email` links at once.
     Link {
         /// The user.
@@ -100,24 +124,39 @@ pub async fn admit_user(
     method: &SignInMethod,
     user: Uuid,
 ) -> Result<Principal, Stop> {
-    let principal = match state.core.principal(ctx.id(), user).await {
-        Ok(p) if p.tenant_id == ctx.id() && p.user_id == user => p,
-        Ok(_) | Err(CoreError::NotFound) => return Err(Stop::Refused(reasons::USER_NOT_ACTIVE, Some(user))),
-        Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable),
-    };
-    if principal.status != "ACTIVE" {
-        return Err(Stop::Refused(reasons::USER_NOT_ACTIVE, Some(user)));
-    }
-    if principal.platform_admin {
-        return Err(Stop::Refused(reasons::GRANT_HOLDER, Some(user)));
-    }
+    let principal = check_user(state, ctx, user).await?;
     if !method.offers(&principal.user_type, principal.profile_name.as_deref()) {
         return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)));
     }
     Ok(principal)
 }
 
-/// Resolves a verified identity to a user (C10–C13, step 11). Reads only: nothing is written.
+/// The user check of C11 and C13 without the offer check: `ACTIVE` (a `PENDING_ACTIVATION` user
+/// is `pending-activation`, kn-dev spec p5/07 C9), no platform-admin grant now.
+///
+/// # Errors
+///
+/// The refusal, or [`Stop::Unavailable`].
+pub async fn check_user(state: &Identity, ctx: &TenantCtx, user: Uuid) -> Result<Principal, Stop> {
+    let principal = match state.core.principal(ctx.id(), user).await {
+        Ok(p) if p.tenant_id == ctx.id() && p.user_id == user => p,
+        Ok(_) | Err(CoreError::NotFound) => return Err(Stop::Refused(reasons::USER_NOT_ACTIVE, Some(user))),
+        Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable),
+    };
+    if principal.status == provision::PENDING {
+        return Err(Stop::Refused(reasons::PENDING_ACTIVATION, Some(user)));
+    }
+    if principal.status != "ACTIVE" {
+        return Err(Stop::Refused(reasons::USER_NOT_ACTIVE, Some(user)));
+    }
+    if principal.platform_admin {
+        return Err(Stop::Refused(reasons::GRANT_HOLDER, Some(user)));
+    }
+    Ok(principal)
+}
+
+/// Resolves a verified identity to a user (C10–C13, step 11). Kn-identity writes nothing here;
+/// core may (kn-dev spec p5/07: the create branch and the reapply).
 ///
 /// # Errors
 ///
@@ -128,7 +167,7 @@ pub async fn resolve(
     method: &SignInMethod,
     provider: &OidcProvider,
     claimed: &Claimed<'_>,
-) -> Result<Resolved, Stop> {
+) -> Result<Resolved, Refused> {
     let scope = ctx.scope().ok_or(Stop::Unavailable)?;
     let existing = async {
         let mut tx = state.db.begin_tenant(&scope).await.ok()?;
@@ -141,28 +180,40 @@ pub async fn resolve(
     .await
     .ok_or(Stop::Unavailable)?;
     if let Some(link) = existing {
-        let principal = admit_user(state, ctx, method, link.user_id).await?;
-        return Ok(Resolved::Linked {
-            link: link.id,
-            user: match_of(&principal),
-        });
+        return linked(state, ctx, method, provider, claimed, link.id, link.user_id).await;
     }
     let Some(email) = claimed.email.filter(|e| !e.is_empty()) else {
-        return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None));
+        return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None).into());
     };
     if !(claimed.email_verified || provider.email_trust == TRUST_ASSERTED) {
-        return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None));
+        return Err(Stop::Refused(reasons::EMAIL_UNVERIFIED, None).into());
     }
     let found = match state.core.lookup(ctx.id(), email).await {
         // ASCII case-insensitive only: a lookup that folds more is no match (C11).
         Ok(m) if m.email.eq_ignore_ascii_case(email) => m,
-        Ok(_) | Err(CoreError::NotFound) => return Err(Stop::Refused(reasons::NO_ACCOUNT, None)),
-        Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable),
+        Ok(_) | Err(CoreError::NotFound) => {
+            // Kn-dev spec p5/07 → Create: where p5/06 refuses `no-account`.
+            return match provider.provisioning.as_ref().filter(|p| p.create) {
+                Some(provisioning) => provision::call(
+                    state,
+                    ctx,
+                    provisioning,
+                    &claimed.identified(),
+                    Mode::Create,
+                    Some(email),
+                    None,
+                )
+                .await
+                .map(Resolved::Provisioned),
+                None => Err(Stop::Refused(reasons::NO_ACCOUNT, None).into()),
+            };
+        }
+        Err(CoreError::Unavailable(_)) => return Err(Stop::Unavailable.into()),
     };
     // After the lookup, so the refusal names the user the identity matched (C17): `never` links
     // nobody, whoever it is.
     if provider.link_rule != RULE_VERIFIED_EMAIL && provider.link_rule != RULE_CONFIRM_PASSWORD {
-        return Err(Stop::Refused(reasons::LINK_NOT_ALLOWED, Some(found.user_id)));
+        return Err(Stop::Refused(reasons::LINK_NOT_ALLOWED, Some(found.user_id)).into());
     }
     let principal = admit_user(state, ctx, method, found.user_id).await?;
     let user = LoginMatch {
@@ -176,6 +227,53 @@ pub async fn resolve(
     } else {
         Ok(Resolved::Confirm { user })
     }
+}
+
+/// A linked identity: the user check, the reapply when the provider has `reapply: true` (kn-dev
+/// spec p5/07 → Reapply), then the offer check on the answered user.
+async fn linked(
+    state: &Identity,
+    ctx: &TenantCtx,
+    method: &SignInMethod,
+    provider: &OidcProvider,
+    claimed: &Claimed<'_>,
+    link: Uuid,
+    user: Uuid,
+) -> Result<Resolved, Refused> {
+    let principal = check_user(state, ctx, user).await?;
+    let mut found = match_of(&principal);
+    let mut provisioned = None;
+    if let Some(provisioning) = provider.provisioning.as_ref().filter(|p| p.reapply) {
+        let answer = provision::call(
+            state,
+            ctx,
+            provisioning,
+            &claimed.identified(),
+            Mode::Reapply,
+            None,
+            Some(user),
+        )
+        .await?;
+        if answer.user.user_id != user {
+            return Err(Stop::Unavailable.into());
+        }
+        if answer.outcome == Outcome::Updated {
+            provisioned = Some(provision::UPDATED);
+        }
+        found = LoginMatch {
+            profile_id: answer.user.profile_id,
+            profile_name: answer.user.profile_name.clone(),
+            ..found
+        };
+    }
+    if !method.offers(&found.user_type, found.profile_name.as_deref()) {
+        return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)).into());
+    }
+    Ok(Resolved::Linked {
+        link,
+        user: found,
+        provisioned,
+    })
 }
 
 /// How the transaction uses the identity.

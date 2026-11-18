@@ -15,11 +15,15 @@
 //!   `meta.discoveryStatus` `pending`, `404` for a provider the caller cannot see, `403` without
 //!   its update, `429 OIDC_DISCOVERY_TOO_SOON` within `federation.discovery.min-interval-seconds`
 //!   of the last request (kept in `oidc_provider_state`).
+//! - **Provisioning** ([`provision`], kn-dev spec p5/07): `POST
+//!   /internal/tenants/{tenantId}/federated-users`, kn-identity's just-in-time create and reapply of
+//!   a federated sign-in's user, behind `KN_INTERNAL_TOKEN`.
 //! - **The extension** [`RedirectUri`]: `<issuer base>/<slug>/federation/callback/<name>`, the
 //!   redirect URI the admin registers at the provider; null when core has no issuer base.
 
 pub mod discovery;
 pub mod job;
+pub mod provision;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -158,11 +162,13 @@ pub struct Federation {
     inner: Arc<Inner>,
 }
 
+#[derive(Clone)]
 struct Inner {
     records: core_api::RecordsState<RecordGate>,
     queue: JobQueue,
     egress: Arc<kn_egress::Egress>,
     metrics: Metrics,
+    provisioning: Option<provision::Provisioning>,
 }
 
 impl std::fmt::Debug for Federation {
@@ -181,8 +187,21 @@ impl Federation {
                 queue,
                 egress,
                 metrics: Metrics::global(),
+                provisioning: None,
             }),
         }
+    }
+
+    /// The same state serving kn-dev spec p5/07's federated-users route.
+    #[must_use]
+    pub fn with_provisioning(mut self, provisioning: provision::Provisioning) -> Self {
+        Arc::make_mut(&mut self.inner).provisioning = Some(provisioning);
+        self
+    }
+
+    /// The federated-users route's state, when wired.
+    pub(crate) fn provisioning(&self) -> Option<&provision::Provisioning> {
+        self.inner.provisioning.as_ref()
     }
 
     /// The handler of [`DISCOVERY_KIND`].
@@ -197,7 +216,9 @@ where
     S: Clone + Send + Sync + 'static,
     Federation: axum::extract::FromRef<S>,
 {
-    routes.post_api(PATH, &kn_jsonapi::Policy::NONE, rediscover)
+    routes
+        .post_api(PATH, &kn_jsonapi::Policy::NONE, rediscover)
+        .post(provision::PATH, provision::route)
 }
 
 /// `POST /{slug}/api/oidc-provider-discoveries`.
