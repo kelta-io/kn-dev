@@ -243,6 +243,9 @@ paths:
   - path: /kn-protocol/modules/kn-observability/ui/
     spec: p5/17
     reason: "the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26)."
+  - path: /kn-mcp/crates/
+    spec: p5/14
+    reason: "kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do"
   - path: /kn-notify/crates/kn-notify/src/unsubscribe/
     spec: p5/13
     reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"

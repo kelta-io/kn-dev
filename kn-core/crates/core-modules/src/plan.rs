@@ -286,6 +286,34 @@ fn module_permission_problem(prefix: &str, key: &str, row: &Map<String, Value>) 
     None
 }
 
+/// The grants of system permissions a module package may hold (kn-dev spec p5/14 C7): a module
+/// grants only a permission its own package declares, in its own namespace and not
+/// `setupGrade`, so a package never widens what a profile may do beyond the module's own routes.
+/// The rows are written as the module host, which the built-in profiles' lock admits (it binds
+/// API callers); an uninstall removes them with the package's other rows.
+pub const SYSTEM_GRANTS: &str = "profile-system-permissions";
+
+/// The names of the permissions the package's `records/permissions.json` declares that a
+/// package grant may name: in the module's namespace and not `setupGrade`.
+fn grantable_own_permissions(files: &[TreeFile], prefix: &str) -> BTreeSet<String> {
+    files
+        .iter()
+        .filter(|file| file.path == format!("records/{}.json", installs::PERMISSIONS))
+        .filter_map(|file| serde_json::from_str::<Value>(&file.content).ok())
+        .filter_map(|document| document.get("records").and_then(Value::as_array).cloned())
+        .flatten()
+        .filter(|row| row.get("setupGrade").and_then(Value::as_bool) != Some(true))
+        .filter_map(|row| row.get("name").and_then(Value::as_str).map(str::to_owned))
+        .filter(|name| name.starts_with(prefix) && name.len() > prefix.len())
+        .collect()
+}
+
+fn module_grant_problem(prefix: &str, own: &BTreeSet<String>, row: &Map<String, Value>) -> Option<String> {
+    let name = row.get("permissionName").and_then(Value::as_str).unwrap_or_default();
+    (!own.contains(name))
+        .then(|| format!("A module package grants only a permission it declares, named {prefix}<NAME>, not setupGrade"))
+}
+
 /// Kn-dev spec p4/08 C13: the namespace of a module's UI rows. A component's `key` and a view's,
 /// route's and slot assignment's `name` start `<moduleId>.`; a message's `key` starts
 /// `module.<moduleId>.`; a route's `path` is `/m/<moduleId>` or below it. The refusal's detail, if
@@ -318,14 +346,16 @@ pub fn module_name_problem(kind: &str, row: &Map<String, Value>, module_id: &str
 
 /// The types a module package's rows of are written as the module host (C7, C29): every config
 /// type whose collection says `moduleWrite: host`, read from the catalog, so an uninstall or an
-/// upgrade that drops a type's last row removes it as the writer that created it.
+/// upgrade that drops a type's last row removes it as the writer that created it. A module's
+/// grants of its own permissions ([`SYSTEM_GRANTS`]) are written the same way.
 pub fn host_types(types: &ConfigTypes) -> BTreeSet<String> {
     types
         .names()
         .filter(|name| {
-            types
-                .collection(name)
-                .is_some_and(|c| c.spec.module_write == Some(ModuleWrite::Host))
+            *name == SYSTEM_GRANTS
+                || types
+                    .collection(name)
+                    .is_some_and(|c| c.spec.module_write == Some(ModuleWrite::Host))
         })
         .map(str::to_owned)
         .collect()
@@ -338,6 +368,7 @@ pub fn host_types(types: &ConfigTypes) -> BTreeSet<String> {
 pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items {
     let mut out = Items::default();
     let prefix = permission_prefix(module_id);
+    let own = grantable_own_permissions(files, &prefix);
     for file in files {
         let path = file.path.as_str();
         // `module-settings.json` is the settings contributor's (kn-dev spec p4/04 C19).
@@ -362,7 +393,10 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
             );
             continue;
         };
-        let writer = types.collection(kind).and_then(|c| c.spec.module_write);
+        let writer = types
+            .collection(kind)
+            .and_then(|c| c.spec.module_write)
+            .or_else(|| (kind == SYSTEM_GRANTS).then_some(ModuleWrite::Host));
         let (Some(collection), Some(_)) = (types.collection(kind), writer) else {
             out.blockers.push(
                 Finding::new(
@@ -399,6 +433,13 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
             };
             if kind == installs::PERMISSIONS
                 && let Some(detail) = module_permission_problem(&prefix, &key, &row)
+            {
+                out.blockers
+                    .push(row_finding("MODULE_PERMISSION_NOT_ALLOWED", detail, kind, &key, path));
+                continue;
+            }
+            if kind == SYSTEM_GRANTS
+                && let Some(detail) = module_grant_problem(&prefix, &own, &row)
             {
                 out.blockers
                     .push(row_finding("MODULE_PERMISSION_NOT_ALLOWED", detail, kind, &key, path));
@@ -1063,6 +1104,22 @@ fn grant_widening(old: &crate::principals::Grants, new: &crate::principals::Gran
     }
 }
 
+/// Kn-dev spec p5/14 C5: `permissions.delegated.userCollections` added, or an action added to it,
+/// widens (`kind: object`): every user collection, now and later, gets the new actions.
+fn user_collections_widening(before: &Value, after: &Value, out: &mut Vec<Value>) {
+    let old = grants::declared_delegated(before).user_collections;
+    let new = grants::declared_delegated(after).user_collections;
+    if new.iter().any(|action| !old.contains(action)) {
+        let words = |actions: &[crate::principals::RecordAction]| json!({"actions": actions.iter().map(|a| a.as_str()).collect::<Vec<_>>()});
+        out.push(widening(
+            "object",
+            "/permissions/delegated/userCollections/actions".to_owned(),
+            if old.is_empty() { Value::Null } else { words(&old) },
+            words(&new),
+        ));
+    }
+}
+
 /// C25: each way `after` gives the module more than `before`, with a pointer into `after`'s
 /// manifest.
 pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
@@ -1081,6 +1138,7 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
         "/permissions/delegated",
         &mut out,
     );
+    user_collections_widening(before.manifest, after.manifest, &mut out);
     for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {
@@ -1186,7 +1244,8 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
 /// Spec p4/06 C6: each way `after`'s `module-routes.json` gives the module's callers more than
 /// `before`'s, as `capability` widenings with `file` and a pointer into `after`'s file. A route
 /// is matched by its `key`. An added route widens, and so does a route that becomes `public`, a
-/// changed `permission`, an added method, a changed `kind` and a changed `path`; `before` and
+/// changed `permission`, an added method, a changed `kind`, a changed `path` and a newly listed
+/// request header (kn-dev spec p5/14 C4); `before` and
 /// `after` hold the members that widen. A removed route or method, a route that stops being
 /// `public`, and a changed `timeoutMs` or `maxBodyBytes` do not.
 pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRoutesFile>) -> Vec<Value> {
@@ -1209,6 +1268,9 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 }
                 if route.acts_for {
                     now["actsFor"] = json!("caller");
+                }
+                if !route.request_headers.is_empty() {
+                    now["requestHeaders"] = json!(route.request_headers);
                 }
                 (Value::Null, now)
             }
@@ -1242,6 +1304,16 @@ pub fn route_widening(before: Option<&ModuleRoutesFile>, after: Option<&ModuleRo
                 if route.acts_for && !old.acts_for {
                     was.insert("actsFor".into(), Value::Null);
                     now.insert("actsFor".into(), json!("caller"));
+                }
+                // Kn-dev spec p5/14 C4: a request header the route did not list before widens; a
+                // removed one does not. Names compare case-insensitively.
+                if route
+                    .request_headers
+                    .iter()
+                    .any(|name| !old.request_headers.iter().any(|had| had.eq_ignore_ascii_case(name)))
+                {
+                    was.insert("requestHeaders".into(), json!(old.request_headers));
+                    now.insert("requestHeaders".into(), json!(route.request_headers));
                 }
                 // Kn-dev spec p4/12 C19: a new redirect answer, or a host it adds, widens at the
                 // answer's own pointer; a removed answer or host does not.

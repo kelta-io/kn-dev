@@ -35,7 +35,8 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 }
 
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
-const PROFILES: &str = "SELECT id, service_principal, delegation FROM profile WHERE tenant_id = $1 ORDER BY id";
+/// The profile read of a bundle build; a test waits for it by its text in `pg_stat_activity`.
+pub const PROFILES: &str = "SELECT id, service_principal, delegation, delegated_user_collections FROM profile WHERE tenant_id = $1 ORDER BY id";
 const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Guest' AND is_system IS TRUE";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
 const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable, delegation_grantable FROM permission WHERE tenant_id = $1 ORDER BY name";
@@ -68,6 +69,22 @@ const FIELDS: &str = "SELECT f.id, f.collection_id, f.name, jsonb_build_object(\
     'picklist', f.picklist, \
     'referenceCollectionId', f.reference_collection_id, 'relationshipName', f.relationship_name, 'inverseName', f.inverse_name) \
     FROM field f WHERE f.tenant_id = $1 ORDER BY f.id";
+
+/// A stored `delegatedUserCollections` (kn-dev spec p5/14 C5): a JSON array of record actions.
+fn user_collection_actions(actions: &Value) -> Result<Crud, Refused> {
+    let mut crud = Crud::default();
+    for action in actions
+        .as_array()
+        .ok_or_else(|| refused("delegatedUserCollections is not an array"))?
+    {
+        let action = action
+            .as_str()
+            .and_then(Action::from_word)
+            .ok_or_else(|| refused("delegatedUserCollections holds an unknown action"))?;
+        crud.set(action);
+    }
+    Ok(crud)
+}
 
 /// The profiles that write a collection `writableBy: module` whose package is `package`
 /// (`module:<id>`): the principals of that module's installs. A collection without that provenance
@@ -140,11 +157,24 @@ where
         .map_err(refused)?;
     let status = status.parse().map_err(refused)?;
     after_revision().await;
-    let profile_rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(PROFILES)
+    let profile_rows: Vec<(Uuid, bool, bool, Option<Value>)> = sqlx::query_as(PROFILES)
         .bind(id)
         .fetch_all(tx.conn())
         .await
         .map_err(refused)?;
+    // Kn-dev spec p5/14 C5: a delegation profile's actions on every user collection. Only a
+    // delegation profile's count; an unknown word fails closed, as an unknown data action does.
+    let mut user_collections: BTreeMap<Uuid, Crud> = BTreeMap::new();
+    for (profile, _, delegation, actions) in &profile_rows {
+        let Some(actions) = actions.as_ref().filter(|_| *delegation) else {
+            continue;
+        };
+        user_collections.insert(*profile, user_collection_actions(actions)?);
+    }
+    let profile_rows: Vec<(Uuid, bool, bool)> = profile_rows
+        .into_iter()
+        .map(|(id, service, delegation, _)| (id, service, delegation))
+        .collect();
     // Kn-dev spec p5/01 C2, C6: a delegation profile is a service profile whose grants follow
     // `delegationGrantable`, not the service rule.
     let service_profiles: BTreeSet<Uuid> = profile_rows
@@ -163,7 +193,15 @@ where
         .fetch_optional(tx.conn())
         .await
         .map_err(refused)?;
-    let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids.map(|id| (id, ProfileInput::default())).collect();
+    let mut profiles: BTreeMap<Uuid, ProfileInput> = profile_ids
+        .map(|id| {
+            let profile = ProfileInput {
+                user_collections: user_collections.get(&id).copied().unwrap_or_default(),
+                ..ProfileInput::default()
+            };
+            (id, profile)
+        })
+        .collect();
     let catalog_rows: Vec<(String, bool, Value, Value, bool, bool)> = sqlx::query_as(CATALOG)
         .bind(id)
         .fetch_all(tx.conn())

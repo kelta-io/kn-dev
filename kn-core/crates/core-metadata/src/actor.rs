@@ -143,6 +143,8 @@ const MODULE_HOST_FIELDS: &[(&str, &str)] = &[
     ("users", "retiredAt"),
     ("profiles", "servicePrincipal"),
     ("profiles", "delegation"),
+    // Kn-dev spec p5/14 C5.
+    ("profiles", "delegatedUserCollections"),
 ];
 
 /// The connected apps' maintained fields (kn-dev spec p5/08 C14): a principal's retirement, its

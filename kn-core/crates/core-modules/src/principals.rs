@@ -35,6 +35,9 @@ const PERMISSIONS: &str = "permissions";
 const SYSTEM_GRANTS: &str = "profile-system-permissions";
 const OBJECT_GRANTS: &str = "profile-object-permissions";
 const FIELD_GRANTS: &str = "profile-field-permissions";
+/// The delegation profile's attribute holding `permissions.delegated.userCollections` (kn-dev spec
+/// p5/14 C5), written only by the module host.
+const DELEGATED_USER_COLLECTIONS: &str = "delegatedUserCollections";
 
 /// A record action a grant allows on a collection (spec p2/04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -123,11 +126,16 @@ pub struct Grants {
     pub objects: Vec<ObjectGrant>,
     /// Field restrictions.
     pub fields: Vec<FieldGrant>,
+    /// Kn-dev spec p5/14 C5: the record actions on every user collection of the tenant
+    /// (`permissions.delegated.userCollections`), in the manifest's order. Only a delegation
+    /// profile holds any (its `delegatedUserCollections`); empty everywhere else.
+    pub user_collections: Vec<RecordAction>,
 }
 
 impl Grants {
-    /// The grant names an audit entry lists (C25): `system:<name>`, `object:<collection>:<actions>`
-    /// and `field:<collection>.<field>:<visibility>`. `API_ACCESS`, always held, is not listed.
+    /// The grant names an audit entry lists (C25): `system:<name>`, `object:<collection>:<actions>`,
+    /// `field:<collection>.<field>:<visibility>` and (kn-dev spec p5/14 C5)
+    /// `userCollections:<actions>`. `API_ACCESS`, always held, is not listed.
     pub fn names(&self) -> BTreeSet<String> {
         let mut names: BTreeSet<String> = self
             .system
@@ -144,7 +152,21 @@ impl Grants {
         for field in &self.fields {
             names.insert(field_name(&field.collection, &field.field, field.visibility.as_str()));
         }
+        let user = self.user_collection_words();
+        if !user.is_empty() {
+            names.insert(format!("userCollections:{}", user.join(",")));
+        }
         names
+    }
+
+    /// `user_collections` in the order read, create, edit, delete, without repeats: the stored
+    /// `delegatedUserCollections` (kn-dev spec p5/14 C5).
+    pub fn user_collection_words(&self) -> Vec<&'static str> {
+        RecordAction::ALL
+            .into_iter()
+            .filter(|a| self.user_collections.contains(a))
+            .map(RecordAction::as_str)
+            .collect()
     }
 }
 
@@ -459,8 +481,29 @@ impl Principals {
         let request = Self::request(install);
         let resolved = self.resolve(tx, grants).await?;
         let mut pending = Vec::new();
+        // Kn-dev spec p5/14 C5: the record actions on every user collection, which the bundle
+        // compiles into the delegation side; null when the version declares none.
+        let words = grants.user_collection_words();
+        let user_collections = if words.is_empty() { Value::Null } else { json!(words) };
         let profile_id = match profile {
-            Some(id) => id,
+            Some(id) => {
+                let profiles = self.collection(PROFILES)?;
+                let stored = store::find(&mut Tx::Tenant(tx), profiles, id, false).await?;
+                let held = stored
+                    .as_ref()
+                    .and_then(|row| row.get(DELEGATED_USER_COLLECTIONS))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                if held != user_collections {
+                    let body = record(json!({ DELEGATED_USER_COLLECTIONS: user_collections }));
+                    let written = self
+                        .pipeline
+                        .update(&mut Tx::Tenant(tx), &request, profiles, id, body)
+                        .await?;
+                    pending.extend(written.pending);
+                }
+                id
+            }
             None => {
                 let row = record(json!({
                     "name": format!("module-{}-delegated", install.id),
@@ -470,6 +513,7 @@ impl Principals {
                     ),
                     "servicePrincipal": true,
                     "delegation": true,
+                    DELEGATED_USER_COLLECTIONS: user_collections,
                 }));
                 let written = self
                     .pipeline

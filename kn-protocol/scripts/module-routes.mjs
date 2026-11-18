@@ -6,7 +6,9 @@
 // Order: the schema, each violation its own problem (`permission` on a public route is
 // `notAllowed`, and so is an `answer` on a route that is public, not `http`, or whose methods
 // are not exactly `POST`, kn-dev spec p4/12 C19, and so is `actsFor` on a public or `ws` route,
-// kn-dev spec p5/01 C1); then, on a file the schema accepts, a `key`
+// kn-dev spec p5/01 C1, and so is `requestHeaders` on a public route, kn-dev spec p5/14 C4);
+// then, on a file the schema accepts, a `requestHeaders` name a route may not list (`notAllowed`,
+// at the name) or two names equal but for case (`uniqueItems`, at the list), a `key`
 // used twice (`unique`, at the second entry's `key`), a path with a dot segment (`path`, at the
 // entry's `path`; the schema's pattern catches every other malformed path), and two routes a
 // request could match with equal specificity (`ambiguous`, at the later entry). Every problem is
@@ -22,6 +24,37 @@ export const DEFAULT_MAX_BODY_BYTES = 262144
 export const READ_MARGIN_MS = 5000
 /** kn-routes' largest timeout: the `idleMs` of a derived `sse` or `ws` route. */
 export const MAX_IDLE_MS = 86400000
+
+/** kn-dev spec p4/06 C14: the headers every `required` route forwards (kn-routes `REQUIRED_FORWARDED`). */
+export const REQUIRED_FORWARDED = ['accept', 'accept-language', 'if-match', 'last-event-id']
+/** C14: the headers a `public` route's call strips (kn-routes `PUBLIC_STRIPPED`). */
+export const PUBLIC_STRIPPED = [
+  'authorization', 'cookie', 'host', 'forwarded', 'x-real-ip', 'x-request-id', 'traceparent', 'tracestate',
+  'content-length', 'transfer-encoding', 'expect', 'accept-encoding', 'te', 'trailer', 'upgrade', 'connection',
+  'keep-alive', 'range', 'if-range', 'if-none-match', 'if-modified-since', 'content-type', 'idempotency-key',
+  'http2-settings',
+]
+/** C14: the prefixes a `public` route's call strips (kn-routes `PUBLIC_STRIPPED_PREFIXES`). */
+export const PUBLIC_STRIPPED_PREFIXES = ['x-forwarded-', 'kn-', 'proxy-', 'sec-websocket-']
+const FRAMING = ['origin', 'referer', 'priority', 'range', 'accept-encoding', 'te', 'expect', 'content-length']
+
+/** kn-dev spec p5/14 C4 (kn-routes `is_refused_request_header`): a name `requestHeaders` may not list. */
+export function isRefusedRequestHeader(name) {
+  const n = name.toLowerCase()
+  return (
+    PUBLIC_STRIPPED.includes(n) ||
+    PUBLIC_STRIPPED_PREFIXES.some((prefix) => n.startsWith(prefix)) ||
+    REQUIRED_FORWARDED.includes(n) ||
+    FRAMING.includes(n) ||
+    n.startsWith('sec-') ||
+    n.startsWith('if-') ||
+    n.endsWith('-token') ||
+    n.endsWith('-key') ||
+    n.includes('-auth') ||
+    n.includes('session') ||
+    n.includes('cookie')
+  )
+}
 
 /** A kn-routes pattern: `{segments: (string | null)[], rest}` (null: `*`), or null when it has a dot segment. */
 export function parsePattern(path) {
@@ -70,6 +103,13 @@ export function moduleRoutesProblems(file, validate) {
     if (keys.has(route.key)) out.push({ constraint: 'unique', pointer: `/routes/${i}/key` })
     keys.add(route.key)
     if (patterns[i] === null) out.push({ constraint: 'path', pointer: `/routes/${i}/path` })
+    const names = route.requestHeaders ?? []
+    for (const [k, name] of names.entries()) {
+      if (isRefusedRequestHeader(name)) out.push({ constraint: 'notAllowed', pointer: `/routes/${i}/requestHeaders/${k}` })
+    }
+    if (new Set(names.map((name) => name.toLowerCase())).size !== names.length) {
+      out.push({ constraint: 'uniqueItems', pointer: `/routes/${i}/requestHeaders` })
+    }
   }
   for (const [j, b] of file.routes.entries()) {
     for (const [i, a] of file.routes.slice(0, j).entries()) {

@@ -358,6 +358,11 @@ fn profiles() -> CollectionSpec {
                     .describe(
                         "Whether the profile holds what a module install may use for a caller (its delegated grants). Held by no user; only its module changes it.",
                     ),
+                // Kn-dev spec p5/14 C5: a delegation profile's record actions on every user
+                // collection, which the bundle compiles into the delegation side.
+                field("delegatedUserCollections", "JSON").system_maintained().describe(
+                    "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",
+                ),
             ],
         )
     }

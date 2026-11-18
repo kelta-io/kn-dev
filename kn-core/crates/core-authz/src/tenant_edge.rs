@@ -220,6 +220,7 @@ mod tests {
                         field_grants: BTreeMap::new(),
                         hidden_fields: BTreeSet::new(),
                         read_only_fields: BTreeSet::new(),
+                        user_collections: crate::access::Crud::default(),
                     },
                 )]),
                 catalog: ["API_ACCESS", "SYNTHETIC_ROUTE"]

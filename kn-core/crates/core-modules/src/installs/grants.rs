@@ -69,8 +69,28 @@ pub fn declared(manifest: &Value) -> Grants {
 
 /// The manifest's delegated grants (`permissions.delegated`, kn-dev spec p5/01 C2), in its order;
 /// empty without the member. `API_ACCESS` always holds on the delegation side and is never listed.
+/// Only here: `userCollections` (kn-dev spec p5/14 C5), which `permissions` never holds.
 pub fn declared_delegated(manifest: &Value) -> Grants {
-    of_set(manifest.get("permissions").and_then(|p| p.get("delegated")))
+    let delegated = manifest.get("permissions").and_then(|p| p.get("delegated"));
+    let mut grants = of_set(delegated);
+    grants.user_collections = user_collections_of(delegated);
+    grants
+}
+
+/// The `userCollections.actions` of a grant set, in its order (kn-dev spec p5/14 C5).
+fn user_collections_of(set: Option<&Value>) -> Vec<RecordAction> {
+    set.and_then(|s| s.pointer("/userCollections/actions"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(action_of)
+        .fold(Vec::new(), |mut actions, action| {
+            if !actions.contains(&action) {
+                actions.push(action);
+            }
+            actions
+        })
 }
 
 /// Whether the manifest has `permissions.delegated` (the `DELEGATED_UNUSED` warning, C2).
@@ -142,6 +162,7 @@ fn of_set(permissions: Option<&Value>) -> Grants {
         system,
         objects,
         fields,
+        user_collections: Vec::new(),
     }
 }
 
@@ -165,7 +186,7 @@ pub fn stored(grants: &Grants) -> Value {
     for field in &grants.fields {
         fields.insert((field.collection.as_str(), field.field.as_str()), field.visibility);
     }
-    json!({
+    let mut value = json!({
         "system": system.into_iter().collect::<Vec<_>>(),
         "objects": objects
             .into_iter()
@@ -187,13 +208,21 @@ pub fn stored(grants: &Grants) -> Value {
                 "visibility": visibility.as_str(),
             }))
             .collect::<Vec<_>>(),
-    })
+    });
+    // Kn-dev spec p5/14 C5: only delegated grants hold it, and only when declared, so every other
+    // stored attribute and its digest are unchanged.
+    let user = grants.user_collection_words();
+    if !user.is_empty() {
+        value["userCollections"] = json!({ "actions": user });
+    }
+    value
 }
 
 /// The grants a stored `grants` attribute holds, `API_ACCESS` left out (it is never declared).
 pub fn of_stored(value: &Value) -> Grants {
     let mut grants = declared(&json!({ "permissions": value }));
     grants.system.retain(|name| name != API_ACCESS);
+    grants.user_collections = user_collections_of(Some(value));
     grants
 }
 
@@ -328,6 +357,15 @@ fn check_at(grants: &Grants, catalog: &Catalog, side: Side) -> Vec<Finding> {
     found
 }
 
+/// Whether `caller` holds a permission whose catalog `dataActions` has `action`: that action on
+/// every data collection (spec p2/04 `allowed`, step 4), whatever collections the tenant has.
+fn data_wide(caller: &access::Inputs, action: Action) -> bool {
+    caller
+        .catalog
+        .iter()
+        .any(|entry| caller.grants.held.contains(&entry.name) && entry.data_actions.contains(&action))
+}
+
 /// The caller's view of one collection for [`access::allowed`].
 fn collection_access<'a>(caller: &'a access::Inputs, name: &str) -> Option<&'a access::CollectionAccess> {
     caller.collections.iter().find(|c| c.name == name)
@@ -387,6 +425,19 @@ fn bound_at(grants: &Grants, catalog: &Catalog, owned: &Owned, caller: &access::
     let exceeds = |pointer: String, grant: Value, detail: String| {
         Finding::at("CONSENT_EXCEEDS_CALLER", detail, &pointer).with_meta(json!({ "grant": grant }))
     };
+    // Kn-dev spec p5/14 C5: `userCollections` is data-wide, so the admin must hold each action on
+    // every user collection: a permission whose catalog `dataActions` has it (`VIEW_ALL_DATA` for
+    // `read`, `MODIFY_ALL_DATA` for the writes in the shipped catalog). Bounds (c) and (d) below
+    // never see it: each field's visibility is the caller's side of every request.
+    for action in &grants.user_collections {
+        if !data_wide(caller, record_action(*action)) {
+            found.push(exceeds(
+                format!("{base}/userCollections/actions"),
+                json!({"userCollections": action.as_str()}),
+                format!("You cannot {} every collection of this workspace", action.as_str()),
+            ));
+        }
+    }
     // (a)
     for (i, name) in grants.system.iter().enumerate() {
         if owned.permissions.contains(name) || !catalog.permissions.contains_key(name) {
@@ -518,8 +569,26 @@ pub fn consent(grants: &Grants, catalog: &Catalog, owned: &Owned) -> Value {
 /// grants or the version has an acting route (then `API_ACCESS` alone), so the digest covers it;
 /// absent otherwise, which keeps every other plan's consent and digest.
 pub fn delegated_consent(manifest: &Value, acting: bool, catalog: &Catalog, owned: &Owned) -> Option<Value> {
-    (declares_delegated(manifest) || acting).then(|| consent(&declared_delegated(manifest), catalog, owned))
+    (declares_delegated(manifest) || acting).then(|| {
+        let grants = declared_delegated(manifest);
+        let mut consent = consent(&grants, catalog, owned);
+        // Kn-dev spec p5/14 C5: every user collection, data-wide, with its disclosure.
+        if !grants.user_collections.is_empty() {
+            consent["userCollections"] = json!({
+                "kind": "userCollections",
+                "actions": grants.user_collections.iter().map(|a| a.as_str()).collect::<Vec<_>>(),
+                "dataWide": true,
+                "disclosure": USER_COLLECTIONS_DISCLOSURE,
+            });
+        }
+        consent
+    })
 }
+
+/// Kn-dev spec p5/14 C5: what the consent screen says of `userCollections`.
+pub const USER_COLLECTIONS_DISCLOSURE: &str = "This module may use these record actions on every collection of this \
+     workspace that is not a system collection, including collections created later, for each signed-in caller, never \
+     beyond what the caller may do.";
 
 #[cfg(test)]
 mod tests {
@@ -962,6 +1031,185 @@ mod tests {
         assert_eq!(only_acting["system"].as_array().unwrap().len(), 1);
         assert_eq!(only_acting["system"][0]["name"], API_ACCESS);
         assert!(delegated_consent(&plain, false, &catalog, &Owned::default()).is_none());
+    }
+
+    /// Kn-dev spec p5/14 C5: a caller whose catalog holds `MODIFY_ALL` (every data action) beside
+    /// `VIEW_ALL` (`read`), as the shipped catalog's `MODIFY_ALL_DATA` and `VIEW_ALL_DATA`.
+    fn data_wide_caller(held: &[&str], hidden: &[(&str, &str, Seen)]) -> access::Inputs {
+        let mut inputs = caller(held, &[], hidden);
+        inputs.catalog.push(CatalogEntry {
+            name: "MODIFY_ALL".into(),
+            platform_only: false,
+            data_actions: Action::ALL.into(),
+            copies: Vec::new(),
+        });
+        inputs
+    }
+
+    /// Kn-dev spec p5/14 C5: `userCollections` needs the consenting admin to hold each action on
+    /// every data collection (`VIEW_ALL_DATA` for `read`, `MODIFY_ALL_DATA` for the writes), one
+    /// `CONSENT_EXCEEDS_CALLER` per missing action; the consent lists it data-wide with its
+    /// disclosure, and the stored grants keep it in the fixed order.
+    #[test]
+    fn user_collections_needs_view_and_modify_all() {
+        let set = delegated(json!({"userCollections": {"actions": ["edit", "read", "delete", "create"]}}));
+        assert_eq!(
+            set.user_collections,
+            vec![
+                RecordAction::Edit,
+                RecordAction::Read,
+                RecordAction::Delete,
+                RecordAction::Create
+            ]
+        );
+        let pointer = Some("/permissions/delegated/userCollections/actions");
+        let none = bound_delegated(&set, &catalog(), &Owned::default(), &data_wide_caller(&[], &[]));
+        assert_eq!(codes(&none), vec![("CONSENT_EXCEEDS_CALLER", pointer); 4]);
+        assert_eq!(
+            none[1].meta.as_ref().unwrap()["grant"],
+            json!({"userCollections": "read"})
+        );
+        let view = bound_delegated(
+            &set,
+            &catalog(),
+            &Owned::default(),
+            &data_wide_caller(&["VIEW_ALL"], &[]),
+        );
+        let missing: Vec<&Value> = view.iter().map(|f| &f.meta.as_ref().unwrap()["grant"]).collect();
+        assert_eq!(
+            missing,
+            vec![
+                &json!({"userCollections": "edit"}),
+                &json!({"userCollections": "delete"}),
+                &json!({"userCollections": "create"}),
+            ]
+        );
+        let both = data_wide_caller(&["VIEW_ALL", "MODIFY_ALL"], &[]);
+        assert_eq!(bound_delegated(&set, &catalog(), &Owned::default(), &both), Vec::new());
+        // A read alone needs only the read-wide permission.
+        let read = delegated(json!({"userCollections": {"actions": ["read"]}}));
+        let viewer = data_wide_caller(&["VIEW_ALL"], &[]);
+        assert_eq!(
+            bound_delegated(&read, &catalog(), &Owned::default(), &viewer),
+            Vec::new()
+        );
+        // An object grant on a collection is no substitute: the grant covers collections to come.
+        let objects_only = caller(&[], &[("invoices", READ)], &[]);
+        assert_eq!(
+            codes(&bound_delegated(&read, &catalog(), &Owned::default(), &objects_only)),
+            vec![("CONSENT_EXCEEDS_CALLER", pointer)]
+        );
+        // No resolution finding: it names no permission, collection or field.
+        assert_eq!(check_delegated(&set, &catalog()), Vec::new());
+        // The consent entry.
+        let manifest = json!({"permissions": {"delegated": {"userCollections": {"actions": ["read", "edit"]}}}});
+        let listed = delegated_consent(&manifest, true, &catalog(), &Owned::default()).unwrap();
+        assert_eq!(
+            listed["userCollections"],
+            json!({
+                "kind": "userCollections",
+                "actions": ["read", "edit"],
+                "dataWide": true,
+                "disclosure": "This module may use these record actions on every collection of this workspace that is \
+                    not a system collection, including collections created later, for each signed-in caller, never \
+                    beyond what the caller may do.",
+            })
+        );
+        let without = json!({"permissions": {"delegated": {"system": ["VIEW_ALL"]}}});
+        let plain = delegated_consent(&without, true, &catalog(), &Owned::default()).unwrap();
+        assert!(plain.get("userCollections").is_none());
+        // Stored in the fixed order, read back, and absent when none is declared (digests kept).
+        let value = stored(&set);
+        assert_eq!(
+            value["userCollections"],
+            json!({"actions": ["read", "create", "edit", "delete"]})
+        );
+        assert_eq!(
+            of_stored(&value).user_collection_words(),
+            vec!["read", "create", "edit", "delete"]
+        );
+        assert!(
+            stored(&delegated(json!({"system": ["VIEW_ALL"]})))
+                .get("userCollections")
+                .is_none()
+        );
+        assert!(set.names().contains("userCollections:read,create,edit,delete"));
+    }
+
+    /// Kn-dev spec p5/14 C5: `userCollections` is allowed only in `permissions.delegated`: the
+    /// manifest refuses it under `permissions`, and a principal's own grants never read it.
+    #[test]
+    fn user_collections_only_delegated() {
+        let manifest = |permissions: Value| {
+            json!({
+                "protocolVersion": 2,
+                "id": "acme-example",
+                "version": "1.0.0",
+                "name": "Example",
+                "tier": "tenant",
+                "package": {
+                    "path": "kn-package.json",
+                    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070",
+                },
+                "permissions": permissions,
+            })
+        };
+        let check = |document: &Value| {
+            crate::manifest::check(&serde_json::to_vec(document).unwrap(), crate::manifest::Source::Fetched)
+        };
+        let own = manifest(json!({"userCollections": {"actions": ["read"]}}));
+        let problems = check(&own).unwrap_err();
+        assert!(
+            problems.iter().any(|p| matches!(
+                p,
+                crate::manifest::Problem::Invalid { pointer, constraint, .. }
+                    if pointer == "/permissions/userCollections" && *constraint == "additionalProperties"
+            )),
+            "{problems:?}"
+        );
+        assert!(declared(&own).user_collections.is_empty());
+        let delegated_only = manifest(json!({"delegated": {"userCollections": {"actions": ["read", "create"]}}}));
+        assert!(check(&delegated_only).is_ok());
+        assert!(declared(&delegated_only).user_collections.is_empty());
+        assert_eq!(
+            declared_delegated(&delegated_only).user_collections,
+            vec![RecordAction::Read, RecordAction::Create]
+        );
+        // The shape: one to four distinct actions.
+        for bad in [
+            json!({"actions": []}),
+            json!({"actions": ["read", "read"]}),
+            json!({"actions": ["share"]}),
+            json!({}),
+        ] {
+            let document = manifest(json!({"delegated": {"userCollections": bad}}));
+            assert!(check(&document).is_err(), "{bad}");
+        }
+    }
+
+    /// Kn-dev spec p5/14 C5: bounds (c) and (d) of spec p4/03 C9 do not apply to
+    /// `userCollections`: an admin with a field hidden from them may consent, since each field's
+    /// visibility is decided on the caller's side of every request. An object grant on that
+    /// collection still needs the field restricted.
+    #[test]
+    fn a_hidden_field_does_not_block_consent() {
+        let admin = data_wide_caller(
+            &["VIEW_ALL", "MODIFY_ALL"],
+            &[
+                ("invoices", "total", Seen::Hidden),
+                ("invoices", "label", Seen::ReadOnly),
+            ],
+        );
+        let set = delegated(json!({"userCollections": {"actions": ["read", "create", "edit", "delete"]}}));
+        assert_eq!(bound_delegated(&set, &catalog(), &Owned::default(), &admin), Vec::new());
+        let objects = delegated(json!({
+            "userCollections": {"actions": ["read"]},
+            "objects": [{"collection": "invoices", "actions": ["read"]}],
+        }));
+        assert_eq!(
+            codes(&bound_delegated(&objects, &catalog(), &Owned::default(), &admin)),
+            vec![("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/fields"))]
+        );
     }
 
     #[test]

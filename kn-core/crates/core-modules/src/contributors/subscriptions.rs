@@ -431,6 +431,7 @@ mod tests {
                 },
             ],
             fields: Vec::new(),
+            ..Grants::default()
         }
     }
 

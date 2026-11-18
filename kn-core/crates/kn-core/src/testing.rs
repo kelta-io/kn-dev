@@ -312,6 +312,70 @@ pub(crate) fn load_with_platform_module() {
     }
 }
 
+/// The generic installed native module of kn-dev spec p5/14 C1, C2 and C10's tests (no kn-core
+/// source names a real one): tier `tenant`, no `baseUrl`, no capability (only routes, so all are
+/// native), a delegation profile (`permissions.delegated`: read `users`), and two `required`
+/// routes behind [`TENANT_NATIVE_MODULE_PERMISSION`]: `ask` (`http`, `GET`/`POST /ask/**`) and
+/// `stream` (`sse`, `GET`/`POST /stream`, `actsFor: caller`). Its package defines the permission;
+/// a module package cannot write `profile-system-permissions`, so a test grants it.
+pub(crate) fn tenant_native_module(version: &str) -> core_modules::seed::SeedModule {
+    use serde_json::json;
+    let id = TENANT_NATIVE_MODULE;
+    let records = |collection: &str, rows: serde_json::Value| {
+        json!({ "path": format!("records/{collection}.json"),
+            "content": json!({ "collection": collection, "records": rows }).to_string() })
+    };
+    let routes = json!({ "formatVersion": 1, "routes": [
+        { "key": "ask", "path": "/ask/**", "methods": ["GET", "POST"], "auth": "required",
+          "permission": TENANT_NATIVE_MODULE_PERMISSION, "kind": "http" },
+        { "key": "stream", "path": "/stream", "methods": ["GET", "POST"], "auth": "required",
+          "permission": TENANT_NATIVE_MODULE_PERMISSION, "kind": "sse", "actsFor": "caller" },
+    ]});
+    let files = vec![
+        json!({ "path": "package.json",
+            "content": json!({ "formatVersion": 1, "id": id }).to_string() }),
+        json!({ "path": "module-routes.json", "content": routes.to_string() }),
+        records(
+            "permissions",
+            json!([{ "name": TENANT_NATIVE_MODULE_PERMISSION, "displayName": "Use the assistant",
+            "description": "Call the assistant's routes", "category": "Integration & API", "sortOrder": 10,
+            "setupGrade": false, "platformOnly": false, "dataActions": [] }]),
+        ),
+    ];
+    let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap_or_default();
+    let manifest = serde_json::to_vec(&json!({
+        "protocolVersion": 2, "id": id, "version": version, "name": "Assistant", "tier": "tenant",
+        "package": { "path": core_modules::seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(&package) },
+        "permissions": { "delegated": { "objects": [{ "collection": "users", "actions": ["read"] }] } },
+    }))
+    .unwrap_or_default();
+    core_modules::seed::check(id, bytes::Bytes::from(manifest), bytes::Bytes::from(package))
+        .unwrap_or_else(|problems| panic!("the tenant native module fixture: {problems:?}"))
+}
+
+/// [`tenant_native_module`]'s id.
+pub(crate) const TENANT_NATIVE_MODULE: &str = "acme-assist";
+/// The permission its routes need.
+pub(crate) const TENANT_NATIVE_MODULE_PERMISSION: &str = "ACME_ASSIST__USE";
+
+/// [`tenant_native_module`]'s seeder at `versions`: its migrate step, as kn-notify's registers
+/// kn-notify; a version it no longer seeds is withdrawn.
+pub(crate) async fn register_tenant_native_module(db: &Db, versions: &[&str]) {
+    let modules: Vec<core_modules::seed::SeedModule> = versions.iter().map(|v| tenant_native_module(v)).collect();
+    let mut items = Vec::new();
+    if let Err(problems) = crate::module_seed::seed(db, &[TENANT_NATIVE_MODULE], &modules, &mut items).await {
+        panic!("register {TENANT_NATIVE_MODULE}: {problems:?}");
+    }
+}
+
+/// This process's distribution set as serve loads it once kn-notify and [`tenant_native_module`]
+/// `1.0.0` registered.
+pub(crate) fn load_with_tenant_native_module() {
+    if let Err(problems) = core_modules::seed::load(&[kn_notify(), tenant_native_module("1.0.0")]) {
+        panic!("load the distribution set: {problems:?}");
+    }
+}
+
 /// The checked compiled package graph's readiness hash, including module tenant content.
 pub(crate) fn core_hash() -> String {
     crate::wiring::registry()

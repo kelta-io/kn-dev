@@ -1,0 +1,99 @@
+//! The platform's API as kn-mcp sees it: one request at a time, with the call's delegated token
+//! (kn-dev spec p5/14 C11, C13, C18). [`Api`] is the seam the catalog, the tools and the resources
+//! read through; [`Platform`] implements it on `kn-module`'s [`PlatformClient`], which holds the
+//! token, sends it only to `{api_base}/{slug}/api/…`, follows no redirect and gives up at the least
+//! of `KN_MODULE_API_TIMEOUT_MS` and the time left before the route call's deadline.
+
+use futures::future::BoxFuture;
+use http::{Method, StatusCode};
+use kn_module::{ClientError, PlatformClient};
+use serde_json::Value;
+
+/// One request below `/{slug}/api/`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApiCall {
+    /// The method.
+    pub method: Method,
+    /// The path segments after `api/`, each percent-encoded by the client.
+    pub segments: Vec<String>,
+    /// The query pairs, in order.
+    pub query: Vec<(String, String)>,
+    /// A JSON:API document to send.
+    pub body: Option<Value>,
+}
+
+impl ApiCall {
+    /// `GET` of `segments` with `query`.
+    pub fn get(segments: &[&str], query: Vec<(String, String)>) -> Self {
+        Self::new(Method::GET, segments, query, None)
+    }
+
+    /// `method` of `segments` with `query` and `body`.
+    pub fn new(
+        method: Method,
+        segments: &[&str],
+        query: Vec<(String, String)>,
+        body: Option<Value>,
+    ) -> Self {
+        Self {
+            method,
+            segments: segments.iter().map(|s| (*s).to_owned()).collect(),
+            query,
+            body,
+        }
+    }
+}
+
+/// Why a request has no document.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ApiError {
+    /// The platform answered a `4xx` or `5xx` (or a `3xx`: no redirect is followed) with its
+    /// JSON:API error objects.
+    Api {
+        /// The status.
+        status: StatusCode,
+        /// Its `errors`, empty when it had none.
+        errors: Vec<Value>,
+    },
+    /// The deadline passed (C18).
+    Timeout,
+    /// The connection failed.
+    Unavailable,
+    /// The answer is over the client's cap.
+    TooLarge,
+    /// The answer is not a JSON document.
+    Answer,
+}
+
+impl From<ClientError> for ApiError {
+    fn from(error: ClientError) -> Self {
+        match error {
+            ClientError::Api { status, errors } => Self::Api { status, errors },
+            ClientError::Timeout => Self::Timeout,
+            ClientError::TooLarge => Self::TooLarge,
+            ClientError::Transport(_) | ClientError::Request(_) => Self::Unavailable,
+            ClientError::Answer(_) | ClientError::Link => Self::Answer,
+        }
+    }
+}
+
+/// The platform's API.
+pub trait Api: Send + Sync {
+    /// Sends `call`: the answer's document, [`Value::Null`] for an empty `2xx`.
+    fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>>;
+}
+
+/// [`Api`] on a route call's [`PlatformClient`]: the caller's delegated token on an acting route.
+pub struct Platform<'call>(pub PlatformClient<'call>);
+
+impl Api for Platform<'_> {
+    fn send<'a>(&'a self, call: ApiCall) -> BoxFuture<'a, Result<Value, ApiError>> {
+        Box::pin(async move {
+            let segments: Vec<&str> = call.segments.iter().map(String::as_str).collect();
+            self.0
+                .request(call.method, &segments, &call.query, call.body.as_ref())
+                .await
+                .map_err(ApiError::from)
+        })
+    }
+}

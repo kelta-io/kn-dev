@@ -81,6 +81,29 @@ pub struct AllowedHeaders {
     pub idempotency_key: Option<String>,
     /// `Last-Event-ID`.
     pub last_event_id: Option<String>,
+    /// The route's declared `requestHeaders` the caller sent (kn-dev spec p5/14 C4), lower-case
+    /// name and value: core forwards one only when it occurs once, within its bounds.
+    pub declared: Vec<(String, String)>,
+}
+
+/// The headers [`AllowedHeaders`] names in a field of its own.
+const NAMED_HEADERS: [&str; 6] = [
+    "content-type",
+    "accept",
+    "accept-language",
+    "if-match",
+    "idempotency-key",
+    "last-event-id",
+];
+
+impl AllowedHeaders {
+    /// The value of the declared request header `name` (any case), when the caller sent it.
+    pub fn declared(&self, name: &str) -> Option<&str> {
+        self.declared
+            .iter()
+            .find(|(declared, _)| declared.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
+    }
 }
 
 /// A `public` route's headers: anyone's input (kn-dev spec p4/10 C17, R3). Its `Debug` prints the
@@ -179,10 +202,31 @@ impl RouteCall {
                 if_match: text("if-match"),
                 idempotency_key: text("idempotency-key"),
                 last_event_id: text("last-event-id"),
+                declared: parts
+                    .headers
+                    .iter()
+                    .filter(|(name, _)| !platform_or_hop_header(name) && !NAMED_HEADERS.contains(&name.as_str()))
+                    .filter_map(|(name, value)| {
+                        value
+                            .to_str()
+                            .ok()
+                            .map(|value| (name.as_str().to_owned(), value.to_owned()))
+                    })
+                    .collect(),
             })
         };
+        // Kn-dev spec p5/14 C18: a claim's `route.deadline` (the call's start in core plus the
+        // route's `timeoutMs`) bounds the call, and so its platform client, with the route's own.
+        let signed = input
+            .route
+            .deadline
+            .map(|deadline| crate::call::until_epoch_ms(deadline, input.ctx.received));
+        let timeout = match (input.timeout, signed) {
+            (Some(declared), Some(signed)) => Some(declared.min(signed)),
+            (declared, signed) => declared.or(signed),
+        };
         let meta = CallMeta {
-            timeout: input.timeout,
+            timeout,
             // A route call's settings are the signed claim's, never the body's (the caller's).
             settings: input.route.settings.clone().unwrap_or_default(),
             ..CallMeta::default()
@@ -294,6 +338,13 @@ impl RouteCall {
     /// The tenant's slug.
     pub fn tenant_slug(&self) -> Option<&str> {
         self.call.tenant_slug()
+    }
+
+    /// When this call's time is up (kn-dev spec p5/14 C18): the signed `route.deadline` when the
+    /// claim carries one, else the route's `timeoutMs` from when the call arrived, whichever is
+    /// sooner. A module stops its work there; [`RouteCall::platform`]'s requests already end by it.
+    pub fn deadline(&self) -> Option<std::time::Instant> {
+        self.call.deadline()
     }
 
     /// A client of the platform's API with this call's token (C24): `Some` on `http` and `sse`
@@ -699,11 +750,28 @@ where
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
             response
         }
-        Err(answer) => match (*answer).into_response(false) {
+        Err(answer) => match plain_sse_answer(*answer) {
             Ok(response) => response,
             Err(reason) => answer::author_bug("route answer", &reason),
         },
     }
+}
+
+/// An `sse` handler's plain answer (kn-dev spec p5/14 C8, amending spec p4/10 C17–C18): a
+/// non-`2xx` with any body, or `202 Accepted` with an empty body and `Content-Type:
+/// text/event-stream` (spec p4/06 C16: an `sse` route's `2xx` is an event stream). Any other
+/// `2xx` must be the stream itself.
+fn plain_sse_answer(answer: RouteAnswer) -> Result<Response, &'static str> {
+    if answer.status.is_success() {
+        let accepted = answer.status == StatusCode::ACCEPTED
+            && answer.body.is_empty()
+            && answer.content_type.as_deref().map(essence).as_deref() == Some(EVENT_STREAM);
+        if !accepted {
+            return Err("a 2xx plain answer of an sse route other than an empty 202 text/event-stream");
+        }
+        return answer.into_response(true);
+    }
+    answer.into_response(false)
 }
 
 async fn ws_call<F, Fut>(input: RouteInput, protocols: &[String], handler: Arc<F>) -> Response
@@ -746,6 +814,7 @@ mod tests {
             access,
             kind,
             acts_for: false,
+            request_headers: Vec::new(),
             timeout_ms: 10_000,
             max_body_bytes,
             answer: None,
@@ -862,6 +931,54 @@ mod tests {
         };
         assert_eq!(allowed.accept.as_deref(), Some("text/csv"));
         assert_eq!(call.last_event_id(), Some("7"));
+    }
+
+    async fn sse_plain_status(answer: RouteAnswer) -> (StatusCode, Option<HeaderValue>, Bytes) {
+        let parts = request(Method::POST, "/routes/x", &[]);
+        let answer = Arc::new(std::sync::Mutex::new(Some(answer)));
+        let response = sse_call(input(parts, b"", false, Some("token")), &move |_call| {
+            let answer = answer.lock().unwrap().take().unwrap();
+            async move { Err::<futures::stream::Empty<SseEvent>, _>(Box::new(answer)) }
+        })
+        .await;
+        let status = response.status();
+        let content_type = response.headers().get(header::CONTENT_TYPE).cloned();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, content_type, body)
+    }
+
+    /// Kn-dev spec p5/14 C8: an `sse` handler may answer plainly with a non-`2xx` and any body.
+    #[tokio::test]
+    async fn sse_handler_may_answer_plain() {
+        let (status, content_type, body) =
+            sse_plain_status(RouteAnswer::new(StatusCode::BAD_REQUEST, "application/json", "{}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(content_type.unwrap(), "application/json");
+        assert_eq!(&body[..], b"{}");
+        let (status, ..) = sse_plain_status(RouteAnswer::empty(StatusCode::METHOD_NOT_ALLOWED)).await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    /// Kn-dev spec p5/14 C8: a plain `2xx` of an `sse` handler is only `202` with an empty body
+    /// and `text/event-stream`.
+    #[tokio::test]
+    async fn plain_2xx_from_sse_needs_202_and_empty_body() {
+        let accepted = RouteAnswer {
+            content_type: Some("text/event-stream".to_owned()),
+            ..RouteAnswer::empty(StatusCode::ACCEPTED)
+        };
+        let (status, content_type, body) = sse_plain_status(accepted).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        assert_eq!(content_type.unwrap(), "text/event-stream");
+        assert!(body.is_empty());
+        for refused in [
+            RouteAnswer::empty(StatusCode::ACCEPTED),
+            RouteAnswer::new(StatusCode::ACCEPTED, "text/event-stream", "data: x\n\n"),
+            RouteAnswer::new(StatusCode::OK, "text/event-stream", ""),
+            RouteAnswer::new(StatusCode::OK, "application/json", "{}"),
+        ] {
+            assert_eq!(sse_plain_status(refused).await.0, StatusCode::INTERNAL_SERVER_ERROR);
+        }
     }
 
     /// C17: `1xx`, `3xx`, refused media types and any `Content-Encoding` are the author's bug.

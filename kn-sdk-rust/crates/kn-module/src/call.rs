@@ -18,7 +18,8 @@ use crate::client::{Api, PlatformClient};
 pub struct CallContext {
     /// The verified claims.
     pub(crate) verified: VerifiedCall,
-    /// `sub` as a UUID: the install (`None` on a native module's call, whose `sub` is its id).
+    /// `sub` as a UUID: the install (`None` on a native module's own call, whose `sub` is its id;
+    /// the install on an installed native call, kn-dev spec p5/14 C3).
     pub(crate) install_id: Option<Uuid>,
     /// `tenant_id` (`None` only on the platform-scope credential test).
     pub(crate) tenant_id: Option<Uuid>,
@@ -37,7 +38,7 @@ pub struct CallContext {
 }
 
 impl CallContext {
-    /// The install id (`sub`), on an `http` module's call.
+    /// The install id (`sub`), on an `http` module's call and an installed native call.
     pub fn install_id(&self) -> Option<Uuid> {
         self.install_id
     }
@@ -188,10 +189,20 @@ impl<B> Call<B> {
     }
 
     /// A client of the platform's API as the install's principal, with this call's token (C24):
-    /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native call).
+    /// `None` when the call carries none (health, `ws`, `disabled`, `uninstalled`, a native
+    /// module's own call). An installed native call carries one (kn-dev spec p5/14 C3).
     pub fn platform(&self) -> Option<PlatformClient<'_>> {
         PlatformClient::for_call(&self.ctx, self.deadline(), self.meta.run_id)
     }
+}
+
+/// The time from `received` until `deadline_ms` (Unix epoch milliseconds, a route call's
+/// `route.deadline`, kn-dev spec p5/14 C18), on this process's monotonic clock: the time already
+/// spent since `received` plus what the wall clock leaves until the deadline (zero once past).
+pub(crate) fn until_epoch_ms(deadline_ms: i64, received: Instant) -> Duration {
+    let now_ms = jiff::Timestamp::now().as_millisecond();
+    let left = u64::try_from(deadline_ms.saturating_sub(now_ms)).unwrap_or(0);
+    received.elapsed() + Duration::from_millis(left)
 }
 
 #[cfg(test)]
@@ -202,6 +213,18 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// Kn-dev spec p5/14 C18: an epoch deadline is the time left on the monotonic clock, counted
+    /// from when the call arrived; a past one is no time at all.
+    #[test]
+    fn epoch_deadline_from_received() {
+        let received = Instant::now();
+        let now_ms = jiff::Timestamp::now().as_millisecond();
+        let ahead = until_epoch_ms(now_ms + 5_000, received);
+        assert!(ahead <= Duration::from_millis(5_000) + received.elapsed(), "{ahead:?}");
+        assert!(ahead >= Duration::from_millis(4_000), "{ahead:?}");
+        assert!(until_epoch_ms(now_ms - 5_000, received) <= received.elapsed());
+    }
 
     /// C25: the settings deserialize into the author's type; a mismatch is an error.
     #[test]

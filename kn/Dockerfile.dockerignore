@@ -12,6 +12,7 @@
 !kn-edge/
 !kn-notify/
 !kn-observability/
+!kn-mcp/
 !kn-protocol/
 # kn-shell's files that kn-core reads in place through links (spec ops/monorepo D6): the component
 # catalog kn-shell generates and the setup copy kn-shell keeps.

@@ -577,3 +577,45 @@ literals of the types below change in consumers.
   `actsFor` differs from its declaration).
 - **`kn-audit`**: `Actor.via` (`{type: module, userId}`, C18) and the catalog entry
   `delegated-token.issued`.
+
+## P5/14 module route request headers
+
+kn-dev spec p5/14 C4. Struct literals of `kn_routes::module::ModuleRoute` in consumers change.
+
+- **`kn-routes::module`**: `ModuleRoute.request_headers` (`requestHeaders`: 1 to
+  `MAX_REQUEST_HEADERS` names, `is_request_header_name`, distinct case-insensitively), only on a
+  `required` route (`notAllowed` at `/routes/<n>/requestHeaders` otherwise). A name
+  `is_refused_request_header` is `notAllowed` at its own pointer: spec p4/06 C14's lists, which
+  live here (`REQUIRED_FORWARDED`, `PUBLIC_STRIPPED`, `PUBLIC_STRIPPED_PREFIXES`) and which
+  kn-core's `module_routes::headers` uses, the credential-name patterns and the framing headers.
+  `compile` is unchanged: the derived edge route never carries the list.
+
+## P5/14 installed native calls and `route.deadline`
+
+kn-dev spec p5/14 C3, C18. Struct literals of `kn_jose::call::RouteClaim` in consumers change.
+
+- **`kn-jose`**: `RouteClaim.deadline: Option<i64>` (absolute Unix epoch milliseconds, skipped
+  when `None`); `call::is_install_id` (a canonical lower-case UUID) and
+  `call::is_installed_native_call(aud, sub)`; `VerifiedCall::is_installed_native`. On a
+  `kn-native://<id>` audience, `sub` is the module id (no `Kn-Access-Token`, no `ath`) or an
+  install id (token, `ath` and the tenant claims required, no `scope`). M10 refuses the crossed
+  cases ("installed native call without a token", "access token on a native call"); M13 refuses
+  any other `sub`. Vectors: `native-installed-route-call`, `native-installed-call-without-a-token`,
+  `native-module-sub-with-ath`, `native-sub-another-module`, `route-with-deadline`.
+- **`kn-module`** (security path): `verify::native_kind` tells `Own`, `Platform` and `Installed`
+  apart; an installed native call has no `InstallStore` lookup, the `TenantCheck` still runs and
+  `platform()` carries the call's token. `RouteCall::deadline()`; a route call's timeout is the
+  least of its declared one and `route.deadline` (`call::until_epoch_ms`). Config: with
+  `Audience::Native`, `KN_MODULE_API_BASE` may be `http` on `localhost` or a loopback or private
+  IP literal, or a single-label name (a compose or cluster service name; a dotted name is not).
+  Pack: a `tier: tenant` version whose every capability is native packs without a
+  `baseUrl` (`native_only`). Testing: `SignedCall::installed_native`,
+  `CallOptions::{installed_native, route_deadline}`.
+- **`kn-module`, kn-mcp's other needs** (C4, C8, C13): `PlatformClient::request(method, segments,
+  query, body)` (one request below `/{slug}/api/`, no paging, `Value::Null` for an empty `2xx`);
+  `AllowedHeaders::declared` and `declared(name)` (the route's `requestHeaders` core forwarded);
+  an `sse` handler's `Err(Box<RouteAnswer>)` may be a non-`2xx` with any body or `202` with an
+  empty body and `Content-Type: text/event-stream` (`routes::plain_sse_answer`). A new field of
+  `AllowedHeaders` changes its struct literals in consumers.
+- **`kn-conformance`**: `Version::tier`; `run --native <id>` on a `tier: tenant` manifest signs
+  route calls as installed native calls and checks that one without a token is `401` (M10).

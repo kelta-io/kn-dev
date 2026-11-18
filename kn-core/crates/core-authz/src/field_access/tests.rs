@@ -91,6 +91,7 @@ fn world() -> World {
             field_grants: BTreeMap::new(),
             hidden_fields: BTreeSet::new(),
             read_only_fields: BTreeSet::new(),
+            user_collections: Crud::default(),
         },
     )]);
     World {

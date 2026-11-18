@@ -31,5 +31,8 @@
   },
   "with-delegated": {
     "source": "fetched"
+  },
+  "with-delegated-user-collections": {
+    "source": "fetched"
   }
 }

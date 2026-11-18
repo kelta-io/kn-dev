@@ -1,0 +1,54 @@
+[package]
+name = "kn-mcp"
+description = "Kelta Next MCP server: record tools and collection resources for AI agents that act as the signed-in user."
+version = "1.0.0" # the module version in module/kn-module.json (kn-dev spec p5/14 C6), as kn-observability keeps its own
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+axum.features = ["http1", "http2", "json", "query", "tokio"]
+bytes.workspace = true
+clap.workspace = true
+clap.features = ["derive", "default"]
+core-modules.workspace = true
+futures.workspace = true
+http.workspace = true
+jsonschema.workspace = true
+kn-config.workspace = true
+# Only the migrate step: `kn_core::module_seed::{seeder_step, load_distribution}`.
+kn-core.workspace = true
+# Only the migrate command (`kn_db::migrate`); serve opens no database (spec C20).
+kn-db.workspace = true
+kn-module.workspace = true
+kn-nats.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+kn-telemetry.workspace = true
+opentelemetry.workspace = true
+reqwest.workspace = true
+reqwest.features = ["json", "rustls"]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
+tower.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+uuid.features = ["serde", "v7"]
+
+[dev-dependencies]
+kn-module = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+kn-conformance = { path = "../../../kn-sdk-rust/crates/kn-conformance" }
+sha2.workspace = true
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }

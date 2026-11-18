@@ -109,6 +109,11 @@ area = "kn-observability"
 partitions = 1
 postgres = true
 nats = true
+[groups.mcp]
+area = "kn-mcp"
+partitions = 1
+postgres = false
+nats = false
 [groups.kn]
 area = "kn"
 partitions = 2
@@ -136,6 +141,9 @@ rust = "kn-notify"
 [images.kn-observability]
 dockerfile = "kn-observability/Dockerfile"
 rust = "kn-observability"
+[images.kn-mcp]
+dockerfile = "kn-mcp/Dockerfile"
+rust = "kn-mcp"
 [images.kn-conformance]
 dockerfile = "kn-sdk-rust/crates/kn-conformance/Dockerfile"
 rust = "kn-conformance"

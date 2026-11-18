@@ -301,7 +301,12 @@ impl NativeClient {
         &self.addresses
     }
 
-    fn http(&self, connect: Duration) -> Result<reqwest::Client, CallError> {
+    /// The client of native calls for `connect` (no redirect, no proxy): an installed native
+    /// version's route call sends on it (kn-dev spec p5/14 C2).
+    ///
+    /// # Errors
+    /// [`CallError::Signing`] when the client cannot be built.
+    pub fn http(&self, connect: Duration) -> Result<reqwest::Client, CallError> {
         let mut clients = self.clients.lock().map_err(|_| CallError::Signing)?;
         if let Some(clients) = clients.as_ref().filter(|c| c.connect == connect) {
             return Ok(clients.client.clone());

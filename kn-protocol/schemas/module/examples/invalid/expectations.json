@@ -209,5 +209,11 @@
     "code": "INVALID_MANIFEST",
     "constraint": "apiAccessImplied",
     "pointer": "/permissions/delegated/system/1"
+  },
+  "user-collections-not-delegated": {
+    "source": "fetched",
+    "code": "INVALID_MANIFEST",
+    "constraint": "additionalProperties",
+    "pointer": "/permissions/userCollections"
   }
 }

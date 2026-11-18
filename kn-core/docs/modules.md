@@ -413,10 +413,11 @@ so it uses the contributors' package hooks: `Contributor::plan_package(&PackageI
 - Plan: the file is checked again; each `required` route's permission must resolve in the
   tenant's catalog or the package's own permission rows, else the blocker `PERMISSION_UNKNOWN`
   (`meta.file: "module-routes.json"`, pointer `/routes/<n>/permission`). Each route is a consent
-  capability `{kind: "route", key, path, methods, routeKind, auth, permission}`; a `public` route
-  and an `API_ACCESS` route carry a `disclosure`.
+  capability `{kind: "route", key, path, methods, routeKind, auth, permission}` (plus
+  `requestHeaders` when the route lists any); a `public` route and an `API_ACCESS` route carry a
+  `disclosure`.
 - Widening (`plan::route_widening`, C6): an added route, a route that becomes `public`, a changed
-  `permission`, an added method, a changed `kind` or `path`, as `capability` entries with
+  `permission`, an added method, a changed `kind` or `path`, a newly listed request header, as `capability` entries with
   `file: "module-routes.json"` and a pointer `/routes/<n>`.
 - Apply: install and upgrade replace the install's rows with `kn_routes::module::compile`'s
   derived routes, then run `check_set` on the tenant's whole set in the same transaction;
@@ -438,6 +439,20 @@ served set (install, upgrade, uninstall, enable, disable, and a settle that chan
 rebuilds the bundle; a settle that changes only `acknowledgedVersion` advances nothing. As on
 every authorization change, the tenant's record writes in flight then fail with the retryable
 `503`.
+
+**Request headers** (`requestHeaders`, kn-dev spec p5/14 C4). A `required` route may list 1–8
+header names a protocol it speaks needs (kn-mcp's `MCP-Protocol-Version`). `kn_routes::module::check`
+refuses (`notAllowed` at `/routes/<n>/requestHeaders/<i>`) a name on kn-routes'
+`PUBLIC_STRIPPED`/`PUBLIC_STRIPPED_PREFIXES` or `REQUIRED_FORWARDED` (the lists
+`module_routes::headers` uses, so the check and the call never diverge), a credential-like name
+(`Sec-*`, `*-Token`, `*-Key`, `*-Auth*`, `*Session*`, `*Cookie*`) and the conditional and framing
+headers; duplicates compare case-insensitively. The routes contributor stores the list in
+`tenant_module_route.request_headers` (migration 0100; `ServedRoute::request_headers`), the
+capability lists it, and a newly listed name widens. At call time `headers::forwarded` passes each
+listed header beside the allowlist when the request carries it exactly once, `Connection` does not
+name it, and its value is at most 256 bytes of visible ASCII and spaces; otherwise that header is
+dropped. The derived edge route does not carry the list, and a platform module's routes (read from
+`edge_route`) list none.
 
 **The platform route** `core.modules.routes` (`metadata/system/routes.json`): `/{slug}/modules/**`,
 handler `module-routes`, `auth: public`, `cors: edge`. `modules` is a reserved first segment of
@@ -572,6 +587,18 @@ capability says `actsFor` with its disclosure (`contributors::routes::ACTS_FOR_D
 the plan digest adds `delegatedGrantsDigest` (only when the version declares delegated grants or
 has an acting route, so other plans keep their digests). Adding `actsFor` or a delegated grant
 widens consent (`plan::route_widening`, `plan::grant_widening`).
+
+**Every user collection** (kn-dev spec p5/14 C5). Only `permissions.delegated` may also declare
+`userCollections: {actions}` (1–4 distinct record actions): those actions on every collection
+that is not a system collection, now and later. `consent.delegated.userCollections` lists it as
+`{kind: "userCollections", actions, dataWide: true, disclosure}`
+(`installs::grants::USER_COLLECTIONS_DISCLOSURE`). The consenting admin must hold a catalog
+permission whose `dataActions` has each action (`CONSENT_EXCEEDS_CALLER` at
+`/permissions/delegated/userCollections/actions`, `meta.grant` `{userCollections: <action>}`); the
+field bounds do not apply. Adding it or an action widens (`plan::user_collections_widening`). The
+stored `delegatedGrants` carry it as `userCollections`, and `set_delegated_grants` writes it to the
+delegation profile's `delegatedUserCollections`, which the bundle compiles (docs/authorization.md
+→ Delegated requests).
 
 **The delegation profile.** An install with delegated grants gets a second service profile,
 `module-<install>-delegated` (`profiles.delegation = true`, migration
@@ -798,6 +825,49 @@ capability for.
   `previous`: a split native module is not behind the edge that serves the public set.
 - The registry is read per call (`native::distribution`, one labelled platform read): a seed on
   one replica holds for the next call on every replica.
+
+## Native installs (kn-dev spec p5/14 C1, C2)
+
+A distribution version whose tier is `tenant`, with no `baseUrl` and every capability
+`runtime: native` (one with only routes counts: `core_modules::seed::installs_natively`,
+`version_installs_natively`), is a **tenant-tier native version**. A tenant installs it like any
+registry version (plan, consent, apply, enable, disable, upgrade, uninstall); its code is the
+platform's, served at the module's native address. kn-mcp is the first one. No kn-core source names
+it: the tests use the generic fixture `testing::tenant_native_module`.
+
+- **Seed** (`core_modules::seed::route_problems`): such a version may hold `module-routes.json`
+  with any route an install may (spec p4/06), except `ws` (`MODULE_ROUTE_NOT_ALLOWED`: a socket
+  call carries no token, which an installed native call must). Its routes are written per install
+  at apply, never as platform `edge_route` rows. A withdrawn version keeps serving the installs
+  on it; a newer one reaches an install only by an upgrade.
+- **Install**: no lifecycle notice, no health probe, no breaker; the install is `active` at apply.
+  `InstallCall::is_native` skips the consented-base-URL check (there is none) and
+  `ModuleRoutes::counted` records nothing for the breaker.
+- **Package grants** (C7, any module package): `records/profile-system-permissions.json` may name
+  only a non-`setupGrade` permission the same package's `records/permissions.json` declares
+  (`MODULE_PERMISSION_NOT_ALLOWED` otherwise). The module host writes the rows
+  (`plan::host_types`), so the built-in profiles' lock, which binds API callers, still holds for
+  an admin, and an uninstall removes them.
+- **Short-lived source** (C10): an acting call whose source token has less than the route's
+  `min_lifetime` left (`Source::outlives`) is `401 UNAUTHORIZED` with
+  `WWW-Authenticate: Bearer error="invalid_token"` before any mint.
+- **Route call** (`kn_core::module_routes::send_route`): when the served install has no base URL
+  and its version installs natively, core calls `{native address}/routes{rest}?{raw query}`
+  through `CallClient::send_route_native` on `NativeClient`'s client (no kn-egress, no redirect,
+  `modules.calls.connect-timeout-ms`), and reads the answer with kn-egress's `streamed_answer`,
+  so the answer rules and the stream limits are an `http` install's. It is signed as an `http`
+  install's route call with the base URL `kn-native://<id>`: `aud` that base, `htu` the base and
+  the path and query, `sub` the **install id**, the tenant claims, the `route` claim, and
+  `Kn-Access-Token` with `ath` (the principal token, or the caller's delegated token on an acting
+  route). A module tells it from spec p4/07's native call by `sub` (`kn_jose::call::is_installed_native_call`).
+- **Not deployed**: a version whose native address this process lacks answers
+  `502 MODULE_UNREACHABLE` with `meta.reason: "NOT_DEPLOYED"`, and nothing is called.
+- **`route.deadline`** (C18): every route call's claim carries the call's start plus the route's
+  timeout in Unix epoch milliseconds (`module_routes::deadline_of`); the SDK bounds the module's
+  platform calls by it.
+- **Streams** count against `modules.routes.max-streams-per-tenant` like any `sse` route: an MCP
+  `POST` holds one for the second or less its answer is open, so a tenant's cap bounds its
+  concurrent MCP requests too.
 
 ## Module UI (kn-dev spec p4/08)
 

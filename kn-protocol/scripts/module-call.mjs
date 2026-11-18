@@ -146,8 +146,15 @@ export function verifyCall(request, context) {
       return fail('M10', `${claim}`)
     }
   }
-  // Kn-dev spec p4/07 C15: a native call carries no `Kn-Access-Token`, so no `ath`.
-  if (isNativeBase(context.audience) && (header(request, 'kn-access-token') !== undefined || claims.ath !== undefined)) return fail('M10', 'access token on a native call')
+  // Kn-dev spec p4/07 C15: a native module's own call (`sub` its module id) carries no
+  // `Kn-Access-Token`, so no `ath`. Kn-dev spec p5/14 C3: an installed native call (`sub` an
+  // install id) carries both, and the loop above bound them.
+  if (isNativeBase(context.audience)) {
+    const token = header(request, 'kn-access-token') !== undefined || claims.ath !== undefined
+    if (isInstalledNativeCall(claims, context.audience)) {
+      if (header(request, 'kn-access-token') === undefined || claims.ath === undefined) return fail('M10', 'installed native call without a token')
+    } else if (token) return fail('M10', 'access token on a native call')
+  }
   if (claims.kpv !== PROTOCOL_VERSION) return fail('M11', 'kpv')
   if (typeof claims.jti !== 'string' || claims.jti === '') return fail('M12', 'jti missing')
   if (context.seen?.has(claims.jti)) return fail('M12', 'jti replayed')
@@ -163,18 +170,31 @@ export const NATIVE_SCHEME = 'kn-native://'
 export const isNativeBase = (base) => typeof base === 'string' && base.startsWith(NATIVE_SCHEME)
 export const nativeBase = (moduleId) => `${NATIVE_SCHEME}${moduleId}`
 
+/** A UUID in its canonical lower-case form: an install id. */
+export const isInstallId = (value) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value)
+
+/**
+ * Kn-dev spec p5/14 C2, C3: on a native base, a call whose `sub` is an install id (not the
+ * module's id) is an installed call, which carries `Kn-Access-Token` and `ath` like an `http`
+ * install's.
+ */
+export const isInstalledNativeCall = (claims, base) => isNativeBase(base) && claims.sub !== base.slice(NATIVE_SCHEME.length) && isInstallId(claims.sub)
+
 /** C15: the path, below the native address, of the one platform-scope call: `POST /credential-tests/{type}`. */
 export const isCredentialTestPath = (url, base) => /^\/credential-tests\/[a-z][a-z0-9-]{0,99}$/.test(url.split('?')[0].slice(base.length)) && url.startsWith(`${base}/`)
 
 /**
  * The part of M13 a library checks before the module reads its own data (kn-dev spec p4/07 C15,
- * C18): on a native base, `sub` is the module's id; a call carries `tenant_id` and `tenant_slug`,
+ * C18): on a native base, `sub` is the module's id or, on an installed call (kn-dev spec p5/14 C2), an
+ * install id; a call carries `tenant_id` and `tenant_slug`,
  * except the platform-scope credential test, which carries `scope: "platform"` and neither, and is
  * accepted only as `POST {base}/credential-tests/{type}` of a native module. Null when it holds.
  */
 export function scopeProblem(request, claims, base) {
   const native = isNativeBase(base)
-  if (native && claims.sub !== base.slice(NATIVE_SCHEME.length)) return 'sub is not the native module'
+  const installed = isInstalledNativeCall(claims, base)
+  if (native && claims.sub !== base.slice(NATIVE_SCHEME.length) && !installed) return 'sub is neither the native module nor an install'
+  if (installed && claims.scope !== undefined) return 'platform scope on an installed call'
   if (claims.scope === undefined) {
     if (claims.tenant_id === undefined || claims.tenant_slug === undefined) return 'tenant claims missing'
     return null
@@ -359,6 +379,11 @@ export function buildVectors() {
     expect: { ok: true },
     description: 'A route call with `route.settings` (kn-dev spec p4/12 C8, C14): the install\'s resolved settings, signed, so the caller cannot choose them. A verifier accepts the claim with and without it.',
   })
+  add('route-with-deadline', requiredRoute, {
+    claims: { jti: `${m14}10`, route: { key: 'plans', url: 'https://platform.example.com/acme/modules/example/plans?page%5Bsize%5D=2', deadline: NOW * 1000 + 30000 }, caller: user },
+    expect: { ok: true },
+    description: 'A route call with `route.deadline` (kn-dev spec p5/14 C18): the absolute deadline in Unix epoch milliseconds, the call\'s start plus the route\'s `timeoutMs`. A module stops its work and its platform calls there. A verifier accepts the claim with and without it.',
+  })
   add('route-path-without-route-claim', requiredRoute, {
     claims: { jti: `${m14}05`, caller: user },
     expect: { ok: false, check: 'M14' },
@@ -423,15 +448,40 @@ export function buildVectors() {
     expect: { ok: false, check: 'M13' },
     description: 'Without `scope`, a call carries its tenant.',
   })
-  addNative('native-sub-not-the-module', nativePort, {
-    claims: { jti: `${n}08`, sub: INSTALL },
+  addNative('native-sub-another-module', nativePort, {
+    claims: { jti: `${n}08`, sub: 'kn-identity' },
     expect: { ok: false, check: 'M13' },
-    description: 'On a native base, `sub` is the module\'s id (C15, C18), never an install.',
+    description: 'On a native base, `sub` is the module\'s own id (C15, C18) or an install id (kn-dev spec p5/14 C2), never another module\'s id.',
   })
   addNative('native-with-an-access-token', { ...nativePort, headers: { ...nativePort.headers, 'kn-access-token': TOKEN } }, {
     claims: { jti: `${n}09` },
     expect: { ok: false, check: 'M10' },
     description: 'A native module has no install and no principal: a call that carries `Kn-Access-Token` (and its `ath`) is refused.',
+  })
+  // Kn-dev spec p5/14 C2, C3: an installed native version's route call, signed as an `http`
+  // install's route call but for the native base: `sub` the install id, `Kn-Access-Token` and `ath`.
+  const nativeRoute = {
+    method: 'POST',
+    url: `${NATIVE_BASE}/routes/mcp`,
+    headers: { 'content-type': 'application/json', 'kn-access-token': TOKEN },
+    body: Buffer.from('{"jsonrpc":"2.0","id":1,"method":"tools/list"}').toString('base64'),
+  }
+  const nativeRouteClaim = { key: 'mcp', url: 'https://platform.example.com/acme/modules/kn-notify/mcp', ui: 'https://app.example.com/acme' }
+  const p514 = 'e3f4a5b6-0000-4000-8000-0000000514'
+  addNative('native-installed-route-call', nativeRoute, {
+    claims: { jti: `${p514}01`, sub: INSTALL, route: nativeRouteClaim, caller: user },
+    expect: { ok: true },
+    description: 'An installed native version\'s route call (kn-dev spec p5/14 C2, C3): `aud` the native base, `htu` the native base and the path below the native address, `sub` the install id, the tenant claims, and `Kn-Access-Token` bound by `ath`, exactly as an `http` install\'s route call.',
+  })
+  addNative('native-installed-call-without-a-token', { ...nativeRoute, headers: { 'content-type': 'application/json' } }, {
+    claims: { jti: `${p514}02`, sub: INSTALL, route: nativeRouteClaim, caller: user },
+    expect: { ok: false, check: 'M10' },
+    description: 'A UUID `sub` on a native base is an installed call: without `Kn-Access-Token` and `ath` it is refused (kn-dev spec p5/14 C3), so a native module\'s own call never passes as an installed one.',
+  })
+  addNative('native-module-sub-with-ath', nativePort, {
+    claims: { jti: `${p514}03`, ath: sha256(Buffer.from(TOKEN, 'utf8')) },
+    expect: { ok: false, check: 'M10' },
+    description: 'A native module\'s own call (`sub` the module id) carries no `ath` (kn-dev spec p4/07 C15, p5/14 C3), so an installed call never passes as a module\'s own.',
   })
   addNative('native-htu-at-the-address', nativePort, {
     claims: { jti: `${n}10`, htu: `${NATIVE_ADDRESS}/ports/kn-notify.send/send` },
@@ -458,7 +508,7 @@ export function buildVectors() {
   add('jti-replayed', post, { seen: ['5b0c1e8a-3d2f-4a6b-9c7e-1f2a3b4c5d6e'], expect: { ok: false, check: 'M12' }, description: 'A `jti` the module already admitted (it keeps each until `exp` plus skew).' })
   return {
     description:
-      'Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector\'s `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + "/routes"` or below it carries a `route` claim, and no other call does. Kn-dev spec p4/07 C15 adds native calls: a vector with its own `audience` is verified with it (a native module\'s is its native base `kn-native://<id>`, `native.base`), its `request.url` is the native base followed by the path below the native address and the query (what `htu` binds), and `receivedUrl` is the URL at the native address (`native.address`) the listener saw. A native call carries no `Kn-Access-Token` and no `ath` (M10). After M14 the vectors check the part of M13 a library can: on a native base `sub` is the module id; a call carries `tenant_id` and `tenant_slug`, except the platform-scope credential test (`scope: \"platform\"`, neither tenant claim), accepted only as a native module\'s `POST {base}/credential-tests/{type}`. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module\'s own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.',
+      'Module-call verification vectors (kn-dev spec p4/02 C7–C13, M1–M12, and kn-dev spec p4/06 C15, M14; module/openapi.yaml → Authenticating the platform). `key` is a fixed TEST-ONLY P-256 key: it signs nothing outside this file. Each vector is a request as the module receives it (`url` the full request URL, `body` base64), the verifier context (`issuer`, `audience`, `jwks`, `skew` and the vector\'s `now` and already-`seen` `jti`s), and the expected result: `ok`, or the first check that fails. M14 runs after M12: a call whose path is `audience + "/routes"` or below it carries a `route` claim, and no other call does. Kn-dev spec p4/07 C15 adds native calls: a vector with its own `audience` is verified with it (a native module\'s is its native base `kn-native://<id>`, `native.base`), its `request.url` is the native base followed by the path below the native address and the query (what `htu` binds), and `receivedUrl` is the URL at the native address (`native.address`) the listener saw. A native module\'s own call (`sub` its module id) carries no `Kn-Access-Token` and no `ath` (M10); kn-dev spec p5/14 C2, C3 add the installed native call, whose `sub` is an install id (a UUID) and which carries both, bound as any `ath`. After M14 the vectors check the part of M13 a library can: on a native base `sub` is the module id or an install id; a call carries `tenant_id` and `tenant_slug`, except the platform-scope credential test (`scope: \"platform\"`, neither tenant claim), accepted only as a native module\'s `POST {base}/credential-tests/{type}`. `normalization` lists C9 base URLs with their stored form (null: refused); M6 compares `aud` with the module\'s own base URL in that form. `pathEscapes` lists paths below the base URL that core refuses to sign (`MODULE_CALL_INVALID`). scripts/module-call-vectors.test.mjs checks every entry; `node scripts/module-call.mjs --write` regenerates the file.',
     key: TEST_KEY,
     issuer: ISSUER,
     audience: BASE,

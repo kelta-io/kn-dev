@@ -36,6 +36,10 @@ pub struct ProfileInput {
     pub hidden_fields: BTreeSet<Uuid>,
     /// Read-only field identities, closure-derived ones included, written by the same.
     pub read_only_fields: BTreeSet<Uuid>,
+    /// Kn-dev spec p5/14 C5: a delegation profile's record actions on every user collection
+    /// (`delegatedUserCollections`), now and later; never a system collection. No field grant
+    /// comes with it, so each field is `VISIBLE` on this side. Empty on every other profile.
+    pub user_collections: Crud,
 }
 
 /// One `field` row, as the field compile reads it.
@@ -401,6 +405,10 @@ pub(crate) fn grants_action(
     {
         return true;
     }
+    // Kn-dev spec p5/14 C5: every user collection, the ones created later included.
+    if !collection.access.system && profile.user_collections.allows(action) {
+        return true;
+    }
     // A system collection `writableBy: modules` (kn-dev spec p4/13 C2) is written only under an
     // object grant: no permission list or catalog action opens a write the consent did not give.
     if collection.access.system && collection.writers.is_some() && action != Action::Read {
@@ -473,6 +481,7 @@ fn fingerprint(
         "id": id, "permissions": profile.permissions,
         "objects": profile.objects.iter().map(|(id, crud)| json!({"id": id, "actions": crud.to_json()})).collect::<Vec<_>>(),
         "fieldGrants": profile.field_grants.iter().map(|(id, visibility)| json!({"id": id, "visibility": visibility.as_str()})).collect::<Vec<_>>(),
+        "userCollections": profile.user_collections.to_json(),
     })).collect();
     let collections: Vec<Value> = collections
         .iter()
@@ -1348,6 +1357,7 @@ mod tests {
                         field_grants: BTreeMap::new(),
                         hidden_fields: BTreeSet::new(),
                         read_only_fields: BTreeSet::new(),
+                        user_collections: Crud::default(),
                     },
                 );
             }

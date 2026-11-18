@@ -60,6 +60,11 @@ pub struct ServeConfig {
     notify: kn_notify::config::Config,
     /// kn-observability's values (spec p5/17 C28), before `main()` wires core's address.
     observability: kn_observability::config::Config,
+    /// kn-mcp's values (kn-dev spec p5/14 C21), before `main()` wires core's address and the
+    /// edge's.
+    mcp: kn_mcp::config::Config,
+    /// `KN_CORE_INTERNAL_URL` is unset: kn-mcp calls core on the loopback listener.
+    mcp_core_placeholder: bool,
     edge: EdgeConfig,
     /// Core's field keys (spec p2/21): `KELTA_ENCRYPTION_KEY` and `KELTA_ENCRYPTION_KEY_PREVIOUS`.
     field_keys: Arc<kn_core::config::FieldKeys>,
@@ -109,13 +114,16 @@ impl ServeConfig {
         // the loopback listener too.
         let identity = loopback.url().join(kn_identity::retention::BASE_PATH)?;
         let observability = loopback.url().join(kn_observability::wiring::BASE_PATH)?;
+        // Kn-dev spec p5/14 C21: kn-mcp's route `mcp` joins the loopback listener too.
+        let mcp = loopback.url().join(kn_mcp::wiring::BASE_PATH)?;
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
-                "{}={notify},{}={identity},{}={observability}",
+                "{}={notify},{}={identity},{}={observability},{}={mcp}",
                 kn_notify::package::MODULE_ID,
                 kn_identity::BUILD.name,
-                kn_observability::package::MODULE_ID
+                kn_observability::package::MODULE_ID,
+                kn_mcp::package::MODULE_ID
             )))?,
             principal_tokens: Some(kn_core::config::PrincipalTokens {
                 identity_internal_url: loopback.url().clone(),
@@ -152,6 +160,20 @@ impl ServeConfig {
             observability.core_url = loopback.url().clone();
         }
         observability
+    }
+
+    /// kn-mcp's core address (the loopback listener's internal API, unless `KN_CORE_INTERNAL_URL`
+    /// names another) and its API base: the edge's own public listener on loopback, `public`,
+    /// unless `KN_MODULE_API_BASE` is set (kn-dev spec p5/14 C21).
+    fn mcp_on(&self, loopback: &UpstreamUrl, public: SocketAddr) -> kn_mcp::config::Config {
+        let mut mcp = self.mcp.clone();
+        if self.mcp_core_placeholder {
+            mcp.core_url = loopback.url().clone();
+        }
+        if let Ok(edge) = Url::parse(&format!("http://{}:{}", Ipv4Addr::LOCALHOST, public.port())) {
+            mcp.set_api_base(&edge);
+        }
+        mcp
     }
 
     /// The edge's config with every in-process upstream on the loopback listener. The shell
@@ -268,8 +290,16 @@ where
     let notify =
         kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder.clone());
     let observability_core_placeholder = raw(&all, kn_observability::config::CORE_INTERNAL_URL).is_none();
-    let observability =
-        kn_observability::config::Config::from_vars(&all, kn_observability::config::Topology::AllInOne, placeholder);
+    let observability = kn_observability::config::Config::from_vars(
+        &all,
+        kn_observability::config::Topology::AllInOne,
+        placeholder.clone(),
+    );
+    // Kn-dev spec p5/14 C21: kn-mcp's API base defaults to the edge's public listener on
+    // loopback; `services` sets its bound port.
+    let mcp_core_placeholder = raw(&all, kn_mcp::config::CORE_INTERNAL_URL).is_none();
+    let edge_loopback = Url::parse(&format!("http://{}:{port}", Ipv4Addr::LOCALHOST)).ok();
+    let mcp = kn_mcp::config::Config::from_vars(&all, kn_mcp::config::Topology::AllInOne, placeholder, edge_loopback);
     // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
     let notify = notify.map_err(|mut errors| {
         errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
@@ -288,7 +318,7 @@ where
     match (
         bootstrap,
         identity,
-        (notify, observability),
+        (notify, observability, mcp),
         edge,
         trust,
         field_keys,
@@ -297,7 +327,7 @@ where
         (
             Ok(bootstrap),
             Ok(identity),
-            (Ok(notify), Ok(observability)),
+            (Ok(notify), Ok(observability), Ok(mcp)),
             Ok(edge),
             Ok(()),
             Ok(field_keys),
@@ -307,17 +337,20 @@ where
             identity,
             notify,
             observability,
+            mcp,
+            mcp_core_placeholder,
             edge,
             field_keys,
             egress_roots,
             core_url_set,
             observability_core_placeholder,
         }),
-        (bootstrap, identity, (notify, observability), edge, trust, field_keys, egress_roots) => Err([
+        (bootstrap, identity, (notify, observability, mcp), edge, trust, field_keys, egress_roots) => Err([
             bootstrap.err(),
             identity.err(),
             notify.err(),
             observability.err(),
+            mcp.err(),
             edge.err(),
             trust.err(),
             field_keys.err(),
@@ -383,6 +416,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let identity = config.identity_on(&loopback);
     let notify = config.notify_on(&loopback);
     let observability = config.observability_on(&loopback);
+    let mcp = config.mcp_on(&loopback, listeners.public.local_addr()?);
     let outbound = config.outbound_on(&loopback)?;
     let edge_config = config.edge_on(&loopback);
     let edge = Edge::from_config(&edge_config)?;
@@ -428,6 +462,13 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             &config.bootstrap,
             &observability,
             kn_observability::config::Topology::AllInOne,
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
+        kn_mcp::service(
+            &config.bootstrap,
+            &mcp,
+            kn_mcp::config::Topology::AllInOne,
             BUILD.name,
             MIGRATE_COMMAND,
         )?,
@@ -663,8 +704,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// Spec p4/07 C16: core reaches kn-notify, kn-identity (kn-dev spec p5/08 C24) and
-    /// kn-observability (p5/17 C32), the native modules `kn` composes, at their module routes on
+    /// Spec p4/07 C16: core reaches kn-notify, kn-identity (kn-dev spec p5/08 C24),
+    /// kn-observability (p5/17 C32) and kn-mcp (p5/14 C21), the native modules `kn` composes, at their module routes on
     /// the loopback listener; an explicit `KN_NATIVE_MODULE_URLS` would be ignored, so it
     /// is refused (exit `78`), naming the variable and never its value.
     #[test]
@@ -673,7 +714,7 @@ pub(crate) mod tests {
         let outbound = config.outbound_on(&loopback()).unwrap();
         let mut ids: Vec<&str> = outbound.native_modules.ids().collect();
         ids.sort_unstable();
-        assert_eq!(ids, ["kn-identity", "kn-notify", "kn-observability"]);
+        assert_eq!(ids, ["kn-identity", "kn-mcp", "kn-notify", "kn-observability"]);
         assert_eq!(
             outbound.native_modules.get("kn-notify"),
             Some("http://127.0.0.1:41000/modules/kn-notify")
@@ -685,6 +726,10 @@ pub(crate) mod tests {
         assert_eq!(
             outbound.native_modules.get("kn-observability"),
             Some("http://127.0.0.1:41000/modules/kn-observability")
+        );
+        assert_eq!(
+            outbound.native_modules.get("kn-mcp"),
+            Some("http://127.0.0.1:41000/modules/kn-mcp")
         );
         assert_eq!(
             config
@@ -702,6 +747,47 @@ pub(crate) mod tests {
         let problems = config_from(vars).unwrap_err();
         assert_eq!(variables(&problems), [kn_core::config::NATIVE_MODULE_URLS]);
         assert!(!format!("{problems:?}").contains("sekrit"), "a value was printed");
+    }
+
+    /// Core's outbound values when the loopback listener is at `loopback` (`kn::tests`).
+    pub(crate) fn outbound_at(loopback: SocketAddr) -> kn_core::config::Outbound {
+        config_from(serve_vars()).unwrap().core_outbound(loopback).unwrap()
+    }
+
+    /// Whether an explicit `KN_NATIVE_MODULE_URLS` naming kn-mcp is refused, by name only.
+    pub(crate) fn explicit_native_modules_are_refused() -> bool {
+        let mut vars = serve_vars();
+        vars.push((
+            kn_core::config::NATIVE_MODULE_URLS,
+            "kn-mcp=http://sekrit.example.test:8081/modules/kn-mcp".to_owned(),
+        ));
+        config_from(vars).is_err_and(|problems| {
+            variables(&problems) == [kn_core::config::NATIVE_MODULE_URLS] && !format!("{problems:?}").contains("sekrit")
+        })
+    }
+
+    /// Kn-dev spec p5/14 C21: kn-mcp calls core on the loopback listener and the platform API at
+    /// the edge's own public listener on loopback; an explicit `KN_MODULE_API_BASE` is kept.
+    #[test]
+    fn kn_mcp_reaches_core_and_the_edge_on_loopback() {
+        let token = kn_config::Secret::new("dev-internal-token-0123456789abcdef".to_owned());
+        let issuer = Some("http://localhost:8080/api/modules");
+        let public: SocketAddr = "0.0.0.0:41999".parse().unwrap();
+        let config = config_from(serve_vars()).unwrap();
+        let mcp = config.mcp_on(&loopback(), public);
+        assert_eq!(mcp.core_url, loopback().url().clone());
+        assert_eq!(mcp.module(issuer, &token).unwrap().api_base, "http://127.0.0.1:41999");
+
+        let mut vars = serve_vars();
+        vars.push((
+            kn_mcp::config::CORE_INTERNAL_URL,
+            "http://core.example.test:8081".to_owned(),
+        ));
+        vars.push(("KN_MODULE_API_BASE", "http://10.0.0.7:8080".to_owned()));
+        let config = config_from(vars).unwrap();
+        let mcp = config.mcp_on(&loopback(), public);
+        assert_eq!(mcp.core_url.as_str(), "http://core.example.test:8081/");
+        assert_eq!(mcp.module(issuer, &token).unwrap().api_base, "http://10.0.0.7:8080");
     }
 
     #[test]
@@ -746,6 +832,12 @@ pub(crate) mod tests {
             "GET /modules/kn-observability/routes/requests",
             "GET /modules/kn-observability/routes/requests/{trace}",
             "GET /modules/kn-observability/routes/logs",
+            // Kn-dev spec p5/14 C21: kn-mcp's route `mcp` and its health.
+            "GET /modules/kn-mcp/health",
+            "GET /modules/kn-mcp/routes",
+            "POST /modules/kn-mcp/routes",
+            "GET /modules/kn-mcp/routes/",
+            "POST /modules/kn-mcp/routes/",
             "POST /modules/kn-identity/jobs/authorization.retention",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");

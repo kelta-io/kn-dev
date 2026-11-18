@@ -351,10 +351,10 @@ if (existsSync(errorsFile)) {
 // against the setting definition schema, with its key in the package's `settingNamespaces`.
 const modulesDir = join(root, 'modules')
 const packageOf = (id) => join(modulesDir, id, 'package')
-/** A platform-tier distribution module whose every capability is `runtime: native` (kn-dev spec p5/17 C20). */
-function nativePlatform(id) {
+/** A distribution module of `tier` whose every capability is `runtime: native` (kn-dev spec p5/17 C20; `tenant`: kn-dev spec p5/14 C1). */
+function nativeOf(id, tier) {
   const manifest = JSON.parse(readFileSync(join(modulesDir, id, 'kn-module.json'), 'utf8'))
-  if (manifest.tier !== 'platform') return false
+  if (manifest.tier !== tier) return false
   const entries = [
     ...(manifest.actions ?? []),
     ...(manifest.jobs ?? []),
@@ -363,8 +363,11 @@ function nativePlatform(id) {
   ]
   return manifest.baseUrl === undefined && entries.every((entry) => entry.runtime === 'native')
 }
-/** A module that registers its own version from its migrate step and is not in `index.json` (kn-dev spec p5/17 C9): a native platform module with routes. */
-const selfSeeded = (id) => nativePlatform(id) && existsSync(join(packageOf(id), 'module-routes.json'))
+const nativePlatform = (id) => nativeOf(id, 'platform')
+/** A tenant-tier distribution module that tenants install (kn-dev spec p5/14 C1). */
+const nativeTenant = (id) => nativeOf(id, 'tenant')
+/** A module that registers its own version from its migrate step and is not in `index.json` (kn-dev spec p5/17 C9, p5/14 C6): a native platform or tenant module with routes. */
+const selfSeeded = (id) => (nativePlatform(id) || nativeTenant(id)) && existsSync(join(packageOf(id), 'module-routes.json'))
 const routeIds = new Set()
 counts.packageFiles = 0
 for (const file of walk(modulesDir, (p) => p.endsWith('/package/routes.json'))) {
@@ -752,14 +755,20 @@ counts.moduleRoutes = 0
     const file = join(packageOf(id), MODULE_ROUTES_FILE)
     if (!existsSync(file)) continue
     const where = `modules/${id}/package/${MODULE_ROUTES_FILE}`
-    if (!nativePlatform(id)) {
-      fail(where, 'a distribution module holds no module-routes.json but a native platform module (kn-dev spec p5/17 C20): its routes are routes.json')
+    const tenant = nativeTenant(id)
+    if (!nativePlatform(id) && !tenant) {
+      fail(where, 'a distribution module holds no module-routes.json but a native platform or tenant module (kn-dev spec p5/17 C20, p5/14 C1): its routes are routes.json')
       continue
     }
     const routes = readData(file)
     const problems = moduleRoutesProblems(routes, validateFile)
     if (problems.length > 0) fail(where, JSON.stringify(problems))
     for (const [i, route] of (routes.routes ?? []).entries()) {
+      // Kn-dev spec p5/14 C1: an installed native version's routes are http or sse.
+      if (tenant) {
+        if ((route.kind ?? 'http') === 'ws') fail(where, `routes[${i}]: an installed native module's route is http or sse (kn-dev spec p5/14 C1)`)
+        continue
+      }
       if (route.auth !== 'required' || (route.kind ?? 'http') !== 'http') fail(where, `routes[${i}]: a platform module's route is auth required and kind http (kn-dev spec p5/17 C20)`)
     }
   }

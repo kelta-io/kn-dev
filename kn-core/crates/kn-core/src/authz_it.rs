@@ -3209,6 +3209,7 @@ mod module_signing;
 mod module_tokens;
 mod module_ui;
 mod modules;
+pub(crate) mod native_installs;
 mod native_jobs;
 mod notify_seed;
 mod oidc_discovery;

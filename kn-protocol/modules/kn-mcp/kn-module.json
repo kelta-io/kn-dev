@@ -1,0 +1,44 @@
+{
+  "protocolVersion": 2,
+  "id": "kn-mcp",
+  "version": "1.0.0",
+  "name": "Kelta MCP",
+  "description": "An MCP server for AI agents that act as the signed-in user: record tools and collection resources generated from the caller's view of the tenant.",
+  "tier": "tenant",
+  "package": {
+    "path": "kn-package.json",
+    "sha256": "2ffd5b9a90040dd688087a319e3cdabfb06589d95b6d4c181328a8393a7a44e0"
+  },
+  "permissions": {
+    "delegated": {
+      "objects": [
+        {
+          "collection": "collections",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "fields",
+          "actions": [
+            "read"
+          ]
+        },
+        {
+          "collection": "users",
+          "actions": [
+            "read"
+          ]
+        }
+      ],
+      "userCollections": {
+        "actions": [
+          "read",
+          "create",
+          "edit",
+          "delete"
+        ]
+      }
+    }
+  }
+}

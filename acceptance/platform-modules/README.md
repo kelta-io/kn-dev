@@ -10,7 +10,7 @@ until the stack under test has built that slice.
 Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/19's and p5/20's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
-their variables; its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
+their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
 `acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
 
 | File | Spec |

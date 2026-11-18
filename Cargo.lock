@@ -3309,6 +3309,7 @@ dependencies = [
  "kn-identity",
  "kn-identity-admin",
  "kn-jose",
+ "kn-mcp",
  "kn-nats",
  "kn-notify",
  "kn-observability",
@@ -3768,6 +3769,38 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tower",
+]
+
+[[package]]
+name = "kn-mcp"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "bytes",
+ "clap",
+ "core-modules",
+ "futures",
+ "http",
+ "jsonschema",
+ "kn-config",
+ "kn-conformance",
+ "kn-core",
+ "kn-db",
+ "kn-module",
+ "kn-nats",
+ "kn-service",
+ "kn-settings",
+ "kn-telemetry",
+ "opentelemetry",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tokio",
+ "tower",
+ "tracing",
+ "url",
+ "uuid",
 ]
 
 [[package]]

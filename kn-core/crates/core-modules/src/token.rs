@@ -107,6 +107,20 @@ pub enum Source {
 }
 
 impl Source {
+    /// Its expiry, Unix seconds.
+    pub fn expires_at(&self) -> i64 {
+        match self {
+            Self::AccessToken { expires_at, .. } | Self::Pat { expires_at, .. } => *expires_at,
+        }
+    }
+
+    /// Whether the source lives long enough at `now` (Unix seconds) to mint a delegated token
+    /// for a call of `timeout`: kn-identity refuses one with less than C9's `min_lifetime` left,
+    /// so core answers the caller before asking (kn-dev spec p5/14 C10).
+    pub fn outlives(&self, now: i64, timeout: Duration) -> bool {
+        self.expires_at().saturating_sub(now) >= min_lifetime(timeout)
+    }
+
     /// The source's revocation key: `j.<jti>` or `pid.<id>` (kn-dev spec p5/01 C14, C15).
     pub fn marker(&self) -> String {
         match self {
@@ -728,6 +742,24 @@ fn min_lifetime(timeout: Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_outlives_the_call_by_min_lifetime() {
+        let source = |expires_at| Source::Pat {
+            id: Uuid::nil(),
+            expires_at,
+        };
+        let timeout = Duration::from_millis(30_000);
+        assert!(source(1_030).outlives(1_000, timeout));
+        assert!(!source(1_029).outlives(1_000, timeout));
+        assert!(!source(900).outlives(1_000, timeout));
+        let access = Source::AccessToken {
+            jti: "j".into(),
+            expires_at: 1_001,
+        };
+        assert!(access.outlives(1_000, Duration::from_millis(1)));
+        assert!(!access.outlives(1_001, Duration::from_millis(1)));
+    }
 
     #[test]
     fn min_lifetime_rounds_up() {

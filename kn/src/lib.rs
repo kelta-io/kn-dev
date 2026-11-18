@@ -44,6 +44,7 @@ pub const DECLARED_VARS: &[ServiceVars] = &[
     kn_identity::config::VARS,
     kn_notify::config::VARS,
     kn_observability::config::VARS,
+    kn_mcp::config::VARS,
     kn_edge_core::bootstrap::VARS,
 ];
 
@@ -53,6 +54,7 @@ pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
     (kn_identity::BUILD.name, kn_identity::SERVICE_NAMES),
     (kn_notify::BUILD.name, kn_notify::SERVICE_NAMES),
     (kn_observability::BUILD.name, kn_observability::SERVICE_NAMES),
+    (kn_mcp::BUILD.name, kn_mcp::SERVICE_NAMES),
     (kn_edge::BUILD.name, EDGE_SERVICE_NAMES),
 ];
 
@@ -73,7 +75,8 @@ pub fn migrations() -> Vec<Migrations> {
 /// also provisions `KN_IDENTITY_TICKETS` and, idempotently, `KN_REVOCATIONS`), then kn-notify's
 /// `provision-notify-stream` and `seed-notify-module` (spec p4/07 C27: kn-notify registers its own
 /// module version, `origin: distribution`, through kn-core's `module_seed`), then
-/// kn-observability's `seed-module` (spec p5/17 C9). The edge has no
+/// kn-observability's `seed-module` (spec p5/17 C9), then kn-mcp's `seed-mcp-module` (spec p5/14
+/// C21). The edge has no
 /// schema and no step of its own: core's steps write its routes, route policies and settings
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
@@ -83,6 +86,9 @@ pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
     // Kn-dev spec p5/17 C9, C28: kn-observability has no schema; `seed-module` registers its
     // version, after kn-notify's.
     steps.extend(kn_observability::migrate::steps());
+    // Kn-dev spec p5/14 C6, C21: kn-mcp has no schema; `seed-mcp-module` registers its version,
+    // after kn-notify's.
+    steps.extend(kn_mcp::migrate::steps());
     steps
 }
 
@@ -124,6 +130,44 @@ mod tests {
             wired.iter().any(|name| name == kn_observability::SERVICE_NAME),
             "{wired:?}"
         );
+    }
+
+    /// Spec p5/14 C20, C21: kn-mcp is a split binary of its own and a service of `kn`, its
+    /// variables are declared, its `seed-mcp-module` step runs after kn-notify's, its native
+    /// address is on the loopback listener (serve.rs tests), and an explicit
+    /// `KN_NATIVE_MODULE_URLS` stays refused.
+    #[tokio::test]
+    async fn kn_mcp_is_composed() {
+        assert!(
+            SPLIT_BINARIES
+                .iter()
+                .any(|(binary, names)| *binary == kn_mcp::BUILD.name && *names == kn_mcp::SERVICE_NAMES)
+        );
+        assert!(
+            DECLARED_VARS
+                .iter()
+                .any(|vars| vars.service == kn_mcp::config::VARS.service)
+        );
+        let wired: Vec<String> = serve::tests::wired_services()
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect();
+        assert!(wired.iter().any(|name| name == kn_mcp::SERVICE_NAME), "{wired:?}");
+        let nats = kn_config::NatsBootstrap::from_vars([("NATS_URL", "nats://nats:4222")])
+            .unwrap()
+            .nats;
+        let names: Vec<&str> = steps(nats, CoreSegments::new(None)).iter().map(Step::name).collect();
+        let at = |name: &str| names.iter().position(|n| *n == name).unwrap();
+        assert!(
+            at(kn_notify::migrate::SEED_MODULE) < at(kn_mcp::migrate::SEED_MODULE),
+            "{names:?}"
+        );
+        let outbound = serve::tests::outbound_at("127.0.0.1:41000".parse().unwrap());
+        assert_eq!(
+            outbound.native_modules.get(kn_mcp::package::MODULE_ID),
+            Some("http://127.0.0.1:41000/modules/kn-mcp")
+        );
+        assert!(serve::tests::explicit_native_modules_are_refused());
     }
 
     #[tokio::test]
@@ -279,7 +323,7 @@ mod tests {
     /// Spec p4/07 C27: core's steps come first, from `provision-streams`, then kn-notify's
     /// `seed-notify-module` right after `provision-notify-stream`, so kn-notify's version is
     /// registered once core's seed and identity's buckets exist; kn-observability's
-    /// `seed-module` runs last (spec p5/17 C32).
+    /// `seed-module` and kn-mcp's `seed-mcp-module` run last (spec p5/17 C32, p5/14 C21).
     #[test]
     fn steps_end_with_the_modules_registering_their_own_versions() {
         let nats = kn_config::NatsBootstrap::from_vars([("NATS_URL", "nats://nats:4222")])
@@ -289,12 +333,13 @@ mod tests {
         assert_eq!(names.first(), Some(&kn_core::migrate::PROVISION_STREAMS), "{names:?}");
         assert!(names.contains(&kn_core::module_seed::SEED_STEP), "{names:?}");
         assert_eq!(
-            names[names.len() - 4..],
+            names[names.len() - 5..],
             [
                 kn_identity::migrate::PROVISION_BUCKETS,
                 kn_notify::migrate::PROVISION_STREAM,
                 kn_notify::migrate::SEED_MODULE,
                 kn_observability::migrate::SEED_MODULE,
+                kn_mcp::migrate::SEED_MODULE,
             ],
             "{names:?}"
         );

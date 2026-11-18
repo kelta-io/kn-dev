@@ -17,6 +17,7 @@ fn grant_names_list_each_grant_once_without_api_access() {
             field: "total".into(),
             visibility: Visibility::ReadOnly,
         }],
+        ..Grants::default()
     };
     let names: Vec<String> = grants.names().into_iter().collect();
     assert_eq!(
