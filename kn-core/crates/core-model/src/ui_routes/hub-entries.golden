@@ -16,6 +16,7 @@ core.module-registry extensions
 core.modules extensions
 core.oidc-providers administration
 core.packages dataModel
+core.password-policy administration
 core.platform-credentials administration
 core.profiles administration
 core.quotas administration
