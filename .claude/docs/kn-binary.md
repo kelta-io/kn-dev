@@ -48,7 +48,14 @@ spec p1/10) runs the edge in front of core and identity:
   (`kn/tests/identity.rs › core_runs_identity_retention_as_a_native_job`). An
   explicit `KN_NATIVE_MODULE_URLS` is refused (`78`), and `KN_NOTIFY_INTERNAL_URL` is declared by no
   service any more, so it is refused as an unknown `KN_*` name
-  (`kn::serve::tests::native_module_urls_are_the_loopback_and_explicit_is_refused`). kn-identity
+  (`kn::serve::tests::native_module_urls_are_the_loopback_and_explicit_is_refused`).
+  kn-observability (spec p5/17 C28, C32) is the second native module: `kn_observability::service`
+  in `Topology::AllInOne`, its `config::VARS` in `DECLARED_VARS`, `SERVICE_NAMES` in
+  `SPLIT_BINARIES`, its routes (`GET /health`, `GET /routes/requests`, `/routes/requests/{trace}`,
+  `/routes/logs`) under `/modules/kn-observability` on the loopback listener, which is its entry
+  `kn-observability=http://127.0.0.1:<port>/modules/kn-observability`; core's internal API is its
+  `KN_CORE_INTERNAL_URL` unless that is set (`kn::tests::observability_is_a_split_binary_and_a_service`,
+  `kn/tests/modules.rs › observability_routes_answer_through_the_loopback_listener`). kn-identity
   sends its mail through core's port broker, `POST /internal/port-calls` with a `Kn-System-Call`
   it signs with its own key (C9, C25), at core's address on the same listener
   (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`; the same case checks that the
@@ -130,7 +137,8 @@ packages' platform content; it replaced `load-system-module-packages`), `edge-ro
 `provision-identity-buckets`, then kn-notify's `provision-notify-stream` and `seed-notify-module`
 (spec p4/07 C27: kn-notify registers its own module version, `origin: distribution`, with its
 platform content and its tenant content, through kn-core's `module_seed::register`; kn-core no
-longer carries kn-notify's package; `kn::tests::steps_end_with_notify_registering_its_own_version`)), reading only the
+longer carries kn-notify's package), then kn-observability's `seed-module` (spec p5/17 C9: no
+schema, its version only; `kn::tests::steps_end_with_the_modules_registering_their_own_versions`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run
 `kn migrate`". `provision-streams` also creates the revocation bucket `KN_REVOCATIONS` (spec p1/10,

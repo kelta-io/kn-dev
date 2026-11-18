@@ -139,6 +139,22 @@ async fn routable(state: &InternalState, id: TenantId) -> Result<Option<Tenant>,
     Ok(reads::tenant(&state.db, id).await?.filter(Tenant::is_routable))
 }
 
+/// [`routable`], and the handler's span stamped with the tenant once it is (kn-dev spec p5/17
+/// C5: after the token check and the tenant read, never before).
+pub(crate) async fn named(state: &InternalState, id: TenantId) -> Result<Option<Tenant>, ApiError> {
+    let found = routable(state, id).await?;
+    if found.is_some() {
+        stamp(id);
+    }
+    Ok(found)
+}
+
+/// Stamps the current span (the handler's) with `tenant`: call it only after the call's own
+/// checks passed.
+pub(crate) fn stamp(tenant: TenantId) {
+    kn_telemetry::tenant::record(&tracing::Span::current(), tenant.as_uuid());
+}
+
 async fn list_tenants(State(state): State<InternalState>, headers: HeaderMap) -> Result<Response, ApiError> {
     check(&state, &headers)?;
     let tenants: Vec<_> = reads::tenants(&state.db).await?.iter().map(reads::tenant_doc).collect();
@@ -153,7 +169,10 @@ async fn get_tenant(
     check(&state, &headers)?;
     let id = tenant_id(uuid(&id, "id")?)?;
     match reads::tenant(&state.db, id).await? {
-        Some(tenant) => Ok(json(StatusCode::OK, reads::tenant_doc(&tenant))),
+        Some(tenant) => {
+            stamp(id);
+            Ok(json(StatusCode::OK, reads::tenant_doc(&tenant)))
+        }
         None => Err(ApiError::not_found(format!("Tenant '{}' not found", id.as_uuid()))),
     }
 }
@@ -184,6 +203,7 @@ async fn get_authz_head(
     let Some(tenant) = reads::tenant(&state.db, id).await? else {
         return Err(ApiError::not_found(format!("Tenant '{}' not found", id.as_uuid())));
     };
+    stamp(id);
     let (generation, _) = crate::loader::head(&state.db, &tenant.scope())
         .await
         .map_err(|e| ApiError::busy(&e))?;
@@ -223,7 +243,7 @@ async fn get_message_templates(
     let Some(locales) = core_metadata::message_templates::candidates(&pairs[0].1) else {
         return Ok(StatusCode::BAD_REQUEST.into_response());
     };
-    let Some(found) = routable(&state, tenant).await? else {
+    let Some(found) = named(&state, tenant).await? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
     let registry = state.template_registry.as_ref().ok_or_else(|| {
@@ -264,7 +284,7 @@ async fn get_principal(
     let tenant = tenant_id(uuid(&tenant, "tenantId")?)?;
     let user = uuid(&user, "userId")?;
     let not_found = || ApiError::not_found("Principal not found");
-    let Some(found) = routable(&state, tenant).await? else {
+    let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
     let platform_admin = principal::grant_held(&state.db, tenant, user).await?;
@@ -295,7 +315,7 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
     check(&state, &headers)?;
     let request: LookupBody = body(&bytes)?;
     let not_found = || ApiError::not_found("User not found");
-    let Some(found) = routable(&state, tenant_id(request.tenant_id)?).await? else {
+    let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
@@ -317,7 +337,7 @@ async fn record_login(
     let user = uuid(&user, "userId")?;
     let request: LoginBody = body(&bytes)?;
     let not_found = || ApiError::not_found("User not found");
-    let Some(found) = routable(&state, tenant_id(request.tenant_id)?).await? else {
+    let Some(found) = named(&state, tenant_id(request.tenant_id)?).await? else {
         return Err(not_found());
     };
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
@@ -329,6 +349,9 @@ async fn record_login(
         Err(not_found())
     }
 }
+
+/// The span of one tenant's part of a cross-tenant internal call.
+pub const UNIT_SPAN: &str = "kn.internal.tenant-unit";
 
 /// The most tokens one last-use report may carry.
 pub const LAST_USED_MAX: usize = 100_000;
@@ -360,7 +383,7 @@ async fn pat_lookup(
     ) else {
         return Err(not_found());
     };
-    let Some(found) = routable(&state, tenant).await? else {
+    let Some(found) = named(&state, tenant).await? else {
         return Err(not_found());
     };
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
@@ -419,9 +442,19 @@ async fn pat_last_used(
         let Some(found) = routable(&state, tenant).await? else {
             continue;
         };
-        let mut tx = state.db.begin_tenant(&found.scope()).await?;
-        pats::stamp_last_used(&mut tx, at, &hashes).await?;
-        tx.commit().await?;
+        // One unit per tenant, each stamped with its own (kn-dev spec p5/17 C5).
+        let unit = tracing::info_span!(UNIT_SPAN);
+        kn_telemetry::tenant::record(&unit, tenant.as_uuid());
+        tracing::Instrument::instrument(
+            async {
+                let mut tx = state.db.begin_tenant(&found.scope()).await?;
+                pats::stamp_last_used(&mut tx, at, &hashes).await?;
+                tx.commit().await?;
+                Ok::<(), ApiError>(())
+            },
+            unit,
+        )
+        .await?;
     }
     Ok(StatusCode::NO_CONTENT.into_response())
 }

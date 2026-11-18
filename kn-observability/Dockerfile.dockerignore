@@ -1,0 +1,27 @@
+# The build context of kn-observability/Dockerfile is the repo root (spec ops/monorepo D10). Admit only the
+# Cargo workspace: its root files and every area with workspace members or files they embed.
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo/
+!kn/
+!kn-sdk-rust/
+!kn-core/
+!kn-identity/
+!kn-edge/
+!kn-notify/
+!kn-observability/
+!kn-protocol/
+# kn-shell's files that kn-core reads in place through links (spec ops/monorepo D6): the component
+# catalog kn-shell generates and the setup copy kn-shell keeps.
+!kn-shell/catalog/components.json
+!kn-shell/mfe/setup/messages/en.json
+**/target/
+**/node_modules/
+**/.claude/
+**/.github/
+**/*.md
+**/.env
+**/.env.*
+**/*.key

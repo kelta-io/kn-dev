@@ -592,7 +592,7 @@ impl Version {
         (Outcome::Passed, String::new())
     }
 
-    fn module_routes(&self, _: bool) -> (Outcome, String) {
+    fn module_routes(&self, native: bool) -> (Outcome, String) {
         let Some(content) = self.package_files.get(kn_module::pack::MODULE_ROUTES) else {
             return (Outcome::Skipped, "the package has no module-routes.json".to_owned());
         };
@@ -604,7 +604,9 @@ impl Version {
                 .map(|p| format!("{} at '{}': {}", p.constraint, p.pointer, p.detail))
                 .collect(),
         };
-        if self.base_url().is_none() {
+        // A native module is called at its native address, so its routes need no base URL
+        // (kn-dev spec p5/17 C20; `kn_module::pack` holds the platform tier to the same rule).
+        if self.base_url().is_none() && !native {
             problems.push("routes need a base URL".to_owned());
         }
         if problems.is_empty() {

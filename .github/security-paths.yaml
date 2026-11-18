@@ -180,6 +180,12 @@ paths:
   - path: /kn-sdk-rust/crates/kn-module/
     spec: rule 10
     reason: "kn-sdk-rust security path (rule 10)"
+  - path: /kn-sdk-rust/crates/kn-telemetry/src/tenant.rs
+    spec: p5/17
+    reason: "the one place a span, a log record or a stdout line gets its tenant, and the conflict rule that hides a mixed signal from every tenant; tenant_event! decides which log lines a tenant may read (kn-dev spec p5/17 C1, C7)."
+  - path: /kn-sdk-rust/crates/kn-service/src/router.rs
+    spec: p5/17
+    reason: "kn-service's request span joins a caller's trace only after the edge's assertion verified (kn-dev spec p5/17 C3)."
   - path: /kn-sdk-rust/crates/kn-routes/
     spec: p4/06
     reason: "kn-routes holds the route table's rules and a module's route checks: what the edge may serve for a module and where it forwards it (kn-dev spec p4/06 C1, C3, C4, C9)."
@@ -198,6 +204,27 @@ paths:
   - path: /kn-notify/
     spec: p3/05
     reason: "all of kn-notify (rule 10)"
+  - path: /kn-observability/crates/kn-observability/src/query.rs
+    spec: p5/17
+    reason: "the telemetry query port: every backend query carries the caller's tenant matcher, and results are checked again (kn-dev spec p5/17 C12, C14, C15)."
+  - path: /kn-observability/crates/kn-observability/src/query/
+    spec: p5/17
+    reason: "the TraceQL and LogQL renderers and the Tempo and Loki adapters: tenant isolation of every telemetry read (kn-dev spec p5/17 C14, C15, C17)."
+  - path: /kn-observability/crates/kn-observability/src/scope.rs
+    spec: p5/17
+    reason: "the tenant scope: the only tenant a telemetry query takes comes from a verified route call (kn-dev spec p5/17 C11)."
+  - path: /kn-observability/crates/kn-observability/src/backends/credential.rs
+    spec: p5/17
+    reason: "the backends' credential: read from the vault, never logged, sent only to the configured backends (kn-dev spec p5/17 C18)."
+  - path: /kn-observability/crates/kn-observability/src/backends/credential/
+    spec: p5/17
+    reason: "the backends' credential: read from the vault, never logged, sent only to the configured backends (kn-dev spec p5/17 C18)."
+  - path: /kn-observability/ui/
+    spec: p5/17
+    reason: "the request log and log viewer render values anyone can write into a tenant's telemetry, on the app origin (kn-dev spec p5/17 C26)."
+  - path: /kn-protocol/modules/kn-observability/ui/
+    spec: p5/17
+    reason: "the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26)."
   - path: /kn-notify/crates/kn-notify/src/unsubscribe/
     spec: p5/13
     reason: "the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list"

@@ -1,0 +1,65 @@
+{
+  "collection": "ui-routes",
+  "records": [
+    {
+      "name": "kn-observability.logs",
+      "path": "/m/kn-observability/logs",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.logs"
+      },
+      "title": "Logs",
+      "description": "The tenant's log lines",
+      "icon": "scroll-text",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 20,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.request",
+      "path": "/m/kn-observability/requests/:traceId",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.request"
+      },
+      "title": "Request",
+      "description": "One request's spans and log lines",
+      "icon": "activity",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 15,
+      "enabled": true
+    },
+    {
+      "name": "kn-observability.requests",
+      "path": "/m/kn-observability/requests",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "kn-observability.requests"
+      },
+      "title": "Request log",
+      "description": "The tenant's HTTP requests",
+      "icon": "activity",
+      "permissions": [
+        "KN_OBSERVABILITY__READ",
+        "VIEW_SETUP"
+      ],
+      "setupCategory": "monitoring",
+      "sortOrder": 10,
+      "enabled": true
+    }
+  ]
+}

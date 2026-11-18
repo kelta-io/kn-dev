@@ -334,6 +334,7 @@ pub fn render(error: &EdgeError, request_id: &str, path: &str, json_api: bool) -
         headers,
         body,
         close: error.closes_connection(),
+        stamp: Box::default(),
     }
 }
 

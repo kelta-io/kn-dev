@@ -1866,3 +1866,5 @@ mod rollups;
 mod rules;
 
 mod search;
+
+pub(crate) mod telemetry;

@@ -7,19 +7,28 @@
 # reaches as `mailpit-relay:587` and trusts through compose/test-ca-bundle.test-only.pem
 # (compose.p4.test.yaml's KN_TLS_EXTRA_CA_FILE).
 #
+# And it runs the telemetry backends (compose/lgtm.yaml, spec p5/17 C32): `kn`, the one platform
+# process here, exports its spans, metrics and logs to http://lgtm:4318, and kn-observability reads
+# them back from Tempo and Loki (the `observability.*.query-url` settings stack-origin.sh and
+# fixtures.sh write with KN_PHASE=5).
+#
 # And `sns-fixture` (spec p5/13 Annex B) resolves to this machine, where the Playwright worker's SNS
 # fixture (acceptance/platform-modules/support/sns-fixture.ts) listens on 8444; the same bundle
 # holds its CA. kn-notify, inside `kn`, fetches the signing certificate and the subscription
-# confirmations there. The split stack has no Phase 5 test overlay yet (spec p5/12), so its
-# kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
+# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml)
+# carries only the telemetry export, so its kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
 #
 #   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
 #     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml up --build --wait
 x-kn-phase: 5
-include: [compose/mailpit-relay.yaml]
+include: [compose/mailpit-relay.yaml, compose/lgtm.yaml]
 services:
   kn:
     environment:
       KN_CLI_URL: http://kn-cli:8080
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+    depends_on:
+      lgtm:
+        condition: service_healthy
     extra_hosts:
       - "sns-fixture:host-gateway"

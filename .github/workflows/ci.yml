@@ -178,6 +178,17 @@ jobs:
             echo "::error::Tenant binding or raw SQL outside kn-sdk-rust/crates/kn-db. Use kn_db's TenantTx/PlatformTx (CLAUDE.md, rule 4)."
             exit 1
           fi
+      - name: Only kn-telemetry names the tenant fields (spec p5/17 C1)
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          # The tenant of a signal comes only from kn_telemetry::tenant::record; its attribute names
+          # are kn-telemetry's constants (`tenant::ATTRIBUTE`, `LOKI_ATTRIBUTE`, `VISIBLE_FIELD`).
+          pattern='kn\.tenant\.id|kn_tenant_id|kn_telemetry_visible'
+          if git grep -nE -- "$pattern" -- '*.rs' ':!kn-sdk-rust/crates/kn-telemetry' ':!spikes'; then
+            echo "::error::A tenant field name outside kn-telemetry. Record the tenant with kn_telemetry::tenant::record and use its constants (spec p5/17 C1)."
+            exit 1
+          fi
       - name: One source per file (T6)
         timeout-minutes: 2
         run: |

@@ -390,6 +390,14 @@ fn capabilities(document: &Value) -> Vec<(String, Option<&str>, bool, &Value)> {
     entries
 }
 
+/// Whether every capability of `document` (actions, jobs, subscriptions, hooks, validators and
+/// provided operations) runs `native`: a manifest with none counts (kn-dev spec p5/17 C20).
+pub fn all_native(document: &Value) -> bool {
+    capabilities(document)
+        .iter()
+        .all(|(_, runtime, _, _)| *runtime == Some("native"))
+}
+
 /// The second occurrence of a key in `list` (by `member`), at its pointer.
 fn duplicates(document: &Value, list: &str, member: &str, problems: &mut Vec<Problem>) {
     let mut seen = BTreeSet::new();

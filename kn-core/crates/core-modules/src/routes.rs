@@ -239,3 +239,65 @@ pub async fn served_of(tx: &mut TenantTx<'_>, module_id: &str) -> Result<Option<
     }
     Ok(served)
 }
+
+/// The platform rows of a module's derived routes (kn-dev spec p5/17 C20): `edge_route` rows of
+/// owner `module:<moduleId>`, which only the seed writes.
+const PLATFORM_ROUTES: &str = "SELECT route FROM edge_route WHERE owner = $1 ORDER BY route_id COLLATE \"C\"";
+
+/// A distribution platform module's routes: what a route call of a module no tenant installs
+/// reads (kn-dev spec p5/17 C20; spec p4/06 C13 (4)'s platform branch).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlatformServed {
+    /// The non-withdrawn distribution version's registry row.
+    pub version_id: Uuid,
+    /// The module.
+    pub module_id: String,
+    /// The version.
+    pub version: String,
+    /// Its platform routes, by key.
+    pub routes: Vec<ServedRoute>,
+}
+
+/// The non-withdrawn distribution version of `module_id` that serves every tenant
+/// ([`crate::seed::serves_every_tenant`]: tier `platform`, every capability native) and its
+/// platform routes, read in `tx` at the moment of the call; `None` for any other module, a
+/// withdrawn one, or one with no route.
+///
+/// # Errors
+/// The database's refusal, or a stored route that is not one.
+pub async fn platform_served(
+    tx: &mut kn_db::PlatformTx<'_>,
+    module_id: &str,
+) -> Result<Option<PlatformServed>, RouteStoreError> {
+    let Some(version) = crate::store::platform::distribution_of(tx, module_id).await? else {
+        return Ok(None);
+    };
+    if !crate::seed::version_serves_every_tenant(&version) {
+        return Ok(None);
+    }
+    let rows: Vec<Value> = sqlx::query_scalar(PLATFORM_ROUTES)
+        .bind(kn_routes::module::owner(module_id))
+        .fetch_all(tx.conn())
+        .await?;
+    let mut routes = Vec::with_capacity(rows.len());
+    for definition in rows {
+        let route = route(definition)?;
+        let key = key_of(module_id, &route)
+            .ok_or_else(|| RouteStoreError::Definition(format!("{} is not module {module_id}'s", route.id)))?
+            .to_owned();
+        routes.push(ServedRoute {
+            key,
+            route,
+            redirect_hosts: None,
+        });
+    }
+    if routes.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(PlatformServed {
+        version_id: version.id,
+        module_id: module_id.to_owned(),
+        version: version.version,
+        routes,
+    }))
+}

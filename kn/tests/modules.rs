@@ -935,3 +935,61 @@ async fn a_module_route_through_the_edge_reaches_a_recording_module(pool: PgPool
     serve.stop();
     std::fs::remove_file(&ca_file).unwrap();
 }
+
+/// Kn-dev spec p5/17 C20, C32: kn-observability's routes reach it through the loopback listener,
+/// its native address in `kn`, for the bootstrapped tenant with no install. With no backend URL
+/// set, every read is `424 TELEMETRY_UNAVAILABLE` naming the backend, never an empty list (C17);
+/// an anonymous caller is `401` at the edge.
+#[sqlx::test(migrations = false)]
+async fn observability_routes_answer_through_the_loopback_listener(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = TestDatabase::provision(pool, connect).await;
+    let url = database_url(&tdb);
+    let nats = NatsServer::start();
+    assert!(migrate(&url, &nats).status.success());
+    let port = free_port();
+    let claim = common::bootstrap_with_claim_link(&url, port);
+    let serve = Serve::start_with_env(&url, &nats, port, port, "warn", &[]);
+    common::wait_for("readiness", Duration::from_secs(90), || {
+        common::status(port, "/actuator/health/readiness") == Some(200)
+    });
+    let client = Client::new(port);
+    client.claim(&claim).await;
+    let (access, _) = client.sign_in().await;
+    let api = Api {
+        http: reqwest::Client::builder().timeout(WAIT).build().unwrap(),
+        base: format!("{}/{}", common::origin(port), common::SLUG),
+        token: access,
+    };
+    api.ready().await;
+    // The module-call issuer is the platform's public origin; kn-observability builds its
+    // module on the first call after it is set, without a restart.
+    api.platform_setting("platform.public-base-url", json!(common::origin(port)))
+        .await;
+
+    for (path, backend) in [
+        ("/modules/kn-observability/requests", "traces"),
+        ("/modules/kn-observability/logs", "logs"),
+    ] {
+        // The setting reaches the module through its ConfigChanged follower: `503` until then.
+        let mut answer = api.call("GET", path, None).await;
+        for _ in 0..60 {
+            if answer.0 != 503 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            answer = api.call("GET", path, None).await;
+        }
+        let (status, got) = answer;
+        assert_eq!(status, 424, "{path}: {got}");
+        assert_eq!(got["errors"][0]["code"], "TELEMETRY_UNAVAILABLE", "{path}: {got}");
+        assert_eq!(got["errors"][0]["meta"]["backend"], backend, "{path}: {got}");
+    }
+    let anonymous = api
+        .http
+        .get(format!("{}/modules/kn-observability/requests", api.base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(anonymous.status(), 401);
+    drop(serve);
+}

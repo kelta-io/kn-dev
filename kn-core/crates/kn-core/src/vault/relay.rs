@@ -127,6 +127,8 @@ pub(crate) async fn read(
     if !tenant.is_routable() {
         return Ok(Err(refused(UNAVAILABLE, "the tenant is not active")));
     }
+    // Checked: the token, the body and an ACTIVE tenant (kn-dev spec p5/17 C5).
+    kn_telemetry::tenant::record(&tracing::Span::current(), tenant.id.as_uuid());
     let view = state.settings.tenant(tenant.id).await?;
     let text = |key: &str| view.get::<Option<String>>(key).ok().flatten().filter(|v| !v.is_empty());
     let (Some(host), Some(name)) = (text(RELAY_HOST), text(RELAY_CREDENTIAL)) else {

@@ -522,3 +522,79 @@ fn a_refused_database_read_returns_within_its_deadline() {
 fn an_unroutable_database_read_returns_within_its_deadline() {
     read_gives_up_within_the_deadline("postgres://kn@10.255.255.1:5432/kn");
 }
+
+/// The platform `edge_route` rows of owner `module:<module_id>`: (route id, version of the table).
+async fn platform_rows(db: &Db, module_id: &str) -> (Vec<String>, i64) {
+    let mut tx = db.begin_platform_read("test: edge routes").await.unwrap();
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT route_id FROM edge_route WHERE owner = $1 ORDER BY route_id COLLATE \"C\"")
+            .bind(kn_routes::module::owner(module_id))
+            .fetch_all(tx.conn())
+            .await
+            .unwrap();
+    let version: Option<i64> = sqlx::query_scalar("SELECT version FROM edge_route_version")
+        .fetch_optional(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (ids, version.unwrap_or(0))
+}
+
+/// Kn-dev spec p5/17 C20 (named `core_modules::seed::tests::…` in the spec's test map; the
+/// register lives here): registering a native platform version writes its derived routes as
+/// platform rows of owner `module:<id>`, with the table's version, in the version's commit; a
+/// rerun writes nothing; a withdrawal of the module deletes them in its transaction.
+#[sqlx::test(migrations = false)]
+async fn register_writes_and_withdraw_deletes_platform_edge_routes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let tdb = migrated(pool, connect).await;
+    let db = tdb.db();
+    let module = crate::testing::platform_module();
+    let id = module.id.clone();
+    let (none, before) = platform_rows(&db, &id).await;
+    assert!(none.is_empty());
+    let mut items = Vec::new();
+    seed(&db, &[id.as_str()], std::slice::from_ref(&module), &mut items)
+        .await
+        .unwrap();
+    let (ids, after) = platform_rows(&db, &id).await;
+    assert_eq!(ids, [format!("module.{id}.notes"), format!("module.{id}.reports")]);
+    assert_eq!(after, before + 1);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.resource.as_deref() == Some(crate::edge::ROUTES_RESOURCE) && i.action == Action::Create),
+        "{items:?}"
+    );
+    // The stored rows are the derived routes, as the edge validates the whole table.
+    let mut tx = db.begin_platform_read("test: edge routes").await.unwrap();
+    let stored: Vec<serde_json::Value> = sqlx::query_scalar("SELECT route FROM edge_route WHERE owner = $1")
+        .bind(kn_routes::module::owner(&id))
+        .fetch_all(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    for route in &stored {
+        assert_eq!(route["target"], json!({"service": "kn-core"}), "{route}");
+        assert_eq!(route["auth"], json!("required"), "{route}");
+    }
+    // A rerun writes nothing.
+    let mut again = Vec::new();
+    seed(&db, &[id.as_str()], std::slice::from_ref(&module), &mut again)
+        .await
+        .unwrap();
+    assert_eq!(platform_rows(&db, &id).await, (ids.clone(), after));
+    // The seeder no longer seeds it: the version is withdrawn and its rows go in that commit.
+    let mut withdrawn = Vec::new();
+    seed(&db, &[id.as_str()], &[], &mut withdrawn).await.unwrap();
+    let (gone, last) = platform_rows(&db, &id).await;
+    assert!(gone.is_empty(), "{gone:?}");
+    assert_eq!(last, after + 1);
+    let mut tx = db.begin_platform_read("test: registry").await.unwrap();
+    let live: i64 = sqlx::query_scalar("SELECT count(*) FROM module_version WHERE module_id = $1 AND NOT withdrawn")
+        .bind(&id)
+        .fetch_one(tx.conn())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(live, 0);
+}

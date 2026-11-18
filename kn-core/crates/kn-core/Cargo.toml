@@ -99,6 +99,7 @@ kn-nats = { workspace = true, features = ["testing"] }
 kn-outbox = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
+kn-telemetry = { workspace = true, features = ["testing"] }
 tower.workspace = true
 rustls.workspace = true
 rustls.features = ["aws_lc_rs", "std", "tls12"]

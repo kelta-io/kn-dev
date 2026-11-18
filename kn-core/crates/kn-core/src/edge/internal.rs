@@ -169,7 +169,11 @@ pub async fn tenant_edge_route_policies(
         return StatusCode::NOT_FOUND.into_response();
     };
     let tenant = match core_tenancy::reads::tenant(&state.db, tenant).await {
-        Ok(Some(tenant)) => tenant,
+        Ok(Some(found)) => {
+            // Checked: the token and the tenant's row (kn-dev spec p5/17 C5).
+            kn_telemetry::tenant::record(&tracing::Span::current(), tenant.as_uuid());
+            found
+        }
         Ok(None) => return StatusCode::NOT_FOUND.into_response(),
         Err(error) => {
             tracing::warn!(%error, "read tenant authorization scope");

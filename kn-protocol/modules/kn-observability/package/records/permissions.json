@@ -1,0 +1,15 @@
+{
+  "collection": "permissions",
+  "records": [
+    {
+      "name": "KN_OBSERVABILITY__READ",
+      "displayName": "Read the request log and logs",
+      "description": "Read the tenant's request log and logs",
+      "category": "Monitoring",
+      "sortOrder": 10,
+      "setupGrade": true,
+      "platformOnly": false,
+      "dataActions": []
+    }
+  ]
+}

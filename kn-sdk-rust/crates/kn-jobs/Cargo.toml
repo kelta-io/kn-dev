@@ -22,6 +22,7 @@ jiff.workspace = true
 jiff.features = ["serde"]
 kn-config.workspace = true
 kn-db.workspace = true
+kn-telemetry.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]

@@ -12,6 +12,11 @@
 //!   outbox. The row is written last, so a stored row means its content is there: serve's check
 //!   reads rows. The same id and version with other digests fails before anything is written:
 //!   "module <id> <version> is already registered with other content: bump its version".
+//! - A native platform-tier version (kn-dev spec p5/17 C20, `seed::serves_every_tenant`) may hold
+//!   `module-routes.json`: [`register`] writes its derived routes into `edge_route` under owner
+//!   `module:<id>` in the version's transaction ([`platform_routes`]), and a withdrawal by
+//!   [`seed`] deletes them in the withdrawal's transaction. Core's route check serves them to
+//!   every tenant through a native call.
 //! - [`seed`]: [`register`] for each module, then the withdrawal of the distribution versions of
 //!   the seeder's own module ids that it no longer seeds (withdrawn, never deleted). A seeder
 //!   never withdraws another seeder's module.
@@ -163,6 +168,8 @@ async fn seed_with(
     let mut tx = db.begin_platform(TX).await.map_err(one)?;
     platform::serialize(&mut tx).await.map_err(one)?;
     let mut pending = Vec::new();
+    let kept: BTreeSet<&str> = modules.iter().map(|m| m.id.as_str()).collect();
+    let mut gone = BTreeSet::new();
     for (id, module_id, version) in platform::distribution(&mut tx).await.map_err(one)? {
         if !owned.contains(module_id.as_str()) || seeded.contains(&(module_id.as_str(), version.as_str())) {
             continue;
@@ -170,6 +177,15 @@ async fn seed_with(
         platform::set_withdrawn(&mut tx, id, true, None).await.map_err(one)?;
         pending.push(changed(&emitter, &mut tx, id, ConfigChange::Updated, &["withdrawn"]).await?);
         items.push(item(format!("{module_id}@{version}"), Action::Deactivate));
+        if !kept.contains(module_id.as_str()) {
+            gone.insert(module_id);
+        }
+    }
+    // Kn-dev spec p5/17 C20: a withdrawn module's platform routes go in the withdrawal's
+    // transaction, so the edge stops routing to it with the same commit.
+    for module_id in &gone {
+        let written = platform_routes_in(&mut tx, &emitter, module_id, Vec::new(), items).await?;
+        pending.extend(written);
     }
     emitter.outbox().commit_platform(tx, pending).await.map_err(one)?;
     Ok(())
@@ -199,10 +215,13 @@ async fn with_module(db: &Db, module: &SeedModule) -> Result<Vec<SeedModule>, Ve
         tx.commit().await.map_err(one)?;
         read
     };
+    // In the order every process loads the set (`seed::distribution_of`: the index, then the
+    // others by id), so the package hash this seeder installs is the one serve computes.
+    let mut read = read;
+    read.push(module.clone());
     let mut set = seed::distribution_of(compiled, &read);
-    match set.iter_mut().find(|m| m.id == module.id) {
-        Some(entry) => *entry = module.clone(),
-        None => set.push(module.clone()),
+    if let Some(entry) = set.iter_mut().find(|m| m.id == module.id) {
+        *entry = module.clone();
     }
     Ok(set)
 }
@@ -310,6 +329,9 @@ async fn register_with(
     let mut tx = db.begin_platform(TX).await.map_err(one)?;
     platform::serialize(&mut tx).await.map_err(one)?;
     let mut pending = Vec::new();
+    // Kn-dev spec p5/17 C20: a platform module's routes are platform `edge_route` rows, written
+    // in the version's transaction (its `ConfigChanged` reloads the edge's table).
+    pending.extend(platform_routes_in(&mut tx, emitter, &module.id, platform_routes(module), items).await?);
     let action = match stored(&mut tx, module).await? {
         Some(row) if row.withdrawn => {
             platform::set_withdrawn(&mut tx, row.id, false, None)
@@ -350,6 +372,44 @@ async fn register_with(
         items.append(&mut report.items);
     }
     Ok(())
+}
+
+/// The derived routes of `module`'s `module-routes.json` when its version serves every tenant
+/// (kn-dev spec p5/17 C20: `core_modules::seed::serves_every_tenant`, whose check refused any
+/// other version holding routes), compiled as spec p4/06 C3 has it; none otherwise.
+pub fn platform_routes(module: &SeedModule) -> Vec<kn_routes::Route> {
+    match &module.package.routes {
+        Some(file) if seed::serves_every_tenant(&module.manifest) => kn_routes::module::compile(&module.id, file),
+        _ => Vec::new(),
+    }
+}
+
+/// Makes the platform rows of owner `module:<module_id>` exactly `routes` in `tx`; the event's
+/// receipt when anything changed, each change reported in `items`.
+async fn platform_routes_in(
+    tx: &mut PlatformTx<'_>,
+    emitter: &Emitter,
+    module_id: &str,
+    routes: Vec<kn_routes::Route>,
+    items: &mut Vec<Item>,
+) -> Result<Option<PendingReceipt>, Vec<String>> {
+    let owner = kn_routes::module::owner(module_id);
+    let written = crate::edge::replace_routes_in(tx, emitter, std::slice::from_ref(&owner), routes)
+        .await
+        .map_err(|f| f.iter().map(|l| format!("module {module_id}: {l}")).collect::<Vec<_>>())?;
+    items.extend(written.outcome.items.into_iter().map(|route| Item {
+        tenant: None,
+        collection: None,
+        resource: Some(crate::edge::ROUTES_RESOURCE.to_owned()),
+        natural_key: route.route,
+        action: match route.action {
+            crate::edge::RouteAction::Create => Action::Create,
+            crate::edge::RouteAction::Update => Action::Update,
+            crate::edge::RouteAction::Delete => Action::Deactivate,
+        },
+        error: None,
+    }));
+    Ok(written.pending)
 }
 
 /// Serve's startup task [`SEED_TASK`] (C23; kn-dev spec p4/07 D7). Once the seed is in place, it

@@ -35,13 +35,16 @@
 //      manifest schema, its code checks and its source's rules, and every invalid/* fails with
 //      the code, constraint and pointer its expectations.json names; every modules/<id>/ holds
 //      the canonical kn-package.json of its package/ and a seed-valid kn-module.json pinning
-//      its digest, modules/index.json lists exactly the directories, and a module whose files
-//      differ from origin/main's has a new version (scripts/module-packages.mjs);
+//      its digest, modules/index.json lists exactly the directories (but a self-seeded native
+//      platform module, kn-dev spec p5/17 C9), and a module whose files differ from origin/main's
+//      has a new version (scripts/module-packages.mjs);
 //  12. module routes files (kn-dev spec p4/06 C1–C3): every
 //      schemas/module/examples/module-routes/valid/* passes the schema and the checks of
 //      scripts/module-routes.mjs, and compiles to the derived routes its expectations.json
 //      names, each a valid edge route; every invalid/* fails with exactly the constraint and
-//      pointer named there; no distribution module's package holds a module-routes.json.
+//      pointer named there; no distribution module's package holds a module-routes.json, but a
+//      native platform module's, whose routes are all `auth: required` and `kind: http` (kn-dev
+//      spec p5/17 C20).
 //  13. the module surface (kn-dev spec p4/08 C12): ui/module-surface.json validates against
 //      module-surface.v1, its keys and names are sorted, and against origin/main's copy an
 //      added name has a higher minor and a removed one a higher major (scripts/module-surface.mjs);
@@ -348,6 +351,20 @@ if (existsSync(errorsFile)) {
 // against the setting definition schema, with its key in the package's `settingNamespaces`.
 const modulesDir = join(root, 'modules')
 const packageOf = (id) => join(modulesDir, id, 'package')
+/** A platform-tier distribution module whose every capability is `runtime: native` (kn-dev spec p5/17 C20). */
+function nativePlatform(id) {
+  const manifest = JSON.parse(readFileSync(join(modulesDir, id, 'kn-module.json'), 'utf8'))
+  if (manifest.tier !== 'platform') return false
+  const entries = [
+    ...(manifest.actions ?? []),
+    ...(manifest.jobs ?? []),
+    ...(manifest.subscriptions ?? []),
+    ...(manifest.provides ?? []).flatMap((port) => port.operations ?? []),
+  ]
+  return manifest.baseUrl === undefined && entries.every((entry) => entry.runtime === 'native')
+}
+/** A module that registers its own version from its migrate step and is not in `index.json` (kn-dev spec p5/17 C9): a native platform module with routes. */
+const selfSeeded = (id) => nativePlatform(id) && existsSync(join(packageOf(id), 'module-routes.json'))
 const routeIds = new Set()
 counts.packageFiles = 0
 for (const file of walk(modulesDir, (p) => p.endsWith('/package/routes.json'))) {
@@ -642,7 +659,7 @@ counts.moduleManifests = 0
   const ids = moduleIds()
   const index = readData(join(modulesDir, 'index.json'))
   if (!same(index, { formatVersion: 1, modules: index.modules }) || !Array.isArray(index.modules)) fail('modules/index.json', 'is {"formatVersion": 1, "modules": [<id>…]}')
-  else if (!same([...index.modules].sort(), ids)) fail('modules/index.json', `lists ${index.modules.join(', ')}; the directories are ${ids.join(', ')}`)
+  else if (!same([...index.modules].sort(), ids.filter((id) => index.modules.includes(id) || !selfSeeded(id)))) fail('modules/index.json', `lists ${index.modules.join(', ')}; the directories are ${ids.join(', ')} (an unlisted one must be a self-seeded platform module, kn-dev spec p5/17 C9)`)
   else if (readFileSync(join(modulesDir, 'index.json'), 'utf8') !== `${JSON.stringify(index, null, 2)}\n`) fail('modules/index.json', 'is two-space JSON with a final newline')
   for (const { id, document, manifest } of expectedModules()) {
     const where = `modules/${id}`
@@ -728,9 +745,23 @@ counts.moduleRoutes = 0
       if (!files.includes(`${fixture}.json`)) fail(`schemas/module/examples/module-routes/${kind}/expectations.json`, `${fixture} has no file`)
     }
   }
-  // C2: a distribution module's routes are the edge's `routes.json`; it holds no module routes file.
+  // C2: a distribution module's routes are the edge's `routes.json`; it holds no module routes file,
+  // but for a platform module whose capabilities are all native (kn-dev spec p5/17 C20): then every
+  // route is `auth: required` and `kind: http`, and the file passes the module routes checks.
   for (const id of moduleIds()) {
-    if (existsSync(join(packageOf(id), MODULE_ROUTES_FILE))) fail(`modules/${id}/package/${MODULE_ROUTES_FILE}`, 'a distribution module holds no module-routes.json: its routes are routes.json')
+    const file = join(packageOf(id), MODULE_ROUTES_FILE)
+    if (!existsSync(file)) continue
+    const where = `modules/${id}/package/${MODULE_ROUTES_FILE}`
+    if (!nativePlatform(id)) {
+      fail(where, 'a distribution module holds no module-routes.json but a native platform module (kn-dev spec p5/17 C20): its routes are routes.json')
+      continue
+    }
+    const routes = readData(file)
+    const problems = moduleRoutesProblems(routes, validateFile)
+    if (problems.length > 0) fail(where, JSON.stringify(problems))
+    for (const [i, route] of (routes.routes ?? []).entries()) {
+      if (route.auth !== 'required' || (route.kind ?? 'http') !== 'http') fail(where, `routes[${i}]: a platform module's route is auth required and kind http (kn-dev spec p5/17 C20)`)
+    }
   }
 }
 

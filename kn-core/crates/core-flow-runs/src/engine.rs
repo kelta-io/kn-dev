@@ -320,14 +320,24 @@ impl Engine {
     }
 }
 
+/// The span of one flow step.
+pub const STEP_SPAN: &str = "kn.flow.step";
+
 impl Handler for Engine {
     fn run<'a>(&'a self, job: &'a Job) -> BoxFuture<'a, Outcome> {
-        async move {
-            match self.0.attempt(job).await {
-                Ok(outcome) => outcome,
-                Err(e) => Outcome::Retry(format!("the flow step could not be recorded: {e}")),
-            }
-        }
+        // One step of a run, under the job run's span; the claimed job names its tenant
+        // (kn-dev spec p5/17 C5).
+        let span = tracing::info_span!(STEP_SPAN, job.id = %job.id);
+        kn_telemetry::tenant::record(&span, job.tenant.id().as_uuid());
+        tracing::Instrument::instrument(
+            async move {
+                match self.0.attempt(job).await {
+                    Ok(outcome) => outcome,
+                    Err(e) => Outcome::Retry(format!("the flow step could not be recorded: {e}")),
+                }
+            },
+            span,
+        )
         .boxed()
     }
 
@@ -838,6 +848,13 @@ impl Inner {
         if !store::finish(tx, run.id, end).await? {
             return Ok(());
         }
+        kn_telemetry::tenant_event!(
+            tracing::Level::INFO,
+            "flow run ended",
+            flow_run.id = run.id,
+            flow.version = run.flow_version,
+            status = status,
+        );
         let closed = if status == "FAILED" { "FAILED" } else { "CANCELLED" };
         store::close_steps(tx, &[run.id], closed, error_json.as_ref()).await?;
         store::discard_signals(tx, run.id).await?;

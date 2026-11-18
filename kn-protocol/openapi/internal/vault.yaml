@@ -24,6 +24,16 @@ info:
     (at most one minute late) and the coalesced audit (`platform-credential.read` for
     `notify.smtp`, `vault-credential.read` in the tenant for `notify.relay`).
 
+    Phase 5 adds `module.platform-credential` (kn-dev spec p5/17 C18; caller: a distribution
+    module's own service, such as kn-observability, reading the platform credential it keeps for
+    its backend): the body is exactly `{"module": "<module id>", "credential": "<name>"}`. In one
+    platform transaction core opens the platform credential `credential` only when `module` has a
+    non-withdrawn distribution version, the credential is active and has a secret, and its type
+    allows the `platform` scope and is owned by `module:<module>`. Every other case answers the
+    same `404 NOT_FOUND`, so a caller learns nothing of another module's credentials, a tenant
+    credential or a missing one. The read is audited `platform-credential.read` through the
+    coalescing window, consumer `module:<module>`. No source in core names a module.
+
     A capability may instead be verify-only (kn-dev spec p3/05 C13 as amended by p3/14 C5): it
     takes the material to check and answers verified or refused, never the secret, so it has no
     route here. The one such capability is `flows.webhook`, which kn-core's webhook receiver
@@ -42,7 +52,7 @@ paths:
         - name: key
           in: path
           required: true
-          schema: { type: string, enum: [notify.smtp, notify.relay] }
+          schema: { type: string, enum: [notify.smtp, notify.relay, module.platform-credential] }
       requestBody:
         required: true
         content:
@@ -51,6 +61,7 @@ paths:
               oneOf:
                 - $ref: '../../schemas/internal/vault-capability-read.v1.schema.json#/$defs/request'
                 - $ref: '../../schemas/internal/notify-relay-read.v1.schema.json#/$defs/request'
+                - $ref: '#/components/schemas/ModulePlatformCredentialRead'
       responses:
         '200':
           description: The opened credential, for one operation.
@@ -64,7 +75,10 @@ paths:
         '401':
           description: A missing or wrong internal token.
         '404':
-          description: No such capability.
+          description: >-
+            No such capability; for `module.platform-credential`, also every refusal (`NOT_FOUND`:
+            no distribution version of the module, no such active credential, or a type that is not
+            the module's platform type).
           content:
             application/vnd.api+json:
               schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
@@ -78,6 +92,17 @@ paths:
               schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
         '503': { $ref: '#/components/responses/Error' }
 components:
+  schemas:
+    ModulePlatformCredentialRead:
+      description: The `module.platform-credential` request (kn-dev spec p5/17 C18).
+      type: object
+      required: [module, credential]
+      additionalProperties: false
+      properties:
+        module: { $ref: '../../schemas/module/manifest.v2.schema.json#/$defs/moduleId' }
+        credential: { $ref: '../../schemas/vault/credential.v1.schema.json#/$defs/name' }
+      examples:
+        - { module: acme-insights, credential: backend }
   securitySchemes:
     internalToken:
       type: http
