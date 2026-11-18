@@ -4380,10 +4380,11 @@
   tests:
     - "kn-acc:identity/tests/oidc-federation.spec.ts › JIT provisioning › *"
     - "kn-acc:identity/tests/saml.spec.ts › SAML single sign-on › *"
+    - "kn-dev:acceptance/auth/tests/jit-provisioning.spec.ts"
   notes: |
-    planned: slice p5/07
+    planned: slice p5/07 (spec specs/p5/07-jit-provisioning.md: `provisioning` on `oidc-providers`, core's `POST /internal/tenants/{tenantId}/federated-users`, reapply at sign-in)
     Internal contract between identity and core (kn-protocol/internal/).
-    planned: identity/ — OIDC brokering against Keycloak provisions the user on first sign-in
+    planned: auth/ — OIDC brokering against Keycloak provisions the user on first sign-in (acceptance/auth/tests/jit-provisioning.spec.ts)
 
 - id: identity.magic-link-login
   name: "Magic-link portal login"

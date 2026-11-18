@@ -455,7 +455,7 @@ Design call 11 (README): real software, pinned by digest, no case reaches the in
 
 | Slice | Adds | Changes nothing of |
 |---|---|---|
-| 07 JIT provisioning | mapping rules as data on the provider (claims to profile, groups, status); a first sign-in with no matching user creates one instead of `no-account`; re-applying the mapping at sign-in | the link table, the link rules, the ID token checks |
+| 07 JIT provisioning ([spec](07-jit-provisioning.md)) | mapping rules as data on the provider (claims to profile, groups, status); a first sign-in with no matching user creates one instead of `no-account`; re-applying the mapping at sign-in | the link table, the link rules, the ID token checks |
 | 05 MFA | the MFA rule after an `oidc` method; what it reads from the ID token (`amr`, `acr`) to accept the IdP's own MFA | the broker flow up to link resolution |
 | 10 Portal sign-in | `oidc` for `PORTAL`, if a tenant needs it | the kind |
 | 23 Gate | Keycloak in the gate stacks, `KEYCLOAK_URL` for the runner | the overlays' shape |

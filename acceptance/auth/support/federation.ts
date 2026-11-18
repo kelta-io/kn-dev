@@ -204,6 +204,8 @@ export interface ProviderOptions {
   readonly method?: Json;
   /** Leave the method out (a provider no method offers). */
   readonly noMethod?: boolean;
+  /** More provider attributes (spec p5/07: `provisioning`). */
+  readonly attributes?: Json;
 }
 
 /**
@@ -215,7 +217,7 @@ export async function provider(request: APIRequestContext, undo: Undo, realm: Re
   const name = unique('acc-idp');
   const id = await createRow(request, 'oidc-providers', {
     name, displayName: `Acceptance ${realm.name}`, issuer: realm.issuer, clientId: realm.clientId, credential: credential.name,
-    linkRule: options.linkRule ?? 'verified-email', emailTrust: options.emailTrust ?? 'claim',
+    linkRule: options.linkRule ?? 'verified-email', emailTrust: options.emailTrust ?? 'claim', ...(options.attributes ?? {}),
   }, client);
   undo.add(() => dropRow(request, 'oidc-providers', id, client));
   const state = await discovered(request, id, client);
