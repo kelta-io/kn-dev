@@ -16,14 +16,17 @@ p5/04 and p5/08 (38, `tests/connected-apps.spec.ts`, from its reviewed spec) and
 vault credential, the `oidc` method, the broker flow to Keycloak, federated identities and every
 refusal; added 2026-11-17) and p5/07 (26, `tests/jit-provisioning.spec.ts`: the `provisioning` member of
 `oidc-providers`, creation on a verified first federated sign-in, the profile rules and their default,
-`PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) typecheck and list.
+`PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) and p5/10 (30,
+`tests/portal-sign-in.spec.ts`: portal users through the users API, the portal invite, the
+`magic-link` method on the one sign-in page, the request, the landing and the redemption of a mailed
+link, and the portal home; added 2026-11-17, from its reviewed spec) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
 `support/delegation.ts` and `support/test.ts` for p5/01; `support/issuer.ts` and
-`support/connected-apps.ts` for p5/08). It never imports another suite's
+`support/connected-apps.ts` for p5/08; `support/portal.ts` for p5/10). It never imports another suite's
 Playwright helpers: they import `@playwright/test` from that suite's `node_modules`, and a second
 copy of it fails at load time. p5/01 imports only framework-free files of `acceptance/modules`: the
 module fixture `support/module-fixture.mjs` (a worker fixture in `support/test.ts`) and the
@@ -55,7 +58,8 @@ run-secret inventory `support/run-secrets.ts`.
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | p5/06: Keycloak's master-realm admin (the test overlay's local-only literals); every p5/06 case skips without them |
 | `GRANT_HOLDER_EMAIL` | optional (p5/06): the email of a tenant A user with a platform-admin grant and a password; the grant-holder link case skips without it |
 | `PLATFORM_TOKEN` | optional (p5/07): the seat-limit case sets tenant A's protected `quota.max-users` through `…/admin/tenants/{id}/setting-values` and skips without it |
-| `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address |
+| `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10): every portal case reads the mailed sign-in link from it and fails without it |
+| `PLATFORM_TOKEN` | optional (p5/10): the portal seat-limit case sets tenant A's protected `quota.max-portal-users` and skips without it |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -73,6 +77,13 @@ overlay's admin literals; `scripts/stack-origin.sh` with `KN_PHASE=5` lets the s
 ```bash
 KN_PHASE=5 KN_SLICES=p5/06 ALLOW_MUTATION=1 KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=keycloak-test-only \
   npx playwright test tests/oidc-federation.spec.ts
+```
+
+The p5/10 cases read mail from the stack's Mailpit (`MAILPIT_URL`). `an expired link is refused`
+waits out the 300 s floor of `identity.magic-link.ttl-seconds`, so it takes about five minutes:
+
+```bash
+KN_PHASE=5 KN_SLICES=p5/10 ALLOW_MUTATION=1 MAILPIT_URL=http://localhost:8025 npx playwright test tests/portal-sign-in.spec.ts
 ```
 
 The p5/01 cases' module fixture listens on this machine's port 8443 too: in a run that has both,
@@ -95,6 +106,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/oidc-federation.spec.ts` | Playwright `request` spec (p5/06) | R1–R6, R9–R13, C1–C8, C10–C17 |
 | `support/provisioning.ts` | p5/07: Keycloak groups and the claims the rules read (the groups mapper, a nested claim), the `provisioning` value, the created users, the seat limit | — |
 | `tests/jit-provisioning.spec.ts` | Playwright `request` spec (p5/07) | R1–R6, R9, C1–C3, C5, C7–C14 |
+| `support/portal.ts` | p5/10: the mailed sign-in links (Mailpit), the `magic-link` method, portal users, the invite command, the portal seat limit, the request, the landing and the redemption, the manifest's home | — |
+| `tests/portal-sign-in.spec.ts` | Playwright `request` spec (p5/10) | R1–R13, C1, C2, C4–C9, C11–C13, C15–C17 |
 
 ## Inventory rows
 
@@ -111,6 +124,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/connected-apps.spec.ts` | `core.identity-data.connected-apps`, `identity.connected-app-oauth` |
 | `tests/oidc-federation.spec.ts` | `identity.oidc-federation` |
 | `tests/jit-provisioning.spec.ts` | `identity.jit-provisioning` |
+| `tests/portal-sign-in.spec.ts` | `core.identity-data.portal-users`, `identity.magic-link-login` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which

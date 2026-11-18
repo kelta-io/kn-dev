@@ -116,7 +116,7 @@ Serving one would need a public manifest read, a change to boot, which p1/11 C4 
 limits ("nothing but the tenant view and discovery before sign-in"), and an exception to approved
 p2/29 ("never anonymous"). `portal` ships now, because the gate can prove it through a PAT; `public`
 joins with portal sign-in in Phase 5, when a job needs it. Design call 3 says the same of catalog
-entries: no value exists that cannot work. The route schema refuses `public` until then.
+entries: no value exists that cannot work. The route schema refuses `public` until then. Phase 5 keeps it refused: spec p5/10 Q1 found no job for it and ships portal sign-in without it.
 
 **Q2. Routes have no `profiles` restriction.** ROADMAP's row has one, but tenants have `permissions`
 and `area`, and per-profile choices live on slot assignments (34). It would cost one more admission
