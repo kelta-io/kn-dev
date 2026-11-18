@@ -1761,9 +1761,10 @@
     - "kn-acc:authz/tests/owner-scope.spec.ts › Owner scope ALL (owner field createdBy) › a portal member lists only its own rows"
     - "kn-acc:authz/tests/owner-scope.spec.ts › Owner scope PORTAL › *"
     - "kn-acc:authz/tests/portal-users.spec.ts"
+    - "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts"
   notes: |
     `user_type` INTERNAL/PORTAL (V167); seat cap via `maxPortalUsers` quota.
-    planned: slice p5/10
+    planned: slice p5/10 (specs/p5/10-portal-sign-in.md, reviewed 2026-11-17): a portal user is the generic `POST /api/users` with `userType` PORTAL under `quota.max-portal-users`; the invite is `POST I/user-invitations` on a PORTAL target (a `PORTAL_INVITE` sign-in link); no portal-invite endpoint.
 
 - id: core.identity-data.connected-apps
   name: "Connected apps registry, tokens and audit"
@@ -4410,8 +4411,9 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › GET /portal/login/verify"
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › POST /portal/login/request"
     - "kn-acc:ui/tests/auth/portal-login.spec.ts"
+    - "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts"
   notes: |
-    planned: slice p5/10
+    planned: slice p5/10 (specs/p5/10-portal-sign-in.md, reviewed 2026-11-17): a `magic-link` method kind of `auth-methods` (PORTAL only) on the one sign-in page; `POST I/magic-link` answers the same page for every address; the mailed link lands on a page and redeems only on Continue (`POST I/magic-link/redeem`), continuing the pending sign-in in the same browser.
 
 - id: identity.headless-portal-auth
   name: "Headless portal auth API for external frontends"

@@ -180,7 +180,7 @@ Each row is a job today's CLI does, with the reference that shows it. §3 says h
 | `flows list|describe|create|update|delete|webhook-url` | Slice 20: `flows` is a config type (spec p3/02), and the webhook URL is its computed `webhookUrl` (spec p3/14 C14). | `flows.ts:53-190`, `:254-270`, `:395-410` |
 | `flows publish`, `flows versions` | No publish: every save is a version in the metadata history (spec p3/02 C4). | `flows.ts:363-393` |
 | `users list`, `users get` | `records list|get users` (C20). | `users.ts:7-56` |
-| `users portal-invite` | The portal invite is slice p5/10's (portal sign-in); that slice adds its command beside its route. → README Rows moved out. | `users.ts:73-105` |
+| `users portal-invite` | Spec p5/10 C12: a portal user is `records create users` with `userType` `PORTAL` (R4), and its invite is `users invite` (C22) on that user. No command of its own. → README Rows moved out. | `users.ts:73-105` |
 | `tenants bootstrap-token` | A PAT minted as a tenant's admin lets the operator act as that person, and a PAT cannot be issued by a PAT session anyway. The job (getting a new tenant's admin in) is `tenants create --claim-link-out` and `users claim-link --tenant` (C31, C23). A platform admin manages any tenant through the `/api/admin/tenants/…` routes without its token. | `tenants.ts`; spec p2/01 C2 |
 | `limits set` with a raw limits map | Each quota is a setting with a schema (spec p2/06 C1): `quotas set <key>`. | `limits.ts:38-56` |
 | `notifications list` | In-app notifications are `later` (`notify.in-app-notifications`; README → Rows moved out, the MCP tools' row). → README. | `CLI/commands/notifications.ts` |
