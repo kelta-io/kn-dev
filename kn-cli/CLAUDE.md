@@ -19,8 +19,9 @@ one names it in its body, needs Craig's review and never gets auto-merge. Adding
 |---|---|
 | `src/main.ts` | The binary's entry: Node's machine APIs (`platform/node.ts`), Bun's keychain (`platform/bun.ts`), `buildInfo`, `runCli` |
 | `src/cli.ts` | The program: the global options (`--profile`, `--output`, `--verbose`, `--version`), one commander command per `CommandDefinition`, error rendering, the passive update check after a command |
-| `src/command.ts` | `CommandDefinition` (group, name, arguments, options, `dangerous`, `requiresSession`, `run`), `Context`, `render`, `confirm` (`CONFIRMATION_REQUIRED` with no terminal and no `--yes`). Slice 22's command manifest is generated from these definitions |
+| `src/command.ts` | `CommandDefinition` (group, name, arguments, options, `dangerous`, `requiresSession`, `passthrough`, `run`), `Context`, `render`, `confirm` (`CONFIRMATION_REQUIRED` with no terminal and no `--yes`). Slice 22's command manifest is generated from these definitions |
 | `src/commands/` | `auth.ts` (`login`, `logout`, `status`), `profile.ts` (`list`, `show`, `use`, `rename`, `remove`), `api.ts`, `version.ts`, `update.ts` |
+| `src/commands/config/` | `kelta config` (kn-dev spec p5/20), a `passthrough` definition: `dispatch.ts` (the types read on every run, a commander command per verb), `types.ts`, `flags.ts` (flags generated from a type's schema), `items.ts` (every page, `links.next` kept under the tenant's API), `list.ts`, `get.ts` (`get`, `schema`), `apply.ts` (files, flag edits, `ITEM_CHANGED`, `KEY_MISMATCH`), `delete.ts`, `plan.ts` (plan, show, consent, apply through the items form), `output.ts`, `canonical.ts` |
 | `src/errors.ts` | The exit codes, every `CliError` code with its exit, `ApiFailure`, the JSON:API error rendering on stderr |
 | `src/build.ts` | The build's identity (`--define KN_CLI_VERSION/COMMIT/TARGET`), the targets, `releaseVersion` (C28) |
 | `src/runtime.ts` | The ports every module takes: env, io, fetch, keychain, process, clock, random. Tests pass fakes (`src/testing/`) |
@@ -30,7 +31,7 @@ one names it in its body, needs Craig's review and never gets auto-merge. Adding
 | `src/http/` | `fetch.ts` (`redirect: 'manual'`, a timeout on every call), `api.ts` (JSON:API requests through the session), `verbose.ts` (`--verbose` with the token redacted) |
 | `src/update/` | `manifest.ts` (the served manifest, its path rule), `selfUpdate.ts` (download, digest, `.new` + rename), `passive.ts` (once a day per origin, 750 ms, silent on failure) |
 | `src/profiles/binding.ts` | Which profile a sign-in writes (`PROFILE_TENANT_MISMATCH`) |
-| `src/testing/` | `fakes.ts` (`fakeRuntime`, `FakePlatform`: config, discovery, token with rotation and reuse detection, revocation, `/api/me`, PATs), `seed.ts` (`browserLogin` through the real loopback listener); not in coverage |
+| `src/testing/` | `fakes.ts` (`fakeRuntime`, `FakePlatform`: config, discovery, token with rotation and reuse detection, revocation, `/api/me`, PATs), `seed.ts` (`browserLogin` through the real loopback listener), `config.ts` (`FakeConfig`, the config routes on `FakePlatform.extra`; `configWorld`); not in coverage |
 | `scripts/binaries.ts` | `bun build --compile` per target with the version, commit and target defined; writes `manifest.json`, `SHA256SUMS` and `releases/<version>/kelta-<target>` |
 | `scripts/smoke.sh` | The binary smoke: `version`, `auth status` with no profile, `api` with no session |
 | `scripts/check-darwin-signature.sh` | darwin-arm64's ad-hoc signature: the code directory's flags hold `ADHOC` and its page digests equal those `rcodesign compute-code-hashes` computes (`rcodesign verify` checks only CMS signatures and refuses an ad-hoc one) |

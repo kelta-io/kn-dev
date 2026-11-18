@@ -1,11 +1,11 @@
 # P5.20 — kn-cli configuration commands: `kelta config <type> list|get|schema|apply|delete`
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). Not built. Not a security slice: it adds no path to rule 10. Its kn-core
+> **Status:** 🔵 Building (since 2026-11-17). 🟡 Spec reviewed (Craig, 2026-11-17: "approve
+> everything and continue on the plan"; drafted 2026-11-17). Not a security slice: it adds no path to rule 10. Its kn-core
 > change extends the plan/apply engine of spec p2/31, which already runs every config write.
 > **Repos:** kn-cli, kn-core, kn-protocol, kn-dev (`acceptance/platform-modules/`) · **Extractor
-> session:** the p5/20 extractor session, 2026-11-17 · **Implementer session:** unassigned; not the
-> extractor.
+> session:** the p5/20 extractor session, 2026-11-17 · **Implementer session:** the p5/20 implementer session, 2026-11-17;
+> not the extractor.
 > **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows
 > the jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -112,7 +112,7 @@ it.
 | C17 | **Destructive steps need their own flag.** For `apply`, a plan with a destructive step (spec p2/31 R18: a replace, a cascade member, an access step, a guard setting) is not applied without `--allow-destructive`: the CLI prints those steps and fails `DESTRUCTIVE_NOT_ALLOWED` (exit 5) before the apply request. With it, the request sends `allowDestructive: true`. `delete` always sends `allowDestructive: true`: its verb is the consent, given with `--yes` or the question. A server refusal (`403 DESTRUCTIVE_NEEDS_SESSION` on a PAT without an approval) is printed as the server's error, exit 1, with the hint `kn config approve --digest <digest>`. | yes | A flag edit that turns into a replace is not what a person asked for; a delete is. |
 | C18 | **`list`.** Reads every page of `GET /api/admin/config/types/{type}/items` (`page[size]=1000`), following `links.next` only while it stays under the profile's `<origin>/<slug>/api/` (else `INVALID_RESPONSE`, exit 1). `--provenance <value>` and `--in-tree true\|false` pass the server's filters; `--prefix <text>` keeps keys that start with it (`kelta config fields list --prefix accounts.`). Text: one row per item: key, provenance, `modified`, and the display field's value. `--output json`: one array of `{key, provenance, modified, personal, inTree, content}`. | yes | R1; the token stays on the tenant's API (spec p5/19 C18). |
 | C19 | **`get <key>`** reads `filter[key]=<key>` and prints the item form alone, in the canonical pretty form (spec p2/08), in text and json alike, so `get > f.json` then `apply -f f.json` round-trips. A missing key is `CONFIG_ITEM_NOT_FOUND` (exit 4). **`schema`** prints the `schema` attribute of `GET /api/admin/config/types/{type}` in the same form. | yes | R2; agents read schemas before they write (spec p2/08). |
-| C20 | **Output of a write.** Text: the plan, then `applied: <counts per action>` or `unchanged`. `--output json`: one document `{"outcome": "applied"\|"unchanged"\|"planned", "plan": <the plan's attributes>, "apply": <the apply's attributes or null>}`; `planned` is `--dry-run`'s. | yes | One shape for scripts and agents. |
+| C20 | **Output of a write.** Text: the plan, then `applied: <counts per action>` or `unchanged`. `--output json`: one document `{"outcome": "applied"\|"unchanged"\|"planned", "plan": <the plan's attributes>, "apply": <the apply's attributes or null>}`; `planned` is `--dry-run`'s. A change's `before` and `after` are in `plan` only with `--show-values`, as in text: an item may hold a value its author would not put in a log (implementer, 2026-11-17). | yes | One shape for scripts and agents. |
 | C21 | **New CLI error codes** (kn-cli `errors.ts`, README's table): `UNKNOWN_CONFIG_TYPE` (2), `CONFIG_TYPE_READ_ONLY` (2), `KEY_MISMATCH` (2), `CONFIG_ITEM_NOT_FOUND` (4), `ITEM_CHANGED` (5), `DESTRUCTIVE_NOT_ALLOWED` (5), `PLAN_BLOCKED` (5). Every server error passes through unchanged (spec p5/19 C20), mapped to exit codes by R12. | yes | R9. |
 
 ### The reference's commands, as Kelta Next does them
@@ -220,10 +220,10 @@ A's admin into the case's own config directory. Its stdin is not a terminal.
 
 | Rule | Test | Where |
 |---|---|---|
-| C1 | `core_api::config_plans::tests::items_or_files_never_both`, `› items are merge only`, `› items with a bundle are refused`, `› empty items form is tree_empty` | kn-core unit |
-| C2 | `core_config_tree::items::tests::path_and_key_from_content` (the p2/20 codec vectors: every vector's item placed at its vector path), `› env literal becomes placeholder and overlay`, `› placeholder at annotated position refused`, `› duplicate key at second entry` | kn-core unit |
-| C2 | `records_it::config_items::items_tree_digest_equals_files_tree_digest` (one tree sent both ways plans one digest) | kn-core integration |
-| C3 | `records_it::config_items::merge_delete_lists_cascade`, `› delete_restricted_is_in_use`, `› delete_package_row_not_writable`, `› deletes_are_in_the_digest` | kn-core integration |
+| C1 | `core_authz::config_plan::tests::items_or_files_never_both`, `› items_are_merge_only`, `› items_with_a_bundle_are_refused`, `› empty_items_form_is_tree_empty` | kn-core unit |
+| C2 | `core_config::tree::items::tests::path_and_key_from_content` (the p2/20 codec vectors: every vector's item placed at its vector path), `› the_derived_tree_is_an_authored_merge_tree`, `› env_literal_becomes_placeholder_and_overlay`, `› placeholder_at_annotated_position_refused`, `› duplicate_key_at_second_entry`, `› unknown_type_and_non_object_content`, `› relocated_file_problems_name_the_item` | kn-core unit |
+| C2 | `authz_it::config_items::items_tree_digest_equals_files_tree_digest` (one tree sent both ways plans one digest), `› an_items_apply_creates_then_plans_nothing` | kn-core integration |
+| C3 | `authz_it::config_items::merge_delete_lists_cascade`, `› delete_restricted_is_in_use`, `› delete_package_row_not_writable`, `› deletes_are_in_the_digest`; pure: `core_config::plan::tests::{merge_delete_lists_cascade, delete_restricted_is_in_use, deletes_are_in_the_digest}`, `core_config::tree::items::tests::deletes_name_tenant_items` | kn-core integration, unit |
 | C1 | `config-plan.v1.schema.json` vectors: an items request, a request with both forms (invalid), a delete entry | kn-protocol schema tests |
 
 ## 7. Contracts touched

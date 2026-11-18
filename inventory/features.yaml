@@ -7174,6 +7174,7 @@
     - "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts"
   notes: |
     planned: slice p5/20
+    building: slice p5/20 (2026-11-17): kn-core's items form of the plan/apply engine (`items` and merge `deletes` in place of `files`), kn-protocol's config-plan schema, and kn-cli's `kelta config <type> list|get|schema|apply|delete` with their unit tests. Not built until the PR merges and cli-config.spec.ts and config-items.spec.ts pass on a Phase 5 stack.
 
 - id: cli.ui-commands
   name: "CLI UI metadata commands: layouts, list views, menus, pages, dashboards, reports"
@@ -7241,6 +7242,7 @@
   notes: |
     agent-authoring.spec.ts benchmarks a full tenant UI build in ≤20 HTTP requests with zero 5xx.
     planned: slice p5/20
+    building: slice p5/20 (2026-11-17): kn-core's items form of the plan/apply engine (`items` and merge `deletes` in place of `files`), kn-protocol's config-plan schema, and kn-cli's `kelta config <type> list|get|schema|apply|delete` with their unit tests. Not built until the PR merges and cli-config.spec.ts and config-items.spec.ts pass on a Phase 5 stack.
 
 - id: cli.flow-commands
   name: "CLI flow commands"
@@ -7373,6 +7375,7 @@
     - "kn-dev:acceptance/config/tests/cli.spec.ts"
   notes: |
     planned: slice p5/20
+    building: slice p5/20 (2026-11-17): no kelta command does this row's jobs; per-item edits are `kelta config <type> apply|delete`, whole trees stay `kn config` (export, plan, apply, bundle pack).
     spec p5/20 D1: export, diff and apply are `kn config export|plan|apply` and `kn config bundle pack` (specs p2/20, p2/31, p2/36); kelta has no metadata group. Promote and sandbox move to kn-environments (Phase 6).
 
 - id: cli.agent-ergonomics

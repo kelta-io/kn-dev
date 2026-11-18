@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ApiFailure, CliError, describeFailure, exitForStatus, renderFailure } from './errors.ts';
+import { ApiFailure, CLI_ERRORS, CliError, describeFailure, exitForStatus, renderFailure } from './errors.ts';
 
 describe('errors (spec p5/19 C20, R12)', () => {
   it('JSON:API objects pass through', () => {
@@ -29,5 +29,33 @@ describe('errors (spec p5/19 C20, R12)', () => {
       0, 0, 3, 1, 4, 5, 5, 1, 1, 1, 1,
     ]);
     expect(new ApiFailure(502, []).errors).toEqual([{ status: '502', title: 'HTTP 502' }]);
+  });
+
+  it('the new codes and their exits (kn-dev spec p5/20 C21)', () => {
+    const exits = Object.fromEntries(
+      (
+        [
+          'UNKNOWN_CONFIG_TYPE',
+          'CONFIG_TYPE_READ_ONLY',
+          'KEY_MISMATCH',
+          'CONFIG_ITEM_NOT_FOUND',
+          'ITEM_CHANGED',
+          'DESTRUCTIVE_NOT_ALLOWED',
+          'PLAN_BLOCKED',
+        ] as const
+      ).map((code) => [code, CLI_ERRORS[code].exit]),
+    );
+    expect(exits).toEqual({
+      UNKNOWN_CONFIG_TYPE: 2,
+      CONFIG_TYPE_READ_ONLY: 2,
+      KEY_MISMATCH: 2,
+      CONFIG_ITEM_NOT_FOUND: 4,
+      ITEM_CHANGED: 5,
+      DESTRUCTIVE_NOT_ALLOWED: 5,
+      PLAN_BLOCKED: 5,
+    });
+    expect(renderFailure([{ code: 'X', detail: 'd', meta: { hint: 'do this' } }], false)).toBe(
+      'error: X: d\nhint: do this\n',
+    );
   });
 });

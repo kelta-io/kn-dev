@@ -58,6 +58,11 @@ export interface CommandDefinition {
   dangerous: boolean;
   /** Needs a session: `AUTH_REQUIRED` before any request when there is none (R11). */
   requiresSession: boolean;
+  /**
+   * Every argument after the command's name reaches `run` as given, options included (the global
+   * ones excepted): `config`, whose verbs and flags come from the tenant (kn-dev spec p5/20 C11).
+   */
+  passthrough?: boolean;
   run(ctx: Context, args: readonly string[], options: Readonly<Record<string, unknown>>): Promise<Result>;
 }
 

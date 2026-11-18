@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { FakeConfig } from '../testing/config.ts';
 import { BASE, FakePlatform, type FakeRuntime, fakeRuntime } from '../testing/fakes.ts';
 import { browserLogin, cli, storedRecord } from '../testing/seed.ts';
 
@@ -53,6 +54,35 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
     const tokenRequests = rt.requests.filter((r) => r.url.endsWith('/oauth2/token'));
     const verifier = new URLSearchParams(tokenRequests[0]?.body).get('code_verifier') ?? 'none';
     expect(seen.includes(verifier)).toBe(false);
+  });
+
+  it('no token in any output of the config commands (kn-dev spec p5/20)', async () => {
+    const platform = new FakePlatform();
+    const config = new FakeConfig();
+    config.install(platform);
+    config.put('global-picklists', { name: 'p', values: [] });
+    const rt = fakeRuntime({ handler: platform.handler, env: { KN_CREDENTIAL_STORE: 'file' } });
+    expect(await browserLogin(rt)).toBe(0);
+    const record = storedRecord(rt);
+    for (const argv of [
+      ['config', '--verbose'],
+      ['config', '--help'],
+      ['config', 'global-picklists', 'list', '--verbose', '--output', 'json'],
+      ['config', 'global-picklists', 'get', 'p', '--verbose'],
+      ['config', 'global-picklists', 'schema'],
+      ['config', 'global-picklists', 'apply', '--name', 'q', '--yes', '--verbose', '--show-values'],
+      ['config', 'global-picklists', 'apply', '--name', 'r', '--verbose'],
+      ['config', 'global-picklists', 'delete', 'q', '--yes', '--verbose', '--output', 'json'],
+      ['config', 'no-such-type', 'list'],
+    ]) {
+      await cli(rt, argv);
+    }
+    const seen = rt.captured.out + rt.captured.err + nonStoreFiles(rt);
+    for (const secret of [record?.accessToken, record?.refreshToken, storedRecord(rt)?.accessToken]) {
+      if (secret === undefined) continue;
+      expect(seen.includes(secret), 'a stored token leaked').toBe(false);
+    }
+    expect(rt.captured.err).toContain('Authorization: [redacted]');
   });
 
   it('--verbose prints no issuer body and no cookie', async () => {

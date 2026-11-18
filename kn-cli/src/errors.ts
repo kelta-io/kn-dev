@@ -25,6 +25,9 @@ export const CLI_ERRORS = {
   CONFIRMATION_REQUIRED: { title: 'Confirmation required', exit: EXIT.usage },
   PROFILE_TENANT_MISMATCH: { title: 'The profile is bound to another tenant', exit: EXIT.usage },
   NOT_A_RELEASE_BINARY: { title: 'Not a release binary', exit: EXIT.usage },
+  UNKNOWN_CONFIG_TYPE: { title: 'The tenant has no such config type', exit: EXIT.usage },
+  CONFIG_TYPE_READ_ONLY: { title: 'The config type is read-only', exit: EXIT.usage },
+  KEY_MISMATCH: { title: 'The plan writes another key', exit: EXIT.usage },
   AUTH_REQUIRED: { title: 'Authentication required', exit: EXIT.auth },
   AUTHORIZATION_DENIED: { title: 'The sign-in was denied', exit: EXIT.auth },
   INVALID_CALLBACK: { title: 'The sign-in callback carried no code', exit: EXIT.auth },
@@ -36,7 +39,11 @@ export const CLI_ERRORS = {
   CREDENTIAL_STORE_UNAVAILABLE: { title: 'The keychain is unavailable', exit: EXIT.auth },
   CREDENTIAL_STORE_UNSAFE: { title: 'The credential store is unsafe', exit: EXIT.auth },
   PROFILE_NOT_FOUND: { title: 'No such profile', exit: EXIT.notFound },
+  CONFIG_ITEM_NOT_FOUND: { title: 'No such config item', exit: EXIT.notFound },
   PROFILE_EXISTS: { title: 'The profile exists', exit: EXIT.conflict },
+  ITEM_CHANGED: { title: 'The item changed since it was read', exit: EXIT.conflict },
+  DESTRUCTIVE_NOT_ALLOWED: { title: 'The plan is destructive', exit: EXIT.conflict },
+  PLAN_BLOCKED: { title: 'The plan is blocked', exit: EXIT.conflict },
   PROFILE_BUSY: { title: 'Another command holds the profile', exit: EXIT.failure },
   CREDENTIAL_STORE_WRITE_FAILED: { title: 'The session could not be stored', exit: EXIT.failure },
   PAT_NOT_IDENTIFIED: { title: 'The stored token has no known id', exit: EXIT.failure },
@@ -137,7 +144,8 @@ export function renderFailure(errors: readonly ErrorObject[], json: boolean): st
     .map((item) => {
       const code = item.code ?? (item.status === undefined ? 'ERROR' : `HTTP_${item.status}`);
       const detail = item.detail ?? item.title ?? '';
-      return `error: ${code}: ${detail}\n`;
+      const hint = typeof item.meta?.hint === 'string' ? `hint: ${item.meta.hint}\n` : '';
+      return `error: ${code}: ${detail}\n${hint}`;
     })
     .join('');
 }

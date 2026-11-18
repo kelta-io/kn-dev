@@ -120,6 +120,9 @@ pub struct Desired {
     pub tree_digest: String,
     /// What a sealed tree says it needs and does not hold.
     pub external: Vec<NodeId>,
+    /// A `merge` request's explicit deletes (kn-dev spec p5/20 C3): in-tree tenant items the
+    /// items form names, each checked by [`items::deletes`]. Empty for every file tree.
+    pub deletes: BTreeSet<NodeId>,
 }
 
 fn file_problem(index: usize, detail: impl Into<String>) -> (usize, String) {
@@ -295,6 +298,7 @@ fn sealed(
             .iter()
             .map(|r| NodeId::new(&r.kind, &r.key))
             .collect(),
+        deletes: BTreeSet::new(),
     })
 }
 
@@ -489,6 +493,7 @@ fn authored(
         environment: environment.to_owned(),
         tree_digest: received.digest.clone(),
         external: Vec::new(),
+        deletes: BTreeSet::new(),
     })
 }
 
@@ -563,5 +568,6 @@ fn check_items(
     }
 }
 
+pub mod items;
 #[cfg(test)]
 mod tests;

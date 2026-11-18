@@ -75,6 +75,15 @@ pub enum PlanError {
     /// `422 APPLY_LIMIT_EXCEEDED`, naming the setting.
     #[error("limit reached: {0}")]
     Limit(&'static str),
+    /// A refusal of an items request (kn-dev spec p5/20 C2, C3): `422` with `code`
+    /// (`TREE_INVALID` or `ITEM_NOT_WRITABLE`) and `(pointer into the request, what is wrong)`.
+    #[error("the request's items are refused")]
+    Items {
+        /// The error code.
+        code: &'static str,
+        /// Each problem at its pointer.
+        problems: Vec<(String, String)>,
+    },
 }
 
 /// What a row's packaged content is, for a `reset` (R23).
@@ -415,7 +424,7 @@ fn check_writable(inputs: &Inputs<'_>) -> Result<(), PlanError> {
     }
 }
 
-fn is_audit_row(item: &Item) -> bool {
+pub(crate) fn is_audit_row(item: &Item) -> bool {
     item.node.kind == FIELDS
         && text(&item.content, "name").is_some_and(|n| AUDIT_FIELDS.contains(&n))
         && text(&item.record, "columnName").is_some_and(is_system_column)
@@ -1052,6 +1061,8 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             resets.insert(item.node.clone(), packaged);
         }
     }
+    // Kn-dev spec p5/20 C3: a merge request's named deletes, checked before the plan.
+    deletes.extend(desired.deletes.iter().cloned());
     // p2/36 R7: what the installed version had and this one lacks.
     let mut orphans: Vec<NodeId> = Vec::new();
     let mut stale: Vec<NodeId> = Vec::new();

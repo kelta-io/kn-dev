@@ -65,9 +65,6 @@
     "PlanRequestAttributes": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "files"
-      ],
       "properties": {
         "environment": {
           "type": "string",
@@ -85,18 +82,38 @@
           },
           "description": "The tree as files. Only this representation is parsed before admission (R3)."
         },
+        "items": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemEntry"
+          },
+          "description": "The items form's items (kn-dev spec p5/20 C1, C2), in place of `files`; at most `config.apply.max-files`."
+        },
+        "deletes": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "description": "The items form's deletes (kn-dev spec p5/20 C3): in-tree tenant items to delete. One naming no item, or one also in `items`, is `422 TREE_INVALID` at its pointer; a package, platform or read-only row is `422 ITEM_NOT_WRITABLE`. The deletes are steps, so they are in the digest."
+        },
         "bundle": {
           "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
           "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
       },
-      "description": "A sealed tree (one holding `config-tree.json`) derives `mode` from its selection; a `mode` that disagrees is `400 INVALID_PAYLOAD`. An authored tree must name it. `environment` defaults to `default`."
+      "description": "A sealed tree (one holding `config-tree.json`) derives `mode` from its selection; a `mode` that disagrees is `400 INVALID_PAYLOAD`. An authored tree must name it. `environment` defaults to `default`.",
+      "allOf": [
+        {
+          "$ref": "#/$defs/ItemsForm"
+        }
+      ]
     },
     "ApplyRequestAttributes": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "files",
         "planDigest"
       ],
       "properties": {
@@ -115,6 +132,22 @@
             "$ref": "#/$defs/TreeFile"
           },
           "description": "The tree as files. Only this representation is parsed before admission (R3)."
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemEntry"
+          },
+          "description": "The items form's items (kn-dev spec p5/20 C1, C2), in place of `files`; at most `config.apply.max-files`."
+        },
+        "deletes": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "description": "The items form's deletes (kn-dev spec p5/20 C3): in-tree tenant items to delete. One naming no item, or one also in `items`, is `422 TREE_INVALID` at its pointer; a package, platform or read-only row is `422 ITEM_NOT_WRITABLE`. The deletes are steps, so they are in the digest."
         },
         "planDigest": {
           "type": "string",
@@ -133,13 +166,17 @@
           "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
           "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/ItemsForm"
+        }
+      ]
     },
     "ApprovalRequestAttributes": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "files",
         "planDigest"
       ],
       "properties": {
@@ -159,6 +196,22 @@
           },
           "description": "The tree as files. Only this representation is parsed before admission (R3)."
         },
+        "items": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemEntry"
+          },
+          "description": "The items form's items (kn-dev spec p5/20 C1, C2), in place of `files`; at most `config.apply.max-files`."
+        },
+        "deletes": {
+          "type": "array",
+          "maxItems": 40000,
+          "items": {
+            "$ref": "#/$defs/ItemReference"
+          },
+          "description": "The items form's deletes (kn-dev spec p5/20 C3): in-tree tenant items to delete. One naming no item, or one also in `items`, is `422 TREE_INVALID` at its pointer; a package, platform or read-only row is `422 ITEM_NOT_WRITABLE`. The deletes are steps, so they are in the digest."
+        },
         "planDigest": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
@@ -167,7 +220,12 @@
           "$ref": "bundle.v1.schema.json#/$defs/BundleRequest",
           "description": "A bundle install or upgrade (kn-dev spec p2/36 R6): the request is `merge`, the tree must be sealed, and each item is decided by provenance against rows of `bundle:<name>`."
         }
-      }
+      },
+      "allOf": [
+        {
+          "$ref": "#/$defs/ItemsForm"
+        }
+      ]
     },
     "PlanRequestDocument": {
       "type": "object",
@@ -1014,6 +1072,88 @@
         }
       },
       "description": "`GET /api/admin/config/state`: a singleton (kn-dev spec p2/37 R19)."
+    },
+    "ItemEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configType",
+        "content"
+      ],
+      "properties": {
+        "configType": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*$",
+          "maxLength": 100
+        },
+        "content": {
+          "type": "object",
+          "description": "The item form (spec p2/08). The server derives its natural key and tree path (kn-dev spec p5/20 C2)."
+        }
+      },
+      "description": "One item of the items form (kn-dev spec p5/20 C1): an item form with its config type."
+    },
+    "ItemsForm": {
+      "description": "Exactly one of `files` or the items form (`items` and/or `deletes`, kn-dev spec p5/20 C1). An items request is always `merge` (an omitted `mode` is `merge`, `full` is `400 INVALID_PAYLOAD`) and carries no `bundle`; empty `items` and `deletes` together are `422 TREE_EMPTY`. The server builds the authored tree from the items (C2: a literal at an `x-kn-env` position is this tenant's value, a `$knFile` or `$knEnv` object at an annotated position is `422 TREE_INVALID`) and plans each delete as a destructive `delete` step with its cascade set (C3).",
+      "oneOf": [
+        {
+          "required": [
+            "files"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "items"
+                ]
+              },
+              {
+                "required": [
+                  "deletes"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "items"
+              ]
+            },
+            {
+              "required": [
+                "deletes"
+              ]
+            }
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "files"
+                ]
+              },
+              {
+                "required": [
+                  "bundle"
+                ]
+              },
+              {
+                "required": [
+                  "mode"
+                ],
+                "properties": {
+                  "mode": {
+                    "const": "full"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }
