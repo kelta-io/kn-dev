@@ -383,21 +383,31 @@ impl Client {
     }
 
     /// First access (spec p1/09b Q9): the claim page's form, posted with the token from the link's
-    /// fragment and [`ADMIN_PASSWORD`].
+    /// fragment and [`ADMIN_PASSWORD`]. A `503` ("Please try again in a moment": the password
+    /// hasher's limit, which a loaded CI node reaches) is retried, as a person would.
     pub async fn claim(&self, token: &str) {
-        let claimed = self
-            .send(
-                "POST",
-                &Self::issuer_path("/claim"),
-                &[],
-                Some(&[
-                    ("token", token),
-                    ("newPassword", ADMIN_PASSWORD),
-                    ("confirmPassword", ADMIN_PASSWORD),
-                ]),
-            )
-            .await;
-        assert_eq!(claimed.status, 200, "{}", claimed.body);
+        let mut attempt = 1;
+        loop {
+            let claimed = self
+                .send(
+                    "POST",
+                    &Self::issuer_path("/claim"),
+                    &[],
+                    Some(&[
+                        ("token", token),
+                        ("newPassword", ADMIN_PASSWORD),
+                        ("confirmPassword", ADMIN_PASSWORD),
+                    ]),
+                )
+                .await;
+            if claimed.status == 503 && attempt < 5 {
+                attempt += 1;
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                continue;
+            }
+            assert_eq!(claimed.status, 200, "attempt {attempt}: {}", claimed.body);
+            return;
+        }
     }
 
     /// The code flow for the admin of `acme`: authorize, the sign-in form, the code, the tokens.
