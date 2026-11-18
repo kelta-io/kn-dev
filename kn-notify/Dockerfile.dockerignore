@@ -23,6 +23,9 @@
 **/.claude/
 **/.github/
 **/*.md
+# Markdown that kn-mcp embeds with include_str! (its instructions and the agent docs).
+!kn-mcp/instructions.md
+!kn-mcp/docs/agents/
 **/.env
 **/.env.*
 **/*.key
