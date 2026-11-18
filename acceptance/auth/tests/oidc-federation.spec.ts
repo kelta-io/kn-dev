@@ -331,7 +331,8 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       undo.add(await changeRow(request, 'auth-methods', await passwordMethod(request), { enabled: false }));
       const posted = await b.postForm(String(form?.action), { ...form?.hidden, username: env.username, password: env.password });
       expect([302, 303], 'no redirect to the client').not.toContain(posted.status);
-      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: 'password' });
+      // The disabled method is no longer in the sign-in data, so its name is not known (C17: `authMethod` when known).
+      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: null });
     });
 
     test("a method's profiles limit who may use it", async ({ playwright, request }) => {

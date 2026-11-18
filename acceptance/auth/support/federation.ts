@@ -413,14 +413,14 @@ export async function userByEmail(request: APIRequestContext, email: string, cli
   return rowBy(request, 'users', 'email', email, client);
 }
 
-/** Waits for an audit entry of `eventType` about `userId` (or any user) whose details match `details`. */
+/** Waits for an audit entry of `eventType` about `userId` (or any user) whose details match `details` (`null` matches an absent member). */
 export async function auditWith(request: APIRequestContext, eventType: string, details: Json, userId?: string, client: Client = admin()): Promise<Json> {
   let found: Json | undefined;
   await expect.poll(async () => {
     const user = userId === undefined ? '' : `&filter[user][eq]=${userId}`;
     const events = rows(await api(request, 'GET', `/api/audit-events?filter[eventType][eq]=${eventType}${user}&sort=-occurredAt&page[size]=50`, undefined, client));
     found = events.map(attrs).find((event) => isRecord(event.details)
-      && Object.entries(details).every(([key, value]) => (event.details as Json)[key] === value));
+      && Object.entries(details).every(([key, value]) => ((event.details as Json)[key] ?? null) === value));
     return found !== undefined;
   }, { timeout: 30_000 }).toBe(true);
   return found as Json;
