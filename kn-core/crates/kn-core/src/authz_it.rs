@@ -3185,6 +3185,7 @@ mod runtime_faults;
 
 mod config_export;
 mod config_git;
+mod config_items;
 mod config_plan;
 mod delegated;
 mod email_suppressions;

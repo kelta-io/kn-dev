@@ -196,7 +196,16 @@ impl World {
         mode: Mode,
         platform: &dyn PlatformRows,
     ) -> Result<Plan, PlanError> {
-        self.plan_full(items, mode, platform, None)
+        self.plan_full(items, mode, platform, None, std::collections::BTreeSet::new())
+    }
+
+    /// A merge plan with named deletes (kn-dev spec p5/20 C3).
+    pub(crate) fn plan_deletes(
+        &self,
+        items: BTreeMap<NodeId, Map<String, Value>>,
+        deletes: std::collections::BTreeSet<NodeId>,
+    ) -> Result<Plan, PlanError> {
+        self.plan_full(items, Mode::Merge, &NoPlatformRows, None, deletes)
     }
 
     /// A bundle plan: always `merge` (spec p2/31 R2).
@@ -205,7 +214,13 @@ impl World {
         items: BTreeMap<NodeId, Map<String, Value>>,
         installed: &Installed,
     ) -> Result<Plan, PlanError> {
-        self.plan_full(items, Mode::Merge, &NoPlatformRows, Some(installed))
+        self.plan_full(
+            items,
+            Mode::Merge,
+            &NoPlatformRows,
+            Some(installed),
+            std::collections::BTreeSet::new(),
+        )
     }
 
     fn plan_full(
@@ -214,6 +229,7 @@ impl World {
         mode: Mode,
         platform: &dyn PlatformRows,
         bundle: Option<&Installed>,
+        deletes: std::collections::BTreeSet<NodeId>,
     ) -> Result<Plan, PlanError> {
         let desired = Desired {
             items,
@@ -221,6 +237,7 @@ impl World {
             environment: "default".into(),
             tree_digest: "t".repeat(64),
             external: Vec::new(),
+            deletes,
         };
         let snapshot = self.snapshot_with(platform);
         let catalog = self.types.registry().catalog().clone();

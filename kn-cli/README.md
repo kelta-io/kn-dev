@@ -73,6 +73,51 @@ it is. A method other than `GET` or `HEAD` asks first (`--yes` skips the questio
 terminal it is required). The CLI sets `Authorization` itself and refuses to set it, `Cookie` or
 `Host` from `--header`. Redirects are not followed.
 
+## Configuration
+
+```bash
+kelta config                                          # the tenant's config types
+kelta config collections list
+kelta config fields list --prefix accounts.
+kelta config global-picklists get priority > priority.json
+kelta config global-picklists apply -f priority.json  # plan, show, consent, apply
+kelta config global-picklists apply priority --restricted true
+kelta config global-picklists schema
+kelta config global-picklists delete priority
+```
+
+`config` reads and changes the tenant's configuration one config type at a time. The types and
+their verbs come from the tenant on every run: a type a package installs is a command on the
+next run. Every type has `list`, `get` and `schema`; a type that is not read-only also has
+`apply` and `delete`.
+
+- `list` prints every item: key, provenance, `modified` and the display field. `--provenance`,
+  `--in-tree true|false` and `--prefix <text>` narrow it.
+- `get <key>` prints the item form alone, keys sorted, two-space indent, in text and json alike,
+  so `get > f.json` then `apply -f f.json` round-trips. `schema` prints the type's JSON Schema.
+- `apply [key] [-f <file>…]` writes item forms. `-f` repeats and takes a file holding one item
+  form or an array of them (32 MiB at most), or `-` for standard input once. Each top-level
+  scalar property of the schema that is not read-only is a flag (`displayName` is
+  `--display-name`); `--unset <property>` removes one. Flags edit the `-f` item, else the live
+  item of `key`, else a new item. A flag edit of the live item changes only what it names: if
+  the plan changes anything else of that item, someone changed it since, and nothing is applied
+  (`ITEM_CHANGED`). A flag that changes the natural key is `KEY_MISMATCH`: rename with an `apply`
+  of the new item, then a `delete` of the old.
+- `delete <key>…` deletes items and shows what each delete cascades to.
+
+`apply` and `delete` send one plan, print it (`--show-values` adds each change's values), then
+ask before applying it: `--yes` skips the question, and without a terminal it is required.
+`--dry-run` stops after the plan. An empty plan prints `unchanged` and applies nothing; a
+blocked plan is refused. `apply` refuses a plan with destructive steps unless
+`--allow-destructive` is given. `--environment <name>` names the environment whose values the
+items hold. A plan that moved before the apply is refused (`PLAN_STALE`) and never retried. A
+personal access token's destructive apply needs a signed-in person's approval: the error names
+the `kn config approve --digest <digest>` that records one. With `--output json` a write prints
+`{"outcome": "applied"|"unchanged"|"planned", "plan": …, "apply": …}`; a change's `before` and
+`after` are in it only with `--show-values`.
+
+A whole configuration tree (export, plan, apply, bundles) is `kn config` (docs/config-repo.md).
+
 ## Output and exit codes
 
 `--output text|json` (default `text`). With `--output json`, or when stderr is not a
@@ -82,10 +127,10 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 |---|---|
 | 0 | Done |
 | 1 | The request or the machine failed (network, store, server, digest) |
-| 2 | Invalid arguments, or a confirmation was needed |
+| 2 | Invalid arguments, or a confirmation was needed; an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`) |
 | 3 | Not signed in, or the session ended |
-| 4 | No such profile |
-| 5 | The profile already exists |
+| 4 | No such profile, or no such config item (`CONFIG_ITEM_NOT_FOUND`) |
+| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`) |
 
 ## Where it keeps things
 

@@ -2,6 +2,8 @@
 
 Runbook for running one tenant's configuration from git (spec `specs/p2/37-git-workflow.md`).
 Pull requests replace promotions and approvals: a reviewed commit is what applies.
+Whole trees are `kn config`; a per-item edit from a terminal is `kelta config <type> apply|delete`
+(kn-cli, spec `specs/p5/20-cli-config-commands.md`), one plan and apply of the items form.
 
 ## Layout
 

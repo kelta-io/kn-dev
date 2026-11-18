@@ -302,6 +302,63 @@ fn a_display_field_repoints_and_the_old_field_goes() {
     assert!(matches!(&plan.ops[1], Op::Remove { .. }));
 }
 
+/// Kn-dev spec p5/20 C3: a merge plan's named delete is a destructive step with its cascade set.
+#[test]
+fn merge_delete_lists_cascade() {
+    let world = accounts();
+    let deletes = [node("collections", "accounts")].into_iter().collect();
+    let plan = world.plan_deletes(BTreeMap::new(), deletes).unwrap();
+    let step = plan
+        .steps
+        .iter()
+        .find(|s| s.node == node("collections", "accounts"))
+        .unwrap();
+    assert_eq!(step.action, Action::Delete);
+    assert!(step.destructive);
+    assert!(
+        step.cascade.contains(&node("fields", "accounts.name")),
+        "{:?}",
+        step.cascade
+    );
+    assert!(world.plan(BTreeMap::new(), Mode::Merge).unwrap().is_empty());
+}
+
+/// C3: a delete is judged against the desired graph (R19).
+#[test]
+fn delete_restricted_is_in_use() {
+    let mut world = accounts();
+    let display = world.id("fields", "accounts.name").to_string();
+    world.set("collections", "accounts", "displayFieldId", json!(display));
+    let deletes = [node("fields", "accounts.name")].into_iter().collect();
+    assert!(matches!(
+        world.plan_deletes(BTreeMap::new(), deletes).unwrap_err(),
+        PlanError::InUse { .. }
+    ));
+}
+
+/// C3: the deletes are steps, so they are in the digest.
+#[test]
+fn deletes_are_in_the_digest() {
+    let mut world = accounts();
+    world.collection("contacts");
+    let one = world
+        .plan_deletes(BTreeMap::new(), [node("collections", "accounts")].into_iter().collect())
+        .unwrap();
+    let two = world
+        .plan_deletes(
+            BTreeMap::new(),
+            [node("collections", "accounts"), node("collections", "contacts")]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
+    assert_ne!(one.digest, two.digest);
+    let again = world
+        .plan_deletes(BTreeMap::new(), [node("collections", "accounts")].into_iter().collect())
+        .unwrap();
+    assert_eq!(one.digest, again.digest);
+}
+
 #[test]
 fn a_delete_in_use_is_refused() {
     let mut world = accounts();

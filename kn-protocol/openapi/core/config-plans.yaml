@@ -30,7 +30,10 @@ paths:
       summary: Compare a config tree with the tenant, without writing.
       description: |
         A preview, not a proof: stage 8 validators and data checks run only at apply. Holds no
-        write lock and leaves no row, history, outbox entry or cache change.
+        write lock and leaves no row, history, outbox entry or cache change. Kn-dev spec p5/20 C1:
+        in place of `files` the request may send the items form (`items`, item forms with their
+        config type, and `deletes`, natural keys of tenant items): always `merge`, and the server
+        derives each item's key and tree path, so a client needs no tree codec.
       requestBody:
         required: true
         content:
@@ -87,6 +90,8 @@ paths:
         DDL included. An empty plan writes nothing and answers 200 with `meta.outcome`
         `no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:
         the config committed either way, and a repeat of the same bundle finishes the seed records.
+        An items request (kn-dev spec p5/20 C1) repeats its plan's items and deletes; deletes are
+        steps, so different deletes are `409 PLAN_STALE`.
       requestBody:
         required: true
         content:

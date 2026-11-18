@@ -8,6 +8,7 @@ import type { BuildInfo } from './build.ts';
 import { type CommandDefinition, type Context, type OutputMode, type Result, render } from './command.ts';
 import { api } from './commands/api.ts';
 import { login, logout, status } from './commands/auth.ts';
+import { config } from './commands/config/index.ts';
 import { list, remove, rename, show, use } from './commands/profile.ts';
 import { update } from './commands/update.ts';
 import { version } from './commands/version.ts';
@@ -29,6 +30,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   rename,
   remove,
   api,
+  config,
   version,
   update,
 ];
@@ -94,7 +96,10 @@ export async function runCli(argv: readonly string[], rt: Runtime, build: BuildI
       parent = group;
     }
     const command = parent.command(definition.name).description(definition.summary).exitOverride();
-    for (const arg of definition.arguments)
+    if (definition.passthrough === true) {
+      command.argument('[args...]', 'passed to the command as given').allowUnknownOption().helpOption(false);
+    }
+    for (const arg of definition.passthrough === true ? [] : definition.arguments)
       command.argument(arg.required ? `<${arg.name}>` : `[${arg.name}]`, arg.description);
     for (const option of definition.options) {
       if (option.repeat === true) command.option(option.flags, option.description, collect);
@@ -114,7 +119,7 @@ export async function runCli(argv: readonly string[], rt: Runtime, build: BuildI
         verbose: verbose(rt, globals.verbose === true),
         profile: globals.profile,
       };
-      const args = (self.processedArgs as unknown[]).filter((v): v is string => typeof v === 'string');
+      const args = (self.processedArgs as unknown[]).flat().filter((v): v is string => typeof v === 'string');
       const result = await definition.run(context, args, self.opts());
       outcome = { definition, context, result };
     });

@@ -21,7 +21,7 @@ use core_api::body::{Target, resource_object};
 use core_config::bundle::{self, Bundle, BundleError, Installed, SeedAction};
 use core_config::plan::{AccessEntry, Action, Inputs, Packaged, Packages, Plan, PlanError, Step, compute};
 use core_config::run::{self, RunError};
-use core_config::tree::{self, Desired, Mode, Received, TreeLimits};
+use core_config::tree::{self, Desired, Mode, Received, TreeLimits, items};
 use core_config_tree::{TreeFile, path};
 use core_metadata::apply::ApplyContext;
 use core_metadata::config::{ConfigTypes, Snapshot};
@@ -120,22 +120,52 @@ struct FileAttribute {
     content: String,
 }
 
+/// An item entry of the items form (kn-dev spec p5/20 C1).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ItemAttribute {
+    config_type: String,
+    content: Value,
+}
+
+/// A delete entry of the items form: kn-protocol's `ItemReference`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteAttribute {
+    #[serde(rename = "type")]
+    kind: String,
+    key: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Attributes {
     environment: Option<String>,
     mode: Option<Mode>,
-    files: Vec<FileAttribute>,
+    files: Option<Vec<FileAttribute>>,
+    items: Option<Vec<ItemAttribute>>,
+    deletes: Option<Vec<DeleteAttribute>>,
     plan_digest: Option<String>,
     allow_destructive: Option<bool>,
     touches_administrators: Option<bool>,
     bundle: Option<Value>,
 }
 
+/// What a request sends: a tree's files, or the items form (kn-dev spec p5/20 C1), which only
+/// becomes a tree once the types and the snapshot are read (C2).
+#[derive(Debug)]
+enum Source {
+    Files(Received),
+    Items {
+        items: Vec<items::ItemEntry>,
+        deletes: Vec<items::DeleteEntry>,
+    },
+}
+
 /// A request that passed the checks that need no data.
 #[derive(Debug)]
 struct TreeRequest {
-    received: Received,
+    source: Source,
     environment: String,
     mode: Option<Mode>,
     plan_digest: Option<String>,
@@ -143,6 +173,17 @@ struct TreeRequest {
     touches_administrators: bool,
     /// A bundle's manifest and seed records (kn-dev spec p2/36 R6).
     bundle: Option<Bundle>,
+}
+
+impl TreeRequest {
+    /// The digest of the files sent; the items form's tree is derived later (C2), so a log row of
+    /// an apply refused before its plan has none.
+    fn tree_digest(&self) -> &str {
+        match &self.source {
+            Source::Files(received) => &received.digest,
+            Source::Items { .. } => "",
+        }
+    }
 }
 
 /// `config.managed-by-git`.
@@ -187,14 +228,60 @@ fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
     if kind != CONFIG_PLANS && attributes.plan_digest.is_none() {
         return Err(ApiError::invalid("The request needs a planDigest"));
     }
+    let items_form = attributes.items.is_some() || attributes.deletes.is_some();
+    // Kn-dev spec p5/20 C1: a request holds files or the items form, never both; the items form is
+    // always merge and never a bundle.
+    if items_form {
+        if attributes.files.is_some() {
+            return Err(ApiError::invalid("A request holds files or items, never both"));
+        }
+        if attributes.mode.is_some_and(|m| m != Mode::Merge) {
+            return Err(ApiError::invalid("An items request is always merge"));
+        }
+        if attributes.bundle.is_some() {
+            return Err(ApiError::invalid("An items request carries no bundle"));
+        }
+        let items: Vec<items::ItemEntry> = attributes
+            .items
+            .unwrap_or_default()
+            .into_iter()
+            .map(|i| items::ItemEntry {
+                config_type: i.config_type,
+                content: i.content,
+            })
+            .collect();
+        let deletes: Vec<items::DeleteEntry> = attributes
+            .deletes
+            .unwrap_or_default()
+            .into_iter()
+            .map(|d| items::DeleteEntry {
+                kind: d.kind,
+                key: d.key,
+            })
+            .collect();
+        if items.is_empty() && deletes.is_empty() {
+            return Err(PlanError::TreeEmpty.into());
+        }
+        return Ok(TreeRequest {
+            source: Source::Items { items, deletes },
+            environment,
+            mode: Some(Mode::Merge),
+            plan_digest: attributes.plan_digest,
+            allow_destructive: attributes.allow_destructive.unwrap_or(false),
+            touches_administrators: attributes.touches_administrators.unwrap_or(false),
+            bundle: None,
+        });
+    }
+    let Some(files) = attributes.files else {
+        return Err(ApiError::invalid("The request needs files or items"));
+    };
     let bundle = attributes.bundle.map(bundle::parse).transpose().map_err(bundle_error)?;
     // R5: a bundle never deletes what it does not name.
     if bundle.is_some() && attributes.mode.is_some_and(|m| m != Mode::Merge) {
         return Err(ApiError::invalid("A bundle's request is always merge"));
     }
     let received = tree::receive(
-        attributes
-            .files
+        files
             .into_iter()
             .map(|f| TreeFile {
                 path: f.path,
@@ -207,7 +294,7 @@ fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
         return Err(problem("TREE_INVALID", "A bundle's tree must be sealed"));
     }
     Ok(TreeRequest {
-        received,
+        source: Source::Files(received),
         environment,
         mode: attributes.mode,
         plan_digest: attributes.plan_digest,
@@ -283,6 +370,20 @@ impl From<PlanError> for ApiError {
                 conflict("REPLACE_PUBLIC_REFERENCE", detail).with_meta(meta(&[("item", node_json(&node))]))
             }
             PlanError::Limit(limit) => limit_error(limit),
+            PlanError::Items { code, problems } => {
+                let pointer = problems
+                    .first()
+                    .map_or_else(|| "/data/attributes/items".to_owned(), |(p, _)| p.clone());
+                let listed: Vec<Value> = problems
+                    .iter()
+                    .map(|(at, what)| json!({"pointer": at, "detail": what}))
+                    .collect();
+                let first = problems
+                    .first()
+                    .map_or_else(|| detail.clone(), |(_, what)| what.clone());
+                ApiError::at(StatusCode::UNPROCESSABLE_ENTITY, code, first, &pointer)
+                    .with_meta(meta(&[("problems", Value::Array(listed))]))
+            }
         }
     }
 }
@@ -347,7 +448,8 @@ pub(crate) fn check_visibility(
         .values()
         .filter(|item| item.in_tree)
         .map(|item| item.node.kind.as_str())
-        .chain(desired.items.keys().map(|node| node.kind.as_str()));
+        .chain(desired.items.keys().map(|node| node.kind.as_str()))
+        .chain(desired.deletes.iter().map(|node| node.kind.as_str()));
     let mut seen = std::collections::BTreeSet::new();
     for kind in compared {
         if seen.insert(kind) && !sees_all(inputs, types, kind) {
@@ -575,11 +677,20 @@ async fn compute_plan(
     types: &ConfigTypes,
     request: &TreeRequest,
 ) -> Result<Computed, ApiError> {
-    request.received.check(&TreeLimits {
+    let limits = TreeLimits {
         apply_files: frozen.limit(MAX_FILES)?,
         export_files: frozen.limit(crate::config_export::MAX_FILES)?,
         export_content_bytes: frozen.limit(crate::config_export::MAX_CONTENT_BYTES)?,
-    })?;
+    };
+    match &request.source {
+        Source::Files(received) => received.check(&limits)?,
+        // C1: at most `config.apply.max-files` entries of each list, checked before any read.
+        Source::Items { items, deletes } => {
+            if items.len() > limits.apply_files || deletes.len() > limits.apply_files {
+                return Err(PlanError::Limit(MAX_FILES).into());
+            }
+        }
+    }
     check_packages(state, tx, frozen).await?;
     let snapshot = export::load(
         &mut Tx::Tenant(tx),
@@ -589,14 +700,30 @@ async fn compute_plan(
         frozen.bounds()?,
     )
     .await?;
-    let mut desired = tree::hydrate(
-        &request.received,
-        &request.environment,
-        request.mode,
-        types,
-        frozen,
-        &snapshot,
-    )?;
+    let mut desired = match &request.source {
+        Source::Files(received) => {
+            tree::hydrate(received, &request.environment, request.mode, types, frozen, &snapshot)?
+        }
+        Source::Items {
+            items: entries,
+            deletes,
+        } => {
+            // Kn-dev spec p5/20 C2, C3: the authored merge tree the items stand for, then its deletes.
+            let derived = items::derive(entries, &request.environment, types, frozen, &snapshot)?;
+            derived.received.check(&limits)?;
+            let mut desired = tree::hydrate(
+                &derived.received,
+                &request.environment,
+                Some(Mode::Merge),
+                types,
+                frozen,
+                &snapshot,
+            )
+            .map_err(|e| items::relocate(e, derived.items))?;
+            desired.deletes = items::deletes(deletes, &desired.items, types, &snapshot)?;
+            desired
+        }
+    };
     if request.bundle.is_some() {
         // R5: whatever the sealed selection derives, a bundle merges.
         desired.mode = Mode::Merge;
@@ -858,11 +985,19 @@ async fn planned(
 /// `full` tree can remove footprint items it does not name, so only `merge` is decided here;
 /// R31 refuses the rest.
 fn may_touch_administrators(request: &TreeRequest) -> bool {
-    (request.mode != Some(Mode::Merge) && request.bundle.is_none())
-        || request
-            .received
+    if request.mode != Some(Mode::Merge) && request.bundle.is_none() {
+        return true;
+    }
+    match &request.source {
+        Source::Files(received) => received
             .paths()
-            .any(|file| path::parse_item(file).is_ok_and(|(kind, _)| store::administrator_footprint(&kind)))
+            .any(|file| path::parse_item(file).is_ok_and(|(kind, _)| store::administrator_footprint(&kind))),
+        Source::Items { items, deletes } => items
+            .iter()
+            .map(|i| i.config_type.as_str())
+            .chain(deletes.iter().map(|d| d.kind.as_str()))
+            .any(store::administrator_footprint),
+    }
 }
 
 struct Admitted<'a> {
@@ -1018,7 +1153,7 @@ async fn record(
         .bind(tenant)
         .bind(&request.environment)
         .bind(plan.map_or_else(|| request.mode.map_or("merge", Mode::as_str), |p| p.mode.as_str()))
-        .bind(&request.received.digest)
+        .bind(plan.map_or_else(|| request.tree_digest().to_owned(), |p| p.tree_digest.clone()))
         .bind(plan.map_or_else(|| request.plan_digest.clone().unwrap_or_default(), |p| p.digest.clone()))
         .bind(plan.map_or("", |p| p.base_digest.as_str()))
         .bind(outcome)
@@ -2009,5 +2144,55 @@ mod tests {
             status(past_deadline(refused(), later)),
             StatusCode::INTERNAL_SERVER_ERROR
         );
+    }
+    fn body(attributes: &Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({"data": {"type": CONFIG_PLANS, "attributes": attributes}})).unwrap()
+    }
+
+    fn refusal(attributes: &Value) -> (StatusCode, String) {
+        let error = parse(&body(attributes), CONFIG_PLANS).unwrap_err();
+        (error.status(), error.code().to_owned())
+    }
+
+    fn entry() -> Value {
+        json!({"configType": "global-picklists", "content": {"name": "colours"}})
+    }
+
+    /// Kn-dev spec p5/20 C1.
+    #[test]
+    fn items_or_files_never_both() {
+        let both = refusal(&json!({"items": [entry()], "files": []}));
+        assert_eq!(both, (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD".to_owned()));
+        let deletes_and_files = refusal(&json!({"deletes": [{"type": "a", "key": "b"}], "files": []}));
+        assert_eq!(deletes_and_files.0, StatusCode::BAD_REQUEST);
+        let neither = refusal(&json!({"mode": "merge"}));
+        assert_eq!(neither.0, StatusCode::BAD_REQUEST);
+        let parsed = parse(&body(&json!({"items": [entry()]})), CONFIG_PLANS).unwrap();
+        assert!(matches!(parsed.source, Source::Items { ref items, .. } if items.len() == 1));
+    }
+
+    #[test]
+    fn items_are_merge_only() {
+        let full = refusal(&json!({"items": [entry()], "mode": "full"}));
+        assert_eq!(full, (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD".to_owned()));
+        let parsed = parse(&body(&json!({"items": [entry()]})), CONFIG_PLANS).unwrap();
+        assert_eq!(parsed.mode, Some(Mode::Merge));
+        assert_eq!(parsed.environment, DEFAULT_ENVIRONMENT);
+        let explicit = parse(&body(&json!({"items": [entry()], "mode": "merge"})), CONFIG_PLANS).unwrap();
+        assert_eq!(explicit.mode, Some(Mode::Merge));
+    }
+
+    #[test]
+    fn items_with_a_bundle_are_refused() {
+        let bundle = refusal(&json!({"items": [entry()], "bundle": {"manifest": {}}}));
+        assert_eq!(bundle, (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD".to_owned()));
+    }
+
+    #[test]
+    fn empty_items_form_is_tree_empty() {
+        let empty = refusal(&json!({"items": [], "deletes": []}));
+        assert_eq!(empty, (StatusCode::UNPROCESSABLE_ENTITY, "TREE_EMPTY".to_owned()));
+        let deletes_only = parse(&body(&json!({"deletes": [{"type": "a", "key": "b"}]})), CONFIG_PLANS).unwrap();
+        assert!(matches!(deletes_only.source, Source::Items { ref deletes, .. } if deletes.len() == 1));
     }
 }

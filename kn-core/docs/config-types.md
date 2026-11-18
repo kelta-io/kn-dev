@@ -146,6 +146,21 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
   after rechecking that the approver is active, admitted, sees the tree and can write each step.
 
+### The items form (kn-dev spec p5/20)
+
+In place of `files`, a plan, apply or approval may send `items` (`[{configType, content}]`) and
+`deletes` (`[{type, key}]`): always `merge`, never with `files` or a bundle (`400`), and an empty
+form is `422 TREE_EMPTY`. After the export load, `core_config::tree::items::derive` makes the
+authored tree a client would send (each item at spec p2/20's path for its natural key, canonical
+pretty content, an `x-kn-env` literal as a `$knEnv` placeholder plus an entry of the request
+environment's overlay), so the tree digest equals the files form's. `items::deletes` checks each
+delete (an in-tree tenant item of a config type, not also written, named once; else
+`TREE_INVALID`, then `ITEM_NOT_WRITABLE` for a package, platform, personal, audit or read-only
+row) and puts it in `Desired.deletes`, which `plan::compute` joins to the delete set: a delete is
+a destructive step with its cascade, inside the digest, so other deletes at apply are
+`PLAN_STALE`. Problems point into the request (`/data/attributes/items/<n>/content…`). An items
+request records an empty `tree_digest` when it has no plan. kn-cli's `kelta config` is its client.
+
 ### Bundles (spec p2/36)
 
 A request's `bundle` member (`core_config::bundle`: the manifest, the seed records, the bundle

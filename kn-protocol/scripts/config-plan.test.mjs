@@ -34,6 +34,25 @@ test('requests are closed and an apply names a digest', () => {
   assert.equal(validate('ApprovalRequestDocument')({ data: { type: 'config-approvals', attributes: { files: [], planDigest: h } } }), true)
 })
 
+test('the items form replaces files, never beside them (kn-dev spec p5/20 C1)', () => {
+  const plan = validate('PlanRequestDocument')
+  const apply = validate('ApplyRequestDocument')
+  const entry = { configType: 'global-picklists', content: { name: 'priority' } }
+  const ref = { type: 'global-picklists', key: 'old' }
+  const doc = (type, attributes) => ({ data: { type, attributes } })
+  assert.equal(plan(doc('config-plans', { items: [entry] })), true)
+  assert.equal(plan(doc('config-plans', { deletes: [ref] })), true)
+  assert.equal(plan(doc('config-plans', { items: [entry], deletes: [ref], mode: 'merge' })), true)
+  assert.equal(plan(doc('config-plans', { items: [entry], files: [file] })), false)
+  assert.equal(plan(doc('config-plans', { items: [entry], mode: 'full' })), false)
+  assert.equal(plan(doc('config-plans', { mode: 'merge' })), false)
+  assert.equal(plan(doc('config-plans', { items: [{ configType: 'x', content: ['no'] }] })), false)
+  assert.equal(plan(doc('config-plans', { deletes: [{ type: 'x' }] })), false)
+  assert.equal(apply(doc('config-applies', { items: [entry], planDigest: h, allowDestructive: true })), true)
+  assert.equal(apply(doc('config-applies', { items: [entry] })), false)
+  assert.equal(validate('ApprovalRequestDocument')(doc('config-approvals', { deletes: [ref], planDigest: h })), true)
+})
+
 test('a plan is a closed resource whose steps carry their flags', () => {
   const step = { action: 'delete', type: 'fields', key: 'acc:notes', destructive: true, blocked: false, sharedLock: false, ddl: [{ op: 'DropColumn', count: 1 }], cascade: [], changes: [] }
   const attributes = { digest: h, treeDigest: h, baseDigest: h, environment: 'default', mode: 'full', empty: false, destructive: true, touchesAdministrators: false, selfLockout: false, steps: [step], access: [], blocked: [], unwritable: [] }
