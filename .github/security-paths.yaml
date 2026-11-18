@@ -78,6 +78,21 @@ paths:
   - path: /kn-core/crates/kn-core/src/connected_apps.rs
     spec: p5/08
     reason: "kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)"
+  - path: /kn-core/crates/core-metadata/src/oidc_providers.rs
+    spec: p5/06
+    reason: "the rules of oidc-providers: the issuer, its uniqueness, the credential's type, and an issuer change that clears the endpoints (C1, C4)"
+  - path: /kn-core/crates/core-metadata/src/oidc_providers/
+    spec: p5/06
+    reason: "the tests of the oidc-providers rules (C1, C4)"
+  - path: /kn-core/crates/core-metadata/src/auth_methods.rs
+    spec: p5/06
+    reason: "the sign-in method rules and the lockout guard, which keeps a usable INTERNAL method for MANAGE_USERS (p5/02 C3, p5/06 C15)"
+  - path: /kn-core/crates/kn-core/src/federation.rs
+    spec: p5/06
+    reason: "OIDC discovery's enqueue and rediscovery route, and the provider's redirect URI (C1, C4)"
+  - path: /kn-core/crates/kn-core/src/federation/
+    spec: p5/06
+    reason: "the discovery job and its checks: what makes a provider ready for sign-in (C4)"
   - path: /kn-core/crates/core-settings/src/authz.rs
     spec: rule 10
     reason: "kn-core security path (rule 10)"

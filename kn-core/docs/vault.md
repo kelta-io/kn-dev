@@ -117,6 +117,20 @@ CREDENTIAL_BINDING_MISMATCH`. The answer is `notify.smtp`'s shape, `no-store`; a
 `system`), closed with the tenant's other windows. Since p5/12 C11 a tenant's `smtp-login` test is
 a tenant-scope native call to kn-notify, which tests against that tenant's relay port and TLS.
 
+`identity.oidc-client` (kn-dev spec p5/06 C3) answers the client secret of a tenant's OpenID
+Provider: `POST /internal/vault/capabilities/identity.oidc-client/reads` (internal token;
+kn-identity only), body exactly `{"tenantId": "<uuid>", "provider": "<name>"}` (an object, no
+other member, `provider` on the natural key's pattern; anything else is `400 INVALID_PAYLOAD`).
+The request names the provider, never a credential. In one `TenantTx` core refuses a tenant that
+is unknown or not `ACTIVE`, a provider that is missing or not ready (no `discoveredAt`) or that no
+enabled `oidc` method names, then opens the credential the row names (active, `oidc-client`, a
+secret whose envelope opens): each `422 CREDENTIAL_UNAVAILABLE`. The credential's binding
+(`issuer`, `clientId`) must equal the row's: `422 CREDENTIAL_BINDING_MISMATCH` (after an issuer
+change, until the credential is rebound). The answer is `notify.smtp`'s shape (`credential`,
+`credentialType`, `properties`, `secret`), `no-store`; a read sets `lastUsedAt`, counts
+`kn_vault_reads_total{capability="identity.oidc-client"}` and is audited `vault-credential.read`
+through the tenant read window (consumer `kn-identity`, principal `system`).
+
 `flows.webhook` (spec p3/14 C5) is **verify-only**: it takes the material to check and answers
 `Verified` or `Refused`, never the secret. The webhook receiver calls it in process
 (`kn_core::vault::webhook::Capability`) with the flow from the URL: it opens the credential the

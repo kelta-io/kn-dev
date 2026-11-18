@@ -51,6 +51,16 @@
 /kn-core/crates/core-identity-data/src/connected_apps/ @cklinker
 # spec p5/08: kn-identity's internal read of connected apps and callerCovers, the bound a secret mint checks (C4, C6)
 /kn-core/crates/kn-core/src/connected_apps.rs @cklinker
+# spec p5/06: the rules of oidc-providers: the issuer, its uniqueness, the credential's type, and an issuer change that clears the endpoints (C1, C4)
+/kn-core/crates/core-metadata/src/oidc_providers.rs @cklinker
+# spec p5/06: the tests of the oidc-providers rules (C1, C4)
+/kn-core/crates/core-metadata/src/oidc_providers/ @cklinker
+# spec p5/06: the sign-in method rules and the lockout guard, which keeps a usable INTERNAL method for MANAGE_USERS (p5/02 C3, p5/06 C15)
+/kn-core/crates/core-metadata/src/auth_methods.rs @cklinker
+# spec p5/06: OIDC discovery's enqueue and rediscovery route, and the provider's redirect URI (C1, C4)
+/kn-core/crates/kn-core/src/federation.rs @cklinker
+# spec p5/06: the discovery job and its checks: what makes a provider ready for sign-in (C4)
+/kn-core/crates/kn-core/src/federation/ @cklinker
 # spec rule 10: kn-core security path (rule 10)
 /kn-core/crates/core-settings/src/authz.rs @cklinker
 # spec rule 10: kn-core security path (rule 10)
