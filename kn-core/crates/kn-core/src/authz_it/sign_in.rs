@@ -79,7 +79,8 @@ async fn answers_enabled_methods_in_order(pool: PgPoolOptions, connect: PgConnec
     assert_eq!(
         data["methods"][2],
         json!({"name": "password", "kind": "password", "label": null, "position": 100,
-            "userTypes": ["INTERNAL", "PORTAL"], "provider": null, "mfa": {"required": "never"}})
+            "userTypes": ["INTERNAL", "PORTAL"], "provider": null, "mfa": {"required": "never"},
+            "profiles": null})
     );
     assert_eq!(data["theme"], Value::Null);
     assert_eq!(data["locale"], json!("en"));

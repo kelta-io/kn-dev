@@ -2,8 +2,8 @@
 
 use kn_audit::details::{
     AccountLocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
-    DelegatedTokenIssued, DelegationSource, PasswordChangeFailed, PasswordChanged, ServiceTokenIssued, SessionEnded,
-    SignInFailed, SignInSucceeded, TokenReuseDetected,
+    DelegatedTokenIssued, DelegationSource, FederatedIdentityLinked, FederatedIdentityUnlinked, PasswordChangeFailed,
+    PasswordChanged, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -18,12 +18,14 @@ pub fn claim_link(link: Uuid) -> Target {
     Target::new("claim-link", link.to_string(), None)
 }
 
-/// `sign-in.succeeded`. `auth_method` is the `auth-methods` row's name (kn-dev spec p5/02 C11).
+/// `sign-in.succeeded`. `auth_method` is the `auth-methods` row's name (kn-dev spec p5/02 C11);
+/// `provider` the `oidc-providers` row of a federated sign-in (kn-dev spec p5/06 C17).
 pub fn sign_in_succeeded(
     user: Uuid,
     client_id: &str,
     method: &'static str,
     auth_method: &str,
+    provider: Option<&str>,
     forced: bool,
 ) -> AuditEventBuilder {
     AuditEvent::builder("sign-in.succeeded")
@@ -33,35 +35,92 @@ pub fn sign_in_succeeded(
         .details(&SignInSucceeded {
             method: method.to_owned(),
             auth_method: Some(auth_method.to_owned()),
+            provider: provider.map(str::to_owned),
             forced_change: forced,
+        })
+}
+
+/// `sign-in.failed` of a counted attempt (`wrong-password`, `method-not-offered`,
+/// `link-confirm-failed`): individual, never coalesced.
+fn counted_failure(
+    reason: &str,
+    user: Uuid,
+    login: &str,
+    client_id: Option<&str>,
+    federation: Option<&super::outcome::Federation>,
+) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.failed")
+        .actor(Actor::anonymous_login(login))
+        .user(Some(user))
+        .target(client_id.map(oauth_client))
+        .details(&SignInFailed {
+            reason: reason.to_owned(),
+            provider: federation.map(|f| f.provider.clone()),
+            auth_method: federation.map(|f| f.auth_method.clone()),
+            idp_error: None,
+            check: None,
+            coalescing: None,
+            repeats: None,
+        })
+}
+
+/// `sign-in.failed` with `link-confirm-failed` (kn-dev spec p5/06 C12): a wrong password at the
+/// link confirmation, counted like a wrong password.
+pub fn link_confirm_failed(
+    user: Uuid,
+    login: &str,
+    client_id: Option<&str>,
+    federation: &super::outcome::Federation,
+) -> AuditEventBuilder {
+    counted_failure("link-confirm-failed", user, login, client_id, Some(federation))
+}
+
+/// `federated-identity.linked` (kn-dev spec p5/06 C17): the user links an identity by `via`.
+pub fn federated_identity_linked(user: Uuid, identity: Uuid, provider: &str, via: &str) -> AuditEventBuilder {
+    AuditEvent::builder("federated-identity.linked")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .details(&FederatedIdentityLinked {
+            federated_identity_id: identity,
+            provider: provider.to_owned(),
+            via: via.to_owned(),
+        })
+}
+
+/// `federated-identity.unlinked` (kn-dev spec p5/06 C14): `actor` removed `user`'s identity.
+pub fn federated_identity_unlinked(
+    actor: Uuid,
+    user: Uuid,
+    identity: Uuid,
+    provider: &str,
+    sessions_ended: u32,
+) -> AuditEventBuilder {
+    AuditEvent::builder("federated-identity.unlinked")
+        .actor(Actor::user(actor))
+        .user(Some(user))
+        .details(&FederatedIdentityUnlinked {
+            federated_identity_id: identity,
+            provider: provider.to_owned(),
+            reason: if actor == user { "self" } else { "admin" }.to_owned(),
+            sessions_ended,
         })
 }
 
 /// `sign-in.failed` with `wrong-password`: individual, never coalesced.
 pub fn wrong_password(user: Uuid, login: &str, client_id: Option<&str>) -> AuditEventBuilder {
-    AuditEvent::builder("sign-in.failed")
-        .actor(Actor::anonymous_login(login))
-        .user(Some(user))
-        .target(client_id.map(oauth_client))
-        .details(&SignInFailed {
-            reason: "wrong-password".to_owned(),
-            coalescing: None,
-            repeats: None,
-        })
+    counted_failure("wrong-password", user, login, client_id, None)
 }
 
 /// `sign-in.failed` with `method-not-offered` for a known user (kn-dev spec p5/02 C12): counted
-/// like a wrong password, so individual, never coalesced.
-pub fn method_not_offered(user: Uuid, login: &str, client_id: Option<&str>) -> AuditEventBuilder {
-    AuditEvent::builder("sign-in.failed")
-        .actor(Actor::anonymous_login(login))
-        .user(Some(user))
-        .target(client_id.map(oauth_client))
-        .details(&SignInFailed {
-            reason: "method-not-offered".to_owned(),
-            coalescing: None,
-            repeats: None,
-        })
+/// like a wrong password, so individual, never coalesced. `federation` names the method of a
+/// confirmation (kn-dev spec p5/06 C12).
+pub fn method_not_offered(
+    user: Uuid,
+    login: &str,
+    client_id: Option<&str>,
+    federation: Option<&super::outcome::Federation>,
+) -> AuditEventBuilder {
+    counted_failure("method-not-offered", user, login, client_id, federation)
 }
 
 /// `account.locked`.

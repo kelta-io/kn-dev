@@ -30,15 +30,17 @@ const CLAIM: &str = include_str!("../templates/claim.html");
 const CHANGE_PASSWORD: &str = include_str!("../templates/change-password.html");
 const SIGN_OUT: &str = include_str!("../templates/sign-out.html");
 const BRAND: &str = include_str!("../templates/brand.html");
+const FEDERATION_CONFIRM: &str = include_str!("../templates/federation-confirm.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 6] = [
+const TEMPLATES: [(&str, &str); 7] = [
     ("signin.html", SIGNIN),
     ("message.html", MESSAGE),
     ("claim.html", CLAIM),
     ("change-password.html", CHANGE_PASSWORD),
     ("sign-out.html", SIGN_OUT),
     ("brand.html", BRAND),
+    ("federation-confirm.html", FEDERATION_CONFIRM),
 ];
 
 /// The sign-in error page's title.
@@ -79,6 +81,13 @@ pub const SIGN_OUT_CONFIRM: Key = Key("module.kn-identity.sign-out.title");
 pub const SIGN_OUT_QUESTION: Key = Key("module.kn-identity.sign-out.question");
 /// A method's label when its row has none: `module.kn-identity.sign-in.method.<kind>`.
 pub const METHOD_LABEL_PREFIX: &str = "module.kn-identity.sign-in.method.";
+/// An `oidc` method's label when its row has none: "Continue with {provider}" (kn-dev spec p5/06).
+pub const OIDC_LABEL: Key = Key("module.kn-identity.sign-in.method.oidc");
+/// The notice after a failed federated sign-in (`#federation-failed`, R9): one text for every
+/// reason.
+pub const FEDERATION_FAILED: Key = Key("module.kn-identity.sign-in.federation-failed");
+/// The confirmation page's text, `{email}` the user's masked email (C12).
+pub const FEDERATION_CONFIRM_TEXT: Key = Key("module.kn-identity.federation.confirm.text");
 
 /// Which `form-action` a page sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +133,24 @@ pub struct SignInForm<'a> {
     pub failed: bool,
     /// Show the expired text.
     pub expired: bool,
+    /// `<path of I>/federation/start`: an `oidc` section's form (kn-dev spec p5/06).
+    pub start_action: &'a str,
+    /// After a failed federated sign-in: the method's name, for `#federation-failed` (kn-dev
+    /// spec p5/06).
+    pub federation_failed: Option<&'a str>,
+}
+
+/// The link confirmation's values (kn-dev spec p5/06 C12).
+#[derive(Debug, Default)]
+pub struct ConfirmForm<'a> {
+    /// `<path of I>/federation/confirm`.
+    pub action: &'a str,
+    /// The link request (`link_request`).
+    pub link_request: &'a str,
+    /// The user's email, masked.
+    pub email: &'a str,
+    /// Show the failure text.
+    pub failed: bool,
 }
 
 /// The sign-out confirmation's values (spec p1/09b → Sign-out confirmation, C20).
@@ -155,6 +182,22 @@ struct Section {
     name: String,
     kind: String,
     label: String,
+}
+
+/// The origins the sign-in page's forms may navigate to (Chromium applies `form-action` to every
+/// redirect of a form navigation, finding 15): the client's, and each offered `oidc` method's
+/// authorization endpoint (the start answers `303` there).
+fn form_origins(methods: &[SignInMethod], redirect_origin: &str) -> String {
+    let mut origins = vec![redirect_origin.to_owned()];
+    for m in methods.iter().filter(|m| m.is_served() && m.signs_in(INTERNAL)) {
+        if let Some(oidc) = &m.oidc {
+            let origin = crate::oidc::signin::origin_of(&oidc.authorization_endpoint);
+            if !origin.is_empty() && origin != "null" && !origins.contains(&origin) {
+                origins.push(origin);
+            }
+        }
+    }
+    origins.join(" ")
 }
 
 impl Default for Pages {
@@ -289,36 +332,80 @@ impl Pages {
         shown.sort_by(|a, b| a.position.cmp(&b.position).then_with(|| a.name.cmp(&b.name)));
         shown
             .into_iter()
-            .map(|m| {
-                let label = self
-                    .texts
-                    .data(&format!("label.auth-methods.{}.label", m.name))
-                    .map(str::to_owned)
-                    .or_else(|| m.label.clone())
-                    .unwrap_or_else(|| self.texts.text(&format!("{METHOD_LABEL_PREFIX}{}", m.kind)));
-                Section {
-                    name: m.name.clone(),
-                    kind: m.kind.clone(),
-                    label,
-                }
+            .map(|m| Section {
+                name: m.name.clone(),
+                kind: m.kind.clone(),
+                label: self.method_label(m),
             })
             .collect()
+    }
+
+    /// A method's label: its label row, else the row's label, else the kind's packaged copy (an
+    /// `oidc` method's names its provider's `displayName`).
+    pub fn method_label(&self, m: &SignInMethod) -> String {
+        self.texts
+            .data(&format!("label.auth-methods.{}.label", m.name))
+            .map(str::to_owned)
+            .or_else(|| m.label.clone())
+            .unwrap_or_else(|| match &m.oidc {
+                Some(oidc) => self.texts.message(&Message::with(
+                    OIDC_LABEL,
+                    vec![("provider", oidc.display_name.clone())],
+                )),
+                None => self.texts.text(&format!("{METHOD_LABEL_PREFIX}{}", m.kind)),
+            })
     }
 
     /// The sign-in page (`200`): one section per offered method of `methods` (the sign-in data's),
     /// the password section holding 09a's form; `#no-method` when none is offered.
     pub fn sign_in(&self, methods: &[SignInMethod], form: &SignInForm<'_>, redirect_origin: &str) -> Response {
+        let federation_failed = form.federation_failed.map(|name| {
+            let method = methods
+                .iter()
+                .find(|m| m.name == name)
+                .map_or_else(|| name.to_owned(), |m| self.method_label(m));
+            self.texts
+                .message(&Message::with(FEDERATION_FAILED, vec![("method", method)]))
+        });
         let html = self.render(
             "signin.html",
             context! {
                 style => self.style,
                 methods => self.sections(methods),
                 action => form.action,
+                start_action => form.start_action,
                 auth_request => form.auth_request,
                 authorize_url => form.authorize_url,
                 login_hint => form.login_hint,
                 failed => form.failed,
                 expired => form.expired,
+                federation_failed,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(form_origins(methods, redirect_origin)),
+        )
+    }
+
+    /// The link confirmation (`200`; kn-dev spec p5/06 C12): one password field, the user's
+    /// masked email. Its `form-action` is `'self'` and the client's origin: a confirmed link
+    /// redirects to the client.
+    pub fn federation_confirm(&self, form: &ConfirmForm<'_>, redirect_origin: &str) -> Response {
+        let text = self.texts.message(&Message::with(
+            FEDERATION_CONFIRM_TEXT,
+            vec![("email", form.email.to_owned())],
+        ));
+        let html = self.render(
+            "federation-confirm.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                link_request => form.link_request,
+                text,
+                failed => form.failed,
             },
         );
         self.page(
@@ -859,8 +946,10 @@ mod tests {
             label: None,
             position,
             user_types: user_types.iter().map(|t| (*t).to_owned()).collect(),
+            profiles: None,
             provider: None,
             mfa: json!({ "required": "never" }),
+            oidc: None,
         }
     }
 
@@ -1228,6 +1317,9 @@ mod tests {
             crate::password::policy::TOO_LONG,
             crate::password::policy::TOO_COMMON,
             crate::password::policy::PERSONAL_DATA,
+            OIDC_LABEL,
+            FEDERATION_FAILED,
+            FEDERATION_CONFIRM_TEXT,
         ];
         for key in constants {
             assert!(copy::packaged().contains_key(key.0), "{}", key.0);

@@ -12,6 +12,7 @@
     "db",
     "events",
     "export",
+    "federation",
     "flows",
     "formula",
     "history",

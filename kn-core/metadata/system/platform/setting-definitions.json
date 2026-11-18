@@ -5894,6 +5894,54 @@
         "tier"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "federation.discovery.timeout-ms",
+      "label": "OIDC discovery timeout",
+      "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",
+      "category": "federation",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "federation.discovery.max-bytes",
+      "label": "OIDC discovery document size",
+      "description": "The largest discovery document read, in bytes; a larger one fails UNEXPECTED_ANSWER (kn-dev spec p5/06 C4).",
+      "category": "federation",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 1048576
+      },
+      "default": 262144,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "federation.discovery.min-interval-seconds",
+      "label": "OIDC rediscovery cooldown",
+      "description": "How long after a requested discovery of a provider another POST /api/oidc-provider-discoveries for it answers 429 OIDC_DISCOVERY_TOO_SOON (kn-dev spec p5/06 C4).",
+      "category": "federation",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 3600
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

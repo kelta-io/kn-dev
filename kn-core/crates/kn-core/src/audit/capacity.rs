@@ -182,7 +182,8 @@ mod tests {
                 "connected-app-principal.retired",
                 "connected-app.secret-deleted",
                 "connected-app.grant-revoked",
-                "connected-app.grants-revoked"
+                "connected-app.grants-revoked",
+                "federated-identity.unlinked"
             ]
         );
     }

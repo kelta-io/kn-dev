@@ -72,7 +72,8 @@ has the field. The marked spot is `audit::events::sign_in_succeeded`.
 - `tenant_name`
 - `brand`: `brand.html`, the logo or the tenant name
 
-The sign-in page shows one `section.method` per served kind (`password` today) whose
+The sign-in page shows one `section.method` per served kind (`password`, and `oidc` with a ready
+provider, kn-dev spec p5/06) whose
 `userTypes` holds `INTERNAL`. Sections are ordered by `position`, then `name`, with a
 `.method-divider` between two of them. The password section holds 09a's form byte for byte. With
 no section, `#no-method` shows. A section's label is taken from the first of these that exists:
@@ -80,6 +81,17 @@ no section, `#no-method` shows. A section's label is taken from the first of the
 1. the `label.auth-methods.<name>.label` row
 2. the row's `label`
 3. `sign-in.method.<kind>`
+
+An `oidc` section is a form posting to `I/federation/start` (`auth_request`, `authorize_url`,
+`method`) with one button, `method-<name>-submit` (`.btn-secondary`), labelled
+`sign-in.method.oidc` with `{provider}` the provider's `displayName`. A refused callback renders
+the page with `#federation-failed` naming that method (`SignInForm.federation_failed`). The CSP's
+`form-action` lists each oidc method's authorization endpoint origin (`form_origins`), since the
+start answers `303` there.
+
+The federation confirmation page (`Pages::federation_confirm`, `templates/federation-confirm.html`,
+`ConfirmForm`) shows the user's masked email (`a***@domain`) and one password field, posts to
+`I/federation/confirm` with the hidden `link_request`, and shows an alert after a wrong password. `.claude/docs/federation.md` has the flow.
 
 ## Theme
 

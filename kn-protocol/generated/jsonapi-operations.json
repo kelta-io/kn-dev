@@ -2267,6 +2267,20 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/oidc-provider-discoveries",
+      "operationId": "createOidcProviderDiscovery",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/oidc-provider-discoveries.yaml",
+      "noLocation": "An accepted request to discover again; the result is the provider row's discovery attributes, not a resource of its own."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/port-calls",
       "operationId": "createPortCall",
       "caller": "member",
@@ -2959,6 +2973,36 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/identity/connected-apps.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/federated-identities",
+      "operationId": "listFederatedIdentities",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[user]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/federated-identities.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/federated-identities/{id}",
+      "operationId": "deleteFederatedIdentity",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/federated-identities.yaml"
     },
     {
       "server": "{issuer}",

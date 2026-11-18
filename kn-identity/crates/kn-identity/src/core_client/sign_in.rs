@@ -23,8 +23,11 @@ pub const INTERNAL: &str = "INTERNAL";
 /// The `password` kind, the only kind this release serves.
 pub const PASSWORD_KIND: &str = "password";
 
+/// The `oidc` kind (kn-dev spec p5/06): a federated sign-in at an external OpenID Provider.
+pub const OIDC_KIND: &str = "oidc";
+
 /// The kinds this release renders a section for and checks at the post.
-pub const SERVED_KINDS: [&str; 1] = [PASSWORD_KIND];
+pub const SERVED_KINDS: [&str; 2] = [PASSWORD_KIND, OIDC_KIND];
 
 /// One tenant's sign-in data (kn-protocol `schemas/internal/sign-in-data.v1`). Unknown members
 /// are ignored: a later minor version may add optional ones.
@@ -80,10 +83,48 @@ pub struct SignInMethod {
     pub position: u32,
     /// The user types it signs in.
     pub user_types: Vec<String>,
+    /// The profiles it is offered to; `None` offers it to every profile (kn-dev spec p5/06 C15).
+    #[serde(default)]
+    pub profiles: Option<Vec<String>>,
     /// The provider row's name, for a kind that needs one.
     pub provider: Option<String>,
     /// The MFA rule (served by slice 05).
     pub mfa: serde_json::Value,
+    /// An `oidc` method's provider, ready (kn-dev spec p5/06 → Sign-in data).
+    #[serde(default)]
+    pub oidc: Option<OidcProvider>,
+}
+
+/// The provider an `oidc` method names (kn-protocol `sign-in-data.v1` `$defs/oidc`): its settings
+/// and discovered endpoints. No secret: the client secret is opened through core's capability
+/// `identity.oidc-client` once per callback.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcProvider {
+    /// The button's `{provider}`.
+    pub display_name: String,
+    /// The provider's issuer (the ID token's `iss`, byte for byte).
+    pub issuer: String,
+    /// This tenant's client id at the provider.
+    pub client_id: String,
+    /// The scopes asked, `openid` among them.
+    pub scopes: Vec<String>,
+    /// `verified-email`, `confirm-password` or `never`.
+    pub link_rule: String,
+    /// `claim` (trust `email_verified`) or `asserted` (every email is verified).
+    pub email_trust: String,
+    /// Where the start sends the browser.
+    pub authorization_endpoint: String,
+    /// The token request's endpoint.
+    pub token_endpoint: String,
+    /// The provider's keys.
+    pub jwks_uri: String,
+    /// `client_secret_basic` or `client_secret_post`.
+    pub token_endpoint_auth_method: String,
+    /// The ID token algorithms accepted (`RS256`, `PS256`, `ES256`).
+    pub id_token_signing_algs: Vec<String>,
+    /// RFC 9207: the callback must carry `iss`.
+    pub iss_parameter_supported: bool,
 }
 
 impl SignInMethod {
@@ -92,9 +133,19 @@ impl SignInMethod {
         self.user_types.iter().any(|t| t == user_type)
     }
 
-    /// Whether this release serves its kind.
+    /// Whether this release serves its kind (an `oidc` method only with its provider).
     pub fn is_served(&self) -> bool {
-        SERVED_KINDS.contains(&self.kind.as_str())
+        SERVED_KINDS.contains(&self.kind.as_str()) && (self.kind != OIDC_KIND || self.oidc.is_some())
+    }
+
+    /// Whether it is offered to a user of `user_type` whose profile is `profile` (kn-dev spec p5/02
+    /// C12, p5/06 C15): the type is in `userTypes`, and `profiles` is absent or holds the profile.
+    pub fn offers(&self, user_type: &str, profile: Option<&str>) -> bool {
+        self.signs_in(user_type)
+            && self
+                .profiles
+                .as_ref()
+                .is_none_or(|names| profile.is_some_and(|p| names.iter().any(|n| n == p)))
     }
 
     /// The seeded `password` row (core's package seed: `INTERNAL` and `PORTAL`), for tests.
@@ -106,8 +157,10 @@ impl SignInMethod {
             label: None,
             position: 100,
             user_types: vec![INTERNAL.to_owned(), "PORTAL".to_owned()],
+            profiles: None,
             provider: None,
             mfa: serde_json::json!({ "required": "never" }),
+            oidc: None,
         }
     }
 }
@@ -119,6 +172,15 @@ impl SignInData {
         self.methods
             .iter()
             .find(|m| m.kind == PASSWORD_KIND && m.signs_in(INTERNAL))
+    }
+
+    /// The enabled `oidc` method `name` offered to `INTERNAL` users, with its ready provider
+    /// (kn-dev spec p5/06 → Start step 2, Callback step 6).
+    pub fn oidc_method(&self, name: &str) -> Option<(&SignInMethod, &OidcProvider)> {
+        self.methods
+            .iter()
+            .filter(|m| m.name == name && m.kind == OIDC_KIND && m.signs_in(INTERNAL))
+            .find_map(|m| m.oidc.as_ref().map(|p| (m, p)))
     }
 }
 
@@ -264,5 +326,33 @@ mod tests {
         .unwrap();
         assert_eq!(data.methods, vec![SignInMethod::seeded_password()]);
         assert!(data.password_method().is_some());
+    }
+
+    /// kn-protocol `sign-in-data.v1` v1.1 (kn-dev spec p5/06): `profiles` on every method and the
+    /// `oidc` object on an oidc method; `offers` checks the type and the profiles.
+    #[test]
+    fn reads_an_oidc_method_and_its_profiles() {
+        let data: SignInData = serde_json::from_str(
+            r#"{"tenantId":"019a4b2c-3d4e-7f50-8a61-000000000001","seeded":true,
+            "methods":[{"name":"acme-sso","kind":"oidc","label":null,"position":50,
+            "userTypes":["INTERNAL"],"profiles":["Standard"],"provider":"acme","mfa":{"required":"never"},
+            "oidc":{"displayName":"Acme SSO","issuer":"https://login.example.com/acme","clientId":"kelta",
+            "scopes":["email","openid","profile"],"linkRule":"confirm-password","emailTrust":"claim",
+            "authorizationEndpoint":"https://login.example.com/acme/authorize",
+            "tokenEndpoint":"https://login.example.com/acme/token","jwksUri":"https://login.example.com/acme/jwks",
+            "tokenEndpointAuthMethod":"client_secret_basic","idTokenSigningAlgs":["RS256"],
+            "issParameterSupported":true}}],
+            "theme":null,"locale":"en","messages":{}}"#,
+        )
+        .unwrap();
+        let (method, provider) = data.oidc_method("acme-sso").unwrap();
+        assert!(method.is_served());
+        assert_eq!(provider.client_id, "kelta");
+        assert!(method.offers(INTERNAL, Some("Standard")));
+        assert!(!method.offers(INTERNAL, Some("Other")));
+        assert!(!method.offers(INTERNAL, None));
+        assert!(!method.offers("PORTAL", Some("Standard")));
+        assert!(data.oidc_method("password").is_none());
+        assert!(data.password_method().is_none());
     }
 }

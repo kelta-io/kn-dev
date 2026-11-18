@@ -12640,7 +12640,7 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A password check passed: the code flow continued, or direct login answered.",
+          "description": "A password check or a federated sign-in passed: the code flow continued, or direct login answered.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
@@ -12656,8 +12656,15 @@
               "method": {
                 "enum": [
                   "password",
-                  "direct-login"
+                  "direct-login",
+                  "federation"
                 ],
+                "type": "string"
+              },
+              "provider": {
+                "description": "On a federated sign-in: the oidc-providers row's name (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
                 "type": "string"
               }
             },
@@ -12683,10 +12690,32 @@
         {
           "audit": true,
           "category": "sign-in",
-          "description": "A password check failed and its outcome write committed. Failures other than a wrong password are coalesced: a first event at once, a closed event with the count when the window ends.",
+          "description": "A password check or a federated sign-in failed and its outcome write committed. Failures with no user, and other than a wrong password, are coalesced: a first event at once, a closed event with the count when the window ends.",
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "authMethod": {
+                "description": "The auth-methods row, when known (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "check": {
+                "description": "On id-token-invalid: the first ID token check that failed (kn-dev spec p5/06 C9).",
+                "enum": [
+                  "alg",
+                  "signature",
+                  "iss",
+                  "aud",
+                  "azp",
+                  "exp",
+                  "iat",
+                  "nonce",
+                  "auth_time",
+                  "sub"
+                ],
+                "type": "string"
+              },
               "coalescing": {
                 "additionalProperties": false,
                 "properties": {
@@ -12726,6 +12755,26 @@
                 ],
                 "type": "object"
               },
+              "idpError": {
+                "description": "On idp-error: the provider's error code when it is one of RFC 6749 4.1.2.1's, else other. error_description is never read.",
+                "enum": [
+                  "invalid_request",
+                  "unauthorized_client",
+                  "access_denied",
+                  "unsupported_response_type",
+                  "invalid_scope",
+                  "server_error",
+                  "temporarily_unavailable",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "provider": {
+                "description": "A federated sign-in's oidc-providers row (kn-dev spec p5/06 C17).",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
               "reason": {
                 "enum": [
                   "wrong-password",
@@ -12734,7 +12783,20 @@
                   "inactive-user",
                   "locked",
                   "stale-credential",
-                  "method-not-offered"
+                  "method-not-offered",
+                  "federation-state-invalid",
+                  "idp-mix-up",
+                  "idp-error",
+                  "idp-token-refused",
+                  "id-token-invalid",
+                  "provider-unavailable",
+                  "email-unverified",
+                  "no-account",
+                  "link-not-allowed",
+                  "already-linked",
+                  "grant-holder",
+                  "user-not-active",
+                  "link-confirm-failed"
                 ],
                 "type": "string"
               },
@@ -18251,6 +18313,99 @@
           "since": "p5/08",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.connected-app.grants-revoked"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, or the user's password (kn-dev spec p5/06 C11, C12). The subject is never in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "federatedIdentityId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "via": {
+                "enum": [
+                  "verified-email",
+                  "confirm-password"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "federatedIdentityId",
+              "provider",
+              "via"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated identity linked",
+          "lane": "ordinary",
+          "name": "federated-identity.linked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-identity.linked"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A federated identity was removed, by its user or an admin; the sessions it opened ended (kn-dev spec p5/06 C14). The subject is never in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "federatedIdentityId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "provider": {
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "reason": {
+                "enum": [
+                  "self",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "federatedIdentityId",
+              "provider",
+              "reason",
+              "sessionsEnded"
+            ],
+            "type": "object"
+          },
+          "displayName": "Federated identity unlinked",
+          "lane": "containment",
+          "name": "federated-identity.unlinked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/06",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.federated-identity.unlinked"
         }
       ]
     },
@@ -18324,6 +18479,7 @@
         "db",
         "events",
         "export",
+        "federation",
         "flows",
         "formula",
         "history",
@@ -20803,6 +20959,57 @@
             "ref": "core.auth-methods.edit"
           },
           "title": "Sign-in method"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "description": "External identity providers people can sign in with, and their discovery status",
+          "enabled": true,
+          "icon": "key",
+          "name": "core.oidc-providers",
+          "path": "/oidc-providers",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "setupCategory": "administration",
+          "sortOrder": 35,
+          "target": {
+            "kind": "view",
+            "ref": "core.oidc-providers"
+          },
+          "title": "OIDC providers"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.oidc-providers.new",
+          "path": "/oidc-providers/new",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.oidc-providers.new"
+          },
+          "title": "New OIDC provider"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.oidc-providers.edit",
+          "path": "/oidc-providers/:id",
+          "permissions": [
+            "MANAGE_USERS"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.oidc-providers.edit"
+          },
+          "title": "OIDC provider"
         },
         {
           "area": "setup",
@@ -31607,6 +31814,110 @@
                 "id": "record-list",
                 "kind": "component",
                 "props": {
+                  "collection": "oidc-providers",
+                  "columns": [
+                    "name",
+                    "displayName",
+                    "issuer",
+                    "discoveryStatus",
+                    "discoveryError",
+                    "discoveredAt"
+                  ],
+                  "routes": {
+                    "detail": "core.oidc-providers.edit",
+                    "list": "core.oidc-providers",
+                    "new": "core.oidc-providers.new"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-list"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The external OpenID Connect providers of this workspace and whether each is ready.",
+          "displayName": "OIDC providers",
+          "name": "core.oidc-providers",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "oidc-providers",
+                  "listRoute": "core.oidc-providers",
+                  "mode": "new",
+                  "newRoute": "core.oidc-providers.new",
+                  "recordRoute": "core.oidc-providers.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The OIDC provider form.",
+          "displayName": "New OIDC provider",
+          "name": "core.oidc-providers.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "editor",
+                "kind": "component",
+                "props": {
+                  "configType": "oidc-providers",
+                  "id": {
+                    "$route": "id"
+                  },
+                  "listRoute": "core.oidc-providers",
+                  "newRoute": "core.oidc-providers.new",
+                  "recordRoute": "core.oidc-providers.edit"
+                },
+                "slots": {},
+                "type": "kn.config-editor"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "One OIDC provider: its form, its redirect URI, its discovery status and its history.",
+          "displayName": "OIDC provider",
+          "name": "core.oidc-providers.edit",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-list",
+                "kind": "component",
+                "props": {
                   "collection": "connected-apps",
                   "columns": [
                     "name",
@@ -38965,7 +39276,7 @@
       ]
     },
     {
-      "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.",
+      "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
       "displayField": "label",
       "displayName": "Sign-in methods",
       "fieldGrants": false,
@@ -38985,7 +39296,8 @@
           "access": true,
           "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable.",
           "enum": [
-            "password"
+            "password",
+            "oidc"
           ],
           "name": "kind",
           "required": true,
@@ -39032,8 +39344,11 @@
         },
         {
           "access": true,
-          "description": "The natural key of the provider row a kind that needs one names. Null for every kind that needs none.",
+          "description": "The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted.",
           "name": "provider",
+          "reference": {
+            "collection": "oidc-providers"
+          },
           "type": "STRING",
           "validation": {
             "maxLength": 100
@@ -39048,6 +39363,13 @@
           "name": "mfa",
           "required": true,
           "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "description": "The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it.",
+          "name": "profiles",
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
           "type": "JSON"
         }
       ],
@@ -39299,6 +39621,201 @@
       "table": "connected_app",
       "writePermission": [
         "MANAGE_CONNECTED_APPS"
+      ]
+    },
+    {
+      "description": "External OpenID Connect identity providers a tenant's users may sign in with (kn-dev spec p5/06): one issuer and this tenant's client registration at it each. The client secret is a vault credential of type oidc-client that the row names; the endpoints come from OIDC Discovery of the issuer, fetched after each save. A provider is offered only through an enabled auth-methods row of kind oidc, and only while it is ready (discovered).",
+      "displayField": "displayName",
+      "displayName": "OIDC providers",
+      "fieldGrants": false,
+      "fields": [
+        {
+          "description": "The natural key: an auth-methods row's provider names it, and the redirect URI ends with it. Immutable.",
+          "name": "name",
+          "required": true,
+          "type": "STRING",
+          "unique": true,
+          "validation": {
+            "maxLength": 63,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          }
+        },
+        {
+          "description": "The admin's name for the provider, plain text; the sign-in button's default label says Continue with it.",
+          "name": "displayName",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        {
+          "access": true,
+          "description": "The provider's issuer identifier: an https URL with a host and no userinfo, query or fragment. Stored as written and compared byte for byte with the discovery document's and the ID token's iss. Unique per tenant. A change clears the discovered endpoints until a new discovery succeeds.",
+          "name": "issuer",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        {
+          "access": true,
+          "description": "This tenant's client_id at the provider, without control characters.",
+          "name": "clientId",
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 255,
+            "minLength": 1
+          }
+        },
+        {
+          "access": true,
+          "description": "The name of the tenant credential of type oidc-client that holds the client secret, bound to this issuer and clientId. A credential a provider names cannot be deleted.",
+          "name": "credential",
+          "reference": {
+            "collection": "credentials"
+          },
+          "required": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "default": [
+            "email",
+            "openid",
+            "profile"
+          ],
+          "description": "The scopes asked for: 1-20 unique RFC 6749 scope tokens holding openid, sorted on write.",
+          "name": "scopes",
+          "required": true,
+          "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/oidc-provider-scopes.v1.schema.json",
+          "type": "JSON"
+        },
+        {
+          "access": true,
+          "default": "confirm-password",
+          "description": "Whether, and on what proof, an identity of this provider that is not linked yet may be linked to an existing user with its verified email: at once (verified-email), after the user's own password (confirm-password), or never.",
+          "enum": [
+            "verified-email",
+            "confirm-password",
+            "never"
+          ],
+          "name": "linkRule",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "access": true,
+          "default": "claim",
+          "description": "claim: the ID token's email_verified must be true. asserted: the admin states this provider only issues addresses it verified, for providers that send no email_verified.",
+          "enum": [
+            "claim",
+            "asserted"
+          ],
+          "name": "emailTrust",
+          "required": true,
+          "type": "STRING"
+        },
+        {
+          "default": "pending",
+          "description": "The last discovery attempt's outcome. Written by discovery only.",
+          "enum": [
+            "pending",
+            "discovered",
+            "error"
+          ],
+          "name": "discoveryStatus",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The last failed discovery's code (DESTINATION_BLOCKED, UNREACHABLE, TIMEOUT, TLS_FAILED, UNEXPECTED_ANSWER, ISSUER_MISMATCH, UNSUPPORTED), else null.",
+          "name": "discoveryError",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 63
+          }
+        },
+        {
+          "description": "When the endpoints were fetched from the current issuer's discovery document; null while the provider is not ready.",
+          "name": "discoveredAt",
+          "systemMaintained": true,
+          "type": "DATETIME"
+        },
+        {
+          "description": "From the discovery document of the current issuer; null while not ready.",
+          "name": "authorizationEndpoint",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "From the discovery document of the current issuer; null while not ready.",
+          "name": "tokenEndpoint",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "From the discovery document of the current issuer; null while not ready.",
+          "name": "jwksUri",
+          "systemMaintained": true,
+          "type": "STRING",
+          "validation": {
+            "maxLength": 500
+          }
+        },
+        {
+          "description": "How the client authenticates at the token endpoint, chosen from the document (client_secret_basic first).",
+          "enum": [
+            "client_secret_basic",
+            "client_secret_post"
+          ],
+          "name": "tokenEndpointAuthMethod",
+          "systemMaintained": true,
+          "type": "STRING"
+        },
+        {
+          "description": "The document's id_token_signing_alg_values_supported met with RS256, PS256 and ES256, in that order.",
+          "name": "idTokenSigningAlgs",
+          "systemMaintained": true,
+          "type": "JSON"
+        },
+        {
+          "default": false,
+          "description": "The document's authorization_response_iss_parameter_supported (RFC 9207): the callback then requires iss.",
+          "name": "issParameterSupported",
+          "systemMaintained": true,
+          "type": "BOOLEAN"
+        }
+      ],
+      "immutableFields": [
+        "name"
+      ],
+      "name": "oidc-providers",
+      "naturalKey": [
+        "name"
+      ],
+      "readPermission": [
+        "VIEW_SETUP",
+        "MANAGE_USERS",
+        "MANAGE_CREDENTIALS"
+      ],
+      "table": "oidc_provider",
+      "writePermission": [
+        "MANAGE_USERS"
       ]
     },
     {
@@ -45215,6 +45732,54 @@
           "label": "Wasm log lines per minute per tenant",
           "schema": {
             "maximum": 100000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "federation",
+          "default": 5000,
+          "description": "How long one OIDC Discovery fetch of a provider's issuer may take, connection included, before it fails TIMEOUT (kn-dev spec p5/06 C4).",
+          "exposure": "platform",
+          "key": "federation.discovery.timeout-ms",
+          "label": "OIDC discovery timeout",
+          "schema": {
+            "maximum": 30000,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "federation",
+          "default": 262144,
+          "description": "The largest discovery document read, in bytes; a larger one fails UNEXPECTED_ANSWER (kn-dev spec p5/06 C4).",
+          "exposure": "platform",
+          "key": "federation.discovery.max-bytes",
+          "label": "OIDC discovery document size",
+          "schema": {
+            "maximum": 1048576,
+            "minimum": 4096,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "federation",
+          "default": 10,
+          "description": "How long after a requested discovery of a provider another POST /api/oidc-provider-discoveries for it answers 429 OIDC_DISCOVERY_TOO_SOON (kn-dev spec p5/06 C4).",
+          "exposure": "platform",
+          "key": "federation.discovery.min-interval-seconds",
+          "label": "OIDC rediscovery cooldown",
+          "schema": {
+            "maximum": 3600,
             "minimum": 0,
             "type": "integer"
           }

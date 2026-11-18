@@ -1,0 +1,200 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next federated identities
+  version: 1.0.0
+  description: 'kn-identity''s federated-identity routes on the issuer base (kn-dev spec p5/06 C14). A
+
+    federated identity links an external OpenID Provider''s (issuer, `sub`) to one user of the
+
+    tenant; it is made only by proof at sign-in, so no route creates one. A caller reads and
+
+    removes their own identities; with `MANAGE_USERS` (read from core''s principal) any user''s,
+
+    except that a grant holder''s identity (a user with an effective platform-admin grant) is
+
+    removed only by that user or a platform admin. A session or a PAT may call; a service or a
+
+    delegated token is `403`. Another tenant''s identity, or one the caller may not see, is
+
+    `404`. No answer holds the identity''s `subject`. Every answer is `Cache-Control: no-store`.
+
+    Documents are `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+
+    '
+paths:
+  /{slug}/federated-identities:
+    get:
+      operationId: listFederatedIdentities
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: The user's federated identities, oldest first.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - name: filter[user]
+        in: query
+        required: true
+        description: The user's id. The caller's own, or any user's with `MANAGE_USERS`.
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The identities.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/FederatedIdentityResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`filter[user]` is missing or not a uuid, or an unknown filter.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: A service or delegated token.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Another user, and the caller has no `MANAGE_USERS`.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+  /{slug}/federated-identities/{id}:
+    delete:
+      operationId: deleteFederatedIdentity
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: 'Removes the link. The sessions it opened end (with the edge''s revocation markers),
+
+        under the user''s lock, so a federated sign-in racing the delete cannot keep a session of
+
+        it. Audited `federated-identity.unlinked` (`reason` `self` or `admin`).
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Removed.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: A service or delegated token, or a grant holder's identity and the caller is neither that
+            user nor a platform admin.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such identity in the caller's tenant, or another user's and the caller has no `MANAGE_USERS`.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    FederatedIdentityResource:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      - relationships
+      properties:
+        type:
+          const: federated-identities
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+          - provider
+          - issuer
+          - linkedVia
+          - emailAtLink
+          - createdAt
+          - lastSignInAt
+          properties:
+            provider:
+              type: string
+              description: The `oidc-providers` row's `name` that made or last used the link.
+            issuer:
+              type: string
+              maxLength: 500
+            linkedVia:
+              enum:
+              - verified-email
+              - confirm-password
+            emailAtLink:
+              type: string
+              description: The user's email when the link was made.
+            createdAt:
+              type: string
+              format: date-time
+            lastSignInAt:
+              type:
+              - string
+              - 'null'
+              format: date-time
+        relationships:
+          type: object
+          required:
+          - user
+          properties:
+            user:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - id
+                  properties:
+                    type:
+                      const: users
+                    id:
+                      type: string
+                      format: uuid

@@ -29,6 +29,7 @@ mod github;
 pub mod module_platform;
 pub mod module_read;
 mod native;
+pub mod oidc_client;
 pub mod platform;
 pub mod relay;
 pub(crate) mod store;

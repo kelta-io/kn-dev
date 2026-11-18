@@ -996,6 +996,7 @@ impl Pipeline {
         module_host_scope(request.actor, collection)?;
         native_module_scope(request.actor, collection)?;
         connected_apps_scope(request.actor, collection)?;
+        oidc_discovery_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2197,6 +2198,18 @@ fn connected_apps_scope(actor: &Actor, collection: &Collection) -> Result<(), Wr
     }
     Err(WriteError::Forbidden(format!(
         "The connected apps writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p5/06 C4: `OIDC_DISCOVERY`'s scope is closed: it writes `oidc-providers` rows
+/// only (their discovered fields, [`crate::actor::OIDC_DISCOVERY_FIELDS`]).
+fn oidc_discovery_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::OIDC_DISCOVERY) || collection.name() == "oidc-providers" {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The OIDC discovery writer does not write {}",
         collection.name()
     )))
 }

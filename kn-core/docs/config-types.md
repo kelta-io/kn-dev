@@ -343,6 +343,66 @@ kn-identity reads the enabled rows through `GET /internal/identity/sign-in/{tena
 (`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data). A tenant with no row at all
 answers `seeded: false` and logs `ERROR` `auth-methods.unseeded`.
 
+## OIDC providers (p5/06)
+
+`oidc-providers` is a config type keyed by `name` (immutable), read with `VIEW_SETUP`,
+`MANAGE_USERS` or `MANAGE_CREDENTIALS` and written with `MANAGE_USERS`. `MANAGE_CREDENTIALS` reads
+it because the reference guard reads a provider's `credential` on a credential's create and
+delete: without it, a credentials manager who cannot see setup could no longer write a credential
+(the hook-closure rule, spec p2/24). `VIEW_CREDENTIALS` alone, which Standard User holds, does not
+read it. The row shows nothing the
+`oidc-client` credential's own properties do not. `issuer`, `clientId`, `credential`, `linkRule` and
+`emailTrust` are access attributes. A row is one external OpenID Provider: its `issuer`, this
+tenant's `clientId` there, the `credential` (type `oidc-client`) that holds the client secret,
+`scopes`, `linkRule` and `emailTrust`. The discovered fields (`discoveryStatus`, `discoveryError`,
+`discoveredAt`, `authorizationEndpoint`, `tokenEndpoint`, `jwksUri`, `tokenEndpointAuthMethod`,
+`idTokenSigningAlgs`, `issParameterSupported`) are system-maintained: only
+`PlatformWriter::OIDC_DISCOVERY` writes them. The computed attribute `redirectUri`
+(`kn_core::federation::RedirectUri`) is `{issuer base}/{slug}/federation/callback/{name}`, null
+without an issuer base.
+
+- `oidc-provider-rules` (`core_metadata::oidc_providers`) sorts `scopes`; checks `issuer` (an
+  `https` URL with a host and no userinfo, query or fragment, stored as written:
+  `OIDC_PROVIDER_ISSUER_INVALID`), `clientId` (no control character:
+  `OIDC_PROVIDER_CLIENT_ID_INVALID`), `scopes` (`oidc-provider-scopes.v1`, holding `openid`:
+  `OIDC_PROVIDER_SCOPE_OPENID`) and the credential's type (`OIDC_PROVIDER_CREDENTIAL_TYPE`), each
+  `400`; and `409 OIDC_PROVIDER_DUPLICATE_ISSUER` (`meta.existing`) for a second row with the same
+  issuer (migration `0097`'s unique index is the backstop). An issuer change clears the discovered
+  fields and sets `discoveryStatus` `pending`, so the row is not ready until a discovery of the new
+  issuer succeeds.
+- `oidc-discovery` (`kn_core::federation`, an effect) enqueues the queue job
+  `core.oidc-discovery` (`{providerId, issuer}`) in the write's transaction on a create and on an
+  issuer change. The job fetches `{issuer}/.well-known/openid-configuration` through `kn-egress`
+  with the `net.egress.*` policy (`federation.discovery.timeout-ms`, `federation.discovery.max-bytes`),
+  outside any transaction, judges it (`issuer` byte for byte, `https` endpoints, `code` in
+  `response_types_supported`, `S256` when the document lists methods, the signing algorithms met
+  with `RS256`, `PS256`, `ES256`, `client_secret_basic` then `client_secret_post`), and writes the
+  result as `OIDC_DISCOVERY` only while the row's issuer is still the one it fetched (else it counts
+  `stale` and drops it). A failure writes `discoveryStatus: error` and the code and keeps the last
+  good endpoints; `UNREACHABLE`, `TIMEOUT` and a `5xx` retry (3 attempts, 5 s backoff). Counter:
+  `kn.identity.oidc_discoveries{outcome}`.
+- `POST /{slug}/api/oidc-provider-discoveries` (`kn_core::federation`) asks for a discovery again:
+  the caller needs read and update access to the named row; a second request within
+  `federation.discovery.min-interval-seconds` is `429 OIDC_DISCOVERY_TOO_SOON` with `Retry-After`
+  (the cooldown lives in `oidc_provider_state`). The answer is `202` with `data: null` and
+  `meta.discoveryStatus: "pending"`.
+
+An `oidc` `auth-methods` row names a provider (`AUTH_METHOD_PROVIDER_REQUIRED` without one); a
+provider a method names, the credential a provider names and a profile a method's `profiles` names
+cannot be deleted (the reference guard's `409 IN_USE`; `profiles`' names are `by: key` references
+of `auth-method-profiles.v1`). `auth-methods.profiles` (1–100 names, sorted, each an existing
+profile: `AUTH_METHOD_PROFILE_UNKNOWN`) limits a method to those profiles. The lockout guard counts a method as usable only when it is enabled for `INTERNAL`, its
+provider (if any) is ready and its credential is active with a secret, and its `profiles` (if any)
+names a profile holding `MANAGE_USERS` that an `ACTIVE` `INTERNAL` user holds. It runs on every
+write of `auth-methods`, `oidc-providers`, `credentials`, `profiles`, `profile-system-permissions`,
+`permissions` and `users` (`auth_methods::guard`), strictly when `auth-methods` is written and
+only for a seeded tenant otherwise; migration `0097`'s deferred triggers on those tables are the
+backstop.
+
+kn-identity reads the client secret through the capability `identity.oidc-client`
+(`docs/vault.md`) and a provider's sign-in data through the `oidc` member of each `oidc` method in
+`GET /internal/identity/sign-in/{tenantId}` (`docs/ui-routes.md` → Sign-in data).
+
 ## Connected apps (p5/08)
 
 `connected-apps` is a config type keyed by `name` (`clientType` immutable; `type` is a JSON:API

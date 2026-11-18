@@ -1,7 +1,7 @@
 {
   "name": "auth-methods",
   "displayName": "Sign-in methods",
-  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types, and the MFA rule each applies (kn-dev spec p5/02). Only served kinds, user types and MFA rules can be saved; at least one enabled INTERNAL method is kept at every commit.",
+  "description": "How a tenant's users sign in: which methods the sign-in page offers, in what order, under what label, for which user types and profiles, and the MFA rule each applies (kn-dev spec p5/02, p5/06). Only served kinds, user types and MFA rules can be saved; at least one usable INTERNAL method that a MANAGE_USERS user can reach is kept at every commit.",
   "table": "auth_method",
   "fieldGrants": false,
   "naturalKey": [
@@ -36,7 +36,8 @@
       "type": "STRING",
       "required": true,
       "enum": [
-        "password"
+        "password",
+        "oidc"
       ],
       "access": true,
       "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable."
@@ -87,7 +88,10 @@
         "maxLength": 100
       },
       "access": true,
-      "description": "The natural key of the provider row a kind that needs one names. Null for every kind that needs none."
+      "description": "The natural key of the oidc-providers row an oidc method signs in with (required for oidc). Null for every kind that needs none. A provider a method names cannot be deleted.",
+      "reference": {
+        "collection": "oidc-providers"
+      }
     },
     {
       "name": "mfa",
@@ -99,6 +103,13 @@
       "access": true,
       "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-mfa.v1.schema.json",
       "description": "The MFA rule after this method: never, always, or for the named profiles. Only served rules can be saved."
+    },
+    {
+      "name": "profiles",
+      "type": "JSON",
+      "access": true,
+      "schema": "https://schemas.kelta.io/kn-protocol/schemas/identity/auth-method-profiles.v1.schema.json",
+      "description": "The profiles this method is offered to (1-100 unique names, sorted on write); null offers it to every profile. A user of another profile cannot sign in with it."
     }
   ]
 }

@@ -463,14 +463,14 @@ pub async fn reset(
             }
         }
     }
-    // Kn-dev spec p5/02 C3: the lockout guard, once, when the reset wrote a sign-in method.
-    if outcome
+    // Kn-dev spec p5/02 C3, p5/06: the lockout guard, once, when the reset wrote a type it reads.
+    let written: Vec<String> = outcome
         .items
         .iter()
-        .any(|i| i.config_type == crate::auth_methods::COLLECTION && i.action != ResetAction::Unchanged)
-    {
-        crate::auth_methods::lockout(tx).await?;
-    }
+        .filter(|i| i.action != ResetAction::Unchanged)
+        .map(|i| i.config_type.clone())
+        .collect();
+    crate::auth_methods::guard(tx, written.iter().map(String::as_str)).await?;
     outcome
         .items
         .sort_by(|a, b| (&a.config_type, &a.key).cmp(&(&b.config_type, &b.key)));

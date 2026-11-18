@@ -505,6 +505,11 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         "collections/connected-apps.json",
         include_str!("../../../metadata/system/collections/connected-apps.json"),
     ),
+    // Kn-dev spec p5/06: the tenant's external OpenID Providers.
+    (
+        "collections/oidc-providers.json",
+        include_str!("../../../metadata/system/collections/oidc-providers.json"),
+    ),
     (
         "platform/tiers.json",
         include_str!("../../../metadata/system/platform/tiers.json"),

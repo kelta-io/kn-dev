@@ -68,6 +68,8 @@ pub(crate) struct StubCore {
     covers: Mutex<HashMap<Uuid, bool>>,
     app_reads: Mutex<Vec<(Uuid, Uuid, Option<Uuid>)>>,
     module_call_keys: Mutex<Vec<u8>>,
+    oidc_secrets: Mutex<HashMap<(Uuid, String), String>>,
+    oidc_secret_reads: AtomicUsize,
 }
 
 /// What the stub answers to the sign-in data read (kn-dev spec p5/02 C7).
@@ -320,6 +322,20 @@ impl StubCore {
         };
         self.put_principal(principal.clone());
         principal
+    }
+
+    /// Stores `secret` as the client secret of `tenant`'s provider `provider` (the
+    /// `identity.oidc-client` capability read, kn-dev spec p5/06 C8).
+    pub(crate) fn put_oidc_secret(&self, tenant: Uuid, provider: &str, secret: &str) {
+        self.oidc_secrets
+            .lock()
+            .unwrap()
+            .insert((tenant, provider.to_owned()), secret.to_owned());
+    }
+
+    /// The capability reads so far.
+    pub(crate) fn oidc_secret_reads(&self) -> usize {
+        self.oidc_secret_reads.load(Ordering::SeqCst)
     }
 
     /// The principal core answers for `user`.
@@ -688,6 +704,25 @@ impl CoreApi for StubCore {
         })
     }
 
+    fn oidc_client_secret<'a>(
+        &'a self,
+        tenant: Uuid,
+        provider: &'a str,
+    ) -> BoxFuture<'a, Result<Secret<String>, CoreError>> {
+        Box::pin(async move {
+            self.oidc_secret_reads.fetch_add(1, Ordering::SeqCst);
+            if *self.failing.lock().unwrap() {
+                return Err(CoreError::Unavailable("stub failing".to_owned()));
+            }
+            self.oidc_secrets
+                .lock()
+                .unwrap()
+                .get(&(tenant, provider.to_owned()))
+                .map(|s| Secret::new(s.clone()))
+                .ok_or(CoreError::NotFound)
+        })
+    }
+
     fn sign_in_data<'a>(
         &'a self,
         tenant: Uuid,
@@ -938,6 +973,15 @@ pub(crate) fn lazy_db() -> Db {
     Db::connect(&database, options).unwrap()
 }
 
+/// The test IdP's CA (kn-egress's test-only fixture: `localhost`), trusted beside the webpki
+/// roots by every harness's federation client.
+pub(crate) const TEST_IDP_CA: &[u8] =
+    include_bytes!("../../../../kn-sdk-rust/crates/kn-egress/tests/fixtures/ca.test-only.pem");
+
+pub(crate) fn test_idp_roots() -> kn_egress::Roots {
+    kn_egress::Roots::with_extra_pem(TEST_IDP_CA).unwrap()
+}
+
 /// A loaded [`Identity`] over `db` and a stub core, with no platform setting values.
 pub(crate) async fn harness(db: Db) -> Harness {
     harness_with(db, Vec::new(), false).await
@@ -1005,6 +1049,7 @@ pub(crate) async fn harness_with_notify(
         clock: clock.clone(),
         pages: Pages::new(),
         sign_in_log: crate::pages::read::Throttle::default(),
+        federation: Arc::new(crate::federation::Client::new(&test_idp_roots()).unwrap()),
     });
     Harness {
         state,

@@ -17,7 +17,17 @@ pub const CONNECTED_APP_METRICS: [&str; 4] = [
     "kn_identity_connected_app_revocations_total",
 ];
 
+/// The federation counters (kn-dev spec p5/06).
+pub const FEDERATION_METRICS: [&str; 3] = [
+    "kn_identity_federated_sign_ins_total",
+    "kn_identity_federated_identities_linked_total",
+    "kn_identity_federated_identities_unlinked_total",
+];
+
 struct Instruments {
+    federated_sign_ins: Counter<u64>,
+    links_made: Counter<u64>,
+    links_removed: Counter<u64>,
     refresh: Counter<u64>,
     grants_revoked: Counter<u64>,
     sessions_ended: Counter<u64>,
@@ -84,6 +94,18 @@ fn instruments() -> &'static Instruments {
             apps_reload_failed: meter
                 .u64_counter(CONNECTED_APP_METRICS[2])
                 .with_description("Failed reloads of a tenant's connected apps")
+                .build(),
+            federated_sign_ins: meter
+                .u64_counter(FEDERATION_METRICS[0])
+                .with_description("Federated sign-in outcomes: succeeded, or the refusal reason")
+                .build(),
+            links_made: meter
+                .u64_counter(FEDERATION_METRICS[1])
+                .with_description("Federated identities linked, by proof")
+                .build(),
+            links_removed: meter
+                .u64_counter(FEDERATION_METRICS[2])
+                .with_description("Federated identities unlinked, by reason (self, admin, anonymized)")
                 .build(),
             app_revocations: meter
                 .u64_counter(CONNECTED_APP_METRICS[3])
@@ -187,6 +209,25 @@ pub fn connected_apps_reload_failed() {
 /// One connected-app grant revoked, by its reason.
 pub fn connected_app_revocation(reason: &'static str) {
     instruments().app_revocations.add(1, &[KeyValue::new("reason", reason)]);
+}
+
+/// One federated sign-in's outcome: `succeeded` or a `sign-in.failed` reason (a closed set).
+pub fn federated_sign_in(outcome: &'static str) {
+    instruments()
+        .federated_sign_ins
+        .add(1, &[KeyValue::new("outcome", outcome)]);
+}
+
+/// A link made (`via` `verified-email` or `confirm-password`).
+pub fn federated_identity_linked(via: &'static str) {
+    instruments().links_made.add(1, &[KeyValue::new("via", via)]);
+}
+
+/// Links removed (`reason` `self`, `admin` or `anonymized`).
+pub fn federated_identities_unlinked(reason: &'static str, count: u64) {
+    instruments()
+        .links_removed
+        .add(count, &[KeyValue::new("reason", reason)]);
 }
 
 #[cfg(test)]

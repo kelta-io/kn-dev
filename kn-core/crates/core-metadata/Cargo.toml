@@ -44,6 +44,7 @@ sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+url.workspace = true
 uuid.workspace = true
 uuid.features = ["v5", "v7"]
 

@@ -738,6 +738,8 @@ async fn fence_reclassifies_each_outcome(pool: PgPoolOptions, connect: PgConnect
                 login: "ada@example.test".to_owned(),
                 user: Some(ada.user_id),
                 client_id: Some(CLIENT.to_owned()),
+                auth_method: None,
+                federation: None,
             };
             let decided = attempt.decide().unwrap();
             let failure = crate::audit::outcome::Failure::Wrong(Box::new(credential));

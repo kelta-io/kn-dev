@@ -42,6 +42,11 @@ pub const BOOTSTRAP_ADMIN_EMAIL: &str = "KN_BOOTSTRAP_ADMIN_EMAIL";
 /// `kn bootstrap`: the first admin's password (optional, secret, read once).
 pub const BOOTSTRAP_ADMIN_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
 
+/// CA certificates the federation client trusts besides the webpki roots, for the token request
+/// and the JWKS fetch (kn-dev spec p5/06 C8): kn-egress's declaration, the one kn-core and
+/// kn-notify read.
+pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
+
 /// Every variable this crate reads, `serve`'s and `kn bootstrap`'s, as data (spec p1/09a §9 item
 /// 1). `required` and `default` describe `serve` in the split topology; the format says where
 /// another command or topology differs. A binary that runs kn-identity passes `&[VARS]` to
@@ -120,6 +125,7 @@ pub const VARS: ServiceVars = ServiceVars {
             secret: true,
             format: "text, read once by kn bootstrap; unset = a claim link instead",
         },
+        kn_egress::EXTRA_CA_VAR,
     ],
 };
 
@@ -232,6 +238,9 @@ pub struct IdentityConfig {
     pub internal_port: Option<u16>,
     /// `KN_IDENTITY_DIRECT_LOGIN_ALLOWED`.
     pub direct_login_allowed: bool,
+    /// The federation client's TLS trust (spec p5/06 C8): the webpki roots plus
+    /// `KN_TLS_EXTRA_CA_FILE`, read once here.
+    pub egress_roots: Arc<kn_egress::Roots>,
 }
 
 impl std::fmt::Debug for IdentityConfig {
@@ -242,6 +251,7 @@ impl std::fmt::Debug for IdentityConfig {
             .field("core_url", &self.core_url.as_str())
             .field("internal_port", &self.internal_port)
             .field("direct_login_allowed", &self.direct_login_allowed)
+            .field("egress_extra_roots", &self.egress_roots.extra().len())
             .finish_non_exhaustive()
     }
 }
@@ -413,7 +423,30 @@ impl IdentityConfig {
                 None
             }
         };
-        match (issuer, keys, hash_key, core_url, internal_port, direct_login_allowed) {
+        let path = raw(vars, EXTRA_CA_FILE)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(std::path::Path::new);
+        let egress_roots = match kn_egress::Roots::from_file(path) {
+            Ok(roots) => Some(roots),
+            Err(e) => {
+                let problem = match e {
+                    kn_egress::RootsError::Read { .. } => "the file cannot be read",
+                    kn_egress::RootsError::Invalid { .. } => "the file holds no usable CA certificate (PEM)",
+                };
+                error(&mut errors, EXTRA_CA_FILE, problem);
+                None
+            }
+        };
+        match (
+            issuer,
+            keys,
+            hash_key,
+            core_url,
+            internal_port,
+            direct_login_allowed,
+            egress_roots,
+        ) {
             (
                 Some(issuer),
                 Some(keys),
@@ -421,6 +454,7 @@ impl IdentityConfig {
                 Some(core_url),
                 Some(internal_port),
                 Some(direct_login_allowed),
+                Some(egress_roots),
             ) if errors.is_empty() => Ok(Self {
                 issuer,
                 keys: Arc::new(keys),
@@ -428,6 +462,7 @@ impl IdentityConfig {
                 core_url,
                 internal_port,
                 direct_login_allowed,
+                egress_roots: Arc::new(egress_roots),
             }),
             _ => Err(ConfigErrors(errors)),
         }
@@ -616,6 +651,7 @@ mod tests {
                 BOOTSTRAP_TENANT_NAME,
                 BOOTSTRAP_ADMIN_EMAIL,
                 BOOTSTRAP_ADMIN_PASSWORD,
+                EXTRA_CA_FILE,
             ]
         );
         let secrets: Vec<&str> = VARS.vars.iter().filter(|v| v.secret).map(|v| v.name).collect();

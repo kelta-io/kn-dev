@@ -17,7 +17,7 @@ vault credential, the `oidc` method, the broker flow to Keycloak, federated iden
 refusal; added 2026-11-17) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
-has run against a stack yet.
+had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
 `support/delegation.ts` and `support/test.ts` for p5/01; `support/issuer.ts` and
@@ -60,6 +60,19 @@ Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
 ```bash
 npm ci && KN_PHASE=5 KN_SLICES=p5/04 ALLOW_MUTATION=1 npx playwright test
 ```
+
+The p5/06 cases also need the test IdP, which both Phase 5 test overlays run
+(`compose/keycloak.yaml`, published on `127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}`), and its
+overlay's admin literals; `scripts/stack-origin.sh` with `KN_PHASE=5` lets the stack reach
+`keycloak:8443`:
+
+```bash
+KN_PHASE=5 KN_SLICES=p5/06 ALLOW_MUTATION=1 KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=keycloak-test-only \
+  npx playwright test tests/oidc-federation.spec.ts
+```
+
+The p5/01 cases' module fixture listens on this machine's port 8443 too: in a run that has both,
+publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://localhost:8445`).
 
 | File | Kind | Spec rows (§6) |
 |---|---|---|

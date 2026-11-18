@@ -27,6 +27,16 @@ transaction's revoked links by `xmin`, so one call covers every path that revoke
 p1/09b step 6: revoke under the user lock, stop if nothing was live, enqueue on `containment`, purge
 the session, commit.
 
+Federation (kn-dev spec p5/06 C17) writes `sign-in.succeeded` with `method` `federation`,
+`authMethod` and `provider`; `sign-in.failed` with a federation reason (`federation::reasons`),
+`provider`, `authMethod`, and `idpError` (an RFC 6749 code or `other`) or `check` (the first failed
+ID token check); `federated-identity.linked` (`via`) and `federated-identity.unlinked`
+(`sessionsEnded`). No entry holds the IdP's subject, a token, the code, the state, the nonce or
+the IdP's `error_description` (`audit::tests::federation_entries_hold_no_secret_or_subject`).
+Federation refusals run in the same detached attempt and floor as the password post
+(`outcome::settle_federation`), coalesced with `provider`, `authMethod`, `idpError` and `check`
+in the window key. A wrong password at the link confirmation is `link-confirm-failed`.
+
 `audit::tests::publish_subjects_cover_exactly_its_entries` keeps `audit::PUBLISH_SUBJECTS` equal to
 the catalog: an install's NATS permissions for kn-identity list those subjects.
 

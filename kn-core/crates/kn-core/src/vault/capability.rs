@@ -5,7 +5,8 @@
 //! no-store`. No handler or layer logs a request or an answer body (kn-service's trace span
 //! records the method, route and request id only), and a refusal logs its reason, never a value.
 //!
-//! Three capabilities are served here. `module.platform-credential` (kn-dev spec p5/17 C18, a
+//! Four capabilities are served here. `identity.oidc-client` (kn-dev spec p5/06 C3, a tenant's
+//! OpenID Provider client secret) is [`super::oidc_client`]. `module.platform-credential` (kn-dev spec p5/17 C18, a
 //! distribution module's own platform credential) is [`super::module_platform`]. `notify.relay` (kn-dev spec p5/12 C7, a tenant's own relay)
 //! is [`super::relay`]. `notify.smtp` is kn-notify's platform relay login: the platform credential
 //! `notify.smtp.credential` names, of type `smtp-login`, only when `notify.smtp.tls` is
@@ -185,6 +186,17 @@ pub async fn read(
             };
             super::relay::read(&state, &request).await
         }
+        // Kn-dev spec p5/06 C3.
+        super::oidc_client::OIDC_CLIENT => {
+            let Some(request) = super::oidc_client::Request::parse(&body) else {
+                return errors(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_PAYLOAD",
+                    "The request body must be exactly {\"tenantId\", \"provider\"}",
+                );
+            };
+            super::oidc_client::read(&state, &request).await
+        }
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => {
             let Some(request) = super::module_platform::Request::parse(&body) else {
                 return errors(
@@ -199,6 +211,7 @@ pub async fn read(
     };
     let capability = match key.as_str() {
         NOTIFY_SMTP => NOTIFY_SMTP,
+        super::oidc_client::OIDC_CLIENT => super::oidc_client::OIDC_CLIENT,
         super::module_platform::MODULE_PLATFORM_CREDENTIAL => super::module_platform::MODULE_PLATFORM_CREDENTIAL,
         _ => super::relay::NOTIFY_RELAY,
     };

@@ -90,6 +90,7 @@ impl ServeConfig {
     /// Identity's config with core's address: the loopback listener, unless `KN_CORE_URL` is set.
     fn identity_on(&self, loopback: &UpstreamUrl) -> IdentityConfig {
         let mut identity = self.identity.clone();
+        identity.egress_roots = Arc::clone(&self.egress_roots);
         if !self.core_url_set {
             identity.core_url = loopback.url().clone();
         }
@@ -258,6 +259,12 @@ where
     // loopback listener, unless KN_CORE_URL is set.
     let placeholder = Url::parse(&format!("http://{}", LOOPBACK.ip())).ok();
     let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
+    // Identity's federation client reads `KN_TLS_EXTRA_CA_FILE` too (spec p5/06 C8); Core reports
+    // it, and `identity_on` hands identity core's roots.
+    let identity = identity.map_err(|mut errors| {
+        errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
+        errors
+    });
     let notify =
         kn_notify::config::Config::from_vars(&all, kn_notify::config::Topology::AllInOne, port, placeholder.clone());
     let observability_core_placeholder = raw(&all, kn_observability::config::CORE_INTERNAL_URL).is_none();

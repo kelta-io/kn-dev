@@ -55,6 +55,16 @@ const SNS_HOST_ENTRY: &str = "sns-fixture:host-gateway";
 const RELAY_FILE: &str = "compose/mailpit-relay.yaml";
 const RELAY_CA: &str = "compose/mailpit-relay/certs/ca.test-only.pem";
 const TEST_CA_BUNDLE: &str = "compose/test-ca-bundle.test-only.pem";
+/// Spec p5/06 → The test IdP: Keycloak's definition, its test-only certificates and its one host.
+const KEYCLOAK_FILE: &str = "compose/keycloak.yaml";
+const KEYCLOAK_CA: &str = "compose/keycloak/certs/ca.test-only.pem";
+const KEYCLOAK: &str = "keycloak";
+/// The Phase 5 test overlays that run Keycloak, with the services each gives the bundle (the split
+/// stack's kn-core replicas have it from compose.split.p4.test.yaml).
+const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
+    ("compose.p5.test.yaml", &[]),
+    ("compose.split.p5.test.yaml", &["kn-identity"]),
+];
 /// The module fixture's one host and the host entry that resolves it on a local test stack.
 const FIXTURE_HOST: &str = "module-fixture";
 const FIXTURE_HOST_ENTRY: &str = "module-fixture:host-gateway";
@@ -1208,6 +1218,13 @@ fn only_the_phase_three_test_overlays_trust_the_stand_ins_ca() {
             assert!(!includes(&file).contains(&STAND_IN_FILE.to_owned()), "{name}");
             continue;
         }
+        if let Some((_, trusting)) = PHASE_FIVE_TEST_OVERLAYS.iter().find(|(overlay, _)| overlay == name) {
+            // Spec p5/06: the same bundle, for the services the Phase 4 overlays leave out
+            // (phase_five_test_overlays_trust_the_bundle_and_include_keycloak).
+            assert_eq!(set_on(&ca), *trusting, "{name}");
+            assert!(!includes(&file).contains(&STAND_IN_FILE.to_owned()), "{name}");
+            continue;
+        }
         let named = mentions_of(&file, STAND_IN_CA)
             .into_iter()
             .chain(mentions_of(&file, "ca.test-only.pem"))
@@ -1341,15 +1358,16 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
     let fixture = std::fs::read_to_string(root().join(FIXTURE_CA)).unwrap();
     let relay = std::fs::read_to_string(root().join(RELAY_CA)).unwrap();
     let sns = std::fs::read_to_string(root().join(SNS_CA)).unwrap();
+    let keycloak = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
     let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
     assert_eq!(
         bundle,
-        format!("{stand_in}{fixture}{relay}{sns}"),
-        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, then {SNS_CA} (compose.p4.test.yaml says how to rebuild it)"
+        format!("{stand_in}{fixture}{relay}{sns}{keycloak}"),
+        "{TEST_CA_BUNDLE} is {STAND_IN_CA}, {FIXTURE_CA}, {RELAY_CA}, {SNS_CA}, then {KEYCLOAK_CA} (compose.p4.test.yaml says how to rebuild it)"
     );
     assert_eq!(
         bundle.matches("-----BEGIN CERTIFICATE-----").count(),
-        4,
+        5,
         "{TEST_CA_BUNDLE}"
     );
     assert!(
@@ -1491,6 +1509,162 @@ fn only_the_phase_five_test_overlay_resolves_the_sns_fixture() {
     assert!(!std::fs::read_to_string(dir).unwrap().contains("PRIVATE KEY"));
 }
 
+/// Spec p5/06 → The test IdP: each Phase 5 test overlay includes Keycloak's one definition, and the
+/// services that call it trust the bundle that holds its CA. `kn` (all-in-one) and the split
+/// stack's kn-core replicas already trust the bundle from the Phase 4 test overlays; the split
+/// overlay gives it to kn-identity, through the config the Phase 4 overlay defines and does not
+/// redefine (so compose.split.p4.gate.yaml's by-content source stays). Keycloak itself: Phase 5,
+/// `quay.io/keycloak/keycloak:26.x` by digest, `start-dev`, HTTPS on 8443 with the committed
+/// test-only leaf, one fixed hostname `https://keycloak:8443`, health on the management port and
+/// only 8443 published, on loopback. Its CA is the bundle's fifth, and no CA key is committed.
+#[test]
+fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
+    for (overlay, trusting) in PHASE_FIVE_TEST_OVERLAYS {
+        let file = load(overlay);
+        assert_eq!(file["x-kn-phase"], serde_json::json!(5), "{overlay}");
+        assert!(
+            includes(&file).contains(&KEYCLOAK_FILE.to_owned()),
+            "{overlay} includes {KEYCLOAK_FILE}"
+        );
+        assert!(
+            file["services"].get(KEYCLOAK).is_none(),
+            "{overlay} defines {KEYCLOAK}: {KEYCLOAK_FILE} is its one definition"
+        );
+        assert!(
+            file.get("configs").and_then(|c| c.get("test-ca-bundle")).is_none(),
+            "{overlay} redefines the bundle's config: the Phase 4 test overlay defines it"
+        );
+        for service in trusting.iter() {
+            let target = env(&file, service, EXTRA_CA_FILE);
+            assert_eq!(
+                stand_in_ca_config(overlay, &file, service),
+                "test-ca-bundle",
+                "{overlay}: {service} trusts the bundle at {target}"
+            );
+        }
+    }
+    // The Phase 4 test overlay before the split one gives both kn-core replicas the bundle.
+    let split_four = load("compose.split.p4.test.yaml");
+    assert_eq!(
+        stand_in_ca_config("compose.split.p4.test.yaml", &split_four, "kn-core"),
+        "test-ca-bundle"
+    );
+    assert_eq!(
+        split_four["configs"]["test-ca-bundle"]["file"]
+            .as_str()
+            .map(|f| f.trim_start_matches("./")),
+        Some(TEST_CA_BUNDLE)
+    );
+    let all_in_one_four = load("compose.p4.test.yaml");
+    assert_eq!(
+        stand_in_ca_config("compose.p4.test.yaml", &all_in_one_four, "kn"),
+        "test-ca-bundle"
+    );
+
+    let shared = load(KEYCLOAK_FILE);
+    assert_eq!(shared["x-kn-phase"], serde_json::json!(5), "{KEYCLOAK_FILE}");
+    assert_eq!(services(&shared), [KEYCLOAK]);
+    let keycloak = &shared["services"][KEYCLOAK];
+    let image = keycloak["image"].as_str().unwrap();
+    assert!(
+        image.starts_with("quay.io/keycloak/keycloak:26.") && image.contains("@sha256:"),
+        "{KEYCLOAK_FILE}: Keycloak 26 by digest, not {image}"
+    );
+    assert!(keycloak.get("build").is_none(), "{KEYCLOAK_FILE} builds nothing");
+    assert_eq!(command(&shared, KEYCLOAK), ["start-dev"]);
+    assert_eq!(env(&shared, KEYCLOAK, "KC_HOSTNAME"), "https://keycloak:8443");
+    assert_eq!(env(&shared, KEYCLOAK, "KC_HTTPS_PORT"), "8443");
+    assert_eq!(env(&shared, KEYCLOAK, "KC_HTTP_ENABLED"), "false");
+    assert_eq!(env(&shared, KEYCLOAK, "KC_HEALTH_ENABLED"), "true");
+    for variable in ["KC_BOOTSTRAP_ADMIN_USERNAME", "KC_BOOTSTRAP_ADMIN_PASSWORD"] {
+        assert!(!env(&shared, KEYCLOAK, variable).is_empty(), "{variable}");
+    }
+    let mounted: Vec<(String, String)> = keycloak["configs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| {
+            let source = m["source"].as_str().unwrap();
+            let file = shared["configs"][source]["file"].as_str().unwrap();
+            (m["target"].as_str().unwrap().to_owned(), file.to_owned())
+        })
+        .collect();
+    assert_eq!(
+        mounted,
+        [
+            (
+                env(&shared, KEYCLOAK, "KC_HTTPS_CERTIFICATE_FILE").to_owned(),
+                "./keycloak/certs/keycloak.test-only.pem".to_owned()
+            ),
+            (
+                env(&shared, KEYCLOAK, "KC_HTTPS_CERTIFICATE_KEY_FILE").to_owned(),
+                "./keycloak/certs/keycloak-key.test-only.pem".to_owned()
+            ),
+        ],
+        "{KEYCLOAK_FILE}: the committed test-only leaf, as configs"
+    );
+    assert!(
+        keycloak.get("volumes").is_none(),
+        "{KEYCLOAK_FILE}: configs, not bind mounts"
+    );
+    assert_eq!(
+        keycloak["ports"],
+        serde_json::json!(["127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}:8443"]),
+        "{KEYCLOAK_FILE}: only HTTPS, on loopback"
+    );
+    assert!(
+        mentions_of(&keycloak["healthcheck"], "/health/ready").len() == 1
+            && mentions_of(&keycloak["healthcheck"], "9000").len() == 1,
+        "{KEYCLOAK_FILE}: healthy once the management port's readiness answers"
+    );
+
+    let bundle = std::fs::read_to_string(root().join(TEST_CA_BUNDLE)).unwrap();
+    let ca = std::fs::read_to_string(root().join(KEYCLOAK_CA)).unwrap();
+    assert!(bundle.ends_with(&ca), "{TEST_CA_BUNDLE}: Keycloak's CA is the last");
+    assert!(!ca.contains("PRIVATE KEY"), "{KEYCLOAK_CA}: no CA key is committed");
+    let dir = root().join("compose/keycloak/certs");
+    let mut files: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            "ca.test-only.pem",
+            "keycloak-key.test-only.pem",
+            "keycloak.test-only.pem"
+        ],
+        "the CA's key is never written there (gen-certs.sh)"
+    );
+}
+
+/// Spec p5/06: no dev, install or gate stack runs the test IdP. Only the Phase 5 test overlays
+/// include compose/keycloak.yaml, and no other file defines `keycloak`, names its file or its CA.
+#[test]
+fn no_install_includes_keycloak() {
+    let files = compose_files();
+    assert!(files.iter().any(|f| f == KEYCLOAK_FILE), "{KEYCLOAK_FILE}: {files:?}");
+    for name in files {
+        if name == KEYCLOAK_FILE {
+            continue;
+        }
+        let file = load(&name);
+        let included = includes(&file).contains(&KEYCLOAK_FILE.to_owned());
+        let test_overlay = PHASE_FIVE_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name);
+        assert_eq!(
+            included, test_overlay,
+            "{name}: only the Phase 5 test overlays include {KEYCLOAK_FILE}"
+        );
+        assert!(
+            file["services"].get(KEYCLOAK).is_none(),
+            "{name} defines {KEYCLOAK}: {KEYCLOAK_FILE} is its one definition"
+        );
+        let named = mentions_of(&file, "keycloak/");
+        assert!(named.is_empty(), "{name} names Keycloak's files: {named:?}");
+    }
+}
+
 /// Spec p4/01 C24: no install resolves the module fixture or trusts the bundle. Only the Phase 4
 /// test overlays name `module-fixture` or the bundle; the Phase 4 gate overlays only reset the
 /// host entry and hand the bundle over by content.
@@ -1504,6 +1678,13 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
             .collect();
         if PHASE_FOUR_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name) {
             assert!(!named.is_empty(), "{name}");
+        } else if PHASE_FIVE_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name) {
+            // Spec p5/06: a Phase 5 test overlay mounts the bundle the Phase 4 one defines
+            // (phase_five_test_overlays_trust_the_bundle_and_include_keycloak), never the fixture.
+            assert!(
+                mentions_of(&file, FIXTURE_HOST).is_empty(),
+                "{name} names the module fixture"
+            );
         } else if name == MODULES_FILE {
             // An installed module's base URL is the fixture's proxied prefix (spec p4/12 C25,
             // p4/15 C4): a name it is called by, never a host entry or a CA it trusts.

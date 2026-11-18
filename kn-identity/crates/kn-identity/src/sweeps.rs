@@ -166,6 +166,23 @@ pub async fn end_user(
     reason: Reason,
     list_sessions: bool,
 ) -> Result<Ended, String> {
+    end_user_with(state, tenant, user, cutoff, reason, list_sessions, false).await
+}
+
+/// The status of an anonymized user (spec p1/06): only core's anonymization sets it.
+pub const ANONYMIZED: &str = "ANONYMIZED";
+
+/// [`end_user`], and with `delete_links` (an anonymized user, kn-dev spec p5/06 → Federated
+/// identities) the user's federated identities deleted in the same transaction.
+async fn end_user_with(
+    state: &Identity,
+    tenant: TenantId,
+    user: Uuid,
+    cutoff: Cutoff,
+    reason: Reason,
+    list_sessions: bool,
+    delete_links: bool,
+) -> Result<Ended, String> {
     let mut tx = state
         .db
         .begin_tenant(&crate::store::scope(tenant))
@@ -200,7 +217,17 @@ pub async fn end_user(
             }
         }
     }
+    let unlinked = if delete_links {
+        crate::store::sql::federation::delete_all(&mut tx, &lock)
+            .await
+            .map_err(|e| e.to_string())?
+    } else {
+        0
+    };
     revocations.commit(&state.outbox, tx).await.map_err(|e| e.to_string())?;
+    if unlinked > 0 {
+        crate::metrics::federated_identities_unlinked("anonymized", unlinked);
+    }
     if sessions > 0 {
         tracing::info!(
             target: "security",
@@ -229,6 +256,7 @@ pub async fn apply_user_rule(
     user: Uuid,
     principal: Result<Principal, CoreError>,
 ) -> Result<Ended, String> {
+    let anonymized = matches!(&principal, Ok(p) if p.status == ANONYMIZED);
     let (cutoff, list) = match principal {
         Err(CoreError::NotFound) => (Cutoff::All, true),
         Err(CoreError::Unavailable(e)) => return Err(e),
@@ -238,7 +266,7 @@ pub async fn apply_user_rule(
             may_predate_a_session(state, p.status_changed_at),
         ),
     };
-    end_user(state, tenant, user, cutoff, Reason::UserInactive, list).await
+    end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, anonymized).await
 }
 
 /// Reads `user`'s principal and applies the user rule.

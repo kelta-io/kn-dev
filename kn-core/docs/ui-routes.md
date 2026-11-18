@@ -54,6 +54,7 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 | `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
+| `core.oidc-providers` (hub: `administration`), `.new`, `.edit` | `/oidc-providers[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/06) |
 
 ## The manifest (`GET /{slug}/api/ui/manifest`)
 
@@ -190,7 +191,11 @@ kn-protocol `internal/sign-in-data.v1`) is kn-identity's read for one page rende
   list is `400`. A tenant that is not `ACTIVE`, or unknown, is `404 {"reason":
   "tenant-not-active"}`.
 - `methods`: the enabled `auth-methods` rows by `position`, then `name`; `seeded` is false only
-  when the tenant has no row at all.
+  when the tenant has no row at all. Since v1.1 (spec p5/06) each method carries `profiles` (null
+  for every profile), and an `oidc` method carries `oidc`: its provider's `displayName`, `issuer`,
+  `clientId`, `scopes`, `linkRule`, `emailTrust`, `authorizationEndpoint`, `tokenEndpoint`,
+  `jwksUri`, `tokenEndpointAuthMethod`, `idTokenSigningAlgs` and `issParameterSupported`. A method
+  whose provider is not ready (no `discoveredAt`) is left out. No secret is sent.
 - `theme`: as above, with `name`, `tokens`, `defaultMode` and the filtered `logo`, or `null`.
 - `messages`: kn-identity's packaged keys (`module.kn-identity.*`) and the label rows of the
   methods sent (`label.auth-methods.<name>.label`), each in the first requested locale with a row

@@ -94,12 +94,18 @@ pub struct SignInHow<'a> {
     /// The tenant's `password` method for `INTERNAL` users, from the sign-in data read before the
     /// check (kn-dev spec p5/02 → Password post and direct login); `None` when it offers none.
     pub password_method: Option<&'a SignInMethod>,
+    /// A federated link's confirmation (kn-dev spec p5/06 C12): `sign-in.succeeded` is then
+    /// `method` `federation` with the oidc method and its provider, and a wrong password is
+    /// `link-confirm-failed`.
+    pub federation: Option<&'a crate::audit::outcome::Federation>,
 }
 
 /// The sign-in form's `method`.
 pub const PASSWORD: &str = "password";
 /// Direct login's `method`.
 pub const DIRECT_LOGIN: &str = "direct-login";
+/// A federated sign-in's `method` (kn-dev spec p5/06 C17).
+pub const FEDERATION: &str = "federation";
 
 /// The outcome of [`check_credential`].
 #[derive(Debug)]
@@ -227,6 +233,8 @@ pub async fn check_password<'a>(
             login: login.to_owned(),
             user: None,
             client_id: Some(how.client_id.to_owned()),
+            auth_method: None,
+            federation: how.federation.cloned(),
         };
         let failure = Failure::Other(Reason::MethodNotOffered);
         return if outcome::settle(attempt, decided, purpose, failure, values).await {
@@ -245,9 +253,14 @@ pub async fn check_password<'a>(
         login: login.to_owned(),
         user,
         client_id: Some(how.client_id.to_owned()),
+        auth_method: Some(password_method.name.clone()),
+        federation: how.federation.cloned(),
     };
-    // The type check runs right after the lookup, before every credential branch (C12).
-    let offered = found.as_ref().is_none_or(|m| password_method.signs_in(&m.user_type));
+    // The type and profiles checks run right after the lookup, before every credential branch
+    // (kn-dev spec p5/02 C12, p5/06 C15).
+    let offered = found
+        .as_ref()
+        .is_none_or(|m| password_method.offers(&m.user_type, m.profile_name.as_deref()));
     let checked = check_credential(
         attempt,
         decided,
@@ -313,13 +326,24 @@ pub async fn check_password<'a>(
     // Direct login answers 403 to a flagged credential: it signed nobody in.
     let mut audit = Staged::new();
     if !current.force_change || how.method != DIRECT_LOGIN {
-        let event = events::sign_in_succeeded(
-            found.user_id,
-            how.client_id,
-            how.method,
-            &password_method.name,
-            current.force_change,
-        );
+        let event = match how.federation {
+            Some(federation) => events::sign_in_succeeded(
+                found.user_id,
+                how.client_id,
+                FEDERATION,
+                &federation.auth_method,
+                Some(&federation.provider),
+                current.force_change,
+            ),
+            None => events::sign_in_succeeded(
+                found.user_id,
+                how.client_id,
+                how.method,
+                &password_method.name,
+                None,
+                current.force_change,
+            ),
+        };
         let Ok(event) = attempt.stamp(event).build() else {
             return Checked::Unavailable;
         };
@@ -447,6 +471,7 @@ pub async fn page(
     let spec = cookie_spec(&state, &ctx, &values);
     let expired = session::read_cookie(&headers, &spec.notice_name()).as_deref() == Some("expired");
     let action = ctx.path("/login");
+    let start = ctx.path(crate::federation::flow::START);
     let form = SignInForm {
         action: &action,
         auth_request: id,
@@ -454,6 +479,8 @@ pub async fn page(
         login_hint: pending.login_hint.as_deref().unwrap_or_default(),
         failed: false,
         expired,
+        start_action: &start,
+        federation_failed: None,
     };
     let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
         &data.methods,
@@ -557,10 +584,12 @@ async fn submit_attempt(
         client_id: &pending.value.grant.client_id,
         method: PASSWORD,
         password_method: data.password_method(),
+        federation: None,
     };
     let checked = check_password(&state, &attempt, &ctx, &tenant_values, &login, password, how).await;
     let render = |failed: bool| {
         let action = ctx.path("/login");
+        let start = ctx.path(crate::federation::flow::START);
         let form = SignInForm {
             action: &action,
             auth_request: &auth_request,
@@ -568,6 +597,8 @@ async fn submit_attempt(
             login_hint: "",
             failed,
             expired: false,
+            start_action: &start,
+            federation_failed: None,
         };
         pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
     };
@@ -656,9 +687,23 @@ pub(crate) async fn start_session(
     db_now: Timestamp,
 ) -> Result<StartedSession, session::LockedWriteError> {
     let now = state.clock.now();
-    let id = random_token();
-    let key = session::session_key(ctx.id(), found.user_id, &id);
     let new_session = Session::new(now, db_now, found.user_type.clone(), tenant_values.session_max_age());
+    start_session_with(state, ctx, tenant_values, found.user_id, new_session, tx, lock).await
+}
+
+/// [`start_session`] of a session already built (a federated one, kn-dev spec p5/06 → Success).
+pub(crate) async fn start_session_with(
+    state: &Identity,
+    ctx: &TenantCtx,
+    tenant_values: &Values,
+    user: Uuid,
+    new_session: Session,
+    tx: &TenantTx<'_>,
+    lock: &UserLock,
+) -> Result<StartedSession, session::LockedWriteError> {
+    let now = state.clock.now();
+    let id = random_token();
+    let key = session::session_key(ctx.id(), user, &id);
     // The KV TTL is min(idle, expiresAt − now): cleanup only (spec 09b → Browser sessions).
     let ttl = new_session.ttl(now, tenant_values.session_idle());
     session::create(&state.kv, tx, lock, &key, &new_session, ttl).await?;

@@ -1368,6 +1368,142 @@
       "exposure": "admin",
       "guard": true,
       "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.federation.state-ttl-seconds",
+      "label": "Federated sign-in lifetime",
+      "description": "How long a federated sign-in started at an external identity provider may take to come back; never past the sign-in request's own expiry (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 1800
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.federation.link-confirm-ttl-seconds",
+      "label": "Account link confirmation lifetime",
+      "description": "How long the password confirmation that links an external identity to an existing account stays open (kn-dev spec p5/06 C12).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 900
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.federation.token-timeout-ms",
+      "label": "Identity provider call timeout",
+      "description": "The timeout of the token request and the JWKS fetch to an external identity provider (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 5000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.max-response-bytes",
+      "label": "Identity provider answer cap",
+      "description": "The largest token or JWKS answer read from an external identity provider, in bytes (kn-dev spec p5/06).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 4096,
+        "maximum": 1048576
+      },
+      "default": 65536,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.jwks-max-age-seconds",
+      "label": "Identity provider key cache lifetime",
+      "description": "How long an external identity provider's JWKS is kept per tenant and JWKS URL (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.jwks-min-refetch-seconds",
+      "label": "Identity provider key refetch interval",
+      "description": "The shortest time between two fetches of one JWKS for a key id it lacks (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 3600
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.clock-skew-seconds",
+      "label": "ID token clock skew",
+      "description": "The clock difference allowed when checking an external ID token's exp, iat and auth_time (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 300
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
+      "key": "identity.federation.max-id-token-age-seconds",
+      "label": "ID token maximum age",
+      "description": "The oldest iat an external ID token may have (kn-dev spec p5/06 C9).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
     }
   ]
 }

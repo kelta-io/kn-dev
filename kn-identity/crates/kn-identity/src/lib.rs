@@ -17,6 +17,7 @@ pub mod core_keys;
 pub mod delegation;
 pub mod delivery;
 pub mod direct;
+pub mod federation;
 pub mod internal;
 pub mod keys;
 pub mod metrics;
@@ -161,6 +162,7 @@ pub fn service(
         clock: Arc::new(SystemClock),
         pages: Pages::new(),
         sign_in_log: crate::pages::read::Throttle::default(),
+        federation: Arc::new(federation::Client::new(&identity.egress_roots)?),
     });
     let attempts = state.attempts.clone();
     let mut routes = routes::routes(state.clone());

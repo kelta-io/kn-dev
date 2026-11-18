@@ -1,5 +1,8 @@
-# Phase 5 split test additions (kn-dev spec p5/17 C32), layered after compose.split.p5.yaml in the
-# split test stacks: the telemetry backends (compose/lgtm.yaml) and OTEL_EXPORTER_OTLP_ENDPOINT on
+# Phase 5 split test additions, layered after compose.split.p5.yaml in the split test stacks:
+# the telemetry backends (kn-dev spec p5/17 C32) and the test IdP (spec p5/06 → The test IdP;
+# slice p5/23 extends it).
+#
+# Telemetry: compose/lgtm.yaml and OTEL_EXPORTER_OTLP_ENDPOINT on
 # every platform service, so each one exports its spans, metrics and logs to http://lgtm:4318 and
 # kn-observability reads them back from Tempo and Loki. Only the platform's own processes get the
 # endpoint (spec C33); the migrate jobs export nothing. kn-observability joins the split stack
@@ -10,8 +13,19 @@
 #     -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
 #     -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
 #     -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
+#
+# The split counterpart of compose.p5.test.yaml's Keycloak: it runs the test IdP
+# (compose/keycloak.yaml), which kn-identity reaches as `keycloak:8443` for discovery-backed
+# sign-ins (the token endpoint and the JWKS) and core's discovery job for the discovery document.
+# Both trust it through the bundle of the test-only CAs (compose/test-ca-bundle.test-only.pem, whose
+# fifth CA is Keycloak's) as KN_TLS_EXTRA_CA_FILE, which kn-identity reads through kn-egress's
+# roots. Both kn-core replicas already trust the bundle from compose.split.p4.test.yaml; this overlay
+# gives it to kn-identity. It mounts the config `test-ca-bundle` that compose.split.p4.test.yaml
+# defines and does not redefine it, so compose.split.p4.gate.yaml's by-content source stays.
+#
+# TEST ONLY. Only the Phase 5 test overlays include compose/keycloak.yaml (kn/tests/compose.rs).
 x-kn-phase: 5
-include: [compose/lgtm.yaml]
+include: [compose/lgtm.yaml, compose/keycloak.yaml]
 services:
   kn-core:
     environment:
@@ -22,6 +36,11 @@ services:
   kn-identity:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      KN_TLS_EXTRA_CA_FILE: /etc/kn/test-ca-bundle.test-only.pem
+    configs:
+      - source: test-ca-bundle
+        target: /etc/kn/test-ca-bundle.test-only.pem
+        mode: 0444
   kn-edge:
     environment:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318

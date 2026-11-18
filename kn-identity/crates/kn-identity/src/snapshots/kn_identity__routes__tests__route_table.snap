@@ -48,3 +48,10 @@ OPTIONS /{slug}/connected-app-grants
 GET /{slug}/connected-app-grants/{id}
 DELETE /{slug}/connected-app-grants/{id}
 OPTIONS /{slug}/connected-app-grants/{id}
+POST /{slug}/federation/start
+GET /{slug}/federation/callback/{provider}
+POST /{slug}/federation/confirm
+GET /{slug}/federated-identities
+OPTIONS /{slug}/federated-identities
+DELETE /{slug}/federated-identities/{id}
+OPTIONS /{slug}/federated-identities/{id}

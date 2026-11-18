@@ -106,6 +106,7 @@ async fn attempt_login(
         client_id: &client.client_id,
         method: DIRECT_LOGIN,
         password_method: data.password_method(),
+        federation: None,
     };
     let checked = check_password(
         &state,

@@ -1,0 +1,136 @@
+# OIDC federation (kn-identity side)
+
+Spec: [`specs/p5/06-oidc-federation.md`](../../../specs/p5/06-oidc-federation.md). kn-identity is
+the relying party of a tenant's OpenID Provider; core owns the `oidc-providers` rows, discovery
+and the client secret (vault capability `identity.oidc-client`). Code: `src/federation/`.
+
+## The flow
+
+| Step | Route | Module |
+|---|---|---|
+| Start | `POST I/federation/start` (form `auth_request`, `authorize_url`, `method`), or `idp_hint=<method>` on authorize | `flow::start`, `flow::hinted`, `flow::begin` |
+| Callback | `GET I/federation/callback/<provider name>?code\|error, state, iss` | `flow::callback` |
+| Confirmation | `POST I/federation/confirm` (form `link_request`, `password`) | `flow::confirm` |
+
+Each runs as a detached attempt (`audit::attempt::detach`), like the password post: every refusal
+waits for `identity.sign-in.min-failure-ms` plus jitter and writes `sign-in.failed` through its
+coalescing window (`outcome::settle_federation`).
+
+**Start.** The pending request must be this browser's (session-cookie binding). The method must
+be an enabled `oidc` row with a ready provider in the sign-in data (`SignInData::oidc_method`).
+kn-identity writes `f.<sha256(state)>` (`FedState`: method, provider, issuer, client id, the
+pending request's id, `sha256(federation cookie)`, nonce, PKCE verifier, `fresh_auth_after`) to
+`KN_IDENTITY_PENDING` with TTL `min(pending left, identity.federation.state-ttl-seconds)`, sets the
+federation cookie and answers `303` to the authorization endpoint with `response_type=code`,
+`client_id`, `redirect_uri` (`I/federation/callback/<provider>`), `scope`, `state`, `nonce`,
+`code_challenge` (S256), and `prompt=login` / `max_age` when the pending request asked. Nothing of
+the pending request (its state, nonce, challenge, client) reaches the IdP.
+
+**The federation cookie** (`federation::set_cookie`): the session cookie's name plus `-fed`
+(`__Host-<name>-<tenant id>-fed` on https), `Path=/`, no `Domain`, `HttpOnly`, `SameSite=Lax`
+always (the callback is a top-level navigation from the IdP's site), `Max-Age` the state's TTL.
+One start per browser and tenant: a second start replaces the cookie, so the first state no
+longer matches.
+
+**Callback**, in order (spec → Callback):
+
+1. `state` read from KV (`federation-state-invalid` when absent).
+2. Tenant, provider path segment and cookie binding must match; a mismatch does not spend the state.
+3. The state is taken (single use; a race loses with `Conflict`).
+4. RFC 9207: `iss` must equal the state's issuer; missing when the provider supports it is
+   `idp-mix-up`.
+5. `error` from the IdP: `idp-error` with the RFC 6749 code (else `other`). `error_description`
+   is never read.
+6. The method is still offered with the same provider, issuer and client id (`method-not-offered`).
+7. The client secret: core's capability read, no transaction open (rule 8).
+8. The token request (`token::exchange`) through kn-egress (`Client::outbound`: the `net.egress.*`
+   policy, `identity.federation.token-timeout-ms`, `identity.federation.max-response-bytes`, no
+   redirect). Basic (RFC 6749 §2.3.1, form-encoded parts) or `client_secret_post`. Only `id_token`
+   and `token_type` are read; the IdP's access and refresh tokens are discarded unread.
+9. The ID token checks (`idtoken`): `alg` (listed, never `none` or `HS*`, no `crit`), `signature`
+   (JWKS cache, below), `iss`, `aud` (the client alone), `azp`, `exp`, `iat` (within
+   `max-id-token-age-seconds`, skew `clock-skew-seconds`), `nonce` (constant time), `auth_time`
+   (integer; at or after `fresh_auth_after` when the start asked for fresh authentication), `sub`
+   (1–255 ASCII). The first failed check is `id-token-invalid` with `check`.
+10. Link resolution (`link::resolve`), reads only.
+11. The offer check on the resolved user (`link::admit_user`): `ACTIVE`, no platform-admin grant
+    (`grant-holder`), the method offered to the user's type and profile.
+
+**Success** (`flow::sign_in` → `complete`): one `TenantTx` under the user's `UserLock` re-reads the
+link (an unlink that committed first wins: `no-account`), writes the link (new) or stamps it
+(`lastSignInAt`, `provider` rewritten), stages `federated-identity.linked` and `sign-in.succeeded`
+(`method` `federation`, `authMethod`, `provider`), creates the session
+(`Session::federated`: `authMethod`, `federatedIdentity`, the IdP's `auth_time` capped at now, no
+`acr`), takes the pending request and commits. Then 09a's end of a sign-in (`finish_sign_in`) and
+the federation cookie is cleared.
+
+## JWKS cache
+
+`jwks::Cache`, one per process, keyed by (tenant, `jwksUri`). Keys: RSA ≥ 2048 bits and EC P-256,
+`use` `sig` or absent. A set is kept `identity.federation.jwks-max-age-seconds`; an unknown `kid`
+refetches at most once per `jwks-min-refetch-seconds`; a failed fetch keeps the old set. An
+unreachable JWKS with no usable set is `provider-unavailable`.
+
+## Links (C10–C14)
+
+`identity.federated_identity` (migration `0008`, RLS like `password_credential`): unique
+(tenant, issuer, subject) and (tenant, issuer, user). SQL in `store/sql/federation.rs`.
+
+- A linked identity signs in by its link alone.
+- An unlinked one needs an email: `email_verified` true, or the provider's `emailTrust`
+  `asserted`. Otherwise `email-unverified`.
+- The email must match the user's, ASCII case-insensitively. A lookup that folds more is no match
+  (`no-account`).
+- Link rule `verified-email` links at once. `confirm-password` shows the confirmation page. `never`
+  is `link-not-allowed`.
+- One link per user per issuer: `already-linked`.
+- A grant holder never signs in by federation (C13), even by a link made before the grant.
+- The subject is the IdP's identifier for the person. It is read only to find or write a link.
+  It is never logged, audited or served.
+
+**Confirmation** (C12). The link request `l.<sha256(id)>` holds the verified identity, the user and
+the pending request. It also holds the cookie binding and lives `link-confirm-ttl-seconds`.
+
+- The callback keeps the federation cookie for it.
+- The post takes the request (single use) and checks the binding.
+- It runs the password path of 09a/p5/02 exactly (`check_password` with `SignInHow.federation`):
+  the same dummy hashes, the failure count, the lockout and the floor.
+- A wrong password renders a new request until the account locks. A right one links
+  (`linked_via` `confirm-password`) in the `Proven` transaction.
+
+**Routes** (`federation::api`, JSON:API, type `federated-identities`):
+
+- `GET I/federated-identities?filter[user]=` and `DELETE I/federated-identities/{id}`.
+- The caller signs in with a session or a PAT (`Credential::UserAssertion`). Another user's
+  identities need `MANAGE_USERS` (else `404`).
+- A grant holder's link is removed only by the holder or a platform admin (`403`).
+- An unlink runs under the user's lock. It ends the sessions whose `federatedIdentity` is the row:
+  `Reason::IdentityUnlinked`, purge plus the edge's markers. It writes
+  `federated-identity.unlinked`.
+
+**Anonymization**: kn-identity's user rule (`sweeps::apply_user_rule`) deletes an `ANONYMIZED`
+user's links in the transaction that ends their access.
+
+## Pages
+
+- The sign-in page renders each ready `oidc` method as a form posting to `I/federation/start`
+  (`#method-<name>`, button `method-<name>-submit`).
+- A refused callback re-renders the page with `#federation-failed` naming the method.
+- The CSP's `form-action` adds each oidc authorization endpoint's origin.
+- The confirmation page is `templates/federation-confirm.html`. It shows the user's masked email
+  and has one password field.
+
+## Metrics
+
+| Metric | Labels |
+|---|---|
+| `kn_identity_federated_sign_ins_total` | `outcome`: `succeeded` or a reason |
+| `kn_identity_federated_identities_linked_total` | `via` |
+| `kn_identity_federated_identities_unlinked_total` | `reason`: `self`, `admin` or `anonymized` |
+
+## Tests
+
+`it::federation` drives every case against a local HTTPS test IdP: kn-egress's test-only
+`localhost` certificate, ES256 keys made per test, and a token endpoint that checks PKCE. The
+harness's federation client trusts that CA (`testing::test_idp_roots`). Each stack lists
+`localhost:<port>` in `net.egress.allowed-hosts`.

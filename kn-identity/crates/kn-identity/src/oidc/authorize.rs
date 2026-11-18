@@ -337,7 +337,8 @@ pub async fn issue_code(
         subject,
         auth_time: session.auth_time,
         public_sid: session.public_sid,
-        acr: grant.acr_requested.then(|| "password".to_owned()),
+        // The session's own `acr`: a federated session has none (kn-dev spec p5/06).
+        acr: session.acr.clone().filter(|_| grant.acr_requested),
         session_key,
         state: CodeState::Issued,
         grant_id: None,
@@ -535,6 +536,8 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         binding: session::binding(&cookie_value),
         authorize_url: format!("{}?{raw}", ctx.path("/oauth2/authorize")),
         expires_at: now + pending_ttl,
+        prompt_login: request.prompt.login,
+        max_age: request.max_age,
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES;
     match state
@@ -546,7 +549,15 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         Err(KvError::TooLarge) => return tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID),
         Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
     }
-    let mut response = found(&format!("{}?auth_request={id}", ctx.url("/login")));
+    // `idp_hint` (kn-dev spec p5/06): a ready `oidc` method of that name skips the page. Any
+    // other value is ignored, never an error and never echoed.
+    let hinted = match single(&pairs(raw), "idp_hint") {
+        Ok(Some(hint)) if !hint.is_empty() => {
+            crate::federation::flow::hinted(state, &ctx, headers, &id, &pending, hint).await
+        }
+        _ => None,
+    };
+    let mut response = hinted.unwrap_or_else(|| found(&format!("{}?auth_request={id}", ctx.url("/login"))));
     if let Some(set) = new_cookie {
         set_cookie(&mut response, &set);
     }

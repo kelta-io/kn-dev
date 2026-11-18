@@ -134,10 +134,10 @@ platform repo is a top-level directory named as the repo, with its own `CLAUDE.m
     reason. It holds `kn-identity/`, `kn-edge/` and `kn-notify/` whole (kn-notify's unsubscribe
     token and SNS verifier also by name, spec p5/13), kn-observability's query port, tenant
     scope, backend credential and UI bundle, kn-core's authz, vault, internal routes,
-    module-host, webhook and wasm paths, kn-sdk-rust's signing, routing and egress crates and
+    module-host, webhook, wasm and OIDC federation paths (spec p5/06), kn-sdk-rust's signing, routing and egress crates and
     `kn-telemetry`'s tenant context, the
     listed kn-shell, kn-cli and kn-sdk-web files and their dependency manifests, and kn-dev's own
-    (`kn/src/serve.rs`, the test CAs, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`
+    (`kn/src/serve.rs`, the test CAs and Keycloak's, …). `scripts/codeowners.py` generates `.github/CODEOWNERS`
     from it and always adds `/.github/` and `/monorepo/`. Never edit CODEOWNERS by hand; a new
     security path is a new entry in the list, in the PR that adds the code.
     - **Enforced by the ruleset.** kn-dev's `protect-main` ruleset requires a code owner's review

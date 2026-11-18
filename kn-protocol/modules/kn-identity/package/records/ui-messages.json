@@ -134,6 +134,42 @@
       "text": "Sign-in error"
     },
     {
+      "key": "module.kn-identity.federation.confirm.failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Incorrect password. Please try again."
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link Your Account"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.password",
+      "locale": "en",
+      "area": "identity",
+      "text": "Password"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link and Sign In"
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "To link this sign-in to your account {email}, enter your password."
+    },
+    {
+      "key": "module.kn-identity.federation.confirm.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Link Your Account — Kelta Platform"
+    },
+    {
       "key": "module.kn-identity.password.personal-data",
       "locale": "en",
       "area": "identity",
@@ -176,10 +212,22 @@
       "text": "Invalid email or password. Please try again."
     },
     {
+      "key": "module.kn-identity.sign-in.federation-failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign-in with {method} did not complete. Try again or use another method."
+    },
+    {
       "key": "module.kn-identity.sign-in.heading",
       "locale": "en",
       "area": "identity",
       "text": "Sign In"
+    },
+    {
+      "key": "module.kn-identity.sign-in.method.oidc",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue with {provider}"
     },
     {
       "key": "module.kn-identity.sign-in.method.password",

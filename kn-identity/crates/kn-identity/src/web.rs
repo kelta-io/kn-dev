@@ -75,6 +75,8 @@ pub struct Identity {
     pub pages: Pages,
     /// The throttle of failed sign-in data reads' log lines (kn-dev spec p5/02 C7).
     pub sign_in_log: crate::pages::read::Throttle,
+    /// The federation client and the providers' key cache (kn-dev spec p5/06).
+    pub federation: Arc<crate::federation::Client>,
 }
 
 impl std::fmt::Debug for Identity {

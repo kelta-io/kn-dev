@@ -5,6 +5,7 @@
     "bundle",
     "config",
     "export",
+    "federation",
     "modules",
     "quota",
     "ui"

@@ -223,8 +223,9 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
         ? { ...file, content: JSON.stringify({ ...(JSON.parse(file.content) as Json), linkRule: 'never' }) }
         : file));
       const plan = await planTree(request, files);
-      expect(plan.status, show(plan)).toBe(201);
-      expect(JSON.stringify(plan.body)).toMatch(/"access"\s*:\s*true/);
+      expect(plan.status, show(plan)).toBe(200);
+      const access = attrs(plan.body.data as Json).access;
+      expect(JSON.stringify(Array.isArray(access) ? access : []), 'linkRule is an access attribute').toContain(TYPE);
     });
 
     test('rediscovery is an action with a cooldown', async ({ playwright, request }) => {
@@ -264,7 +265,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const tokens = await redeem(request, run.code as URL, run.start.auth.verifier);
       const token = claims(String(tokens.access_token));
       expect(token.sub).toBe(user.id);
-      expect(token.tid).toBeDefined();
+      expect(token.tenant_id).toBeDefined();
       // The provider's own tokens never reach the client.
       expect(JSON.stringify(tokens)).not.toContain(keycloak.issuerOrigin);
     });
@@ -330,7 +331,8 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       undo.add(await changeRow(request, 'auth-methods', await passwordMethod(request), { enabled: false }));
       const posted = await b.postForm(String(form?.action), { ...form?.hidden, username: env.username, password: env.password });
       expect([302, 303], 'no redirect to the client').not.toContain(posted.status);
-      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: 'password' });
+      // The disabled method is no longer in the sign-in data, so its name is not known (C17: `authMethod` when known).
+      await auditWith(request, 'sign-in.failed', { reason: 'method-not-offered', authMethod: null });
     });
 
     test("a method's profiles limit who may use it", async ({ playwright, request }) => {
@@ -647,7 +649,7 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
       const { kc, p, user, account } = await linked(playwright, request);
       expect((await signsIn(playwright, kc, p, account)).run.code).not.toBeNull();
       const row = await rowBy(request, 'users', 'email', user.email);
-      undo.add(await changeRow(request, 'users', row as Json, { status: 'SUSPENDED' }));
+      undo.add(await changeRow(request, 'users', row as Json, { status: 'INACTIVE' }));
       const refused = await signsIn(playwright, kc, p, account);
       expect(refused.run.code).toBeNull();
       await auditWith(request, 'sign-in.failed', { reason: 'user-not-active', provider: p.name }, user.id);

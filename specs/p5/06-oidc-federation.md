@@ -1,14 +1,14 @@
 # P5.06 — OIDC federation (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). Not built. **Security slice**: the reviewer bot reviews this spec on its PR,
+> drafted 2026-11-17). 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review; §10 records the build's departures). **Security slice**: the reviewer bot reviews this spec on its PR,
 > and §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
 > vault capability, `crates/core-authz/` and the sign-in data route; the discovery job
 > `crates/kn-core/src/federation/` and the hook `crates/core-metadata/src/oidc_providers.rs`, which
 > join `.github/security-paths.yaml` in the PR that adds them; the test CA bundle and
 > `compose/keycloak/`, which joins the list too) and wait for Craig's review (CLAUDE.md rule 10).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-dev (monorepo directories) ·
-> **Extractor session:** p5/06 extraction, 2026-11-17 · **Implementer session:** —
+> **Extractor session:** p5/06 extraction, 2026-11-17 · **Implementer session:** p5/06 build, 2026-11-17
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
 
@@ -428,13 +428,13 @@ Design call 11 (README): real software, pinned by digest, no case reaches the in
   written under the repo). `KC_HOSTNAME=https://keycloak:8443`, so every issuer and endpoint is
   `https://keycloak:8443/realms/<realm>/…` on the front and back channel. Health on the management
   port. Published on `127.0.0.1:${KN_DEV_KEYCLOAK_PORT:-8443}` only, for the suite.
-- **Trust.** The CA becomes the fourth certificate of `compose/test-ca-bundle.test-only.pem` (a
+- **Trust.** The CA becomes the fifth certificate of `compose/test-ca-bundle.test-only.pem` (a
   security path), which core's service already trusts in the Phase 4 and 5 test overlays
   (`KN_TLS_EXTRA_CA_FILE`). kn-identity reads the same variable through `kn-egress`'s `Roots`
   (`kn_egress::EXTRA_CA_VAR`): in `kn` it is one process; the split stack's new
   `compose.split.p5.test.yaml` (this slice adds it; p5/23 extends it) gives `kn-identity` and both
   `kn-core` replicas the bundle and includes `compose/keycloak.yaml`. `compose.p5.test.yaml`
-  includes it for `kn`. `kn/tests/compose.rs` checks the bundle is exactly the four files and that
+  includes it for `kn`. `kn/tests/compose.rs` checks the bundle is exactly the five files and that
   only the Phase 5 test overlays include Keycloak.
 - **Address.** `KN_PHASE=5` makes `scripts/stack-origin.sh` and `acceptance/gate/fixtures.sh` add
   `keycloak:8443` to `net.egress.allowed-hosts` (exact host and port), keeping its entries.
@@ -624,7 +624,7 @@ review finding 1).
   cookie); `docs/asvs.json`.
 - kn-core `docs/config-types.md` (`oidc-providers`, `auth-methods`' `profiles` and guard),
   `docs/vault.md` (the capability), `docs/schema.md`, `docs/ui-routes.md`.
-- kn-dev: `.claude/docs/stacks.md` (Keycloak, the bundle's fourth CA); `specs/p5/02-sign-in-methods.md`
+- kn-dev: `.claude/docs/stacks.md` (Keycloak, the bundle's fifth CA); `specs/p5/02-sign-in-methods.md`
   (pointers from "How later slices extend this one" and Q2); `specs/p2/11-security-audit-log.md`
   (the reasons and events); `specs/p3/05-credentials-vault.md` (the capability);
   `acceptance/auth/README.md`; this status line; `specs/p5/README.md` row 06; the inventory row's
@@ -656,3 +656,34 @@ Reviewer bot on kelta-io/kn-dev#636 (review of `38089ed`). Every finding is acce
 | N6: links after a provider delete | §1 → Federated identities: links are found by (issuer, subject); a delete keeps them, a new provider of the same issuer finds them; `KI-it::a_new_provider_of_the_same_issuer_finds_the_links`. |
 | N7: no lock across calls; link and event in one transaction | §1 → Callback, after step 11. |
 | N8: JWKS cache under rule 3 | No change. |
+
+## 10. Build notes
+
+What the build decided where this spec was open or did not match the code (2026-11-17).
+
+| Topic | As built | Why |
+|---|---|---|
+| Read permission (C2) | `oidc-providers` is readable with `VIEW_SETUP`, `MANAGE_USERS` or `MANAGE_CREDENTIALS`. | The `x-kn-ref` from `credential` makes every credential write read `oidc-providers` (the hook-closure rule), so a profile holding only `MANAGE_CREDENTIALS` lost credential create. A row shows nothing the credential's own properties do not. `VIEW_CREDENTIALS` alone does not read it. |
+| Discovery action answer | `202` with `data: null` and `meta.discoveryStatus`. | A JSON:API document needs a primary `data` member. Only the route records the cooldown. |
+| `issuer` syntax | Written as `https://host[/path]`, lower-case scheme, no `?`, `#`, `\` or control characters. | The byte-for-byte compare (OIDC Core 3.1.3.7) needs one spelling per issuer. |
+| Credential type check | In the `oidc-provider-rules` hook. | One place for every provider rule. |
+| Profile in use | The reference guard through `x-kn-ref` answers `409` `IN_USE` with `meta.dependants`. | No separate guard is needed. |
+| Lockout triggers | The commit-time triggers on profiles, grants, permissions and users do nothing unless some method names `profiles`; on providers and credentials, unless some method names a provider. The plan-time check stays optimistic; commit enforces it. | A commit must not wait on locks of unrelated tables. |
+| Discovery queue | Its own queue kind, found on the workers' 1 s poll; a final give-up is logged and written as the error. | — |
+| Unlinked user not `ACTIVE` | `no-account`, not `user-not-active`. | Core's `POST /internal/users/lookup` matches `ACTIVE` users only, and an IdP user need not learn whether an inactive account exists. A *linked* user who is not `ACTIVE` is `user-not-active`. |
+| Anonymization | Links are deleted by kn-identity's user rule (`sweeps::end_user_with`, on the principal event), not in core's transaction. | Core never writes kn-identity's schema (D3); the user is no longer `ACTIVE`, so no link signs in meanwhile. |
+| Start form | Also carries a hidden `authorize_url`, so an expired pending request restarts as 09a does. | — |
+| CSP | `form-action` adds each offered `oidc` method's authorization endpoint origin; the confirmation page adds the client's redirect origin. | The start answers a form post with a redirect, which `form-action` governs. |
+| Unlink | Revoke reason `identity-unlinked`. A `DELETE` that races another answers `204`; an unlink that races a callback makes the callback `no-account`. | — |
+| Federated session | No `acr`. | Slice 05 decides what the IdP's `acr` and `amr` mean. |
+| Confirmation edge cases | A password that must change, or a password method not offered to the user, ends on the sign-in page with `#federation-failed`. | No forced change runs inside a link. |
+| Network failures | An unreachable JWKS is `provider-unavailable`; a failed token request is `idp-token-refused`. | — |
+| Failure floor | Also on `federation-state-invalid`. | Equal work for every failure. |
+| Audit windows | The coalescing key adds `provider`, `authMethod`, `idpError` and `check`. | Two different refusals are two entries. |
+| `federated-identities` callers | A session (`amr` with a sign-in method) or a PAT; an app or delegated token is `403`. The `{id}` preflight answers `DELETE` only. | — |
+| Test CA bundle | Keycloak's CA is the fifth certificate (the bundle already held four). | — |
+| Port | Keycloak is published on `8443`, which the p5/01 module fixture also uses on the host: a run of both moves `KN_DEV_KEYCLOAK_PORT` and `KEYCLOAK_URL` (`.claude/docs/stacks.md`). | — |
+| Password post's `method-not-offered` | Carries `authMethod` only when a password method is offered: a disabled method is not in the sign-in data, so its name is unknown and the member is absent. | C17 says "when known". |
+| `link-not-allowed` | Refused after the user lookup, so the entry names the matched user; no match is `no-account`. | C17: the user when one was identified. |
+| Not seeded yet | The edit view's "Discover again" action. | Follow-up: the generated editor's blocks need an action that posts `oidc-provider-discoveries`. |
+

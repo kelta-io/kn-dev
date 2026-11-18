@@ -29,11 +29,15 @@ fn publish_subjects_cover_exactly_its_entries() {
     assert!(!PUBLISH_SUBJECTS.contains(&"kn.audit.>"));
 }
 
-/// R7: API-token activity is never a sign-in: the entry's methods are the password's alone.
+/// R7: API-token activity is never a sign-in: the entry's methods are the sign-in paths alone
+/// (the password, direct login and, spec p5/06, federation).
 #[test]
 fn service_api_token_has_no_sign_in_succeeded_event() {
-    use crate::oidc::signin::{DIRECT_LOGIN, PASSWORD};
-    assert_eq!([PASSWORD, DIRECT_LOGIN], ["password", "direct-login"]);
+    use crate::oidc::signin::{DIRECT_LOGIN, FEDERATION, PASSWORD};
+    assert_eq!(
+        [PASSWORD, DIRECT_LOGIN, FEDERATION],
+        ["password", "direct-login", "federation"]
+    );
     let entries = kn_audit::catalog::file_entries().unwrap();
     let entry = entries
         .iter()
@@ -42,7 +46,7 @@ fn service_api_token_has_no_sign_in_succeeded_event() {
     let schema = entry.details_schema.as_ref().unwrap();
     assert_eq!(
         schema["properties"]["method"]["enum"],
-        serde_json::json!([PASSWORD, DIRECT_LOGIN])
+        serde_json::json!([PASSWORD, DIRECT_LOGIN, FEDERATION])
     );
 }
 
@@ -80,4 +84,51 @@ fn a_tenant_caller_is_a_user() {
         .unwrap();
     let payload = serde_json::to_value(event.payload()).unwrap();
     assert_eq!(payload["actor"]["type"], "user");
+}
+
+/// kn-dev spec p5/06 C17, rule 5: the federation entries hold no subject, token, code, state,
+/// nonce, secret or IdP text: their details schemas are closed and name none, and the built
+/// entries carry only ids, names and closed codes.
+#[test]
+fn federation_entries_hold_no_secret_or_subject() {
+    let entries = kn_audit::catalog::file_entries().unwrap();
+    let forbidden = [
+        "sub",
+        "subject",
+        "idToken",
+        "accessToken",
+        "refreshToken",
+        "code",
+        "state",
+        "nonce",
+        "codeVerifier",
+        "clientSecret",
+        "errorDescription",
+        "email",
+        "emailAtLink",
+    ];
+    for name in [
+        "sign-in.failed",
+        "sign-in.succeeded",
+        "federated-identity.linked",
+        "federated-identity.unlinked",
+    ] {
+        let entry = entries.iter().find(|entry| entry.event_type == name).unwrap();
+        let schema = entry.details_schema.as_ref().unwrap();
+        assert_eq!(schema["additionalProperties"], serde_json::json!(false), "{name}");
+        let properties = schema["properties"].as_object().unwrap();
+        for key in forbidden {
+            assert!(!properties.contains_key(key), "{name} names {key}");
+        }
+    }
+    let (user, identity) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    for event in [
+        events::federated_identity_linked(user, identity, "corp", "verified-email"),
+        events::federated_identity_unlinked(user, user, identity, "corp", 2),
+    ] {
+        let built = event.build().unwrap();
+        let details: serde_json::Value = serde_json::from_str(built.payload().details.get()).unwrap();
+        let keys: BTreeSet<&str> = details.as_object().unwrap().keys().map(String::as_str).collect();
+        assert!(keys.iter().all(|k| !forbidden.contains(k)), "{keys:?}");
+    }
 }

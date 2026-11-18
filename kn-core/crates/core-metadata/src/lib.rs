@@ -34,6 +34,7 @@ pub mod menus;
 pub mod message_templates;
 pub mod messages;
 pub mod natural_key;
+pub mod oidc_providers;
 pub mod owner_rules;
 pub mod packaged;
 pub mod personal;
