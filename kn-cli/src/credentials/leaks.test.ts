@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { FakeConfig } from '../testing/config.ts';
 import { BASE, FakePlatform, type FakeRuntime, fakeRuntime } from '../testing/fakes.ts';
-import { browserLogin, cli, storedRecord } from '../testing/seed.ts';
+import { browserLogin, cli, recordFiles, storedRecord } from '../testing/seed.ts';
 
 /** Every file under the config directory except the store's records. */
 function nonStoreFiles(rt: FakeRuntime): string {
@@ -124,5 +124,30 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
     redirect.search = `code=c&state=${authorize?.searchParams.get('state')}`;
     await fetch(redirect);
     expect(await running).toBe(0);
+  });
+
+  it('no session token, secret field value or minted token in the p5/21 commands (kn-dev spec p5/21 C11, C28)', async () => {
+    const { world } = await import('../testing/world.ts');
+    const { rt, fake } = await world();
+    const record = storedRecord(rt);
+    const secretValue = 'sk_live_LEAKCANARY42';
+    rt.stdin = `${secretValue}\n`;
+    await cli(rt, ['records', 'create', 'accounts', '--set', 'name=A', '--set-stdin', 'apiKey', '--verbose']);
+    await cli(rt, ['records', 'create', 'accounts', '--set', `apiKey=${secretValue}`, '--verbose', '--output', 'json']);
+    await cli(rt, ['records', 'list', 'accounts', '--verbose', '--output', 'json']);
+    await cli(rt, ['tokens', 'create', '--name', 'ci', '--verbose']);
+    const minted = fake.tokens[0]?.token as string;
+    const tokenOut = rt.captured.out;
+    rt.captured.out = '';
+    await cli(rt, ['tokens', 'list', '--verbose', '--output', 'json']);
+    await cli(rt, ['users', 'invite', fake.users[0]?.id as string, '--verbose']);
+    const seen = rt.captured.out + rt.captured.err + nonStoreFiles(rt);
+    for (const secret of [record?.accessToken, record?.refreshToken, secretValue, minted]) {
+      if (secret === undefined) continue;
+      expect(seen.includes(secret), 'a secret leaked').toBe(false);
+    }
+    // the minted token was printed exactly once, on stdout
+    expect(tokenOut.split(minted).length - 1).toBe(1);
+    expect(readFileSync(recordFiles(rt)[0] as string, 'utf-8')).not.toContain(minted);
   });
 });

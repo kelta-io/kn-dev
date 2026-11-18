@@ -31,6 +31,12 @@ function processPort(): ProcessPort {
     platform: process.platform,
     arch: process.arch,
     homedir: () => homedir(),
+    onInterrupt(handler) {
+      process.once('SIGINT', handler);
+      return () => {
+        process.off('SIGINT', handler);
+      };
+    },
   };
 }
 

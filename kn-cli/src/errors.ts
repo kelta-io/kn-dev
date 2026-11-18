@@ -28,6 +28,11 @@ export const CLI_ERRORS = {
   UNKNOWN_CONFIG_TYPE: { title: 'The tenant has no such config type', exit: EXIT.usage },
   CONFIG_TYPE_READ_ONLY: { title: 'The config type is read-only', exit: EXIT.usage },
   KEY_MISMATCH: { title: 'The plan writes another key', exit: EXIT.usage },
+  UNKNOWN_FIELD: { title: 'No such field', exit: EXIT.usage },
+  INVALID_VALUE: { title: "The value does not fit the field's type", exit: EXIT.usage },
+  FIELD_NOT_WRITABLE: { title: 'The field is maintained by the platform', exit: EXIT.usage },
+  SECRET_ON_COMMAND_LINE: { title: 'A secret value was given on the command line', exit: EXIT.usage },
+  NOT_A_QUOTA: { title: 'The setting is not a quota', exit: EXIT.usage },
   AUTH_REQUIRED: { title: 'Authentication required', exit: EXIT.auth },
   AUTHORIZATION_DENIED: { title: 'The sign-in was denied', exit: EXIT.auth },
   INVALID_CALLBACK: { title: 'The sign-in callback carried no code', exit: EXIT.auth },
@@ -35,15 +40,20 @@ export const CLI_ERRORS = {
   ISSUER_MISMATCH: { title: 'The issuer does not match', exit: EXIT.auth },
   SESSION_ENDED: { title: 'The session ended', exit: EXIT.auth },
   SESSION_UNCERTAIN: { title: 'The refresh answer was lost', exit: EXIT.auth },
+  SESSION_REQUIRED: { title: 'A signed-in session is required', exit: EXIT.auth },
   TOKEN_INVALID: { title: 'The token was refused', exit: EXIT.auth },
   CREDENTIAL_STORE_UNAVAILABLE: { title: 'The keychain is unavailable', exit: EXIT.auth },
   CREDENTIAL_STORE_UNSAFE: { title: 'The credential store is unsafe', exit: EXIT.auth },
   PROFILE_NOT_FOUND: { title: 'No such profile', exit: EXIT.notFound },
   CONFIG_ITEM_NOT_FOUND: { title: 'No such config item', exit: EXIT.notFound },
+  FLOW_NOT_FOUND: { title: 'No such flow', exit: EXIT.notFound },
+  USER_NOT_FOUND: { title: 'No such user', exit: EXIT.notFound },
+  TENANT_NOT_FOUND: { title: 'No such tenant', exit: EXIT.notFound },
   PROFILE_EXISTS: { title: 'The profile exists', exit: EXIT.conflict },
   ITEM_CHANGED: { title: 'The item changed since it was read', exit: EXIT.conflict },
   DESTRUCTIVE_NOT_ALLOWED: { title: 'The plan is destructive', exit: EXIT.conflict },
   PLAN_BLOCKED: { title: 'The plan is blocked', exit: EXIT.conflict },
+  FILE_EXISTS: { title: 'The file exists', exit: EXIT.conflict },
   PROFILE_BUSY: { title: 'Another command holds the profile', exit: EXIT.failure },
   CREDENTIAL_STORE_WRITE_FAILED: { title: 'The session could not be stored', exit: EXIT.failure },
   PAT_NOT_IDENTIFIED: { title: 'The stored token has no known id', exit: EXIT.failure },
@@ -54,6 +64,11 @@ export const CLI_ERRORS = {
   TARGET_NOT_PUBLISHED: { title: 'The release has no binary for this target', exit: EXIT.failure },
   DIGEST_MISMATCH: { title: 'The download does not match the manifest', exit: EXIT.failure },
   UPDATE_NOT_WRITABLE: { title: "The binary's directory is not writable", exit: EXIT.failure },
+  NEXT_LINK_REFUSED: { title: "The next page's link leaves the tenant's API", exit: EXIT.failure },
+  FLOW_RUN_FAILED: { title: 'The flow run failed', exit: EXIT.failure },
+  FLOW_RUN_CANCELLED: { title: 'The flow run was cancelled', exit: EXIT.failure },
+  WAIT_TIMEOUT: { title: 'The wait timed out', exit: EXIT.failure },
+  WAIT_INTERRUPTED: { title: 'The wait was interrupted', exit: EXIT.failure },
   INTERNAL_ERROR: { title: 'Internal error', exit: EXIT.failure },
 } as const satisfies Record<string, { title: string; exit: ExitCode }>;
 
@@ -76,12 +91,15 @@ export class CliError extends Error {
   readonly code: CliErrorCode;
   readonly detail: string;
   readonly exitCode: ExitCode;
+  /** Extra members of the error's `meta` (`runId`). */
+  readonly meta: Readonly<Record<string, unknown>>;
 
-  constructor(code: CliErrorCode, detail: string) {
+  constructor(code: CliErrorCode, detail: string, meta: Readonly<Record<string, unknown>> = {}) {
     super(`${code}: ${detail}`);
     this.code = code;
     this.detail = detail;
     this.exitCode = CLI_ERRORS[code].exit;
+    this.meta = meta;
   }
 
   toObject(): ErrorObject {
@@ -89,7 +107,7 @@ export class CliError extends Error {
       code: this.code,
       title: CLI_ERRORS[this.code].title,
       detail: this.detail,
-      meta: { exitCode: this.exitCode },
+      meta: { ...this.meta, exitCode: this.exitCode },
     };
   }
 }

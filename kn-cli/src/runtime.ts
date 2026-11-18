@@ -32,6 +32,8 @@ export interface ProcessPort {
   platform: string;
   arch: string;
   homedir(): string;
+  /** Calls `handler` on the next interrupt (`SIGINT`) instead of ending the process; returns the undo. */
+  onInterrupt(handler: () => void): () => void;
 }
 
 export interface Io {

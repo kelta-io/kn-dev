@@ -69,6 +69,9 @@ export interface FakeRuntime extends Runtime {
   stdin: string;
   confirmAnswer: boolean;
   tty: { stdin: boolean; stdout: boolean; stderr: boolean };
+  /** The handlers `onInterrupt` holds; `interrupt()` calls them. */
+  interrupts: Array<() => void>;
+  interrupt(): void;
 }
 
 /** A private parent directory; the config directory inside it does not exist yet. */
@@ -144,6 +147,12 @@ export function fakeRuntime(
       platform: 'linux',
       arch: 'x64',
       homedir: () => path.dirname(dir),
+      onInterrupt(handler) {
+        rt.interrupts.push(handler);
+        return () => {
+          rt.interrupts = rt.interrupts.filter((h) => h !== handler);
+        };
+      },
     },
     now: () => now,
     sleep: async (ms) => {
@@ -153,6 +162,10 @@ export function fakeRuntime(
     random: (bytes) => new Uint8Array(randomBytes(bytes)),
     setNow(ms) {
       now = ms;
+    },
+    interrupts: [],
+    interrupt() {
+      for (const handler of [...rt.interrupts]) handler();
     },
   };
   return rt;
@@ -217,6 +230,14 @@ export class FakePlatform {
     return null;
   }
 
+  /** The request carries a live access token or a known PAT. */
+  authorized(request: Request): boolean {
+    const bearer = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+    const family = this.access.get(bearer);
+    const pat = [...this.pats.values()].find((p) => p.token === bearer);
+    return (family !== undefined && this.families.get(family)?.live === true) || pat !== undefined;
+  }
+
   handler: Handler = async (request) => {
     const url = new URL(request.url);
     if (this.extra !== null) {
@@ -274,11 +295,8 @@ export class FakePlatform {
       return new Response(null, { status: 200 });
     }
     if (url.pathname.startsWith(`/${SLUG}/api/`)) {
-      const bearer = request.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-      const family = this.access.get(bearer);
-      const pat = [...this.pats.values()].find((p) => p.token === bearer);
-      const ok = (family !== undefined && this.families.get(family)?.live === true) || pat !== undefined;
-      if (!ok) return jsonApi({ errors: [{ status: '401', code: 'UNAUTHENTICATED', title: 'Unauthorized' }] }, 401);
+      if (!this.authorized(request))
+        return jsonApi({ errors: [{ status: '401', code: 'UNAUTHENTICATED', title: 'Unauthorized' }] }, 401);
       const rest = url.pathname.slice(SLUG.length + 1);
       if (rest === '/api/me') return jsonApi({ data: { type: 'users', id: 'u1', attributes: { email: this.email } } });
       if (rest === '/api/me/tokens' && request.method === 'GET') {
