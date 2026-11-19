@@ -765,7 +765,7 @@ What the build settled that the spec left open, and where it departs:
 - **The cleanup** calls core's expired route at most 20 times per tenant per run (the sign-in link
   cleanup's batch bound), each a routable tenant.
 - **Core's half** (kn-core `internal::portal_signups`, `openapi/internal/portal-signups.yaml`):
-  migration `0103_portal_signup` adds `platform_user.signup_pending_until`; a trigger clears it
+  migration `0105_portal_signup` adds `platform_user.signup_pending_until`; a trigger clears it
   when an admin sets the user `ACTIVE`, so an admin-activated signup is an ordinary portal user. An
   anonymized signup has no email: the `platform_user_service_email` check now admits a null email
   on an `ANONYMIZED` non-`SERVICE` user.
