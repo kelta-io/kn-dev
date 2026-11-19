@@ -42,7 +42,9 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   `Browser` (`test:browser` in the Playwright image); `protocol` (`pnpm --filter kn-protocol run
   check`); `CLI binaries`; `Formula WASM`.
 - **Others:** `Wasm guests`, `GitHub stand-in`, `Clock provider`, `acceptance` (`acceptance.yml`),
-  each when its paths change.
+  each when its paths change. `acceptance` also builds the gate runner image
+  (`acceptance/gate/Dockerfile`, never pushed), so it runs on that image's inputs outside
+  `acceptance/` too (`kn-identity/conformance/**` and the `scripts/` and `schemas/` files it copies).
 - **Images** (`push: main` and a dispatch on main; never on a PR): `Image (<image>)` builds each
   image whose inputs are affected, with the repo root as context, labels it
   `org.opencontainers.image.source`/`.revision` and pushes `ghcr.io/kelta-io/<image>:<commit>`;

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, test } from "node:test";
+import YAML from "yaml";
 import { GATE_DIR, loadList, REPO_ROOT } from "../lib/list.mjs";
 
 const dockerfile = readFileSync(path.join(GATE_DIR, "Dockerfile"), "utf-8");
@@ -24,6 +25,14 @@ describe("the runner Dockerfile", () => {
     const froms = [...code.matchAll(/^FROM (\S+)/gm)].map((m) => m[1]);
     assert.equal(froms.at(-1), "${PLAYWRIGHT_IMAGE}");
     for (const from of froms.slice(0, -1)) assert.match(from, /@sha256:[0-9a-f]{64}$/, `${from} is pinned by digest`);
+  });
+
+  // CI builds the image with this default (acceptance.yml "gate runner image"); gate.sh passes
+  // distribution.yaml's gate.playwright. They must be one image, or CI proves a different build.
+  test("its Playwright default is distribution.yaml's gate.playwright", () => {
+    const arg = code.match(/^ARG PLAYWRIGHT_IMAGE=(\S+)$/m)[1];
+    const dist = YAML.parse(readFileSync(path.join(REPO_ROOT, "distribution.yaml"), "utf-8"));
+    assert.equal(arg, dist.gate.playwright);
   });
 
   test("installs the tools the probe scripts need", () => {

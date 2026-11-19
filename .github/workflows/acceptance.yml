@@ -4,8 +4,8 @@ name: acceptance
 # gate tooling's tests (`npm test`), `verdict.mjs validate` of every committed gate list
 # (acceptance/gate/p*.yaml), `verdict.mjs counts` (every Playwright entry's `cases` in each list
 # equals what `playwright test --list` names at that list's KN_PHASE; spec p3/16 C3),
-# and `tsc --noEmit` in every Playwright suite. Nothing here needs a stack or a browser: the gate
-# runs the suites (gate.yml). Its `acceptance / Quality Gate` job runs on every pull request and is
+# `tsc --noEmit` in every Playwright suite, and a build of the gate runner image. Nothing here needs
+# a stack or a browser: the gate runs the suites (gate.yml). Its `acceptance / Quality Gate` job runs on every pull request and is
 # a required check, so a gate list whose counts drift from the suites cannot merge; it passes when
 # no path under acceptance/ changed. Every job and step has a timeout.
 
@@ -38,7 +38,8 @@ jobs:
         timeout-minutes: 2
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$)'
+          # acceptance/ plus the gate runner image's inputs outside it (monorepo/affects.toml).
+          PATTERN: '^(acceptance/|\.github/workflows/acceptance\.yml$|kn-identity/conformance/|scripts/(requirements-distribution\.txt|distribution\.py|oci_verify\.py|node_sdk_probe\.py|node_sdk_bundle\.py)$|schemas/distribution\.schema\.json$)'
         run: |
           set -euo pipefail
           if [ -z "${BASE:-}" ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
@@ -85,6 +86,27 @@ jobs:
           mapfile -t lists < <(git ls-files -- 'p[1-9]*.yaml')
           ((${#lists[@]} > 0))
           for list in "${lists[@]}"; do node verdict.mjs validate --list "$list"; done
+
+  # The runner image gate.sh builds (acceptance/gate/Dockerfile), built here so a broken build
+  # fails its pull request instead of a gate run's "Pull the images and build the runner image"
+  # step. The Dockerfile's PLAYWRIGHT_IMAGE default is distribution.yaml's gate.playwright
+  # (test/dockerfile.test.mjs). Never pushed.
+  runner-image:
+    name: gate runner image
+    needs: changes
+    if: needs.changes.outputs.acceptance == 'true'
+    runs-on: kelta-medium
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 5
+      - name: Build the gate runner image
+        timeout-minutes: 40
+        run: |
+          set -euo pipefail
+          tag="kn-gate-runner:ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          DOCKER_BUILDKIT=1 docker build --progress=plain -f acceptance/gate/Dockerfile -t "$tag" .
+          docker image rm "$tag"
 
   counts:
     name: case counts
@@ -161,7 +183,7 @@ jobs:
 
   quality-gate:
     name: acceptance / Quality Gate
-    needs: [changes, gate, counts, suites]
+    needs: [changes, gate, runner-image, counts, suites]
     if: always()
     runs-on: kelta-small
     timeout-minutes: 5
