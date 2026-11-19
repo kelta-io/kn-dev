@@ -24,7 +24,7 @@ import {
   collectionEnum,
   documentOf,
   dropScratch,
-  ensureInstalled,
+  ensureLatest,
   expectToolError,
   grant,
   MODULE_ID,
@@ -151,7 +151,7 @@ test.describe("P5.16 kn-mcp automation", forSlice("p5/16"), () => {
   const grants: string[] = [];
 
   test.beforeAll(async ({ request }) => {
-    installId = await ensureInstalled(request, admin);
+    installId = await ensureLatest(request, admin);
     scratch = await scratchCollection(
       request,
       admin,

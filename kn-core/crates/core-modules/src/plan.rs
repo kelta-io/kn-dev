@@ -1120,6 +1120,37 @@ fn user_collections_widening(before: &Value, after: &Value, out: &mut Vec<Value>
     }
 }
 
+/// Kn-dev spec p5/16 C6: an added `permissions.delegated.directActions` widens, as a system
+/// grant does.
+fn direct_actions_widening(before: &Value, after: &Value, out: &mut Vec<Value>) {
+    let old = grants::declared_delegated(before).direct_actions;
+    if grants::declared_delegated(after).direct_actions && !old {
+        out.push(widening(
+            "system",
+            "/permissions/delegated/directActions".to_owned(),
+            Value::Null,
+            json!(true),
+        ));
+    }
+}
+
+/// Kn-dev spec p5/16 C1: whether `entry` differs from `previous` only by turning `direct` off,
+/// which narrows: no widening.
+fn only_direct_turned_off(previous: &Value, entry: &Value) -> bool {
+    let direct = |value: &Value| value.get("direct").and_then(Value::as_bool) == Some(true);
+    if !direct(previous) || direct(entry) {
+        return false;
+    }
+    let without = |value: &Value| {
+        let mut value = value.clone();
+        if let Some(object) = value.as_object_mut() {
+            object.remove("direct");
+        }
+        value
+    };
+    without(previous) == without(entry)
+}
+
 /// C25: each way `after` gives the module more than `before`, with a pointer into `after`'s
 /// manifest.
 pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
@@ -1139,11 +1170,17 @@ pub fn widened(before: &Side<'_>, after: &Side<'_>) -> Vec<Value> {
         &mut out,
     );
     user_collections_widening(before.manifest, after.manifest, &mut out);
+    direct_actions_widening(before.manifest, after.manifest, &mut out);
     for name in ["actions", "jobs", "subscriptions", "hooks", "validators"] {
         let olds = keyed(before.manifest, name, "key");
         for (i, entry) in list(after.manifest, name).iter().enumerate() {
             let key = entry.get("key").and_then(Value::as_str).unwrap_or_default();
             let previous = olds.get(key).copied();
+            // Kn-dev spec p5/16 C1: turning `direct` on or changing a direct action's
+            // `permission` changes the entry, so it widens; turning `direct` off narrows.
+            if previous.is_some_and(|previous| only_direct_turned_off(previous, entry)) {
+                continue;
+            }
             if previous != Some(entry) {
                 out.push(widening(
                     "capability",

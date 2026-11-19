@@ -158,6 +158,17 @@
         "disclosure": { "const": "This module may use these record actions on every collection of this workspace that is not a system collection, including collections created later, for each signed-in caller, never beyond what the caller may do." }
       }
     },
+    "directActionsGrant": {
+      "type": "object",
+      "required": ["kind", "dataWide", "disclosure"],
+      "additionalProperties": false,
+      "description": "(kn-dev spec p5/16 C6) The manifest's `permissions.delegated.directActions: true`: for each signed-in caller, the module may call every direct action of the tenant's installs (now and later) whose permission is `delegationGrantable`, never one the caller may not call. Absent otherwise. Adding it widens (`kind: system`, `pointer` `/permissions/delegated/directActions`). The consenting admin needs no permission beyond the install's own: it adds no right to any caller.",
+      "properties": {
+        "kind": { "const": "directActions" },
+        "dataWide": { "const": true },
+        "disclosure": { "const": "This module may call, for each signed-in caller, every module action that its module lets users call directly, including actions of modules installed later, never one the caller may not call." }
+      }
+    },
     "objectGrant": {
       "type": "object",
       "required": ["collection", "actions", "own"],
@@ -189,7 +200,7 @@
       "type": "object",
       "required": ["kind", "key", "runtime"],
       "additionalProperties": false,
-      "description": "One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.",
+      "description": "One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`; kn-dev spec p5/16 C1: `direct` and its `disclosure` on a direct action) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.",
       "allOf": [
         {
           "if": { "properties": { "kind": { "enum": ["hook", "validator"] } } },
@@ -198,6 +209,10 @@
         {
           "if": { "properties": { "kind": { "const": "action" } } },
           "then": { "required": ["async", "permission", "timeoutMs"], "properties": { "runtime": { "enum": ["http", "native"] } } }
+        },
+        {
+          "if": { "required": ["direct"], "properties": { "kind": { "const": "action" } } },
+          "then": { "required": ["disclosure"], "properties": { "permission": { "type": "string" }, "disclosure": { "type": "string", "pattern": "^Users holding [A-Z][A-Z0-9_]* may call this action directly, outside a flow\\. It runs with this module's own access, and its answer goes to the caller\\.$" } } }
         },
         {
           "if": { "properties": { "kind": { "const": "job" } } },
@@ -213,6 +228,7 @@
         "key": { "$ref": "../module/manifest.v2.schema.json#/$defs/key" },
         "runtime": { "enum": ["wasm", "http", "native"] },
         "async": { "type": "boolean", "description": "An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10)." },
+        "direct": { "const": true, "description": "(kn-dev spec p5/16 C1) Present on an action whose manifest entry sets `direct: true`: a user holding its `permission` may call it outside any flow (`POST /api/module-action-calls`). Its `disclosure` is \"Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller.\" with the permission's name. Absent on every other action, so their consent and digest are spec p4/04's. Turning `direct` on or changing a direct action's `permission` widens (`kind: capability`, `pointer` `/actions/<n>`); turning it off does not." },
         "permission": { "type": ["string", "null"], "maxLength": 100, "pattern": "^[A-Z][A-Z0-9_]*$", "description": "The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may." },
         "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 120000, "description": "An action's, a job's or a subscription's declared deadline." },
         "eventTypes": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "maxLength": 100 }, "description": "A subscription's `event-types` names, in the manifest's order." },
@@ -228,7 +244,7 @@
         "reads": { "type": "array", "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/collectionName" } },
         "writes": { "type": "array", "uniqueItems": true, "items": { "$ref": "../module/manifest.v2.schema.json#/$defs/fieldName" } },
         "guestWritable": { "type": "boolean", "description": "Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11)." },
-        "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise." }
+        "disclosure": { "type": ["string", "null"], "maxLength": 2000, "description": "Spec p4/11's disclosure for a capability with `reads` (\"This module's messages may include what it reads from: …\"), and for `*` that it covers every user collection, including ones added later; null otherwise. A direct action's (kn-dev spec p5/16 C1): \"Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller.\"" }
       }
     },
     "routeCapability": {
@@ -407,12 +423,14 @@
           "type": "object",
           "required": ["system", "objects", "fields"],
           "additionalProperties": false,
-          "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`.",
+          "description": "(kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them.",
           "properties": {
+            "disclosure": { "const": "This module can submit, read and answer approvals as each caller." },
             "system": { "type": "array", "items": { "$ref": "#/$defs/systemGrant" } },
             "objects": { "type": "array", "items": { "$ref": "#/$defs/objectGrant" } },
             "fields": { "type": "array", "items": { "$ref": "#/$defs/fieldGrant" } },
-            "userCollections": { "$ref": "#/$defs/userCollectionsGrant" }
+            "userCollections": { "$ref": "#/$defs/userCollectionsGrant" },
+            "directActions": { "$ref": "#/$defs/directActionsGrant" }
           }
         }
       }

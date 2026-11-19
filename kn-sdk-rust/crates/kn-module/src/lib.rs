@@ -41,7 +41,7 @@ mod endpoint;
 mod router;
 mod verify;
 
-pub use call::Call;
+pub use call::{Call, RunRef};
 pub use client::{ClientError, PlatformClient};
 pub use config::{Audience, ConfigError, Jwks, ModuleConfig};
 pub use module::{BuildError, Builder, Module};

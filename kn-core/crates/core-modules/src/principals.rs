@@ -38,6 +38,8 @@ const FIELD_GRANTS: &str = "profile-field-permissions";
 /// The delegation profile's attribute holding `permissions.delegated.userCollections` (kn-dev spec
 /// p5/14 C5), written only by the module host.
 const DELEGATED_USER_COLLECTIONS: &str = "delegatedUserCollections";
+/// Kn-dev spec p5/16 C6: the delegation profile's `delegatedDirectActions`.
+const DELEGATED_DIRECT_ACTIONS: &str = "delegatedDirectActions";
 
 /// A record action a grant allows on a collection (spec p2/04).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -130,12 +132,15 @@ pub struct Grants {
     /// (`permissions.delegated.userCollections`), in the manifest's order. Only a delegation
     /// profile holds any (its `delegatedUserCollections`); empty everywhere else.
     pub user_collections: Vec<RecordAction>,
+    /// Kn-dev spec p5/16 C6: `permissions.delegated.directActions`. Only a delegation profile
+    /// holds it (its `delegatedDirectActions`); `false` everywhere else.
+    pub direct_actions: bool,
 }
 
 impl Grants {
     /// The grant names an audit entry lists (C25): `system:<name>`, `object:<collection>:<actions>`,
-    /// `field:<collection>.<field>:<visibility>` and (kn-dev spec p5/14 C5)
-    /// `userCollections:<actions>`. `API_ACCESS`, always held, is not listed.
+    /// `field:<collection>.<field>:<visibility>`, (kn-dev spec p5/14 C5) `userCollections:<actions>`
+    /// and (kn-dev spec p5/16 C6) `directActions`. `API_ACCESS`, always held, is not listed.
     pub fn names(&self) -> BTreeSet<String> {
         let mut names: BTreeSet<String> = self
             .system
@@ -155,6 +160,9 @@ impl Grants {
         let user = self.user_collection_words();
         if !user.is_empty() {
             names.insert(format!("userCollections:{}", user.join(",")));
+        }
+        if self.direct_actions {
+            names.insert("directActions".to_owned());
         }
         names
     }
@@ -494,8 +502,16 @@ impl Principals {
                     .and_then(|row| row.get(DELEGATED_USER_COLLECTIONS))
                     .cloned()
                     .unwrap_or(Value::Null);
-                if held != user_collections {
-                    let body = record(json!({ DELEGATED_USER_COLLECTIONS: user_collections }));
+                let held_direct = stored
+                    .as_ref()
+                    .and_then(|row| row.get(DELEGATED_DIRECT_ACTIONS))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                if held != user_collections || held_direct != grants.direct_actions {
+                    let body = record(json!({
+                        DELEGATED_USER_COLLECTIONS: user_collections,
+                        DELEGATED_DIRECT_ACTIONS: grants.direct_actions,
+                    }));
                     let written = self
                         .pipeline
                         .update(&mut Tx::Tenant(tx), &request, profiles, id, body)
@@ -514,6 +530,7 @@ impl Principals {
                     "servicePrincipal": true,
                     "delegation": true,
                     DELEGATED_USER_COLLECTIONS: user_collections,
+                    DELEGATED_DIRECT_ACTIONS: grants.direct_actions,
                 }));
                 let written = self
                     .pipeline

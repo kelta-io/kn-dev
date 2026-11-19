@@ -4,8 +4,9 @@
 [`CLAUDE.md`](../CLAUDE.md) first. Git, CI and releases follow the root guide and
 [`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-mcp. Paths
 below are relative to `kn-mcp/` unless they start at the kn-dev root. The approved behavior is
-[Phase 5 slice 14](../specs/p5/14-mcp.md) (record tools) and
-[slice 15](../specs/p5/15-mcp-config-tools.md) (config and package tools).
+[Phase 5 slice 14](../specs/p5/14-mcp.md) (record tools),
+[slice 15](../specs/p5/15-mcp-config-tools.md) (config and package tools) and
+[slice 16](../specs/p5/16-mcp-automation-tools.md) (automation, approval, search and module-action tools).
 
 kn-mcp is an MCP server (Streamable HTTP, stateless) for AI agents that act as the signed-in
 user: record tools, config tools and their resources generated per request from the caller's view
@@ -29,17 +30,34 @@ one waits for Craig's review.
 | `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-mcp`), the route paths `/modules/kn-mcp/routes` and `…/routes/` (`GET`, `POST`), the config task (`module-signing-keys` and the settings), the module task, `CoreTenants`, health, the NATS drain | C3, C20 |
 | `src/transport.rs` | Streamable HTTP, stateless: `Mcp::new(version)`, `Mcp::register(builder)` | C8, C9 |
 | `src/platform.rs` | the platform API seam over `kn-module`'s `PlatformClient` (the delegated token, the deadline) | C11, C13, C18 |
-| `src/catalog.rs` | the per-request catalog: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; a later slice appends its table), `Limits`, the reads (definitions, permissions, and `GET /api/admin/config/types` for a config reader only), each tool's schema, enums and annotations | C11, C12; p5/15 C2–C4 |
+| `src/catalog.rs` | the per-request catalog: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; spec p5/16's tools follow, from `automation.rs`), `Limits`, the reads (definitions, permissions, and `GET /api/admin/config/types` for a config reader only), each tool's schema, enums and annotations | C11, C12; p5/15 C2–C4 |
 | `src/config_schema.rs` | the write tools' input schemas: kn-protocol `config-plan.v1` `PlanRequestAttributes` / `ApplyRequestAttributes` (with `bundle.v1`) and `config-export.v1` `RequestAttributes`, embedded with `include_str!` through the link `crates/kn-mcp/schemas` (kn-protocol `schemas/config/`, `monorepo/symlinks.txt`) and dereferenced once per process (no `$ref`, no top-level combinator); `plan_form_problem`, `export_form_problem` (the removed combinators, checked here); `with_type_enums` | p5/15 C4 |
 | `src/tools.rs`, `src/config_tools.rs` | `tools/call`: the argument check, the record tools; the config tools (plan, apply with the approval command and the deadline detail, export, the item reads, `seed_records`) | C12, C13; p5/15 C3–C5, C10, C12 |
-| `src/resources.rs` | the docs, `kn://collections`, the templates `kn://collections/{name}` and `kn://config-types/{type}` | C15; p5/15 C15 |
+| `src/resources.rs` | the docs, `kn://collections`, the templates `kn://collections/{name}` and `kn://config-types/{type}`, and spec p5/16's `kn://flows/{name}` | C15; p5/15 C15 |
+| `src/automation.rs`, `src/automation_tools.rs` | spec p5/16's catalog (`GET /api/me`; with `MANAGE_WORKFLOWS` the flows, up to `max-flows`; the direct actions of `GET /api/module-actions`, up to `max-action-tools`) and its calls: `describe_flow`, `run_flow` (`waitSeconds`: polls at 1 s doubling to 5 s, ends at the route deadline less 1 s), `get_flow_run`, `list_flow_runs`, `submit_for_approval`, `list_approvals`, `search`, and one `<moduleId>.<key>` tool per direct action (`POST /api/module-action-calls`, `timeoutMs` the route deadline less 2 s) | p5/16 C10–C17 |
 | `src/metrics.rs` | the closed-label instruments, `kn_mcp_catalog_reads_total{part, outcome}` included | C19; p5/15 C13 |
 | `src/migrate.rs` | `MIGRATE_COMMAND` (`kn-mcp migrate`), the one step `seed-mcp-module` (`kn_core::module_seed`) | C6 |
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
-| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages` (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
+| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages`; `automation` (p5/16) (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
+
+## The tool catalog
+
+Built per request, in this order (`tools/list`): the seven record tools (spec p5/14 C12), the
+config tools (spec p5/15, for a config reader), then spec p5/16's: `describe_flow`, `run_flow`, `get_flow_run`, `list_flow_runs` (only when the meet
+holds `MANAGE_WORKFLOWS`; the flow enum names at most `max-flows` flows), `submit_for_approval`
+(only when some user collection grants the caller `edit`), `list_approvals` and `search` (always),
+then one tool per direct module action the caller may call, by key (at most `max-action-tools`;
+`0` lists none). A module-action tool's metric label is `module_action`, never its key. Each
+`tools/call` rebuilds the catalog first, so a lost tool is `-32602`.
+
+The install's settings (`module-settings.json`): `max-result-bytes`, `max-collections`,
+`max-flows` (1–2000, 500), `max-action-tools` (0–200, 50), `max-wait-seconds` (0–60, 30),
+`instructions` and `max-seed-records`. The manifest's delegated grants: `system` (`VIEW_SETUP`,
+`CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`), `objects`, `userCollections` and `directActions`
+(spec p5/16 C8; a new grant is named in the spec first).
 
 ## Connecting a client
 

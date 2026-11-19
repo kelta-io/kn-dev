@@ -170,6 +170,9 @@ GET /{slug}/api/tenant-module-dead-letters/{id}
 DELETE /{slug}/api/tenant-module-dead-letters/{id}
 POST /{slug}/api/module-events
 POST /{slug}/api/port-calls
+GET /{slug}/api/module-actions
+GET /{slug}/api/module-actions/{id}
+POST /{slug}/api/module-action-calls
 POST /internal/port-calls
 POST /internal/tenants/{tenantId}/module-records/{collection}/lookups
 POST /internal/tenants/{tenantId}/module-records/{collection}/upserts

@@ -165,6 +165,21 @@ impl AuthzState {
         })
     }
 
+    /// Kn-dev spec p5/16 C6: whether `principal` may call a direct module action that needs
+    /// `permission`, in `tenant`'s compiled bundle ([`crate::delegated::may_call_direct`]). `None`
+    /// while the bundle converges, and where tenant authorization is not wired: the caller refuses,
+    /// never admits.
+    pub fn may_call_direct(
+        &self,
+        tenant: kn_db::TenantId,
+        principal: &core_identity_data::me::Principal,
+        permission: &str,
+    ) -> Option<bool> {
+        self.authorization.as_ref()?.with_input(tenant, |input| {
+            crate::delegated::may_call_direct(input, principal, permission)
+        })
+    }
+
     /// Bootstrap-only same-pool preparation for closed platform tenant writes.
     /// Call [`Self::with_authorization`] first: the view coordinator needs both.
     pub fn with_security_preparation(mut self, authority: Arc<kn_db::SecurityPreparationAuthority>) -> Self {

@@ -40,6 +40,12 @@ pub struct ProfileInput {
     /// (`delegatedUserCollections`), now and later; never a system collection. No field grant
     /// comes with it, so each field is `VISIBLE` on this side. Empty on every other profile.
     pub user_collections: Crud,
+    /// Kn-dev spec p5/16 C6: on a delegation profile with `delegatedDirectActions`, the catalog's
+    /// delegation-grantable permission names, which pass the delegation side of a direct
+    /// module action's permission check ([`crate::delegated::may_call_direct`]) and nothing
+    /// else. Never part of `permissions`, so no route, setting or data-action check sees it.
+    /// Empty on every other profile.
+    pub direct_actions: BTreeSet<String>,
 }
 
 /// One `field` row, as the field compile reads it.
@@ -477,12 +483,19 @@ fn fingerprint(
     collections: &[&CollectionInput],
     catalog: &[&CatalogEntry],
 ) -> Result<InputHash, Refused> {
-    let profiles: Vec<Value> = input.profiles.iter().map(|(id, profile)| json!({
-        "id": id, "permissions": profile.permissions,
-        "objects": profile.objects.iter().map(|(id, crud)| json!({"id": id, "actions": crud.to_json()})).collect::<Vec<_>>(),
-        "fieldGrants": profile.field_grants.iter().map(|(id, visibility)| json!({"id": id, "visibility": visibility.as_str()})).collect::<Vec<_>>(),
-        "userCollections": profile.user_collections.to_json(),
-    })).collect();
+    let profiles: Vec<Value> = input.profiles.iter().map(|(id, profile)| {
+        let mut entry = json!({
+            "id": id, "permissions": profile.permissions,
+            "objects": profile.objects.iter().map(|(id, crud)| json!({"id": id, "actions": crud.to_json()})).collect::<Vec<_>>(),
+            "fieldGrants": profile.field_grants.iter().map(|(id, visibility)| json!({"id": id, "visibility": visibility.as_str()})).collect::<Vec<_>>(),
+            "userCollections": profile.user_collections.to_json(),
+        });
+        // Kn-dev spec p5/16 C6: only on a profile that has it, so every other bundle's hash stays.
+        if !profile.direct_actions.is_empty() {
+            entry["directActions"] = json!(profile.direct_actions);
+        }
+        entry
+    }).collect();
     let collections: Vec<Value> = collections
         .iter()
         .map(|c| {
@@ -1359,6 +1372,7 @@ mod tests {
                         hidden_fields: BTreeSet::new(),
                         read_only_fields: BTreeSet::new(),
                         user_collections: Crud::default(),
+                        direct_actions: BTreeSet::new(),
                     },
                 );
             }

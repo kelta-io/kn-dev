@@ -160,6 +160,19 @@ impl Checked {
             .find(|file| file.path == name)
             .map(|file| file.content.as_str())
     }
+
+    /// The names of the permissions its `records/permissions.json` declares (kn-dev spec p5/16
+    /// C1: a direct action's permission is one of them).
+    pub fn permission_names(&self) -> BTreeSet<String> {
+        self.files
+            .iter()
+            .filter(|file| file.path == format!("records/{}.json", crate::installs::PERMISSIONS))
+            .filter_map(|file| serde_json::from_str::<serde_json::Value>(&file.content).ok())
+            .filter_map(|document| document.get("records").and_then(serde_json::Value::as_array).cloned())
+            .flatten()
+            .filter_map(|row| row.get("name").and_then(serde_json::Value::as_str).map(str::to_owned))
+            .collect()
+    }
 }
 
 fn valid_path(path: &str) -> bool {

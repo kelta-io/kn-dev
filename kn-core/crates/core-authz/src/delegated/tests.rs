@@ -563,6 +563,10 @@ fn no_raw_profile_read_for_delegated() {
         // needs an `oidc` session first (C3a), so a delegated request never reaches it; and
         // `covers`, a named user for kn-identity's internal read.
         "core-modules/src/connected_apps.rs",
+        // `may_call_direct`: the one exception (kn-dev spec p5/16 C6). A direct action's caller
+        // side is the caller's own profile, read without the intersection, and its delegation
+        // side is the delegation profile's permissions or `delegatedDirectActions`.
+        "core-authz/src/delegated.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",
@@ -613,4 +617,188 @@ fn draft_types_are_one_list() {
         plan.matches("delegated::DRAFT_TYPES").count() >= 2,
         "activation and deactivation read the list"
     );
+}
+
+/// A delegation profile with `delegatedDirectActions` (kn-dev spec p5/16 C6) over `catalog`'s
+/// grantable names, and nothing else, as the loader builds it.
+fn direct_actions(granted: &[&str]) -> ProfileInput {
+    ProfileInput {
+        direct_actions: granted.iter().map(|name| (*name).to_owned()).collect(),
+        ..ProfileInput::default()
+    }
+}
+
+const ACTION_PERMISSION: &str = "ACME_ASSIST__USE";
+
+/// Kn-dev spec p5/16 C6: `delegatedDirectActions` passes the delegation side of a direct action's
+/// permission check, and only that: the same permission is not held for a route, a setting or a
+/// data action.
+#[test]
+fn direct_actions_pass_only_direct_permission_checks() {
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        Vec::new(),
+        BTreeMap::from([
+            (own, profile(&["API_ACCESS", ACTION_PERMISSION], &[])),
+            (delegated, direct_actions(&[ACTION_PERMISSION])),
+        ]),
+    );
+    let acting = caller(input.tenant, own, Some(delegated));
+    assert!(may_call_direct(&input, &acting, ACTION_PERMISSION));
+    assert!(!holds(&input, &acting, ACTION_PERMISSION), "not a held permission");
+    assert!(!held(&input, &acting).contains(ACTION_PERMISSION));
+    // Without the grant, the delegation side refuses.
+    let bare = input_with(&input, delegated, ProfileInput::default());
+    assert!(!may_call_direct(&bare, &acting, ACTION_PERMISSION));
+    // A delegation profile that holds the permission itself passes too.
+    let held_there = input_with(&input, delegated, profile(&[ACTION_PERMISSION], &[]));
+    assert!(may_call_direct(&held_there, &acting, ACTION_PERMISSION));
+    // A request that is not delegated needs the caller's permission only.
+    let direct = caller(input.tenant, own, None);
+    assert!(may_call_direct(&input, &direct, ACTION_PERMISSION));
+}
+
+fn input_with(input: &Input, id: Uuid, profile: ProfileInput) -> Input {
+    let mut changed = input.clone();
+    changed.profiles.insert(id, profile);
+    changed
+}
+
+/// Kn-dev spec p5/16 C6: the caller's side still needs the action's permission, read from the
+/// caller's own profile, whatever the delegation side grants.
+#[test]
+fn caller_side_still_needs_the_permission() {
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        Vec::new(),
+        BTreeMap::from([
+            (own, profile(&["API_ACCESS"], &[])),
+            (delegated, profile(&[ACTION_PERMISSION], &[])),
+        ]),
+    );
+    let mut with_grant = input.clone();
+    with_grant
+        .profiles
+        .get_mut(&delegated)
+        .unwrap()
+        .direct_actions
+        .insert(ACTION_PERMISSION.to_owned());
+    for input in [&input, &with_grant] {
+        assert!(!may_call_direct(
+            input,
+            &caller(input.tenant, own, Some(delegated)),
+            ACTION_PERMISSION
+        ));
+        assert!(!may_call_direct(
+            input,
+            &caller(input.tenant, own, None),
+            ACTION_PERMISSION
+        ));
+    }
+    // No profile at all refuses.
+    let mut nobody = caller(input.tenant, own, None);
+    nobody.profile_id = None;
+    assert!(!may_call_direct(&input, &nobody, ACTION_PERMISSION));
+}
+
+/// Kn-dev spec p5/16 C6: `delegatedDirectActions` passes no flow's module task. A run's identity
+/// is checked with the held permissions (spec p4/04 C7, the run's two sides per spec p5/01 C21),
+/// which never hold it; and the delegation side read as a profile holds nothing.
+#[test]
+fn not_a_flow_module_task() {
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        Vec::new(),
+        BTreeMap::from([
+            (own, profile(&["API_ACCESS", ACTION_PERMISSION], &[])),
+            (delegated, direct_actions(&[ACTION_PERMISSION])),
+        ]),
+    );
+    let acting = caller(input.tenant, own, Some(delegated));
+    assert!(!holds(&input, &acting, ACTION_PERMISSION));
+    let side = side(&acting).unwrap();
+    assert!(
+        !holds(&input, &side, ACTION_PERMISSION),
+        "the delegation side alone holds nothing"
+    );
+    assert!(input.profiles[&delegated].permissions.is_empty());
+}
+
+/// Kn-dev spec p5/16 C6: a permission whose `delegationGrantable` is false, a `platformOnly` one
+/// and `MANAGE_TENANTS` never pass through `delegatedDirectActions`.
+#[test]
+fn direct_actions_never_pass_non_grantable() {
+    let entry = |name: &str, platform_only: bool| CatalogEntry {
+        name: name.into(),
+        platform_only,
+        data_actions: BTreeSet::new(),
+        copies: Vec::new(),
+    };
+    let catalog = [
+        entry(ACTION_PERMISSION, false),
+        entry("ACME_ASSIST__ADMIN", false),
+        entry("ACME_ASSIST__PLATFORM", true),
+        entry(MANAGE_TENANTS, false),
+    ];
+    let not_delegable = BTreeSet::from(["ACME_ASSIST__ADMIN".to_owned()]);
+    let grants = direct_action_grants(&catalog, &not_delegable);
+    assert_eq!(grants, BTreeSet::from([ACTION_PERMISSION.to_owned()]));
+
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let every = [
+        "API_ACCESS",
+        ACTION_PERMISSION,
+        "ACME_ASSIST__ADMIN",
+        "ACME_ASSIST__PLATFORM",
+        MANAGE_TENANTS,
+    ];
+    let input = input(
+        Vec::new(),
+        BTreeMap::from([
+            (own, profile(&every, &[])),
+            (
+                delegated,
+                ProfileInput {
+                    direct_actions: grants,
+                    ..ProfileInput::default()
+                },
+            ),
+        ]),
+    );
+    let acting = caller(input.tenant, own, Some(delegated));
+    assert!(may_call_direct(&input, &acting, ACTION_PERMISSION));
+    for name in ["ACME_ASSIST__ADMIN", "ACME_ASSIST__PLATFORM", MANAGE_TENANTS] {
+        assert!(!may_call_direct(&input, &acting, name), "{name}");
+    }
+    let mut admin = caller(input.tenant, own, None);
+    admin.platform_admin = true;
+    assert!(
+        !may_call_direct(&input, &admin, MANAGE_TENANTS),
+        "no profile holds MANAGE_TENANTS"
+    );
+}
+
+/// Kn-dev spec p5/16 C6: `delegatedDirectActions` never enters the delegation profile's
+/// `permissions`: the delegation rule's withholding leaves it apart, and the compiled bundle's
+/// permission names are the profile's own.
+#[test]
+fn direct_actions_never_enter_permissions() {
+    let mut delegation = direct_actions(&[ACTION_PERMISSION, "VIEW_SETUP"]);
+    let not_delegable = BTreeSet::new();
+    crate::service_grants::Grantable::delegation(&not_delegable).withhold(&mut delegation);
+    assert!(delegation.permissions.is_empty());
+    assert_eq!(delegation.direct_actions.len(), 2);
+
+    let (own, delegated) = (Uuid::now_v7(), Uuid::now_v7());
+    let input = input(
+        Vec::new(),
+        BTreeMap::from([
+            (own, profile(&["API_ACCESS", "VIEW_SETUP"], &[])),
+            (delegated, delegation),
+        ]),
+    );
+    let acting = caller(input.tenant, own, Some(delegated));
+    assert_eq!(held(&input, &acting), BTreeSet::from(["API_ACCESS".to_owned()]));
+    assert!(!holds(&input, &acting, "VIEW_SETUP"));
+    assert!(Compiled::compile(&input).is_ok());
 }

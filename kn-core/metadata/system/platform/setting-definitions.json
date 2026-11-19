@@ -893,6 +893,40 @@
       "guard": true
     },
     {
+      "key": "modules.actions.max-direct-calls-per-minute",
+      "label": "Direct action calls per caller per minute",
+      "description": "P5/16 C4, C7: how many direct action calls one caller may make of one install in a minute through POST /api/module-action-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 6000
+      },
+      "default": 60,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "modules.actions.max-direct-calls-per-minute-per-install",
+      "label": "Direct action calls per install per minute",
+      "description": "P5/16 C4, C7: how many direct action calls all callers together may make of one install in a minute; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+      "category": "modules",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 60000
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
       "key": "modules.health.timeout-ms",
       "label": "Module health check timeout",
       "description": "P4/04 C30: the deadline of one health check (GET {baseUrl}/health).",

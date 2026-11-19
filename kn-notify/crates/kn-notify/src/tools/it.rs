@@ -35,6 +35,7 @@ fn run_as(user: Uuid) -> kn_jose::call::Caller {
         sub: user.to_string(),
         user_type: "INTERNAL".to_owned(),
         source: Some("initiator".to_owned()),
+        via: None,
     }
 }
 

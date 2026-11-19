@@ -6,7 +6,7 @@
 // Order: a `protocolVersion` that is an integer other than 2 is `UNSUPPORTED_PROTOCOL_VERSION` and
 // nothing else is checked; then the schema, each violation its own `INVALID_MANIFEST`; then, on a
 // manifest the schema accepts, the cross-references (`unique`, `wasmComponentUnknown`,
-// `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys, and kn-dev spec p5/01 C2's `permissions.delegated` keys: `unique`, `apiAccessImplied`),
+// `baseUrlRequired`, kn-dev spec p4/07 C1's `portNamespace` and `portSelf`, and spec p4/02 C15a's `permissions` keys, and kn-dev spec p5/01 C2's `permissions.delegated` keys: `unique`, `apiAccessImplied`, and kn-dev spec p5/16 C1's direct actions: `directNeedsPermission`, `directNeedsOwnPermission`, `directNotAsync`),
 // each its own `INVALID_MANIFEST`; then, when those pass too, the source
 // rules: `TIER_NOT_ALLOWED`, `RUNTIME_NOT_ALLOWED`, `MODULE_ID_RESERVED`. Every problem is
 // `{code, pointer}` (a JSON pointer into the manifest, `meta.pointer` of the error), and an
@@ -108,6 +108,19 @@ export function crossReferenceProblems(manifest) {
   }
   grantSet(permissions, '/permissions')
   if (permissions.delegated) grantSet(permissions.delegated, '/permissions/delegated')
+  // Kn-dev spec p5/16 C1: a direct action names a permission in the module's own namespace and is
+  // not async. Whether its package declares that permission is the fetch's and the seed's check
+  // (kn-core `core_modules::manifest::direct_package_problems`), which read the package.
+  const prefix = `${String(manifest.id).toUpperCase().replace(/-/g, '_')}__`
+  for (const [i, action] of (manifest.actions ?? []).entries()) {
+    if (action.direct !== true) continue
+    const pointer = `/actions/${i}/direct`
+    if (action.permission === undefined) out.push({ code: 'INVALID_MANIFEST', constraint: 'directNeedsPermission', pointer })
+    else if (!action.permission.startsWith(prefix) || action.permission.length <= prefix.length) {
+      out.push({ code: 'INVALID_MANIFEST', constraint: 'directNeedsOwnPermission', pointer })
+    }
+    if (action.async !== undefined) out.push({ code: 'INVALID_MANIFEST', constraint: 'directNotAsync', pointer })
+  }
   const components = new Set((manifest.wasmComponents ?? []).map((c) => c.key))
   for (const list of ['hooks', 'validators']) {
     for (const [i, entry] of (manifest[list] ?? []).entries()) {

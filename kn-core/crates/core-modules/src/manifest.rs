@@ -52,6 +52,13 @@ const API_ACCESS: &str = "API_ACCESS";
 pub const PORT_NAMESPACE: &str = "portNamespace";
 /// The constraint code of a required port the module itself provides (kn-dev spec p4/07 C1).
 pub const PORT_SELF: &str = "portSelf";
+/// The constraint code of a direct action without `permission` (kn-dev spec p5/16 C1).
+pub const DIRECT_NEEDS_PERMISSION: &str = "directNeedsPermission";
+/// The constraint code of a direct action whose `permission` is not one of the module's own
+/// (kn-dev spec p5/16 C1): outside its namespace, or not declared by its package.
+pub const DIRECT_NEEDS_OWN_PERMISSION: &str = "directNeedsOwnPermission";
+/// The constraint code of a direct action that declares `async` (kn-dev spec p5/16 C1).
+pub const DIRECT_NOT_ASYNC: &str = "directNotAsync";
 /// The most operations a provided port has (kn-dev spec p4/07 C1).
 pub const MAX_PORT_OPERATIONS: usize = 50;
 /// The bound of an `http` job's `timeoutMs` (kn-dev spec p4/07 C19).
@@ -611,6 +618,71 @@ fn job_timeout_problems(document: &Value, problems: &mut Vec<Problem>) {
     }
 }
 
+/// The direct actions of `document` (kn-dev spec p5/16 C1): `(index, entry)` of each action
+/// whose `direct` is `true`.
+pub fn direct_actions(document: &Value) -> impl Iterator<Item = (usize, &Value)> {
+    document
+        .get("actions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, action)| action.get("direct").and_then(Value::as_bool) == Some(true))
+}
+
+/// Kn-dev spec p5/16 C1, on the manifest alone: a direct action declares `permission`, in the
+/// module's own namespace, and is not `async`. That the package declares the permission is
+/// [`direct_package_problems`]'s, at fetch and seed.
+fn direct_problems(document: &Value, problems: &mut Vec<Problem>) {
+    let prefix = crate::plan::permission_prefix(document.get("id").and_then(Value::as_str).unwrap_or_default());
+    for (i, action) in direct_actions(document) {
+        let pointer = format!("/actions/{i}/direct");
+        match action.get("permission").and_then(Value::as_str) {
+            None => problems.push(Problem::invalid(
+                pointer.clone(),
+                DIRECT_NEEDS_PERMISSION,
+                "A direct action declares the permission a caller needs",
+            )),
+            Some(permission) if !(permission.starts_with(&prefix) && permission.len() > prefix.len()) => {
+                problems.push(Problem::invalid(
+                    pointer.clone(),
+                    DIRECT_NEEDS_OWN_PERMISSION,
+                    "A direct action's permission is one of the module's own",
+                ));
+            }
+            Some(_) => {}
+        }
+        if action.get("async").is_some() {
+            problems.push(Problem::invalid(
+                pointer,
+                DIRECT_NOT_ASYNC,
+                "A direct action is not async",
+            ));
+        }
+    }
+}
+
+/// Kn-dev spec p5/16 C1, with the package: a direct action's `permission` is one the module's
+/// own package declares (`declared`, the names of its `records/permissions.json`). Run at fetch
+/// and seed, after the package's own checks.
+pub fn direct_package_problems(document: &Value, declared: &BTreeSet<String>) -> Vec<Problem> {
+    direct_actions(document)
+        .filter(|(_, action)| {
+            action
+                .get("permission")
+                .and_then(Value::as_str)
+                .is_some_and(|permission| !declared.contains(permission))
+        })
+        .map(|(i, _)| {
+            Problem::invalid(
+                format!("/actions/{i}/direct"),
+                DIRECT_NEEDS_OWN_PERMISSION,
+                "A direct action's permission is one its package declares",
+            )
+        })
+        .collect()
+}
+
 /// The cross-references of a schema-valid manifest (C7): unique keys per list, a `wasm.component`
 /// that a `wasmComponents` entry declares, `baseUrl` for an `http` capability, `baseUrl`'s form,
 /// and the `permissions` keys (spec p4/02 C15a).
@@ -626,6 +698,7 @@ pub fn reference_problems(document: &Value) -> Vec<Problem> {
     duplicates(document, "requires", "port", &mut problems);
     port_problems(document, &mut problems);
     job_timeout_problems(document, &mut problems);
+    direct_problems(document, &mut problems);
     for (p, port) in document
         .get("provides")
         .and_then(Value::as_array)

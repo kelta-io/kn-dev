@@ -1327,3 +1327,121 @@ fn delegated_setup_grants_are_setup_grade_and_bound() {
         Vec::new()
     );
 }
+
+/// One action `export` with `members`, as a manifest's `actions`.
+fn with_export(members: Value) -> Value {
+    let mut action = json!({"key": "export", "permission": "ACC_EXAMPLE__EXPORT"});
+    for (name, value) in members.as_object().unwrap() {
+        action[name] = value.clone();
+    }
+    json!({"actions": [action]})
+}
+
+/// Kn-dev spec p5/16 C1: turning `direct` on widens (`kind: capability` at the action); turning it
+/// off narrows. The consent's action capability carries `direct` and its disclosure only on a
+/// direct action.
+#[test]
+fn direct_widens() {
+    let flow_only = with_export(json!({}));
+    let direct = with_export(json!({"direct": true}));
+    let found = |before: &Value, after: &Value| widened(&side(before, None, "tenant"), &side(after, None, "tenant"));
+    let on = found(&flow_only, &direct);
+    assert_eq!(on.len(), 1, "{on:?}");
+    assert_eq!(on[0]["kind"], "capability");
+    assert_eq!(on[0]["pointer"], "/actions/0");
+    assert_eq!(on[0]["after"]["direct"], json!(true));
+    assert!(found(&direct, &flow_only).is_empty(), "turning direct off narrows");
+    assert!(found(&direct, &with_export(json!({"direct": false}))).is_empty());
+    assert!(found(&direct, &direct).is_empty());
+
+    let declared = crate::contributors::actions::declared(&direct);
+    assert!(declared[0].direct);
+    assert!(!crate::contributors::actions::declared(&flow_only)[0].direct);
+    assert_eq!(
+        crate::contributors::actions::direct_disclosure("ACC_EXAMPLE__EXPORT"),
+        "Users holding ACC_EXAMPLE__EXPORT may call this action directly, outside a flow. It runs with this \
+         module's own access, and its answer goes to the caller."
+    );
+}
+
+/// Kn-dev spec p5/16 C1 (§9 N14): changing a direct action's `permission` widens; turning
+/// `direct` off while changing anything else still widens.
+#[test]
+fn direct_permission_change_widens() {
+    let direct = with_export(json!({"direct": true}));
+    let mut other = direct.clone();
+    other["actions"][0]["permission"] = json!("ACC_EXAMPLE__USE");
+    let found = |before: &Value, after: &Value| widened(&side(before, None, "tenant"), &side(after, None, "tenant"));
+    let changed = found(&direct, &other);
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert_eq!(changed[0]["kind"], "capability");
+    assert_eq!(changed[0]["before"]["permission"], "ACC_EXAMPLE__EXPORT");
+    assert_eq!(changed[0]["after"]["permission"], "ACC_EXAMPLE__USE");
+    let mut off_and_longer = with_export(json!({}));
+    off_and_longer["actions"][0]["timeoutMs"] = json!(60_000);
+    assert_eq!(found(&direct, &off_and_longer).len(), 1);
+}
+
+/// Kn-dev spec p5/16 C6: adding `permissions.delegated.directActions` widens (`kind: system` at its
+/// pointer); dropping it does not. Its consent entry is consent, so it moves the digest.
+#[test]
+fn direct_actions_widens() {
+    let manifest = |direct: Option<bool>| {
+        let mut delegated = json!({"system": ["MANAGE_WORKFLOWS"]});
+        if let Some(direct) = direct {
+            delegated["directActions"] = json!(direct);
+        }
+        json!({"permissions": {"delegated": delegated}})
+    };
+    let (none, off, on) = (manifest(None), manifest(Some(false)), manifest(Some(true)));
+    let found = |before: &Value, after: &Value| widened(&side(before, None, "tenant"), &side(after, None, "tenant"));
+    for before in [&none, &off] {
+        let added = found(before, &on);
+        assert_eq!(added.len(), 1, "{added:?}");
+        assert_eq!(added[0]["kind"], "system");
+        assert_eq!(added[0]["pointer"], "/permissions/delegated/directActions");
+        assert_eq!(added[0]["after"], json!(true));
+    }
+    assert!(found(&on, &on).is_empty());
+    assert!(found(&on, &none).is_empty(), "dropping it is no widening");
+    assert!(grants::declared_delegated(&on).direct_actions);
+    assert!(!grants::declared(&on).direct_actions);
+
+    let consent =
+        grants::delegated_consent(&on, false, &grants::Catalog::default(), &grants::Owned::default()).unwrap();
+    assert_eq!(
+        consent["directActions"],
+        json!({"kind": "directActions", "dataWide": true, "disclosure": grants::DIRECT_ACTIONS_DISCLOSURE})
+    );
+    let without =
+        grants::delegated_consent(&none, false, &grants::Catalog::default(), &grants::Owned::default()).unwrap();
+    assert!(without.get("directActions").is_none());
+
+    let file = vectors();
+    let plan = &file["plans"].as_array().unwrap()[0];
+    let mut assembly = assembly_of(&plan["input"]);
+    let mut shown = assembly.consent.clone();
+    shown["delegated"] = without;
+    assembly.consent = shown.clone();
+    let before = assembly.finish().digest;
+    shown["delegated"] = consent;
+    assembly.consent = shown;
+    assert_ne!(assembly.finish().digest, before);
+}
+
+/// Kn-dev spec p5/16 C8: every delegated consent says that the module can submit, read and answer
+/// approvals as each caller, an acting route's `API_ACCESS` alone included; a version with no
+/// delegated grant has no delegated consent.
+#[test]
+fn delegated_consent_discloses_approvals() {
+    let (catalog, owned) = (grants::Catalog::default(), grants::Owned::default());
+    let with = json!({"permissions": {"delegated": {"system": ["MANAGE_WORKFLOWS"]}}});
+    let consent = grants::delegated_consent(&with, false, &catalog, &owned).unwrap();
+    assert_eq!(
+        consent["disclosure"],
+        "This module can submit, read and answer approvals as each caller."
+    );
+    let acting_only = grants::delegated_consent(&json!({}), true, &catalog, &owned).unwrap();
+    assert_eq!(acting_only["disclosure"], grants::APPROVALS_DISCLOSURE);
+    assert!(grants::delegated_consent(&json!({}), false, &catalog, &owned).is_none());
+}

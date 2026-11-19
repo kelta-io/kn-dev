@@ -52,5 +52,11 @@
     "title": "Packages",
     "description": "export_config, the files form, bundles and their seed records, and seed_records.",
     "file": "packages.md"
+  },
+  {
+    "topic": "automation",
+    "title": "Flows, approvals, search and module actions",
+    "description": "Launching and reading flow runs (the run state's $.input, statuses, waiting, test runs), approvals (submit, the record lock, assignments), search (the minimum length, labels, hits to records) and module-action tools (outcome versus error).",
+    "file": "automation.md"
   }
 ]

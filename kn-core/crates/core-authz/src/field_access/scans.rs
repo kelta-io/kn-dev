@@ -418,6 +418,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // admission row, and a publish's catalog entry and named run.
             "core-modules/src/dead.rs",
             "core-modules/src/deliveries.rs",
+            // Kn-dev spec p5/16 C3, C4: the `flow-tools` rows of direct actions (their schemas,
+            // names and errors, a platform catalog of the module's own); no record field.
+            "core-modules/src/direct.rs",
             // Kn-dev spec p4/13 C1 and C3: the writer's module by its principal, and the count and
             // delete of a provider's `user-entitlements` rows at uninstall; nothing is served.
             "core-modules/src/entitlements.rs",

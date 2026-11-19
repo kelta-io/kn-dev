@@ -14,6 +14,7 @@ struct Instruments {
     call_duration: Histogram<f64>,
     breaker: Counter<u64>,
     port_calls: Counter<u64>,
+    action_calls: Counter<u64>,
 }
 
 fn instruments() -> &'static Instruments {
@@ -45,6 +46,10 @@ fn instruments() -> &'static Instruments {
             port_calls: meter
                 .u64_counter("kn.module.port_calls")
                 .with_description("Port calls through core's broker by caller kind and outcome (spec p4/07 C13).")
+                .build(),
+            action_calls: meter
+                .u64_counter("kn.module.action_calls")
+                .with_description("Direct module action calls by caller and outcome (kn-dev spec p5/16 C5).")
                 .build(),
         }
     })
@@ -79,6 +84,17 @@ pub fn breaker(transition: &'static str) {
 /// (`output`, `error`, or the refusal's reason). No module, port or tenant label.
 pub fn port_call(caller_kind: &'static str, outcome: &'static str) {
     instruments().port_calls.add(1, &port_call_labels(caller_kind, outcome));
+}
+
+/// One direct module action call (kn-dev spec p5/16 C5): `caller` `direct`, and its outcome
+/// (`output`, `error`, `timeout`, `unavailable`, `invalid`, or `refused` for a refusal before the
+/// call). No module, action or tenant label.
+pub fn action_call(caller: &'static str, outcome: &'static str) {
+    instruments().action_calls.add(1, &action_call_labels(caller, outcome));
+}
+
+fn action_call_labels(caller: &'static str, outcome: &'static str) -> [KeyValue; 2] {
+    [KeyValue::new("caller", caller), KeyValue::new("outcome", outcome)]
 }
 
 fn port_call_labels(caller_kind: &'static str, outcome: &'static str) -> [KeyValue; 2] {

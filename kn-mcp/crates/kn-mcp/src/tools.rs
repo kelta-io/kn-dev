@@ -134,7 +134,7 @@ pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> T
     }
 }
 
-fn too_large(max_bytes: usize, hint: &str) -> ToolResult {
+pub(crate) fn too_large(max_bytes: usize, hint: &str) -> ToolResult {
     let mut extra = Map::new();
     extra.insert("meta".into(), json!({"maxBytes": max_bytes}));
     ToolResult::local(

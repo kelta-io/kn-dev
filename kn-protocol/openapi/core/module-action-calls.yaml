@@ -1,0 +1,76 @@
+# A direct call of a module action, outside any flow (kn-dev spec p5/16 C4, C5). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The call core then makes to
+# the module (`POST {base}/actions/{key}`, body `schemas/modules/action-call.v1.schema.json` with
+# `direct: true`) is `module/openapi.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next module action calls
+  version: 1.0.0
+  description: |-
+    A user (a session, a personal access token, or a module acting for the user with a delegated token) calls a module action the action's module marks `direct` (kn-dev spec p5/16 C1). Core checks everything before the call, so a refused call never reaches the module, signs the call as it signs a flow's action call (the module acts as its install's principal, never as the caller; the assertion's `caller` is the user, with `via` on a delegated request) and answers the outcome as a created, unstored `module-action-calls` resource.
+
+    `parameters`, `output` and `error.cause` are the caller's and the module's data: core never logs them, puts them in a span, a metric or the audit row, or echoes them in an error detail. Every call that reached the module writes the audit event `module-action.called` (actor the caller, target the action, details `tenantModule`, `outcome`, `errorName`, `durationMs`).
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-action-calls:
+    post:
+      operationId: createModuleActionCall
+      x-kn-caller: member
+      x-kn-no-location: Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation.
+      summary: A user calls a direct module action, outside any flow.
+      description: |-
+        Route `core.module-action-calls` (edge `timeoutMs` 125000, `maxBodyBytes` 4194304). Checks, in order, before any call: (1) the caller is a user (`amr` `oidc`, `pat` or `delegated`), else `403 FORBIDDEN`; (2) the rate, `modules.actions.max-direct-calls-per-minute` per install and caller and `modules.actions.max-direct-calls-per-minute-per-install` per install, else `429 RATE_LIMIT_EXCEEDED` with `Retry-After`; (3) the body: a missing or ill-typed member is `400` at its pointer, `parameters` over `modules.actions.max-response-bytes` is `400 maxBytes`; (4) the action is a direct action of an install of this tenant that the request may call (`core_authz::delegated::may_call_direct`), else `404 NOT_FOUND` at `/data/attributes/action`, the same for an unknown key, a non-direct action and an action the caller lacks the permission for; (5) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (6) `parameters` within the action's `inputSchema`, else `400` with the constraint's code at `/data/attributes/parameters/…`; (7) a named `record` the caller may read, else `404 NOT_FOUND` at `/data/relationships/record`; (8) admission: an open breaker is `503 MODULE_UNAVAILABLE` (`degraded`) with `Retry-After`.
+
+        Then core calls `POST {base}/actions/{key}` (natively for a native install) outside any transaction, with a deadline of the least of the action's `timeoutMs` and the body's. The call id is the UUIDv5 of the install, the caller, the action and `idempotencyKey` when it is given (`schemas/modules/action-call.v1.schema.json`'s `x-kn-call-id-namespace`), else a new UUIDv7, sent as `Idempotency-Key`; core never repeats a call by itself. The module's `200 {"output"}` within the `outputSchema` or `200 {"error"}` with a listed name is the call's `outcome`. Its deadline passing is `504 MODULE_TIMEOUT`; a connection or TLS failure, a blocked destination, no principal token, or the module's `502`, `503` or `504` is `503 MODULE_UNAVAILABLE` (`unreachable`, `module-status`, `not-deployed`) with `Retry-After`; any other status, a body of neither shape, an output outside the schema, an unlisted error name, a body over the cap or a `202` is `502 MODULE_RESPONSE_INVALID` with `meta.status` or `meta.reason`. A failed call counts for the install's breaker.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/modules/module-action-calls.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The call's outcome; not stored.
+          headers:
+            Cache-Control:
+              description: '`no-store`.'
+              schema: { type: string, const: no-store }
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-action-calls.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '429':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '502':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+        '504':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error

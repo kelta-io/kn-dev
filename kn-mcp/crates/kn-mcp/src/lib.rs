@@ -4,6 +4,8 @@
 //! one route `mcp` at its native address for that install (C2), and every tool reaches the
 //! platform API with the caller's delegated token (C11–C14). It holds no data and opens no
 //! database (C20).
+pub mod automation;
+pub mod automation_tools;
 pub mod catalog;
 pub mod cli;
 pub mod config;
@@ -126,6 +128,26 @@ mod tests {
         let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
         assert_eq!(keys, ["mcp"]);
         assert_eq!(crate::package::file("module-routes.json"), ROUTES);
+        // Spec p5/15 C1 and p5/16 C8: the delegated grants the tools need, each with its reason in
+        // the spec; nothing else is added. p5/15's MANAGE_WORKFLOWS also covers p5/16's flow tools.
+        let delegated = &registered["permissions"]["delegated"];
+        assert_eq!(
+            delegated["system"],
+            serde_json::json!(["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"])
+        );
+        assert_eq!(delegated["directActions"], serde_json::json!(true));
+        let mut members: Vec<&str> = delegated
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        members.sort_unstable();
+        assert_eq!(
+            members,
+            ["directActions", "objects", "system", "userCollections"]
+        );
+        assert_eq!(registered["version"], env!("CARGO_PKG_VERSION"));
     }
 
     /// C1: the route table only grows from one release to the next.
@@ -152,8 +174,8 @@ mod tests {
         }
     }
 
-    /// Spec p5/14 C17, p5/15 C13: the package's `module-settings.json` passes core's checks
-    /// (module-settings.v1), with its four settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// Spec p5/14 C17, p5/15 C13, p5/16 C9: the package's `module-settings.json` passes core's
+    /// checks (module-settings.v1), with its seven settings. The keys are kebab-case: module-settings.v1's key pattern has no
     /// upper case.
     #[test]
     fn module_settings_parse() {
@@ -165,6 +187,9 @@ mod tests {
             [
                 "max-result-bytes",
                 "max-collections",
+                "max-flows",
+                "max-action-tools",
+                "max-wait-seconds",
                 "instructions",
                 "max-seed-records"
             ]
@@ -186,6 +211,11 @@ mod tests {
         };
         assert!(bounded(1) && bounded(1000));
         assert!(!bounded(0) && !bounded(1001));
+        assert_eq!(defaults["max-flows"], 500);
+        assert_eq!(defaults["max-action-tools"], 50);
+        assert_eq!(defaults["max-wait-seconds"], 30);
+        let read = crate::transport::Settings::of(&defaults);
+        assert_eq!(read, crate::transport::Settings::default());
     }
 
     /// C17: the largest settings object fits the signed `route.settings` bound. The widest
@@ -199,6 +229,9 @@ mod tests {
             "max-result-bytes": 4_194_304,
             "max-collections": 2000,
             "max-seed-records": 1000,
+            "max-flows": 2000,
+            "max-action-tools": 200,
+            "max-wait-seconds": 60,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();

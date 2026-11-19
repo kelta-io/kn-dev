@@ -185,6 +185,8 @@ pub fn body(
     // Kn-dev spec p4/07 C20: the visit, the same for every attempt of one visit of the state.
     body.insert("visitId".to_owned(), json!(entry.visit_id));
     body.insert("action".to_owned(), json!(action.key));
+    // Kn-dev spec p5/16 C2: a flow's call is not direct.
+    body.insert("direct".to_owned(), json!(false));
     body.insert("runId".to_owned(), json!(call.run_id));
     body.insert("flowId".to_owned(), json!(call.flow_id.unwrap_or_default()));
     body.insert("step".to_owned(), json!(entry.step));
@@ -203,6 +205,149 @@ pub fn body(
         );
     }
     Value::Object(body)
+}
+
+/// Kn-dev spec p5/16 C2: a direct call's body (kn-protocol `action-call.v1` with `direct: true`):
+/// no run, flow or step, attempt 1, no task; `visitId` is the call's id (one call, one visit);
+/// `record` the call's named record or `null`.
+pub fn direct_body(
+    call_id: Uuid,
+    action: &Action,
+    record: Option<(&str, &str)>,
+    parameters: &Value,
+    settings: &Value,
+    timeout: Duration,
+) -> Value {
+    let mut body = Map::new();
+    body.insert("callId".to_owned(), json!(call_id));
+    body.insert("visitId".to_owned(), json!(call_id));
+    body.insert("action".to_owned(), json!(action.key));
+    body.insert("direct".to_owned(), json!(true));
+    body.insert("runId".to_owned(), Value::Null);
+    body.insert("flowId".to_owned(), Value::Null);
+    body.insert("step".to_owned(), Value::Null);
+    body.insert("attempt".to_owned(), json!(1));
+    body.insert(
+        "record".to_owned(),
+        record.map_or(Value::Null, |(kind, id)| json!({"type": kind, "id": id})),
+    );
+    body.insert("parameters".to_owned(), parameters.clone());
+    body.insert("settings".to_owned(), settings.clone());
+    body.insert(
+        "timeoutMs".to_owned(),
+        json!(u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX).max(1)),
+    );
+    Value::Object(body)
+}
+
+/// A direct call's outcome (kn-dev spec p5/16 C5): the module's `200` answer.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DirectOutcome {
+    /// `200 {"output"}` within the row's `outputSchema`.
+    Output(Value),
+    /// `200 {"error"}` with a name the row lists.
+    Error {
+        /// The name.
+        name: String,
+        /// The module's cause, if any.
+        cause: Option<String>,
+    },
+}
+
+/// Why a direct call has no outcome (kn-dev spec p5/16 C5), each one HTTP answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectFailure {
+    /// The deadline passed: `504 MODULE_TIMEOUT`.
+    Timeout,
+    /// The module could not be reached: `503 MODULE_UNAVAILABLE` with `meta.reason`
+    /// (`unreachable`, `module-status`).
+    Unavailable(&'static str),
+    /// The module's answer breaks the rules: `502 MODULE_RESPONSE_INVALID` with `meta.status` (a
+    /// status other than `200`, `502`, `503` and `504`) or `meta.reason` (`accepted`, `shape`,
+    /// `output`, `error-name`, `too-large`).
+    Invalid {
+        /// The module's status.
+        status: Option<u16>,
+        /// Why, when the status is not the reason.
+        reason: Option<&'static str>,
+    },
+}
+
+impl DirectFailure {
+    fn reason(reason: &'static str) -> Self {
+        Self::Invalid {
+            status: None,
+            reason: Some(reason),
+        }
+    }
+
+    /// The metric's and the audit's outcome label.
+    pub fn outcome(self) -> &'static str {
+        match self {
+            Self::Timeout => "timeout",
+            Self::Unavailable(_) => "unavailable",
+            Self::Invalid { .. } => "invalid",
+        }
+    }
+}
+
+/// Kn-dev spec p5/16 C5: spec p4/04 C5's mapping of the module's answer, as HTTP. `entry` is the
+/// action's row (its `outputSchema` and `errors`).
+///
+/// # Errors
+/// Why the call has no outcome.
+pub fn direct_answer(
+    entry: &ModuleEntry,
+    sent: &Result<kn_egress::Response, CallError>,
+) -> Result<DirectOutcome, DirectFailure> {
+    let response = match sent {
+        Ok(response) => response,
+        Err(CallError::Egress(EgressError::Timeout)) => return Err(DirectFailure::Timeout),
+        Err(CallError::Egress(EgressError::TooLarge)) => return Err(DirectFailure::reason("too-large")),
+        Err(CallError::Egress(EgressError::Protocol | EgressError::Request)) => {
+            return Err(DirectFailure::reason("shape"));
+        }
+        // No connection, TLS, a blocked destination, no principal token, no signing key, a path
+        // the call client refused.
+        Err(_) => return Err(DirectFailure::Unavailable("unreachable")),
+    };
+    let status = response.status.as_u16();
+    match status {
+        200 => {}
+        202 => return Err(DirectFailure::reason("accepted")),
+        502..=504 => return Err(DirectFailure::Unavailable("module-status")),
+        _ => {
+            return Err(DirectFailure::Invalid {
+                status: Some(status),
+                reason: None,
+            });
+        }
+    }
+    let Ok(Value::Object(mut body)) = serde_json::from_slice::<Value>(&response.body) else {
+        return Err(DirectFailure::reason("shape"));
+    };
+    match (body.remove("output"), body.remove("error")) {
+        (Some(output @ Value::Object(_)), None) if body.is_empty() => {
+            if output_problem(entry.output_schema.as_ref(), &output).is_some() {
+                return Err(DirectFailure::reason("output"));
+            }
+            Ok(DirectOutcome::Output(output))
+        }
+        (None, Some(Value::Object(error))) if body.is_empty() => {
+            let name = error
+                .get("name")
+                .and_then(Value::as_str)
+                .ok_or(DirectFailure::reason("shape"))?;
+            if !entry.errors.iter().any(|listed| listed == name) {
+                return Err(DirectFailure::reason("error-name"));
+            }
+            Ok(DirectOutcome::Error {
+                name: name.to_owned(),
+                cause: error.get("cause").and_then(Value::as_str).map(str::to_owned),
+            })
+        }
+        _ => Err(DirectFailure::reason("shape")),
+    }
 }
 
 /// The run's identity, as the call names it and as C7 checks it.
@@ -539,6 +684,7 @@ fn caller_claim(call: &ToolCall<'_>, identity: &Identity) -> Option<Caller> {
             sub: actor.to_string(),
             user_type,
             source: Some(caller_source(identity.source.as_deref()).to_owned()),
+            via: None,
         })
 }
 

@@ -284,6 +284,7 @@ pub(crate) fn system_caller(module: &str) -> kn_jose::call::Caller {
         sub: module.to_owned(),
         user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
         source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+        via: None,
     }
 }
 /// An install principal's `caller` claim on a port call.
@@ -292,6 +293,7 @@ pub(crate) fn service_caller(principal: Uuid) -> kn_jose::call::Caller {
         sub: principal.to_string(),
         user_type: "SERVICE".to_owned(),
         source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+        via: None,
     }
 }
 /// One native call core would send: the path (under the native address), the scope, the body,

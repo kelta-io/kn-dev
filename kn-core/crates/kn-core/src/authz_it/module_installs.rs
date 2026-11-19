@@ -249,21 +249,49 @@ impl Fixture {
         }
     }
 
-    /// The install row once every notice settled (15 s at most).
+    /// The install row once every notice settled (30 s at most). A loaded CI runner has taken
+    /// over 15 s; a settle over 10 s is logged and a timeout shows the notices' job state, so a
+    /// failure tells which side stalled.
     pub(super) async fn settled(&self, install: Uuid) -> Row {
+        let started = std::time::Instant::now();
         let mut row = self.row(install).await.unwrap();
-        for _ in 0..150 {
-            if row.notice_sequence == row.delivered_sequence {
-                break;
-            }
+        while row.notice_sequence != row.delivered_sequence && started.elapsed() < Duration::from_secs(30) {
             tokio::time::sleep(Duration::from_millis(100)).await;
             row = self.row(install).await.unwrap();
         }
-        assert_eq!(
-            row.notice_sequence, row.delivered_sequence,
-            "notices never settled: {row:?}"
-        );
+        let elapsed = started.elapsed();
+        if row.notice_sequence != row.delivered_sequence {
+            let jobs = self.notice_jobs(install).await;
+            panic!("notices never settled in {elapsed:?}: {row:?}; notices and their jobs: {jobs:#}");
+        }
+        if elapsed > Duration::from_secs(10) {
+            eprintln!("install {install}: notices settled in {elapsed:?}");
+        }
         row
+    }
+
+    /// The install's unsettled notices, each with its lifecycle-notice job rows (queued and dead).
+    async fn notice_jobs(&self, install: Uuid) -> Value {
+        let mut admin = self.h.tdb.admin().await;
+        sqlx::query_scalar::<_, Value>(
+            "SELECT COALESCE(jsonb_agg(jsonb_build_object( \
+               'notice', n.id, 'sequence', n.sequence, 'event', n.event, 'state', n.state, \
+               'createdAt', n.created_at, 'now', now(), \
+               'jobs', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', j.id, 'runAt', j.run_at, \
+                   'attempts', j.attempts, 'maxAttempts', j.max_attempts, 'lease', j.lease, \
+                   'leasedUntil', j.leased_until, 'lastError', j.last_error, 'createdAt', j.created_at)), '[]') \
+                 FROM job_queue j WHERE j.kind = $2 AND j.payload->>'noticeId' = n.id::text), \
+               'dead', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', d.id, 'attempts', d.attempts, \
+                   'lastError', d.last_error, 'reason', d.reason, 'deadAt', d.dead_at)), '[]') \
+                 FROM job_queue_dead d WHERE d.kind = $2 AND d.payload->>'noticeId' = n.id::text)) \
+             ORDER BY n.sequence), '[]') \
+             FROM tenant_module_notice n WHERE n.tenant_module_id = $1",
+        )
+        .bind(install)
+        .bind(core_modules::installs::NOTICE_KIND)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap_or_else(|error| Value::String(format!("unreadable: {error}")))
     }
 
     pub(super) async fn row(&self, install: Uuid) -> Option<Row> {
@@ -1254,6 +1282,7 @@ mod action_calls;
 mod credential_reads;
 /// Kn-dev spec p4/05: the install's subscriptions, its event types and its dead letters.
 mod deliveries;
+pub(crate) mod direct_actions;
 mod invocation;
 mod job_calls;
 /// Kn-dev spec p4/07: the port broker.

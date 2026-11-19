@@ -635,6 +635,59 @@ impl CallClient {
     }
 }
 
+impl CallClient {
+    /// Kn-dev spec p5/16 C4: a call of an installed native version that is not a route call (a
+    /// direct action call), sent to `{address}{path}?{query}` on `http` (no `kn-egress`, no
+    /// redirect) and signed as [`Self::send_route_native`] signs: `aud` `kn-native://<module id>`,
+    /// `sub` the install id, and the principal token as `Kn-Access-Token` with `ath`. The answer is
+    /// read whole within `limits`.
+    ///
+    /// # Errors
+    /// [`CallError`], as an `http` call's.
+    pub async fn send_native(
+        &self,
+        install: &NativeInstall<'_>,
+        http: &reqwest::Client,
+        request: ModuleRequest<'_>,
+        limits: Limits,
+    ) -> Result<Response, CallError> {
+        let base = kn_jose::call::native_base(install.module_id).ok_or(CallError::Invalid)?;
+        if !request.path.starts_with('/')
+            || path_escapes(request.path)
+            || request.query.is_some_and(|q| q.contains('#'))
+        {
+            return Err(CallError::Invalid);
+        }
+        let signing = Install {
+            id: install.id,
+            principal: install.principal,
+            tenant_id: install.tenant_id,
+            tenant_slug: install.tenant_slug,
+            base_url: &base,
+        };
+        let parts = Parts {
+            kind: request.kind,
+            method: &request.method,
+            path: request.path,
+            query: request.query,
+            body: request.body.as_ref().map(|b| (&b.bytes, Some(b.content_type))),
+            idempotency_key: request.idempotency_key,
+            caller: request.caller.clone(),
+            route: None,
+            delegation: None,
+            headers: &[],
+            traceparent: request.traceparent,
+        };
+        let mut headers = http::HeaderMap::new();
+        for (name, value) in self.sign(&signing, &parts).await? {
+            headers.append(name, value);
+        }
+        let url = request_url(install.address, request.path, request.query);
+        let body = request.body.map(|b| b.bytes);
+        crate::native::exchange(http, request.method, &url, headers, body, limits).await
+    }
+}
+
 /// An install of a native version (kn-dev spec p5/14 C1, C2): what its route call is signed for
 /// and where this process reaches the module.
 #[derive(Clone, Copy, Debug)]
@@ -991,6 +1044,7 @@ mod tests {
             sub: Uuid::nil().to_string(),
             user_type: "INTERNAL".to_owned(),
             source: None,
+            via: None,
         });
         let with = serde_json::to_value(bind("i", &base, &call, None, 0, 30, String::new())).unwrap();
         assert_eq!(with["caller"]["user_type"], "INTERNAL");

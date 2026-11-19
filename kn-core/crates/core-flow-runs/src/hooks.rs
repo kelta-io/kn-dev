@@ -178,6 +178,33 @@ impl AccessHook for StepsReadOnly {
 
 struct LaunchOrRetry;
 
+/// Kn-dev spec p5/16 C8: two launches stay closed to a delegated request whatever both sides
+/// hold. A test run runs an inactive flow, and a flow an agent saved stays inactive until a person
+/// activates it (spec p5/01 C12): `403 FORBIDDEN` `meta.reason` `delegatedTestRun`. A retry acts
+/// as the original run's actor, not as the caller: `delegatedRetry`. A cancel stays allowed.
+fn delegated_launch(actor: &Actor, record: &Record) -> Result<(), WriteError> {
+    let Actor::User { via: Some(_), .. } = actor else {
+        return Ok(());
+    };
+    let denied = |reason: &str, detail: &str| WriteError::Denied {
+        detail: detail.to_owned(),
+        meta: Map::from_iter([("reason".to_owned(), json!(reason))]),
+    };
+    if record.get("retryOf").is_some_and(|r| !r.is_null()) {
+        return Err(denied(
+            "delegatedRetry",
+            "A module acting for the caller cannot retry a run: a retry acts as the original run's actor",
+        ));
+    }
+    if record.get("test").and_then(Value::as_bool) == Some(true) {
+        return Err(denied(
+            "delegatedTestRun",
+            "A module acting for the caller cannot start a test run",
+        ));
+    }
+    Ok(())
+}
+
 impl LaunchOrRetry {
     async fn launch(context: HookContext<'_>, tx: &mut TenantTx<'_>, record: &mut Record) -> Result<(), WriteError> {
         if record.get("mode").is_some_and(|m| !m.is_null()) {
@@ -380,6 +407,7 @@ impl DefaultsHook for LaunchOrRetry {
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         async move {
             let tx = tenant_tx(tx)?;
+            delegated_launch(context.actor, record)?;
             match id_of(record, "retryOf") {
                 Some(original) => Self::retry(&context, tx, record, original).await?,
                 None => Self::launch(context, tx, record).await?,

@@ -229,5 +229,19 @@ mod tests {
                 "part=config-types/error",
             ]
         );
+        // Spec p5/16 C19: this slice's tools label with their own names, and every module-action
+        // tool with `module_action`, never its key.
+        let known: Vec<&str> = crate::catalog::TOOL_NAMES
+            .iter()
+            .chain(crate::automation::AUTOMATION_TOOL_NAMES.iter())
+            .copied()
+            .chain([crate::automation::MODULE_ACTION])
+            .collect();
+        for tool in &known {
+            let labels = tool_labels(tool, ToolOutcome::Ok);
+            assert!(known.contains(&labels[0].value.as_str().as_ref()));
+        }
+        assert_eq!(crate::automation::MODULE_ACTION, "module_action");
+        assert!(!crate::automation::MODULE_ACTION.contains('.'));
     }
 }

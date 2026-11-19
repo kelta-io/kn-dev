@@ -29,7 +29,8 @@
 #      API_ACCESS (Minimum Access) and a second admin (System Administrator), each with a
 #      password set through a claim link
 #   8. the forced-change accounts (../platform/identity-sessions.sh with FORCED_PASSWORD)
-#   9. Phase 5 (spec p5/14 C22): kn-mcp installed in tenant A, planned then applied with the
+#   9. Phase 5 (spec p5/14 C22): kn-mcp installed in tenant A (or an older install upgraded to
+#      the newest version, spec p5/16 N20), planned then applied with the
 #      plan's digest as tenant A's admin; nothing is written when it is installed. The split
 #      stack runs kn-mcp only once distribution.yaml pins its image, so a split stack that lists
 #      no kn-mcp version is left without the install (the cases install it themselves).
@@ -602,29 +603,40 @@ if ((KN_PHASE >= 5)); then
   step "kn-mcp in tenant $TENANT_A"
   status="$(api a "$WORK/mcp-installs" GET "$A_BASE" "/api/tenant-modules?filter%5BmoduleId%5D=kn-mcp")"
   [[ "$status" == 200 ]] || die "GET tenant $TENANT_A's kn-mcp install answered $status $(errors_of "$WORK/mcp-installs")"
-  if jq -e '[.data[]? | select(.attributes.moduleId == "kn-mcp")] | length > 0' "$WORK/mcp-installs" >/dev/null; then
-    step "kn-mcp is already installed in tenant $TENANT_A"
+  mcp_install="$(jq -r '[.data[]? | select(.attributes.moduleId == "kn-mcp")][0].id // empty' "$WORK/mcp-installs")"
+  mcp_installed="$(jq -r '[.data[]? | select(.attributes.moduleId == "kn-mcp")][0].relationships.moduleVersion.data.id // empty' "$WORK/mcp-installs")"
+  status="$(api a "$WORK/mcp-versions" GET "$A_BASE" "/api/module-versions?filter%5BmoduleId%5D=kn-mcp")"
+  [[ "$status" == 200 ]] || die "GET the kn-mcp versions answered $status $(errors_of "$WORK/mcp-versions")"
+  # The newest listed version (spec p5/16 N20): a stack that already holds an older install is
+  # upgraded, so its consent carries the newest grants.
+  mcp_version="$(jq -r '[.data[]? | select(.attributes.moduleId == "kn-mcp")]
+    | sort_by(.attributes.version | split(".") | map(tonumber? // 0)) | last | .id // empty' "$WORK/mcp-versions")"
+  if [[ -z "$mcp_version" && "$KN_GATE_TOPOLOGY" == split && -z "$mcp_install" ]]; then
+    step "the split stack lists no kn-mcp version: no install"
+  elif [[ -n "$mcp_install" && ( -z "$mcp_version" || "$mcp_installed" == "$mcp_version" ) ]]; then
+    step "kn-mcp is already installed in tenant $TENANT_A at its newest version"
   else
-    status="$(api a "$WORK/mcp-versions" GET "$A_BASE" "/api/module-versions?filter%5BmoduleId%5D=kn-mcp")"
-    [[ "$status" == 200 ]] || die "GET the kn-mcp versions answered $status $(errors_of "$WORK/mcp-versions")"
-    mcp_version="$(jq -r '[.data[]? | select(.attributes.moduleId == "kn-mcp")][0].id // empty' "$WORK/mcp-versions")"
-    if [[ -z "$mcp_version" && "$KN_GATE_TOPOLOGY" == split ]]; then
-      step "the split stack lists no kn-mcp version: no install"
+    [[ -n "$mcp_version" ]] || die "tenant $TENANT_A is offered no kn-mcp version"
+    if [[ -n "$mcp_install" ]]; then
+      mcp_operation=upgrade
+      mcp_relationships="$(jq -cn --arg v "$mcp_version" --arg i "$mcp_install" \
+        '{tenantModule: {data: {type: "tenant-modules", id: $i}}, moduleVersion: {data: {type: "module-versions", id: $v}}}')"
     else
-      [[ -n "$mcp_version" ]] || die "tenant $TENANT_A is offered no kn-mcp version"
+      mcp_operation=install
       mcp_relationships="$(jq -cn --arg v "$mcp_version" '{moduleVersion: {data: {type: "module-versions", id: $v}}}')"
-      status="$(api a "$WORK/mcp-plan" POST "$A_BASE" /api/tenant-module-plans \
-        "$(jq -cn --argjson r "$mcp_relationships" '{data: {type: "tenant-module-plans", attributes: {operation: "install"}, relationships: $r}}')")"
-      [[ "$status" == 200 ]] || die "planning the kn-mcp install answered $status $(errors_of "$WORK/mcp-plan")"
-      jq -e '(.data.attributes.blockers // []) | length == 0' "$WORK/mcp-plan" >/dev/null \
-        || die "the kn-mcp install plan has blockers: $(jq -c '.data.attributes.blockers' "$WORK/mcp-plan" | head -c 300)"
-      mcp_digest="$(jq -r '.data.id // empty' "$WORK/mcp-plan")"
-      [[ -n "$mcp_digest" ]] || die "the kn-mcp install plan has no digest"
-      status="$(api a "$WORK/mcp-apply" POST "$A_BASE" /api/tenant-module-applies \
-        "$(jq -cn --arg d "$mcp_digest" --argjson r "$mcp_relationships" \
-          '{data: {type: "tenant-module-applies", attributes: {operation: "install", planDigest: $d, allowDestructive: false}, relationships: $r}}')")"
-      [[ "$status" == 201 ]] || die "applying the kn-mcp install answered $status $(errors_of "$WORK/mcp-apply")"
     fi
+    step "kn-mcp: $mcp_operation in tenant $TENANT_A"
+    status="$(api a "$WORK/mcp-plan" POST "$A_BASE" /api/tenant-module-plans \
+      "$(jq -cn --arg o "$mcp_operation" --argjson r "$mcp_relationships" '{data: {type: "tenant-module-plans", attributes: {operation: $o}, relationships: $r}}')")"
+    [[ "$status" == 200 ]] || die "planning the kn-mcp $mcp_operation answered $status $(errors_of "$WORK/mcp-plan")"
+    jq -e '(.data.attributes.blockers // []) | length == 0' "$WORK/mcp-plan" >/dev/null \
+      || die "the kn-mcp $mcp_operation plan has blockers: $(jq -c '.data.attributes.blockers' "$WORK/mcp-plan" | head -c 300)"
+    mcp_digest="$(jq -r '.data.id // empty' "$WORK/mcp-plan")"
+    [[ -n "$mcp_digest" ]] || die "the kn-mcp $mcp_operation plan has no digest"
+    status="$(api a "$WORK/mcp-apply" POST "$A_BASE" /api/tenant-module-applies \
+      "$(jq -cn --arg o "$mcp_operation" --arg d "$mcp_digest" --argjson r "$mcp_relationships" \
+        '{data: {type: "tenant-module-applies", attributes: {operation: $o, planDigest: $d, allowDestructive: false}, relationships: $r}}')")"
+    [[ "$status" == 201 || "$status" == 200 ]] || die "applying the kn-mcp $mcp_operation answered $status $(errors_of "$WORK/mcp-apply")"
   fi
 fi
 

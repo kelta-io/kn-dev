@@ -118,6 +118,8 @@ const NEWER_THAN_THE_LEGACY_RULE: &[(&str, &str)] = &[
     ("profiles", "delegation"),
     // Kn-dev spec p5/14 C5.
     ("profiles", "delegatedUserCollections"),
+    // Kn-dev spec p5/16 C6.
+    ("profiles", "delegatedDirectActions"),
     // Kn-dev spec p5/03 C9.
     ("users", "emailVerifiedAt"),
 ];

@@ -161,6 +161,11 @@
           "additionalProperties": false,
           "properties": { "maxDurationSeconds": { "type": "integer", "minimum": 1, "maximum": 604800 } },
           "description": "A long-running action (slice p4/04)."
+        },
+        "direct": {
+          "type": "boolean",
+          "default": false,
+          "description": "(kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`)."
         }
       }
     },
@@ -318,7 +323,7 @@
       "type": "object",
       "additionalProperties": false,
       "default": {},
-      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5).",
+      "description": "`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).",
       "properties": {
         "system": { "$ref": "#/$defs/grantSet/properties/system" },
         "objects": { "$ref": "#/$defs/grantSet/properties/objects" },
@@ -337,6 +342,10 @@
               "items": { "enum": ["read", "create", "edit", "delete"] }
             }
           }
+        },
+        "directActions": {
+          "type": "boolean",
+          "description": "kn-dev spec p5/16 C6: `true` lets the module call, for each signed-in caller, every module action of the tenant that its module marks `direct` (`POST /api/module-action-calls`), now and later, while that action's permission is `delegationGrantable`; the caller's side still needs the action's permission, so a delegated call reaches an action only where the caller may call it. It passes no other permission check: no route, setting, flow module task or non-direct action. The other module acts as its own principal, never as the user. Allowed only in `permissions.delegated`, never in `permissions`. The consent lists it data-wide (`{kind: \"directActions\", dataWide: true}`); adding it widens."
         }
       }
     },

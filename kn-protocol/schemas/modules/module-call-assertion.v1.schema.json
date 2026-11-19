@@ -30,7 +30,17 @@
       "properties": {
         "sub": { "type": "string", "maxLength": 63, "description": "A user id (a UUID) for `INTERNAL`, `PORTAL` and `SERVICE`; the system module's id for `SYSTEM` (kn-dev spec p4/07 C7)." },
         "user_type": { "enum": ["INTERNAL", "PORTAL", "SERVICE", "SYSTEM"], "description": "`SYSTEM` (kn-dev spec p4/07 C7): a system module's port call, whose `sub` is the module's id." },
-        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." }
+        "source": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$", "description": "An open set: `initiator`, `run_as`, `owner` on a flow's action; `port` on a port call (kn-dev spec p4/07 C7); absent off a flow and a port call." },
+        "via": {
+          "type": "object",
+          "required": ["type", "userId"],
+          "additionalProperties": false,
+          "description": "(kn-dev spec p5/16 C2) On a direct action call (`POST /api/module-action-calls`) of a delegated request: the install the caller acted through, as spec p5/01 C18's `actorVia` (`{type: \"module\", userId}`, `userId` that install's service principal), so a module can record \"user via module\". Information only, like the rest of `caller`. Absent on every other call.",
+          "properties": {
+            "type": { "const": "module" },
+            "userId": { "type": "string", "format": "uuid" }
+          }
+        }
       },
       "if": { "required": ["user_type"], "properties": { "user_type": { "const": "SYSTEM" } } },
       "then": { "properties": { "sub": { "pattern": "^[a-z][a-z0-9-]{1,62}$" } } },

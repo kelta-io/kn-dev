@@ -352,6 +352,15 @@ details! {
         discarded_kids: Vec<String>,
         next_kid: String,
     }
+    /// `module-action.called` (kn-dev spec p5/16 C5): a direct call that reached the module: the
+    /// install, the outcome, the error's name and the call's duration; never the parameters, the
+    /// output or a cause.
+    "module-action.called" => ModuleActionCalled {
+        tenant_module: Uuid,
+        outcome: String,
+        error_name: Option<String>,
+        duration_ms: u64,
+    }
     /// `tenant-module.installed` (kn-dev spec p4/03 C14, C31): what the admin consented to; the
     /// target is the install.
     "tenant-module.installed" => TenantModuleInstalled {

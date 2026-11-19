@@ -23,7 +23,7 @@
  * profile-field-permissions: 400da7cd2aaec684a651543cf8cce18dd2128b10ed53e7792d4f3d14751a6e13
  * profile-object-permissions: 8bf476a63e0246ab3826a67ffd8cbd22510888c8d17e7d833969f376383ea0c5
  * profile-system-permissions: a7b80c11c8a4702ddf232b911119bb3eeb86ee477f05c4a87b907e9a207db4d5
- * profiles: 967c9b2a6fbd34d38a30d2f438702ccb3f46952df5b1426fddac9af76d0b443f
+ * profiles: da3b4edc20c5f0b060074dc7bd15d73460e8f041524a42e0f6df269bcf3677d3
  * scheduled-jobs: 385edbe5c8621120d9b54c737a1d40267bd6cce1a431647ed98a75f5a638693e
  * setting-values: 0d32f226ad2e39f08b6c33fae16d22f295d26dbc0af50b0f626eeec00d102baf
  * trigger-types: 0a8df7d4ada500dc64eb8d3018171313350fff3995bc9732847f1182aa228bdc
@@ -4226,6 +4226,13 @@ export interface ProfilesAttributes {
    * @readOnly true
    */
   readonly delegatedUserCollections: NonNullable<JsonValue> | null;
+  /**
+   * delegatedDirectActions
+   * On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.
+   * @readOnly true
+   * @default false
+   */
+  readonly delegatedDirectActions: boolean | null;
   readonly createdAt: string;
   readonly updatedAt: string;
 }

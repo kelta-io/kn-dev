@@ -1,0 +1,905 @@
+//! The automation, approval, search and module-action tools' catalog (kn-dev spec p5/16 C10–C17):
+//! built per request beside the record tools' [`Catalog`], with no cache. [`Automation::read`]
+//! adds to the record catalog's reads `GET /api/me` (the caller's id), and, only when the meet
+//! holds `MANAGE_WORKFLOWS`, the launchable flows (`GET /api/flows`, up to `max-flows`), and,
+//! unless `max-action-tools` is `0`, the direct actions the caller may call
+//! (`GET /api/module-actions`, up to that bound). Nothing is kept after the request.
+
+use serde_json::{Map, Value, json};
+
+use crate::catalog::{Catalog, UPDATE_RECORD};
+use crate::platform::{Api, ApiCall, ApiError};
+
+/// `describe_flow`.
+pub const DESCRIBE_FLOW: &str = "describe_flow";
+/// `run_flow`.
+pub const RUN_FLOW: &str = "run_flow";
+/// `get_flow_run`.
+pub const GET_FLOW_RUN: &str = "get_flow_run";
+/// `list_flow_runs`.
+pub const LIST_FLOW_RUNS: &str = "list_flow_runs";
+/// `submit_for_approval`.
+pub const SUBMIT_FOR_APPROVAL: &str = "submit_for_approval";
+/// `list_approvals`.
+pub const LIST_APPROVALS: &str = "list_approvals";
+/// `search`.
+pub const SEARCH: &str = "search";
+
+/// The built-in tools of this slice, in the order `tools/list` answers them (after the record
+/// tools, before the module-action tools).
+pub const AUTOMATION_TOOL_NAMES: [&str; 7] = [
+    DESCRIBE_FLOW,
+    RUN_FLOW,
+    GET_FLOW_RUN,
+    LIST_FLOW_RUNS,
+    SUBMIT_FOR_APPROVAL,
+    LIST_APPROVALS,
+    SEARCH,
+];
+
+/// The flow tools: listed only with `MANAGE_WORKFLOWS` (C10).
+pub const FLOW_TOOL_NAMES: [&str; 4] = [DESCRIBE_FLOW, RUN_FLOW, GET_FLOW_RUN, LIST_FLOW_RUNS];
+
+/// The metric label of every module-action tool (C19): no action key becomes a label.
+pub const MODULE_ACTION: &str = "module_action";
+
+/// The system permission of the flow tools (spec p3/03 C15).
+pub const MANAGE_WORKFLOWS: &str = "MANAGE_WORKFLOWS";
+
+/// The statuses of a flow run (spec p3/03 C5).
+pub const RUN_STATUSES: [&str; 6] = [
+    "QUEUED",
+    "RUNNING",
+    "WAITING",
+    "SUCCEEDED",
+    "FAILED",
+    "CANCELLED",
+];
+/// The final statuses of a flow run: `run_flow`'s wait ends at one.
+pub const FINAL_RUN_STATUSES: [&str; 3] = ["SUCCEEDED", "FAILED", "CANCELLED"];
+/// The statuses of an approval request (spec p3/11).
+pub const REQUEST_STATUSES: [&str; 5] =
+    ["PENDING", "APPROVED", "REJECTED", "RECALLED", "CANCELLED"];
+/// The statuses of an approval assignment (spec p3/11).
+pub const ASSIGNMENT_STATUSES: [&str; 4] = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"];
+
+/// The page size of the flows and module-actions reads (C10).
+pub const PAGE_SIZE: usize = 200;
+/// The most characters of an action tool's `title` (C17).
+pub const MAX_TITLE_CHARS: usize = 200;
+/// The most characters of the module's own description in an action tool's `description` (C17).
+pub const MAX_DESCRIPTION_CHARS: usize = 2000;
+/// The pattern of an `idempotencyKey` (C4, C17).
+pub const IDEMPOTENCY_KEY_PATTERN: &str = "^[A-Za-z0-9_.:-]{1,200}$";
+/// A UUID, as the record API's ids.
+pub const UUID_PATTERN: &str =
+    "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
+
+/// The install's bounds of this slice's catalog (module settings, C9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// `max-flows`.
+    pub max_flows: usize,
+    /// `max-action-tools`.
+    pub max_action_tools: usize,
+    /// `max-wait-seconds`.
+    pub max_wait_seconds: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_flows: 500,
+            max_action_tools: 50,
+            max_wait_seconds: 30,
+        }
+    }
+}
+
+/// One launchable flow (C10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Flow {
+    /// Its resource id.
+    pub id: String,
+    /// Its name: the enum value.
+    pub name: String,
+}
+
+/// One direct action the caller may call (C3, C17).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Action {
+    /// `<moduleId>.<key>`: the tool's name.
+    pub key: String,
+    /// The module id.
+    pub module: String,
+    /// `displayName`.
+    pub display_name: String,
+    /// `description`.
+    pub description: String,
+    /// The action's `inputSchema`.
+    pub input_schema: Value,
+    /// `idempotent`.
+    pub idempotent: bool,
+}
+
+impl Action {
+    fn of(resource: &Value) -> Option<Self> {
+        let key = resource.get("id").and_then(Value::as_str)?.to_owned();
+        let attributes = resource.get("attributes")?;
+        let text = |name: &str| {
+            attributes
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let module = Some(text("module"))
+            .filter(|module| !module.is_empty())
+            .or_else(|| key.split_once('.').map(|(module, _)| module.to_owned()))?;
+        // A key without a `.` would collide with a built-in tool's name: never listed.
+        if !is_action_name(&key) {
+            return None;
+        }
+        let input_schema = match attributes.get("inputSchema") {
+            Some(schema @ Value::Object(_)) => schema.clone(),
+            _ => json!({"type": "object"}),
+        };
+        Some(Self {
+            display_name: Some(text("displayName"))
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| key.clone()),
+            description: text("description"),
+            idempotent: attributes
+                .get("idempotent")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            input_schema,
+            module,
+            key,
+        })
+    }
+}
+
+/// Whether `name` is shaped as a module-action tool's (`<moduleId>.<key>`): no built-in tool has a
+/// `.` (C17).
+pub fn is_action_name(name: &str) -> bool {
+    name.split_once('.')
+        .is_some_and(|(module, key)| !module.is_empty() && !key.is_empty())
+}
+
+/// The first `max` characters of `text`.
+fn cut(text: &str, max: usize) -> String {
+    text.chars().take(max).collect()
+}
+
+/// This slice's part of the caller's catalog.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Automation {
+    /// The meet holds `MANAGE_WORKFLOWS`.
+    workflows: bool,
+    flows: Vec<Flow>,
+    flows_truncated: bool,
+    /// The caller's user id (`GET /api/me`).
+    caller: Option<String>,
+    /// The user collections the caller may edit (`submit_for_approval`'s enum).
+    edit_collections: Vec<String>,
+    actions: Vec<Action>,
+    max_wait_seconds: u64,
+}
+
+impl Automation {
+    /// The catalog of the answers: `workflows` (the meet holds `MANAGE_WORKFLOWS`), the flows
+    /// (`flows` resources), the caller's id, the record catalog (for the edit collections) and the
+    /// `module-actions` resources, bounded by `limits`.
+    pub fn of(
+        workflows: bool,
+        flows: &[Value],
+        caller: Option<String>,
+        catalog: &Catalog,
+        actions: &[Value],
+        limits: Limits,
+    ) -> Self {
+        let mut listed: Vec<Flow> = if workflows {
+            flows
+                .iter()
+                .filter_map(|resource| {
+                    Some(Flow {
+                        id: resource.get("id").and_then(Value::as_str)?.to_owned(),
+                        name: resource
+                            .pointer("/attributes/name")
+                            .and_then(Value::as_str)?
+                            .to_owned(),
+                    })
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        listed.sort_by(|a, b| a.name.cmp(&b.name));
+        listed.dedup_by(|a, b| a.name == b.name);
+        let flows_truncated = listed.len() > limits.max_flows;
+        listed.truncate(limits.max_flows);
+        let mut actions: Vec<Action> = actions.iter().filter_map(Action::of).collect();
+        actions.sort_by(|a, b| a.key.cmp(&b.key));
+        actions.dedup_by(|a, b| a.key == b.key);
+        actions.truncate(limits.max_action_tools);
+        Self {
+            workflows,
+            flows: listed,
+            flows_truncated,
+            caller,
+            edit_collections: catalog
+                .enum_of(UPDATE_RECORD)
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+            actions,
+            max_wait_seconds: limits.max_wait_seconds,
+        }
+    }
+
+    /// Reads this slice's part of the catalog through `api` (C10), after the record catalog.
+    ///
+    /// # Errors
+    /// The platform's [`ApiError`] of `GET /api/me` or the flows read. A failed module-actions
+    /// read leaves the action tools out and keeps every other tool.
+    pub async fn read(api: &dyn Api, catalog: &Catalog, limits: Limits) -> Result<Self, ApiError> {
+        let me = api.send(ApiCall::get(&["me"], Vec::new())).await?;
+        let caller = me
+            .pointer("/data/id")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let workflows = catalog.holds_system(MANAGE_WORKFLOWS);
+        let flows = if workflows {
+            pages(
+                api,
+                &["flows"],
+                vec![
+                    (
+                        "fields[flows]".to_owned(),
+                        "name,displayName,description,active".to_owned(),
+                    ),
+                    ("sort".to_owned(), "name".to_owned()),
+                ],
+                limits.max_flows,
+            )
+            .await?
+        } else {
+            Vec::new()
+        };
+        let actions = if limits.max_action_tools == 0 {
+            Vec::new()
+        } else {
+            match pages(
+                api,
+                &["module-actions"],
+                Vec::new(),
+                limits.max_action_tools,
+            )
+            .await
+            {
+                Ok(actions) => actions,
+                Err(error) => {
+                    tracing::warn!(error = ?error, "the module actions could not be read; the action tools are left out");
+                    Vec::new()
+                }
+            }
+        };
+        Ok(Self::of(
+            workflows, &flows, caller, catalog, &actions, limits,
+        ))
+    }
+
+    /// The caller's user id.
+    pub fn caller(&self) -> Option<&str> {
+        self.caller.as_deref()
+    }
+
+    /// The launchable flow `name`.
+    pub fn flow(&self, name: &str) -> Option<&Flow> {
+        self.flows.iter().find(|flow| flow.name == name)
+    }
+
+    /// The direct action `key`.
+    pub fn action(&self, key: &str) -> Option<&Action> {
+        self.actions.iter().find(|action| action.key == key)
+    }
+
+    /// The install's `max-wait-seconds`.
+    pub fn max_wait_seconds(&self) -> u64 {
+        self.max_wait_seconds
+    }
+
+    /// `tools/list`'s tools of this slice: the built-in ones this caller may use, then one per
+    /// direct action, by key.
+    pub fn tools(&self) -> Vec<Value> {
+        AUTOMATION_TOOL_NAMES
+            .iter()
+            .filter_map(|name| self.tool(name))
+            .chain(self.actions.iter().map(action_tool))
+            .collect()
+    }
+
+    /// The definition of tool `name` for this caller, `None` when it is not listed.
+    pub fn tool(&self, name: &str) -> Option<Value> {
+        if let Some(action) = self.action(name) {
+            return Some(action_tool(action));
+        }
+        let (title, description, annotations) = self.describe(name)?;
+        let schema = self.input_schema(name)?;
+        Some(json!({
+            "name": name,
+            "title": title,
+            "description": description,
+            "inputSchema": schema,
+            "annotations": annotations,
+        }))
+    }
+
+    /// The `inputSchema` of tool `name` (JSON Schema 2020-12, `additionalProperties: false`),
+    /// `None` when this caller has no such tool.
+    pub fn input_schema(&self, name: &str) -> Option<Value> {
+        if let Some(action) = self.action(name) {
+            return Some(action_schema(action));
+        }
+        if FLOW_TOOL_NAMES.contains(&name) && !self.workflows {
+            return None;
+        }
+        let flows: Vec<&str> = self.flows.iter().map(|flow| flow.name.as_str()).collect();
+        let flow = json!({"type": "string", "enum": flows, "description": "The flow's name."});
+        let page = json!({
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "number": {"type": "integer", "minimum": 1},
+                "size": {"type": "integer", "minimum": 1, "maximum": 200}
+            }
+        });
+        let uuid = |description: &str| json!({"type": "string", "pattern": UUID_PATTERN, "description": description});
+        let schema = match name {
+            DESCRIBE_FLOW => {
+                if flows.is_empty() {
+                    return None;
+                }
+                json!({"properties": {"flow": flow}, "required": ["flow"]})
+            }
+            RUN_FLOW => {
+                if flows.is_empty() {
+                    return None;
+                }
+                json!({
+                    "properties": {
+                        "flow": flow,
+                        "input": {"type": "object", "description": "The flow's input, as its inputSchema (describe_flow) names it; the run reads it at $.input."},
+                        "record": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                                "collection": {"type": "string", "minLength": 1},
+                                "id": uuid("The record's id.")
+                            },
+                            "required": ["collection", "id"],
+                            "description": "The record the run is about, for a flow whose manual trigger names its collection."
+                        },
+                        "waitSeconds": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": self.max_wait_seconds,
+                            "description": "How long to wait for the run to end before answering; 0 answers the queued run at once."
+                        }
+                    },
+                    "required": ["flow"]
+                })
+            }
+            GET_FLOW_RUN => json!({
+                "properties": {
+                    "id": uuid("The run's id."),
+                    "steps": {"type": "boolean", "description": "Also read the run's step log."}
+                },
+                "required": ["id"]
+            }),
+            LIST_FLOW_RUNS => {
+                let mut properties = Map::new();
+                if !flows.is_empty() {
+                    properties.insert("flow".into(), flow);
+                }
+                properties.insert(
+                    "status".into(),
+                    json!({"type": "string", "enum": RUN_STATUSES}),
+                );
+                properties.insert(
+                    "test".into(),
+                    json!({"type": "boolean", "description": "List test runs instead of real ones."}),
+                );
+                properties.insert("page".into(), page);
+                json!({"properties": properties})
+            }
+            SUBMIT_FOR_APPROVAL => {
+                if self.edit_collections.is_empty() {
+                    return None;
+                }
+                json!({
+                    "properties": {
+                        "collection": {"type": "string", "enum": self.edit_collections, "description": "The record's collection."},
+                        "id": uuid("The record's id."),
+                        "process": uuid("The approval process's id; without it the platform picks the collection's matching process."),
+                        "comment": {"type": "string", "maxLength": 4000}
+                    },
+                    "required": ["collection", "id"]
+                })
+            }
+            LIST_APPROVALS => json!({
+                "properties": {
+                    "assignedToMe": {"type": "boolean", "description": "List the assignments that wait on you (or that you decided) instead of the requests you read."},
+                    "status": {"type": "string", "enum": REQUEST_STATUSES},
+                    "collection": {"type": "string", "minLength": 1, "description": "With id: only the approvals of that record."},
+                    "id": uuid("With collection: the record's id."),
+                    "page": page
+                },
+                "dependentRequired": {"collection": ["id"], "id": ["collection"]},
+                "if": {"properties": {"assignedToMe": {"const": true}}, "required": ["assignedToMe"]},
+                "then": {"properties": {"status": {"enum": ASSIGNMENT_STATUSES}}}
+            }),
+            SEARCH => json!({
+                "properties": {
+                    "text": {"type": "string", "minLength": 1, "maxLength": 500, "description": "The words to find; a query under 3 characters finds nothing."},
+                    "size": {"type": "integer", "minimum": 1, "maximum": 100, "description": "The most hits (default 20)."}
+                },
+                "required": ["text"]
+            }),
+            _ => return None,
+        };
+        let mut schema = schema;
+        schema["type"] = json!("object");
+        schema["additionalProperties"] = json!(false);
+        Some(schema)
+    }
+
+    fn describe(&self, name: &str) -> Option<(&'static str, String, Value)> {
+        let read_only =
+            json!({"readOnlyHint": true, "idempotentHint": true, "openWorldHint": false});
+        let write = json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false});
+        let cut_note = if self.flows_truncated {
+            " The list of flows is cut: only the first by name are named."
+        } else {
+            ""
+        };
+        Some(match name {
+            DESCRIBE_FLOW => (
+                "Describe a flow",
+                format!(
+                    "Answers a flow's launch description: name, label, description, whether it is active, its trigger type and the JSON Schema of its input. Read it before run_flow.{cut_note}"
+                ),
+                read_only,
+            ),
+            RUN_FLOW => (
+                "Run a flow",
+                format!(
+                    "Launches a flow as you with its input and answers the run. With waitSeconds it waits for the run to end; a run still QUEUED, RUNNING or WAITING when the wait is over is answered as it is: read it later with get_flow_run. A run that fails is answered with status FAILED and its error.{cut_note}"
+                ),
+                write,
+            ),
+            GET_FLOW_RUN => (
+                "Get a flow run",
+                "Reads a flow run: its status, output or error; with steps, also its step log.".to_owned(),
+                read_only,
+            ),
+            LIST_FLOW_RUNS => (
+                "List flow runs",
+                "Lists flow runs, newest first, by flow, status and test runs, in pages.".to_owned(),
+                read_only,
+            ),
+            SUBMIT_FOR_APPROVAL => (
+                "Submit for approval",
+                "Submits a record for approval as you and answers the request. A record with a pending request cannot be submitted again (APPROVAL_PENDING).".to_owned(),
+                write,
+            ),
+            LIST_APPROVALS => (
+                "List approvals",
+                "Lists the approval requests you read (submitted or assigned to you), by status or by record, newest first; with assignedToMe, the assignments that wait on you (status PENDING by default).".to_owned(),
+                read_only,
+            ),
+            SEARCH => (
+                "Search",
+                "Searches the text of every collection you read and answers the hits, each its collection (type), its record id and a label. A query under 3 characters finds nothing. Read a hit with get_record.".to_owned(),
+                read_only,
+            ),
+            _ => return None,
+        })
+    }
+}
+
+/// A module-action tool's definition (C17).
+fn action_tool(action: &Action) -> Value {
+    let mut description = format!("Module-provided ({}): ", action.module);
+    description.push_str(&cut(&action.description, MAX_DESCRIPTION_CHARS));
+    if !description.ends_with(' ') {
+        description.push(' ');
+    }
+    description.push_str("Runs with the module's own access; the module may change data.");
+    json!({
+        "name": action.key,
+        "title": cut(&action.display_name, MAX_TITLE_CHARS),
+        "description": description,
+        "inputSchema": action_schema(action),
+        "annotations": {
+            "readOnlyHint": false,
+            "destructiveHint": true,
+            "idempotentHint": action.idempotent,
+            "openWorldHint": true
+        },
+    })
+}
+
+/// A module-action tool's `inputSchema` (C17): the action's own schema under `parameters`.
+fn action_schema(action: &Action) -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "parameters": action.input_schema,
+            "record": {
+                "type": "object",
+                "properties": {
+                    "collection": {"type": "string"},
+                    "id": {"type": "string", "format": "uuid"}
+                },
+                "required": ["collection", "id"],
+                "additionalProperties": false
+            },
+            "idempotencyKey": {"type": "string", "pattern": IDEMPOTENCY_KEY_PATTERN}
+        },
+        "required": ["parameters"],
+        "additionalProperties": false
+    })
+}
+
+/// Every resource of `segments` with `query`, `page[size]=200`, page by page until there are more
+/// than `max` (one more than the bound tells a full list from a cut one) or the last page.
+async fn pages(
+    api: &dyn Api,
+    segments: &[&str],
+    query: Vec<(String, String)>,
+    max: usize,
+) -> Result<Vec<Value>, ApiError> {
+    let page_size = PAGE_SIZE;
+    let mut out = Vec::new();
+    let mut number = 1usize;
+    while out.len() <= max {
+        let mut pairs = query.clone();
+        pairs.push(("page[size]".to_owned(), page_size.to_string()));
+        pairs.push(("page[number]".to_owned(), number.to_string()));
+        let document = api.send(ApiCall::get(segments, pairs)).await?;
+        let page = match document.get("data") {
+            Some(Value::Array(page)) => page.clone(),
+            _ => return Err(ApiError::Answer),
+        };
+        let last = page.len() < page_size || document.pointer("/links/next").is_none();
+        out.extend(page);
+        if last {
+            break;
+        }
+        number += 1;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::catalog::tests::definition;
+    use crate::tools::tests::Fake;
+
+    pub(crate) fn permissions(system: &[&str], objects: Value) -> Value {
+        let system: Map<String, Value> = system
+            .iter()
+            .map(|p| ((*p).to_owned(), json!(true)))
+            .collect();
+        json!({"systemPermissions": system, "objectPermissions": objects, "fieldPermissions": {}})
+    }
+
+    pub(crate) fn record_catalog(system: &[&str]) -> Catalog {
+        Catalog::of(
+            &[
+                definition("orders", false, json!({})),
+                definition("notes", false, json!({})),
+            ],
+            &permissions(
+                system,
+                json!({
+                    "orders": {"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true},
+                    "notes": {"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false}
+                }),
+            ),
+            500,
+        )
+    }
+
+    pub(crate) fn flow(id: &str, name: &str) -> Value {
+        json!({"type": "flows", "id": id, "attributes": {"name": name, "active": true}})
+    }
+
+    pub(crate) fn action(key: &str, idempotent: bool) -> Value {
+        json!({"type": "module-actions", "id": key, "attributes": {
+            "module": key.split('.').next().unwrap(),
+            "key": key.split('.').nth(1).unwrap(),
+            "displayName": format!("Do {key}"),
+            "description": "Does the thing.",
+            "inputSchema": {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"], "additionalProperties": false},
+            "outputSchema": {"type": "object"},
+            "idempotent": idempotent,
+            "timeoutMs": 5000,
+            "permission": "ACME__DO"
+        }})
+    }
+
+    pub(crate) fn automation(system: &[&str], actions: &[Value], limits: Limits) -> Automation {
+        let catalog = record_catalog(system);
+        Automation::of(
+            catalog.holds_system(MANAGE_WORKFLOWS),
+            &[flow("f-2", "beta"), flow("f-1", "alpha")],
+            Some("u-1".to_owned()),
+            &catalog,
+            actions,
+            limits,
+        )
+    }
+
+    fn names(automation: &Automation) -> Vec<String> {
+        automation
+            .tools()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// C10: the flow tools need `MANAGE_WORKFLOWS`; `list_approvals` and `search` are always
+    /// listed.
+    #[test]
+    fn flow_tools_need_manage_workflows() {
+        let admin = automation(&[MANAGE_WORKFLOWS], &[], Limits::default());
+        assert_eq!(names(&admin), AUTOMATION_TOOL_NAMES);
+        let enum_of =
+            admin.tool(RUN_FLOW).unwrap()["inputSchema"]["properties"]["flow"]["enum"].clone();
+        assert_eq!(enum_of, json!(["alpha", "beta"]));
+        assert_eq!(admin.flow("alpha").unwrap().id, "f-1");
+        let member = automation(&[], &[], Limits::default());
+        let listed = names(&member);
+        for tool in FLOW_TOOL_NAMES {
+            assert!(!listed.contains(&tool.to_owned()), "{tool}");
+            assert!(member.input_schema(tool).is_none());
+        }
+        assert!(listed.contains(&LIST_APPROVALS.to_owned()));
+        assert!(listed.contains(&SEARCH.to_owned()));
+        // The flows answer of a member is ignored even if one were read.
+        assert!(member.flow("alpha").is_none());
+    }
+
+    /// C10, C14: `submit_for_approval` is listed only when a user collection grants `edit`.
+    #[test]
+    fn submit_needs_an_edit_collection() {
+        let catalog = Catalog::of(
+            &[definition("notes", false, json!({}))],
+            &permissions(
+                &[],
+                json!({"notes": {"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false}}),
+            ),
+            500,
+        );
+        let none = Automation::of(false, &[], None, &catalog, &[], Limits::default());
+        assert!(none.tool(SUBMIT_FOR_APPROVAL).is_none());
+        assert!(none.tool(LIST_APPROVALS).is_some());
+    }
+
+    /// C14: the enum is the user collections the caller may edit.
+    #[test]
+    fn submit_enum_is_the_edit_collections() {
+        let admin = automation(&[], &[], Limits::default());
+        let schema = admin.input_schema(SUBMIT_FOR_APPROVAL).unwrap();
+        assert_eq!(
+            schema["properties"]["collection"]["enum"],
+            json!(["orders"])
+        );
+    }
+
+    /// C10: past `max-flows` the enum keeps the first by name and the descriptions say so.
+    #[test]
+    fn max_flows_truncates() {
+        let limits = Limits {
+            max_flows: 1,
+            ..Limits::default()
+        };
+        let cut = automation(&[MANAGE_WORKFLOWS], &[], limits);
+        let tool = cut.tool(RUN_FLOW).unwrap();
+        assert_eq!(
+            tool["inputSchema"]["properties"]["flow"]["enum"],
+            json!(["alpha"])
+        );
+        assert!(tool["description"].as_str().unwrap().contains("cut"));
+        let whole = automation(&[MANAGE_WORKFLOWS], &[], Limits::default());
+        assert!(
+            !whole.tool(RUN_FLOW).unwrap()["description"]
+                .as_str()
+                .unwrap()
+                .contains("cut")
+        );
+    }
+
+    /// C9, C10: `max-action-tools` bounds the action tools by key; `0` reads and lists none.
+    #[tokio::test]
+    async fn max_action_tools_bounds_and_zero_disables() {
+        let actions = [
+            action("zz.last", false),
+            action("acme.first", true),
+            action("mm.mid", false),
+        ];
+        let two = automation(
+            &[],
+            &actions,
+            Limits {
+                max_action_tools: 2,
+                ..Limits::default()
+            },
+        );
+        let listed: Vec<String> = names(&two)
+            .into_iter()
+            .filter(|name| name.contains('.'))
+            .collect();
+        assert_eq!(listed, ["acme.first", "mm.mid"]);
+        let catalog = record_catalog(&[]);
+        let fake = Fake::new(vec![Ok(json!({"data": {"type": "users", "id": "u-1"}}))]);
+        let off = Automation::read(
+            &fake,
+            &catalog,
+            Limits {
+                max_action_tools: 0,
+                ..Limits::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(names(&off).iter().all(|name| !name.contains('.')));
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].segments, ["me"]);
+    }
+
+    /// C10: the reads of a caller with `MANAGE_WORKFLOWS`: `/api/me`, the flows (the named
+    /// fields, by name) and the module actions; a failed module-actions read keeps the rest.
+    #[tokio::test]
+    async fn reads_me_flows_and_actions() {
+        let catalog = record_catalog(&[MANAGE_WORKFLOWS]);
+        let fake = Fake::new(vec![
+            Ok(json!({"data": {"type": "users", "id": "u-9"}})),
+            Ok(json!({"data": [flow("f-1", "alpha")]})),
+            Err(ApiError::Api {
+                status: http::StatusCode::NOT_FOUND,
+                errors: Vec::new(),
+            }),
+        ]);
+        let read = Automation::read(&fake, &catalog, Limits::default())
+            .await
+            .unwrap();
+        assert_eq!(read.caller(), Some("u-9"));
+        assert!(read.flow("alpha").is_some());
+        assert!(read.tool(RUN_FLOW).is_some());
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[1].segments, ["flows"]);
+        assert!(sent[1].query.contains(&(
+            "fields[flows]".to_owned(),
+            "name,displayName,description,active".to_owned()
+        )));
+        assert!(
+            sent[1]
+                .query
+                .contains(&("sort".to_owned(), "name".to_owned()))
+        );
+        assert_eq!(sent[2].segments, ["module-actions"]);
+        assert!(
+            sent[2]
+                .query
+                .contains(&("page[size]".to_owned(), "200".to_owned()))
+        );
+    }
+
+    /// C17: the action's schema under `parameters`, an optional `record` and `idempotencyKey`.
+    #[test]
+    fn action_tool_schema_wraps_parameters() {
+        let with = automation(&[], &[action("acme.refund", false)], Limits::default());
+        let schema = with.input_schema("acme.refund").unwrap();
+        assert_eq!(schema["required"], json!(["parameters"]));
+        assert_eq!(schema["additionalProperties"], json!(false));
+        assert_eq!(schema["properties"]["parameters"]["required"], json!(["n"]));
+        assert_eq!(
+            schema["properties"]["record"]["required"],
+            json!(["collection", "id"])
+        );
+        assert_eq!(
+            schema["properties"]["idempotencyKey"]["pattern"],
+            IDEMPOTENCY_KEY_PATTERN
+        );
+    }
+
+    /// C17: an action tool is not read-only, destructive, idempotent as its row says, open world.
+    #[test]
+    fn action_annotations() {
+        let with = automation(
+            &[],
+            &[action("acme.refund", false), action("acme.quote", true)],
+            Limits::default(),
+        );
+        let refund = with.tool("acme.refund").unwrap();
+        assert_eq!(
+            refund["annotations"],
+            json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true})
+        );
+        assert_eq!(
+            with.tool("acme.quote").unwrap()["annotations"]["idempotentHint"],
+            json!(true)
+        );
+    }
+
+    /// C17: the module's title and description are cut and marked as the module's.
+    #[test]
+    fn module_text_is_bounded_and_marked() {
+        let mut long = action("acme.long", false);
+        long["attributes"]["displayName"] = json!("t".repeat(500));
+        long["attributes"]["description"] = json!("d".repeat(5000));
+        let with = automation(&[], &[long], Limits::default());
+        let tool = with.tool("acme.long").unwrap();
+        assert_eq!(
+            tool["title"].as_str().unwrap().chars().count(),
+            MAX_TITLE_CHARS
+        );
+        let description = tool["description"].as_str().unwrap();
+        assert!(description.starts_with("Module-provided (acme): "));
+        assert!(
+            description.ends_with("Runs with the module's own access; the module may change data.")
+        );
+        assert!(description.contains(&"d".repeat(MAX_DESCRIPTION_CHARS)));
+        assert!(!description.contains(&"d".repeat(MAX_DESCRIPTION_CHARS + 1)));
+        // A key without a `.` is never a tool: it could shadow a built-in one.
+        let mut bare = action("acme.x", false);
+        bare["id"] = json!("search");
+        let shadow = automation(&[], &[bare], Limits::default());
+        assert_eq!(names(&shadow).iter().filter(|n| *n == SEARCH).count(), 1);
+    }
+
+    /// R7, C11–C16: the annotations of the built-in tools of this slice.
+    #[test]
+    fn annotations() {
+        let admin = automation(&[MANAGE_WORKFLOWS], &[], Limits::default());
+        for tool in admin.tools() {
+            assert_eq!(
+                tool["inputSchema"]["additionalProperties"],
+                json!(false),
+                "{tool}"
+            );
+            assert_eq!(tool["annotations"]["openWorldHint"], json!(false), "{tool}");
+        }
+        let by = |name: &str| admin.tool(name).unwrap()["annotations"].clone();
+        for read in [
+            DESCRIBE_FLOW,
+            GET_FLOW_RUN,
+            LIST_FLOW_RUNS,
+            LIST_APPROVALS,
+            SEARCH,
+        ] {
+            assert_eq!(by(read)["readOnlyHint"], json!(true), "{read}");
+            assert_eq!(by(read)["idempotentHint"], json!(true), "{read}");
+        }
+        for write in [RUN_FLOW, SUBMIT_FOR_APPROVAL] {
+            assert_eq!(by(write)["readOnlyHint"], json!(false), "{write}");
+            assert_eq!(by(write)["destructiveHint"], json!(false), "{write}");
+            assert_eq!(by(write)["idempotentHint"], json!(false), "{write}");
+        }
+    }
+
+    #[test]
+    fn action_names_have_a_dot() {
+        assert!(is_action_name("acme.refund"));
+        assert!(!is_action_name("search"));
+        assert!(!is_action_name(".x"));
+        assert!(!is_action_name("x."));
+    }
+}

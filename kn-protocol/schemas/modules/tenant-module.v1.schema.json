@@ -105,6 +105,10 @@
               "items": { "enum": ["read", "create", "edit", "delete"] }
             }
           }
+        },
+        "directActions": {
+          "const": true,
+          "description": "(kn-dev spec p5/16 C6) Only in `delegatedGrants`, and only when the manifest declares `permissions.delegated.directActions: true`: the module may call, for each caller, every direct action of the tenant's installs whose permission is `delegationGrantable` and that the caller may call. Stored as the delegation profile's `delegatedDirectActions`, never in its `permissions`. Never in a principal's own `grants`."
         }
       }
     },

@@ -36,7 +36,7 @@ fn refused(error: impl std::fmt::Display) -> Refused {
 
 const REVISION: &str = "SELECT revision FROM authz_revision WHERE tenant_id = $1";
 /// The profile read of a bundle build; a test waits for it by its text in `pg_stat_activity`.
-pub const PROFILES: &str = "SELECT id, service_principal, delegation, delegated_user_collections FROM profile WHERE tenant_id = $1 ORDER BY id";
+pub const PROFILES: &str = "SELECT id, service_principal, delegation, delegated_user_collections, delegated_direct_actions FROM profile WHERE tenant_id = $1 ORDER BY id";
 const GUEST: &str = "SELECT id FROM profile WHERE tenant_id = $1 AND name = 'Guest' AND is_system IS TRUE";
 const SYSTEM: &str = "SELECT profile_id, permission_name FROM profile_system_permission WHERE tenant_id = $1 ORDER BY profile_id, permission_name";
 const CATALOG: &str = "SELECT name, platform_only, data_actions, coalesce(copies, '[]'::jsonb), service_grantable, delegation_grantable FROM permission WHERE tenant_id = $1 ORDER BY name";
@@ -157,7 +157,7 @@ where
         .map_err(refused)?;
     let status = status.parse().map_err(refused)?;
     after_revision().await;
-    let profile_rows: Vec<(Uuid, bool, bool, Option<Value>)> = sqlx::query_as(PROFILES)
+    let profile_rows: Vec<(Uuid, bool, bool, Option<Value>, bool)> = sqlx::query_as(PROFILES)
         .bind(id)
         .fetch_all(tx.conn())
         .await
@@ -165,15 +165,21 @@ where
     // Kn-dev spec p5/14 C5: a delegation profile's actions on every user collection. Only a
     // delegation profile's count; an unknown word fails closed, as an unknown data action does.
     let mut user_collections: BTreeMap<Uuid, Crud> = BTreeMap::new();
-    for (profile, _, delegation, actions) in &profile_rows {
+    for (profile, _, delegation, actions, _) in &profile_rows {
         let Some(actions) = actions.as_ref().filter(|_| *delegation) else {
             continue;
         };
         user_collections.insert(*profile, user_collection_actions(actions)?);
     }
+    // Kn-dev spec p5/16 C6: the delegation profiles with `delegatedDirectActions`.
+    let direct_actions: BTreeSet<Uuid> = profile_rows
+        .iter()
+        .filter(|(_, _, delegation, _, direct)| *delegation && *direct)
+        .map(|(id, ..)| *id)
+        .collect();
     let profile_rows: Vec<(Uuid, bool, bool)> = profile_rows
         .into_iter()
-        .map(|(id, service, delegation, _)| (id, service, delegation))
+        .map(|(id, service, delegation, _, _)| (id, service, delegation))
         .collect();
     // Kn-dev spec p5/01 C2, C6: a delegation profile is a service profile whose grants follow
     // `delegationGrantable`, not the service rule.
@@ -401,6 +407,14 @@ where
     for profile in &delegation_profiles {
         if let Some(input) = profiles.get_mut(profile) {
             withheld += delegable.withhold(input);
+        }
+    }
+    // Kn-dev spec p5/16 C6: what `delegatedDirectActions` passes, read from the same catalog, so a
+    // permission whose `delegationGrantable` turns false stops passing at the next build.
+    let grantable_names = crate::delegated::direct_action_grants(&catalog, &not_delegable);
+    for profile in &direct_actions {
+        if let Some(input) = profiles.get_mut(profile) {
+            input.direct_actions.clone_from(&grantable_names);
         }
     }
     service_grants::count(withheld);
