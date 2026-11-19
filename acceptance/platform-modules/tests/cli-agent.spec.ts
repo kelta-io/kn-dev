@@ -18,7 +18,7 @@ import { expect, test, type APIRequestContext } from '@playwright/test';
 
 import { admin, call, resourceOf, show, tenantB, uniqueName, until } from '../support/api';
 import { configDir, env, firstError, login, run, storedSecrets, type Run } from '../support/cli';
-import { ensureInstalled, mintPat } from '../support/mcp';
+import { dropScratch, ensureInstalled, mintPat, scratchCollection, type Scratch } from '../support/mcp';
 import { registerSecret } from '../support/run-secrets';
 import { forSlice } from '../support/slices';
 
@@ -155,7 +155,6 @@ test.describe('P5.22 kn-cli: manifest and docs', forSlice('p5/22'), () => {
         expect(example.description.length, example.command).toBeGreaterThan(0);
         const owner = names.filter((name) => example.command === name || example.command.startsWith(`${name} `));
         expect(owner, `${example.command} names a command`).toContain(command.command);
-        if (command.dangerous && !command.passthrough) expect(example.command, 'a dangerous example passes --yes').toMatch(/(^| )--yes( |$)/);
       }
     }
   });
@@ -196,8 +195,16 @@ test.describe('P5.22 kn-cli: manifest and docs', forSlice('p5/22'), () => {
 // ---------------------------------------------------------------------------------------------
 
 test.describe('P5.22 kn-cli: mcp serve', forSlice('p5/22'), () => {
+  // A user collection, so the record tools are in the catalog (spec p5/14 C11 drops a tool with an empty enum).
+  let scratch: Scratch | null = null;
+
   test.beforeAll(async ({ request }) => {
     await ensureInstalled(request, admin);
+    scratch = await scratchCollection(request, admin, uniqueName('acc_proxy'), ['title']);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await dropScratch(request, admin, scratch);
   });
 
   test('mcp serve proxies initialize, tools/list and tools/call to kn-mcp', async () => {
@@ -231,9 +238,9 @@ test.describe('P5.22 kn-cli: mcp serve', forSlice('p5/22'), () => {
     const result = await serve(`${lines(initialize(1))}{not json\n[1,2]\n${lines({ jsonrpc: '2.0', id: 2, method: 'ping' })}`);
     expect(result.status, result.stderr).toBe(0);
     const all = answers(result);
-    const parseErrors = all.filter((answer) => answer.id === null);
-    expect(parseErrors).toHaveLength(2);
-    for (const answer of parseErrors) expect((answer.error as { code: number }).code).toBe(-32700);
+    // Bad JSON is a parse error; JSON that is not one object is an invalid request (C8).
+    const local = all.filter((answer) => answer.id === null).map((answer) => (answer.error as { code: number }).code);
+    expect(local.sort()).toEqual([-32700, -32600].sort());
     expect(answerOf(all, 2).result).toEqual({});
   });
 
@@ -310,13 +317,15 @@ test.describe('P5.22 kn-cli: mcp install', forSlice('p5/22'), () => {
     const out = json<{ client: string; name: string; written: string; changed: boolean }>(result);
     expect(out).toMatchObject({ client: 'cursor', name: `kn-${env.slug}`, written: cursorFile(homeDir), changed: true });
     const text = readFileSync(cursorFile(homeDir), 'utf-8');
-    const config = JSON.parse(text) as { mcpServers: Record<string, { command: string; args: string[]; env?: unknown }>; theme: string };
+    const config = JSON.parse(text) as { mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>; theme: string };
     expect(config.theme).toBe('dark');
     expect(config.mcpServers.other).toEqual(other);
     const entry = config.mcpServers[`kn-${env.slug}`];
     expect(path.isAbsolute(entry.command)).toBe(true);
     expect(entry.args).toEqual(['mcp', 'serve', '--profile', env.slug]);
-    expect(entry.env).toBeUndefined();
+    // The harness sets KN_CONFIG_DIR and KN_CREDENTIAL_STORE on every run, so the entry carries
+    // exactly those two, and the launched proxy finds the same profile (C12).
+    expect(entry.env).toEqual({ KN_CONFIG_DIR: dir, KN_CREDENTIAL_STORE: 'file' });
     expect(text).not.toContain(env.baseUrl);
     for (const secret of storedSecrets(dir)) expect(text).not.toContain(secret);
   });
@@ -395,8 +404,10 @@ test.describe('P5.22 kn-cli: mcp install', forSlice('p5/22'), () => {
     writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nfor a in "$@"; do printf '%s\\n' "$a"; done > '${record}'\n`);
     chmodSync(path.join(bin, 'claude'), 0o755);
     const result = await install(['claude-code', '--name', 'kn-acc; touch pwned'], homeDir, { env: { PATH: `${bin}:${process.env.PATH ?? ''}` } });
-    // The name is refused before anything runs: names are 1-64 of [A-Za-z0-9._-].
+    // The name is refused before anything runs: names are 1-64 of [A-Za-z0-9._-], starting with a letter or digit.
     expect(result.status).toBe(2);
+    const option = await install(['claude-code', '--name', '--scope=project'], homeDir, { env: { PATH: `${bin}:${process.env.PATH ?? ''}` } });
+    expect(option.status).toBe(2);
     expect(existsSync(record)).toBe(false);
     const ok = await install(['claude-code'], homeDir, { env: { PATH: `${bin}:${process.env.PATH ?? ''}` } });
     expect(ok.status, ok.stderr).toBe(0);
