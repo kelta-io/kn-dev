@@ -7,7 +7,7 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 until the stack under test has built that slice.
 
 **Status (2026-11-17):** new with spec p5/17; slice p5/17 is built (its LGTM backends are in both
-Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/18's, p5/19's and p5/20's cases
+Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/18's, p5/19's, p5/20's and p5/22's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
 their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
@@ -26,6 +26,8 @@ their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
 | `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
 | `tests/cli-config.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: `kelta config <type> list\|get\|schema\|apply\|delete` through the served binary (15 cases) |
+| `tests/cli-agent.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: `manifest`, `docs`, `mcp serve`, `mcp install` and `sdk types` through the served binary (20 cases) |
+| `tests/token-snippet.spec.ts` | [p5/22](../../specs/p5/22-cli-agent-ergonomics.md) §6: the created-token dialog's "use with an MCP client" snippet, in a browser (2 cases) |
 
 ## Environment
 
@@ -99,6 +101,12 @@ and `API_TOKEN` (a session, so a destructive apply needs no approval), and optio
 and `API_PAT` (their cases skip without them). Both write global picklists, collections and the tenant
 setting `edge.cors.allowed-origin-patterns` named or valued for the run, and remove them.
 
+The agent-ergonomics cases (spec p5/22, `tests/cli-agent.spec.ts`) read the same variables as the CLI
+command cases and give each run its own `HOME` (a temporary directory), so `kelta mcp install` never
+writes a real MCP client's configuration; one case puts a stand-in `claude` on `PATH`. Its MCP cases,
+and the browser snippet cases (`tests/token-snippet.spec.ts`, which read the `UI_*` variables), install
+kn-mcp on tenant A as the kn-mcp cases do; the snippet cases revoke the tokens they mint.
+
 **Run secrets (spec p3/16 C2).** Every bearer token, the sign-in password, the relay login's password
 and the observability cases' query-string canary are registered with the gate run's secret inventory through
 [`support/run-secrets.ts`](support/run-secrets.ts), so the gate's scan finds any of them in the
@@ -135,5 +143,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/cli-config.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
+| `tests/cli-agent.spec.ts` | `cli.agent-ergonomics` |
+| `tests/token-snippet.spec.ts` | `cli.agent-ergonomics` |
 | `tests/tenant-relay.spec.ts` | `notify.tenant-email-settings` |
 | `tests/tenant-relay-ui.spec.ts` | `notify.tenant-email-settings` |
