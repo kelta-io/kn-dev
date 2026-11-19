@@ -5225,9 +5225,14 @@
     - "mcp-tool:user:mark_notification_read"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts"
   notes: |
     planned: slice p5/16
+    spec p5/16 (specs/p5/16-mcp-automation-tools.md): run_flow, describe_flow, get_flow_run,
+    list_flow_runs, submit_for_approval, list_approvals, and one tool per direct module action
+    (core's new `POST /api/module-action-calls`). Notifications wait for
+    `notify.in-app-notifications` (`later`); no tool decides an approval (spec Q1).
 
 - id: mcp.user-search-tools
   name: "MCP user tools: full-text and semantic search"
@@ -5242,9 +5247,12 @@
     - "mcp-tool:user:semantic_search"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts"
   notes: |
     planned: slice p5/16
+    spec p5/16 C16: `search` over spec p2/32's `_search`; `semantic_search` is not ported
+    (kn-ai is not planned).
 
 - id: mcp.resources
   name: "MCP resources: authoring docs, collections, OpenAPI"

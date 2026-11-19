@@ -7,7 +7,7 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 until the stack under test has built that slice.
 
 **Status (2026-11-17):** new with spec p5/17; slice p5/17 is built (its LGTM backends are in both
-Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/18's, p5/19's, p5/20's and p5/22's cases
+Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/16's, p5/18's, p5/19's, p5/20's and p5/22's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
 their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
@@ -22,6 +22,7 @@ their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
 | `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases) |
+| `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
 | `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
@@ -117,9 +118,15 @@ skip without it) and `TENANT_B_BASE_URL` / `TENANT_B_TOKEN` (the cross-tenant ca
 them). They mint and revoke their own personal access tokens, install kn-mcp on tenant A when
 `fixtures.sh` has not, and restore the install's enabled flag and settings when they change them.
 
+The kn-mcp automation cases (spec p5/16) read `API_TOKEN` and `MEMBER_TOKEN` (a Standard User; the
+member cases skip without it, and the approval cases then use a self-approved process). They make
+their own flows, approval process and searchable scratch collection, cancel their approval requests
+and remove all of them at the end, and restore the install's settings.
+
 ```bash
 cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playwright test
 KN_PHASE=5 KN_SLICES=p5/14 npx playwright test tests/mcp.spec.ts
+KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
 KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/cli.spec.ts
@@ -140,6 +147,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/ses-feedback.spec.ts` | `notify.ses-feedback`, `notify.suppression-unsubscribe` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
 | `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources` |
+| `tests/mcp-automation.spec.ts` | `mcp.user-automation-tools`, `mcp.user-search-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/cli-config.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |

@@ -232,7 +232,9 @@ test.describe('P5.14 kn-mcp', forSlice('p5/14'), () => {
 
   test('tools/list lists seven tools whose collection enums name the caller\'s collections', async ({ request }) => {
     const tools = await toolsOf(request, admin);
-    expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS);
+    // Slices p5/15 and p5/16 add tools: the seven record tools are listed, beside any others.
+    const names = tools.map((tool) => tool.name);
+    for (const name of TOOLS) expect(names, name).toContain(name);
     for (const name of ['list_records', 'get_record', 'create_record', 'update_record', 'delete_record', 'describe_collection']) {
       expect(collectionEnum(tools, name), name).toContain(sc().name);
     }
