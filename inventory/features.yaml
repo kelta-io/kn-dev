@@ -4126,9 +4126,11 @@
     - "kn-acc:identity/tests/password-policy.spec.ts › Password strength › a reset through the emailed link below the policy is refused"
     - "kn-acc:identity/tests/password-policy.spec.ts › Revocation on a password change › a reset through the emailed link revokes the user's refresh tokens"
     - "kn-acc:ui/tests/auth/forgot-password.spec.ts"
+    - "kn-dev:acceptance/auth/tests/password-recovery.spec.ts"
   notes: |
     A password change ends the user's other sessions and revokes their refresh tokens.
     planned: slice p5/03
+    Spec p5/03 (specs/p5/03-password-recovery.md, reviewed 2026-11-18): "Forgot password?" on the sign-in page; `POST I/forgot-password` answers the same page for every address; a `PASSWORD_RESET` claim link on `I/claim` sets the password under the policy and revokes every grant and session; the JSON `/auth/password/reset*` endpoints are not ported.
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.password-change
@@ -4196,9 +4198,11 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth session pages › GET /auth/email/verify"
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth session pages › POST /auth/email/send-verification"
     - "kn-acc:identity/tests/email-verification.spec.ts › Email verification › *"
+    - "kn-dev:acceptance/auth/tests/password-recovery.spec.ts"
   notes: |
     planned: identity/ — email verification link via Mailpit
     planned: slice p5/03
+    Spec p5/03 (specs/p5/03-password-recovery.md, reviewed 2026-11-18): core's `users.emailVerifiedAt`, cleared on an email change; `POST I/email-verifications` (the user or a manager) mails an `EMAIL_VERIFICATION` link; every mailed link's redemption verifies; userinfo's `email_verified` is real. The anonymous `send-verification` is not ported.
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.mfa
