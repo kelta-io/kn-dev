@@ -43,6 +43,11 @@ pub enum Purpose {
     AccountLocked = 4,
     /// Linkless notice following an admin unlock that lifted a lock (kn-dev spec p5/04 C10).
     AccountUnlocked = 5,
+    /// Self-service password reset (kn-dev spec p5/03); a credential may or may not exist.
+    /// Tags 6 and 7 are kn-dev spec p5/10's sign-in links.
+    PasswordReset = 8,
+    /// Email verification (kn-dev spec p5/03 C9); sets no credential.
+    EmailVerification = 9,
 }
 
 impl Purpose {
@@ -54,6 +59,8 @@ impl Purpose {
             Self::PasswordChanged => "user.password_changed",
             Self::AccountLocked => "user.account_locked",
             Self::AccountUnlocked => "user.account_unlocked",
+            Self::PasswordReset => "user.password_recovery",
+            Self::EmailVerification => "user.email_verification",
         }
     }
 
@@ -65,6 +72,8 @@ impl Purpose {
             Self::PasswordChanged => "PASSWORD_CHANGED",
             Self::AccountLocked => "ACCOUNT_LOCKED",
             Self::AccountUnlocked => "ACCOUNT_UNLOCKED",
+            Self::PasswordReset => "PASSWORD_RESET",
+            Self::EmailVerification => "EMAIL_VERIFICATION",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -75,13 +84,28 @@ impl Purpose {
             "PASSWORD_CHANGED" => Ok(Self::PasswordChanged),
             "ACCOUNT_LOCKED" => Ok(Self::AccountLocked),
             "ACCOUNT_UNLOCKED" => Ok(Self::AccountUnlocked),
+            "PASSWORD_RESET" => Ok(Self::PasswordReset),
+            "EMAIL_VERIFICATION" => Ok(Self::EmailVerification),
             _ => Err(Error),
         }
     }
 
     /// Whether a link identity is mandatory (rather than forbidden).
     pub fn has_link(self) -> bool {
-        matches!(self, Self::FirstPassword | Self::AdminReset)
+        matches!(
+            self,
+            Self::FirstPassword | Self::AdminReset | Self::PasswordReset | Self::EmailVerification
+        )
+    }
+
+    /// Whether redeeming the link sets a password: the claim page redeems only these (kn-dev spec
+    /// p5/03 → The reset, step 1). The match is closed: a new purpose redeems nowhere until a
+    /// spec names its page.
+    pub fn sets_password(self) -> bool {
+        match self {
+            Self::FirstPassword | Self::AdminReset | Self::PasswordReset => true,
+            Self::EmailVerification | Self::PasswordChanged | Self::AccountLocked | Self::AccountUnlocked => false,
+        }
     }
 }
 
@@ -95,6 +119,8 @@ impl TryFrom<u8> for Purpose {
             3 => Ok(Self::PasswordChanged),
             4 => Ok(Self::AccountLocked),
             5 => Ok(Self::AccountUnlocked),
+            8 => Ok(Self::PasswordReset),
+            9 => Ok(Self::EmailVerification),
             _ => Err(Error),
         }
     }
@@ -241,6 +267,8 @@ struct Variables {
     unlock_at: Option<String>,
     #[serde(default, deserialize_with = "optional_string")]
     unlocked_at: Option<String>,
+    #[serde(default, deserialize_with = "optional_string")]
+    email: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -297,9 +325,18 @@ fn check_input(
     let present = |value: &Option<String>| value.as_ref().is_some_and(|v| !v.is_empty());
     let timestamp = |value: &Option<String>| value.as_ref().is_some_and(|v| v.parse::<jiff::Timestamp>().is_ok());
     let valid = match identity.purpose {
-        Purpose::FirstPassword | Purpose::AdminReset => {
+        Purpose::FirstPassword | Purpose::AdminReset | Purpose::PasswordReset => {
             present(&variables.action_url)
                 && timestamp(&variables.expires_at)
+                && variables.changed_at.is_none()
+                && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
+                && variables.email.is_none()
+        }
+        Purpose::EmailVerification => {
+            present(&variables.action_url)
+                && timestamp(&variables.expires_at)
+                && variables.email.as_deref() == Some(to)
                 && variables.changed_at.is_none()
                 && variables.unlock_at.is_none()
                 && variables.unlocked_at.is_none()
@@ -325,7 +362,7 @@ fn check_input(
                 && variables.changed_at.is_none()
                 && variables.unlock_at.is_none()
         }
-    };
+    } && (identity.purpose == Purpose::EmailVerification || variables.email.is_none());
     // Parse optional fields as concrete strings; null is never an admitted optional variable.
     // The builder below omits absent firstName/locale instead of serializing null.
     if !valid || variables.first_name.as_ref().is_some_and(|v| v.is_empty()) {

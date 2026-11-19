@@ -30,10 +30,10 @@ test('notify templates use the shared collection definition and separate permiss
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
 })
 
-test('five English identity defaults validate with optional firstName and secret action links', () => {
+test('seven English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
@@ -41,13 +41,31 @@ test('five English identity defaults validate with optional firstName and secret
     assert.match(row.html, /firstName\|default\('there'\)/)
     assert.match(row.text, /firstName\|default\('there'\)/)
     const validateVariables = ajv.compile(row.variables)
-    const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : '2030-01-01T00:00:00Z']))
+    const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : name === 'email' ? 'ada@example.com' : '2030-01-01T00:00:00Z']))
     assert.equal(validateVariables(variables), true, JSON.stringify(validateVariables.errors))
     assert.equal(validateVariables({}), false)
     if ('actionUrl' in row.variables.properties) {
       assert.equal(row.variables.properties.actionUrl['x-kn-secret'], true)
       assert.ok(!row.subject.includes('actionUrl'))
     }
+  }
+})
+
+test('the recovery and verification mails name the tenant and keep the link out of the subject (kn-dev spec p5/03 C17)', () => {
+  const rows = Object.fromEntries(read(`${root}/records/message-templates.json`).records.map(record => [record.key, record]))
+  const recovery = rows['user.password_recovery']
+  assert.equal(recovery.subject, 'Reset your {{ tenant.name }} password')
+  assert.deepEqual(recovery.variables.required, ['actionUrl', 'expiresAt'])
+  assert.match(recovery.html, />Reset password<\/a>/)
+  for (const body of [recovery.html, recovery.text]) assert.match(body, /If you did not ask for this, ignore this mail\. Your password has not changed\./)
+  const verification = rows['user.email_verification']
+  assert.equal(verification.subject, 'Verify your email for {{ tenant.name }}')
+  assert.deepEqual(verification.variables.required, ['email', 'actionUrl', 'expiresAt'])
+  assert.match(verification.html, />Verify my email<\/a>/)
+  for (const row of [recovery, verification]) {
+    assert.equal(row.transactional, undefined, 'transactional is the default')
+    assert.doesNotMatch(row.subject, /actionUrl|token/)
+    assert.match(row.html, /tenant\.brand\.primaryColor/)
   }
 })
 

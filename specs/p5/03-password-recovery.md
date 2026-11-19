@@ -1,8 +1,8 @@
 # P5.03 — Password recovery and email verification (security)
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-18). Q1 is taken as recommended under that instruction (§5); Craig may overturn
-> it before the build starts. **Security slice**: the reviewer bot reviews this spec on its PR, and
+> **Status:** 🔵 Built, in review (2026-11-18; spec reviewed by Craig, 2026-11-17: "approve
+> everything and continue on the plan"). Q1 is taken as recommended under that instruction (§5).
+> What the build changed in this spec is in §10. **Security slice**: the reviewer bot reviews this spec on its PR, and
 > §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
 > `crates/core-authz/` for the principal and the internal route) and wait for Craig's review
 > (CLAUDE.md rule 10).
@@ -120,7 +120,7 @@ admission like a password post (the client address's permit, its `Retry-After`):
      at most `identity.password-reset.lock-wait-ms`, well inside the floor). Not taken: reason
      `throttled` (review finding 3: parallel posts for one address must not queue past the floor);
    - under that lock: the user's `PASSWORD_RESET` links created in the last
-     `identity.password-reset.window-seconds` number `identity.password-reset.max-per-window` or
+     `identity.password-reset.window-seconds` number `identity.password-reset.max-requests` or
      more, or the tenant's `PASSWORD_RESET` links created in the last hour number
      `identity.password-reset.tenant-max-per-hour` or more: reason `throttled` (review finding 15);
    - the user has an open `FIRST_PASSWORD` or `ADMIN_RESET` link, which a manager, an invite or an
@@ -184,10 +184,11 @@ from the client.
    `identity_email_verification_stamp_failed_total`; the reset still succeeded.
 6. **The answer** (`200`, the message page "Your new password is set. Sign in with it."):
    - when the link carries a pending request that is still open and the request's binding cookie in
-     this browser matches the link's `sha256(binding)`: the redemption writes `passwordReset: true`
-     and the user's login into that pending request's KV record (compare-and-swap at the revision
-     read), and the page has a link `#continue` to the issuer origin plus that request's
-     `authorize_url`. The authorize endpoint finds no session (redeeming signs nobody in, p2/17 §7)
+     this browser matches the link's `sha256(binding)`: the redemption writes a reset notice (the
+     tenant, the user's login, an expiry) into the pending bucket under `r.<binding>`, and the page
+     has a link `#continue` to the issuer origin plus that request's `authorize_url`. Authorize
+     makes a new pending request for that URL, so it takes the notice (read once and deleted) for
+     the browser's cookie and sets `password_reset` and the login hint on the new request (§10). The authorize endpoint finds no session (redeeming signs nobody in, p2/17 §7)
      and shows the sign-in page for that request, with the notice `#password-reset-notice` ("Your
      password was reset. Sign in with your new password.") and the username pre-filled, both from
      the record, never from a query parameter (review finding 20);
@@ -251,7 +252,7 @@ and `OPTIONS` preflight like `user-invitations`; the edge authenticates it):
 | The target is missing | `404` `NOT_FOUND` |
 | The target is not `ACTIVE`, is `SERVICE`, or has no email | `400` `INVALID_PAYLOAD`, pointer `/data/attributes/userId` |
 | The target's email is verified | `409` `EMAIL_ALREADY_VERIFIED` |
-| Under the target's `UserLock`: its `EMAIL_VERIFICATION` links created in the last `identity.email-verification.window-seconds` number `identity.email-verification.max-per-window` or more | `429` `TOO_MANY_ATTEMPTS`, `Retry-After` (seconds until the oldest leaves the window) |
+| Under the target's `UserLock`: its `EMAIL_VERIFICATION` links created in the last `identity.email-verification.window-seconds` number `identity.email-verification.max-requests` or more | `429` `TOO_MANY_ATTEMPTS`, `Retry-After` (seconds until the oldest leaves the window) |
 | Core unreachable or over `identity.core-call.timeout-ms` | `503` |
 | Success | `202` `{"data":{"type":"email-verifications","id":<intent id>,"attributes":{"state":"PENDING","expiresAt":…}}}`, `Cache-Control: no-store`: an `EMAIL_VERIFICATION` link minted, its `user.email_verification` intent committed in the same transaction, the user's open verification link superseded; `email.verification-requested` (actor, target) recorded |
 
@@ -288,11 +289,12 @@ The link and its URL are never in an answer.
 and "Verified" or "Not verified" from `GET /api/me`'s `emailVerifiedAt`; while not verified it has
 the button "Send verification email", which calls `POST I/email-verifications` with the caller's
 own id and then shows "Check your inbox" (or the error's detail: `429`, `409`). Copy is shell
-`ui-messages` (`account.email.*`).
+`ui-messages` (`shell.account.email.*`).
 
 An admin sends a verification mail for a user from the seeded user detail view: the record action
 `Send verification email` (a `ui-views` action calling the command, shown while `emailVerifiedAt`
 is empty and the caller holds `MANAGE_USERS`, spec p2/41), next to p2/17's Invite and Reset.
+This action is not built yet (§10): a manager calls `POST I/email-verifications` directly.
 
 ### Sign-in links (the claim link machinery, extends p2/17 and p5/10)
 
@@ -326,12 +328,12 @@ kn-identity's (`identity` namespace, platform and tenant scopes, read live):
 |---|---|---|
 | `identity.password-reset.enabled` | boolean | true |
 | `identity.password-reset.ttl-seconds` | integer 300–86400 | 3600 |
-| `identity.password-reset.max-per-window` | integer 1–20 | 3 |
+| `identity.password-reset.max-requests` | integer 1–20 | 3 |
 | `identity.password-reset.window-seconds` | integer 60–3600 | 900 |
 | `identity.password-reset.tenant-max-per-hour` | integer 10–100000 | 500 |
 | `identity.password-reset.lock-wait-ms` | integer 0–500 | 100 |
 | `identity.email-verification.ttl-seconds` | integer 3600–604800 | 172800 |
-| `identity.email-verification.max-per-window` | integer 1–20 | 3 |
+| `identity.email-verification.max-requests` | integer 1–20 | 3 |
 | `identity.email-verification.window-seconds` | integer 60–86400 | 3600 |
 
 ### Copy
@@ -400,7 +402,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C13 | **A tenant switch** `identity.password-reset.enabled` (default true). Today every tenant has the page. | yes | Rule 1: a tenant whose admins manage passwords turns self-service off. |
 | C14 | **Grant holders get no reset link** (Q1); they recover through a peer platform admin's admin reset or `kn bootstrap --reset-admin-credential`. | yes | A mailbox must not be the only factor that replaces a platform admin's password (p5/10 C11). |
 | C15 | **Audit as structured entries** (p2/11): `password-reset.refused` (reasons `unknown-login`, `inactive-user`, `not-recoverable`, `throttled`, `link-open`; the address only as `actor.login`); `claim-link.created` and `.redeemed` with `purpose`; `password.changed` `via`; `email.verification-requested`; `email.verified` `via`. Today the lines interpolate the raw email. | yes (audit API) | README → Definition of done; log injection. |
-| C16 | **Spent links are deleted** after `identity.sign-in-link.retention-days`. Today tokens stay in their columns until replaced. | no | Retention. |
+| C16 | **Spent links are deleted** after `identity.recovery-link.retention-days` (§10). Today tokens stay in their columns until replaced. | no | Retention. |
 | C17 | **Branded pages and mail** (p5/02 C8, C9, C17) and a separate `user.password_recovery` template. Today one `user.password_reset` mail serves both the self-service and the admin reset. | yes | The two mails say different things: only the admin reset has already disabled the password. |
 
 ## 4. Not ported
@@ -551,3 +553,35 @@ changed:
 | 18. Cases that could pass for the wrong reason | Refusal audits are matched by the address or the user id (`support/recovery.ts` `refusal`); the portal branch snapshots its mail first; every "nothing sent" check first waits for the refusal's audit entry, which is written in the request's transaction, before it checks the mailbox. The manager case's admin may also be a platform admin; the plain manager path is `a_tenant_manager_may_ask_for_a_member`. |
 | 19. Coverage gaps: password method not offered, refresh `invalid_grant`, the changed notice, the compared answers | `a_user_without_the_password_method_gets_no_link` and `a_reset_revokes_every_refresh_token` (kn-identity: the suite's client keeps its refresh token in a cookie); the session case waits for the changed notice; the same-page case compares the inactive answer and the header names too. |
 | 20. Where the sign-in page gets its notice and login | Reset step 6: written into the pending request's KV record under the binding match, never from a query. |
+
+## 10. Build notes (2026-11-18)
+
+What the build changed in this spec, and why:
+
+- **Resume after a reset** (Reset step 6). The spec wrote the notice into the old pending request's
+  KV record. Authorize always makes a new pending request from the `authorize_url`, so a flag on
+  the old record would never reach the sign-in page. The link stores the old request's key and
+  `sha256(binding)`; at redemption, when that request is still open and bound to this browser's
+  cookie, kn-identity writes a reset notice `r.<binding>` (tenant, login, expiry) in
+  `KN_IDENTITY_PENDING`. Authorize takes it (once) for the cookie it reads and sets
+  `Pending.password_reset` and the login hint. Never from a query parameter (finding 20 holds).
+- **Retention setting.** `identity.recovery-link.retention-days` (platform scope, default 30,
+  1–365) deletes spent and expired `PASSWORD_RESET` and `EMAIL_VERIFICATION` links and their
+  intents (task `recovery link cleanup`, hourly). p5/10's `identity.sign-in-link.retention-days` is
+  not on `main`; when p5/10 lands, the two may merge into one key.
+- **Admission.** Core's `identity-security` admission gains the action `EMAIL_VERIFICATION`: the
+  caller's own user in the same tenant is allowed without `MANAGE_USERS`; another tenant is always
+  refused; otherwise `MANAGE_USERS` or the platform admin, as for the other commands.
+- **The lookup.** A forgot-password request reads the user with core's lookup `anyStatus` (it
+  answers `status` and `emailVerified`), so an inactive user is told apart from an unknown one in
+  the audit, never in the answer.
+- **The stamp** carries `KN_INTERNAL_TOKEN` and a `Kn-System-Call` signed per call with
+  kn-identity's ring key over the body (kn-jose `system_call`, as for port calls), bound to the
+  tenant; core answers `204`, `404` or `409` `EMAIL_CHANGED`.
+- **Verification links are their own class**: `cancel_links` (a credential change, a new invite or
+  reset) never revokes an open `EMAIL_VERIFICATION` link; only a `204` stamp, an email change or
+  a newer verification link does.
+- **Shell copy keys** are `shell.account.email.*` (kn-shell's namespace), not `account.email.*`.
+- **Not built:** the admin record action "Send verification email" on the user detail view
+  (needs a kn-shell view component and its copy); follow-up.
+

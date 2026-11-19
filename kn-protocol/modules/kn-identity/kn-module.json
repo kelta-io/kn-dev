@@ -1,13 +1,13 @@
 {
   "protocolVersion": 2,
   "id": "kn-identity",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "name": "Kelta identity",
   "description": "The OIDC issuer: sign-in, sessions, tokens, claim links and the identity settings.",
   "tier": "system",
   "package": {
     "path": "kn-package.json",
-    "sha256": "0315641f16780e44a8e3f30f1af946c15a65946d3db2712d96904e44cbe7288a"
+    "sha256": "964ebd870ce56a9bdfde58f80f23785335396b11f0bf31438fc58238a9bb32c1"
   },
   "jobs": [
     {

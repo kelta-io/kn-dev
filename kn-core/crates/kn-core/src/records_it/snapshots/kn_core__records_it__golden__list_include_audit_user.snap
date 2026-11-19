@@ -134,6 +134,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "attributes": {
           "createdAt": "<time>",
           "email": "admin@tenant-a.example.com",
+          "emailVerifiedAt": null,
           "firstName": "Ada",
           "lastLoginAt": null,
           "lastName": null,

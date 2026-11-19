@@ -12933,7 +12933,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13125,6 +13125,13 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "via": {
+                "description": "The lock was cleared by a self-service password reset (kn-dev spec p5/03 C7); absent on an administrator's unlock.",
+                "enum": [
+                  "PASSWORD_RESET"
+                ],
+                "type": "string"
+              },
               "wasLocked": {
                 "type": "boolean"
               }
@@ -13142,7 +13149,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13238,6 +13245,13 @@
               "details": {
                 "additionalProperties": false,
                 "properties": {
+                  "via": {
+                    "description": "The lock was cleared by a self-service password reset (kn-dev spec p5/03 C7); absent on an administrator's unlock.",
+                    "enum": [
+                      "PASSWORD_RESET"
+                    ],
+                    "type": "string"
+                  },
                   "wasLocked": {
                     "type": "boolean"
                   }
@@ -13417,7 +13431,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13619,6 +13633,13 @@
               "sessionsEnded": {
                 "minimum": 0,
                 "type": "integer"
+              },
+              "via": {
+                "description": "How the password was set when not by the user's own change (kn-dev spec p5/03 C15): `PASSWORD_RESET`, a mailed reset link.",
+                "enum": [
+                  "PASSWORD_RESET"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -13685,6 +13706,18 @@
               "expiresAt": {
                 "format": "date-time",
                 "type": "string"
+              },
+              "purpose": {
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03).",
+                "enum": [
+                  "FIRST_PASSWORD",
+                  "ADMIN_RESET",
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE",
+                  "PASSWORD_RESET",
+                  "EMAIL_VERIFICATION"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -13711,7 +13744,20 @@
           "description": "A claim link was redeemed and the user set a password.",
           "detailsSchema": {
             "additionalProperties": false,
-            "properties": {},
+            "properties": {
+              "purpose": {
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03).",
+                "enum": [
+                  "FIRST_PASSWORD",
+                  "ADMIN_RESET",
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE",
+                  "PASSWORD_RESET",
+                  "EMAIL_VERIFICATION"
+                ],
+                "type": "string"
+              }
+            },
             "required": [],
             "type": "object"
           },
@@ -13841,6 +13887,146 @@
         {
           "audit": true,
           "category": "credential",
+          "description": "A forgot-password request sent no reset link (kn-dev spec p5/03). The address is only `actor.login`. Coalesced like `sign-in.failed`: a first event at once, a closed event with the count when the window ends.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "reason": {
+                "enum": [
+                  "unknown-login",
+                  "inactive-user",
+                  "not-recoverable",
+                  "throttled",
+                  "link-open"
+                ],
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Password reset not sent",
+          "lane": "ordinary",
+          "name": "password-reset.refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.password-reset.refused"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "A verification link was mailed for a user's email address (kn-dev spec p5/03 C11).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "required": [],
+            "type": "object"
+          },
+          "displayName": "Email verification requested",
+          "lane": "ordinary",
+          "name": "email.verification-requested",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.email.verification-requested"
+        },
+        {
+          "audit": true,
+          "category": "credential",
+          "description": "Redeeming a mailed link proved the user reads mail at their address, and core stamped `emailVerifiedAt` (kn-dev spec p5/03 C9).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "via": {
+                "description": "The purpose of the redeemed mailed link.",
+                "enum": [
+                  "FIRST_PASSWORD",
+                  "ADMIN_RESET",
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE",
+                  "PASSWORD_RESET",
+                  "EMAIL_VERIFICATION"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "via"
+            ],
+            "type": "object"
+          },
+          "displayName": "Email verified",
+          "lane": "ordinary",
+          "name": "email.verified",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/03",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.email.verified"
+        },
+        {
+          "audit": true,
+          "category": "credential",
           "description": "A user's password was removed so it must be set again.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -13886,7 +14072,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14095,7 +14281,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14315,7 +14501,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14536,7 +14722,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14872,7 +15058,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -15184,7 +15370,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -17246,7 +17432,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -17476,7 +17662,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed`: the login as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",

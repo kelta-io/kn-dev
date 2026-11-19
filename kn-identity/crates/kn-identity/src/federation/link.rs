@@ -109,6 +109,7 @@ pub fn match_of(p: &Principal) -> LoginMatch {
         last_name: None,
         updated_at: None,
         status_changed_at: p.status_changed_at,
+        email_verified: p.email_verified,
     }
 }
 

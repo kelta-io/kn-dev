@@ -183,6 +183,7 @@ async fn bearer_checks_match_userinfo(pool: PgPoolOptions, connect: PgConnectOpt
             profile_name: None,
             user_type: "INTERNAL".to_owned(),
             display_name: principal.name().to_owned(),
+            email_verified: false,
         };
         let scope = vec!["openid".to_owned(), "email".to_owned()];
         crate::oidc::claims::issue(

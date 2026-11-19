@@ -123,6 +123,7 @@ async fn a_bundle_being_rebuilt_is_no_refusal_of_a_definition_write(pool: PgPool
         status: "ACTIVE".into(),
         status_changed_at: jiff::Timestamp::UNIX_EPOCH,
         retired_at: None,
+        email_verified_at: None,
         profile_id: Some(h.profile(&h.b, "System Administrator").await),
         profile_name: None,
         display_name: "Admin".into(),

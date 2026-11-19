@@ -207,6 +207,9 @@ pub struct Principal {
     /// The user holds the platform-admin grant.
     #[serde(default)]
     pub platform_admin: bool,
+    /// `users.emailVerifiedAt` is set (kn-dev spec p5/03 C9). Absent from an older core: `false`.
+    #[serde(default)]
+    pub email_verified: bool,
     /// When a `SERVICE` principal was retired for good (its install was uninstalled; kn-dev spec
     /// p4/02 C16); absent for every other principal.
     #[serde(default)]
@@ -291,6 +294,22 @@ pub struct LoginMatch {
     pub updated_at: Option<Timestamp>,
     /// When `status` last changed.
     pub status_changed_at: Timestamp,
+    /// `users.emailVerifiedAt` is set (kn-dev spec p5/03 C9): userinfo's and the ID token's
+    /// `email_verified`. Absent from an older core: `false`.
+    #[serde(default)]
+    pub email_verified: bool,
+}
+
+/// A match of `POST /internal/users/lookup` with `anyStatus` (kn-dev spec p5/03 → The request,
+/// step 4): a non-service user in any status, with that status.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusMatch {
+    /// The match.
+    #[serde(flatten)]
+    pub matched: LoginMatch,
+    /// `ACTIVE`, `INACTIVE`, …
+    pub status: String,
 }
 
 /// Why a call failed.
@@ -358,6 +377,11 @@ pub trait CoreApi: Send + Sync + 'static {
     fn principal(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<Principal, CoreError>>;
     /// `POST /internal/users/lookup` `{tenantId, login}`.
     fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>>;
+    /// `POST /internal/users/lookup` `{tenantId, login, anyStatus: true}` (kn-dev spec p5/03): the
+    /// user `login` names in any status. A core without it fails closed.
+    fn lookup_any<'a>(&'a self, _tenant: Uuid, _login: &'a str) -> BoxFuture<'a, Result<StatusMatch, CoreError>> {
+        Box::pin(async { Err(CoreError::Unavailable("no any-status lookup".to_owned())) })
+    }
     /// `POST /internal/users/{userId}/logins` `{tenantId}`.
     fn record_login(&self, tenant: Uuid, user: Uuid) -> BoxFuture<'_, Result<(), CoreError>>;
     /// `POST /internal/audit-receipts/lookup`: which of these events core has stored, and its
@@ -599,6 +623,14 @@ impl CoreApi for HttpCore {
     fn lookup<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<LoginMatch, CoreError>> {
         Box::pin(async move {
             let body = serde_json::json!({ "tenantId": tenant, "login": login });
+            let bytes = self.post("/internal/users/lookup", body, ROUTES[3].1).await?;
+            serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
+        })
+    }
+
+    fn lookup_any<'a>(&'a self, tenant: Uuid, login: &'a str) -> BoxFuture<'a, Result<StatusMatch, CoreError>> {
+        Box::pin(async move {
+            let body = serde_json::json!({ "tenantId": tenant, "login": login, "anyStatus": true });
             let bytes = self.post("/internal/users/lookup", body, ROUTES[3].1).await?;
             serde_json::from_slice(&bytes).map_err(|e| CoreError::Unavailable(e.to_string()))
         })
@@ -869,6 +901,7 @@ mod tests {
             subject_sha256: provisioning::subject_sha256("s"),
             email: Some("a@x.test".to_owned()),
             user_id: None,
+            email_verified: None,
             claims: serde_json::Map::new(),
         };
         let provisioned = core.provision_federated_user(t, &request).await.unwrap();

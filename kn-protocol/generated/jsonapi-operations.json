@@ -2990,6 +2990,19 @@
     },
     {
       "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/email-verifications",
+      "operationId": "requestEmailVerification",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/admin.yaml"
+    },
+    {
+      "server": "{issuer}",
       "method": "GET",
       "path": "/{slug}/federated-identities",
       "operationId": "listFederatedIdentities",

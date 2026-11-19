@@ -181,6 +181,7 @@ pub async fn mint(
             purpose: crate::delivery::crypto::Purpose::FirstPassword,
             generation: &generation,
             credential_epoch: epoch,
+            resume: None,
         },
     )
     .await
@@ -188,9 +189,18 @@ pub async fn mint(
     let acting = minter
         .caller
         .map_or_else(Acting::operator, |caller| Acting::caller(tenant.as_uuid(), caller));
-    links::stage_minted(queue, tx, staged, &acting, user, id, expires_at)
-        .await
-        .map_err(|_| sqlx::Error::Protocol("claim link audit unavailable".into()))?;
+    links::stage_minted(
+        queue,
+        tx,
+        staged,
+        &acting,
+        user,
+        id,
+        expires_at,
+        crate::delivery::crypto::Purpose::FirstPassword,
+    )
+    .await
+    .map_err(|_| sqlx::Error::Protocol("claim link audit unavailable".into()))?;
     for old in revoked {
         audit(
             "claim_link.revoked",
@@ -448,7 +458,7 @@ async fn redeem_attempt(
     // Step 1: the open link.
     let Some(hash) = hash_of(&token) else {
         return if settle_redeem(&attempt, decided, Refused::Malformed, &values).await {
-            pages.link_expired()
+            expired_page(&pages, &ctx, &values)
         } else {
             pages.unavailable()
         };
@@ -470,7 +480,7 @@ async fn redeem_attempt(
     let copy = Secret::new(*hash.expose());
     let Some(link) = link else {
         return if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
-            pages.link_expired()
+            expired_page(&pages, &ctx, &values)
         } else {
             pages.unavailable()
         };
@@ -498,7 +508,7 @@ async fn redeem_attempt(
         }
         Ok(Outcome::Expired) => {
             if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
-                pages.link_expired()
+                expired_page(&pages, &ctx, &values)
             } else {
                 pages.unavailable()
             }
@@ -535,11 +545,38 @@ async fn redeem_attempt(
             );
             response
         }
-        Ok(Outcome::Changed(base)) => {
+        Ok(Outcome::Changed(changed)) => {
             audit("claim_link.redeemed", link.id, ctx.id(), link.user_id, None, None);
-            let sign_in = base.map(|base| format!("{base}/{}", ctx.tenant.slug));
+            // kn-dev spec p5/03 reset step 5: a mailed link proved the address.
+            if changed.mailed {
+                crate::recovery::stamp_after_redeem(&state, tenant_id, link.user_id, &link.login, changed.purpose)
+                    .await;
+            }
+            if changed.purpose == crate::delivery::crypto::Purpose::PasswordReset {
+                // Step 6: the same browser resumes its pending sign-in; any other gets the shell's.
+                let resume = crate::recovery::resume_after_reset(&state, &ctx, &headers, &link).await;
+                let slug = &ctx.tenant.slug;
+                let next = resume.or_else(|| crate::recovery::shell_login(&values, slug));
+                let tokens = crate::recovery::shell_tokens(&values, slug);
+                return pages.password_reset(next.as_deref(), tokens.as_deref());
+            }
+            let sign_in = changed.base.map(|base| format!("{base}/{}", ctx.tenant.slug));
             pages.password_set(sign_in.as_deref())
         }
+    }
+}
+
+/// The "Link expired" page; with recovery on, it links to `I/forgot-password` (kn-dev spec p5/03
+/// C8).
+fn expired_page(
+    pages: &crate::pages::Pages,
+    ctx: &crate::web::TenantCtx,
+    values: &crate::settings::Values,
+) -> Response {
+    if values.recovery().enabled {
+        pages.link_expired_with(&ctx.path(crate::recovery::FORGOT_PATH))
+    } else {
+        pages.link_expired()
     }
 }
 
@@ -683,6 +720,7 @@ mod tests {
             user_type: "INTERNAL".into(),
             status: "ACTIVE".into(),
             status_changed_at: Timestamp::UNIX_EPOCH,
+            email_verified: false,
             profile_id: None,
             profile_name: None,
             display_name: None,
@@ -711,6 +749,59 @@ mod tests {
             url("https://auth.test/acme", &token).expose(),
             "https://auth.test/acme/claim#abc"
         );
+    }
+
+    /// Kn-dev spec p5/03 C1: a reset or a verification link is a claim link like any other: only
+    /// its SHA-256 is stored, and the token reaches only the URL's fragment.
+    #[test]
+    fn reset_and_verification_links_store_only_the_hash() {
+        let token = new_token();
+        let raw = b64url_decode(token.token.expose()).unwrap();
+        assert_ne!(
+            token.hash.expose().as_slice(),
+            raw.as_slice(),
+            "the stored value is not the token"
+        );
+        assert_eq!(hash_of(token.token.expose()).unwrap().expose(), token.hash.expose());
+        for link in [
+            url("https://auth.test/acme", &token.token),
+            crate::recovery::verify_url("https://auth.test/acme", &token.token),
+        ] {
+            let (before, after) = link.expose().split_once('#').unwrap();
+            assert!(!before.contains(token.token.expose()), "no token before the fragment");
+            assert_eq!(after, token.token.expose());
+        }
+        // The link row takes only the hash: `NewLink` has no field for the token.
+        let row = sql::NewLink {
+            user_id: Uuid::nil(),
+            token_hash: &token.hash,
+            login: "a@x.test",
+            expires_at: Timestamp::UNIX_EPOCH,
+            created_by_tenant_id: None,
+            created_by_user_id: None,
+            minted_by_platform_admin: false,
+        };
+        assert!(!format!("{:?}", row.token_hash).contains(token.token.expose()));
+    }
+
+    /// Kn-dev spec p5/03 → The reset, step 1 (review finding 1): the claim page redeems exactly the
+    /// three credential purposes; the match is closed, so a new purpose redeems nowhere.
+    #[test]
+    fn the_claim_page_redeems_only_credential_purposes() {
+        use crate::delivery::crypto::Purpose;
+        let mut setting = Vec::new();
+        for tag in 0..=u8::MAX {
+            if let Ok(purpose) = Purpose::try_from(tag)
+                && purpose.sets_password()
+            {
+                setting.push(purpose);
+            }
+        }
+        assert_eq!(
+            setting,
+            [Purpose::FirstPassword, Purpose::AdminReset, Purpose::PasswordReset]
+        );
+        assert!(!Purpose::EmailVerification.sets_password());
     }
 
     /// Q5.

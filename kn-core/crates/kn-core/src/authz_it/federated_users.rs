@@ -790,3 +790,36 @@ async fn every_statement_carries_the_tenant(pool: PgPoolOptions, connect: PgConn
     assert_ne!(user_id(&json!({"user": answer})), user_id(&in_a));
     tx.rollback().await.unwrap();
 }
+
+/// Kn-dev spec p5/03 C9 (review finding 6): a JIT user is created verified only when the request
+/// says the ID token's `email_verified` was true; without it (an `emailTrust: asserted` provider's
+/// user) or with `false` it starts unverified. A reapply carrying it is refused.
+#[sqlx::test(migrations = false)]
+async fn a_jit_user_is_verified_only_on_the_id_tokens_claim(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let Setup { h, issuer, .. } = setup(pool, connect, rules(), false).await;
+    let claims = json!({"/groups": ["staff"]});
+
+    let mut verified = create_body(&issuer, "sub-ver", "ver@example.com", claims.clone());
+    verified["emailVerified"] = json!(true);
+    let (status, created) = call(&h, &h.b, verified).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let user = user_id(&created);
+    assert!(stored(&h, &h.b, user).await["emailVerifiedAt"].is_string());
+
+    // An `asserted` provider's user: kn-identity sends no claim.
+    let asserted = create_body(&issuer, "sub-asr", "asr@example.com", claims.clone());
+    let (status, created) = call(&h, &h.b, asserted).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert!(stored(&h, &h.b, user_id(&created)).await["emailVerifiedAt"].is_null());
+
+    let mut unverified = create_body(&issuer, "sub-unv", "unv@example.com", claims.clone());
+    unverified["emailVerified"] = json!(false);
+    let (status, created) = call(&h, &h.b, unverified).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    assert!(stored(&h, &h.b, user_id(&created)).await["emailVerifiedAt"].is_null());
+
+    let mut reapply = reapply_body(&issuer, "sub-ver", user, claims);
+    reapply["emailVerified"] = json!(true);
+    let (status, body) = call(&h, &h.b, reapply).await;
+    refused(status, &body, (StatusCode::BAD_REQUEST, "INVALID_PAYLOAD"));
+}

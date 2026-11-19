@@ -137,6 +137,14 @@ paths:
         equals it ignoring case. Only an `ACTIVE` user that is not `SERVICE`, in a routable
         tenant, matches. kn-identity verifies a dummy hash on `404`, so both answers take the
         same time.
+
+        With `anyStatus: true` (kn-dev spec p5/03: forgot-password tells an inactive user from an
+        unknown login) it matches only the user whose email equals the normalized login, never a
+        username, in any status, `SERVICE` excluded, in a routable tenant, and the answer adds
+        `status`.
+
+        Every answer carries `emailVerified` (kn-dev spec p5/03 C9): whether the user's
+        `emailVerifiedAt` is set, as the principal's.
       security:
         - internalToken: []
       requestBody:
@@ -186,6 +194,61 @@ paths:
           description: A missing or wrong internal token.
         '404':
           description: No such user, the user is not `ACTIVE`, or the tenant is not routable.
+  /internal/users/{userId}/email-verifications:
+    post:
+      operationId: recordEmailVerification
+      summary: Stamps a user's `emailVerifiedAt` (caller kn-identity only).
+      description: |
+        Kn-dev spec p5/03 C9. kn-identity calls it after a mailed link's redemption committed,
+        with the link's `login`. **The caller is named by a signed system call, never by the
+        token**: the request carries `Kn-System-Call`, the `kn-system-call+jwt` of
+        `openapi/internal/modules.yaml` (`schemas/modules/system-call.v1.schema.json`), signed with
+        kn-identity's access-token ring and checked S1–S9 with its JWKS: `iss` the issuer base,
+        `aud` exactly `kn-internal://kn-core/internal/port-calls` (kn-jose's one system-call
+        audience; the body digest binds the call to this body, whose members a port call
+        refuses), `sub` `kn-identity`, `tenant_id` equal to the body's `tenantId`, `body_sha256`
+        over the exact body, a single-use `jti` (one replay map with the port calls), `exp` at most
+        60 s after `iat`.
+
+        Checks, in order: the token (`401`, no body); the system call (`403`, no body: missing,
+        failing S1–S9, or a `sub` other than `kn-identity`, so kn-edge and kn-notify, which hold
+        the token, answer `403`; `503` while kn-identity's keys cannot be read); the path and the
+        body (`400 INVALID_PAYLOAD`); `tenantId` is not the call's `tenant_id` (`403`, no body);
+        the tenant is not `ACTIVE` (`404 TENANT_NOT_FOUND`). Then, in the tenant's `TenantTx`, a
+        narrow update of the system-maintained field, as the logins stamp: no history, no
+        record-change event, `updatedAt` unchanged. An earlier time is kept.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: Kn-System-Call
+          in: header
+          required: true
+          description: kn-identity's system call, signed for this request.
+          schema: { type: string, maxLength: 8192 }
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/user-lookup.v1.schema.json#/$defs/emailVerification' }
+      responses:
+        '204':
+          description: The user is `ACTIVE`, not `SERVICE`, and its stored email is the body's; `emailVerifiedAt` is set (now, or kept).
+        '400':
+          description: A malformed id or body (`INVALID_PAYLOAD`).
+        '401':
+          description: A missing or wrong internal token. No body.
+        '403':
+          description: No valid system call from kn-identity for the body's tenant. No body.
+        '404':
+          description: No such user, the user is not `ACTIVE` or is `SERVICE` (`NOT_FOUND`), or the tenant is not `ACTIVE` (`TENANT_NOT_FOUND`).
+        '409':
+          description: The user's stored email is another address (`EMAIL_CHANGED`).
+        '503':
+          description: kn-identity's keys cannot be read, or the replay map is full. No body.
 components:
   securitySchemes:
     internalToken:

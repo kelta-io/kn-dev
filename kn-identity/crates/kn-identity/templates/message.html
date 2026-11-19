@@ -11,8 +11,9 @@
 <body>
 {{ brand|safe }}<main>
 <h1>{{ title }}</h1>
-{% if info %}<p id="message">{{ message }}</p>{% else %}<p id="error">{{ message }}</p>{% endif %}
-{% if link %}<p><a href="{{ link }}">{{ link_text }}</a></p>{% endif %}
+{% if info %}<p id="{{ message_id|default("message", true) }}">{{ message }}</p>{% else %}<p id="{{ message_id|default("error", true) }}">{{ message }}</p>{% endif %}
+{% if link %}<p><a id="{{ link_id|default("continue", true) }}" href="{{ link }}">{{ link_text }}</a></p>{% endif %}
+{% if tokens %}<p id="tokens-notice">{{ t["reset.tokens"] }}{% if tokens_link %} <a id="tokens-link" href="{{ tokens_link }}">{{ t["reset.tokens.link"] }}</a>{% endif %}</p>{% endif %}
 </main>
 </body>
 </html>

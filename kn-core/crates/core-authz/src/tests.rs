@@ -20,6 +20,7 @@ fn principal(tenant: TenantId, profile: Uuid, user_type: &str, platform_admin: b
         status: "ACTIVE".into(),
         status_changed_at: jiff::Timestamp::UNIX_EPOCH,
         retired_at: None,
+        email_verified_at: None,
         profile_id: Some(profile),
         profile_name: None,
         display_name: "Caller".into(),

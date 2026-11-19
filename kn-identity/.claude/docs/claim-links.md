@@ -30,3 +30,27 @@ A claim link lets a user without a credential set a first password.
   file.
 - **Audit**: every mint, redeem, revoke and refused redeem writes one `security` line with ids
   only.
+
+## Password reset and email verification (kn-dev spec p5/03)
+
+Two more purposes share the machinery: `PASSWORD_RESET` and `EMAIL_VERIFICATION`
+(`migrations/0011_recovery_links.sql`), each hash-only, minted under the user lock and mailed as a
+sealed intent (`delivery`).
+
+- **Two classes of open link.** One open credential link per user (`FIRST_PASSWORD`,
+  `ADMIN_RESET`, `PASSWORD_RESET`) and one open verification link. A reset request supersedes only
+  an earlier `PASSWORD_RESET`; an open invite or admin reset answers `link-open` and mints
+  nothing. `delivery::store::cancel_links` never revokes an `EMAIL_VERIFICATION` link.
+- **Who redeems what.** `I/claim` redeems only the credential purposes; `I/verify-email` only
+  `EMAIL_VERIFICATION`. Any other purpose answers the expired page, unspent.
+- **The stamp.** After a mailed link (its intent `ACCEPTED`) is redeemed, kn-identity calls core's
+  `POST /internal/users/{userId}/email-verifications` (`recovery::stamp_after_redeem`), outside
+  any transaction. A failure is a `WARN` and `identity_email_verification_stamp_failed_total`.
+  A verification link is redeemed and revoked only after a `204`; `409` `EMAIL_CHANGED` or `404`
+  revokes it.
+- **Resume.** A reset link records the pending request and `sha256(binding)` of the page it was
+  asked from. Redeemed in the same browser while that request is open, it writes the notice
+  `r.<binding>` in `KN_IDENTITY_PENDING`; authorize takes it once for the new pending request
+  (`password_reset`, the login hint).
+- **Retention.** The task `recovery link cleanup` (hourly) deletes spent and expired reset and
+  verification links older than `identity.recovery-link.retention-days`, with their intents.

@@ -562,36 +562,46 @@ pub struct NewLink<'a> {
     pub id: Uuid,
     /// Existing caller/login/expiry metadata, including the SHA-256 token hash.
     pub row: crate::store::sql::NewLink<'a>,
-    /// FIRST_PASSWORD or ADMIN_RESET only.
+    /// A link purpose: FIRST_PASSWORD, ADMIN_RESET, PASSWORD_RESET or EMAIL_VERIFICATION.
     pub purpose: Purpose,
     /// Complete current target tuple.
     pub generation: &'a Generation,
     /// Separately fenced credential epoch.
     pub credential_epoch: i64,
+    /// A reset link's pending sign-in request (kn-dev spec p5/03 C5): its KV key digest and
+    /// `sha256(binding)` of its browser cookie, both lower-case hex.
+    pub resume: Option<(&'a str, &'a str)>,
 }
-/// Replaces earlier open links and cancels their undelivered intents atomically under the
-/// target user lock. Callers commit this alongside the new intent and outbox wake.
+/// Replaces the earlier open link of the new link's class (a credential link or a verification
+/// link, kn-dev spec p5/03 C6) and cancels its undelivered intent atomically under the target user
+/// lock. Callers commit this alongside the new intent and outbox wake.
 pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'_>) -> Result<Vec<Uuid>, Error> {
     lock_user(tx, lock, link.row.user_id)?;
     if link.id.is_nil()
-        || !matches!(link.purpose, Purpose::FirstPassword | Purpose::AdminReset)
+        || !link.purpose.has_link()
         || link.generation.target() != (tx.tenant().as_uuid(), lock.user())
         || link.credential_epoch <= 0
+        || (link.resume.is_some() && link.purpose != Purpose::PasswordReset)
     {
         return Err(Error::Invalid);
     }
-    let has_credential = crate::store::sql::has_credential(tx, lock.user()).await?;
-    if has_credential != (link.purpose == Purpose::AdminReset) {
-        return Err(Error::Invalid);
+    // An invite needs no credential and an admin reset needs one; a self-service reset sets the
+    // password either way and a verification link sets none.
+    if matches!(link.purpose, Purpose::FirstPassword | Purpose::AdminReset) {
+        let has_credential = crate::store::sql::has_credential(tx, lock.user()).await?;
+        if has_credential != (link.purpose == Purpose::AdminReset) {
+            return Err(Error::Invalid);
+        }
     }
-    // Revoke before inserting, respecting the one-open-link unique index. Row updates and
-    // intent cancellation roll back together if any following operation fails.
-    let old: Vec<Uuid> = sqlx::query_scalar("UPDATE identity.claim_link SET revoked_at=clock_timestamp(),revoke_reason='superseded',updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND redeemed_at IS NULL AND revoked_at IS NULL RETURNING id")
-        .bind(tx.tenant().as_uuid()).bind(lock.user()).fetch_all(tx.conn()).await?;
+    let verification = link.purpose == Purpose::EmailVerification;
+    // Revoke before inserting, respecting the one-open-link-per-class unique index. Row updates
+    // and intent cancellation roll back together if any following operation fails.
+    let old: Vec<Uuid> = sqlx::query_scalar("UPDATE identity.claim_link SET revoked_at=clock_timestamp(),revoke_reason='superseded',updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND redeemed_at IS NULL AND revoked_at IS NULL AND (purpose='EMAIL_VERIFICATION')=$3 RETURNING id")
+        .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(verification).fetch_all(tx.conn()).await?;
     sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=ANY($3) AND state IN ('PENDING','RETRYING')")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&old).execute(tx.conn()).await?;
-    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,clock_timestamp())")
-        .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).execute(tx.conn()).await?;
+    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp())")
+        .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).bind(link.resume.map(|r| r.0)).bind(link.resume.map(|r| r.1)).execute(tx.conn()).await?;
     Ok(old)
 }
 
@@ -600,7 +610,7 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
 /// marks its own row consumed first, then calls this in the same transaction.
 pub async fn cancel_links(tx: &mut TenantTx<'_>, lock: &UserLock) -> Result<(), Error> {
     lock.check(tx)?;
-    let links:Vec<Uuid> = sqlx::query_scalar("UPDATE identity.claim_link SET revoked_at=clock_timestamp(),revoke_reason='credential-reset',updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND redeemed_at IS NULL AND revoked_at IS NULL RETURNING id")
+    let links:Vec<Uuid> = sqlx::query_scalar("UPDATE identity.claim_link SET revoked_at=clock_timestamp(),revoke_reason='credential-reset',updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND redeemed_at IS NULL AND revoked_at IS NULL AND purpose<>'EMAIL_VERIFICATION' RETURNING id")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).fetch_all(tx.conn()).await?;
     sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=ANY($3) AND state IN ('PENDING','RETRYING')")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&links).execute(tx.conn()).await?;

@@ -169,6 +169,10 @@ pub struct Body {
     email: Option<String>,
     #[serde(default)]
     user_id: Option<Uuid>,
+    /// Mode create only: the ID token's `email_verified` (kn-dev spec p5/03 C9). Only `true`
+    /// creates the user verified; absent is `false`.
+    #[serde(default)]
+    email_verified: Option<bool>,
     claims: Map<String, Value>,
 }
 
@@ -267,6 +271,9 @@ pub fn parse(bytes: &[u8]) -> Result<Body, ApiError> {
         }
         Mode::Reapply if body.user_id.is_none() || body.email.is_some() => {
             Err(invalid("A reapply carries the user and no email", "/userId"))
+        }
+        Mode::Reapply if body.email_verified.is_some() => {
+            Err(invalid("A reapply carries no email verification", "/emailVerified"))
         }
         _ => Ok(body),
     }
@@ -691,6 +698,11 @@ async fn create(
     record.insert("status".to_owned(), json!(status));
     if let Some(profile) = profile {
         record.insert("profileId".to_owned(), json!(profile));
+    }
+    // Kn-dev spec p5/03 C9: verified only when the ID token said so; an `asserted` provider's
+    // user starts unverified.
+    if body.email_verified == Some(true) {
+        record.insert("emailVerifiedAt".to_owned(), json!(jiff::Timestamp::now().to_string()));
     }
     let users = users(pipeline)?;
     let request = Request::platform(PlatformWriter::FEDERATION, None, None);

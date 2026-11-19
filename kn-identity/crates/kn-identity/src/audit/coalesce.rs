@@ -17,7 +17,7 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use kn_audit::details::{ClaimLinkRedeemFailed, Coalescing, SignInFailed};
+use kn_audit::details::{ClaimLinkRedeemFailed, Coalescing, PasswordResetRefused, SignInFailed};
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, AuditQueue, Client, LaneDecided, Target};
 use kn_db::TenantTx;
 use sqlx::Row;
@@ -33,6 +33,8 @@ use crate::web::{AppState, Identity};
 pub const SIGN_IN_FAILED: &str = "sign-in.failed";
 /// `claim-link.redeem-failed`.
 pub const REDEEM_FAILED: &str = "claim-link.redeem-failed";
+/// `password-reset.refused` (kn-dev spec p5/03 C3).
+pub const RESET_REFUSED: &str = "password-reset.refused";
 /// `service-token.issued` (kn-dev spec p4/02 C25).
 pub const SERVICE_TOKEN_ISSUED: &str = "service-token.issued";
 /// `delegated-token.issued` (kn-dev spec p5/01 C18).
@@ -90,7 +92,7 @@ impl Extra {
 /// One failed attempt to count.
 #[derive(Clone, Debug)]
 pub struct Observation {
-    /// [`SIGN_IN_FAILED`] or [`REDEEM_FAILED`].
+    /// [`SIGN_IN_FAILED`], [`REDEEM_FAILED`] or [`RESET_REFUSED`].
     pub event_type: &'static str,
     /// The reason.
     pub reason: &'static str,
@@ -543,6 +545,13 @@ fn phase(
                     repeats,
                 }))
         }
+        RESET_REFUSED => Ok(AuditEvent::builder(RESET_REFUSED)
+            .actor(login.map_or_else(Actor::anonymous, Actor::anonymous_login))
+            .details(&PasswordResetRefused {
+                reason: reason.to_owned(),
+                coalescing: Some(coalescing),
+                repeats,
+            })),
         _ => Err(kn_audit::AuditError::Invalid("a window's event type")),
     }
 }

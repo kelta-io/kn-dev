@@ -313,6 +313,12 @@ fn users() -> CollectionSpec {
                 field("retiredAt", "DATETIME")
                     .system_maintained()
                     .describe("When a service principal's install was uninstalled; it never becomes active again."),
+                // Written only by core's internal email-verification stamp and JIT provisioning when the
+                // ID token said `email_verified: true`; a trigger clears it in any write that changes
+                // `email` (kn-dev spec p5/03 C9).
+                field("emailVerifiedAt", "DATETIME")
+                    .system_maintained()
+                    .describe("When the user's current email address was verified; empty while it is not."),
             ],
         )
     }

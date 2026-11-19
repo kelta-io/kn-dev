@@ -37,6 +37,9 @@ enum Action {
     ViewDeliveryWork,
     /// Clear a lockout (kn-dev spec p5/04 C10): spec p2/17 R1's admission, on a user.
     AccountUnlock,
+    /// Mail a verification link (kn-dev spec p5/03 C11): the caller for itself, or p2/17 R1's
+    /// admission for another user of the caller's tenant; another tenant never.
+    EmailVerification,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
@@ -194,7 +197,15 @@ pub(crate) async fn admit(
         return Err(ApiError::busy(&"authorization revision is not current"));
     }
     let platform_admin = grant(&mut tx, caller_tenant, r.actor.user_id).await?;
-    if !api_access || (!platform_admin && (caller_tenant != target_tenant || !manage_users)) {
+    // kn-dev spec p5/03 C11: a user may ask for its own verification mail; another tenant's
+    // user is never a verification target, a platform admin's caller included.
+    let own = r.action == Action::EmailVerification
+        && caller_tenant == target_tenant
+        && matches!(r.target.resource, Resource::User { user_id } if user_id == r.actor.user_id);
+    if r.action == Action::EmailVerification && caller_tenant != target_tenant {
+        return Err(ApiError::forbidden("Another tenant's user cannot be asked for"));
+    }
+    if !api_access || (!own && !platform_admin && (caller_tenant != target_tenant || !manage_users)) {
         return Err(ApiError::forbidden("MANAGE_USERS or platform administration required"));
     }
     let (admitted_at, expires_at) = times(&mut tx).await?;

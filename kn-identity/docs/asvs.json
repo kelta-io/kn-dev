@@ -857,7 +857,9 @@
         "kn-identity::settings::tests::lockout_bounds_allow_at_most_60_attempts_per_hour",
         "kn-identity::unlock::it::unlock_zeroes_the_count_and_the_lock_under_the_user_lock",
         "kn-identity::unlock::it::unlocking_a_running_count_changes_nothing",
-        "kn-identity::password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock"
+        "kn-identity::password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock",
+        "kn-identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome",
+        "kn-identity::it::recovery::parallel_requests_mint_at_most_the_window"
       ]
     },
     {
@@ -909,7 +911,18 @@
     },
     {
       "id": "V6.4.3",
-      "planned": "Phase 5: forgot password (spec 09a §4)."
+      "tests": [
+        "kn-identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome",
+        "kn-identity::it::recovery::no_reason_reaches_the_answer_or_a_log_line",
+        "kn-identity::it::recovery::an_expired_reset_link_is_refused",
+        "kn-identity::it::recovery::a_user_change_revokes_an_open_reset_link",
+        "kn-identity::it::recovery::the_switch_is_checked_at_redemption",
+        "kn-identity::it::recovery::a_grant_holder_gets_no_link",
+        "kn-identity::it::recovery::a_federated_user_without_a_password_gets_no_link",
+        "kn-identity::claim::tests::reset_and_verification_links_store_only_the_hash",
+        "kn-identity::claim::tests::the_claim_page_redeems_only_credential_purposes"
+      ],
+      "note": "Forgot password (kn-dev spec p5/03): the same answer after the failure floor for every address; a hash-only PASSWORD_RESET claim link (256 bits, expiring, single use) mailed as a sealed intent; the new password under the policy and history; redemption ends every session and refresh token. Platform-admin grant holders and federated users without a password are not recoverable by mail. MFA (p5/05) is not bypassed: a reset signs nobody in."
     },
     {
       "id": "V6.4.4",
@@ -1118,9 +1131,12 @@
       "tests": [
         "kn-identity::it::password::caller_grant_survives_every_session_ends",
         "kn-identity::it::password::direct_login_grant_is_revoked",
-        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant"
+        "kn-identity::it::logout::code_from_an_ended_session_is_invalid_grant",
+        "kn-identity::it::recovery::a_reset_revokes_every_refresh_token",
+        "kn-identity::it::recovery::a_reset_writes_markers_for_live_access_tokens",
+        "kn-identity::it::recovery::a_sign_in_proven_before_a_reset_commits_no_session"
       ],
-      "note": "Not an option but the rule: a password change, self-service or forced, revokes every other grant and ends every browser session; the caller's grant survives (09b C15, finding 13). kn-identity has no other authentication factor and no reset yet; Phase 5's reset and MFA (V6.4.3, V6.3.3) must do the same."
+      "note": "Not an option but the rule: a password change, self-service or forced, revokes every other grant and ends every browser session; the caller's grant survives (09b C15, finding 13). A password reset (kn-dev spec p5/03) does the same with no caller grant kept; MFA (V6.3.3) must too."
     },
     {
       "id": "V7.4.4",

@@ -345,6 +345,7 @@ impl StubCore {
             user_type: "INTERNAL".to_owned(),
             status: "ACTIVE".to_owned(),
             status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
+            email_verified: false,
             profile_id: None,
             profile_name: None,
             display_name: Some(email.to_owned()),
@@ -368,6 +369,7 @@ impl StubCore {
             user_type: crate::core_client::SERVICE.to_owned(),
             status: "ACTIVE".to_owned(),
             status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
+            email_verified: false,
             profile_id: Some(Uuid::now_v7()),
             profile_name: Some("Module service".to_owned()),
             display_name: Some("Module one".to_owned()),
@@ -510,6 +512,7 @@ impl CoreApi for StubCore {
                 user_type: user.user_type.clone(),
                 status: user.status.clone(),
                 status_changed_at: user.status_changed_at,
+                email_verified: false,
                 profile_id: None,
                 profile_name: None,
                 display_name: Some(user.display_name.clone()),
@@ -552,8 +555,14 @@ impl CoreApi for StubCore {
             if !caller.is_active_internal() {
                 return Err(Error::Unauthorized);
             }
-            if (!caller.platform_admin && !caller.has(crate::claim::MANAGE_USERS))
-                || (fixtures::target(&request) != tenant && !caller.platform_admin)
+            // kn-dev spec p5/03 C11, as core decides: a user's own verification needs no
+            // MANAGE_USERS, and another tenant's user is never a verification target.
+            let own = request.is_own_verification();
+            if (request.action() == crate::core_client::security::Action::EmailVerification
+                && fixtures::target(&request) != tenant)
+                || (!own
+                    && ((!caller.platform_admin && !caller.has(crate::claim::MANAGE_USERS))
+                        || (fixtures::target(&request) != tenant && !caller.platform_admin)))
             {
                 return Err(Error::Forbidden);
             }
@@ -922,6 +931,45 @@ impl CoreApi for StubCore {
                 last_name,
                 updated_at: Some(found.status_changed_at),
                 status_changed_at: found.status_changed_at,
+                email_verified: false,
+            })
+        })
+    }
+
+    fn lookup_any<'a>(
+        &'a self,
+        tenant: Uuid,
+        login: &'a str,
+    ) -> BoxFuture<'a, Result<crate::core_client::StatusMatch, CoreError>> {
+        Box::pin(async move {
+            self.check()?;
+            let found = self
+                .principals
+                .lock()
+                .unwrap()
+                .values()
+                .find(|p| {
+                    p.tenant_id == tenant
+                        && p.user_type != crate::core_client::SERVICE
+                        && p.email.as_deref().is_some_and(|e| e.eq_ignore_ascii_case(login.trim()))
+                })
+                .cloned()
+                .ok_or(CoreError::NotFound)?;
+            Ok(crate::core_client::StatusMatch {
+                matched: LoginMatch {
+                    user_id: found.user_id,
+                    email: found.email.clone().unwrap_or_default(),
+                    profile_id: found.profile_id,
+                    profile_name: found.profile_name.clone(),
+                    user_type: found.user_type.clone(),
+                    display_name: found.name().to_owned(),
+                    first_name: None,
+                    last_name: None,
+                    updated_at: Some(found.status_changed_at),
+                    status_changed_at: found.status_changed_at,
+                    email_verified: false,
+                },
+                status: found.status.clone(),
             })
         })
     }

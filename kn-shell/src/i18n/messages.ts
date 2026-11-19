@@ -119,6 +119,14 @@ export const shellMessages = {
   'shell.password.mismatch': 'The passwords do not match.',
   'shell.password.failed': 'The password was not changed',
   'shell.password.unavailable': 'The sign-in service could not be reached. Try again.',
+
+  'shell.account.email.label': 'Email',
+  'shell.account.email.verified': 'Verified',
+  'shell.account.email.notVerified': 'Not verified',
+  'shell.account.email.send': 'Send verification email',
+  'shell.account.email.sent': 'Check your inbox',
+  'shell.account.email.failed': 'The verification email was not sent',
+  'shell.account.email.unavailable': 'The sign-in service could not be reached. Try again.',
 } as const satisfies Messages;
 
 /** Every message the app renders; later sources win on a shared key. */

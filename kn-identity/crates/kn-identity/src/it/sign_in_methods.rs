@@ -43,13 +43,16 @@ fn no_password_method() -> Value {
 
 /// The page with the per-request hidden value blanked, so two answers compare byte for byte.
 fn comparable(answer: &Answer) -> String {
-    let marker = r#"name="auth_request" value=""#;
-    let Some(at) = answer.body.find(marker) else {
-        return answer.body.clone();
-    };
-    let start = at + marker.len();
-    let end = start + answer.body[start..].find('"').unwrap();
-    format!("{}{}", &answer.body[..start], &answer.body[end..])
+    // The request id is per request: in the hidden field and in the "Forgot password?" link.
+    let mut body = answer.body.clone();
+    for marker in [r#"name="auth_request" value=""#, "forgot-password?auth_request="] {
+        if let Some(at) = body.find(marker) {
+            let start = at + marker.len();
+            let end = start + body[start..].find('"').unwrap();
+            body = format!("{}{}", &body[..start], &body[end..]);
+        }
+    }
+    body
 }
 
 /// `(argon2, bcrypt)` runs so far.

@@ -140,6 +140,10 @@ preflight_route!(
     /// `OPTIONS /{slug}/account-unlocks` (kn-dev spec p5/04 C10).
     account_unlocks => CLAIM_LINKS
 );
+preflight_route!(
+    /// `OPTIONS /{slug}/email-verifications` (kn-dev spec p5/03 C11).
+    email_verifications => CLAIM_LINKS
+);
 
 preflight_route!(
     /// `OPTIONS /{slug}/connected-app-secrets` (kn-dev spec p5/08 C6, C7).
@@ -285,6 +289,7 @@ mod tests {
             ("/acme/user-invitations", "POST", false),
             ("/acme/admin-password-resets", "POST", false),
             ("/acme/account-unlocks", "POST", false),
+            ("/acme/email-verifications", "POST", false),
             (
                 "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
                 "GET",
@@ -356,6 +361,7 @@ mod tests {
             "/acme/user-invitations",
             "/acme/admin-password-resets",
             "/acme/account-unlocks",
+            "/acme/email-verifications",
             "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
         ] {
             let (status, headers, body) = h.call(&served, tenant, "PUT", path, None).await;

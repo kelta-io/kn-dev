@@ -31,9 +31,13 @@ const CHANGE_PASSWORD: &str = include_str!("../templates/change-password.html");
 const SIGN_OUT: &str = include_str!("../templates/sign-out.html");
 const BRAND: &str = include_str!("../templates/brand.html");
 const FEDERATION_CONFIRM: &str = include_str!("../templates/federation-confirm.html");
+const FORGOT: &str = include_str!("../templates/forgot.html");
+const VERIFY_EMAIL: &str = include_str!("../templates/verify-email.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 7] = [
+const TEMPLATES: [(&str, &str); 9] = [
+    ("forgot.html", FORGOT),
+    ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
     ("message.html", MESSAGE),
     ("claim.html", CLAIM),
@@ -59,6 +63,22 @@ pub const PASSWORD_SET_TITLE: Key = Key("module.kn-identity.claim.done.title");
 pub const PASSWORD_SET: Key = Key("module.kn-identity.claim.done.text");
 /// The claim success page's link.
 pub const CONTINUE_TO_SIGN_IN: Key = Key("module.kn-identity.claim.done.link");
+/// The reset success text (kn-dev spec p5/03 → The reset, step 6).
+pub const RESET_DONE: Key = Key("module.kn-identity.reset.done");
+/// The expired page's way to a new link (C8).
+pub const RESET_AGAIN: Key = Key("module.kn-identity.reset.again");
+/// The "Check your email" text: `{email}` and `{minutes}`.
+pub const RESET_SENT: Key = Key("module.kn-identity.reset.sent.body");
+/// The verification landing's title.
+pub const VERIFY_HEADING: Key = Key("module.kn-identity.verify.heading");
+/// The verification success text.
+pub const VERIFY_DONE: Key = Key("module.kn-identity.verify.done");
+/// The verification refusal text.
+pub const VERIFY_EXPIRED: Key = Key("module.kn-identity.verify.expired");
+/// The verification success link.
+pub const VERIFY_CONTINUE: Key = Key("module.kn-identity.verify.continue");
+/// The "Not found" page's title and text (a disabled forgot-password page).
+pub const NOT_FOUND: Key = Key("module.kn-identity.error.not-found");
 /// The text of a mismatched confirmation.
 pub const PASSWORDS_DIFFER: Key = Key("module.kn-identity.change-password.passwords-differ");
 /// The text of a failed current-password check (spec p1/09b → Password change).
@@ -145,6 +165,26 @@ pub struct SignInForm<'a> {
     /// After a federated sign-in that ended on a `PENDING_ACTIVATION` user: `#federation-pending`
     /// (kn-dev spec p5/07 C9).
     pub federation_pending: bool,
+    /// `#forgot-password`'s `I/forgot-password?auth_request=<id>`, or `""` when
+    /// `identity.password-reset.enabled` is false (kn-dev spec p5/03).
+    pub forgot_url: &'a str,
+    /// `#password-reset-notice`: this request resumes after a reset (kn-dev spec p5/03 C5).
+    pub password_reset: bool,
+}
+
+/// The forgot-password page's values (kn-dev spec p5/03 → The request).
+#[derive(Debug, Default)]
+pub struct ForgotForm<'a> {
+    /// `<path of I>/forgot-password`.
+    pub action: &'a str,
+    /// The pending request, kept in a hidden field.
+    pub auth_request: Option<&'a str>,
+    /// The typed address, echoed (autoescaped).
+    pub email: &'a str,
+    /// `#forgot-invalid`.
+    pub invalid: bool,
+    /// The back link: the sign-in page of the pending request, or the shell's sign-in.
+    pub back: Option<&'a str>,
 }
 
 /// The link confirmation's values (kn-dev spec p5/06 C12).
@@ -391,6 +431,8 @@ impl Pages {
                 expired => form.expired,
                 federation_failed,
                 federation_pending => form.federation_pending,
+                forgot_url => (!form.forgot_url.is_empty()).then_some(form.forgot_url),
+                password_reset => form.password_reset,
             },
         );
         self.page(
@@ -559,9 +601,124 @@ impl Pages {
         self.page(status, html, true, &FormAction::SelfOnly)
     }
 
-    /// The "Link expired" page (`400`).
+    /// The "Link expired" page (`400`), with "Request a new link" to `forgot` (kn-dev spec p5/03
+    /// C8) when given.
     pub fn link_expired(&self) -> Response {
         self.message(StatusCode::BAD_REQUEST, LINK_EXPIRED, LINK_EXPIRED_TEXT, None)
+    }
+
+    /// The claim page's "Link expired" page (`400`) with the way to a new link.
+    pub fn link_expired_with(&self, forgot: &str) -> Response {
+        self.notice(Notice {
+            status: StatusCode::BAD_REQUEST,
+            title: LINK_EXPIRED,
+            message: self.text(LINK_EXPIRED_TEXT),
+            message_id: None,
+            link: Some((forgot, RESET_AGAIN, "request-new-link")),
+            info: false,
+            tokens: None,
+        })
+    }
+
+    /// The forgot-password page (`200`): the form, or after a post the "Check your email" page.
+    pub fn forgot(&self, form: &ForgotForm<'_>, sent: Option<(&str, u64)>) -> Response {
+        let sent = sent.map(|(email, minutes)| {
+            self.texts.message(&Message::with(
+                RESET_SENT,
+                vec![("email", email.to_owned()), ("minutes", minutes.to_string())],
+            ))
+        });
+        let html = self.render(
+            "forgot.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                auth_request => form.auth_request,
+                email => form.email,
+                invalid => form.invalid,
+                back => form.back,
+                sent,
+            },
+        );
+        self.page(StatusCode::OK, html, false, &FormAction::SelfOnly)
+    }
+
+    /// The "Not found" page (`404`): `I/forgot-password` while recovery is off.
+    pub fn not_found(&self) -> Response {
+        self.message(StatusCode::NOT_FOUND, NOT_FOUND, NOT_FOUND, None)
+    }
+
+    /// A reset's success page (`200`): `#continue` to `continue_url` (the pending request or the
+    /// shell's sign-in), and `#tokens-notice` with the shell's tokens page.
+    pub fn password_reset(&self, continue_url: Option<&str>, tokens: Option<&str>) -> Response {
+        self.notice(Notice {
+            status: StatusCode::OK,
+            title: PASSWORD_SET_TITLE,
+            message: self.text(RESET_DONE),
+            message_id: None,
+            link: continue_url.map(|url| (url, CONTINUE_TO_SIGN_IN, "continue")),
+            info: true,
+            tokens: Some(tokens),
+        })
+    }
+
+    /// The verification landing (`200`): one form with the hidden token and one button; the
+    /// page's script copies the fragment into the form, and only the button posts.
+    pub fn verify_email(&self, action: &str, token: &str) -> Response {
+        let html = self.render(
+            "verify-email.html",
+            context! { style => self.style, script => self.script, action, token },
+        );
+        self.page(StatusCode::OK, html, true, &FormAction::SelfOnly)
+    }
+
+    /// `#email-verified` (`200`), with "Continue" to the shell when set.
+    pub fn email_verified(&self, continue_url: Option<&str>) -> Response {
+        self.notice(Notice {
+            status: StatusCode::OK,
+            title: VERIFY_HEADING,
+            message: self.text(VERIFY_DONE),
+            message_id: Some("email-verified"),
+            link: continue_url.map(|url| (url, VERIFY_CONTINUE, "continue")),
+            info: true,
+            tokens: None,
+        })
+    }
+
+    /// `#verify-email-expired` (`400`): one page for every refused verification.
+    pub fn verify_expired(&self) -> Response {
+        self.notice(Notice {
+            status: StatusCode::BAD_REQUEST,
+            title: VERIFY_HEADING,
+            message: self.text(VERIFY_EXPIRED),
+            message_id: Some("verify-email-expired"),
+            link: None,
+            info: false,
+            tokens: None,
+        })
+    }
+
+    fn notice(&self, notice: Notice<'_>) -> Response {
+        let (link, link_text, link_id) = match notice.link {
+            Some((url, text, id)) => (Some(url), Some(self.text(text)), Some(id)),
+            None => (None, None, None),
+        };
+        let html = self.render(
+            "message.html",
+            context! {
+                style => self.style,
+                title => self.text(notice.title),
+                message => notice.message,
+                message_id => notice.message_id,
+                link,
+                link_text,
+                link_id,
+                info => notice.info,
+                tokens => notice.tokens.is_some(),
+                tokens_link => notice.tokens.flatten(),
+            },
+        );
+        self.page(notice.status, html, false, &FormAction::None)
     }
 
     /// The claim success page (`200`), with a link to sign in when the UI base URL is set.
@@ -573,6 +730,18 @@ impl Pages {
             sign_in.map(|url| (url, CONTINUE_TO_SIGN_IN)),
         )
     }
+}
+
+/// A message page's parts (kn-dev spec p5/03's pages).
+struct Notice<'a> {
+    status: StatusCode,
+    title: Key,
+    message: String,
+    message_id: Option<&'static str>,
+    link: Option<(&'a str, Key, &'static str)>,
+    info: bool,
+    /// `#tokens-notice`, with the tokens page's link when known.
+    tokens: Option<Option<&'a str>>,
 }
 
 /// `nosniff`, `no-referrer` and `no-store`: every page and every claim-link answer.

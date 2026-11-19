@@ -150,7 +150,7 @@ pub async fn check(state: &Identity, ctx: &TenantCtx, bearer: &Bearer) -> Result
 }
 
 /// The userinfo answer for `scope` (claim decisions, Craig 2026-11-01): `sub`; for `email`,
-/// `email` and `email_verified` (`false`: Kelta does not verify addresses); for `profile`, the
+/// `email` and `email_verified` (the user's `emailVerifiedAt` is set, kn-dev spec p5/03 C9); for `profile`, the
 /// claims Kelta holds: `name`, `given_name` and `family_name` when set, `preferred_username` and
 /// `updated_at` (epoch seconds). No other claim, whatever the request asked.
 pub fn answer(scope: &[String], user: &LoginMatch) -> Value {
@@ -159,7 +159,7 @@ pub fn answer(scope: &[String], user: &LoginMatch) -> Value {
     answer.insert("sub".into(), json!(user.user_id));
     if has("email") {
         answer.insert("email".into(), json!(user.email));
-        answer.insert("email_verified".into(), json!(false));
+        answer.insert("email_verified".into(), json!(user.email_verified));
     }
     if has("profile") {
         answer.insert("name".into(), json!(user.display_name));
@@ -309,6 +309,7 @@ mod tests {
             last_name: last.map(str::to_owned),
             updated_at: updated,
             status_changed_at: Timestamp::UNIX_EPOCH,
+            email_verified: false,
         }
     }
 

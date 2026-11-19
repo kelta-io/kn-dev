@@ -25,7 +25,7 @@ info:
     claims (`email`, `profile`) are served by userinfo, never by the code-flow ID token. The
     `claims` request parameter is not supported (`claims_parameter_supported: false`); `acr`
     joins the ID token only when `acr_values` asks for `password`. Userinfo answers `sub`, then
-    for `email` the `email` and `email_verified` (always `false`: addresses are not verified),
+    for `email` the `email` and `email_verified` (core's `emailVerifiedAt` is set, kn-dev spec p5/03 C10),
     and for `profile` the claims a user holds: `name`, `given_name` and `family_name` when set,
     `preferred_username` and `updated_at`. The other standard `profile` claims are never served.
 
@@ -773,7 +773,7 @@ components:
       properties:
         sub: { type: string, format: uuid }
         email: { type: string, description: "Scope `email`." }
-        email_verified: { const: false, description: "Scope `email`. Always `false`: Kelta does not verify addresses." }
+        email_verified: { type: boolean, description: "Scope `email`: the user's `emailVerifiedAt` is set (kn-dev spec p5/03 C10). A changed email is unverified." }
         name: { type: string, description: "Scope `profile`: the display name (first and last name, or the email when both are blank)." }
         given_name: { type: string, description: "Scope `profile`, when the user has a first name." }
         family_name: { type: string, description: "Scope `profile`, when the user has a last name." }

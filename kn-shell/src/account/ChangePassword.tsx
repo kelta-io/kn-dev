@@ -2,11 +2,13 @@
 // current, new and confirm; `POST {issuer}/auth/password/change` through the issuer client with
 // the bearer token (spec p1/09b C15). `204` shows "Password changed" and keeps the session; the
 // JSON:API errors go to their fields (`/data/attributes/currentPassword`, `…/newPassword`) and
-// the rest to a summary. The passwords live only in this form's state.
+// the rest to a summary. The passwords live only in this form's state. Above the form, the email
+// row (`VerifyEmail`, kn-dev spec p5/03 → The account page).
 import { Button, ErrorMessage, Field, Input, Page, PageHeader, useT } from '@kn/ui';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import type { IssuerAnswer } from '../auth/issuerClient.ts';
 import { useShell } from '../shell/context.tsx';
+import { VerifyEmail } from './VerifyEmail.tsx';
 
 type FieldName = 'currentPassword' | 'newPassword' | 'confirmPassword';
 
@@ -110,6 +112,7 @@ export function ChangePassword(): ReactNode {
   return (
     <Page testId="change-password-page">
       <PageHeader title={t('shell.password.title')} description={t('shell.password.description')} />
+      <VerifyEmail />
       {changed ? (
         <p role="status" data-testid="password-changed" className="text-success text-sm">
           {t('shell.password.changed')}

@@ -141,6 +141,75 @@
       }
     },
     {
+      "key": "user.password_recovery",
+      "locale": "en",
+      "name": "Password recovery",
+      "subject": "Reset your {{ tenant.name }} password",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Someone asked to reset the password of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Reset password</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail. Your password has not changed.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nSomeone asked to reset the password of your {{ tenant.name }} account. Reset it here:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail. Your password has not changed.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.email_verification",
+      "locale": "en",
+      "name": "Email verification",
+      "subject": "Verify your email for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Confirm that {{ email }} is the email address of your {{ tenant.name }} account.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Verify my email</a></p><p>Expires: {{ expiresAt }}</p><p>If you did not ask for this, ignore this mail.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nConfirm that {{ email }} is the email address of your {{ tenant.name }} account:\n\n{{ actionUrl }}\n\nExpires: {{ expiresAt }}\n\nIf you did not ask for this, ignore this mail.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "email",
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.relay_test",
       "locale": "en",
       "name": "Mail settings test",

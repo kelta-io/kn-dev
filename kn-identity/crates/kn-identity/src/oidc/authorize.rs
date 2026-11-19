@@ -317,6 +317,7 @@ pub fn subject_of(principal: &Principal) -> Subject {
         profile_name: principal.profile_name.clone(),
         user_type: principal.user_type.clone(),
         display_name: principal.name().to_owned(),
+        email_verified: principal.email_verified,
     }
 }
 
@@ -529,11 +530,18 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         }
     };
     let id = random_token();
+    // kn-dev spec p5/03 C5: a reset redeemed in this browser for this tenant resumes here.
+    let binding = session::binding(&cookie_value);
+    let reset_login = match new_cookie {
+        None => crate::recovery::take_notice(state, &ctx, &binding).await,
+        Some(_) => None,
+    };
     let pending = Pending {
         tenant_id: ctx.id(),
         grant: request.grant.clone(),
-        login_hint: request.login_hint.clone(),
-        binding: session::binding(&cookie_value),
+        password_reset: reset_login.is_some(),
+        login_hint: reset_login.or_else(|| request.login_hint.clone()),
+        binding,
         authorize_url: format!("{}?{raw}", ctx.path("/oauth2/authorize")),
         expires_at: now + pending_ttl,
         prompt_login: request.prompt.login,

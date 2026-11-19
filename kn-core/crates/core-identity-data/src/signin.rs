@@ -13,7 +13,7 @@ use crate::me::display_name;
 /// that, whose username equals it ignoring case (`$2` is the login trimmed and lower-cased).
 const LOOKUP: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.first_name, u.last_name, \
      (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, \
-     (extract(epoch FROM u.updated_at) * 1000000)::bigint \
+     (extract(epoch FROM u.updated_at) * 1000000)::bigint, u.email_verified_at IS NOT NULL \
      FROM platform_user u \
      LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.status = 'ACTIVE' AND u.user_type <> 'SERVICE' \
@@ -24,10 +24,20 @@ const LOOKUP: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u
 /// p5/07: the federated-users route's answer).
 const BY_ID: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.first_name, u.last_name, \
      (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, \
-     (extract(epoch FROM u.updated_at) * 1000000)::bigint, u.status \
+     (extract(epoch FROM u.updated_at) * 1000000)::bigint, u.email_verified_at IS NOT NULL, u.status \
      FROM platform_user u \
      LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.id = $2 AND u.email IS NOT NULL";
+
+/// The one non-`SERVICE` user whose email equals the normalized login, in any status, with the
+/// same columns as [`BY_ID`] (kn-dev spec p5/03: the lookup's `anyStatus`, so forgot-password
+/// tells an inactive user from an unknown login). A username never matches.
+const BY_EMAIL: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.first_name, u.last_name, \
+     (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, \
+     (extract(epoch FROM u.updated_at) * 1000000)::bigint, u.email_verified_at IS NOT NULL, u.status \
+     FROM platform_user u \
+     LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
+     WHERE u.tenant_id = $1 AND u.email = $2 AND u.user_type <> 'SERVICE'";
 
 /// `last_login_at` and `login_count` of an `ACTIVE` user, and nothing else: no history, no
 /// record event, `updated_at` left alone (finding 18). A `SERVICE` row never signs in (kn-dev spec
@@ -35,6 +45,18 @@ const BY_ID: &str = "SELECT u.id, u.email, u.profile_id, p.name, u.user_type, u.
 const RECORD_LOGIN: &str = "UPDATE platform_user \
      SET last_login_at = now(), login_count = COALESCE(login_count, 0) + 1 \
      WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE'";
+
+/// `email_verified_at` of an `ACTIVE`, non-`SERVICE` user whose stored email is `$3` (kn-dev spec
+/// p5/03 C9): a narrow update of a system-maintained field, as [`RECORD_LOGIN`]. A time already
+/// set is kept.
+const VERIFY_EMAIL: &str = "UPDATE platform_user \
+     SET email_verified_at = COALESCE(email_verified_at, now()) \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE' AND email = $3";
+
+/// Whether the user [`VERIFY_EMAIL`] did not stamp is `ACTIVE` and not `SERVICE`: then its email
+/// differs.
+const VERIFY_EMAIL_ACTIVE: &str = "SELECT EXISTS (SELECT 1 FROM platform_user \
+     WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE' AND user_type <> 'SERVICE')";
 
 type LookupRow = (
     Uuid,
@@ -46,6 +68,7 @@ type LookupRow = (
     Option<String>,
     i64,
     i64,
+    bool,
 );
 
 /// A user sign-in found.
@@ -71,6 +94,8 @@ pub struct LoginMatch {
     pub updated_at: jiff::Timestamp,
     /// When `status` last changed (spec p1/09b X17).
     pub status_changed_at: jiff::Timestamp,
+    /// Whether the stored email is verified (`emailVerifiedAt` set; kn-dev spec p5/03).
+    pub email_verified: bool,
 }
 
 impl LoginMatch {
@@ -87,6 +112,7 @@ impl LoginMatch {
             "lastName": self.last_name,
             "updatedAt": self.updated_at.to_string(),
             "statusChangedAt": self.status_changed_at.to_string(),
+            "emailVerified": self.email_verified,
         })
     }
 }
@@ -109,7 +135,7 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
         .fetch_optional(tx.conn())
         .await?;
     Ok(row.map(
-        |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated)| LoginMatch {
+        |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated, verified)| LoginMatch {
             display_name: display_name(first.as_deref(), last.as_deref(), &email),
             first_name: held(first),
             last_name: held(last),
@@ -120,12 +146,13 @@ pub async fn lookup(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<LoginMa
             user_type,
             updated_at: micros(updated),
             status_changed_at: micros(changed),
+            email_verified: verified,
         },
     ))
 }
 
 /// A `BY_ID` row: id, email, profile id and name, user type, first and last name, the status
-/// change and update times (microseconds), status.
+/// change and update times (microseconds), whether the email is verified, status.
 type ByIdRow = (
     Uuid,
     String,
@@ -136,6 +163,7 @@ type ByIdRow = (
     Option<String>,
     i64,
     i64,
+    bool,
     String,
 );
 
@@ -148,23 +176,43 @@ pub async fn by_id(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Option<(LoginMatch
         .bind(id)
         .fetch_optional(tx.conn())
         .await?;
-    Ok(row.map(
-        |(user_id, email, profile_id, profile_name, user_type, first, last, changed, updated, status)| {
-            let found = LoginMatch {
-                display_name: display_name(first.as_deref(), last.as_deref(), &email),
-                first_name: held(first),
-                last_name: held(last),
-                user_id,
-                email,
-                profile_id,
-                profile_name,
-                user_type,
-                updated_at: micros(updated),
-                status_changed_at: micros(changed),
-            };
-            (found, status)
-        },
-    ))
+    Ok(row.map(with_status))
+}
+
+/// The user whose email is `login` normalized ([`normalize_login`]) in `tx`'s tenant, in any status,
+/// with its status; `None` when no non-`SERVICE` user has it (kn-dev spec p5/03). A username never
+/// matches.
+pub async fn by_email(tx: &mut TenantTx<'_>, login: &str) -> Result<Option<(LoginMatch, String)>, sqlx::Error> {
+    let email = normalize_login(login);
+    if email.is_empty() {
+        return Ok(None);
+    }
+    let tenant = tx.tenant();
+    let row: Option<ByIdRow> = sqlx::query_as(BY_EMAIL)
+        .bind(tenant.as_uuid())
+        .bind(&email)
+        .fetch_optional(tx.conn())
+        .await?;
+    Ok(row.map(with_status))
+}
+
+fn with_status(
+    (user_id, email, profile_id, profile_name, user_type, first, last, changed, updated, verified, status): ByIdRow,
+) -> (LoginMatch, String) {
+    let found = LoginMatch {
+        display_name: display_name(first.as_deref(), last.as_deref(), &email),
+        first_name: held(first),
+        last_name: held(last),
+        user_id,
+        email,
+        profile_id,
+        profile_name,
+        user_type,
+        updated_at: micros(updated),
+        status_changed_at: micros(changed),
+        email_verified: verified,
+    };
+    (found, status)
 }
 
 /// A name part as userinfo serves it: trimmed, `None` when blank.
@@ -186,4 +234,40 @@ pub async fn record_login(tx: &mut TenantTx<'_>, user: Uuid) -> Result<bool, sql
         .execute(tx.conn())
         .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// What [`verify_email`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmailVerification {
+    /// The user's `emailVerifiedAt` is set (now, or kept from before): `204`.
+    Stamped,
+    /// The user is missing, not `ACTIVE` or a `SERVICE` row: `404`.
+    NoUser,
+    /// The user's stored email is another address: `409`.
+    OtherEmail,
+}
+
+/// Stamps `emailVerifiedAt` of `user` in `tx`'s tenant when its stored email is `email` (kn-dev
+/// spec p5/03 C9): no history, no record event, `updated_at` left alone.
+pub async fn verify_email(tx: &mut TenantTx<'_>, user: Uuid, email: &str) -> Result<EmailVerification, sqlx::Error> {
+    let tenant = tx.tenant();
+    let done = sqlx::query(VERIFY_EMAIL)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .bind(email)
+        .execute(tx.conn())
+        .await?;
+    if done.rows_affected() == 1 {
+        return Ok(EmailVerification::Stamped);
+    }
+    let active: bool = sqlx::query_scalar(VERIFY_EMAIL_ACTIVE)
+        .bind(tenant.as_uuid())
+        .bind(user)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(if active {
+        EmailVerification::OtherEmail
+    } else {
+        EmailVerification::NoUser
+    })
 }

@@ -392,6 +392,7 @@ mod tests {
             "changedAt": "2030-01-01T00:00:00Z",
             "unlockAt": "2030-01-01T00:00:00Z",
             "unlockedAt": "2030-01-01T00:00:00Z",
+            "email": "ada@example.com",
         });
         let (html, text) = packaged(key);
         render(
@@ -411,12 +412,14 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 5] = [
+    const IDENTITY: [&str; 7] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
         "user.account_locked",
         "user.account_unlocked",
+        "user.password_recovery",
+        "user.email_verification",
     ];
     #[test]
     fn tenant_brand_is_in_the_context() {
@@ -456,7 +459,13 @@ mod tests {
                 ),
                 "{key}"
             );
-            let button = matches!(key, "user.invite" | "user.password_reset");
+            let button = matches!(
+                key,
+                "user.invite"
+                    | "user.password_reset"
+                    | "user.password_recovery"
+                    | "user.email_verification"
+            );
             assert_eq!(html.contains("background-color:#1a2b3c"), button, "{key}");
             let plain = identity_mail(key, &Brand::default());
             let html = plain.html.expose();
@@ -467,6 +476,93 @@ mod tests {
                 "{key}"
             );
             assert_eq!(branded.text.unwrap().expose(), plain.text.unwrap().expose());
+        }
+    }
+    /// Spec p5/03 C17: the self-service reset and the verification mail are their own
+    /// templates, branded as the other identity mail, and the link is never in a subject.
+    #[test]
+    fn recovery_and_verification_templates_render_the_brand() {
+        let seeds: Value =
+            serde_json::from_str(crate::package::file("records/message-templates.json")).unwrap();
+        let subject = |key: &str| {
+            seeds["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["key"] == key)
+                .unwrap()["subject"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let brand = Brand::checked(Some("https://cdn.example.com/logo.png"), Some("#1a2b3c"));
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let variables = json!({
+            "firstName": "Ada",
+            "email": "ada@example.com",
+            "actionUrl": "https://acme.example.com/auth/acme/claim#token",
+            "expiresAt": "2030-01-01T00:00:00Z",
+        });
+        for (key, want_subject, button, lines) in [
+            (
+                "user.password_recovery",
+                "Reset your Acme & Co password",
+                "Reset password",
+                &["If you did not ask for this, ignore this mail. Your password has not changed."]
+                    [..],
+            ),
+            (
+                "user.email_verification",
+                "Verify your email for Acme & Co",
+                "Verify my email",
+                &["ada@example.com"][..],
+            ),
+        ] {
+            let source = subject(key);
+            assert!(!source.contains("actionUrl"), "{key}");
+            let (html, text) = packaged(key);
+            let rendered = render(
+                Sources {
+                    subject: &source,
+                    html: &html,
+                    text: text.as_deref(),
+                },
+                Context {
+                    tenant_name: "Acme & Co",
+                    tenant_slug: "acme",
+                    tenant_brand: &brand,
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            )
+            .unwrap();
+            let subject = rendered.subject.expose();
+            assert!(
+                !subject.contains("token") && !subject.contains("claim"),
+                "{key}"
+            );
+            assert_eq!(subject, want_subject, "{key}");
+            let html = rendered.html.expose();
+            assert!(html.contains("Hi Ada,"), "{key}");
+            assert!(
+                html.contains(
+                    r#"<img src="https:&#x2f;&#x2f;cdn.example.com&#x2f;logo.png" alt="Acme &amp; Co" height="48">"#
+                ),
+                "{key}"
+            );
+            assert!(html.contains("background-color:#1a2b3c"), "{key}");
+            assert!(html.contains(&format!(">{button}</a>")), "{key}");
+            assert!(html.contains("Expires: 2030-01-01T00:00:00Z"), "{key}");
+            let text = rendered.text.unwrap();
+            let text = text.expose();
+            assert!(
+                text.contains("https://acme.example.com/auth/acme/claim#token"),
+                "{key}"
+            );
+            for line in lines {
+                assert!(html.contains(line) && text.contains(line), "{key}: {line}");
+            }
         }
     }
     #[test]

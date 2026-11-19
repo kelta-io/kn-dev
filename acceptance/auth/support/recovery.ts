@@ -13,7 +13,7 @@ import { openSignIn, type Authorization } from './federation';
 import { admin, api, attrs, env, isRecord, optional, show, type Client, type Json, type Reply } from './sign-in';
 
 export const ENABLED = 'identity.password-reset.enabled';
-export const RESET_MAX = 'identity.password-reset.max-per-window';
+export const RESET_MAX = 'identity.password-reset.max-requests';
 export const RESET_WINDOW = 'identity.password-reset.window-seconds';
 
 // ---------------------------------------------------------------------------------------------

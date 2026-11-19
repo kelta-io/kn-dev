@@ -410,7 +410,7 @@ reaches it. kn-identity then calls
 `POST /internal/users/lookup {tenantId, login: <token email>}`; a `404` or a different `userId`
 than `sub` → `401` with `WWW-Authenticate: Bearer error="invalid_token"` (C14). The answer is
 `sub` plus the scope's claims from the lookup (claim decisions, Craig 2026-11-01): `email` and
-`email_verified` (`false`: Kelta does not verify addresses) for `email`; for `profile`, the
+`email_verified` (`false`: Kelta does not verify addresses; real from spec p5/03, core's `emailVerifiedAt`) for `email`; for `profile`, the
 claims Kelta holds: `name` (display name), `given_name` and `family_name` when the user has
 them, `preferred_username` (email) and `updated_at` (the user's last change, epoch seconds).
 The other standard `profile` claims are absent. Plain JSON, `Cache-Control: no-store`. (review
@@ -1981,7 +1981,7 @@ passed; `acceptance/identity/oidc` 23 passed, 2 failed, 5 skipped; `sign-in` 13 
   10; spec 10 owns the edge limit).
 - **Claims (decided by Craig 2026-11-01).** The four OIDF warnings, and what changes:
   1. `email_verified` joins userinfo for scope `email`, value `false` (Kelta does not verify
-     addresses).
+     addresses). Spec p5/03 makes it real: the principal's `emailVerified`.
   2. Scope claims stay out of the code-flow ID token: userinfo serves them, and a client's
      `idTokenClaims` adds claims (the SPA's list keeps today's 7). Clears
      `EnsureIdTokenDoesNotContainEmailForScopeEmail`.

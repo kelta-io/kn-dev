@@ -155,6 +155,10 @@ const CONNECTED_APPS_FIELDS: &[(&str, &str)] = &[
     ("connected-apps", "principalId"),
 ];
 
+/// JIT provisioning's maintained field (kn-dev spec p5/03 C9): a created user's `emailVerifiedAt`,
+/// set only when the ID token said `email_verified: true`.
+const FEDERATION_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt")];
+
 /// Discovery's maintained fields of `oidc-providers` (kn-dev spec p5/06 C4): the outcome and the
 /// endpoints of the current issuer's discovery document.
 pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
@@ -216,7 +220,8 @@ impl PlatformWriter {
     /// Just-in-time provisioning of a federated sign-in's user (kn-dev spec p5/07; kn-core's
     /// federated-users route): `users` rows only, and only the members that route sends (`email`,
     /// `userType` and `status` at create; `profileId`, `firstName`, `lastName`, `locale`,
-    /// `timezone`). Every other stage of the `users` pipeline runs.
+    /// `timezone`; and `emailVerifiedAt` at create when the ID token said `email_verified: true`,
+    /// kn-dev spec p5/03 C9). Every other stage of the `users` pipeline runs.
     pub const FEDERATION: Self = Self(Purpose::Federation);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
@@ -322,8 +327,9 @@ impl PlatformWriter {
             Purpose::NativeModule => &[],
             Purpose::ConnectedApps => CONNECTED_APPS_FIELDS,
             Purpose::OidcDiscovery => OIDC_DISCOVERY_FIELDS,
-            // The fields it writes are no system-maintained ones (an admin writes them too).
-            Purpose::Federation => &[],
+            // Only the verification of an ID token that said `email_verified: true` (kn-dev spec
+            // p5/03 C9); every other field it writes an admin writes too.
+            Purpose::Federation => FEDERATION_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

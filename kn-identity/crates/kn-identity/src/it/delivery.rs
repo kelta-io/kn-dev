@@ -168,6 +168,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 purpose: Purpose::FirstPassword,
                 generation: &generation,
                 credential_epoch: epoch,
+                resume: None,
             },
         )
         .await
@@ -921,6 +922,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
             purpose: Purpose::FirstPassword,
             generation: &generation,
             credential_epoch: epoch,
+            resume: None,
         },
     )
     .await

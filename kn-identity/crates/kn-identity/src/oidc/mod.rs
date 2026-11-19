@@ -74,6 +74,10 @@ pub struct Pending {
     /// `max_age`, forwarded the same way.
     #[serde(default)]
     pub max_age: Option<u64>,
+    /// The browser redeemed a reset for this request's user (kn-dev spec p5/03 C5): the sign-in
+    /// page shows `#password-reset-notice`, and `login_hint` is the user's login.
+    #[serde(default)]
+    pub password_reset: bool,
 }
 
 impl Expires for Pending {

@@ -85,6 +85,10 @@ impl ModuleRecords {
             token,
         }
     }
+    /// The database the routes write (kn-dev spec p5/03 C9's stamp writes it too).
+    pub(crate) fn db(&self) -> &Db {
+        &self.db
+    }
 }
 
 /// `{field, value}`: the lookup's body, and an upsert's `match`.

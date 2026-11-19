@@ -40,6 +40,8 @@ struct Instruments {
     app_secret_checks: Counter<u64>,
     apps_reload_failed: Counter<u64>,
     app_revocations: Counter<u64>,
+    reset_floor_overruns: Counter<u64>,
+    stamp_failures: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
 
@@ -51,6 +53,14 @@ fn instruments() -> &'static Instruments {
     INSTRUMENTS.get_or_init(|| {
         let meter = opentelemetry::global::meter("kn-identity");
         Instruments {
+            reset_floor_overruns: meter
+                .u64_counter("identity_password_reset_floor_overrun_total")
+                .with_description("Forgot-password answers that came after the failure floor (kn-dev spec p5/03)")
+                .build(),
+            stamp_failures: meter
+                .u64_counter("identity_email_verification_stamp_failed_total")
+                .with_description("Mailed-link redemptions whose email stamp failed (kn-dev spec p5/03 C9)")
+                .build(),
             refresh: meter
                 .u64_counter("identity_refresh_total")
                 .with_description("Refresh-grant answers, by outcome")
@@ -228,6 +238,16 @@ pub fn federated_identities_unlinked(reason: &'static str, count: u64) {
     instruments()
         .links_removed
         .add(count, &[KeyValue::new("reason", reason)]);
+}
+
+/// A forgot-password answer that overran the failure floor (kn-dev spec p5/03 request step 3).
+pub fn password_reset_floor_overrun() {
+    instruments().reset_floor_overruns.add(1, &[]);
+}
+
+/// A mailed link's redemption whose email stamp failed (kn-dev spec p5/03 reset step 5).
+pub fn email_verification_stamp_failed() {
+    instruments().stamp_failures.add(1, &[]);
 }
 
 #[cfg(test)]

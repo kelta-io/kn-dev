@@ -59,7 +59,8 @@
             "ADMIN_RESET",
             "CLAIM_FIRST_PASSWORD",
             "VIEW_DELIVERY_WORK",
-            "ACCOUNT_UNLOCK"
+            "ACCOUNT_UNLOCK",
+            "EMAIL_VERIFICATION"
           ]
         },
         "target": {
@@ -264,7 +265,8 @@
             "ADMIN_RESET",
             "CLAIM_FIRST_PASSWORD",
             "VIEW_DELIVERY_WORK",
-            "ACCOUNT_UNLOCK"
+            "ACCOUNT_UNLOCK",
+            "EMAIL_VERIFICATION"
           ]
         },
         "target": {

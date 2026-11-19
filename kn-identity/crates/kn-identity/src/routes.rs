@@ -32,6 +32,7 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/user-invitations",
     "/{slug}/admin-password-resets",
     "/{slug}/account-unlocks",
+    "/{slug}/email-verifications",
     "/{slug}/user-delivery-work/{operationId}",
     "/{slug}/connected-app-secrets",
     "/{slug}/connected-app-secrets/{id}",
@@ -99,6 +100,12 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/admin-password-resets", Credential::NoBearer),
     ("POST", "/{slug}/account-unlocks", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/account-unlocks", Credential::NoBearer),
+    ("POST", "/{slug}/email-verifications", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/email-verifications", Credential::NoBearer),
+    ("GET", "/{slug}/forgot-password", Credential::NoBearer),
+    ("POST", "/{slug}/forgot-password", Credential::NoBearer),
+    ("GET", "/{slug}/verify-email", Credential::NoBearer),
+    ("POST", "/{slug}/verify-email", Credential::NoBearer),
     (
         "GET",
         "/{slug}/user-delivery-work/{operationId}",
@@ -181,6 +188,16 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .options("/{slug}/admin-password-resets", preflight::admin_password_resets)
         .post_api("/{slug}/account-unlocks", &NO_QUERY, crate::unlock::unlock)
         .options("/{slug}/account-unlocks", preflight::account_unlocks)
+        .post_api(
+            "/{slug}/email-verifications",
+            &NO_QUERY,
+            crate::delivery::commands::verify,
+        )
+        .options("/{slug}/email-verifications", preflight::email_verifications)
+        .get("/{slug}/forgot-password", crate::recovery::forgot_page)
+        .post("/{slug}/forgot-password", crate::recovery::forgot_submit)
+        .get("/{slug}/verify-email", crate::recovery::verify_page)
+        .post("/{slug}/verify-email", crate::recovery::verify_submit)
         .get_api(
             "/{slug}/user-delivery-work/{operationId}",
             &WORK_QUERY,
@@ -382,6 +399,7 @@ mod tests {
             profile_name: Some("Standard".to_owned()),
             user_type: "INTERNAL".to_owned(),
             display_name: "Ada".to_owned(),
+            email_verified: false,
         };
         let now = jiff::Timestamp::now();
         let delegated = issue_delegated(

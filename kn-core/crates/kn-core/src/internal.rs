@@ -17,8 +17,10 @@
 //! platform's own code. No body is logged.
 //!
 //! [`module_records`] adds kn-dev spec p5/13 C24's record routes for native modules on the same
-//! state.
+//! state, and [`email_verifications`] kn-dev spec p5/03 C9's verification stamp, kn-identity's
+//! only, behind the same system call.
 
+pub mod email_verifications;
 pub mod module_records;
 
 use std::collections::BTreeMap;
@@ -219,6 +221,59 @@ impl InternalCalls {
     }
 }
 
+/// Why a request's `Kn-System-Call` names no caller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SystemCallFailure {
+    /// Missing, or it failed a check S1–S9 (logged at `security`).
+    Refused,
+    /// kn-identity's keys are not configured or cannot be read, or the replay map is full.
+    Unavailable,
+}
+
+impl InternalCalls {
+    /// The verified `Kn-System-Call` of a request whose exact body is `body` (S1–S9, with
+    /// kn-identity's JWKS): who calls, and for which tenant. Each admitted `jti` is single use
+    /// across every route of this state.
+    pub(crate) async fn system_call(
+        &self,
+        headers: &HeaderMap,
+        body: &[u8],
+    ) -> Result<system_call::VerifiedSystemCall, SystemCallFailure> {
+        let Some((verifier, keys)) = &self.verifier else {
+            tracing::warn!(target: "security", "a system call came, and kn-identity's keys are not configured");
+            return Err(SystemCallFailure::Unavailable);
+        };
+        let presented = headers.get(system_call::HEADER).and_then(|v| v.to_str().ok());
+        let admitted = match verifier.admit(presented) {
+            Ok(admitted) => admitted,
+            Err(refusal) => {
+                tracing::info!(target: "security", %refusal, "a system call was refused");
+                return Err(SystemCallFailure::Refused);
+            }
+        };
+        let key = match keys.get(admitted.kid()).await {
+            Ok(key) => key,
+            Err(KeyLookup::Unknown) => {
+                tracing::info!(target: "security", refusal = %SystemCallVerifier::unknown_kid(), "a system call was refused");
+                return Err(SystemCallFailure::Refused);
+            }
+            Err(KeyLookup::Unavailable) => return Err(SystemCallFailure::Unavailable),
+        };
+        let now = jiff::Timestamp::now().as_second();
+        match verifier.finish(admitted, &key, body, now, self.replay.as_ref()).await {
+            Ok(verified) => Ok(verified),
+            Err(SystemCallError::Refused(refusal)) => {
+                tracing::info!(target: "security", %refusal, "a system call was refused");
+                Err(SystemCallFailure::Refused)
+            }
+            Err(SystemCallError::Unavailable) => {
+                tracing::warn!(target: "security", "the system call replay map is full");
+                Err(SystemCallFailure::Unavailable)
+            }
+        }
+    }
+}
+
 /// Adds the routes.
 pub fn add<S>(routes: Routes<S>) -> Routes<S>
 where
@@ -229,6 +284,7 @@ where
         .post(PORT_CALLS_PATH, port_calls)
         .post(module_records::LOOKUPS_PATH, module_records::lookups)
         .post(module_records::UPSERTS_PATH, module_records::upserts)
+        .post(email_verifications::PATH, email_verifications::post)
 }
 
 fn status_only(status: StatusCode) -> Response {
@@ -247,37 +303,10 @@ async fn port_calls(State(state): State<InternalCalls>, headers: HeaderMap, body
     }
 
     // (2) The system call: who calls, for which tenant.
-    let Some((verifier, keys)) = &state.verifier else {
-        tracing::warn!(target: "security", "a system call came, and kn-identity's keys are not configured");
-        return status_only(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let presented = headers.get(system_call::HEADER).and_then(|v| v.to_str().ok());
-    let admitted = match verifier.admit(presented) {
-        Ok(admitted) => admitted,
-        Err(refusal) => {
-            tracing::info!(target: "security", %refusal, "a system call was refused");
-            return status_only(StatusCode::UNAUTHORIZED);
-        }
-    };
-    let key = match keys.get(admitted.kid()).await {
-        Ok(key) => key,
-        Err(KeyLookup::Unknown) => {
-            tracing::info!(target: "security", refusal = %SystemCallVerifier::unknown_kid(), "a system call was refused");
-            return status_only(StatusCode::UNAUTHORIZED);
-        }
-        Err(KeyLookup::Unavailable) => return status_only(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let now = jiff::Timestamp::now().as_second();
-    let verified = match verifier.finish(admitted, &key, &body, now, state.replay.as_ref()).await {
+    let verified = match state.system_call(&headers, &body).await {
         Ok(verified) => verified,
-        Err(SystemCallError::Refused(refusal)) => {
-            tracing::info!(target: "security", %refusal, "a system call was refused");
-            return status_only(StatusCode::UNAUTHORIZED);
-        }
-        Err(SystemCallError::Unavailable) => {
-            tracing::warn!(target: "security", "the system call replay map is full");
-            return status_only(StatusCode::SERVICE_UNAVAILABLE);
-        }
+        Err(SystemCallFailure::Refused) => return status_only(StatusCode::UNAUTHORIZED),
+        Err(SystemCallFailure::Unavailable) => return status_only(StatusCode::SERVICE_UNAVAILABLE),
     };
 
     // (3) The body: C8's members as a plain object; `module` and `tenantId` are refused.

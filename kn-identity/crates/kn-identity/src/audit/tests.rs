@@ -65,6 +65,7 @@ fn platform_admin_actor_has_no_ids_in_tenant_event() {
             user,
             uuid::Uuid::now_v7(),
             "2026-11-07T00:00:00Z".to_owned(),
+            "FIRST_PASSWORD",
         ))
         .build()
         .unwrap();

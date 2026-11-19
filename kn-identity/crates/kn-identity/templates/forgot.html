@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if color_scheme %}<meta name="color-scheme" content="light dark">
+{% endif %}<title>{{ tenant_name|default(t["reset.heading"], true) }}</title>
+<style>{{ style|safe }}</style>
+{% if theme_style %}<style id="kn-theme">{{ theme_style|safe }}</style>
+{% endif %}</head>
+<body>
+{{ brand|safe }}<main>
+{% if sent %}<h1>{{ t["reset.sent.heading"] }}</h1>
+<p id="password-reset-sent" role="status">{{ sent }}</p>
+{% else %}<h1>{{ t["reset.heading"] }}</h1>
+{% if invalid %}<div class="alert-error" id="forgot-invalid" role="alert">{{ t["reset.invalid"] }}</div>{% endif %}
+<form method="post" action="{{ action }}">
+{% if auth_request %}<input type="hidden" name="auth_request" value="{{ auth_request }}">
+{% endif %}<label for="forgot-email">{{ t["reset.email"] }}</label>
+<input id="forgot-email" name="email" type="email" autocomplete="email" maxlength="320" value="{{ email }}" required autofocus>
+<button id="forgot-submit" type="submit" class="btn-primary">{{ t["reset.submit"] }}</button>
+</form>
+{% endif %}{% if back %}<p><a id="forgot-back" href="{{ back }}">{{ t["reset.back"] }}</a></p>{% endif %}
+</main>
+</body>
+</html>

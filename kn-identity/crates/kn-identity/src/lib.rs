@@ -26,6 +26,7 @@ pub mod oidc;
 pub mod pages;
 pub mod password;
 pub mod preflight;
+pub mod recovery;
 pub mod registry;
 pub mod retention;
 pub mod routes;
@@ -227,6 +228,7 @@ pub fn service(
         .background_task(wiring::delivery_worker(state.clone(), nats.clone()))
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .background_task(wiring::service_token_cleanup(state.clone()))
+        .background_task(wiring::recovery_cleanup(state.clone()))
         .background_task(wiring::history_prune(state.clone(), prunes))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));

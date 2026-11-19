@@ -756,6 +756,7 @@ impl Stack {
             profile_name: user.profile_name.clone(),
             user_type: user.user_type.clone(),
             display_name: user.name().to_owned(),
+            email_verified: false,
         };
         let issuer = format!("{ISSUER_BASE}/{SLUG}");
         let tokens = crate::oidc::claims::issue(
@@ -933,6 +934,7 @@ mod logout;
 mod outbox;
 pub(crate) mod password;
 mod provisioning;
+mod recovery;
 mod refresh;
 mod revoke;
 mod secrets;
@@ -1300,6 +1302,7 @@ async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
         profile_name: None,
         user_type: "INTERNAL".to_owned(),
         display_name: user.login().to_owned(),
+        email_verified: false,
     };
     let issuer = format!("{ISSUER_BASE}/{SLUG}");
     let tokens = crate::oidc::claims::issue(

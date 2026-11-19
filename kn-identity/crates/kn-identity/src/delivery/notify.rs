@@ -35,6 +35,7 @@ pub struct Unavailable;
 /// The broker client: core's internal address, the internal token and the system-call key.
 pub struct Client {
     http: reqwest::Client,
+    core: Url,
     endpoint: Url,
     token: Secret<String>,
     key: SystemCallKey,
@@ -94,6 +95,7 @@ impl Client {
                 .build()
                 .map_err(|_| Unavailable)?,
             endpoint: core.join(PATH).map_err(|_| Unavailable)?,
+            core,
             token,
             key,
             issuer,
@@ -165,6 +167,82 @@ impl Client {
     }
 }
 
+/// core's answer to an email stamp (kn-dev spec p5/03 C9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stamp {
+    /// `204`: the email is verified (also when it already was).
+    Stamped,
+    /// `404`: the user is missing or not `ACTIVE`.
+    Gone,
+    /// `409`: the user's email is another address now.
+    Changed,
+}
+
+/// The stamp route on core's internal listener (kn-dev spec p5/03 C9).
+pub const STAMP_PATH: &str = "/internal/users/{userId}/email-verifications";
+
+impl Client {
+    /// `POST {core}/internal/users/{user}/email-verifications` `{tenantId, email}` with a
+    /// `Kn-System-Call` signed for this call (kn-dev spec p5/03 C9): core marks `user`'s email
+    /// verified when it is still `email`. Bounded by `timeout`; every answer but `204`, `404` and
+    /// `409` is [`Unavailable`]. The body and the email are never logged.
+    pub async fn stamp_email(
+        &self,
+        tenant: Uuid,
+        user: Uuid,
+        email: &str,
+        timeout: Duration,
+    ) -> Result<Stamp, Unavailable> {
+        if timeout.is_zero() {
+            return Err(Unavailable);
+        }
+        let url = self
+            .core
+            .join(&STAMP_PATH.replace("{userId}", &user.hyphenated().to_string()))
+            .map_err(|_| Unavailable)?;
+        let body =
+            serde_json::to_vec(&serde_json::json!({ "tenantId": tenant, "email": email })).map_err(|_| Unavailable)?;
+        let now = jiff::Timestamp::now().as_second();
+        let assertion = Secret::new(
+            system_call::sign(
+                &self.key,
+                &self.issuer,
+                SOURCE,
+                &tenant.hyphenated().to_string(),
+                &body,
+                now,
+            )
+            .map_err(|_| Unavailable)?,
+        );
+        let call = async {
+            let response = self
+                .http
+                .post(url)
+                .header("authorization", format!("Bearer {}", self.token.expose()))
+                .header(system_call::HEADER, assertion.expose())
+                .header("content-type", "application/json")
+                .header("cache-control", "no-store")
+                .body(body)
+                .send()
+                .await
+                .map_err(|_| Unavailable)?;
+            match response.status().as_u16() {
+                204 => Ok(Stamp::Stamped),
+                404 => Ok(Stamp::Gone),
+                409 => Ok(Stamp::Changed),
+                _ => Err(Unavailable),
+            }
+        };
+        tokio::time::timeout(timeout, call).await.map_err(|_| Unavailable)?
+    }
+
+    /// core's internal base, for a test's stand-in.
+    #[cfg(test)]
+    pub(crate) fn core_base(&self) -> &Url {
+        &self.core
+    }
+}
+
 /// The request body: the frozen bytes with `timeoutMs` appended as their last member, so every
 /// member kn-identity froze is sent byte for byte. The budget is clamped into core's bounds;
 /// the local deadline stays the attempt's own.
@@ -233,6 +311,39 @@ pub(crate) mod testing {
         pub timeout_ms: u64,
     }
 
+    /// One email stamp the stand-in admitted (kn-dev spec p5/03 C9).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub(crate) struct Stamped {
+        pub tenant: Uuid,
+        pub user: Uuid,
+        pub email: String,
+    }
+
+    type StampLog = Arc<Mutex<Vec<Stamped>>>;
+
+    /// Each stand-in's stamps, by its base URL.
+    static STAMPS: std::sync::LazyLock<Mutex<std::collections::HashMap<String, StampLog>>> =
+        std::sync::LazyLock::new(Default::default);
+
+    /// A stamp answer other than `204` for a user (`404`, `409`, `503`).
+    static STAMP_ANSWER: std::sync::LazyLock<Mutex<std::collections::HashMap<Uuid, StatusCode>>> =
+        std::sync::LazyLock::new(Default::default);
+
+    /// The stamps the stand-in behind `client` admitted.
+    pub(crate) fn stamps(client: &Client) -> Vec<Stamped> {
+        STAMPS
+            .lock()
+            .unwrap()
+            .get(client.core_base().as_str())
+            .map(|log| log.lock().unwrap().clone())
+            .unwrap_or_default()
+    }
+
+    /// Makes every stand-in answer `status` to a stamp of `user`.
+    pub(crate) fn answer_stamps(user: Uuid, status: StatusCode) {
+        STAMP_ANSWER.lock().unwrap().insert(user, status);
+    }
+
     /// What the stand-in answers for the n-th admitted call (1-based).
     pub(crate) type Answerer =
         Arc<dyn Fn(usize, Admitted) -> futures::future::BoxFuture<'static, (StatusCode, Value)> + Send + Sync>;
@@ -295,7 +406,49 @@ pub(crate) mod testing {
         let calls = Arc::new(Mutex::new(Vec::<Admitted>::new()));
         let token = format!("Bearer {token}");
         let seen = calls.clone();
+        let stamp_token = token.clone();
+        let stamped = Arc::new(Mutex::new(Vec::<Stamped>::new()));
+        let stamp_seen = stamped.clone();
+        let stamp_keys = keys.clone();
+        let stamp_verifier = verifier.clone();
+        let stamp_replay = replay.clone();
         let route = axum::Router::new().route(
+            &STAMP_PATH.replace("{userId}", "{user}"),
+            axum::routing::post(
+                move |axum::extract::Path(user): axum::extract::Path<Uuid>,
+                      headers: HeaderMap,
+                      body: axum::body::Bytes| {
+                    let (keys, verifier, replay, seen, token) = (
+                        stamp_keys.clone(),
+                        stamp_verifier.clone(),
+                        stamp_replay.clone(),
+                        stamp_seen.clone(),
+                        stamp_token.clone(),
+                    );
+                    async move {
+                        if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(token.as_str()) {
+                            return StatusCode::UNAUTHORIZED;
+                        }
+                        let header = headers.get(system_call::HEADER).and_then(|v| v.to_str().ok());
+                        let now = jiff::Timestamp::now().as_second();
+                        let Ok(verified) = verifier.verify_with(header, &body, &keys, now, replay.as_ref()).await
+                        else {
+                            return StatusCode::FORBIDDEN;
+                        };
+                        let value: Value = serde_json::from_slice(&body).unwrap();
+                        let stamp = Stamped {
+                            tenant: verified.tenant_id.parse().unwrap(),
+                            user,
+                            email: value["email"].as_str().unwrap().to_owned(),
+                        };
+                        let answer = STAMP_ANSWER.lock().unwrap().get(&stamp.user).copied();
+                        seen.lock().unwrap().push(stamp);
+                        answer.unwrap_or(StatusCode::NO_CONTENT)
+                    }
+                },
+            ),
+        );
+        let route = route.route(
             PATH,
             axum::routing::post(move |headers: HeaderMap, body: axum::body::Bytes| {
                 let (keys, verifier, replay, calls, token, answer) = (
@@ -337,6 +490,7 @@ pub(crate) mod testing {
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        STAMPS.lock().unwrap().insert(base.to_string(), stamped);
         let server = tokio::spawn(async move {
             axum::serve(listener, route).await.unwrap();
         });

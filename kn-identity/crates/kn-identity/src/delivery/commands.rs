@@ -7,13 +7,17 @@ use kn_jsonapi::{ErrorObject, Source};
 use serde::{Deserialize, Deserializer};
 use uuid::Uuid;
 
-/// The two fixed credential-issuance commands.
+/// The fixed link-issuance commands: spec p2/17's two credential commands and kn-dev spec
+/// p5/03's verification mail.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     /// First password for an ACTIVE INTERNAL user without a credential.
     Invite,
     /// Mailed reset with immediate force-change/revocation of existing OIDC access.
     Reset,
+    /// A verification link for an ACTIVE non-SERVICE user with an unverified email (kn-dev spec
+    /// p5/03 C11): the caller itself, or a user it manages in its own tenant.
+    Verify,
 }
 impl Command {
     /// JSON:API resource type shared by request and accepted answer.
@@ -21,6 +25,7 @@ impl Command {
         match self {
             Self::Invite => "user-invitations",
             Self::Reset => "admin-password-resets",
+            Self::Verify => "email-verifications",
         }
     }
     /// Core's exact admitted action.
@@ -28,6 +33,7 @@ impl Command {
         match self {
             Self::Invite => crate::core_client::security::Action::InviteFirstPassword,
             Self::Reset => crate::core_client::security::Action::AdminReset,
+            Self::Verify => crate::core_client::security::Action::EmailVerification,
         }
     }
     /// Immutable link/intent purpose, determined by the route rather than input.
@@ -35,6 +41,7 @@ impl Command {
         match self {
             Self::Invite => super::crypto::Purpose::FirstPassword,
             Self::Reset => super::crypto::Purpose::AdminReset,
+            Self::Verify => super::crypto::Purpose::EmailVerification,
         }
     }
 }
@@ -233,6 +240,15 @@ pub enum Failure {
     /// Bounded dependency/current-state verification failed; no issuance fallback.
     #[error("identity delivery unavailable")]
     Unavailable,
+    /// A verification target that is not ACTIVE, is SERVICE or has no email (kn-dev spec p5/03).
+    #[error("target cannot verify an email")]
+    Unverifiable,
+    /// The target's email is already verified (kn-dev spec p5/03).
+    #[error("email already verified")]
+    AlreadyVerified,
+    /// The window's verification links are spent; the seconds until the oldest leaves it.
+    #[error("too many verification requests")]
+    Throttled(u64),
 }
 impl From<crate::core_client::security::Error> for Failure {
     fn from(error: crate::core_client::security::Error) -> Self {
@@ -271,6 +287,10 @@ struct Plan<'a> {
     ttl: std::time::Duration,
     limit: usize,
     context: &'a kn_nats::EventContext,
+    /// `identity.email-verification.window-seconds` (only [`Command::Verify`] counts).
+    window: std::time::Duration,
+    /// `identity.email-verification.max-requests`.
+    max_per_window: u64,
 }
 impl Plan<'_> {
     async fn commit(
@@ -303,20 +323,44 @@ impl Plan<'_> {
         if !self.admission.permits_protection(current.protected) {
             return Err(Failure::Forbidden);
         }
-        if !current.active_internal() {
-            return Err(Failure::Ineligible);
-        }
-        let Some(recipient) = current.recipient() else {
-            return Err(Failure::Ineligible);
-        };
-        let has = sql::has_credential(&mut tx, self.user)
+        let recipient = if self.command == Command::Verify {
+            let eligible =
+                current.row.tenant_active && current.row.status == "ACTIVE" && current.row.user_type != "SERVICE";
+            let recipient = current.recipient().filter(|_| eligible).ok_or(Failure::Unverifiable)?;
+            // kn-dev spec p5/03 C11: the window's links are counted under the user lock.
+            let (count, oldest) = sql::links_since(
+                &mut tx,
+                Some(self.user),
+                super::crypto::Purpose::EmailVerification.as_str(),
+                self.window,
+            )
             .await
             .map_err(|_| Failure::Unavailable)?;
-        match (self.command, has) {
-            (Command::Invite, true) => return Err(Failure::CredentialExists),
-            (Command::Reset, false) => return Err(Failure::CredentialMissing),
-            _ => {}
-        }
+            if u64::try_from(count).unwrap_or(u64::MAX) >= self.max_per_window {
+                let age = oldest.unwrap_or(0.0).max(0.0);
+                let left = self.window.as_secs_f64() - age;
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let retry = left.ceil().max(1.0) as u64;
+                return Err(Failure::Throttled(retry));
+            }
+            recipient
+        } else {
+            if !current.active_internal() {
+                return Err(Failure::Ineligible);
+            }
+            let Some(recipient) = current.recipient() else {
+                return Err(Failure::Ineligible);
+            };
+            let has = sql::has_credential(&mut tx, self.user)
+                .await
+                .map_err(|_| Failure::Unavailable)?;
+            match (self.command, has) {
+                (Command::Invite, true) => return Err(Failure::CredentialExists),
+                (Command::Reset, false) => return Err(Failure::CredentialMissing),
+                _ => {}
+            }
+            recipient
+        };
         let mut revocations = Revocations::new();
         let mut reset_audit = None;
         if self.command == Command::Reset {
@@ -353,11 +397,18 @@ impl Plan<'_> {
         let expires_at = current.now + self.ttl;
         let identity = Identity::new(self.tenant, id, self.user, Some(link), self.command.purpose())
             .map_err(|_| Failure::Unavailable)?;
-        let action = crate::claim::url(&self.issuer, &token.token);
+        let action = if self.command == Command::Verify {
+            crate::recovery::verify_url(&self.issuer, &token.token)
+        } else {
+            crate::claim::url(&self.issuer, &token.token)
+        };
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
             variables.insert("firstName", name);
+        }
+        if self.command == Command::Verify {
+            variables.insert("email", recipient);
         }
         let request =
             FrozenRequest::freeze(identity, recipient, variables, self.limit).map_err(|_| Failure::Unavailable)?;
@@ -384,6 +435,7 @@ impl Plan<'_> {
                 purpose: self.command.purpose(),
                 generation: &current.generation,
                 credential_epoch: epoch,
+                resume: None,
             },
         )
         .await
@@ -419,9 +471,20 @@ impl Plan<'_> {
             self.user,
             link,
             expires_at,
+            self.command.purpose(),
         )
         .await
         .map_err(|_| Failure::Unavailable)?;
+        if self.command == Command::Verify {
+            let event = acting
+                .on(crate::audit::events::email_verification_requested(actor.1, self.user))
+                .build()
+                .map_err(|_| Failure::Unavailable)?;
+            staged
+                .enqueue(&self.state.audit, &mut tx, event)
+                .await
+                .map_err(|_| Failure::Unavailable)?;
+        }
         revocations
             .commit_audited(&self.state.outbox, tx, vec![wake], staged, &self.state.audit)
             .await
@@ -463,11 +526,16 @@ pub async fn execute(
     let admission = state.core.security_admit(request, deadline).await?;
     let tenant_meta = state.tenants.by_id(tenant).ok_or(Failure::Unavailable)?;
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
-    let ttl = tokio::time::timeout_at(deadline, state.settings.tenant(tenant_id))
+    let values = tokio::time::timeout_at(deadline, state.settings.tenant(tenant_id))
         .await
         .map_err(|_| Failure::Unavailable)?
-        .map_err(|_| Failure::Unavailable)?
-        .claim_link_ttl();
+        .map_err(|_| Failure::Unavailable)?;
+    let recovery = values.recovery();
+    let ttl = if command == Command::Verify {
+        recovery.verify_ttl
+    } else {
+        values.claim_link_ttl()
+    };
     let plan = Plan {
         state,
         admission: &admission,
@@ -478,8 +546,22 @@ pub async fn execute(
         ttl,
         limit: controls.max_request_bytes,
         context,
+        window: recovery.verify_window,
+        max_per_window: recovery.verify_max_per_window,
     };
     let scope = crate::store::scope(tenant_id);
+    if command == Command::Verify {
+        // The flag is read after admission, so it discloses nothing the caller may not manage. A
+        // verification that lands after this read only makes the mail redundant.
+        let principal = tokio::time::timeout_at(deadline, state.core.principal(tenant, target.user))
+            .await
+            .map_err(|_| Failure::Unavailable)?;
+        match principal {
+            Ok(principal) if principal.email_verified => return Err(Failure::AlreadyVerified),
+            Ok(_) | Err(crate::core_client::CoreError::NotFound) => {}
+            Err(_) => return Err(Failure::Unavailable),
+        }
+    }
     loop {
         if tokio::time::Instant::now() >= deadline {
             return Err(Failure::Unavailable);
@@ -578,9 +660,24 @@ impl Failure {
                 "SERVICE_UNAVAILABLE",
                 "The service is unavailable",
             ),
+            Self::Unverifiable => (
+                StatusCode::BAD_REQUEST,
+                "INVALID_PAYLOAD",
+                "The user is not an ACTIVE user with an email",
+            ),
+            Self::AlreadyVerified => (
+                StatusCode::CONFLICT,
+                "EMAIL_ALREADY_VERIFIED",
+                "The user's email is already verified",
+            ),
+            Self::Throttled(_) => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "TOO_MANY_ATTEMPTS",
+                "Too many verification requests; try again later",
+            ),
         };
         let error = ErrorObject::new(status, code, detail);
-        if self == Self::Ineligible {
+        if matches!(self, Self::Ineligible | Self::Unverifiable) {
             error.with_source(Source::Pointer("/data/attributes/userId".to_owned()))
         } else {
             error
@@ -619,11 +716,22 @@ impl Http<'_> {
             Ok(target) => target,
             Err(error) => return api_error(self.request, self.path, error),
         };
+        // kn-dev spec p5/03 C11: a verification is never asked for another tenant's user.
+        if command == Command::Verify && target.tenant.is_some_and(|tenant| tenant != self.ctx.id()) {
+            return api_error(self.request, self.path, Failure::Forbidden.object());
+        }
         let context = kn_nats::EventContext {
             correlation_id: Some(self.request.as_str().to_owned()),
             user_id: self.ctx.assertion.subject,
         };
         match execute(self.state, self.ctx, target, command, &context).await {
+            Err(Failure::Throttled(seconds)) => {
+                let mut response = api_error(self.request, self.path, Failure::Throttled(seconds).object());
+                response
+                    .headers_mut()
+                    .insert(axum::http::header::RETRY_AFTER, axum::http::HeaderValue::from(seconds));
+                response
+            }
             Err(error) => api_error(self.request, self.path, error.object()),
             Ok(accepted) => {
                 let resource = kn_jsonapi::Resource::new(command.resource_type(), accepted.id.to_string())
@@ -668,6 +776,11 @@ command_handler!(
     /// Authenticated OIDC-only `POST I/admin-password-resets`, revoking current OIDC access
     /// in the same decision that creates the reset link/sealed intent.
     reset => Command::Reset
+);
+command_handler!(
+    /// Authenticated OIDC-only `POST I/email-verifications` (kn-dev spec p5/03 C11): the caller's
+    /// own verification mail, or a managed user's; `202` with the intent, never the link.
+    verify => Command::Verify
 );
 
 #[cfg(test)]
