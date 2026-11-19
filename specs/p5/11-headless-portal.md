@@ -1,8 +1,8 @@
 # P5.11 — Headless portal and self-signup (security)
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
-> me"; drafted 2026-11-18). Q1 and Q2 are taken as recommended under that instruction (§5). 🔵 Built,
-> in review (2026-11-19; §10 records the build's departures).
+> **Status:** ✅ Built (2026-11-19, [#682](https://github.com/kelta-io/kn-dev/pull/682)). Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
+> me"; drafted 2026-11-18). Q1 and Q2 are taken as recommended under that instruction (§5). §10 records
+> the build's departures.
 > **Security slice**: the reviewer bot reviews this spec on its PR, and §9 answers each finding. Its
 > code PRs touch security paths (all of `kn-identity/`; kn-core's `crates/core-identity-data/` for
 > the signup user and its activation, `crates/core-authz/` for the session rule of the new app

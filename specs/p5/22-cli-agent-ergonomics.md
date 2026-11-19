@@ -1,6 +1,6 @@
 # P5.22 — kn-cli agent ergonomics: the manifest, `docs`, `mcp install`, `mcp serve`, `sdk types`, the "use with" snippet
 
-> **Status:** 🔵 Built, in review (2026-11-19; implementer session separate from the extractor;
+> **Status:** ✅ Built ([#678](https://github.com/kelta-io/kn-dev/pull/678); 2026-11-19; implementer session separate from the extractor;
 > departures in §10). Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
 > me"; drafted 2026-11-18). Q1 is decided as recommended under that approval (§5).
 > **Security review:** `mcp serve` sends the profile's session to kn-mcp from a long-running

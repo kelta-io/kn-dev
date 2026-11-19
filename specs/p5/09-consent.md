@@ -1,6 +1,6 @@
 # P5.09 — Consent for third-party apps (security)
 
-> **Status:** 🔵 Built, in review (implementer session p5/09, 2026-11-19; spec reviewed by Craig,
+> **Status:** ✅ Built ([#680](https://github.com/kelta-io/kn-dev/pull/680); implementer session p5/09, 2026-11-19; spec reviewed by Craig,
 > 2026-11-19: "continue the plan and approve everything for me", drafted 2026-11-18). Q1 and Q2
 > are taken as recommended under that instruction (§5). Departures from this spec are in §10.
 > **Security slice**: the reviewer bot reviewed this spec on its PR, and §9 answers each finding.

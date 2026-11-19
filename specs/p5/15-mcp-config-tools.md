@@ -1,6 +1,6 @@
 # P5.15 — kn-mcp: configuration and package tools
 
-> **Status:** 🔵 Built, in review (2026-11-19; the build PR waits for Craig's review, rule 10). Spec
+> **Status:** ✅ Built (2026-11-19, [#679](https://github.com/kelta-io/kn-dev/pull/679)). Spec
 > reviewed (Craig, 2026-11-19: "continue the plan and approve everything for me"; drafted
 > 2026-11-18). The build's departures are in §10. The open questions are decided as recommended under that approval (§5).
 > **Security slice.** Its code lands in `kn-mcp/crates/` (spec p5/14 C24) and in kn-core's
