@@ -23,6 +23,7 @@ their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11
 | `tests/ses-feedback.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: SES bounce and complaint feedback through the SNS fixture (21 cases) |
 | `tests/mcp.spec.ts` | [p5/14](../../specs/p5/14-mcp.md) §6: kn-mcp's Streamable HTTP transport, bearer tokens and the install, the record and schema tools as the caller, the docs and collection resources (31 cases) |
 | `tests/mcp-automation.spec.ts` | [p5/16](../../specs/p5/16-mcp-automation-tools.md) §6: kn-mcp's flow, approval, search and module-action tools as the caller, and the direct action call's refusals (20 cases) |
+| `tests/mcp-config.spec.ts` | [p5/15](../../specs/p5/15-mcp-config-tools.md) §6: kn-mcp's configuration tools as the caller: config types and items, plan and apply, the delegated engine's refusals and approvals, export, seed records and the configuration docs (17 cases) |
 | `tests/cli.spec.ts` | [p5/19](../../specs/p5/19-kn-cli-foundation.md) §6: sign-in, profiles, the credential store, refresh, sign-out, the `api` command, the served binaries and self-update (32 cases) |
 | `tests/cli-commands.spec.ts` | [p5/21](../../specs/p5/21-cli-records-flows-admin.md) §6: the record commands generated from collection definitions, flow runs, tokens, users, quotas, audit, platform commands and the shared refusals (21 cases) |
 | `tests/config-items.spec.ts` | [p5/20](../../specs/p5/20-cli-config-commands.md) §6: the plan/apply engine's items form and merge deletes (17 cases) |
@@ -117,6 +118,8 @@ The kn-mcp cases (spec p5/14) read `API_TOKEN`, `MEMBER_TOKEN` (a Standard User;
 skip without it) and `TENANT_B_BASE_URL` / `TENANT_B_TOKEN` (the cross-tenant cases skip without
 them). They mint and revoke their own personal access tokens, install kn-mcp on tenant A when
 `fixtures.sh` has not, and restore the install's enabled flag and settings when they change them.
+The configuration cases (spec p5/15) upgrade that install to the newest kn-mcp version first (its
+setup grants are a consent widening) and remove every item they write.
 
 The kn-mcp automation cases (spec p5/16) read `API_TOKEN` and `MEMBER_TOKEN` (a Standard User; the
 member cases skip without it, and the approval cases then use a self-approved process). They make
@@ -127,6 +130,7 @@ and remove all of them at the end, and restore the install's settings.
 cd acceptance/platform-modules && npm ci && KN_PHASE=5 KN_SLICES=p5/17 npx playwright test
 KN_PHASE=5 KN_SLICES=p5/14 npx playwright test tests/mcp.spec.ts
 KN_PHASE=5 KN_SLICES=p5/16 npx playwright test tests/mcp-automation.spec.ts
+KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
 KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/cli.spec.ts
@@ -148,6 +152,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |
 | `tests/mcp.spec.ts` | `mcp.transport`, `mcp.user-record-tools`, `mcp.resources` |
 | `tests/mcp-automation.spec.ts` | `mcp.user-automation-tools`, `mcp.user-search-tools` |
+| `tests/mcp-config.spec.ts` | `mcp.admin-schema-tools`, `mcp.admin-ui-tools`, `mcp.admin-flow-tools`, `mcp.admin-package-tools` |
 | `tests/cli-commands.spec.ts` | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` |
 | `tests/config-items.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
 | `tests/cli-config.spec.ts` | `cli.schema-commands`, `cli.ui-commands` |
