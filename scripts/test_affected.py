@@ -65,6 +65,16 @@ class AffectedTest(unittest.TestCase):
         self.assertIn("core-authz", res.rust)
         self.assertIn("core", groups(res))
 
+    def test_the_gate_runner_images_inputs_run_the_acceptance_jobs(self):
+        # acceptance.yml builds acceptance/gate/Dockerfile, which copies these from outside acceptance/.
+        res = affected.compute(["kn-identity/conformance/pins.env"])
+        self.assertIn("acceptance", res.jobs)
+        self.assertLessEqual({"asvs-map", "kn-identity", "kn-identity-admin", "kn-identity-conformance"}, res.rust)
+        for path in ("scripts/oci_verify.py", "schemas/distribution.schema.json"):
+            with self.subTest(path=path):
+                self.assertTrue({"acceptance", "tooling"} <= affected.compute([path]).jobs)
+        self.assertNotIn("acceptance", affected.compute(["scripts/affected_helper.sh"]).jobs)
+
     def test_the_wasm_guests_run_their_own_job(self):
         # The engine is its own workspace, outside the Cargo graph: only its job runs.
         for path in ("kn-sdk-rust/crates/kn-js-engine/src/lib.rs", "kn-sdk-rust/scripts/build-wasm-guests.sh"):

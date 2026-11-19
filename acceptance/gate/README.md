@@ -302,6 +302,12 @@ The default `PLAYWRIGHT_IMAGE` is `mcr.microsoft.com/playwright:v1.64.1-noble` b
 is the image's own: nothing downloads a browser and `playwright install` is never run (R22;
 `test/dockerfile.test.mjs` checks this, the digest pins and that every suite pins the same
 `@playwright/test`, which `distribution.py check` also compares with `gate.playwright`).
+
+CI builds it too: `acceptance.yml`'s `gate runner image` job runs this build with the default
+`PLAYWRIGHT_IMAGE` (`test/dockerfile.test.mjs` checks it is `gate.playwright`) on every change
+under `acceptance/` and to the image's inputs outside it (`kn-identity/conformance/`, the
+`scripts/` and `schemas/` files the Dockerfile copies; `monorepo/affects.toml`), so a broken build
+fails its pull request, not a gate run.
 `Dockerfile.dockerignore` keeps everything but `acceptance/`, and local `node_modules` and
 reports, out of the build context.
 

@@ -40,6 +40,20 @@ images = []
 glob = ["acceptance/**"]
 jobs = ["acceptance"]
 
+# The gate runner image's inputs outside acceptance/ (acceptance/gate/Dockerfile's COPY lines):
+# acceptance.yml builds that image, so a change here runs it as well as what the path ran before.
+[[path]]
+glob = [
+  "scripts/requirements-distribution.txt", "scripts/distribution.py", "scripts/oci_verify.py",
+  "scripts/node_sdk_probe.py", "scripts/node_sdk_bundle.py", "schemas/distribution.schema.json",
+]
+jobs = ["tooling", "acceptance"]
+
+[[path]]
+glob = ["kn-identity/conformance/**"]
+rust = ["asvs-map", "kn-identity", "kn-identity-admin", "kn-identity-conformance"]
+jobs = ["acceptance"]
+
 [[path]]
 glob = ["scripts/**", "schemas/**", "distribution.yaml", "monorepo/**"]
 jobs = ["tooling"]
