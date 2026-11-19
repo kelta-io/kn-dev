@@ -209,6 +209,7 @@ preflight_route!(
     app_consents => Preflight {
         methods: "GET",
         credentials: false,
+        portal: false,
     }
 );
 
