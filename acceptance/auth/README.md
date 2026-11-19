@@ -23,6 +23,11 @@ link, and the portal home; added 2026-11-17, from its reviewed spec) and p5/03 (
 `tests/password-recovery.spec.ts`: the "Forgot password?" link and request, the mailed reset link on
 the claim page, what a reset ends, the verification command, its mailed link and landing, and the
 user's `emailVerifiedAt`; added 2026-11-18, from its reviewed spec) typecheck and list.
+So do p5/05's (24, `tests/mfa.spec.ts`: the per-profile MFA rule, TOTP enrolment with its recovery
+codes, the challenge, replay and the lock, direct login's `mfa_required`, the admin's status and
+reset through `I/mfa-factors`, and their audit; added 2026-11-18, from its reviewed spec). The p5/05
+cases change only a scratch profile's rule, never the admin's, and reset with a freshly signed-in
+admin.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
@@ -113,6 +118,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/portal-sign-in.spec.ts` | Playwright `request` spec (p5/10) | R1–R13, C1, C2, C4–C9, C11–C13, C15–C17 |
 | `support/recovery.ts` | p5/03: the mailed reset and verification links (Mailpit), the forgot-password request, the claim page's reset, the verification landing and command, `emailVerifiedAt`, userinfo | — |
 | `tests/password-recovery.spec.ts` | Playwright `request` spec (p5/03) | R1–R9, R11–R13, C2–C13, C15 |
+| `support/mfa.ts` | p5/05: TOTP from the enrolment page's seed (RFC 6238), the challenge, enrolment and codes pages, the scratch-profile rule, `I/mfa-factors`, direct login | — |
+| `tests/mfa.spec.ts` | Playwright `request` spec (p5/05) | R1, R2, R4–R9, R11, R14–R17, C2–C4, C6–C17 |
 
 ## Inventory rows
 
@@ -131,6 +138,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/jit-provisioning.spec.ts` | `identity.jit-provisioning` |
 | `tests/portal-sign-in.spec.ts` | `core.identity-data.portal-users`, `identity.magic-link-login` |
 | `tests/password-recovery.spec.ts` | `identity.forgot-password`, `identity.email-verification` |
+| `tests/mfa.spec.ts` | `identity.mfa`, `identity.mfa-admin` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
