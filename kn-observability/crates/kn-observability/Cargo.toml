@@ -57,7 +57,6 @@ kn-nats = { workspace = true, features = ["testing"] }
 kn-service = { workspace = true, features = ["testing"] }
 kn-settings = { workspace = true, features = ["testing"] }
 kn-conformance = { path = "../../../kn-sdk-rust/crates/kn-conformance" }
-promql-parser.workspace = true
 tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 tracing-subscriber.workspace = true
 tracing-subscriber.features = ["fmt", "std"]

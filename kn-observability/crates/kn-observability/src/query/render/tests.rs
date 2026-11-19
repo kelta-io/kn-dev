@@ -289,71 +289,284 @@ mod promql_tests {
     use super::{HOSTILE, scope};
     use crate::query::QueryError;
     use crate::scope::TenantScope;
-    use promql_parser::label::MatchOp;
-    use promql_parser::parser::{self, Expr, LabelModifier, VectorSelector};
+    use std::iter::Peekable;
+    use std::str::Chars;
 
-    /// Every node of `expr`, depth first.
-    fn walk<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
-        out.push(expr);
-        match expr {
-            Expr::Aggregate(agg) => {
-                walk(&agg.expr, out);
-                if let Some(param) = &agg.param {
-                    walk(param, out);
+    // A strict parser of the one PromQL subset C4 allows: `sum by (<labels>) (<expr>)`, a call
+    // `<name>(<args>)`, a number, and a selector `<metric>{<matchers>}` with an optional
+    // `[<n>s|m|h]` range. Anything else (a binary, set or comparison operator, `offset`, `@`,
+    // `without`, a subquery, an unquoted value) is a token or a leftover it refuses, so a query
+    // that parses here has no operator at all.
+
+    #[derive(Debug, Clone, PartialEq)]
+    enum Tok {
+        Ident(String),
+        Str(String),
+        Num(String),
+        Punct(&'static str),
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Op {
+        Equal,
+        NotEqual,
+        Re,
+        NotRe,
+    }
+
+    #[derive(Debug)]
+    struct Matcher {
+        name: String,
+        op: Op,
+        value: String,
+    }
+
+    #[derive(Debug)]
+    struct Selector {
+        metric: String,
+        matchers: Vec<Matcher>,
+    }
+
+    #[derive(Debug)]
+    enum Node {
+        Sum { by: Vec<String>, expr: Box<Node> },
+        Call { name: String, args: Vec<Node> },
+        Selector(Selector),
+        Number,
+    }
+
+    /// A string literal after its opening quote, decoded as Go's `strconv.Unquote` (which
+    /// Prometheus's lexer uses) decodes it.
+    fn literal(chars: &mut Peekable<Chars<'_>>, query: &str) -> String {
+        let mut out = String::new();
+        loop {
+            match chars
+                .next()
+                .unwrap_or_else(|| panic!("an open literal: {query}"))
+            {
+                '"' => return out,
+                '\\' => match chars.next().expect("an escape") {
+                    '\\' => out.push('\\'),
+                    '"' => out.push('"'),
+                    'n' => out.push('\n'),
+                    'r' => out.push('\r'),
+                    't' => out.push('\t'),
+                    'u' => {
+                        let hex: String = (0..4).map(|_| chars.next().unwrap()).collect();
+                        out.push(char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap());
+                    }
+                    other => panic!("an escape Prometheus reads otherwise: \\{other} in {query}"),
+                },
+                c => {
+                    assert!(!c.is_control(), "a raw control character in {query:?}");
+                    out.push(c);
                 }
             }
-            Expr::Unary(unary) => walk(&unary.expr, out),
-            Expr::Binary(binary) => {
-                walk(&binary.lhs, out);
-                walk(&binary.rhs, out);
-            }
-            Expr::Paren(paren) => walk(&paren.expr, out),
-            Expr::Subquery(sub) => walk(&sub.expr, out),
-            Expr::Call(call) => {
-                for arg in &call.args.args {
-                    walk(arg, out);
-                }
-            }
-            _ => {}
         }
     }
 
-    fn selectors<'a>(nodes: &[&'a Expr]) -> Vec<&'a VectorSelector> {
+    fn tokens(query: &str) -> Vec<Tok> {
+        let mut out = Vec::new();
+        let mut chars = query.chars().peekable();
+        while let Some(c) = chars.next() {
+            match c {
+                ' ' => {}
+                '"' => out.push(Tok::Str(literal(&mut chars, query))),
+                '{' => out.push(Tok::Punct("{")),
+                '}' => out.push(Tok::Punct("}")),
+                '(' => out.push(Tok::Punct("(")),
+                ')' => out.push(Tok::Punct(")")),
+                '[' => out.push(Tok::Punct("[")),
+                ']' => out.push(Tok::Punct("]")),
+                ',' => out.push(Tok::Punct(",")),
+                '=' | '!' => {
+                    let op = match (c, chars.peek()) {
+                        ('=', Some('~')) => "=~",
+                        ('!', Some('~')) => "!~",
+                        ('!', Some('=')) => "!=",
+                        ('=', Some('=')) => panic!("a comparison operator in {query}"),
+                        ('=', _) => "=",
+                        _ => panic!("a bare ! in {query}"),
+                    };
+                    if op.len() == 2 {
+                        chars.next();
+                    }
+                    out.push(Tok::Punct(op));
+                }
+                c if c.is_ascii_digit() => {
+                    let mut number = c.to_string();
+                    while let Some(&d) = chars.peek() {
+                        if !(d.is_ascii_digit() || d == '.') {
+                            break;
+                        }
+                        number.push(d);
+                        chars.next();
+                    }
+                    out.push(Tok::Num(number));
+                }
+                c if c.is_ascii_alphabetic() || c == '_' || c == ':' => {
+                    let mut ident = c.to_string();
+                    while let Some(&d) = chars.peek() {
+                        if !(d.is_ascii_alphanumeric() || d == '_' || d == ':') {
+                            break;
+                        }
+                        ident.push(d);
+                        chars.next();
+                    }
+                    out.push(Tok::Ident(ident));
+                }
+                other => panic!("{other:?} is outside the subset: {query}"),
+            }
+        }
+        out
+    }
+
+    struct Parser<'a> {
+        toks: Vec<Tok>,
+        at: usize,
+        query: &'a str,
+    }
+
+    impl Parser<'_> {
+        fn next(&mut self) -> Tok {
+            let tok = self
+                .toks
+                .get(self.at)
+                .cloned()
+                .unwrap_or_else(|| panic!("a query cut short: {}", self.query));
+            self.at += 1;
+            tok
+        }
+
+        fn peek(&self) -> Option<&Tok> {
+            self.toks.get(self.at)
+        }
+
+        fn expect(&mut self, punct: &'static str) {
+            let tok = self.next();
+            assert_eq!(tok, Tok::Punct(punct), "{}", self.query);
+        }
+
+        fn ident(&mut self) -> String {
+            match self.next() {
+                Tok::Ident(name) => name,
+                other => panic!("{other:?} where a name goes: {}", self.query),
+            }
+        }
+
+        fn expr(&mut self) -> Node {
+            match self.next() {
+                Tok::Num(_) => Node::Number,
+                Tok::Ident(name) if name == "sum" => {
+                    assert_eq!(self.ident(), "by", "only `sum by`: {}", self.query);
+                    self.expect("(");
+                    let mut by = vec![self.ident()];
+                    while self.peek() == Some(&Tok::Punct(",")) {
+                        self.next();
+                        by.push(self.ident());
+                    }
+                    self.expect(")");
+                    self.expect("(");
+                    let expr = Box::new(self.expr());
+                    self.expect(")");
+                    Node::Sum { by, expr }
+                }
+                Tok::Ident(name) if self.peek() == Some(&Tok::Punct("(")) => {
+                    self.next();
+                    let mut args = vec![self.expr()];
+                    while self.peek() == Some(&Tok::Punct(",")) {
+                        self.next();
+                        args.push(self.expr());
+                    }
+                    self.expect(")");
+                    Node::Call { name, args }
+                }
+                Tok::Ident(metric) => {
+                    self.expect("{");
+                    let mut matchers = Vec::new();
+                    loop {
+                        let name = self.ident();
+                        let op = match self.next() {
+                            Tok::Punct("=") => Op::Equal,
+                            Tok::Punct("!=") => Op::NotEqual,
+                            Tok::Punct("=~") => Op::Re,
+                            Tok::Punct("!~") => Op::NotRe,
+                            other => panic!("{other:?} where a matcher goes: {}", self.query),
+                        };
+                        let Tok::Str(value) = self.next() else {
+                            panic!("an unquoted value: {}", self.query)
+                        };
+                        matchers.push(Matcher { name, op, value });
+                        match self.next() {
+                            Tok::Punct(",") => {}
+                            Tok::Punct("}") => break,
+                            other => panic!("{other:?} in a selector: {}", self.query),
+                        }
+                    }
+                    if self.peek() == Some(&Tok::Punct("[")) {
+                        self.next();
+                        assert!(matches!(self.next(), Tok::Num(_)), "{}", self.query);
+                        let unit = self.ident();
+                        assert!(matches!(unit.as_str(), "s" | "m" | "h"), "{}", self.query);
+                        self.expect("]");
+                    }
+                    Node::Selector(Selector { metric, matchers })
+                }
+                other => panic!("{other:?} where an expression goes: {}", self.query),
+            }
+        }
+    }
+
+    /// `query` parsed whole: a leftover token (`or`, `offset`, `+`, …) is refused.
+    fn parse(query: &str) -> Node {
+        let mut parser = Parser {
+            toks: tokens(query),
+            at: 0,
+            query,
+        };
+        let node = parser.expr();
+        assert_eq!(parser.at, parser.toks.len(), "a leftover in {query}");
+        node
+    }
+
+    /// Every node of `node`, depth first.
+    fn walk<'a>(node: &'a Node, out: &mut Vec<&'a Node>) {
+        out.push(node);
+        match node {
+            Node::Sum { expr, .. } => walk(expr, out),
+            Node::Call { args, .. } => args.iter().for_each(|arg| walk(arg, out)),
+            Node::Selector(_) | Node::Number => {}
+        }
+    }
+
+    fn selectors<'a>(nodes: &[&'a Node]) -> Vec<&'a Selector> {
         nodes
             .iter()
             .filter_map(|node| match node {
-                Expr::VectorSelector(vs) => Some(vs),
-                Expr::MatrixSelector(ms) => Some(&ms.vs),
+                Node::Selector(selector) => Some(selector),
                 _ => None,
             })
             .collect()
     }
 
-    /// The checks C4 makes of every rendered query, with a real PromQL parser.
+    /// The checks C4 makes of every rendered query.
     fn check(query: &str, scope: &TenantScope) {
-        let expr = parser::parse(query).unwrap_or_else(|e| panic!("{e}: {query}"));
+        let expr = parse(query);
         let mut nodes = Vec::new();
         walk(&expr, &mut nodes);
         let tenant = scope.tenant_text();
         let found = selectors(&nodes);
         assert!(!found.is_empty(), "{query}");
         for selector in found {
-            let matchers = &selector.matchers.matchers;
-            assert!(selector.matchers.or_matchers.is_empty(), "{query}");
-            assert!(
-                selector.offset.is_none() && selector.at.is_none(),
-                "{query}"
-            );
-            let first: Vec<&promql_parser::label::Matcher> = matchers
-                .iter()
-                .filter(|m| m.name != "__name__")
-                .take(2)
-                .collect();
-            assert_eq!(first[0].name, promql::TENANT, "{query}");
-            assert!(matches!(first[0].op, MatchOp::Equal), "{query}");
-            assert_eq!(first[0].value, tenant, "{query}");
-            assert_eq!(first[1].name, promql::ENTRY, "{query}");
-            assert_eq!(first[1].value, "true", "{query}");
+            assert!(!selector.metric.is_empty(), "{query}");
+            let matchers = &selector.matchers;
+            assert!(matchers.len() >= 2, "{query}");
+            assert_eq!(matchers[0].name, promql::TENANT, "{query}");
+            assert_eq!(matchers[0].op, Op::Equal, "{query}");
+            assert_eq!(matchers[0].value, tenant, "{query}");
+            assert_eq!(matchers[1].name, promql::ENTRY, "{query}");
+            assert_eq!(matchers[1].op, Op::Equal, "{query}");
+            assert_eq!(matchers[1].value, "true", "{query}");
             // No other matcher names the tenant.
             assert_eq!(
                 matchers.iter().filter(|m| m.name == promql::TENANT).count(),
@@ -363,27 +576,38 @@ mod promql_tests {
         }
         for node in &nodes {
             match node {
-                Expr::Aggregate(agg) => {
-                    assert_eq!(agg.op.to_string(), "sum", "{query}");
-                    match &agg.modifier {
-                        Some(LabelModifier::Include(labels)) => {
-                            assert_eq!(labels.labels[0], promql::TENANT, "{query}");
-                        }
-                        other => {
-                            panic!("not `sum by ({}, …)`: {other:?} in {query}", promql::TENANT)
-                        }
-                    }
-                }
-                Expr::Call(call) => assert!(
-                    matches!(call.func.name, "rate" | "increase" | "histogram_quantile"),
+                Node::Sum { by, .. } => assert_eq!(by[0], promql::TENANT, "{query}"),
+                Node::Call { name, .. } => assert!(
+                    matches!(name.as_str(), "rate" | "increase" | "histogram_quantile"),
                     "{query}"
                 ),
-                Expr::Binary(_) | Expr::Subquery(_) | Expr::Unary(_) => {
-                    panic!("an operator: {query}")
-                }
-                _ => {}
+                Node::Selector(_) | Node::Number => {}
             }
         }
+    }
+
+    #[test]
+    fn the_subset_parser_refuses_operators() {
+        for query in [
+            "m{a=\"b\"} or vector(1)",
+            "sum by (a) (m{a=\"b\"}) / 2",
+            "m{a=\"b\"} offset 5m",
+            "m{a=\"b\"} @ 100",
+            "sum without (a) (m{a=\"b\"})",
+            "m{a=\"b\"}[5m:1m]",
+            "m{a=b}",
+            "-m{a=\"b\"}",
+            "m{a==\"b\"}",
+        ] {
+            assert!(
+                std::panic::catch_unwind(|| parse(query)).is_err(),
+                "{query} parsed"
+            );
+        }
+        assert!(matches!(
+            parse("histogram_quantile(0.5, sum by (a, le) (increase(m{a=\"b\"}[60s])))"),
+            Node::Call { .. }
+        ));
     }
 
     fn rendered(scope: &TenantScope, filters: Filters<'_>) -> Vec<String> {
@@ -442,12 +666,11 @@ mod promql_tests {
                     for query in rendered(&scope, filters) {
                         check(&query, &scope);
                         // The hostile value is one literal of one matcher, nothing else.
-                        let expr = parser::parse(&query).unwrap();
+                        let expr = parse(&query);
                         let mut nodes = Vec::new();
                         walk(&expr, &mut nodes);
                         for selector in selectors(&nodes) {
                             let values: Vec<&str> = selector
-                                .matchers
                                 .matchers
                                 .iter()
                                 .filter(|m| m.name == promql::ROUTE || m.name == promql::METHOD)
@@ -540,24 +763,17 @@ mod promql_tests {
     fn own_routes_are_left_out_unless_named() {
         let scope = scope();
         let all = promql::selector(&scope, "m", Filters::default()).unwrap();
-        let expr = parser::parse(&all).unwrap();
-        let Expr::VectorSelector(vs) = expr else {
+        let Node::Selector(selector) = parse(&all) else {
             panic!("{all}")
         };
-        let route = vs
-            .matchers
+        let route = selector
             .matchers
             .iter()
             .find(|m| m.name == promql::ROUTE)
             .unwrap();
-        match &route.op {
-            MatchOp::NotRe(re) => {
-                assert!(re.is_match("module.kn-observability.metrics-summary"));
-                assert!(!re.is_match("module.kn-observabilityXmetrics"));
-                assert!(!re.is_match("core.api"));
-            }
-            other => panic!("{other:?}"),
-        }
+        assert_eq!(route.op, Op::NotRe, "{all}");
+        // The decoded regex: escaped dots, so only the module's own route ids match.
+        assert_eq!(route.value, "module\\.kn-observability\\..*", "{all}");
         let named = promql::selector(
             &scope,
             "m",

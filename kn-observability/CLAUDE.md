@@ -60,7 +60,8 @@ are added with the slice; a PR that touches them waits for Craig's review.
 - **A backend failure is `424`**, never an empty list or zeros (`meta.backend` names it:
   `traces`, `logs` or `metrics`).
 - **PromQL never aggregates the tenant away.** A new metrics query is a new renderer function with
-  a case in `render/tests.rs`'s `promql_tests`, which parse every query with `promql-parser`.
+  a case in `render/tests.rs`'s `promql_tests`, whose strict parser of the allowed subset
+  refuses any operator.
 
 ## Tests
 
