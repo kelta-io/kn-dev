@@ -976,6 +976,10 @@ against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
 planned, 2026-11-17), SCIM, environments, data-ops, external data. Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
+- Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–15, their
+  order and design calls. Sandboxes, bulk jobs and API operations are core features, not modules;
+  telehealth, alerting, support and campaigns are out-of-tree module repos. Q1–Q4 wait for Craig:
+  which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
 
 **Phase 7 — Tenant migration, one tenant at a time** (it starts once a tenant's used features
 exist, from the end of Phase 3 at the earliest)

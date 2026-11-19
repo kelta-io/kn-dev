@@ -27,6 +27,7 @@ is changed in the spec with a note, in the same PR.
 | [p3](p3/README.md) | 01–16 automation: jobs, flows, approvals, vault, git connector | ✅ built; closed 2026-11-12 by Craig's decision without a passing gate (tag `phase-3`) |
 | [p4](p4/README.md) | 01–15 module host v2 and SDKs: registry, install by URL with consent, invocation, events, module routes and UI (isolated for URL installs), `kn-module`, `kn-conformance`, the wasm runtime, kn-billing | ⚪ slice list drafted (2026-11-11); Q1–Q3 decided; auto-approved (Craig) |
 | [p5](p5/README.md) | 01–23 platform modules: identity complete (sign-in methods, federation and JIT, MFA, recovery, connected apps and consent, portal), delegated tokens, kn-notify complete, kn-mcp, kn-observability, kn-cli | ⚪ slice list approved (2026-11-14); Q1–Q6 decided as recommended |
+| [p6](p6/README.md) | 01–15 tenant modules: record shares, kn-telehealth, kn-alerting, sandboxes, kn-files attachments, kn-support, kn-campaigns, bulk record jobs, API operations, per-module gates | ⚪ slice list drafted (2026-11-19); Q1–Q4 for Craig |
 | [p8](p8/README.md) | enhancements: 01 tenant database | 🟡 spec reviewed |
 | ops | [homelab staging](ops/homelab-staging.md): the Phase 1 platform, split topology, on the homelab cluster | 🔵 Building |
 | ops | [acceptance in kn-dev](ops/acceptance-in-kn-dev.md): no compatibility with today's Kelta; the Kelta Next suites and the gate tooling move from kn-acceptance into kn-dev | 🟡 Cut over |

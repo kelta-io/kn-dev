@@ -1459,7 +1459,8 @@
     - "harness:RecordShareWideningScenarioTest#*"
     - "kn-acc:api/tests/harness/record-share.spec.ts"
     - "kn-acc:authz/tests/record-shares.spec.ts"
-  notes: ""
+  notes: |
+    planned: slice p6/01
 
 - id: core.authz.delegated-admin
   name: "Delegated administration scopes"
@@ -4800,6 +4801,7 @@
     finding: zero e2e coverage of files — the e2e stack has no object store (ROADMAP gap list).
     planned: platform/ — files on Garage: presigned upload, finalize, delete
     Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
+    planned: slice p6/08
 
 - id: files.notes
   name: "Record notes"
@@ -5707,7 +5709,7 @@
     - "kn-acc:ui/tests/end-user/chat-console.spec.ts"
   notes: |
     Module collections adopt the existing chat tables at cutover. NATS/WS events carry ids only, never the body.
-    planned: slice p6
+    planned: slice p6/02
 
 - id: telehealth.scheduling
   name: "Appointment scheduling and visit links"
@@ -5745,7 +5747,7 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › POST /api/telehealth/appointments/{id}/complete"
     - "kn-acc:ui/tests/end-user/scheduling.spec.ts"
   notes: |
-    planned: slice p6
+    planned: slice p6/03
 
 - id: telehealth.provider-availability
   name: "Provider availability rules (self-service)"
@@ -5769,7 +5771,7 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › PUT /api/telehealth/availability/me"
     - "kn-acc:ui/tests/end-user/provider-availability.spec.ts"
   notes: |
-    planned: slice p6
+    planned: slice p6/03
 
 - id: telehealth.reminders
   name: "Appointment reminder sweep"
@@ -5787,7 +5789,7 @@
   tests: []
   notes: |
     finding: reminder offset is not configurable per tenant.
-    planned: slice p6
+    planned: slice p6/03
 
 - id: telehealth.video
   name: "Video visits (LiveKit tokens, webhooks, consent, visit page)"
@@ -5828,7 +5830,7 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › POST /api/telehealth/appointments/{id}/video-token"
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
-    planned: slice p6
+    planned: slice p6/04
 
 - id: telehealth.archival
   name: "Encounter archival, legal hold and retention purge"
@@ -5893,7 +5895,7 @@
   tests:
     - "harness:WatchModelScenarioTest#*"
   notes: |
-    planned: slice p6
+    planned: slice p6/05
 
 - id: alerting.member-watches
   name: "Member watch API (self-scoped)"
@@ -5924,7 +5926,7 @@
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: watches › POST /api/watches"
   notes: |
     Foreign id → 404. Security — not auto-merged.
-    planned: slice p6
+    planned: slice p6/05
 
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
@@ -5945,7 +5947,7 @@
     - ".claude/docs/specs/_archive/consumer-alerting/10-sms-channel.md"
   tests: []
   notes: |
-    planned: slice p6
+    planned: slice p6/06
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
 
 - id: alerting.alert-latency
@@ -6071,7 +6073,8 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/access/{accessId}"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
-  notes: ""
+  notes: |
+    planned: slice p6/09
 
 - id: support.inbound-ingest
   name: "Inbound mail ingest (SES / HMAC webhook, sanitizer)"
@@ -6093,6 +6096,7 @@
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
     finding: no AV scanning of inbound attachments.
+    planned: slice p6/09
 
 - id: support.console
   name: "Support console: threads, replies, assignment"
@@ -6136,6 +6140,7 @@
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
     Human replies carry a VERP token; HTML rendered sandboxed.
+    planned: slice p6/10
 
 - id: support.sla-escalation
   name: "SLA escalation sweep and escalation contacts"
@@ -6159,7 +6164,8 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › GET /api/support/mailboxes/{id}/escalation-contacts"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › POST /api/support/mailboxes/{id}/escalation-contacts"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/escalation-contacts/{contactId}"
-  notes: ""
+  notes: |
+    planned: slice p6/11
 
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
@@ -6181,6 +6187,7 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › GET /api/support/mailboxes/{id}/auto-reply-report"
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
+    planned: slice p6/11
 
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
@@ -6229,6 +6236,7 @@
     - "kn-acc:ui/tests/admin/automation/campaigns.spec.ts"
   notes: |
     Security — not auto-merged.
+    planned: slice p6/12
 
 - id: campaigns.tracking
   name: "Campaign open/click tracking and unsubscribe"
@@ -6272,7 +6280,8 @@
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › DELETE /api/admin/campaigns/suppressions"
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › GET /api/admin/campaigns/suppressions"
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › POST /api/admin/campaigns/suppressions"
-  notes: ""
+  notes: |
+    planned: slice p6/12
 
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
@@ -6342,7 +6351,6 @@
     - "kn-acc:ui/tests/agent-authoring.spec.ts › agent authoring benchmark › dashboard renders all 6 widgets with data and no error state"
   notes: |
     finding: no native dashboard authoring UI (author via tree API / MCP / CLI); `/dashboards` has no setup-hub entry.
-    planned: slice p6
 
 - id: analytics.analytics-hub
   name: "Analytics hub (admin) and end-user analytics viewer"
@@ -6364,8 +6372,7 @@
     - "e2e:end-user/analytics-viewer.spec.ts › *"
     - "kn-acc:ui/tests/admin/reports/analytics.spec.ts"
     - "kn-acc:ui/tests/end-user/analytics-viewer.spec.ts"
-  notes: |
-    planned: slice p6
+  notes: ""
 
 - id: analytics.superset
   name: "Embedded analytics (Superset)"
@@ -6385,8 +6392,7 @@
   usage: { requests30d: 1022, tenantsUsing: null, rowCount: null }
   docs: []
   tests: []
-  notes: |
-    planned: slice p6
+  notes: ""
 
 - id: analytics.capture
   name: "Analytics event capture and retention"
@@ -6411,7 +6417,6 @@
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: alert latency and analytics › POST /api/analytics/events"
   notes: |
     Retention sweep is dry-run by default. Missing: rollups, anonymous ingest, member_id erasure.
-    planned: slice p6
 
 - id: documents.pdf-rendering
   name: "PDF rendering (report PDF export)"
@@ -6552,7 +6557,7 @@
     - "kn-acc:api/tests/endpoints/config-environments.spec.ts › Endpoint index: environments › POST /api/environments/{envId}/refresh"
   notes: |
     finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security — not auto-merged.
-    planned: slice p6
+    planned: slice p6/07
 
 - id: environments.snapshots-diff
   name: "Environment snapshots, diff and test"
@@ -6649,6 +6654,7 @@
     - "kn-acc:ui/tests/admin/bulk-ops/bulk-jobs.spec.ts"
   notes: |
     Writes gated on MANAGE_DATA bypass per-record Cerbos and write-FLS.
+    planned: slice p6/13
 
 - id: dataops.csv-import
   name: "CSV import into a collection"
@@ -6777,6 +6783,7 @@
     - "kn-acc:api/tests/endpoints/config-api-specs.spec.ts › Endpoint index: API specs › POST /api/api-specs/validate"
   notes: |
     planned: api/ — API spec import, validate and browse operations
+    planned: slice p6/14
 
 - id: external-data.materialize
   name: "Materialize collections from OpenAPI operations"
@@ -6812,6 +6819,7 @@
   tests: []
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
+    planned: slice p6/14
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
