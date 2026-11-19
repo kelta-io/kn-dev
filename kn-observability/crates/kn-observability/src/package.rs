@@ -147,7 +147,17 @@ mod tests {
         assert_eq!(packed.package_bytes(), PACKAGE);
         let routes = packed.module_routes().unwrap().unwrap();
         let keys: Vec<&str> = routes.routes.iter().map(|r| r.key.as_str()).collect();
-        assert_eq!(keys, ["requests", "request", "logs"]);
+        assert_eq!(
+            keys,
+            [
+                "requests",
+                "request",
+                "logs",
+                "metrics-summary",
+                "metrics-series",
+                "metrics-endpoints"
+            ]
+        );
         // C22: the bundle is the one the registered manifest pins, and what the module serves.
         let registered: serde_json::Value = serde_json::from_slice(MANIFEST).unwrap();
         assert_eq!(packed.manifest()["ui"], registered["ui"]);

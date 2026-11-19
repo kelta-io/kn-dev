@@ -2039,6 +2039,8 @@ fn the_notify_conformance_replica_shares_no_state_with_the_platform() {
 /// digest (distribution.yaml `infrastructure.lgtm`), publishing no port. Only the Phase 5 test
 /// overlays include it, and only they set `OTEL_EXPORTER_OTLP_ENDPOINT`, to it, on platform
 /// services alone: no dev or install stack exports telemetry, and nothing else writes to it.
+/// Spec p5/18 C2, C19, C23: its Tempo runs `compose/lgtm/tempo.yaml`'s span metrics, and its
+/// Prometheus is in the healthcheck.
 #[test]
 fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
     const FILE: &str = "compose/lgtm.yaml";
@@ -2065,6 +2067,61 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
     assert!(
         shared["services"][SERVICE].get("ports").is_none(),
         "{FILE}: no published port"
+    );
+    // Spec p5/18 C2, C19: Tempo runs the stack's span metrics config, and Prometheus is ready.
+    let health = shared["services"][SERVICE]["healthcheck"]["test"].to_string();
+    for ready in ["127.0.0.1:3200/ready", "127.0.0.1:3100/ready", "127.0.0.1:9090/-/ready"] {
+        assert!(health.contains(ready), "{FILE}: {ready} in the healthcheck: {health}");
+    }
+    let mounted = shared["services"][SERVICE]["configs"].as_array().unwrap();
+    assert_eq!(mounted.len(), 1, "{FILE}");
+    assert_eq!(mounted[0]["target"], "/otel-lgtm/tempo-config.yaml", "{FILE}");
+    let source = mounted[0]["source"].as_str().unwrap();
+    assert_eq!(shared["configs"][source]["file"], "./lgtm/tempo.yaml", "{FILE}");
+    let tempo = load("compose/lgtm/tempo.yaml");
+    let spans = &tempo["metrics_generator"]["processor"]["span_metrics"];
+    assert_eq!(
+        spans["dimensions"],
+        serde_json::json!([
+            kn_telemetry::tenant::ATTRIBUTE,
+            kn_telemetry::tenant::ENTRY_ATTRIBUTE,
+            "kn.route",
+            "http.request.method",
+            "http.response.status_code"
+        ]),
+        "exactly C2's dimensions"
+    );
+    assert!(
+        spans
+            .get("dimension_mappings")
+            .is_none_or(|m| m.as_array().is_some_and(Vec::is_empty)),
+        "no dimension mappings"
+    );
+    let intrinsic = spans["intrinsic_dimensions"].as_object().unwrap();
+    for name in ["service", "span_name", "span_kind", "status_code", "status_message"] {
+        assert_eq!(
+            intrinsic.get(name),
+            Some(&serde_json::json!(false)),
+            "intrinsic {name} off"
+        );
+    }
+    assert_eq!(
+        spans["filter_policies"],
+        serde_json::json!([{"include": {"match_type": "strict", "attributes": [{"key": "span.kn.entry", "value": true}]}}]),
+        "entry spans only"
+    );
+    assert_eq!(
+        spans["histogram_buckets"].as_array().map(Vec::len),
+        Some(8),
+        "8 latency buckets"
+    );
+    assert_eq!(
+        tempo["overrides"]["defaults"]["metrics_generator"]["processors"],
+        serde_json::json!(["span-metrics"])
+    );
+    assert!(
+        tempo["overrides"]["defaults"]["metrics_generator"]["max_active_series"].is_u64(),
+        "the generator's series are bounded"
     );
 
     for name in compose_files() {

@@ -5383,7 +5383,8 @@
     - "kn-acc:ui/tests/admin/monitoring/metrics.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts"
   notes: |
-    planned: slice p5/18
+    built: slice p5/18 (kn-observability module routes metrics/summary, metrics/series, metrics/endpoints over
+    Tempo's span metrics of the edge's entry spans, PromQL with the tenant matcher first; specs/p5/18-metrics-dashboards.md).
 
 - id: observability.overview
   name: "Monitoring overview"
@@ -5404,7 +5405,8 @@
     - "kn-acc:ui/tests/admin/monitoring/monitoring-overview.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts"
   notes: |
-    planned: slice p5/18
+    built: slice p5/18 (seeded view kn-observability.overview: metric-range, metric-summary, six metric-chart
+    components, two endpoint-table rankings; specs/p5/18-metrics-dashboards.md C17).
 
 - id: observability.endpoint-performance
   name: "Endpoint performance dashboard"
@@ -5423,7 +5425,8 @@
     - "kn-acc:ui/tests/admin/monitoring/endpoint-performance.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts"
   notes: |
-    planned: slice p5/18
+    built: slice p5/18 (seeded view kn-observability.performance: latency chart and endpoint-table by p95;
+    specs/p5/18-metrics-dashboards.md C17).
 
 - id: observability.error-dashboard
   name: "Error dashboard"
@@ -5442,7 +5445,8 @@
     - "kn-acc:ui/tests/admin/monitoring/error-dashboard.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts"
   notes: |
-    planned: slice p5/18
+    built: slice p5/18 (seeded view kn-observability.errors: error summary, error charts, endpoint-table of
+    endpoints with errors; specs/p5/18-metrics-dashboards.md C17).
 
 - id: observability.settings
   name: "Observability settings"
@@ -5466,7 +5470,8 @@
     - "kn-acc:ui/tests/admin/monitoring/observability-settings.spec.ts"
     - "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts"
   notes: |
-    planned: slice p5/18
+    built: slice p5/18 (the observability.metrics.* platform settings beside slice p5/17's observability.*
+    settings; no tenant settings table; specs/p5/18-metrics-dashboards.md C13).
 
 - id: observability.tenant-otlp-export
   name: "Per-tenant OTLP trace export"

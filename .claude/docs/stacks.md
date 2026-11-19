@@ -416,9 +416,20 @@ then `compose.split.p5.yaml` adds `kn-mcp` (`KN_MCP_IMAGE`, listener 8081,
 `kn-mcp=http://kn-mcp:8081/modules/kn-mcp`. Until then the gate's fixtures install kn-mcp only
 where a version is listed (`fixtures.sh` step 9). `scripts/stack-origin.sh` with `KN_PHASE=5` (which
 `fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
-`observability.logs.query-url` = `http://lgtm:3100`, writing nothing when they already hold them.
+`observability.logs.query-url` = `http://lgtm:3100` and (spec p5/18 C19)
+`observability.metrics.query-url` = `http://lgtm:9090`, writing nothing when they already hold them.
 No other file runs `lgtm` or sets the endpoint
 (`kn/tests/compose.rs › lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`).
+
+Spec p5/18 C2, C19 → span metrics: `compose/lgtm.yaml` mounts `compose/lgtm/tempo.yaml` (a security
+path) over the image's Tempo config at `/otel-lgtm/tempo-config.yaml`. It keeps the image's
+settings and adds the `span-metrics` processor only: an include filter on `span.kn.entry = true`,
+the dimensions `kn.tenant.id`, `kn.entry`, `kn.route`, `http.request.method`,
+`http.response.status_code`, every intrinsic dimension off, no dimension mappings, 8 buckets. It
+remote-writes to the image's Prometheus (`http://lgtm:9090`), whose `/-/ready` the healthcheck
+waits for. The image's Prometheus also takes the services' own OTLP metrics, so the test stack
+meets C23's separate org only in that those carry no `kn_tenant_id`; `kn/tests/compose.rs`
+checks the mounted config.
 
 ```bash
 docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \

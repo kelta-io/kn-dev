@@ -1,6 +1,7 @@
 # P5.18 — kn-observability: metrics and dashboards
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
+> **Status:** 🔵 Built, in review (implementer, 2026-11-19; the build's departures are §10).
+> Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
 > me"; Q1–Q3 taken as recommended, §5), given after the reviewer bot's review: its 16 findings
 > are answered in §9. **Security slice for its spec:** it adds a tenant read path (the metrics
 > queries, C3–C6) to 17's query port, changes kn-edge's entry span (C1) and kn-telemetry's tenant
@@ -17,7 +18,7 @@
 >
 > **Repos:** kn-dev only: `kn-observability/`, `kn-edge/`, `kn-sdk-rust/`, `kn-protocol/`, `compose/`, `scripts/`, `.github/`,
 > `acceptance/platform-modules/`. **Extractor session:** the p5/18 extractor session, 2026-11-18.
-> **Implementer session:** not yet.
+> **Implementer session:** the p5/18 implementer session, 2026-11-19.
 > **Reference:** `kelta-io/kelta` at `2a24658`. Trust the code at that SHA over any doc. It shows the
 > jobs, not the shapes: Java compatibility is dropped (Craig, 2026-11-02).
 
@@ -306,3 +307,35 @@ taken; finding 4's per-backend credential is an accepted risk.
 | 14 | minor: exposure, guards, `page[size]` on `/api/admin/settings` | C13 states `exposure: "platform"` and the guards; the case drops `page[size]` |
 | 15 | minor: isolation covers one route and direction | The case takes tenant A's count before and after the bursts and reads the series route too; `› requests to no tenant are never counted` sends a burst to an unknown slug |
 | 16 | minor: status set before the review | The status records Craig's instruction as given to this session (dated 2026-11-19 there) and that it was applied after this review |
+
+## 10. As built
+
+The build follows the spec; where it had to choose, it chose as follows.
+
+- **The metric probe (C22)** asks `GET /api/v1/label/__name__/values` with `match[]` set to the
+  metric, over the metrics max range, not `/api/v1/metadata`: Prometheus keeps no metadata for
+  remote-written series, so the metadata endpoint answers empty for span metrics that are there.
+  Only a found metric is cached, for 60 s, keyed by URL, org and name, so a settings change or a
+  fix of the generator is seen at once.
+- **The missing metric's live check** is part of `lgtm_it::metrics_are_per_tenant_against_the_real_backends`
+  (it renames `observability.metrics.calls-metric` and expects `424 … metric-missing`), not a test
+  of its own: one LGTM container per run.
+- **The concurrency slot (C3)** waits at most `observability.query.timeout-ms` for a free slot,
+  then answers `424 TELEMETRY_UNAVAILABLE`.
+- **Partial data (C6)** is a Prometheus warning that contains `partial` or `truncat` (case
+  insensitive); other warnings are ignored.
+- **Latency with no requests (C7)**: every latency value, the average included, is `null` when
+  the window holds no request.
+- **The test Tempo config** (`compose/lgtm/tempo.yaml`) runs the `span-metrics` processor only:
+  the image's `service-graphs` processor is dropped, since its series carry no tenant label.
+- **C23 in the test stack.** The image's Prometheus also takes the services' own OTLP metrics, so
+  the test stack has no separate org for span metrics; those series carry no `kn_tenant_id`, so no
+  tenant reads them. Staging and production apply C23 in full.
+- **The extra test** `query::prometheus::tests::probe_is_cached_once_found` covers the probe cache.
+- **The UI.** The endpoint table's links set `range=custom` with the table's `from` and `to`, so
+  the request log opens on the same range. The overview's "see all" links are a `kn.section` with
+  a `kn.action-button` that opens the full page by route name; the button labels are literal
+  English in the view's props, not `module.kn-observability.*` messages. `@kn/shell-api`'s `Navigation` type has
+  no `query` member, so the table passes the query through a typed variable; adding `query` to
+  `Navigation` is a shell-api change left for its own slice.
+

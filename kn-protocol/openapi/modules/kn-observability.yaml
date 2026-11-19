@@ -1,12 +1,12 @@
-# kn-observability's module routes (kn-dev spec p5/17 C13): the request log, a request's spans and
-# the log viewer. Served by the edge at `/{slug}/modules/kn-observability/…` to every tenant (C20),
+# kn-observability's module routes (kn-dev spec p5/17 C13, p5/18 C8): the request log, a request's
+# spans, the log viewer and the metrics (summary, series, endpoints). Served by the edge at `/{slug}/modules/kn-observability/…` to every tenant (C20),
 # each call checked for `KN_OBSERVABILITY__READ` (C24) and forwarded by core as a signed native
 # route call. JSON:API 1.1 documents (rule 2); the routes are module routes, not `/api/**`, so the
 # JSON:API lint does not list them. Errors are the JSON:API error document (`errors.yaml`).
 openapi: 3.1.0
 info:
   title: Kelta Next observability
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Every query is scoped to the caller's tenant by the module itself: the tenant is the signed
     call's, never a parameter, and every backend row is checked against it again (C11, C15).
@@ -17,7 +17,14 @@ info:
     value is `400 INVALID_FILTER` with `source.parameter`; any other or repeated parameter is
     `400 INVALID_QUERY`. `links.next` carries an opaque cursor bound to the filters and the range
     (C17). A backend failure is `424` (`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED`,
-    `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend`), never an empty list.
+    `TELEMETRY_ANSWER_TOO_LARGE`, `meta.backend` `traces`, `logs` or `metrics`), never an empty list.
+
+    The metrics routes (kn-dev spec p5/18 C8) read span metrics over the edge's entry spans from the
+    metrics store, the tenant matcher first in every selector (C4); their range cap is
+    `observability.metrics.max-range-hours`. Every answer's `meta` holds `sampleRatio`, `from` and
+    `to` (the range as aligned: to the step for a series, to the minute otherwise; RFC 3339, UTC,
+    seconds). A metrics store without the span metrics is `424 TELEMETRY_QUERY_FAILED` with
+    `meta.reason` `metric-missing` (C22): never zeros.
 servers:
   - url: /{tenantSlug}/modules/kn-observability
     variables:
@@ -34,7 +41,7 @@ paths:
       parameters:
         - { $ref: '#/components/parameters/from' }
         - { $ref: '#/components/parameters/to' }
-        - { name: 'filter[method]', in: query, required: false, schema: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS] } }
+        - { $ref: '#/components/parameters/method' }
         - { name: 'filter[status]', in: query, required: false, schema: { type: string, pattern: '^([1-5]xx|[1-5][0-9][0-9])$' }, description: 'A class `1xx`–`5xx`, or a status 100–599.' }
         - { name: 'filter[path]', in: query, required: false, schema: { type: string, minLength: 1, maxLength: 200 }, description: 'A literal substring of `url.path` (never a pattern).' }
         - { name: 'filter[route]', in: query, required: false, schema: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,199}$' }, description: 'A route id, exact. The module''s own routes (`module.kn-observability.*`) are listed only when this names one.' }
@@ -95,12 +102,75 @@ paths:
               schema: { $ref: '#/components/schemas/logList' }
         '400': { $ref: '#/components/responses/Error' }
         '424': { $ref: '#/components/responses/Error' }
+  /metrics/summary:
+    get:
+      operationId: getMetricSummary
+      summary: The tenant's request counts, errors and latency over a range (spec p5/18 C8).
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/metricFrom' }
+        - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/metricRoute' }
+        - { $ref: '#/components/parameters/method' }
+      responses:
+        '200':
+          description: One `metric-summaries` resource, id `summary`.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/metricSummaryDocument' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /metrics/series:
+    get:
+      operationId: listMetricSeries
+      summary: One metric's time series, one point per step (spec p5/18 C8).
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/metricFrom' }
+        - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/metricRoute' }
+        - { $ref: '#/components/parameters/method' }
+        - { name: 'filter[metric]', in: query, required: true, schema: { enum: [requests, client-errors, server-errors, auth-failures, rate-limited, latency] }, description: 'Anything else, or none, is `400 INVALID_FILTER`.' }
+        - { name: 'filter[quantile]', in: query, required: false, schema: { type: string, pattern: '^(p50|p95|p99)(,(p50|p95|p99))*$' }, description: 'Latency only: a comma list; default all three.' }
+        - { name: 'filter[step]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 86400 }, description: 'Seconds. Default: the smallest of 60, 300, 1800, 7200, 21600, 86400 (at least `observability.metrics.min-step-seconds`) giving at most 360 points. Below the minimum or over 1000 points is `400 STEP_TOO_SMALL` with `meta.minStepSeconds`.' }
+      responses:
+        '200':
+          description: One `metric-series` resource, or one per quantile.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/metricSeriesList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+  /metrics/endpoints:
+    get:
+      operationId: listMetricEndpoints
+      summary: The tenant's endpoints (route and method) with requests in the range (spec p5/18 C8).
+      x-kn-caller: admin
+      parameters:
+        - { $ref: '#/components/parameters/metricFrom' }
+        - { $ref: '#/components/parameters/to' }
+        - { $ref: '#/components/parameters/metricRoute' }
+        - { $ref: '#/components/parameters/method' }
+        - { name: 'filter[hasErrors]', in: query, required: false, schema: { enum: ['true', 'false'] }, description: '`true`: only endpoints with client or server errors.' }
+        - { name: sort, in: query, required: false, schema: { type: string, pattern: '^-?(requests|errors|errorRate|p50|p95|p99|avg|route)$', default: '-requests' }, description: 'A `null` sorts last in both directions; ties by route then method. Another value is `400 INVALID_QUERY`.' }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: The first `page[size]` endpoints; `meta.total` is the number of endpoints. A ranking, so no cursor.
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/metricEndpointList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     bearer: { type: http, scheme: bearer }
   parameters:
     from: { name: 'filter[from]', in: query, required: false, schema: { type: string, format: date-time } }
     to: { name: 'filter[to]', in: query, required: false, schema: { type: string, format: date-time } }
+    method: { name: 'filter[method]', in: query, required: false, schema: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, _OTHER] }, description: '`_OTHER`: any non-standard method (spec p5/18 C1).' }
+    metricFrom: { name: 'filter[from]', in: query, required: false, schema: { type: string, format: date-time }, description: 'Default `filter[to]` − 1 h; at most `observability.metrics.max-range-hours` before `filter[to]`.' }
+    metricRoute: { name: 'filter[route]', in: query, required: false, schema: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,199}$' }, description: 'A route id, exact. The module''s own routes are counted only when this names one.' }
     cursor: { name: 'page[cursor]', in: query, required: false, schema: { type: string, maxLength: 512 }, description: 'Opaque, from `links.next`; bound to the filters and the range (`400 INVALID_FILTER` otherwise).' }
   responses:
     Error:
@@ -203,3 +273,100 @@ components:
         - type: object
           properties:
             data: { type: array, items: { $ref: '#/components/schemas/log' } }
+    latencyMs:
+      type: object
+      required: [avg, p50, p95, p99]
+      description: 'Milliseconds, three decimals; `null` with no requests in the window (C7).'
+      properties:
+        avg: { type: [number, 'null'] }
+        p50: { type: [number, 'null'] }
+        p95: { type: [number, 'null'] }
+        p99: { type: [number, 'null'] }
+    metricMeta:
+      type: object
+      required: [sampleRatio, from, to]
+      properties:
+        sampleRatio: { type: number, minimum: 0, maximum: 1, description: 'Below 1, the counts are of a sample (spec p5/18 Q3).' }
+        from: { type: string, description: 'RFC 3339, UTC, seconds: the aligned start.' }
+        to: { type: string }
+        total: { type: integer, minimum: 0, description: 'Endpoints only: the number of endpoints.' }
+    metricSummaryDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          properties:
+            meta: { $ref: '#/components/schemas/metricMeta' }
+            data:
+              type: object
+              required: [type, id, attributes]
+              properties:
+                type: { const: metric-summaries }
+                id: { const: summary }
+                attributes:
+                  type: object
+                  required: [requests, clientErrors, serverErrors, errorRate, authFailures, rateLimited, latencyMs]
+                  properties:
+                    requests: { type: integer, minimum: 0, description: 'The sum of every status.' }
+                    clientErrors: { type: integer, minimum: 0, description: '`4xx`.' }
+                    serverErrors: { type: integer, minimum: 0, description: '`5xx`.' }
+                    errorRate: { type: [number, 'null'], minimum: 0, maximum: 1, description: '(clientErrors + serverErrors) / requests, 4 decimals; null without requests.' }
+                    authFailures: { type: integer, minimum: 0, description: '`401` and `403`.' }
+                    rateLimited: { type: integer, minimum: 0, description: '`429`.' }
+                    latencyMs: { $ref: '#/components/schemas/latencyMs' }
+    metricSeriesList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            meta: { $ref: '#/components/schemas/metricMeta' }
+            data:
+              type: array
+              items:
+                type: object
+                required: [type, id, attributes]
+                properties:
+                  type: { const: metric-series }
+                  id: { type: string, description: 'The metric, or `latency.<quantile>`.' }
+                  attributes:
+                    type: object
+                    required: [metric, quantile, unit, stepSeconds, points]
+                    properties:
+                      metric: { enum: [requests, client-errors, server-errors, auth-failures, rate-limited, latency] }
+                      quantile: { enum: [p50, p95, p99, null] }
+                      unit: { enum: [requests-per-second, count, ms] }
+                      stepSeconds: { type: integer, minimum: 1 }
+                      points:
+                        type: array
+                        description: 'One per step from `meta.from` to `meta.to`. A count is 0 without requests; a latency is null.'
+                        items:
+                          type: object
+                          required: [at, value]
+                          properties:
+                            at: { type: string }
+                            value: { type: [number, 'null'] }
+    metricEndpointList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            meta: { $ref: '#/components/schemas/metricMeta' }
+            data:
+              type: array
+              items:
+                type: object
+                required: [type, id, attributes]
+                properties:
+                  type: { const: metric-endpoints }
+                  id: { type: string, description: '`<method> <route>`; route `-` when the entry span had none.' }
+                  attributes:
+                    type: object
+                    required: [route, method, requests, clientErrors, serverErrors, errorRate, statuses, latencyMs]
+                    properties:
+                      route: { type: [string, 'null'] }
+                      method: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS, _OTHER] }
+                      requests: { type: integer, minimum: 0 }
+                      clientErrors: { type: integer, minimum: 0 }
+                      serverErrors: { type: integer, minimum: 0 }
+                      errorRate: { type: [number, 'null'], minimum: 0, maximum: 1 }
+                      statuses: { type: object, additionalProperties: { type: integer, minimum: 1 }, description: 'Each `4xx`/`5xx` status with its count.' }
+                      latencyMs: { $ref: '#/components/schemas/latencyMs' }

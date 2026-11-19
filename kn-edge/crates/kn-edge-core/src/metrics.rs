@@ -255,6 +255,17 @@ pub fn method_label(method: &str) -> &'static str {
     }
 }
 
+/// The entry span's `http.request.method` (kn-dev spec p5/18 C1): a standard method, else
+/// OpenTelemetry's `_OTHER`. The method is a span metrics dimension, so a raw method would let
+/// any anonymous caller create series without bound; the raw method of an `_OTHER` request is
+/// not recorded. [`method_label`]'s `other` on the edge's own histogram is unchanged.
+pub fn span_method(method: &str) -> &'static str {
+    match method_label(method) {
+        "other" => "_OTHER",
+        standard => standard,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

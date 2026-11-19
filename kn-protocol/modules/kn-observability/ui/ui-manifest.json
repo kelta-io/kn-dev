@@ -1,26 +1,50 @@
 {
   "exposes": {
+    "kn-observability.endpoint-table": {
+      "export": "endpointTable",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
     "kn-observability.log-list": {
       "export": "logList",
-      "file": "assets/components-ePU9o0ee.js",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-chart": {
+      "export": "metricChart",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-range": {
+      "export": "metricRange",
+      "file": "assets/components-HYXMdLa2.js",
+      "imports": [],
+      "kind": "block"
+    },
+    "kn-observability.metric-summary": {
+      "export": "metricSummary",
+      "file": "assets/components-HYXMdLa2.js",
       "imports": [],
       "kind": "block"
     },
     "kn-observability.request-detail": {
       "export": "requestDetail",
-      "file": "assets/components-ePU9o0ee.js",
+      "file": "assets/components-HYXMdLa2.js",
       "imports": [],
       "kind": "block"
     },
     "kn-observability.request-list": {
       "export": "requestList",
-      "file": "assets/components-ePU9o0ee.js",
+      "file": "assets/components-HYXMdLa2.js",
       "imports": [],
       "kind": "block"
     }
   },
   "files": {
-    "assets/components-ePU9o0ee.js": "sha256-JmoGKubWxJtKQxj4Zgbt8r7F0YLf+w+e5ac3nAlgOng="
+    "assets/components-HYXMdLa2.js": "sha256-ELN5B+nVjpDLp9SwL7OAqvExV5Sm5AbcEHB3eMKwFiE="
   },
   "name": "kn-observability",
   "shared": {
@@ -62,5 +86,5 @@
       "range": "^1.0"
     }
   },
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

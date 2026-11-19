@@ -211,3 +211,172 @@ async fn tenant_matcher_holds_against_the_real_backends() {
             .is_ok()
     );
 }
+
+/// `compose/lgtm/tempo.yaml`: the span metrics generator config the test stacks mount.
+fn tempo_config() -> String {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../compose/lgtm/tempo.yaml");
+    path.canonicalize().unwrap().display().to_string()
+}
+
+/// One entry span of `tenant` on `route` answered `status`, and one non-entry span.
+fn entry_spans(tenant: &str, method: &str, status: i64) -> Value {
+    let now = jiff::Timestamp::now().as_nanosecond();
+    let span = |entry: bool| {
+        let mut attributes = vec![
+            attr(kn_telemetry::tenant::ATTRIBUTE, json!(tenant)),
+            attr("kn.route", json!("core.api")),
+            attr("http.request.method", json!(method)),
+            attr("http.response.status_code", json!(status)),
+        ];
+        if entry {
+            attributes.push(attr("kn.entry", json!(true)));
+        }
+        json!({
+            "traceId": hex(32), "spanId": hex(16), "name": "edge.request", "kind": 2,
+            "startTimeUnixNano": (now - 20_000_000).to_string(), "endTimeUnixNano": now.to_string(),
+            "attributes": attributes,
+        })
+    };
+    json!({"resourceSpans": [{
+        "resource": {"attributes": [attr("service.name", json!("kn-edge"))]},
+        "scopeSpans": [{"spans": [span(true), span(false)]}],
+    }]})
+}
+
+/// Spec p5/18 C2–C5 against the real generator and Prometheus: two tenants' entry spans become
+/// span metrics, each tenant reads only its own, and no hostile filter reaches the other's.
+#[tokio::test]
+#[ignore = "needs docker and the grafana/otel-lgtm image; nightly"]
+async fn metrics_are_per_tenant_against_the_real_backends() {
+    use crate::query::{EndpointFilter, MetricFilter, Range};
+    use crate::settings::{CALLS_METRIC, METRICS_URL};
+    let started = Instant::now();
+    let mount = format!("{}:/otel-lgtm/tempo-config.yaml:ro", tempo_config());
+    let id = docker(&[
+        "run",
+        "-d",
+        "-p",
+        "127.0.0.1::9090",
+        "-p",
+        "127.0.0.1::4318",
+        "-v",
+        &mount,
+        IMAGE,
+    ]);
+    let container = Container(id);
+    let (prometheus, otlp) = (port(&container.0, 9090), port(&container.0, 4318));
+    let http = reqwest::Client::new();
+    let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
+    let backends = backends(&[(METRICS_URL, json!(prometheus))]).await;
+    let (scope_a, scope_b) = (TenantScope::for_tests(a), TenantScope::for_tests(b));
+    let filter = || MetricFilter {
+        range: Range {
+            from: jiff::Timestamp::now()
+                .checked_sub(jiff::SignedDuration::from_hours(1))
+                .unwrap(),
+            to: jiff::Timestamp::now()
+                .checked_add(jiff::SignedDuration::from_mins(1))
+                .unwrap(),
+        },
+        route: None,
+        method: None,
+    };
+    // Send both tenants' requests until tenant a's are counted: a GETs answered 200, b POSTs
+    // answered 401, so a row of the wrong method or status is the other tenant's.
+    loop {
+        assert!(
+            started.elapsed() < DEADLINE,
+            "the span metrics never became queryable"
+        );
+        for (tenant, method, status) in [(a, "GET", 200), (b, "POST", 401)] {
+            let _ = http
+                .post(format!("{otlp}/v1/traces"))
+                .json(&entry_spans(
+                    &tenant.hyphenated().to_string(),
+                    method,
+                    status,
+                ))
+                .send()
+                .await;
+        }
+        let summary = backends.metric_summary(&scope_a, &filter()).await;
+        let other = backends.metric_summary(&scope_b, &filter()).await;
+        if summary.as_ref().is_ok_and(|s| s.counts.requests > 0)
+            && other.as_ref().is_ok_and(|s| s.counts.requests > 0)
+        {
+            let summary = summary.unwrap();
+            assert_eq!(
+                summary.counts.client_errors, 0,
+                "tenant b's 401s are not a's"
+            );
+            assert!(summary.latency.p50.is_some());
+            assert_eq!(
+                other.unwrap().counts.auth_failures,
+                other_requests(&backends, &scope_b, &filter()).await
+            );
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+    let endpoints = backends
+        .metric_endpoints(&scope_a, &EndpointFilter { base: filter() })
+        .await
+        .unwrap();
+    assert!(!endpoints.rows.is_empty());
+    assert!(
+        endpoints
+            .rows
+            .iter()
+            .all(|row| row.method == "GET" && row.counts.errors() == 0)
+    );
+    // Every hostile route or method is one literal: it matches nothing, never b's series.
+    let negate_tenant = format!("core.api\",{}!=\"", kn_telemetry::tenant::LOKI_ATTRIBUTE);
+    for hostile in [
+        "core.api\"} or vector(1) #",
+        negate_tenant.as_str(),
+        "core.api\\",
+        ".*",
+        "\n",
+    ] {
+        for (route, method) in [(Some(hostile), None), (None, Some(hostile))] {
+            let mut base = filter();
+            base.route = route.map(str::to_owned);
+            base.method = method.map(str::to_owned);
+            let summary = backends.metric_summary(&scope_a, &base).await.unwrap();
+            assert_eq!(summary.counts.requests, 0, "{hostile:?}");
+            let rows = backends
+                .metric_endpoints(&scope_a, &EndpointFilter { base })
+                .await
+                .unwrap()
+                .rows;
+            assert!(rows.is_empty(), "{hostile:?}");
+        }
+    }
+    // C22, against the real store: a metric name the generator does not write is reported.
+    let renamed = crate::query::tests::backends(&[
+        (METRICS_URL, json!(prometheus)),
+        (CALLS_METRIC, json!("kn_no_such_calls_total")),
+    ])
+    .await;
+    assert_eq!(
+        renamed
+            .metric_summary(&scope_a, &filter())
+            .await
+            .unwrap_err(),
+        QueryError::MetricMissing
+    );
+}
+
+async fn other_requests(
+    backends: &crate::query::Backends,
+    scope: &TenantScope,
+    filter: &crate::query::MetricFilter,
+) -> u64 {
+    backends
+        .metric_summary(scope, filter)
+        .await
+        .unwrap()
+        .counts
+        .requests
+}

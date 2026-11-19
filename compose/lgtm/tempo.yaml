@@ -1,0 +1,83 @@
+# Tempo's config in the Phase 5 test stacks' LGTM image (kn-dev spec p5/18 C2, C19), mounted over
+# the image's /otel-lgtm/tempo-config.yaml by compose/lgtm.yaml. SECURITY PATH (rule 10,
+# .github/security-paths.yaml): the span metrics generator's dimensions decide what a metric's
+# `kn_tenant_id` label means, so every change here waits for Craig's review.
+#
+# The image's own settings are kept as they are (receivers, ports, storage, the remote write to
+# the image's Prometheus); only `metrics_generator` and its overrides are this stack's (the
+# service-graphs processor is off: nothing reads it, and its series carry no tenant):
+#
+# - span metrics from entry spans only (`span.kn.entry = true`, an include filter policy);
+# - exactly the dimensions kn.tenant.id, kn.entry, kn.route, http.request.method and
+#   http.response.status_code (PromQL labels kn_tenant_id, kn_entry, kn_route,
+#   http_request_method, http_response_status_code), read from span attributes: every intrinsic
+#   dimension off and no dimension mappings. kn-telemetry never puts the tenant or kn.entry on a
+#   resource (spec p5/18 C21), so the generator's fallback to resource attributes finds neither;
+# - 8 latency buckets (5 ms … 10 s): per (tenant, route, method, status) one counter and 11
+#   histogram series;
+# - `max_active_series` bounds the generator; kn-observability's runbook gives the formula.
+#
+# kn/tests/compose.rs (`lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`) checks it.
+server:
+  http_listen_port: 3200
+  grpc_listen_port: 9096
+
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: "127.0.0.1:4417"
+        http:
+          endpoint: "127.0.0.1:4418"
+
+memberlist:
+  bind_addr: [127.0.0.1]
+  bind_port: 7947
+
+querier:
+  frontend_worker:
+    frontend_address: 127.0.0.1:9096
+
+storage:
+  trace:
+    backend: local
+    wal:
+      path: /data/tempo/wal
+    local:
+      path: /data/tempo/blocks
+
+metrics_generator:
+  processor:
+    span_metrics:
+      dimensions:
+        - kn.tenant.id
+        - kn.entry
+        - kn.route
+        - http.request.method
+        - http.response.status_code
+      dimension_mappings: []
+      intrinsic_dimensions:
+        service: false
+        span_name: false
+        span_kind: false
+        status_code: false
+        status_message: false
+      histogram_buckets: [0.005, 0.025, 0.1, 0.25, 0.5, 1, 2.5, 10]
+      filter_policies:
+        - include:
+            match_type: strict
+            attributes:
+              - key: span.kn.entry
+                value: true
+  storage:
+    path: /data/tempo/generator/wal
+    remote_write:
+      - url: http://127.0.0.1:9090/api/v1/write
+        send_exemplars: true
+
+overrides:
+  defaults:
+    metrics_generator:
+      processors: [span-metrics]
+      max_active_series: 200000

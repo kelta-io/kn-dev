@@ -34,3 +34,33 @@ export function useList<T>(
   }, [key]);
   return state;
 }
+
+export type AnswerState<T> = { readonly kind: 'loading' } | Answer<T>;
+
+/** One answer for `query`, refetched when `key` changes, as `useList` (spec p5/18 C15). */
+export function useAnswer<T>(
+  fetch: (query: ReadonlyArray<readonly [string, string]>, signal: AbortSignal) => Promise<Answer<T>>,
+  query: () => ReadonlyArray<readonly [string, string]>,
+  key: string,
+): AnswerState<T> {
+  const [state, setState] = useState<AnswerState<T>>({ kind: 'loading' });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: refetch exactly when the key changes
+  useEffect(() => {
+    const controller = new AbortController();
+    setState({ kind: 'loading' });
+    fetch(query(), controller.signal).then(
+      (answer) => {
+        if (!controller.signal.aborted) {
+          setState(answer);
+        }
+      },
+      () => {
+        if (!controller.signal.aborted) {
+          setState({ kind: 'unavailable' });
+        }
+      },
+    );
+    return () => controller.abort();
+  }, [key]);
+  return state;
+}

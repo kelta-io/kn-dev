@@ -1,0 +1,84 @@
+{
+  "key": "kn-observability.metric-summary",
+  "displayName": "Metrics summary",
+  "description": "The tenant's request count, error rate, errors, auth failures, rate-limited requests and latency over the page's range, as tiles.",
+  "category": "monitoring",
+  "icon": null,
+  "version": "1.0.0",
+  "placements": ["view"],
+  "bundle": null,
+  "authorPermission": null,
+  "codeExport": null,
+  "propsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "tiles": {
+        "title": "Tiles",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "requests",
+            "errorRate",
+            "clientErrors",
+            "serverErrors",
+            "authFailures",
+            "rateLimited",
+            "avg",
+            "p50",
+            "p95",
+            "p99"
+          ]
+        },
+        "minItems": 1,
+        "uniqueItems": true,
+        "default": [
+          "requests",
+          "errorRate",
+          "clientErrors",
+          "serverErrors",
+          "authFailures",
+          "rateLimited",
+          "avg",
+          "p50",
+          "p95",
+          "p99"
+        ],
+        "x-kn-order": 0
+      }
+    }
+  },
+  "events": [],
+  "slots": [],
+  "testIds": {
+    "root": null,
+    "parts": [
+      {
+        "id": "kn-observability-empty",
+        "description": "Shown when the range has no requests."
+      },
+      {
+        "id": "kn-observability-error",
+        "description": "Shown when the query failed for another reason."
+      },
+      {
+        "id": "kn-observability-metric-tile",
+        "description": "One tile; its data-metric attribute names the tile (a value of the tiles prop)."
+      },
+      {
+        "id": "kn-observability-sampled",
+        "description": "The note shown when the trace sample ratio is below 1."
+      },
+      {
+        "id": "kn-observability-unavailable",
+        "description": "Shown when the metrics store is unavailable or refused the query (any 424), distinct from empty."
+      }
+    ]
+  },
+  "a11y": {
+    "pattern": "none",
+    "keyboard": [],
+    "notes": "Every value is text: no markup, Markdown or auto-linking."
+  }
+}

@@ -304,10 +304,14 @@ pub fn init_to(
     })
 }
 
+/// The process's resource: its name and version. Every attribute passes the tenant strip
+/// (kn-dev spec p5/18 C21), so no code path can put a tenant or `kn.entry` on a resource.
 fn resource(service_name: &str, version: &'static str) -> Resource {
     Resource::builder_empty()
-        .with_service_name(service_name.to_owned())
-        .with_attribute(opentelemetry::KeyValue::new("service.version", version))
+        .with_attributes(tenant::resource_attributes(vec![
+            opentelemetry::KeyValue::new("service.name", service_name.to_owned()),
+            opentelemetry::KeyValue::new("service.version", version),
+        ]))
         .build()
 }
 
