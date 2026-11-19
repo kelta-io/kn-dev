@@ -1,6 +1,6 @@
 # P5.05 — MFA: TOTP, recovery codes and admin reset
 
-> **Status:** 🔵 Built, in review (2026-11-18; §10 records the build's departures). Spec reviewed
+> **Status:** ✅ Built ([#668](https://github.com/kelta-io/kn-dev/pull/668); 2026-11-18; §10 records the build's departures). Spec reviewed
 > (Craig, 2026-11-17: "approve everything and continue on the plan"; Phase 5 terms, README →
 > Status). Security slice (README → Security slices): it gets the reviewer
 > bot on this spec, and its code PRs touch kn-identity and kn-core (rule 10), need Craig's review

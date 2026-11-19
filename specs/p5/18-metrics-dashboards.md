@@ -1,6 +1,6 @@
 # P5.18 — kn-observability: metrics and dashboards
 
-> **Status:** 🔵 Built, in review (implementer, 2026-11-19; the build's departures are §10).
+> **Status:** ✅ Built ([#677](https://github.com/kelta-io/kn-dev/pull/677); implementer, 2026-11-19; the build's departures are §10).
 > Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
 > me"; Q1–Q3 taken as recommended, §5), given after the reviewer bot's review: its 16 findings
 > are answered in §9. **Security slice for its spec:** it adds a tenant read path (the metrics

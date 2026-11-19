@@ -1,6 +1,6 @@
 # P5.16 — kn-mcp: automation, search and module actions
 
-> **Status:** 🔵 Built, in review (2026-11-19; the build's departures are §10). Spec reviewed
+> **Status:** ✅ Built ([#681](https://github.com/kelta-io/kn-dev/pull/681); 2026-11-19; the build's departures are §10). Spec reviewed
 > (Craig, 2026-11-19: "continue the plan and approve everything for me"; drafted 2026-11-18). Q1–Q3
 > are decided as recommended under that approval (§5).
 > Security review: this spec amends module-host security paths (kn-core `crates/core-modules/`,
