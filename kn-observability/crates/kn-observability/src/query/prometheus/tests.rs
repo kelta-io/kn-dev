@@ -11,6 +11,7 @@ use crate::test_support::{Recorded, Stub};
 use axum::response::IntoResponse;
 use http::StatusCode;
 use kn_config::Secret;
+use kn_telemetry::tenant::LOKI_ATTRIBUTE as TENANT;
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use url::Url;
@@ -64,7 +65,7 @@ fn store(tenant: String) -> impl Fn(&Recorded) -> axum::response::Response + Sen
         let body = if recorded.path.ends_with("/query_range") {
             let start: i64 = recorded.param("start").unwrap().parse().unwrap();
             matrix(json!([{
-                "metric": {"kn_tenant_id": t},
+                "metric": {TENANT: t},
                 "values": [[start, "2.4"], [start + 60, "NaN"]],
             }]))
         } else if query.starts_with("histogram_quantile") {
@@ -76,57 +77,54 @@ fn store(tenant: String) -> impl Fn(&Recorded) -> axum::response::Response + Sen
             if grouped {
                 vector(json!([
                     series(
-                        json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "GET"}),
+                        json!({TENANT: t, "kn_route": "core.api", "http_request_method": "GET"}),
                         value
                     ),
                     series(
-                        json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "POST"}),
+                        json!({TENANT: t, "kn_route": "core.api", "http_request_method": "POST"}),
                         "NaN"
                     ),
                 ]))
             } else {
-                vector(json!([series(json!({"kn_tenant_id": t}), value)]))
+                vector(json!([series(json!({TENANT: t}), value)]))
             }
         } else if query.contains("http_response_status_code)") {
             if grouped {
                 vector(json!([
                     series(
-                        json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "GET", "http_response_status_code": "200"}),
+                        json!({TENANT: t, "kn_route": "core.api", "http_request_method": "GET", "http_response_status_code": "200"}),
                         "7.6"
                     ),
                     series(
-                        json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "GET", "http_response_status_code": "401"}),
+                        json!({TENANT: t, "kn_route": "core.api", "http_request_method": "GET", "http_response_status_code": "401"}),
                         "2.2"
                     ),
                     series(
-                        json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "POST", "http_response_status_code": "500"}),
+                        json!({TENANT: t, "kn_route": "core.api", "http_request_method": "POST", "http_response_status_code": "500"}),
                         "5"
                     ),
                 ]))
             } else {
                 vector(json!([
                     series(
-                        json!({"kn_tenant_id": t, "http_response_status_code": "200"}),
+                        json!({TENANT: t, "http_response_status_code": "200"}),
                         "7.6"
                     ),
                     series(
-                        json!({"kn_tenant_id": t, "http_response_status_code": "401"}),
+                        json!({TENANT: t, "http_response_status_code": "401"}),
                         "2.2"
                     ),
-                    series(
-                        json!({"kn_tenant_id": t, "http_response_status_code": "500"}),
-                        "5"
-                    ),
+                    series(json!({TENANT: t, "http_response_status_code": "500"}), "5"),
                 ]))
             }
         } else if query.contains("_sum{") {
             vector(json!([series(
-                json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "GET"}),
+                json!({TENANT: t, "kn_route": "core.api", "http_request_method": "GET"}),
                 "1.5"
             )]))
         } else if query.contains("_count{") {
             vector(json!([series(
-                json!({"kn_tenant_id": t, "kn_route": "core.api", "http_request_method": "GET"}),
+                json!({TENANT: t, "kn_route": "core.api", "http_request_method": "GET"}),
                 "10"
             )]))
         } else {
@@ -328,16 +326,16 @@ async fn series_without_the_tenant_are_dropped_and_counted() {
         // A backend that ignores the matchers: every tenant's series, and one with none.
         axum::Json(vector(json!([
             series(
-                json!({"kn_tenant_id": mine, "http_response_status_code": "200"}),
+                json!({TENANT: mine, "http_response_status_code": "200"}),
                 "3"
             ),
             series(
-                json!({"kn_tenant_id": other, "http_response_status_code": "200"}),
+                json!({TENANT: other, "http_response_status_code": "200"}),
                 "1000"
             ),
             series(json!({"http_response_status_code": "200"}), "1000"),
             series(
-                json!({"kn_tenant_id": mine.to_uppercase(), "http_response_status_code": "200"}),
+                json!({TENANT: mine.to_uppercase(), "http_response_status_code": "200"}),
                 "1000"
             ),
         ])))
@@ -362,7 +360,7 @@ fn series_with_invalid_labels_are_dropped() {
         method: true,
         status: true,
     };
-    let ok = json!({"kn_tenant_id": tenant, "kn_route": "core.api", "http_request_method": "_OTHER", "http_response_status_code": "404"});
+    let ok = json!({TENANT: tenant, "kn_route": "core.api", "http_request_method": "_OTHER", "http_response_status_code": "404"});
     let mut bad = Vec::new();
     for (key, value) in [
         ("kn_route", "<script>"),

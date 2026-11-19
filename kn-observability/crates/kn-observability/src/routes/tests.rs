@@ -558,12 +558,13 @@ fn metric_filters_parse_and_refuse() {
         );
     }
     refused_at(series(&[]), "INVALID_FILTER", "filter[metric]");
+    let negate_tenant = format!("core.api\",{}!=\"", kn_telemetry::tenant::LOKI_ATTRIBUTE);
     for (name, value) in [
         ("filter[metric]", "active_requests"),
         ("filter[metric]", "up"),
         ("filter[metric]", ""),
         ("filter[route]", "core.api\"} or vector(1) #"),
-        ("filter[route]", "core.api\",kn_tenant_id!=\""),
+        ("filter[route]", negate_tenant.as_str()),
         ("filter[method]", "GET|POST"),
         ("filter[method]", "GET\"} or {"),
         ("filter[method]", "other"),

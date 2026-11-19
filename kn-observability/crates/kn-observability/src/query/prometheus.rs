@@ -2,7 +2,7 @@
 //! production, the LGTM image's Prometheus in the test stacks). **Security path** (rule 10).
 //!
 //! - Every query is rendered by [`promql`]: the tenant and entry matchers first in every
-//!   selector, `sum by (kn_tenant_id, …)` in every aggregation. There is no query language.
+//!   selector, `sum by (<tenant label>, …)` in every aggregation. There is no query language.
 //! - Every answer series is checked again: a series without the scope's tenant, or with a route,
 //!   method or status outside its syntax, is dropped and counted (C5), never logged.
 //! - Load (C3): at most `observability.metrics.max-concurrent-queries` queries per tenant at a

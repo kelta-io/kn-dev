@@ -69,6 +69,8 @@ kn-outbox = {workspace = true}
 # tests/process.rs: the access token's claims (its `jti`) in the OIDC requests through `kn serve`.
 form_urlencoded = "1"
 kn-db = {workspace = true, features = ["testing"]}
+# tests/compose.rs: the span metrics dimensions are kn-telemetry's attribute names (spec p5/18 C2).
+kn-telemetry = {workspace = true}
 # The test signing keys of JWK_SET.
 kn-identity = {workspace = true, features = ["testing"]}
 # tests/notify.rs: a `Kn-System-Call` signed with the stack's identity key (spec p4/07 C9).

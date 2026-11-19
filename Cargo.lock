@@ -3377,6 +3377,7 @@ dependencies = [
  "kn-observability",
  "kn-outbox",
  "kn-service",
+ "kn-telemetry",
  "p256",
  "rcgen",
  "reqwest",

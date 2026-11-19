@@ -331,9 +331,10 @@ async fn metrics_are_per_tenant_against_the_real_backends() {
             .all(|row| row.method == "GET" && row.counts.errors() == 0)
     );
     // Every hostile route or method is one literal: it matches nothing, never b's series.
+    let negate_tenant = format!("core.api\",{}!=\"", kn_telemetry::tenant::LOKI_ATTRIBUTE);
     for hostile in [
         "core.api\"} or vector(1) #",
-        "core.api\",kn_tenant_id!=\"",
+        negate_tenant.as_str(),
         "core.api\\",
         ".*",
         "\n",

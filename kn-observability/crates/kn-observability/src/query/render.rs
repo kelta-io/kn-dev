@@ -6,9 +6,9 @@
 //!   pipeline stage is `select(...)` of fixed attribute names.
 //! - **LogQL:** the operator's stream selector (a guarded platform setting), then the scope's
 //!   tenant as the first pipeline stage and `kn.visible` as the second; filters follow.
-//! - **PromQL:** every vector selector is `<metric>{kn_tenant_id="<tenant>", kn_entry="true",
+//! - **PromQL:** every vector selector is `<metric>{<tenant label>="<tenant>", kn_entry="true",
 //!   <route matcher>, <filters>}`, the tenant and entry matchers always first; every aggregation
-//!   is `sum by (kn_tenant_id, …)` of a fixed label list; the only functions are `rate`,
+//!   is `sum by (<tenant label>, …)` of a fixed label list; the only functions are `rate`,
 //!   `increase` and `histogram_quantile` of a fixed quantile ([`promql`]).
 //! - **Literals:** every caller string is a double-quoted literal with `\`, `"` and every
 //!   control character escaped; a path is a regex literal with every metacharacter escaped
@@ -425,7 +425,7 @@ pub mod promql {
         Ok(rendered)
     }
 
-    /// `metric{kn_tenant_id="<tenant>", kn_entry="true", <route>, <filters>}`. The module's own
+    /// `metric{<tenant label>="<tenant>", kn_entry="true", <route>, <filters>}`. The module's own
     /// routes are left out (`kn_route!~"module\\.kn-observability\\..*"`) unless `filters.route`
     /// names a route, whose exact matcher replaces that one.
     ///
@@ -463,7 +463,7 @@ pub mod promql {
         out.join(", ")
     }
 
-    /// `sum by (kn_tenant_id, <labels>) (<function>(<selector>[<window>s]))`.
+    /// `sum by (<tenant label>, <labels>) (<function>(<selector>[<window>s]))`.
     pub fn sum(
         function: Function,
         selector: &str,
@@ -480,7 +480,7 @@ pub mod promql {
         )
     }
 
-    /// `histogram_quantile(<q>, sum by (kn_tenant_id, <labels>, le) (increase(<bucket
+    /// `histogram_quantile(<q>, sum by (<tenant label>, <labels>, le) (increase(<bucket
     /// selector>[<window>s])))`: the answer keeps the tenant and `labels`.
     pub fn quantile(
         quantile: Quantile,

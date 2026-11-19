@@ -2083,8 +2083,8 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
     assert_eq!(
         spans["dimensions"],
         serde_json::json!([
-            "kn.tenant.id",
-            "kn.entry",
+            kn_telemetry::tenant::ATTRIBUTE,
+            kn_telemetry::tenant::ENTRY_ATTRIBUTE,
             "kn.route",
             "http.request.method",
             "http.response.status_code"

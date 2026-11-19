@@ -33,7 +33,8 @@ use uuid::Uuid;
 /// The attribute that names a signal's tenant (kn-protocol `docs/telemetry.md`).
 pub const ATTRIBUTE: &str = "kn.tenant.id";
 
-/// The Loki form of [`ATTRIBUTE`] (dots become underscores); stripped as well.
+/// The Loki and Prometheus form of [`ATTRIBUTE`] (dots become underscores): Loki's label and
+/// the span metrics' label (kn-protocol `docs/telemetry.md`); stripped as well.
 pub const LOKI_ATTRIBUTE: &str = "kn_tenant_id";
 
 /// The attribute that marks a log record as visible to its tenant (C7).

@@ -369,7 +369,9 @@ mod promql_tests {
                         Some(LabelModifier::Include(labels)) => {
                             assert_eq!(labels.labels[0], promql::TENANT, "{query}");
                         }
-                        other => panic!("not `sum by (kn_tenant_id, …)`: {other:?} in {query}"),
+                        other => {
+                            panic!("not `sum by ({}, …)`: {other:?} in {query}", promql::TENANT)
+                        }
                     }
                 }
                 Expr::Call(call) => assert!(
@@ -467,7 +469,7 @@ mod promql_tests {
         for query in rendered(&scope, Filters::default()) {
             check(&query, &scope);
             assert!(
-                query.starts_with("sum by (kn_tenant_id")
+                query.starts_with(&format!("sum by ({}", promql::TENANT))
                     || query.starts_with("histogram_quantile("),
                 "{query}"
             );
@@ -475,7 +477,10 @@ mod promql_tests {
         let q = promql::quantile(Quantile::P95, "x{a=\"b\"}", 60, &[Label::Route]);
         assert_eq!(
             q,
-            "histogram_quantile(0.95, sum by (kn_tenant_id, kn_route, le) (increase(x{a=\"b\"}[60s])))"
+            format!(
+                "histogram_quantile(0.95, sum by ({}, kn_route, le) (increase(x{{a=\"b\"}}[60s])))",
+                promql::TENANT
+            )
         );
     }
 
