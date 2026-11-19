@@ -63,7 +63,7 @@ const KEYCLOAK: &str = "keycloak";
 /// stack's kn-core replicas have it from compose.split.p4.test.yaml).
 const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
     ("compose.p5.test.yaml", &[]),
-    ("compose.split.p5.test.yaml", &["kn-identity"]),
+    ("compose.split.p5.test.yaml", &["kn-identity", "kn-notify"]),
 ];
 /// The module fixture's one host and the host entry that resolves it on a local test stack.
 const FIXTURE_HOST: &str = "module-fixture";
@@ -974,13 +974,137 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
             expected,
             "{name} sets {NOTIFY_INTERNAL_URL}"
         );
-        if name != "compose.split.p4.yaml" {
+        if !matches!(name.as_str(), "compose.split.p4.yaml" | "compose.split.p5.yaml") {
             assert!(
                 settings_of(&load(&name), NATIVE_MODULE_URLS).is_empty(),
-                "{name}: only compose.split.p4.yaml sets {NATIVE_MODULE_URLS}; kn serve refuses it"
+                "{name}: only the Phase 4 and 5 split overlays set {NATIVE_MODULE_URLS}; kn serve \
+                 refuses it"
             );
         }
     }
+}
+
+/// Kn-dev spec p5/23 C5: the Phase 5 split stack runs kn-mcp and kn-observability from their pinned
+/// images, each with a migrate one-shot that registers its version after kn-notify's (as `kn
+/// migrate` orders them), before core and the bootstrap start. Both serve their module calls on
+/// 8080 and their health on the probe listener 8081; kn-mcp reaches the platform API at the edge.
+#[test]
+fn the_phase_five_split_stack_serves_kn_mcp_and_kn_observability_by_image() {
+    let five = load("compose.split.p5.yaml");
+    assert_eq!(five["x-kn-phase"], serde_json::json!(5));
+    for (service, variable, after) in [
+        ("kn-observability", "KN_OBSERVABILITY_IMAGE", "kn-notify-migrate"),
+        ("kn-mcp", "KN_MCP_IMAGE", "kn-observability-migrate"),
+    ] {
+        let migrate = format!("{service}-migrate");
+        for name in [service, migrate.as_str()] {
+            let image = five["services"][name]["image"].as_str().unwrap();
+            assert!(image.starts_with(&format!("${{{variable}:?")), "{name}: {image}");
+            assert!(five["services"][name].get("build").is_none(), "{name} builds nothing");
+            assert!(
+                five["services"][name].get("ports").is_none(),
+                "{name} publishes no port"
+            );
+        }
+        assert_eq!(command(&five, &migrate), ["migrate"]);
+        assert_eq!(command(&five, service), ["serve"]);
+        assert_eq!(
+            five["services"][&migrate]["depends_on"][after]["condition"], "service_completed_successfully",
+            "{migrate} runs after {after}"
+        );
+        for waits in ["kn-core", "kn-bootstrap"] {
+            assert_eq!(
+                five["services"][waits]["depends_on"][&migrate]["condition"], "service_completed_successfully",
+                "{waits} starts after {migrate} (spec p4/07 D7)"
+            );
+        }
+        assert_eq!(env(&five, service, "KN_CORE_INTERNAL_URL"), "http://kn-core:8080");
+        assert_eq!(
+            env(&five, service, "KN_MODULE_ISSUER"),
+            "http://app.localhost:${KN_DEV_HTTP_PORT:-8080}/api/modules"
+        );
+        assert!(
+            five["services"][service]["healthcheck"]["test"]
+                .to_string()
+                .contains("http://127.0.0.1:8081/actuator/health/readiness"),
+            "{service}: health on the probe listener"
+        );
+    }
+    assert_eq!(env(&five, "kn-mcp", "KN_MODULE_API_BASE"), "http://kn-edge:8080");
+    assert!(
+        five["services"]["kn-observability"]["environment"]
+            .get("KN_MODULE_API_BASE")
+            .is_none(),
+        "kn-observability calls no platform API"
+    );
+}
+
+/// Kn-dev spec p5/23 C5: the split stack's kn-core replicas serve the same native modules as `kn`
+/// (`kn/src/serve.rs`), each under the same base path, and no Phase 5 file sets
+/// `KN_NOTIFY_INTERNAL_URL`.
+#[test]
+fn both_topologies_serve_the_same_native_modules() {
+    let five = load("compose.split.p5.yaml");
+    let value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
+    let split: Vec<(String, String)> = value
+        .split(',')
+        .map(|entry| {
+            let (id, url) = entry.split_once('=').unwrap();
+            let url = url::Url::parse(url).unwrap();
+            (id.to_owned(), url.path().to_owned())
+        })
+        .collect();
+    let all_in_one = [
+        (kn_notify::package::MODULE_ID, kn_notify::module_calls::BASE_PATH),
+        (kn_identity::BUILD.name, kn_identity::retention::BASE_PATH),
+        (
+            kn_observability::package::MODULE_ID,
+            kn_observability::wiring::BASE_PATH,
+        ),
+        (kn_mcp::package::MODULE_ID, kn_mcp::wiring::BASE_PATH),
+    ]
+    .map(|(id, path)| (id.to_owned(), path.to_owned()));
+    assert_eq!(
+        split, all_in_one,
+        "the split value names kn's native modules, in its order"
+    );
+    // Each one is a service of the split stack, on the port it serves module calls on.
+    let four = load("compose.split.p4.yaml");
+    let four_value = env(&four, "kn-core", "KN_NATIVE_MODULE_URLS");
+    assert!(
+        value.starts_with(&format!("{four_value},")),
+        "Phase 5 extends Phase 4's value"
+    );
+    for (id, port) in [("kn-observability", 8080), ("kn-mcp", 8080)] {
+        assert!(value.contains(&format!("{id}=http://{id}:{port}/modules/{id}")), "{id}");
+        assert!(five["services"].get(id).is_some(), "{id} runs in compose.split.p5.yaml");
+    }
+    for name in compose_files() {
+        let file = load(&name);
+        if file["x-kn-phase"] == serde_json::json!(5) {
+            assert!(
+                settings_of(&file, "KN_NOTIFY_INTERNAL_URL").is_empty(),
+                "{name} sets KN_NOTIFY_INTERNAL_URL"
+            );
+        }
+    }
+}
+
+/// Kn-dev spec p5/23 C5 (spec p5/12 D13): the split stack's kn-notify trusts the bundle of
+/// test-only CAs, which holds the relay stand-in's, and the split test overlay runs the stand-in.
+#[test]
+fn split_kn_notify_mounts_the_test_ca_bundle() {
+    const OVERLAY: &str = "compose.split.p5.test.yaml";
+    let file = load(OVERLAY);
+    assert_eq!(stand_in_ca_config(OVERLAY, &file, "kn-notify"), "test-ca-bundle");
+    assert!(
+        includes(&file).contains(&RELAY_FILE.to_owned()),
+        "{OVERLAY} runs the relay"
+    );
+    assert!(
+        mentions_of(&file, SNS_HOST).is_empty(),
+        "{OVERLAY}: the gate's runner is sns-fixture"
+    );
 }
 
 /// Fault observers extend the Phase1 file, so Phase2 bootstrap additions must be explicit.
@@ -1414,8 +1538,8 @@ fn phase_four_test_overlays_trust_the_bundle_and_resolve_the_fixture() {
 
 /// Spec p5/12 → The relay stand-in: one Phase 5 definition, the platform sink's Mailpit by digest,
 /// SMTP on 587 with STARTTLS and AUTH required (its committed test-only leaf and login), its API
-/// published on loopback only. Only the all-in-one Phase 5 test overlay includes it, and no other
-/// file runs it; its CA permits `mailpit-relay` alone and no key is committed.
+/// published on loopback only. Only the Phase 5 test overlays include it (spec p5/23 C5 adds the
+/// split one), and no other file runs it; its CA permits `mailpit-relay` alone and no key is committed.
 #[test]
 fn only_phase_five_test_stacks_run_the_relay_stand_in() {
     const SERVICE: &str = "mailpit-relay";
@@ -1465,8 +1589,8 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
         }
         assert_eq!(
             runs,
-            name == "compose.p5.test.yaml",
-            "{name}: only the Phase 5 test overlay runs {SERVICE}"
+            PHASE_FIVE_TEST_OVERLAYS.iter().any(|(overlay, _)| *overlay == name),
+            "{name}: only the Phase 5 test overlays run {SERVICE}"
         );
     }
 }
@@ -2050,7 +2174,14 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
         ("compose.p5.test.yaml", &["kn"]),
         (
             "compose.split.p5.test.yaml",
-            &["kn-core", "kn-edge", "kn-identity", "kn-notify"],
+            &[
+                "kn-core",
+                "kn-edge",
+                "kn-identity",
+                "kn-mcp",
+                "kn-notify",
+                "kn-observability",
+            ],
         ),
     ];
     let shared = load(FILE);

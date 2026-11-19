@@ -362,10 +362,11 @@ second Mailpit (the platform sink's image, by digest) that plays a tenant's own 
 API on `127.0.0.1:${KN_DEV_MAILPIT_RELAY_PORT:-8026}`. `scripts/stack-origin.sh` and
 `acceptance/gate/fixtures.sh` with `KN_PHASE=5` add `mailpit-relay:587` to
 `net.egress.allowed-hosts`; `fixtures.sh` also bootstraps the relay tenant `gate-relay`, and
-`acceptance/gate/env.sh kn-platform-modules` hands the suite the relay variables. Only that overlay
-runs it (`kn/tests/compose.rs › only_phase_five_test_stacks_run_the_relay_stand_in`). The split
-stack's Phase 5 test overlay does not run it yet: slice p5/23 adds it there, with the bundle for
-`kn-notify`.
+`acceptance/gate/env.sh kn-platform-modules` hands the suite the relay variables. The split
+stack's Phase 5 test overlay runs it too (spec p5/23 C5) and gives `kn-notify` the bundle
+(`KN_TLS_EXTRA_CA_FILE`, the config `test-ca-bundle`). Only those two overlays run it
+(`kn/tests/compose.rs › only_phase_five_test_stacks_run_the_relay_stand_in`,
+`› split_kn_notify_mounts_the_test_ca_bundle`).
 
 Spec p5/06 → The test IdP: both Phase 5 test overlays include `compose/keycloak.yaml`, Keycloak
 26 (`quay.io/keycloak/keycloak`, by digest) in `start-dev` with everything in memory. It serves
@@ -406,15 +407,22 @@ Spec p5/17 C32, C33 → the telemetry backends: `compose/lgtm.yaml` defines `lgt
 on 3200, Loki on 3100, on the stack's network only, no published port. `compose.p5.test.yaml`
 (all-in-one) and `compose.split.p5.test.yaml` (split, layered after `compose.split.p5.yaml`)
 include it and set `OTEL_EXPORTER_OTLP_ENDPOINT=http://lgtm:4318` on the platform's own services
-only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`). The split stack gets
-`kn-observability` (`KN_OBSERVABILITY_IMAGE`, and its entry in `kn-core`'s `KN_NATIVE_MODULE_URLS`)
-once `distribution.yaml` pins its image: a compose file reads only the variables
-`scripts/distribution.py env` exports. kn-mcp (spec p5/14 C21) waits for its pin the same way:
-then `compose.split.p5.yaml` adds `kn-mcp` (`KN_MCP_IMAGE`, listener 8081,
-`KN_MODULE_API_BASE: http://kn-edge:8080`, the stack's module issuer), `kn-mcp-migrate` after
-`kn-core-migrate`, and the whole `KN_NATIVE_MODULE_URLS` of both `kn-core` replicas with
-`kn-mcp=http://kn-mcp:8081/modules/kn-mcp`. Until then the gate's fixtures install kn-mcp only
-where a version is listed (`fixtures.sh` step 9). `scripts/stack-origin.sh` with `KN_PHASE=5` (which
+only (`kn`; or `kn-core`, `kn-edge`, `kn-identity`, `kn-notify`, `kn-mcp`, `kn-observability`).
+
+Spec p5/23 C5 → the Phase 5 native modules on split: `compose.split.p5.yaml` runs `kn-observability`
+(`KN_OBSERVABILITY_IMAGE`) and `kn-mcp` (`KN_MCP_IMAGE`) by image. Each has a migrate one-shot that
+registers its module version after kn-notify's (`kn-notify-migrate`, then
+`kn-observability-migrate`, then `kn-mcp-migrate`, the order of `kn migrate`), and both `kn-core`
+replicas and `kn-bootstrap` start after them (core reads the distribution versions at startup
+only, spec p4/07 D7). Each serves its module calls on 8080 under `/modules/<id>` and its health on
+the probe listener 8081 (`/actuator/health/readiness`, compose's healthcheck). Both call core at `KN_CORE_INTERNAL_URL=http://kn-core:8080` with the stack's module
+issuer `http://app.localhost:8080/api/modules`; kn-mcp also calls the platform API at
+`KN_MODULE_API_BASE=http://kn-edge:8080` with the caller's delegated token. Both `kn-core` replicas
+get the whole `KN_NATIVE_MODULE_URLS`: Phase 4's kn-notify and kn-identity, then
+`kn-observability=http://kn-observability:8080/modules/kn-observability` and
+`kn-mcp=http://kn-mcp:8080/modules/kn-mcp`, the modules and base paths `kn` serves on its loopback
+(`kn/tests/compose.rs › both_topologies_serve_the_same_native_modules`). The gate's fixtures
+install kn-mcp in tenant A on both topologies (`fixtures.sh` step 9). `scripts/stack-origin.sh` with `KN_PHASE=5` (which
 `fixtures.sh` runs) sets `observability.traces.query-url` = `http://lgtm:3200` and
 `observability.logs.query-url` = `http://lgtm:3100` and (spec p5/18 C19)
 `observability.metrics.query-url` = `http://lgtm:9090`, writing nothing when they already hold them.

@@ -31,9 +31,8 @@
 #   8. the forced-change accounts (../platform/identity-sessions.sh with FORCED_PASSWORD)
 #   9. Phase 5 (spec p5/14 C22): kn-mcp installed in tenant A (or an older install upgraded to
 #      the newest version, spec p5/16 N20), planned then applied with the
-#      plan's digest as tenant A's admin; nothing is written when it is installed. The split
-#      stack runs kn-mcp only once distribution.yaml pins its image, so a split stack that lists
-#      no kn-mcp version is left without the install (the cases install it themselves).
+#      plan's digest as tenant A's admin; nothing is written when it is installed. Both
+#      topologies run kn-mcp (spec p5/23 C5), so a stack that offers no kn-mcp version fails here.
 #
 # KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
@@ -611,9 +610,7 @@ if ((KN_PHASE >= 5)); then
   # upgraded, so its consent carries the newest grants.
   mcp_version="$(jq -r '[.data[]? | select(.attributes.moduleId == "kn-mcp")]
     | sort_by(.attributes.version | split(".") | map(tonumber? // 0)) | last | .id // empty' "$WORK/mcp-versions")"
-  if [[ -z "$mcp_version" && "$KN_GATE_TOPOLOGY" == split && -z "$mcp_install" ]]; then
-    step "the split stack lists no kn-mcp version: no install"
-  elif [[ -n "$mcp_install" && ( -z "$mcp_version" || "$mcp_installed" == "$mcp_version" ) ]]; then
+  if [[ -n "$mcp_install" && ( -z "$mcp_version" || "$mcp_installed" == "$mcp_version" ) ]]; then
     step "kn-mcp is already installed in tenant $TENANT_A at its newest version"
   else
     [[ -n "$mcp_version" ]] || die "tenant $TENANT_A is offered no kn-mcp version"
