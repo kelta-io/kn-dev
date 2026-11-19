@@ -4446,8 +4446,9 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › POST /portal/api/login/verify"
     - "kn-acc:identity/tests/portal.spec.ts › Headless portal login › *"
     - "kn-acc:identity/tests/portal.spec.ts › Portal auth settings › *"
+    - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
-    planned: slice p5/11
+    planned: slice p5/11 (specs/p5/11-headless-portal.md: a portal app's link-code redeemed at /oauth2/token with PKCE; the allowlist is the app's redirectUris)
     Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
     planned: identity/ — headless portal magic-link login for an external frontend
 
@@ -4469,10 +4470,11 @@
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › POST /portal/api/signup"
     - "kn-acc:identity/tests/portal.spec.ts › Bot challenge › *"
     - "kn-acc:identity/tests/portal.spec.ts › Self-signup › *"
+    - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
     Always 202, off by default, seat-capped.
     planned: identity/ — portal self-signup and verification
-    planned: slice p5/11
+    planned: slice p5/11 (specs/p5/11-headless-portal.md: POST I/portal-signups, a PENDING_ACTIVATION user activated verified at redemption)
 
 - id: identity.bot-challenge
   name: "Proof-of-work bot challenge (ALTCHA)"
@@ -4490,9 +4492,10 @@
   tests:
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth portal sign-in › GET /portal/api/challenge"
     - "kn-acc:identity/tests/portal.spec.ts › Bot challenge › *"
+    - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
     planned: identity/ — proof-of-work challenge required on public sign-up
-    planned: slice p5/11
+    planned: slice p5/11 (specs/p5/11-headless-portal.md: POST I/bot-challenges, ALTCHA format, replay in NATS KV)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.connected-app-oauth
