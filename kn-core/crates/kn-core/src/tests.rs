@@ -145,3 +145,69 @@ fn identity_package_policy_keys_are_category_password_policy() {
         serde_json::json!([])
     );
 }
+
+/// Kn-dev spec p5/15 C1: the config types kn-mcp's delegated setup grants open for writing,
+/// derived from the compiled definitions and kn-mcp's manifest. A definition change that moves a
+/// type in or out fails here, so spec p5/15 C1 and kn-mcp's `configuration` doc change with it.
+#[test]
+fn config_types_opened_by_kn_mcps_grants() {
+    use std::collections::BTreeMap;
+    let manifest: serde_json::Value =
+        serde_json::from_str(include_str!("../../../modules/kn-mcp/kn-module.json")).unwrap();
+    let grants: Vec<&str> = manifest["permissions"]["delegated"]["system"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    let types = ConfigTypes::new(Arc::new(crate::wiring::registry().unwrap()));
+    let mut opened: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for t in types.iter() {
+        let spec = &types.collection(&t.name).unwrap().spec;
+        if spec.read_only {
+            continue;
+        }
+        for grant in spec.write_permission.iter().flatten() {
+            if grants.contains(&grant.as_str()) {
+                opened
+                    .entry(grant_name(&grants, grant))
+                    .or_default()
+                    .insert(t.name.as_str());
+            }
+        }
+    }
+    let expected = |names: &[&'static str]| names.iter().copied().collect::<BTreeSet<&str>>();
+    assert_eq!(
+        opened,
+        BTreeMap::from([
+            (
+                "CUSTOMIZE_APPLICATION",
+                expected(&[
+                    "collections",
+                    "field-types",
+                    "fields",
+                    "global-picklists",
+                    "list-views",
+                    "member-quotas",
+                    "message-templates",
+                    "ui-menus",
+                    "ui-messages",
+                    "ui-routes",
+                    "ui-setup-categories",
+                    "ui-slot-assignments",
+                    "ui-themes",
+                    "ui-views",
+                    "validation-rules",
+                ])
+            ),
+            ("MANAGE_WORKFLOWS", expected(&["flow-tools", "flows", "scheduled-jobs"])),
+            ("VIEW_SETUP", expected(&["setting-values"])),
+        ]),
+    );
+    // C7 (a): the one type VIEW_SETUP opens is refused to a delegated caller.
+    assert!(core_authz::delegated::REFUSED_TYPES.contains(&"setting-values"));
+}
+
+fn grant_name<'a>(grants: &[&'a str], grant: &str) -> &'a str {
+    grants.iter().copied().find(|name| *name == grant).unwrap()
+}

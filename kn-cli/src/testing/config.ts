@@ -3,6 +3,7 @@
  * pages and filters, and the plan and apply of the items form. The plan compares each item with
  * the live one by top-level property, as spec p2/31 R12 replaces a whole item; its digest covers
  * the steps, so an apply of other items or deletes, or after another change, is `409 PLAN_STALE`.
+ * An approval (kn-dev spec p5/15 C14) is recorded and answered with a fixed expiry.
  */
 import { createHash } from 'node:crypto';
 
@@ -58,11 +59,15 @@ function digestOf(steps: readonly FakeStep[]): string {
   return createHash('sha256').update(JSON.stringify(steps)).digest('hex');
 }
 
+/** When every approval the fake answers expires. */
+export const APPROVAL_EXPIRES_AT = '2026-11-19T12:15:00Z';
+
 export class FakeConfig {
   types: FakeType[];
   readonly items = new Map<string, Map<string, Record<string, unknown>>>();
   readonly plans: Array<Record<string, unknown>> = [];
   readonly applies: Array<Record<string, unknown>> = [];
+  readonly approvals: Array<Record<string, unknown>> = [];
   /** The digest of each plan answered. */
   readonly digests: string[] = [];
   /** Cascade members a delete of `type/key` takes. */
@@ -234,6 +239,21 @@ export class FakeConfig {
               type: 'config-applies',
               id: 'apply-1',
               attributes: { outcome: 'applied', planDigest: plan.digest },
+            },
+          },
+          201,
+        );
+      }
+      if (rest === '/approvals' && request.method === 'POST') {
+        const attributes = (JSON.parse(await request.text()) as { data: { attributes: Record<string, unknown> } }).data
+          .attributes;
+        this.approvals.push(attributes);
+        return jsonApi(
+          {
+            data: {
+              type: 'config-approvals',
+              id: 'approval-1',
+              attributes: { planDigest: attributes.planDigest, expiresAt: APPROVAL_EXPIRES_AT },
             },
           },
           201,

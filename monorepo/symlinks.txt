@@ -13,6 +13,7 @@ kn-identity/crates/kn-identity-admin/tests/fixtures/modules/kn-notify
 kn-identity/crates/kn-identity/package
 kn-notify/crates/kn-notify/module
 kn-mcp/crates/kn-mcp/module
+kn-mcp/crates/kn-mcp/schemas
 kn-observability/crates/kn-observability/module
 kn-protocol/packages/core/records/components.json
 kn-sdk-rust/crates/kn-audit/catalog/event-types.v1.yaml

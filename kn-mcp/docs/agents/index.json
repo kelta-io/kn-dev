@@ -16,5 +16,41 @@
     "title": "Collection schemas",
     "description": "Reading a collection's JSON Schema: x-kn-type, x-kn-ref, readOnly, required and picklists.",
     "file": "collections.md"
+  },
+  {
+    "topic": "configuration",
+    "title": "Configuration",
+    "description": "The config tools: the types this server's consent opens and what each grant means, item forms, natural keys and separators, plan then apply, digests, destructive steps and approvals, unwritable reasons, both pointer bases and the deadline rule.",
+    "file": "configuration.md"
+  },
+  {
+    "topic": "views",
+    "title": "Views and record pages",
+    "description": "ui-views definitions and record pages, ui-slot-assignments and ui-routes.",
+    "file": "views.md"
+  },
+  {
+    "topic": "list-views",
+    "title": "List views",
+    "description": "list-views: columns, filters, sort, display modes and their fields.",
+    "file": "list-views.md"
+  },
+  {
+    "topic": "menus",
+    "title": "Menus",
+    "description": "ui-menus and the copy, themes and setup categories they use.",
+    "file": "menus.md"
+  },
+  {
+    "topic": "flows",
+    "title": "Flows",
+    "description": "flows, flow-tools and scheduled-jobs: triggers, the flow language, and why a saved flow is inactive.",
+    "file": "flows.md"
+  },
+  {
+    "topic": "packages",
+    "title": "Packages",
+    "description": "export_config, the files form, bundles and their seed records, and seed_records.",
+    "file": "packages.md"
   }
 ]

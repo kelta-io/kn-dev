@@ -168,7 +168,7 @@ codes:
     title: Unprocessable Content
     detail: "A tree cannot write this item"
     since: p2/31
-    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed or local setting value (kn-dev spec p3/15 C2), or a step this caller may not write. `meta.type` and `meta.key` name it."
+    description: "R7, R14, R49: a read-only type, a personal or platform-owned item, a platform-managed or local setting value (kn-dev spec p3/15 C2), or a step this caller may not write. `meta.type` and `meta.key` name it. (kn-dev spec p5/15 C8) An apply whose plan has unwritable steps answers this before destructive consent, whatever `allowDestructive` says; `meta.items[]` lists each as `{type, key, reason}`, `reason` one of `setting`, `permission`, `delegated`, `activation-needs-session`, `read-only` (`config-plan.v1` `UnwritableReason`)."
   - code: REFERENCE_UNRESOLVED
     status: 422
     title: Unprocessable Content
@@ -204,7 +204,7 @@ codes:
     title: Forbidden
     detail: "This change needs a signed-in session"
     since: p2/31
-    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval. (kn-dev spec p3/05 C10) A `credentials` write on a personal access token that sets or clears a secret or changes a binding property, unless the tenant allows `config.apply.destructive-by-pat`."
+    description: "R32, R49: a personal access token needs a live approval of the digest, or the tenant setting `config.apply.destructive-by-pat`; a guard setting needs a session or an approval. (kn-dev spec p3/05 C10) A `credentials` write on a personal access token that sets or clears a secret or changes a binding property, unless the tenant allows `config.apply.destructive-by-pat`. (kn-dev spec p5/15 C10) A delegated caller (a module acting for a user) needs a live approval the same user made in a session; `config.apply.destructive-by-pat` never covers it, and a delegated deactivation of an active flow or scheduled job is destructive."
   - code: REPLACE_PUBLIC_REFERENCE
     status: 409
     title: Conflict

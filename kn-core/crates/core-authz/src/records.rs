@@ -339,13 +339,7 @@ impl Gate for RecordGate {
             // the caller's own profile, so a delegated request never takes them. Their grants
             // (`CUSTOMIZE_APPLICATION` with a view's ceilings, `MANAGE_USERS`) are refused, never
             // decided one-sided.
-            if identity.is_delegated()
-                && (prepares(collection)
-                    || matches!(
-                        collection,
-                        crate::views::UI_VIEWS | crate::slots::UI_SLOT_ASSIGNMENTS | "setting-values"
-                    ))
-            {
+            if identity.is_delegated() && (prepares(collection) || crate::delegated::record_route_refuses(collection)) {
                 return Err(ApiError::forbidden(operation.action(), collection));
             }
             if matches!(

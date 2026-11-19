@@ -18,6 +18,12 @@
 //! parameter `400 INVALID_QUERY` with `source.parameter`. The answers hold what the caller reads
 //! through the record API: values of `platform`-exposure settings only for a platform admin
 //! (spec p1/04), their nodes and edges included.
+//!
+//! Kn-dev spec p5/15 C6: a delegated caller (a module acting for a user) also needs a type's
+//! collection `readPermission` on the meet for that type's routes and the graph's `filter[type]`
+//! (`403 FORBIDDEN`, [`TYPE_NOT_READABLE`]), and its graph leaves out unreadable types
+//! ([`Reach::narrow`]). Every `config-types` resource serves the caller's `readable` and
+//! `writable` ([`Reach`]).
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
@@ -86,6 +92,103 @@ pub(crate) async fn reader(state: &AuthzState, head: &RequestHead) -> Result<Cal
     Ok(caller)
 }
 
+/// The detail of a delegated read of a type the caller cannot read (kn-dev spec p5/15 C6).
+pub const TYPE_NOT_READABLE: &str = "Reading this config type needs its read permission";
+
+/// What the caller may do with each config type (kn-dev spec p5/15 C6): `readable` and
+/// `writable` as `GET /api/admin/config/types` serves them. A caller who is not delegated reads
+/// every type (spec p2/08's `VIEW_SETUP` rule); a delegated caller reads a type whose collection
+/// `readPermission` the meet holds, as the record API decides. A type is writable when it is not
+/// `readOnly`, the caller's write decision on its collection holds, and, for a delegated caller,
+/// it is not one [`crate::delegated::REFUSED_TYPES`] names.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Reach {
+    delegated: bool,
+    readable: BTreeSet<String>,
+    writable: BTreeSet<String>,
+}
+
+impl Reach {
+    /// The reach of `inputs` (the caller's access inputs, the meet for a delegated caller).
+    pub(crate) fn of(inputs: &crate::access::Inputs, types: &ConfigTypes, delegated: bool) -> Self {
+        use crate::access::{Action, allowed};
+        let mut reach = Self {
+            delegated,
+            ..Self::default()
+        };
+        for t in types.iter() {
+            let Some(access) = inputs.collections.iter().find(|c| c.name == t.name) else {
+                continue;
+            };
+            if !delegated || allowed(&inputs.grants, &inputs.catalog, access, Action::Read) {
+                reach.readable.insert(t.name.clone());
+            }
+            let refused = delegated && crate::delegated::REFUSED_TYPES.contains(&t.name.as_str());
+            let read_only = types.collection(&t.name).is_none_or(|c| c.spec.read_only);
+            if !read_only && !refused && allowed(&inputs.grants, &inputs.catalog, access, Action::Edit) {
+                reach.writable.insert(t.name.clone());
+            }
+        }
+        reach
+    }
+
+    /// Whether the caller reads `name`'s items.
+    pub(crate) fn reads(&self, name: &str) -> bool {
+        !self.delegated || self.readable.contains(name)
+    }
+
+    /// Whether the caller writes `name`.
+    pub(crate) fn writes(&self, name: &str) -> bool {
+        self.writable.contains(name)
+    }
+
+    /// `403` when the caller may not read `name`.
+    fn check(&self, name: &str) -> Result<(), ApiError> {
+        if self.reads(name) {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden(TYPE_NOT_READABLE))
+        }
+    }
+
+    /// The snapshot without the items, nodes and edges of a type the caller cannot read.
+    fn narrow(&self, mut snapshot: Snapshot) -> Snapshot {
+        if !self.delegated {
+            return snapshot;
+        }
+        snapshot.items.retain(|node, _| self.readable.contains(&node.kind));
+        snapshot.graph = snapshot.graph.retain(&|node| self.readable.contains(&node.kind));
+        snapshot
+    }
+}
+
+/// The caller's [`Reach`], read in `tx`.
+async fn reach_in(
+    state: &AuthzState,
+    tx: &mut kn_db::TenantTx<'_>,
+    caller: &Caller,
+    types: &ConfigTypes,
+) -> Result<Reach, ApiError> {
+    let inputs = crate::access::load(tx, state.pipeline.registry(), &caller.principal).await?;
+    Ok(Reach::of(&inputs, types, caller.principal.delegation.is_some()))
+}
+
+/// The caller's [`Reach`] in a read transaction of its own.
+async fn reach(state: &AuthzState, caller: &Caller, types: &ConfigTypes) -> Result<Reach, ApiError> {
+    let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
+    let read = reach_in(state, &mut tx, caller, types).await;
+    match read {
+        Ok(reach) => {
+            tx.commit().await?;
+            Ok(reach)
+        }
+        Err(error) => {
+            tx.rollback().await?;
+            Err(error)
+        }
+    }
+}
+
 fn type_not_found(name: &str) -> ApiError {
     ApiError::not_found(format!("Config type '{name}' not found"))
 }
@@ -136,8 +239,15 @@ async fn snapshot(state: &AuthzState, caller: &Caller, types: &ConfigTypes) -> R
             return Err(error.into());
         }
     };
+    let reach = match reach_in(state, &mut tx, caller, types).await {
+        Ok(reach) => reach,
+        Err(error) => {
+            tx.rollback().await?;
+            return Err(error);
+        }
+    };
     tx.commit().await?;
-    field_visible(state, caller, visible(state, caller, loaded))
+    field_visible(state, caller, visible(state, caller, reach.narrow(loaded)))
 }
 
 /// The snapshot as the caller's field grants allow (spec p2/24 D4): item attributes under the
@@ -227,6 +337,7 @@ fn type_resource(
     t: &ConfigType,
     links: &LinkBuilder,
     with_schema: bool,
+    reach: &Reach,
 ) -> Result<Value, ApiError> {
     let spec = &collection.spec;
     let mut resource = Resource::new(CONFIG_TYPES, t.name.as_str())
@@ -240,7 +351,10 @@ fn type_resource(
         .attribute("displayField", json!(spec.display_field))
         .attribute("personalField", json!(spec.personal_field))
         .attribute("schemaId", json!(t.schema_id))
-        .attribute("schemaHash", json!(t.schema_hash));
+        .attribute("schemaHash", json!(t.schema_hash))
+        // Kn-dev spec p5/15 C6: the caller's own, outside any hash.
+        .attribute("readable", json!(reach.reads(&t.name)))
+        .attribute("writable", json!(reach.writes(&t.name)));
     if with_schema {
         resource = resource.attribute("schema", t.schema.clone());
     }
@@ -445,13 +559,14 @@ pub(crate) async fn list_types(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
-    reader(&state, &head).await?;
+    let caller = reader(&state, &head).await?;
     let types = state.config_types.get(&state);
+    let reach = reach(&state, &caller, &types).await?;
     let links = LinkBuilder::new(&slug);
     let data = types
         .iter()
         .filter_map(|t| types.collection(&t.name).map(|c| (c, t)))
-        .map(|(c, t)| type_resource(c, t, &links, false))
+        .map(|(c, t)| type_resource(c, t, &links, false, &reach))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(document(
         StatusCode::OK,
@@ -465,12 +580,14 @@ pub(crate) async fn get_type(
     head: RequestHead,
     Path((slug, name)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
-    reader(&state, &head).await?;
+    let caller = reader(&state, &head).await?;
     let types = state.config_types.get(&state);
     let (Some(t), Some(collection)) = (types.get(&name), types.collection(&name)) else {
         return Err(type_not_found(&name));
     };
-    let data = type_resource(collection, t, &LinkBuilder::new(&slug), true)?;
+    let reach = reach(&state, &caller, &types).await?;
+    reach.check(&name)?;
+    let data = type_resource(collection, t, &LinkBuilder::new(&slug), true, &reach)?;
     Ok(document(StatusCode::OK, json!({ "data": data })))
 }
 
@@ -518,6 +635,7 @@ pub(crate) async fn list_items(
     if let Some(collection) = state.pipeline.registry().get(&name) {
         closed_type(&state, &caller, collection)?;
     }
+    reach(&state, &caller, &types).await?.check(&name)?;
     let wanted = filters(&query, &["key", "provenance", "inTree"])?;
     let mut in_tree = None;
     for (field, value) in &wanted {
@@ -611,6 +729,13 @@ pub(crate) async fn graph(
             None => named,
         });
     }
+    // Kn-dev spec p5/15 C6: a delegated caller's `filter[type]` names only types it reads.
+    if let Some(kinds) = &only {
+        let reach = reach(&state, &caller, &types).await?;
+        for kind in kinds {
+            reach.check(kind)?;
+        }
+    }
     let snapshot = snapshot(&state, &caller, &types).await?;
     let graph = match &only {
         Some(kinds) => snapshot.graph.retain(&|node| kinds.contains(&node.kind)),
@@ -666,6 +791,7 @@ pub(crate) async fn packaged(
         return Err(type_not_found(&name));
     };
     closed_type(&state, &caller, collection)?;
+    reach(&state, &caller, &types).await?.check(&name)?;
     let snapshot = snapshot(&state, &caller, &types).await?;
     let node = NodeId::new(&name, &key);
     let registry = state.pipeline.registry();
@@ -727,6 +853,7 @@ async fn impact(
                 .ok_or_else(|| invalid_query("maxDepth", "maxDepth must be an integer of at least 1"))?,
         ),
     };
+    reach(&state, &caller, &types).await?.check(&name)?;
     let snapshot = snapshot(&state, &caller, &types).await?;
     let node = NodeId::new(&name, &key);
     let found = snapshot.items.contains_key(&node);

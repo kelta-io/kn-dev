@@ -1,6 +1,6 @@
-//! `tools/call` (kn-dev spec p5/14 C12, C13): the arguments are checked against the tool's
-//! `inputSchema` first (its collection enum included), then each tool is one request of the
-//! record API as the caller, and the platform's answer becomes the result: a `2xx` document as
+//! `tools/call` (kn-dev spec p5/14 C12, C13; p5/15 C3–C5): the arguments are checked against the
+//! tool's `inputSchema` first (its collection or type enum included), then each record tool is one
+//! request of the record API as the caller (the config tools are [`crate::config_tools`]), and the platform's answer becomes the result: a `2xx` document as
 //! `structuredContent` (and as text), an error as `isError: true` with `{status, errors}`. No
 //! result holds a token or a header value: the token stays inside [`crate::platform::Platform`]
 //! and only an answer's document or `errors` reaches a result.
@@ -11,8 +11,8 @@ use http::{Method, StatusCode};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::{
-    CREATE_RECORD, Catalog, DELETE_RECORD, DESCRIBE_COLLECTION, GET_RECORD, LIST_COLLECTIONS,
-    LIST_RECORDS, TOOL_NAMES, UPDATE_RECORD,
+    APPLY_CONFIG, CONFIG_TOOL_NAMES, CREATE_RECORD, Catalog, DELETE_RECORD, DESCRIBE_COLLECTION,
+    GET_RECORD, LIST_COLLECTIONS, LIST_RECORDS, TOOL_NAMES, UPDATE_RECORD,
 };
 use crate::metrics::{Metrics, ToolOutcome};
 use crate::platform::{Api, ApiCall, ApiError};
@@ -38,7 +38,7 @@ pub struct ToolResult {
 }
 
 impl ToolResult {
-    fn ok(structured: Value) -> Self {
+    pub(crate) fn ok(structured: Value) -> Self {
         Self {
             is_error: false,
             structured,
@@ -46,7 +46,7 @@ impl ToolResult {
         }
     }
 
-    fn error(status: StatusCode, errors: Vec<Value>, outcome: ToolOutcome) -> Self {
+    pub(crate) fn error(status: StatusCode, errors: Vec<Value>, outcome: ToolOutcome) -> Self {
         Self {
             is_error: true,
             structured: json!({"status": status.as_u16(), "errors": errors}),
@@ -55,7 +55,12 @@ impl ToolResult {
     }
 
     /// A tool error kn-mcp decided: `status` with one error of `code`.
-    fn local(status: StatusCode, code: &str, detail: String, extra: Map<String, Value>) -> Self {
+    pub(crate) fn local(
+        status: StatusCode,
+        code: &str,
+        detail: String,
+        extra: Map<String, Value>,
+    ) -> Self {
         let mut error = Map::new();
         error.insert("status".into(), json!(status.as_u16().to_string()));
         error.insert("code".into(), json!(code));
@@ -76,7 +81,7 @@ impl ToolResult {
 }
 
 /// The tool error of an argument at `pointer` (below `arguments`).
-fn invalid(pointer: &str, detail: impl Into<String>) -> ToolResult {
+pub(crate) fn invalid(pointer: &str, detail: impl Into<String>) -> ToolResult {
     let mut extra = Map::new();
     extra.insert("source".into(), json!({"pointer": pointer}));
     ToolResult::local(
@@ -87,8 +92,11 @@ fn invalid(pointer: &str, detail: impl Into<String>) -> ToolResult {
     )
 }
 
-/// The result of a platform error (C13).
-fn platform_error(error: ApiError, max_bytes: usize) -> ToolResult {
+/// What a record tool's result over `max-result-bytes` asks for.
+const RECORD_HINT: &str = "Ask for fewer fields, a smaller page.size or fewer include paths.";
+
+/// The result of a platform error (C13); `hint` is what a result too large asks for.
+pub(crate) fn platform_error(error: ApiError, max_bytes: usize, hint: &str) -> ToolResult {
     match error {
         ApiError::Api { status, errors } => {
             let errors = if errors.is_empty() {
@@ -112,7 +120,7 @@ fn platform_error(error: ApiError, max_bytes: usize) -> ToolResult {
             result.outcome = ToolOutcome::PlatformError;
             result
         }
-        ApiError::TooLarge => too_large(max_bytes),
+        ApiError::TooLarge => too_large(max_bytes, hint),
         ApiError::Unavailable | ApiError::Answer => {
             let mut result = ToolResult::local(
                 StatusCode::BAD_GATEWAY,
@@ -126,15 +134,13 @@ fn platform_error(error: ApiError, max_bytes: usize) -> ToolResult {
     }
 }
 
-fn too_large(max_bytes: usize) -> ToolResult {
+fn too_large(max_bytes: usize, hint: &str) -> ToolResult {
     let mut extra = Map::new();
     extra.insert("meta".into(), json!({"maxBytes": max_bytes}));
     ToolResult::local(
         StatusCode::PAYLOAD_TOO_LARGE,
         RESULT_TOO_LARGE,
-        format!(
-            "The result is over {max_bytes} bytes. Ask for fewer fields, a smaller page.size or fewer include paths."
-        ),
+        format!("The result is over {max_bytes} bytes. {hint}"),
         extra,
     )
 }
@@ -179,12 +185,28 @@ async fn run(
     arguments: &Value,
     max_bytes: usize,
 ) -> ToolResult {
+    // Spec p5/15 C5: an apply repeats a plan the agent read, so its digest is checked first.
+    if tool == APPLY_CONFIG && arguments.get("planDigest").is_none() {
+        return invalid(
+            "/planDigest",
+            "apply_config applies a plan: call plan_config with the same request, show the person its steps, then send its digest as planDigest",
+        );
+    }
     if let Some((pointer, detail)) = problems(schema, arguments).into_iter().next() {
         return invalid(&pointer, detail);
     }
+    if CONFIG_TOOL_NAMES.contains(&tool) {
+        return crate::config_tools::run(catalog, api, tool, arguments, max_bytes).await;
+    }
     let request = match request_of(catalog, tool, arguments) {
         Ok(Some(request)) => request,
-        Ok(None) => return sized(local_answer(catalog, tool, arguments), max_bytes),
+        Ok(None) => {
+            return sized(
+                local_answer(catalog, tool, arguments),
+                max_bytes,
+                RECORD_HINT,
+            );
+        }
         Err(result) => return result,
     };
     let collection = string(arguments, "collection");
@@ -194,16 +216,16 @@ async fn run(
             let _ = document;
             ToolResult::ok(json!({"deleted": {"type": collection, "id": id}}))
         }
-        Ok(document) => sized(ToolResult::ok(document), max_bytes),
-        Err(error) => platform_error(error, max_bytes),
+        Ok(document) => sized(ToolResult::ok(document), max_bytes, RECORD_HINT),
+        Err(error) => platform_error(error, max_bytes, RECORD_HINT),
     }
 }
 
-/// A result over `max_bytes` serialized is [`RESULT_TOO_LARGE`].
-fn sized(result: ToolResult, max_bytes: usize) -> ToolResult {
+/// A result over `max_bytes` serialized is [`RESULT_TOO_LARGE`], whose detail asks for `hint`.
+pub(crate) fn sized(result: ToolResult, max_bytes: usize, hint: &str) -> ToolResult {
     let size = serde_json::to_vec(&result.structured).map_or(usize::MAX, |bytes| bytes.len());
     if size > max_bytes {
-        too_large(max_bytes)
+        too_large(max_bytes, hint)
     } else {
         result
     }
@@ -219,7 +241,7 @@ fn local_answer(catalog: &Catalog, tool: &str, arguments: &Value) -> ToolResult 
     ToolResult::ok(catalog.list_collections(include_system))
 }
 
-fn string<'a>(arguments: &'a Value, key: &str) -> &'a str {
+pub(crate) fn string<'a>(arguments: &'a Value, key: &str) -> &'a str {
     arguments
         .get(key)
         .and_then(Value::as_str)
@@ -333,7 +355,7 @@ pub fn filter_pairs(filter: &Map<String, Value>) -> Result<Vec<(String, String)>
     Ok(pairs)
 }
 
-fn escape(token: &str) -> String {
+pub(crate) fn escape(token: &str) -> String {
     token.replace('~', "~0").replace('/', "~1")
 }
 
@@ -770,5 +792,553 @@ pub(crate) mod tests {
             "{:?}",
             answered.body
         );
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Config tools (spec p5/15 C3–C5, C10, C12)
+    // ---------------------------------------------------------------------------------------
+
+    use crate::catalog::tests::writer_catalog;
+    use crate::catalog::{APPLY_CONFIG, EXPORT_CONFIG, GET_CONFIG_ITEM, PLAN_CONFIG, SEED_RECORDS};
+    use crate::config_tools::{
+        APPROVAL_FILE, CONFIG_ITEM_NOT_FOUND, SEED_REFERENCE_AMBIGUOUS, SEED_REFERENCE_UNRESOLVED,
+    };
+
+    const DIGEST: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    async fn run_on(catalog: &Catalog, fake: &Fake, tool: &str, arguments: Value) -> ToolResult {
+        call(
+            catalog,
+            fake,
+            tool,
+            &arguments,
+            1_048_576,
+            &Metrics::global(),
+        )
+        .await
+        .unwrap()
+    }
+
+    fn item(key: &str, deleted: bool) -> Value {
+        json!({"type": "config-items", "id": format!("global-picklists/{key}"), "attributes": {
+            "configType": "global-picklists", "key": key, "content": {"name": key},
+            "provenance": "tenant", "modified": false, "inTree": true, "deleted": deleted
+        }})
+    }
+
+    /// C3: `get_config_item` is the list filtered by key, and its result the one served resource.
+    #[tokio::test]
+    async fn get_config_item_is_the_served_resource() {
+        let fake = Fake::new(vec![Ok(json!({"data": [item("priority", false)]}))]);
+        let result = run_on(
+            &writer_catalog(),
+            &fake,
+            GET_CONFIG_ITEM,
+            json!({"type": "global-picklists", "key": "priority"}),
+        )
+        .await;
+        assert!(!result.is_error, "{}", result.structured);
+        assert_eq!(result.structured, json!({"data": item("priority", false)}));
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(
+            sent[0].segments,
+            ["admin", "config", "types", "global-picklists", "items"]
+        );
+        assert_eq!(
+            sent[0].query,
+            [("filter[key]".to_owned(), "priority".to_owned())]
+        );
+    }
+
+    /// C3: a match the tenant deleted is `404 CONFIG_ITEM_NOT_FOUND`.
+    #[tokio::test]
+    async fn get_config_item_deleted_is_404() {
+        let fake = Fake::new(vec![Ok(json!({"data": [item("priority", true)]}))]);
+        let result = run_on(
+            &writer_catalog(),
+            &fake,
+            GET_CONFIG_ITEM,
+            json!({"type": "global-picklists", "key": "priority"}),
+        )
+        .await;
+        assert!(result.is_error);
+        assert_eq!(result.structured["status"], 404);
+        assert_eq!(
+            result.structured["errors"][0]["code"],
+            CONFIG_ITEM_NOT_FOUND
+        );
+    }
+
+    /// C3: no match, or a match of another key, is `404 CONFIG_ITEM_NOT_FOUND`.
+    #[tokio::test]
+    async fn get_config_item_missing_is_404() {
+        let fake = Fake::new(vec![
+            Ok(json!({"data": []})),
+            Ok(json!({"data": [item("other", false)]})),
+        ]);
+        for _ in 0..2 {
+            let result = run_on(
+                &writer_catalog(),
+                &fake,
+                GET_CONFIG_ITEM,
+                json!({"type": "global-picklists", "key": "priority"}),
+            )
+            .await;
+            assert_eq!(result.structured["status"], 404, "{}", result.structured);
+            assert_eq!(
+                result.structured["errors"][0]["code"],
+                CONFIG_ITEM_NOT_FOUND
+            );
+            assert_eq!(result.outcome, ToolOutcome::ToolError);
+        }
+    }
+
+    /// C4: the files form and the items form together are an argument error before any request,
+    /// as are an items form with a bundle or `mode: full`; a type outside the enum too.
+    #[tokio::test]
+    async fn files_and_items_together_is_invalid_argument() {
+        let fake = Fake::new(Vec::new());
+        let entry = json!({"configType": "global-picklists", "content": {"name": "p"}});
+        for (arguments, pointer) in [
+            (
+                json!({"items": [entry], "files": [], "mode": "merge"}),
+                "/files",
+            ),
+            (json!({"deletes": [], "files": []}), "/files"),
+            (json!({"items": [entry], "mode": "full"}), "/mode"),
+            (json!({"mode": "merge"}), ""),
+            (
+                json!({"items": [{"configType": "no-such-type", "content": {}}]}),
+                "/items/0/configType",
+            ),
+            (
+                json!({"items": [], "deletes": [{"type": "auth-methods", "key": "password"}]}),
+                "/deletes/0/type",
+            ),
+        ] {
+            let result = run_on(&writer_catalog(), &fake, PLAN_CONFIG, arguments.clone()).await;
+            assert_eq!(result.structured["status"], 400, "{arguments}");
+            assert_eq!(result.structured["errors"][0]["code"], INVALID_ARGUMENT);
+            assert_eq!(
+                result.structured["errors"][0]["source"]["pointer"], pointer,
+                "{arguments}"
+            );
+        }
+        assert!(fake.requests.lock().unwrap().is_empty());
+    }
+
+    /// C4: the request is the arguments as the `config-plans` resource, unchanged, and the
+    /// answer and the engine's refusals (their pointers) come back unchanged; an empty items form
+    /// reaches the server.
+    #[tokio::test]
+    async fn plan_request_is_sent_verbatim() {
+        let plan = json!({"data": {"type": "config-plans", "id": DIGEST, "attributes": {"digest": DIGEST, "empty": false}}});
+        let refusal = vec![
+            json!({"status": "422", "code": "TREE_INVALID", "source": {"pointer": "/data/attributes/items/0/content/values"}}),
+        ];
+        let fake = Fake::new(vec![
+            Ok(plan.clone()),
+            Err(ApiError::Api {
+                status: StatusCode::UNPROCESSABLE_ENTITY,
+                errors: refusal.clone(),
+            }),
+        ]);
+        let arguments = json!({
+            "items": [{"configType": "global-picklists", "content": {"name": "p", "values": [{"value": "low"}]}}],
+            "deletes": [{"type": "flows", "key": "old"}],
+            "environment": "default"
+        });
+        let result = run_on(&writer_catalog(), &fake, PLAN_CONFIG, arguments.clone()).await;
+        assert_eq!(result.structured, plan);
+        let refused = run_on(
+            &writer_catalog(),
+            &fake,
+            PLAN_CONFIG,
+            json!({"items": [], "deletes": []}),
+        )
+        .await;
+        assert_eq!(
+            refused.structured,
+            json!({"status": 422, "errors": refusal})
+        );
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].method, Method::POST);
+        assert_eq!(sent[0].segments, ["admin", "config", "plans"]);
+        assert!(sent[0].query.is_empty());
+        assert_eq!(
+            sent[0].body,
+            Some(json!({"data": {"type": "config-plans", "attributes": arguments}}))
+        );
+        assert_eq!(
+            sent[1].body,
+            Some(
+                json!({"data": {"type": "config-plans", "attributes": {"items": [], "deletes": []}}})
+            )
+        );
+    }
+
+    /// C5: an apply without `planDigest` is refused at `/planDigest` before any request; with it,
+    /// `allowDestructive` is sent only as given.
+    #[tokio::test]
+    async fn apply_needs_plan_digest() {
+        let fake = Fake::new(vec![Ok(
+            json!({"data": {"type": "config-applies", "id": "x"}}),
+        )]);
+        let items = json!([{"configType": "global-picklists", "content": {"name": "p"}}]);
+        let result = run_on(
+            &writer_catalog(),
+            &fake,
+            APPLY_CONFIG,
+            json!({"items": items}),
+        )
+        .await;
+        assert_eq!(result.structured["status"], 400);
+        assert_eq!(result.structured["errors"][0]["code"], INVALID_ARGUMENT);
+        assert_eq!(
+            result.structured["errors"][0]["source"]["pointer"],
+            "/planDigest"
+        );
+        assert!(fake.requests.lock().unwrap().is_empty());
+        let arguments =
+            json!({"items": items, "planDigest": DIGEST, "touchesAdministrators": false});
+        let applied = run_on(&writer_catalog(), &fake, APPLY_CONFIG, arguments.clone()).await;
+        assert!(!applied.is_error, "{}", applied.structured);
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].segments, ["admin", "config", "applies"]);
+        assert_eq!(
+            sent[0].body,
+            Some(json!({"data": {"type": "config-applies", "attributes": arguments}}))
+        );
+        assert!(
+            sent[0]
+                .body
+                .as_ref()
+                .unwrap()
+                .pointer("/data/attributes/allowDestructive")
+                .is_none()
+        );
+    }
+
+    /// C5: a deadline during an apply says it may have committed and that a new plan tells.
+    #[tokio::test]
+    async fn timeout_detail_says_plan_again() {
+        let fake = Fake::new(vec![Err(ApiError::Timeout), Err(ApiError::Timeout)]);
+        let arguments = json!({"deletes": [{"type": "flows", "key": "old"}], "planDigest": DIGEST});
+        let result = run_on(&writer_catalog(), &fake, APPLY_CONFIG, arguments).await;
+        assert_eq!(result.structured["status"], 504);
+        assert_eq!(result.structured["errors"][0]["code"], PLATFORM_TIMEOUT);
+        let detail = result.structured["errors"][0]["detail"].as_str().unwrap();
+        assert!(detail.contains("may have committed"), "{detail}");
+        assert!(detail.contains("plan_config"), "{detail}");
+        assert!(detail.contains("empty plan"), "{detail}");
+        assert_eq!(result.outcome, ToolOutcome::PlatformError);
+        // A plan's deadline is the ordinary one.
+        let plan = run_on(
+            &writer_catalog(),
+            &fake,
+            PLAN_CONFIG,
+            json!({"deletes": [{"type": "flows", "key": "old"}]}),
+        )
+        .await;
+        let detail = plan.structured["errors"][0]["detail"].as_str().unwrap();
+        assert!(!detail.contains("committed"), "{detail}");
+    }
+
+    /// C3, C13: an export over `max-result-bytes` is `RESULT_TOO_LARGE`, asking for roots with
+    /// a closure.
+    #[tokio::test]
+    async fn export_over_max_result_bytes() {
+        let big = json!({"data": {"type": "config-exports", "attributes": {"files": [{"path": "a", "content": "x".repeat(4096)}]}}});
+        let fake = Fake::new(vec![Ok(big), Err(ApiError::TooLarge)]);
+        for _ in 0..2 {
+            let result = call(
+                &writer_catalog(),
+                &fake,
+                EXPORT_CONFIG,
+                &json!({}),
+                1024,
+                &Metrics::global(),
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.structured["status"], 413);
+            assert_eq!(result.structured["errors"][0]["code"], RESULT_TOO_LARGE);
+            let detail = result.structured["errors"][0]["detail"].as_str().unwrap();
+            assert!(
+                detail.contains("roots") && detail.contains("closure"),
+                "{detail}"
+            );
+        }
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent[0].segments, ["admin", "config", "exports"]);
+        assert_eq!(
+            sent[0].body,
+            Some(json!({"data": {"type": "config-exports", "attributes": {}}}))
+        );
+        // `closure` without `roots` is refused before any request.
+        let refused = run_on(
+            &writer_catalog(),
+            &fake,
+            EXPORT_CONFIG,
+            json!({"closure": "exact"}),
+        )
+        .await;
+        assert_eq!(
+            refused.structured["errors"][0]["source"]["pointer"],
+            "/closure"
+        );
+        assert_eq!(fake.requests.lock().unwrap().len(), 2);
+    }
+
+    /// C10: `DESTRUCTIVE_NEEDS_SESSION` keeps the platform's errors and adds the approval
+    /// command for the plan's digest.
+    #[tokio::test]
+    async fn destructive_needs_session_adds_the_approve_command() {
+        let errors = vec![
+            json!({"status": "403", "code": "DESTRUCTIVE_NEEDS_SESSION", "detail": "approve"}),
+        ];
+        let fake = Fake::new(vec![
+            Err(ApiError::Api {
+                status: StatusCode::FORBIDDEN,
+                errors: errors.clone(),
+            }),
+            Err(ApiError::Api {
+                status: StatusCode::FORBIDDEN,
+                errors: vec![json!({"status": "403", "code": "FORBIDDEN"})],
+            }),
+        ]);
+        let arguments = json!({"deletes": [{"type": "global-picklists", "key": "old"}], "planDigest": DIGEST, "allowDestructive": true});
+        let result = run_on(&writer_catalog(), &fake, APPLY_CONFIG, arguments.clone()).await;
+        assert!(result.is_error);
+        assert_eq!(result.structured["status"], 403);
+        assert_eq!(result.structured["errors"], json!(errors));
+        let approval = &result.structured["approval"];
+        assert_eq!(approval["digest"], DIGEST);
+        assert_eq!(
+            approval["command"],
+            format!("kelta approve --digest {DIGEST} -f {APPROVAL_FILE}")
+        );
+        let detail = approval["detail"].as_str().unwrap();
+        for phrase in [
+            APPROVAL_FILE,
+            "without planDigest, allowDestructive and touchesAdministrators",
+            "apply_config again",
+        ] {
+            assert!(detail.contains(phrase), "{phrase}: {detail}");
+        }
+        let other = run_on(&writer_catalog(), &fake, APPLY_CONFIG, arguments).await;
+        assert!(other.structured.get("approval").is_none());
+    }
+
+    /// A catalog whose `contacts.account` references `accounts` by id.
+    fn seed_catalog(max_seed_records: usize) -> Catalog {
+        Catalog::of(
+            &[
+                definition(
+                    "accounts",
+                    false,
+                    json!({"properties": {"name": {"type": "string"}}}),
+                ),
+                definition(
+                    "contacts",
+                    false,
+                    json!({"properties": {
+                        "email": {"type": "string"},
+                        "account": {"type": "string", "x-kn-ref": {"type": "accounts", "by": "id"}},
+                        "code": {"type": "string", "x-kn-ref": {"type": "codes", "by": "key"}}
+                    }}),
+                ),
+            ],
+            &json!({"systemPermissions": {"VIEW_SETUP": true, "CUSTOMIZE_APPLICATION": true}}),
+            500,
+        )
+        .with_config_types(&crate::catalog::tests::types_document(&[(
+            "flows", true, true,
+        )]))
+        .with_max_seed_records(max_seed_records)
+    }
+
+    fn found(ids: &[&str]) -> Result<Value, ApiError> {
+        let data: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"type": "accounts", "id": id}))
+            .collect();
+        Ok(json!({"data": data}))
+    }
+
+    /// C12: every distinct reference value is resolved, as the caller, before the first create;
+    /// each record is then created in order with its reference as linkage.
+    #[tokio::test]
+    async fn seed_resolves_before_writing() {
+        let fake = Fake::new(vec![
+            found(&["a1"]),
+            found(&["a2"]),
+            Ok(json!({"data": {"type": "contacts", "id": "c1"}})),
+            Ok(json!({"data": {"type": "contacts", "id": "c2"}})),
+            Ok(json!({"data": {"type": "contacts", "id": "c3"}})),
+        ]);
+        let arguments = json!({
+            "collection": "contacts",
+            "records": [
+                {"email": "a@example.com", "account": "Northwind"},
+                {"email": "b@example.com", "account": "Contoso"},
+                {"email": "c@example.com", "account": "Northwind"}
+            ],
+            "references": {"account": "accounts.name"}
+        });
+        let result = run_on(&seed_catalog(200), &fake, SEED_RECORDS, arguments).await;
+        assert_eq!(
+            result.structured,
+            json!({"created": [{"index": 0, "id": "c1"}, {"index": 1, "id": "c2"}, {"index": 2, "id": "c3"}], "failed": null})
+        );
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent.len(), 5);
+        assert_eq!(sent[0].method, Method::GET);
+        assert_eq!(sent[0].segments, ["accounts"]);
+        assert_eq!(
+            sent[0].query,
+            [
+                ("filter[name]".to_owned(), "Northwind".to_owned()),
+                ("fields[accounts]".to_owned(), "name".to_owned()),
+                ("page[size]".to_owned(), "2".to_owned()),
+            ]
+        );
+        assert_eq!(sent[1].query[0].1, "Contoso");
+        assert!(
+            sent[2..]
+                .iter()
+                .all(|call| call.method == Method::POST && call.segments == ["contacts"])
+        );
+        assert_eq!(
+            sent[2].body,
+            Some(
+                json!({"data": {"type": "contacts", "attributes": {"email": "a@example.com"},
+                "relationships": {"account": {"data": {"type": "accounts", "id": "a1"}}}}})
+            )
+        );
+        assert_eq!(
+            sent[4].body.as_ref().unwrap()["data"]["relationships"]["account"]["data"]["id"],
+            "a1"
+        );
+    }
+
+    /// C12: a value naming two records is `422 SEED_REFERENCE_AMBIGUOUS` at its record and
+    /// field, an unknown one `SEED_REFERENCE_UNRESOLVED`, and nothing is written.
+    #[tokio::test]
+    async fn seed_ambiguous_reference() {
+        let fake = Fake::new(vec![found(&["a1", "a2"]), found(&[])]);
+        let arguments = json!({
+            "collection": "contacts",
+            "records": [{"email": "a@example.com", "account": "Twins"}, {"email": "b@example.com", "account": "Nobody"}],
+            "references": {"account": "accounts.name"}
+        });
+        let result = run_on(&seed_catalog(200), &fake, SEED_RECORDS, arguments).await;
+        assert_eq!(result.structured["status"], 422);
+        let errors = result.structured["errors"].as_array().unwrap();
+        assert_eq!(errors[0]["code"], SEED_REFERENCE_AMBIGUOUS);
+        assert_eq!(errors[0]["source"]["pointer"], "/records/0/account");
+        assert_eq!(errors[1]["code"], SEED_REFERENCE_UNRESOLVED);
+        assert_eq!(errors[1]["source"]["pointer"], "/records/1/account");
+        assert_eq!(result.structured["created"], json!([]));
+        let sent = fake.requests.lock().unwrap().clone();
+        assert!(
+            sent.iter().all(|call| call.method == Method::GET),
+            "nothing written"
+        );
+    }
+
+    /// C12: the first failing create stops the call; the error says which records exist.
+    #[tokio::test]
+    async fn seed_stops_at_first_failure() {
+        let errors = vec![
+            json!({"status": "400", "code": "INVALID_PAYLOAD", "source": {"pointer": "/data/attributes/noSuchField"}}),
+        ];
+        let fake = Fake::new(vec![
+            Ok(json!({"data": {"type": "contacts", "id": "c1"}})),
+            Err(ApiError::Api {
+                status: StatusCode::BAD_REQUEST,
+                errors: errors.clone(),
+            }),
+        ]);
+        let arguments = json!({
+            "collection": "contacts",
+            "records": [{"email": "e@example.com"}, {"email": "f@example.com", "noSuchField": true}, {"email": "g@example.com"}]
+        });
+        let result = run_on(&seed_catalog(200), &fake, SEED_RECORDS, arguments).await;
+        assert!(result.is_error);
+        assert_eq!(
+            result.structured,
+            json!({"status": 400, "errors": errors, "created": [{"index": 0, "id": "c1"}], "failed": {"index": 1}})
+        );
+        assert_eq!(
+            fake.requests.lock().unwrap().len(),
+            2,
+            "the third is never sent"
+        );
+    }
+
+    /// C12: a reference field must be a by-id `x-kn-ref` of the collection, naming its target.
+    #[tokio::test]
+    async fn seed_references_must_be_by_id_refs() {
+        let fake = Fake::new(Vec::new());
+        for (field, spec) in [
+            ("email", "accounts.name"),
+            ("code", "codes.name"),
+            ("missing", "accounts.name"),
+            ("account", "contacts.email"),
+        ] {
+            let arguments = json!({
+                "collection": "contacts",
+                "records": [{"email": "a@example.com"}],
+                "references": {field: spec}
+            });
+            let result = run_on(&seed_catalog(200), &fake, SEED_RECORDS, arguments).await;
+            assert_eq!(
+                result.structured["errors"][0]["code"], INVALID_ARGUMENT,
+                "{field}"
+            );
+            assert_eq!(
+                result.structured["errors"][0]["source"]["pointer"],
+                format!("/references/{field}")
+            );
+        }
+        assert!(fake.requests.lock().unwrap().is_empty());
+    }
+
+    /// C12, C13: `records` holds 1 to `max-seed-records` records.
+    #[tokio::test]
+    async fn seed_bound_is_the_setting() {
+        let catalog = seed_catalog(2);
+        let schema = catalog.input_schema(SEED_RECORDS).unwrap();
+        assert_eq!(schema["properties"]["records"]["maxItems"], 2);
+        assert_eq!(schema["properties"]["records"]["minItems"], 1);
+        assert_eq!(
+            seed_catalog(200).input_schema(SEED_RECORDS).unwrap()["properties"]["records"]["maxItems"],
+            200
+        );
+        let fake = Fake::new(Vec::new());
+        for records in [json!([]), json!([{}, {}, {}])] {
+            let result = run_on(
+                &catalog,
+                &fake,
+                SEED_RECORDS,
+                json!({"collection": "contacts", "records": records}),
+            )
+            .await;
+            assert_eq!(result.structured["errors"][0]["code"], INVALID_ARGUMENT);
+            assert_eq!(
+                result.structured["errors"][0]["source"]["pointer"],
+                "/records"
+            );
+        }
+        assert!(fake.requests.lock().unwrap().is_empty());
+        let settings = crate::transport::Settings::of(
+            &serde_json::from_value(json!({"max-seed-records": 7})).unwrap(),
+        );
+        assert_eq!(settings.limits().max_seed_records, 7);
+        let out_of_range = crate::transport::Settings::of(
+            &serde_json::from_value(json!({"max-seed-records": 1001})).unwrap(),
+        );
+        assert_eq!(out_of_range.limits().max_seed_records, 200);
     }
 }

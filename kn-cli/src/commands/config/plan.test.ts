@@ -102,7 +102,7 @@ describe('plan, show, consent, apply (kn-dev spec p5/20 C16, C17)', () => {
     expect(config.applies[0]).toMatchObject({ deletes: [{ type: PICKLIST, key: 'p' }], allowDestructive: true });
   });
 
-  it('DESTRUCTIVE_NEEDS_SESSION prints the approve hint', async () => {
+  it('DESTRUCTIVE_NEEDS_SESSION prints the kelta approve hint', async () => {
     const { rt, config } = await configWorld();
     config.put(PICKLIST, { name: 'p' });
     config.needsSession = true;
@@ -110,6 +110,6 @@ describe('plan, show, consent, apply (kn-dev spec p5/20 C16, C17)', () => {
     expect(await cli(rt, ['config', PICKLIST, 'delete', 'p', '--yes', '--output', 'text'])).toBe(1);
     const [digest] = config.digests;
     expect(rt.captured.err).toContain('error: DESTRUCTIVE_NEEDS_SESSION: a PAT needs an approval');
-    expect(rt.captured.err).toContain(`hint: kn config approve --digest ${digest}`);
+    expect(rt.captured.err).toContain(`hint: kelta approve --digest ${digest} -f <file>`);
   });
 });

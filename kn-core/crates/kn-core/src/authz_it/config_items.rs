@@ -192,3 +192,72 @@ async fn deletes_are_in_the_digest(pool: PgPoolOptions, connect: PgConnectOption
     assert_eq!(status, StatusCode::CONFLICT, "{stale}");
     assert_eq!(stale["errors"][0]["code"], "PLAN_STALE", "{stale}");
 }
+
+/// What a user with setup grants but not `MANAGE_USERS` holds (kn-dev spec p5/15 C8): it reads
+/// `auth-methods` (`VIEW_SETUP`) and may not write them.
+const NO_USERS: [&str; 3] = ["API_ACCESS", "VIEW_SETUP", "CUSTOMIZE_APPLICATION"];
+
+impl Harness {
+    async fn plan_as(&self, tenant: &T, user: Uuid, attributes: Value) -> (StatusCode, Value) {
+        let body = document("config-plans", attributes);
+        self.call(Method::POST, &plans(tenant), tenant, Some(user), Some(body))
+            .await
+    }
+
+    async fn apply_as(&self, tenant: &T, user: Uuid, mut attributes: Value, plan: &Value) -> (StatusCode, Value) {
+        attributes["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+        attributes["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+        let body = document("config-applies", attributes);
+        self.call(Method::POST, &applies(tenant), tenant, Some(user), Some(body))
+            .await
+    }
+
+    /// The `password` sign-in method's item form with a new label.
+    async fn relabelled_password(&self, tenant: &T) -> Value {
+        let path = format!(
+            "/{}/api/admin/config/types/auth-methods/items?filter[key]=password",
+            tenant.slug
+        );
+        let (status, rows) = self.get(&path, tenant, tenant.admin).await;
+        assert_eq!(status, StatusCode::OK, "{rows}");
+        let mut content = rows["data"][0]["attributes"]["content"].clone();
+        assert!(content.is_object(), "{rows}");
+        content["label"] = json!("Password (relabelled)");
+        json!({"configType": "auth-methods", "content": content})
+    }
+}
+
+/// Kn-dev spec p5/15 C8: a step the caller's grants do not write is `unwritable` with reason
+/// `permission`, and the apply's `ITEM_NOT_WRITABLE` lists it with the same reason.
+#[sqlx::test(migrations = false)]
+async fn item_not_writable_meta_has_reasons(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let lesser = h.on_profile(&h.a, "No users", &NO_USERS).await;
+    let request = json!({"items": [orders()[0].clone(), h.relabelled_password(&h.a).await]});
+    let (status, plan) = h.plan_as(&h.a, lesser, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let expected = json!([{"type": "auth-methods", "key": "password", "reason": "permission"}]);
+    assert_eq!(plan["data"]["attributes"]["unwritable"], expected, "{plan}");
+    let (status, refused) = h.apply_as(&h.a, lesser, request, &plan).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "ITEM_NOT_WRITABLE", "{refused}");
+    assert_eq!(refused["errors"][0]["meta"]["items"], expected, "{refused}");
+}
+
+/// Kn-dev spec p5/15 C8: writability is checked before destructive consent: a destructive plan
+/// with an unwritable step is `422 ITEM_NOT_WRITABLE`, not `409 DESTRUCTIVE_NOT_ALLOWED`.
+#[sqlx::test(migrations = false)]
+async fn writability_before_consent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let lists = json!([{"configType": "global-picklists", "content": {"name": "levels", "values": [{"value": "a"}]}}]);
+    h.items_applied(&h.a, json!({"items": lists})).await;
+    let lesser = h.on_profile(&h.a, "No users", &NO_USERS).await;
+    let request = json!({"items": [h.relabelled_password(&h.a).await],
+        "deletes": [{"type": "global-picklists", "key": "levels"}]});
+    let (status, plan) = h.plan_as(&h.a, lesser, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(plan["data"]["attributes"]["destructive"], json!(true), "{plan}");
+    let (status, refused) = h.apply_as(&h.a, lesser, request, &plan).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "ITEM_NOT_WRITABLE", "{refused}");
+}

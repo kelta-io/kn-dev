@@ -140,8 +140,11 @@ coordinator of `POST /api/admin/config/plans`, `…/applies` and `…/approvals`
   result, and public DDL runs last, under `config.apply.public-ddl-lock-timeout-ms`.
 - A lock wait that ends is `503 SCHEMA_BUSY`, at the administrator lock too. Lock waits have their
   own budget, `config.apply.lock-timeout-ms`, apart from the deadline.
-- Which caller may write a setting is outside the digest (`unwritable` on the plan; `422
-  ITEM_NOT_WRITABLE` at apply). A protected setting is refused for every caller, at the plan.
+- Which caller may write a step is outside the digest (`unwritable` on the plan; `422
+  ITEM_NOT_WRITABLE` at apply, before destructive consent). Each entry carries its `reason`
+  (`setting`, `permission`, `delegated`, `activation-needs-session`, `read-only`; kn-dev spec
+  p5/15 C8). A protected setting is refused for every caller, at the plan. A delegated caller's
+  plan, consent and attribution follow `docs/authorization.md` → Delegated requests (C6–C11).
 - `core.config.approvals` carries the `credential-issuance` tag, so the edge refuses a PAT, and
   core refuses it again by `amr`. The apply on a PAT consumes the approval in its own transaction,
   after rechecking that the approver is active, admitted, sees the tree and can write each step.
@@ -196,7 +199,9 @@ last `applied` row and the count of config `record_version` rows since it that w
 `/{slug}/api/admin/config/types`, `…/types/{type}` (with `schema`), `…/types/{type}/items`
 (`filter[key]`, `filter[provenance]`, `filter[inTree]`, paged 100/1000), `…/graph`
 (`filter[type]`), `…/types/{type}/items/{key}/dependants` and `…/dependencies` (`maxDepth`).
-`VIEW_SETUP` (`403`), never a portal user; `404 NOT_FOUND` for an unknown type; `400
+`VIEW_SETUP` (`403`), never a portal user; a delegated caller also needs each type's read
+permission on the meet, the graph leaves out the types it cannot read, and each `config-types`
+resource serves the caller's `readable` and `writable` (kn-dev spec p5/15 C6); `404 NOT_FOUND` for an unknown type; `400
 INVALID_QUERY` with `source.parameter`. A caller who is not a platform admin does not see
 values of `platform`-exposure settings, nor their nodes and edges. An item's `links.self` is the
 items list filtered to its key (there is no single-item route).

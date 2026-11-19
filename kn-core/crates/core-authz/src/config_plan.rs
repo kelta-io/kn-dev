@@ -94,14 +94,14 @@ const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.s
      WHERE u.tenant_id = $1 AND u.id = $2";
 const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
      base_digest, outcome, error_code, counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
-     started_at, finished_at, bundle_name, bundle_version) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \
-     $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18)";
+     started_at, finished_at, bundle_name, bundle_version, actor_via_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, \
+     $10, $11, $12, $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18, $19)";
 const READ_ONE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
-     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, actor_via_id, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
      WHERE tenant_id = $1 AND id = $2";
 const READ_PAGE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
-     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, \
+     counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, actor_via_id, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
      WHERE tenant_id = $1 ORDER BY config_apply.started_at DESC, id DESC LIMIT $2 OFFSET $3";
 const COUNT: &str = "SELECT count(*) FROM config_apply WHERE tenant_id = $1";
@@ -349,7 +349,14 @@ impl From<PlanError> for ApiError {
                 ("pointer", json!(pointer)),
             ])),
             PlanError::NotWritable(items) => {
-                problem("ITEM_NOT_WRITABLE", detail).with_meta(meta(&[("items", nodes_json(&items))]))
+                let entries: Vec<Unwritable> = items
+                    .into_iter()
+                    .map(|node| Unwritable {
+                        node,
+                        reason: Reason::ReadOnly,
+                    })
+                    .collect();
+                problem("ITEM_NOT_WRITABLE", detail).with_meta(meta(&[("items", unwritable_json(&entries))]))
             }
             PlanError::Unresolved(pairs) => {
                 let listed: Vec<Value> = pairs
@@ -436,23 +443,17 @@ impl Packages for Embedded<'_> {
 }
 
 /// R11: the caller may read every item the plan compares, or the whole plan is refused. A hidden
-/// row must never read as a delete.
+/// row must never read as a delete. Without a `plan` (a module package's check before its plan)
+/// the rule covers the whole tree; with one, [`compared_kinds`] decides (kn-dev spec p5/15 C11).
 pub(crate) fn check_visibility(
     inputs: &AccessInputs,
     types: &ConfigTypes,
     snapshot: &Snapshot,
     desired: &Desired,
+    plan: Option<&Plan>,
 ) -> Result<(), ApiError> {
-    let compared = snapshot
-        .items
-        .values()
-        .filter(|item| item.in_tree)
-        .map(|item| item.node.kind.as_str())
-        .chain(desired.items.keys().map(|node| node.kind.as_str()))
-        .chain(desired.deletes.iter().map(|node| node.kind.as_str()));
-    let mut seen = std::collections::BTreeSet::new();
-    for kind in compared {
-        if seen.insert(kind) && !sees_all(inputs, types, kind) {
+    for kind in compared_kinds(snapshot, desired, plan.map(|plan| plan.steps.as_slice())) {
+        if !sees_all(inputs, types, kind) {
             return Err(ApiError::new(
                 StatusCode::FORBIDDEN,
                 EXPORT_INCOMPLETE_VISIBILITY,
@@ -463,11 +464,123 @@ pub(crate) fn check_visibility(
     Ok(())
 }
 
+/// The types a plan compares (kn-dev spec p5/15 C11, amending spec p2/31 R11). A `merge` plan (the
+/// items form, a merge tree, a bundle) acts only on what it names: the types of its items, its
+/// deletes, and every step and cascade member it lists. A `full` plan deletes what it omits, so
+/// it compares every type with an in-tree item in the tenant too.
+pub(crate) fn compared_kinds<'a>(
+    snapshot: &'a Snapshot,
+    desired: &'a Desired,
+    steps: Option<&'a [Step]>,
+) -> std::collections::BTreeSet<&'a str> {
+    let mut kinds: std::collections::BTreeSet<&str> = desired
+        .items
+        .keys()
+        .chain(desired.deletes.iter())
+        .map(|node| node.kind.as_str())
+        .collect();
+    match steps {
+        Some(steps) if desired.mode == Mode::Merge => {
+            for step in steps {
+                kinds.insert(step.node.kind.as_str());
+                kinds.extend(step.cascade.iter().map(|member| member.kind.as_str()));
+            }
+        }
+        _ => kinds.extend(
+            snapshot
+                .items
+                .values()
+                .filter(|item| item.in_tree)
+                .map(|item| item.node.kind.as_str()),
+        ),
+    }
+    kinds
+}
+
+/// Why a step is unwritable for its caller (kn-dev spec p5/15 C8, amending spec p2/31 R49): the
+/// `reason` of an `unwritable` entry and of `ITEM_NOT_WRITABLE`'s `meta.items[]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Reason {
+    /// R49's settings rule: the definition's `writePermission`, or a protected definition.
+    Setting,
+    /// The caller's write decision on the type's collection refuses the step's action.
+    Permission,
+    /// A delegated caller never writes this type ([`crate::delegated::REFUSED_TYPES`]), or a check
+    /// cannot be decided on the meet (C7).
+    Delegated,
+    /// A delegated save would switch a flow or schedule on (C9 (a)).
+    ActivationNeedsSession,
+    /// The engine's own refusal: a package, platform or read-only row (spec p2/31).
+    ReadOnly,
+}
+
+impl Reason {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Setting => "setting",
+            Self::Permission => "permission",
+            Self::Delegated => "delegated",
+            Self::ActivationNeedsSession => "activation-needs-session",
+            Self::ReadOnly => "read-only",
+        }
+    }
+}
+
+/// One unwritable step of a plan.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct Unwritable {
+    pub(crate) node: NodeId,
+    pub(crate) reason: Reason,
+}
+
+fn unwritable_json(entries: &[Unwritable]) -> Value {
+    Value::Array(
+        entries
+            .iter()
+            .map(|e| json!({"type": e.node.kind, "key": e.node.key, "reason": e.reason.as_str()}))
+            .collect(),
+    )
+}
+
+/// `422 ITEM_NOT_WRITABLE` of `entries`, each with its reason (C8).
+pub(crate) fn not_writable(entries: &[Unwritable]) -> ApiError {
+    let nodes: Vec<NodeId> = entries.iter().map(|e| e.node.clone()).collect();
+    let detail = PlanError::NotWritable(nodes).to_string();
+    problem("ITEM_NOT_WRITABLE", detail).with_meta(meta(&[("items", unwritable_json(entries))]))
+}
+
 /// What a plan's caller-dependent fields say (R22, R24, R49), outside the digest.
 #[derive(Debug, Default)]
 struct ForCaller {
     self_lockout: bool,
-    unwritable: Vec<NodeId>,
+    unwritable: Vec<Unwritable>,
+    /// Kn-dev spec p5/15 C9 (b): a delegated step that switches a flow or schedule off. Each is
+    /// destructive for this caller.
+    deactivations: Vec<NodeId>,
+}
+
+impl ForCaller {
+    fn destructive(&self, plan: &Plan) -> bool {
+        plan.destructive() || self.self_lockout || !self.deactivations.is_empty()
+    }
+}
+
+/// Whether `record` switches its flow or schedule on.
+fn active(record: Option<&Map<String, Value>>) -> bool {
+    record
+        .and_then(|r| r.get(crate::delegated::ACTIVE))
+        .and_then(Value::as_bool)
+        == Some(true)
+}
+
+/// The access action a step writes, `None` for a step that writes no row of its type.
+fn written_action(action: Action) -> Option<access::Action> {
+    match action {
+        Action::Create => Some(access::Action::Create),
+        Action::Update | Action::Reset => Some(access::Action::Edit),
+        Action::Replace | Action::Delete => Some(access::Action::Delete),
+        Action::Adopt | Action::KeepModified | Action::KeepDeleted | Action::Orphan => None,
+    }
 }
 
 /// R22: the permissions admission rests on, read from the grant types' definitions.
@@ -491,8 +604,10 @@ fn for_caller(
     snapshot: &Snapshot,
     types: &ConfigTypes,
     principal: &Principal,
+    inputs: &AccessInputs,
     frozen: &Frozen,
 ) -> ForCaller {
+    let delegated = principal.delegation.is_some();
     let needed = admission_permissions(types);
     let own_profile = principal
         .profile_id
@@ -512,17 +627,8 @@ fn for_caller(
         .steps
         .iter()
         .any(|step| (step.action == Action::Delete && removes_own(&step.node)) || step.cascade.iter().any(removes_own));
-    let unwritable = plan
-        .steps
-        .iter()
-        .filter(|step| step.node.kind == kn_settings::SETTING_VALUES)
-        .filter(|step| {
-            let record = desired_or_stored(plan, snapshot, &step.node);
-            record.and_then(|r| frozen.definition_of(&r)).is_some_and(|definition| {
-                !principal.has(&definition.write_permission) || (definition.protected && !principal.platform_admin)
-            })
-        })
-        .map(|step| step.node.clone());
+    let mut unwritable: Vec<Unwritable> = Vec::new();
+    let mut deactivations = Vec::new();
     // Kn-dev spec p4/02 C15: a grant of a platform-owned profile (a module's service profile) is
     // the platform's, like the profile itself, so no plan adds, edits or removes one.
     let platform_profile = |record: &Map<String, Value>| {
@@ -533,23 +639,71 @@ fn for_caller(
                 .is_some_and(|item| item.provenance == core_metadata::config::PLATFORM)
         })
     };
-    let platform_grants = plan
-        .steps
-        .iter()
-        .filter(|step| [SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS].contains(&step.node.kind.as_str()))
-        .filter(|step| {
-            desired_or_stored(plan, snapshot, &step.node).is_some_and(|record| platform_profile(&record))
-                || snapshot
-                    .items
-                    .get(&step.node)
-                    .is_some_and(|item| platform_profile(&item.content))
-        })
-        .map(|step| step.node.clone());
-    let unwritable = unwritable.chain(platform_grants).collect();
+    for step in &plan.steps {
+        let kind = step.node.kind.as_str();
+        let desired = desired_or_stored(plan, snapshot, &step.node);
+        let stored = snapshot.items.get(&step.node).map(|item| &item.content);
+        let reason = if delegated && crate::delegated::REFUSED_TYPES.contains(&kind) {
+            // C7 (a): never decided one-sided on the caller's own profile.
+            Some(Reason::Delegated)
+        } else if kind == kn_settings::SETTING_VALUES
+            && desired
+                .as_ref()
+                .and_then(|r| frozen.definition_of(r))
+                .is_some_and(|definition| {
+                    !principal.has(&definition.write_permission) || (definition.protected && !principal.platform_admin)
+                })
+        {
+            Some(Reason::Setting)
+        } else if [SYSTEM_GRANTS, OBJECT_GRANTS, FIELD_GRANTS].contains(&kind)
+            && (desired.as_ref().is_some_and(platform_profile) || stored.is_some_and(platform_profile))
+        {
+            Some(Reason::Permission)
+        } else if written_action(step.action).is_some_and(|action| !writes(inputs, kind, action)) {
+            // C8: the caller's write decision on the collection, as the record API decides it.
+            Some(Reason::Permission)
+        } else if delegated
+            && crate::delegated::DRAFT_TYPES.contains(&kind)
+            && step.action != Action::Delete
+            && written_action(step.action).is_some()
+            && active(plan.expected.get(&step.node).and_then(Option::as_ref))
+        {
+            // C9 (a): the hook writes it inactive, so the plan would not converge.
+            Some(Reason::ActivationNeedsSession)
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            unwritable.push(Unwritable {
+                node: step.node.clone(),
+                reason,
+            });
+            continue;
+        }
+        // C9 (b): an agent never switches off a running flow or schedule on its own.
+        if delegated
+            && crate::delegated::DRAFT_TYPES.contains(&kind)
+            && matches!(step.action, Action::Update | Action::Replace | Action::Reset)
+            && active(stored)
+            && !active(plan.expected.get(&step.node).and_then(Option::as_ref))
+        {
+            deactivations.push(step.node.clone());
+        }
+    }
     ForCaller {
         self_lockout,
         unwritable,
+        deactivations,
     }
+}
+
+/// Whether the caller's write decision on `kind`'s collection admits `action`.
+fn writes(inputs: &AccessInputs, kind: &str, action: access::Action) -> bool {
+    inputs
+        .collections
+        .iter()
+        .find(|c| c.name == kind)
+        .is_some_and(|c| access::allowed(&inputs.grants, &inputs.catalog, c, action))
 }
 
 fn desired_or_stored(plan: &Plan, snapshot: &Snapshot, node: &NodeId) -> Option<Map<String, Value>> {
@@ -775,7 +929,7 @@ pub(crate) async fn annotate_counts(tx: &mut TenantTx<'_>, plan: &mut Plan) -> R
     Ok(())
 }
 
-fn step_json(step: &Step) -> Value {
+fn step_json(step: &Step, caller: &ForCaller) -> Value {
     let ddl: Vec<Value> = step
         .ddl
         .iter()
@@ -814,7 +968,7 @@ fn step_json(step: &Step) -> Value {
         "type": step.node.kind,
         "key": step.node.key,
         "phase": step.phase,
-        "destructive": step.destructive,
+        "destructive": step.destructive || caller.deactivations.contains(&step.node),
         "blocked": step.blocked,
         "sharedLock": step.shared_lock,
         "ddl": ddl,
@@ -867,13 +1021,13 @@ fn plan_document(plan: &Plan, caller: &ForCaller, installed: Option<&Installed>)
             "environment": plan.environment,
             "mode": plan.mode.as_str(),
             "empty": plan.is_empty(),
-            "destructive": plan.destructive() || caller.self_lockout,
+            "destructive": caller.destructive(plan),
             "touchesAdministrators": plan.touches_administrators,
             "selfLockout": caller.self_lockout,
-            "steps": plan.steps.iter().map(step_json).collect::<Vec<_>>(),
+            "steps": plan.steps.iter().map(|step| step_json(step, caller)).collect::<Vec<_>>(),
             "access": plan.access.iter().map(access_json).collect::<Vec<_>>(),
             "blocked": nodes_json(plan.blocked()),
-            "unwritable": nodes_json(&caller.unwritable),
+            "unwritable": unwritable_json(&caller.unwritable),
         },
     }});
     if let Some(installed) = installed {
@@ -973,9 +1127,9 @@ async fn planned(
         desired,
         installed,
     } = compute_plan(state, tx, frozen, types, request).await?;
-    check_visibility(&inputs, types, &snapshot, &desired)?;
+    check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     annotate_counts(tx, &mut plan).await?;
-    let for_this = for_caller(&plan, &snapshot, types, &principal, frozen);
+    let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
     Ok(plan_document(&plan, &for_this, installed.as_ref()))
 }
 
@@ -1060,6 +1214,9 @@ pub(crate) fn is_pat(caller: &Caller) -> bool {
 }
 
 /// R32 and R50: the consent of a destructive plan on this credential. Returns the approval spent.
+/// Kn-dev spec p5/15 C10: a delegated caller consumes only an approval its own person gave, and
+/// `config.apply.destructive-by-pat` never covers it.
+#[allow(clippy::too_many_arguments)]
 async fn consent(
     tx: &mut TenantTx<'_>,
     admitted: &Admitted<'_>,
@@ -1067,14 +1224,18 @@ async fn consent(
     snapshot: &Snapshot,
     desired: &Desired,
     guards: bool,
-    self_lockout: bool,
+    for_this: &ForCaller,
 ) -> Result<Option<(Uuid, Uuid)>, ApiError> {
-    let destructive = plan.destructive() || self_lockout;
-    if !destructive {
+    if !for_this.destructive(plan) {
         return Ok(None);
     }
     if !admitted.request.allow_destructive {
-        let steps: Vec<&NodeId> = plan.steps.iter().filter(|s| s.destructive).map(|s| &s.node).collect();
+        let steps: Vec<&NodeId> = plan
+            .steps
+            .iter()
+            .filter(|s| s.destructive || for_this.deactivations.contains(&s.node))
+            .map(|s| &s.node)
+            .collect();
         return Err(conflict(
             "DESTRUCTIVE_NOT_ALLOWED",
             "The plan has destructive steps and allowDestructive is not set",
@@ -1084,14 +1245,17 @@ async fn consent(
     if !is_pat(admitted.caller) {
         return Ok(None);
     }
+    let delegated = admitted.principal.delegation.is_some();
     let tenant = tx.tenant().as_uuid();
     let approval: Option<(Uuid, Uuid)> = sqlx::query_as(LIVE_APPROVAL)
         .bind(tenant)
         .bind(&plan.digest)
         .fetch_optional(tx.conn())
         .await?;
+    // C10: a person approves for their own agent, never for another user's.
+    let approval = approval.filter(|(_, approver)| !delegated || *approver == admitted.principal.user_id);
     if let Some((id, approver)) = approval {
-        // R50: the approver is rechecked at consumption.
+        // R50: the approver is rechecked at consumption, as themself.
         let platform_admin = admitted.platform_admins.contains(&approver);
         let current = principal::read(tx, approver, platform_admin).await?.filter(|p| {
             p.status == "ACTIVE" && p.user_type != "PORTAL" && p.has(VIEW_SETUP) && p.has(CUSTOMIZE_APPLICATION)
@@ -1099,10 +1263,11 @@ async fn consent(
         if let Some(current) = current {
             let state = admitted.state;
             let inputs = access::load(tx, state.pipeline.registry(), &current).await?;
-            if check_visibility(&inputs, admitted.types, snapshot, desired).is_ok() {
-                let unwritable = for_caller(plan, snapshot, admitted.types, &current, admitted.frozen).unwritable;
+            if check_visibility(&inputs, admitted.types, snapshot, desired, Some(plan)).is_ok() {
+                let unwritable =
+                    for_caller(plan, snapshot, admitted.types, &current, &inputs, admitted.frozen).unwritable;
                 if !unwritable.is_empty() {
-                    return Err(PlanError::NotWritable(unwritable).into());
+                    return Err(not_writable(&unwritable));
                 }
                 return Ok(Some((id, approver)));
             }
@@ -1116,14 +1281,18 @@ async fn consent(
         .map_err(|e| ApiError::busy(&e))?
         .get_or(DESTRUCTIVE_BY_PAT, false);
     // The tenant's opt-in is for PATs: it never extends to a service principal's token (spec
-    // p4/02 C18).
-    if by_pat && !guards && admitted.caller.amr == Some(kn_service::assertion::Amr::Pat) {
+    // p4/02 C18) or a delegated token (kn-dev spec p5/01 C12, p5/15 C10).
+    if by_pat && !guards && !delegated && admitted.caller.amr == Some(kn_service::assertion::Amr::Pat) {
         return Ok(None);
     }
     Err(ApiError::new(
         StatusCode::FORBIDDEN,
         "DESTRUCTIVE_NEEDS_SESSION",
-        "A destructive plan needs a signed-in session or an approval of this digest",
+        if delegated {
+            "A destructive plan of an agent needs its person's approval of this digest"
+        } else {
+            "A destructive plan needs a signed-in session or an approval of this digest"
+        },
     ))
 }
 
@@ -1141,7 +1310,7 @@ async fn record(
     tenant: Uuid,
     started: &Started,
     request: &TreeRequest,
-    actor: Uuid,
+    (actor, via): (Uuid, Option<Uuid>),
     request_id: Option<&str>,
     outcome: &str,
     error_code: Option<&str>,
@@ -1167,6 +1336,7 @@ async fn record(
         .bind(started.started.to_string())
         .bind(request.bundle.as_ref().map(|b| b.manifest.name.as_str()))
         .bind(request.bundle.as_ref().map(|b| b.manifest.version.as_str()))
+        .bind(via)
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -1192,7 +1362,7 @@ async fn apply_in(
         desired,
         installed,
     } = compute_plan(state, tx, frozen, types, request).await?;
-    check_visibility(&inputs, types, &snapshot, &desired)?;
+    check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     started.installed = installed;
     if request.plan_digest.as_deref() != Some(plan.digest.as_str())
         || request.touches_administrators != plan.touches_administrators
@@ -1222,16 +1392,17 @@ async fn apply_in(
         )
         .with_meta(meta(&[("items", nodes_json(plan.blocked()))])));
     }
-    let for_this = for_caller(&plan, &snapshot, types, principal, frozen);
+    let for_this = for_caller(&plan, &snapshot, types, principal, &inputs, frozen);
     started.self_lockout = for_this.self_lockout;
+    // C8: writability before destructive consent.
     if !for_this.unwritable.is_empty() {
-        return Err(PlanError::NotWritable(for_this.unwritable).into());
+        return Err(not_writable(&for_this.unwritable));
     }
     let guards = plan.steps.iter().any(|step| {
         desired_or_stored(&plan, &snapshot, &step.node)
             .is_some_and(|r| core_metadata::config::PlatformRows::guard_setting(frozen, &step.node.kind, &r))
     });
-    let approval = consent(tx, admitted, &plan, &snapshot, &desired, guards, for_this.self_lockout).await?;
+    let approval = consent(tx, admitted, &plan, &snapshot, &desired, guards, &for_this).await?;
     started.approver = approval.map(|(_, approver)| approver);
     let ids = snapshot.items.values().map(|item| (item.node.clone(), item.id));
     let apply = Arc::new(
@@ -1243,10 +1414,11 @@ async fn apply_in(
         )
         .with_definitions(admitted.definitions.clone()),
     );
+    // Kn-dev spec p5/15 C9 (c): a delegated apply's writes name the install as `via`.
     let actor = Actor::User {
         tenant_id: admitted.caller.tenant.id,
         user_id: admitted.caller.principal.user_id,
-        via: None,
+        via: admitted.principal.via(),
     };
     let pipeline = state
         .pipeline
@@ -1307,7 +1479,7 @@ async fn apply_in(
         tenant,
         started,
         request,
-        admitted.caller.principal.user_id,
+        (admitted.caller.principal.user_id, admitted.principal.via()),
         admitted.request_id.as_deref(),
         "applied",
         None,
@@ -1785,7 +1957,16 @@ pub(crate) async fn apply(
             let error = past_deadline(error, deadline);
             tx.rollback().await?;
             let request_id = core_settings::api::request_id(&head.headers);
-            record_failure(&state, &scope, &started, &request, user, Some(&request_id), &error).await;
+            record_failure(
+                &state,
+                &scope,
+                &started,
+                &request,
+                (user, caller.principal.via()),
+                Some(&request_id),
+                &error,
+            )
+            .await;
             Err(error)
         }
     }
@@ -1835,7 +2016,7 @@ async fn record_failure(
     scope: &kn_db::TenantScope,
     started: &Started,
     request: &TreeRequest,
-    actor: Uuid,
+    actor: (Uuid, Option<Uuid>),
     request_id: Option<&str>,
     error: &ApiError,
 ) {
@@ -1891,6 +2072,10 @@ fn resource(row: &sqlx::postgres::PgRow, links: &LinkBuilder) -> Result<Value, s
             "requestId": text("request_id")?,
             "startedAt": text("started_at")?,
             "finishedAt": text("finished_at")?,
+        },
+        // Kn-dev spec p5/15 C9 (c): the install a delegated apply acted through.
+        "relationships": {
+            "actorVia": {"data": uuid("actor_via_id")?.map(|id| json!({"type": "users", "id": id}))},
         },
     }))
 }
@@ -2110,16 +2295,16 @@ async fn approved_plan(
         desired,
         ..
     } = compute_plan(state, tx, frozen, types, request).await?;
-    check_visibility(&inputs, types, &snapshot, &desired)?;
+    check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     if request.plan_digest.as_deref() != Some(plan.digest.as_str()) {
         return Err(
             conflict("PLAN_STALE", "The tenant changed since the plan was made; plan again")
                 .with_meta(meta(&[("currentPlanDigest", json!(plan.digest))])),
         );
     }
-    let for_this = for_caller(&plan, &snapshot, types, &principal, frozen);
+    let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
     if !for_this.unwritable.is_empty() {
-        return Err(PlanError::NotWritable(for_this.unwritable).into());
+        return Err(not_writable(&for_this.unwritable));
     }
     Ok(plan.digest)
 }
@@ -2194,5 +2379,125 @@ mod tests {
         assert_eq!(empty, (StatusCode::UNPROCESSABLE_ENTITY, "TREE_EMPTY".to_owned()));
         let deletes_only = parse(&body(&json!({"deletes": [{"type": "a", "key": "b"}]})), CONFIG_PLANS).unwrap();
         assert!(matches!(deletes_only.source, Source::Items { ref deletes, .. } if deletes.len() == 1));
+    }
+
+    fn node(kind: &str, key: &str) -> NodeId {
+        NodeId {
+            kind: kind.to_owned(),
+            key: key.to_owned(),
+        }
+    }
+
+    fn desired(mode: Mode, items: &[NodeId], deletes: &[NodeId]) -> Desired {
+        Desired {
+            items: items.iter().map(|n| (n.clone(), Map::new())).collect(),
+            mode,
+            environment: DEFAULT_ENVIRONMENT.to_owned(),
+            tree_digest: String::new(),
+            external: Vec::new(),
+            deletes: deletes.iter().cloned().collect(),
+        }
+    }
+
+    fn step(node: NodeId, cascade: Vec<NodeId>) -> Step {
+        Step {
+            action: Action::Delete,
+            node,
+            phase: 0,
+            item_hash: String::new(),
+            destructive: true,
+            blocked: false,
+            blocked_by: None,
+            shared_lock: false,
+            ddl: Vec::new(),
+            cascade,
+            changes: Vec::new(),
+        }
+    }
+
+    fn snapshot(items: &[(NodeId, bool)]) -> Snapshot {
+        let mut snapshot = Snapshot::default();
+        for (node, in_tree) in items {
+            snapshot.items.insert(
+                node.clone(),
+                core_metadata::config::Item {
+                    node: node.clone(),
+                    id: uuid::Uuid::nil(),
+                    record: Map::new(),
+                    content: Map::new(),
+                    provenance: "tenant".to_owned(),
+                    ownership: None,
+                    modified: false,
+                    package_update: false,
+                    personal: false,
+                    in_tree: *in_tree,
+                    found: Vec::new(),
+                },
+            );
+        }
+        snapshot
+    }
+
+    /// Kn-dev spec p5/15 C11: a merge plan compares the types it names, its steps' and their
+    /// cascades', never an unrelated in-tree type.
+    #[test]
+    fn merge_visibility_covers_named_and_cascade_types() {
+        let snapshot = snapshot(&[(node("profiles", "Admin"), true), (node("fields", "acc:notes"), true)]);
+        let wanted = desired(Mode::Merge, &[node("ui-views", "home")], &[node("collections", "acc")]);
+        let steps = [step(node("collections", "acc"), vec![node("fields", "acc:notes")])];
+        let kinds = compared_kinds(&snapshot, &wanted, Some(&steps));
+        assert_eq!(
+            kinds.into_iter().collect::<Vec<_>>(),
+            ["collections", "fields", "ui-views"]
+        );
+    }
+
+    /// Kn-dev spec p5/15 C11: a full plan, and a check before the plan, compare every in-tree type.
+    #[test]
+    fn full_visibility_covers_the_tree() {
+        let snapshot = snapshot(&[(node("profiles", "Admin"), true), (node("users", "a"), false)]);
+        let full = desired(Mode::Full, &[node("ui-views", "home")], &[]);
+        let kinds = compared_kinds(&snapshot, &full, Some(&[]));
+        assert_eq!(kinds.into_iter().collect::<Vec<_>>(), ["profiles", "ui-views"]);
+        let merge = desired(Mode::Merge, &[node("ui-views", "home")], &[]);
+        let before_plan = compared_kinds(&snapshot, &merge, None);
+        assert_eq!(before_plan.into_iter().collect::<Vec<_>>(), ["profiles", "ui-views"]);
+    }
+
+    /// Kn-dev spec p5/15 C8: every reason has its wire name, and `ITEM_NOT_WRITABLE` lists each
+    /// item with its reason.
+    #[test]
+    fn unwritable_carries_its_reason() {
+        let names: Vec<_> = [
+            Reason::Setting,
+            Reason::Permission,
+            Reason::Delegated,
+            Reason::ActivationNeedsSession,
+            Reason::ReadOnly,
+        ]
+        .iter()
+        .map(|reason| reason.as_str())
+        .collect();
+        assert_eq!(
+            names,
+            [
+                "setting",
+                "permission",
+                "delegated",
+                "activation-needs-session",
+                "read-only"
+            ]
+        );
+        let refused = [Unwritable {
+            node: node("flows", "f"),
+            reason: Reason::ActivationNeedsSession,
+        }];
+        assert_eq!(
+            unwritable_json(&refused),
+            json!([{"type": "flows", "key": "f", "reason": "activation-needs-session"}])
+        );
+        let error = not_writable(&refused);
+        assert_eq!(error.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error.code(), "ITEM_NOT_WRITABLE");
     }
 }

@@ -112,9 +112,24 @@ blocked plan is refused. `apply` refuses a plan with destructive steps unless
 `--allow-destructive` is given. `--environment <name>` names the environment whose values the
 items hold. A plan that moved before the apply is refused (`PLAN_STALE`) and never retried. A
 personal access token's destructive apply needs a signed-in person's approval: the error names
-the `kn config approve --digest <digest>` that records one. With `--output json` a write prints
+the `kelta approve --digest <digest> -f <file>` that records one. With `--output json` a write prints
 `{"outcome": "applied"|"unchanged"|"planned", "plan": …, "apply": …}`; a change's `before` and
 `after` are in it only with `--show-values`.
+
+### Approve a plan
+
+```bash
+kelta approve --digest <digest> -f plan.json   # the plan request an agent or a PAT planned
+```
+
+A personal access token (an agent through kn-mcp, or a PAT profile) applies a destructive plan
+only after a signed-in person approves its digest. The file holds one plan request: the JSON
+attributes of `POST /api/admin/config/plans` (a files form, an items form or a bundle); `-f -`
+reads standard input, once. A file holds at most 32 MiB. `approve` plans the request, prints the
+plan, asks (`--yes` skips the question; without a terminal it is required, and nothing is sent),
+then records the approval and prints when it expires. A plan whose digest is not `--digest` is
+refused (`PLAN_CHANGED`, exit 5): the tenant moved since, so plan again. It needs a signed-in
+session: a personal access token is refused by the server (exit 1).
 
 A whole configuration tree (export, plan, apply, bundles) is `kn config` (docs/config-repo.md).
 
@@ -261,7 +276,7 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 | 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
 | 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`) |
-| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
+| 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
 
 Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a
 wait that timed out or was interrupted (`WAIT_TIMEOUT`, `WAIT_INTERRUPTED`), a next link off the

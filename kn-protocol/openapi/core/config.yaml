@@ -8,6 +8,12 @@ info:
   version: 1.0.0
   description: |
     Every route needs `VIEW_SETUP` (403 `FORBIDDEN`; portal users never reach `/api/admin/**`).
+    Kn-dev spec p5/15 C6: for a delegated caller (a module acting for a user), a type's routes
+    (`…/types/{type}`, its items, `packaged`, `dependants`, `dependencies`, the graph's
+    `filter[type]`) also need the type's read permission on the meet, else 403 `FORBIDDEN`; the
+    graph and the types list leave out nothing a person reads, and for a delegated caller the
+    graph drops the nodes and edges of unreadable types. Each `config-types` resource serves the
+    caller-dependent `readable` and `writable`.
     Recovery (kn-dev spec p2/41): `…/items/{key}/packaged` reads the embedded package's item
     form, and the two `item-resets` routes write it back; their own permissions are on each.
     An unknown type answers 404 `NOT_FOUND`, detail `Config type '<type>' not found`; a bad

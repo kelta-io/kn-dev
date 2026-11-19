@@ -8,6 +8,8 @@
 > extraction) · **Implementer session:** 2026-11-02
 > **Reference:** `kelta-io/kelta` at `ef88109646df22b979fea913a0791732a4f6e0df` — trust the code at
 > that SHA over any doc.
+>
+> **Amended by kn-dev spec p5/15 C6:** for a delegated caller, a config type's read routes and the graph's `filter[type]` also need the type's read permission on the meet (`403 FORBIDDEN` otherwise), the graph leaves out unreadable types, and each `config-types` resource serves the caller's `readable` and `writable`.
 
 Paths: `W/` = `kelta-worker/src/main/java/io/kelta/worker/`. Spec references: p1/03 (kernel
 metamodel, write pipeline, provenance, natural keys R30), p1/04 (settings, definition schemas),

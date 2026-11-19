@@ -307,10 +307,23 @@ fn refusal(ask: &Ask) -> FieldError {
     FieldError::new(&ask.field, AUTHOR_NOT_PERMITTED, message)
 }
 
-async fn held(tx: &mut Tx<'_, '_>, actor: &Actor) -> Result<Option<BTreeSet<String>>, WriteError> {
-    let Actor::User { tenant_id, user_id, .. } = actor else {
+/// What the writer holds: `None` for a trusted actor. Under an apply, the permissions pinned at
+/// admission decide (spec p2/31 R37): for a delegated apply that is the meet, never the caller's
+/// own profile (kn-dev spec p5/15 C7 (b)). A delegated write without pinned evidence holds
+/// nothing, so it is refused, never decided one-sided.
+async fn held(context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<Option<BTreeSet<String>>, WriteError> {
+    let Actor::User { tenant_id, user_id, .. } = context.actor else {
         return Ok(None);
     };
+    if let Some(pinned) = context
+        .user_authorization
+        .and_then(|evidence| evidence.pinned_permissions())
+    {
+        return Ok(Some(pinned.clone()));
+    }
+    if crate::delegated::is_delegated_write(context) {
+        return Ok(Some(BTreeSet::new()));
+    }
     held_by(tx, *tenant_id, *user_id).await.map(Some)
 }
 
@@ -378,7 +391,7 @@ impl ValidatorHook for FlowLaunchAuthor {
                 return Ok(Vec::new());
             }
             // Packages, resets and the other trusted actors are exempt.
-            let Some(held) = held(tx, context.actor).await? else {
+            let Some(held) = held(&context, tx).await? else {
                 return Ok(Vec::new());
             };
             let errors: Vec<FieldError> = asks
@@ -431,7 +444,7 @@ impl ValidatorHook for AuthorLimits {
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
         async move {
             // Packages, resets and the other trusted actors are exempt.
-            let Some(held) = held(tx, context.actor).await? else {
+            let Some(held) = held(&context, tx).await? else {
                 return Ok(Vec::new());
             };
             let name = context.collection.name();

@@ -1,16 +1,20 @@
-//! The tool catalog (kn-dev spec p5/14 C11, C12): built per request from the caller's view, with
-//! no cache. [`Catalog::read`] reads `GET /api/collection-definitions` and
-//! `GET /api/me/permissions` with the call's delegated token; [`Catalog::of`] turns the two
-//! answers into the seven tools, each `collection` argument an `enum` of the user collections that
-//! tool may act on for this caller. Nothing is kept after the request, so a collection, field or
-//! grant change is in the next request's catalog and rule 3 has nothing to broadcast.
+//! The tool catalog (kn-dev spec p5/14 C11, C12; p5/15 C2–C4): built per request from the
+//! caller's view, with no cache. [`Catalog::read`] reads `GET /api/collection-definitions` and
+//! `GET /api/me/permissions` with the call's delegated token and, for a config reader (the meet
+//! holds `VIEW_SETUP`), `GET /api/admin/config/types`; [`Catalog::of`] turns the answers into the
+//! seven record tools, each `collection` argument an `enum` of the user collections that tool may
+//! act on for this caller, and the eight config tools, each type argument an `enum` of the served
+//! `readable` or `writable` flags. Nothing is kept after the request, so a collection, field,
+//! type or grant change is in the next request's catalog and rule 3 has nothing to broadcast.
 
 use serde_json::{Map, Value, json};
 
+use crate::config_schema;
+use crate::metrics::{CatalogPart, Metrics};
 use crate::platform::{Api, ApiCall, ApiError};
 
-/// The seven tools, in the order `tools/list` answers them.
-pub const TOOL_NAMES: [&str; 7] = [
+/// The record tools (spec p5/14 C12), in the order `tools/list` answers them.
+pub const RECORD_TOOL_NAMES: [&str; 7] = [
     LIST_COLLECTIONS,
     DESCRIBE_COLLECTION,
     LIST_RECORDS,
@@ -18,6 +22,38 @@ pub const TOOL_NAMES: [&str; 7] = [
     CREATE_RECORD,
     UPDATE_RECORD,
     DELETE_RECORD,
+];
+
+/// The config tools (spec p5/15 C3), in the order `tools/list` answers them.
+pub const CONFIG_TOOL_NAMES: [&str; 8] = [
+    LIST_CONFIG_TYPES,
+    DESCRIBE_CONFIG_TYPE,
+    LIST_CONFIG_ITEMS,
+    GET_CONFIG_ITEM,
+    PLAN_CONFIG,
+    APPLY_CONFIG,
+    EXPORT_CONFIG,
+    SEED_RECORDS,
+];
+
+/// Every tool this binary may list, in the order `tools/list` answers them: the record tools,
+/// then the config tools. A later slice appends its own table here.
+pub const TOOL_NAMES: [&str; 15] = [
+    LIST_COLLECTIONS,
+    DESCRIBE_COLLECTION,
+    LIST_RECORDS,
+    GET_RECORD,
+    CREATE_RECORD,
+    UPDATE_RECORD,
+    DELETE_RECORD,
+    LIST_CONFIG_TYPES,
+    DESCRIBE_CONFIG_TYPE,
+    LIST_CONFIG_ITEMS,
+    GET_CONFIG_ITEM,
+    PLAN_CONFIG,
+    APPLY_CONFIG,
+    EXPORT_CONFIG,
+    SEED_RECORDS,
 ];
 
 /// `list_collections`.
@@ -34,6 +70,95 @@ pub const CREATE_RECORD: &str = "create_record";
 pub const UPDATE_RECORD: &str = "update_record";
 /// `delete_record`.
 pub const DELETE_RECORD: &str = "delete_record";
+/// `list_config_types`.
+pub const LIST_CONFIG_TYPES: &str = "list_config_types";
+/// `describe_config_type`.
+pub const DESCRIBE_CONFIG_TYPE: &str = "describe_config_type";
+/// `list_config_items`.
+pub const LIST_CONFIG_ITEMS: &str = "list_config_items";
+/// `get_config_item`.
+pub const GET_CONFIG_ITEM: &str = "get_config_item";
+/// `plan_config`.
+pub const PLAN_CONFIG: &str = "plan_config";
+/// `apply_config`.
+pub const APPLY_CONFIG: &str = "apply_config";
+/// `export_config`.
+pub const EXPORT_CONFIG: &str = "export_config";
+/// `seed_records`.
+pub const SEED_RECORDS: &str = "seed_records";
+
+/// The system permission of a config reader (spec p5/15 Terms).
+pub const VIEW_SETUP: &str = "VIEW_SETUP";
+/// The system permission a config writer also holds (spec p5/15 Terms).
+pub const CUSTOMIZE_APPLICATION: &str = "CUSTOMIZE_APPLICATION";
+
+/// The default of the module setting `max-seed-records` (spec p5/15 C13).
+pub const DEFAULT_MAX_SEED_RECORDS: usize = 200;
+
+/// The install's catalog bounds (module settings, spec p5/14 C17, p5/15 C13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// `max-collections`.
+    pub max_collections: usize,
+    /// `max-seed-records`.
+    pub max_seed_records: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_collections: 500,
+            max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+        }
+    }
+}
+
+/// One config type of `GET /api/admin/config/types`, with the caller's two flags (spec p5/15 C6).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConfigType {
+    /// Its name (the resource `id`).
+    pub name: String,
+    /// `readable`: the caller may read its items.
+    pub readable: bool,
+    /// `writable`: the caller may plan and apply its items.
+    pub writable: bool,
+}
+
+impl ConfigType {
+    /// The types of a `config-types` document; `None` when it is not one.
+    pub fn list(document: &Value) -> Option<Vec<Self>> {
+        let Value::Array(data) = document.get("data")? else {
+            return None;
+        };
+        Some(
+            data.iter()
+                .filter_map(|resource| {
+                    let name = resource.get("id").and_then(Value::as_str)?.to_owned();
+                    let flag = |key: &str| {
+                        resource
+                            .pointer(&format!("/attributes/{key}"))
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false)
+                    };
+                    Some(Self {
+                        readable: flag("readable"),
+                        writable: flag("writable"),
+                        name,
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Whether `permissions` (the `principal-permissions` attributes) holds system permission `name`.
+pub fn holds(permissions: &Value, name: &str) -> bool {
+    permissions
+        .get("systemPermissions")
+        .and_then(|system| system.get(name))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
 
 /// The page size of the definitions read (C11).
 pub const DEFINITIONS_PAGE_SIZE: usize = 200;
@@ -131,10 +256,30 @@ fn escape(token: &str) -> String {
 }
 
 /// The caller's catalog.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Catalog {
     collections: Vec<Collection>,
     truncated: bool,
+    /// The meet holds `VIEW_SETUP`.
+    reader: bool,
+    /// The meet holds `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`.
+    writer: bool,
+    /// The served config types, for a reader whose types read answered.
+    config_types: Option<Vec<ConfigType>>,
+    max_seed_records: usize,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self {
+            collections: Vec::new(),
+            truncated: false,
+            reader: false,
+            writer: false,
+            config_types: None,
+            max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+        }
+    }
 }
 
 impl Catalog {
@@ -183,48 +328,100 @@ impl Catalog {
         Self {
             collections,
             truncated,
+            reader: holds(permissions, VIEW_SETUP),
+            writer: holds(permissions, VIEW_SETUP) && holds(permissions, CUSTOMIZE_APPLICATION),
+            config_types: None,
+            max_seed_records: DEFAULT_MAX_SEED_RECORDS,
         }
     }
 
-    /// Reads the caller's catalog through `api` (C11): the definitions, `page[size]=200`, up to
-    /// `max_collections`, then `/api/me/permissions`.
+    /// This catalog with the served config types of `document` (a `config-types` document), for
+    /// a config reader; a document that is none leaves the config tools out.
+    #[must_use]
+    pub fn with_config_types(mut self, document: &Value) -> Self {
+        self.config_types = if self.reader {
+            ConfigType::list(document)
+        } else {
+            None
+        };
+        self
+    }
+
+    /// This catalog with the install's `max-seed-records`.
+    #[must_use]
+    pub fn with_max_seed_records(mut self, max_seed_records: usize) -> Self {
+        self.max_seed_records = max_seed_records;
+        self
+    }
+
+    /// Reads the caller's catalog through `api` (spec p5/14 C11, p5/15 C2): the definitions,
+    /// `page[size]=200`, up to `max_collections`, then `/api/me/permissions`, then, for a config
+    /// reader only, `GET /api/admin/config/types` with no query. A failure of the types read
+    /// leaves the config tools out and keeps the record tools. Each read is counted in
+    /// `kn_mcp_catalog_reads_total{part, outcome}`.
     ///
     /// # Errors
-    /// The platform's [`ApiError`].
-    pub async fn read(api: &dyn Api, max_collections: usize) -> Result<Self, ApiError> {
-        let page_size = DEFINITIONS_PAGE_SIZE.min(max_collections.max(1));
-        let mut definitions = Vec::new();
-        let mut number = 1usize;
-        // One more than the bound tells a full catalog from a truncated one.
-        while definitions.len() <= max_collections {
-            let document = api
-                .send(ApiCall::get(
-                    &["collection-definitions"],
-                    vec![
-                        ("page[size]".to_owned(), page_size.to_string()),
-                        ("page[number]".to_owned(), number.to_string()),
-                    ],
-                ))
-                .await?;
-            let page = match document.get("data") {
-                Some(Value::Array(page)) => page.clone(),
-                _ => return Err(ApiError::Answer),
-            };
-            let last = page.len() < page_size || document.pointer("/links/next").is_none();
-            definitions.extend(page);
-            if last {
-                break;
-            }
-            number += 1;
-        }
+    /// The platform's [`ApiError`] of the definitions or the permissions read.
+    pub async fn read(api: &dyn Api, limits: Limits, metrics: &Metrics) -> Result<Self, ApiError> {
+        let definitions = read_definitions(api, limits.max_collections).await;
+        metrics.catalog_read(CatalogPart::Definitions, definitions.is_ok());
+        let definitions = definitions?;
         let permissions = api
             .send(ApiCall::get(&["me", "permissions"], Vec::new()))
-            .await?;
-        let attributes = permissions
+            .await;
+        metrics.catalog_read(CatalogPart::Permissions, permissions.is_ok());
+        let attributes = permissions?
             .pointer("/data/attributes")
             .cloned()
             .unwrap_or(Value::Null);
-        Ok(Self::of(&definitions, &attributes, max_collections))
+        let catalog = Self::of(&definitions, &attributes, limits.max_collections)
+            .with_max_seed_records(limits.max_seed_records);
+        if !catalog.reader {
+            return Ok(catalog);
+        }
+        let types = api
+            .send(ApiCall::get(&["admin", "config", "types"], Vec::new()))
+            .await;
+        let catalog = match types {
+            Ok(document) => catalog.with_config_types(&document),
+            Err(_) => catalog,
+        };
+        metrics.catalog_read(CatalogPart::ConfigTypes, catalog.config_types.is_some());
+        Ok(catalog)
+    }
+
+    /// The served config types, when this caller is a config reader whose types read answered.
+    pub fn config_types(&self) -> Option<&[ConfigType]> {
+        self.config_types.as_deref()
+    }
+
+    /// The install's `max-seed-records`.
+    pub fn max_seed_records(&self) -> usize {
+        self.max_seed_records
+    }
+
+    /// The config types the caller may read (`readable: true`), as served.
+    pub fn readable_types(&self) -> Vec<&str> {
+        self.config_types
+            .iter()
+            .flatten()
+            .filter(|t| t.readable)
+            .map(|t| t.name.as_str())
+            .collect()
+    }
+
+    /// The config types the caller may write (`writable: true`), as served; none for a caller
+    /// who is not a config writer.
+    pub fn writable_types(&self) -> Vec<&str> {
+        if !self.writer {
+            return Vec::new();
+        }
+        self.config_types
+            .iter()
+            .flatten()
+            .filter(|t| t.writable)
+            .map(|t| t.name.as_str())
+            .collect()
     }
 
     /// Every collection of the view, by name.
@@ -243,22 +440,28 @@ impl Catalog {
     }
 
     /// The user collections an action of `tool` may name, by name (C11: system collections are in
-    /// no enum).
+    /// no enum). `seed_records` names `create_record`'s (spec p5/15 C12).
     pub fn enum_of(&self, tool: &str) -> Vec<&str> {
-        let allowed = |actions: Actions| match tool {
+        let allowed = |actions: Actions, tool: &str| match tool {
             CREATE_RECORD => actions.create,
             UPDATE_RECORD => actions.edit,
             DELETE_RECORD => actions.delete,
             _ => actions.read,
         };
+        let tool = if tool == SEED_RECORDS {
+            CREATE_RECORD
+        } else {
+            tool
+        };
         self.collections
             .iter()
-            .filter(|c| !c.system && allowed(c.actions))
+            .filter(|c| !c.system && allowed(c.actions, tool))
             .map(|c| c.name.as_str())
             .collect()
     }
 
-    /// `tools/list`'s `tools` (C12): the seven tools, leaving out one whose enum would be empty.
+    /// `tools/list`'s `tools` (spec p5/14 C12, p5/15 C2): every tool of [`TOOL_NAMES`] this
+    /// caller may call, leaving out one whose enum would be empty.
     pub fn tools(&self) -> Vec<Value> {
         TOOL_NAMES
             .iter()
@@ -282,6 +485,9 @@ impl Catalog {
 
     /// The `inputSchema` of `tool` (JSON Schema 2020-12, `additionalProperties: false`).
     pub fn input_schema(&self, tool: &str) -> Option<Value> {
+        if CONFIG_TOOL_NAMES.contains(&tool) {
+            return self.config_input_schema(tool);
+        }
         if tool == LIST_COLLECTIONS {
             return Some(json!({
                 "type": "object",
@@ -407,6 +613,120 @@ impl Catalog {
         Some(schema)
     }
 
+    /// The `inputSchema` of config tool `tool` (spec p5/15 C2–C4, C12), `None` when this caller
+    /// may not call it: no config tool for a caller who is not a config reader or whose types read
+    /// failed, no write tool for a reader who is not a writer, and none whose enum is empty.
+    fn config_input_schema(&self, tool: &str) -> Option<Value> {
+        self.config_types.as_ref()?;
+        let closed = |properties: Value, required: &[&str]| {
+            json!({
+                "type": "object",
+                "additionalProperties": false,
+                "properties": properties,
+                "required": required,
+            })
+        };
+        let readable = || {
+            let names = self.readable_types();
+            (!names.is_empty()).then(|| {
+                json!({
+                    "type": "string",
+                    "enum": names,
+                    "description": "The config type's name (list_config_types names them)."
+                })
+            })
+        };
+        let key = json!({
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "description": "The item's natural key: its key fields joined by the type's naturalKeySeparator (list_config_types), never an id."
+        });
+        match tool {
+            LIST_CONFIG_TYPES => Some(closed(json!({}), &[])),
+            DESCRIBE_CONFIG_TYPE => Some(closed(json!({"type": readable()?}), &["type"])),
+            LIST_CONFIG_ITEMS => Some(closed(
+                json!({
+                    "type": readable()?,
+                    "key": key,
+                    "provenance": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Only items of this provenance: core, module:<id>, tenant or platform."
+                    },
+                    "inTree": {
+                        "type": "boolean",
+                        "description": "Only items in (true) or out of (false) the exported tree."
+                    },
+                    "page": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "number": {"type": "integer", "minimum": 1},
+                            "size": {"type": "integer", "minimum": 1}
+                        }
+                    }
+                }),
+                &["type"],
+            )),
+            GET_CONFIG_ITEM => Some(closed(
+                json!({"type": readable()?, "key": key}),
+                &["type", "key"],
+            )),
+            PLAN_CONFIG | APPLY_CONFIG => {
+                if !self.writer {
+                    return None;
+                }
+                let writable = self.writable_types();
+                if writable.is_empty() {
+                    return None;
+                }
+                let base = if tool == PLAN_CONFIG {
+                    config_schema::plan_input()
+                } else {
+                    config_schema::apply_input()
+                };
+                Some(config_schema::with_type_enums(base, &writable))
+            }
+            EXPORT_CONFIG => self.writer.then(|| config_schema::export_input().clone()),
+            SEED_RECORDS => {
+                if !self.writer {
+                    return None;
+                }
+                let names = self.enum_of(SEED_RECORDS);
+                if names.is_empty() {
+                    return None;
+                }
+                Some(closed(
+                    json!({
+                        "collection": {
+                            "type": "string",
+                            "enum": names,
+                            "description": "The collection to create the records in."
+                        },
+                        "records": {
+                            "type": "array",
+                            "minItems": 1,
+                            "maxItems": self.max_seed_records,
+                            "items": {"type": "object"},
+                            "description": "The records' attributes, created in this order. A reference field named in references holds the target's natural key value instead of an id."
+                        },
+                        "references": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string",
+                                "pattern": "^[a-z][a-z0-9_]*\\.[A-Za-z_][A-Za-z0-9_]*$"
+                            },
+                            "description": "Reference fields by name, each <collection>.<keyField>: the record of that collection whose keyField equals the value in each record. Every value is resolved before anything is written."
+                        }
+                    }),
+                    &["collection", "records"],
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// The `list_collections` answer (C12), also the resource `kn://collections` (C15).
     pub fn list_collections(&self, include_system: bool) -> Value {
         let collections: Vec<Value> = self
@@ -426,6 +746,36 @@ impl Catalog {
             .collect();
         json!({"collections": collections, "truncated": self.truncated})
     }
+}
+
+/// The definitions pages, up to one more than `max_collections` (C11).
+async fn read_definitions(api: &dyn Api, max_collections: usize) -> Result<Vec<Value>, ApiError> {
+    let page_size = DEFINITIONS_PAGE_SIZE.min(max_collections.max(1));
+    let mut definitions = Vec::new();
+    let mut number = 1usize;
+    // One more than the bound tells a full catalog from a truncated one.
+    while definitions.len() <= max_collections {
+        let document = api
+            .send(ApiCall::get(
+                &["collection-definitions"],
+                vec![
+                    ("page[size]".to_owned(), page_size.to_string()),
+                    ("page[number]".to_owned(), number.to_string()),
+                ],
+            ))
+            .await?;
+        let page = match document.get("data") {
+            Some(Value::Array(page)) => page.clone(),
+            _ => return Err(ApiError::Answer),
+        };
+        let last = page.len() < page_size || document.pointer("/links/next").is_none();
+        definitions.extend(page);
+        if last {
+            break;
+        }
+        number += 1;
+    }
+    Ok(definitions)
 }
 
 /// A tool's title, description and annotations (C12; `openWorldHint: false` on all, and an
@@ -468,6 +818,46 @@ fn describe(tool: &str) -> Option<(&'static str, &'static str, Value)> {
             "Delete a record",
             "Deletes a record as you. A second delete of the same record is not found.",
             json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}),
+        ),
+        LIST_CONFIG_TYPES => (
+            "List config types",
+            "Lists the tenant's config types as the server serves them: each one's naturalKey, naturalKeySeparator, displayField, readOnly, and whether you may read (readable) and write (writable) it. An item is named by its natural key, never by an id. The guides are kn://docs/configuration and the other kn://docs/* resources.",
+            read_only,
+        ),
+        DESCRIBE_CONFIG_TYPE => (
+            "Describe a config type",
+            "Answers a config type's definition: its item JSON Schema, natural key and references. Read it before you write items of the type; it is also the resource kn://config-types/{type}.",
+            read_only,
+        ),
+        LIST_CONFIG_ITEMS => (
+            "List config items",
+            "Lists a config type's items as a JSON:API document: each item's key, content, provenance and flags. Filter by natural key, provenance or inTree; follow links.next for the next page.",
+            read_only,
+        ),
+        GET_CONFIG_ITEM => (
+            "Get a config item",
+            "Reads one config item by its natural key (the key fields joined by the type's naturalKeySeparator). Its content is the item form plan_config takes back. A missing or deleted item is CONFIG_ITEM_NOT_FOUND.",
+            read_only,
+        ),
+        PLAN_CONFIG => (
+            "Plan a configuration change",
+            "Plans a change and writes nothing: the items form (items and deletes, each item an item form with its configType), a tree as files, or a bundle. Read describe_config_type first. The plan lists every step, which are destructive, and which are unwritable and why. Show the person the steps before you apply, then call apply_config with the plan's digest. See kn://docs/configuration.",
+            read_only,
+        ),
+        APPLY_CONFIG => (
+            "Apply a configuration plan",
+            "Applies exactly a plan you showed the person: send the same request as plan_config plus planDigest (its digest), touchesAdministrators (its flag) and allowDestructive only when the person agreed to the destructive steps. A destructive plan needs the person's approval: the error DESTRUCTIVE_NEEDS_SESSION carries the kelta approve command to ask them to run. The same digest twice is PLAN_STALE.",
+            json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false}),
+        ),
+        EXPORT_CONFIG => (
+            "Export configuration",
+            "Exports the tenant's configuration as files: roots (items by type and natural key) with a closure, or the whole tree when roots is left out. The files plan back as the files form of plan_config. A large tree is better selected by roots.",
+            read_only,
+        ),
+        SEED_RECORDS => (
+            "Seed records",
+            "Creates up to the install's maximum records of one collection, in order, as you. A reference field named in references holds the target record's natural key value; every value is resolved before anything is written. It stops at the first failure and says which records were created. Not atomic.",
+            json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}),
         ),
         _ => return None,
     })
@@ -579,6 +969,544 @@ pub(crate) mod tests {
             .map(|t| t["name"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(names, [LIST_COLLECTIONS]);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Config tools (spec p5/15 C2–C4)
+    // ---------------------------------------------------------------------------------------
+
+    use crate::tools::tests::Fake;
+    use std::collections::BTreeSet;
+
+    fn system(entries: &[&str]) -> Value {
+        let mut system = Map::new();
+        for name in entries {
+            system.insert((*name).to_owned(), json!(true));
+        }
+        json!({"systemPermissions": system, "objectPermissions": {}, "fieldPermissions": {}})
+    }
+
+    pub(crate) fn types_document(entries: &[(&str, bool, bool)]) -> Value {
+        let data: Vec<Value> = entries
+            .iter()
+            .map(|(name, readable, writable)| {
+                json!({"type": "config-types", "id": name, "attributes": {
+                    "naturalKey": ["name"], "naturalKeySeparator": ".", "readOnly": false,
+                    "readable": readable, "writable": writable
+                }})
+            })
+            .collect();
+        json!({"data": data})
+    }
+
+    /// A config writer's catalog over `notes` and three types.
+    pub(crate) fn writer_catalog() -> Catalog {
+        Catalog::of(
+            &[definition("notes", false, json!({}))],
+            &system(&[VIEW_SETUP, CUSTOMIZE_APPLICATION]),
+            500,
+        )
+        .with_config_types(&types_document(&[
+            ("global-picklists", true, true),
+            ("flows", true, true),
+            ("auth-methods", true, false),
+            ("profile-system-permissions", false, false),
+        ]))
+    }
+
+    fn names(catalog: &Catalog) -> Vec<String> {
+        catalog
+            .tools()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    fn at(catalog: &Catalog, tool: &str, pointer: &str) -> Vec<String> {
+        catalog
+            .tool(tool)
+            .and_then(|t| t.pointer(&format!("/inputSchema{pointer}")).cloned())
+            .map(|e| serde_json::from_value(e).unwrap())
+            .unwrap_or_default()
+    }
+
+    /// The answers of a catalog read: one definitions page, the permissions, then the types.
+    fn reads(permissions: Value, types: Result<Value, ApiError>) -> Fake {
+        Fake::new(vec![
+            Ok(json!({"data": [definition("notes", false, json!({}))]})),
+            Ok(json!({"data": {"type": "principal-permissions", "attributes": permissions}})),
+            types,
+        ])
+    }
+
+    /// C2: a caller without `VIEW_SETUP` lists the record tools only and the catalog reads no
+    /// types; with it, the four read tools.
+    #[tokio::test]
+    async fn config_tools_need_view_setup() {
+        let fake = reads(system(&[CUSTOMIZE_APPLICATION]), Ok(types_document(&[])));
+        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
+            .await
+            .unwrap();
+        assert_eq!(fake.requests.lock().unwrap().len(), 2, "no types read");
+        for name in CONFIG_TOOL_NAMES {
+            assert!(!names(&catalog).contains(&name.to_owned()), "{name}");
+        }
+        let fake = reads(
+            system(&[VIEW_SETUP]),
+            Ok(types_document(&[("global-picklists", true, true)])),
+        );
+        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
+            .await
+            .unwrap();
+        let listed = names(&catalog);
+        for name in [
+            LIST_CONFIG_TYPES,
+            DESCRIBE_CONFIG_TYPE,
+            LIST_CONFIG_ITEMS,
+            GET_CONFIG_ITEM,
+        ] {
+            assert!(listed.contains(&name.to_owned()), "{name}: {listed:?}");
+        }
+        assert!(listed.contains(&LIST_RECORDS.to_owned()));
+    }
+
+    /// C2: the four write tools need `CUSTOMIZE_APPLICATION` too; a reader's write enum is empty
+    /// even where the server says `writable`.
+    #[test]
+    fn write_tools_need_customize_application() {
+        let reader = Catalog::of(
+            &[definition("notes", false, json!({}))],
+            &system(&[VIEW_SETUP]),
+            500,
+        )
+        .with_config_types(&types_document(&[("global-picklists", true, true)]));
+        let listed = names(&reader);
+        for name in [PLAN_CONFIG, APPLY_CONFIG, EXPORT_CONFIG, SEED_RECORDS] {
+            assert!(!listed.contains(&name.to_owned()), "{name}");
+            assert!(reader.tool(name).is_none());
+        }
+        assert!(reader.writable_types().is_empty());
+        let listed = names(&writer_catalog());
+        for name in CONFIG_TOOL_NAMES {
+            assert!(listed.contains(&name.to_owned()), "{name}: {listed:?}");
+        }
+        assert_eq!(
+            listed,
+            TOOL_NAMES
+                .iter()
+                .map(|n| (*n).to_owned())
+                .collect::<Vec<_>>(),
+            "the record tools, then the config tools"
+        );
+        // CUSTOMIZE_APPLICATION without VIEW_SETUP is no reader at all.
+        let neither = Catalog::of(&[], &system(&[CUSTOMIZE_APPLICATION]), 500)
+            .with_config_types(&types_document(&[("flows", true, true)]));
+        assert!(neither.config_types().is_none());
+    }
+
+    /// C2, C6: the read enums are the served `readable` flags, the write enums the `writable`
+    /// ones; a tool whose enum would be empty is left out.
+    #[test]
+    fn enums_are_the_served_flags() {
+        let catalog = writer_catalog();
+        let readable = ["global-picklists", "flows", "auth-methods"];
+        for tool in [DESCRIBE_CONFIG_TYPE, LIST_CONFIG_ITEMS, GET_CONFIG_ITEM] {
+            assert_eq!(
+                at(&catalog, tool, "/properties/type/enum"),
+                readable,
+                "{tool}"
+            );
+        }
+        for tool in [PLAN_CONFIG, APPLY_CONFIG] {
+            assert_eq!(
+                at(
+                    &catalog,
+                    tool,
+                    "/properties/items/items/properties/configType/enum"
+                ),
+                ["global-picklists", "flows"],
+                "{tool}"
+            );
+            assert_eq!(
+                at(
+                    &catalog,
+                    tool,
+                    "/properties/deletes/items/properties/type/enum"
+                ),
+                ["global-picklists", "flows"],
+                "{tool}"
+            );
+        }
+        assert_eq!(
+            at(&catalog, SEED_RECORDS, "/properties/collection/enum"),
+            ["notes"]
+        );
+        let nothing = Catalog::of(&[], &system(&[VIEW_SETUP, CUSTOMIZE_APPLICATION]), 500)
+            .with_config_types(&types_document(&[("auth-methods", false, false)]));
+        assert_eq!(
+            names(&nothing),
+            [LIST_COLLECTIONS, LIST_CONFIG_TYPES, EXPORT_CONFIG]
+        );
+    }
+
+    /// C2: a failed types read drops the config tools for the request and keeps the record
+    /// tools; the read is counted as an error.
+    #[tokio::test]
+    async fn a_types_failure_keeps_the_record_tools() {
+        for failure in [
+            Err(ApiError::Timeout),
+            Err(ApiError::Api {
+                status: http::StatusCode::INTERNAL_SERVER_ERROR,
+                errors: Vec::new(),
+            }),
+            Ok(json!({"data": {"not": "a list"}})),
+        ] {
+            let fake = reads(system(&[VIEW_SETUP, CUSTOMIZE_APPLICATION]), failure);
+            let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
+                .await
+                .unwrap();
+            assert!(catalog.config_types().is_none());
+            assert_eq!(
+                names(&catalog),
+                RECORD_TOOL_NAMES
+                    .iter()
+                    .map(|n| (*n).to_owned())
+                    .collect::<Vec<_>>()
+            );
+        }
+    }
+
+    /// C2: the types read is one `GET /api/admin/config/types` with no query parameter.
+    #[tokio::test]
+    async fn types_read_sends_no_query() {
+        let fake = reads(
+            system(&[VIEW_SETUP]),
+            Ok(types_document(&[("flows", true, false)])),
+        );
+        Catalog::read(&fake, Limits::default(), &Metrics::global())
+            .await
+            .unwrap();
+        let sent = fake.requests.lock().unwrap().clone();
+        assert_eq!(sent.len(), 3);
+        assert_eq!(sent[2].method, http::Method::GET);
+        assert_eq!(sent[2].segments, ["admin", "config", "types"]);
+        assert!(sent[2].query.is_empty());
+        assert!(sent[2].body.is_none());
+    }
+
+    /// C1, C2: an install still on 1.0.0 holds no setup grant on the delegation side, so the
+    /// meet has no `VIEW_SETUP` (whatever the person holds) and the catalog is the record tools.
+    #[tokio::test]
+    async fn an_older_install_lists_no_config_tool() {
+        let meet = json!({"systemPermissions": {"VIEW_SETUP": false, "CUSTOMIZE_APPLICATION": false, "KN_MCP__USE": true}});
+        let fake = reads(meet, Ok(types_document(&[("flows", true, true)])));
+        let catalog = Catalog::read(&fake, Limits::default(), &Metrics::global())
+            .await
+            .unwrap();
+        assert_eq!(fake.requests.lock().unwrap().len(), 2);
+        assert_eq!(
+            names(&catalog),
+            RECORD_TOOL_NAMES
+                .iter()
+                .map(|n| (*n).to_owned())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// C3: titles, descriptions and annotations of the eight tools; every input schema closed.
+    #[test]
+    fn config_annotations() {
+        let catalog = writer_catalog();
+        let tool = |name: &str| catalog.tool(name).unwrap();
+        for name in CONFIG_TOOL_NAMES {
+            let t = tool(name);
+            assert_eq!(t["annotations"]["openWorldHint"], json!(false), "{name}");
+            assert!(
+                t["title"].is_string() && t["description"].is_string(),
+                "{name}"
+            );
+            assert_eq!(t["inputSchema"]["type"], "object", "{name}");
+            assert_eq!(
+                t["inputSchema"]["additionalProperties"],
+                json!(false),
+                "{name}"
+            );
+        }
+        for name in [
+            LIST_CONFIG_TYPES,
+            DESCRIBE_CONFIG_TYPE,
+            LIST_CONFIG_ITEMS,
+            GET_CONFIG_ITEM,
+            PLAN_CONFIG,
+            EXPORT_CONFIG,
+        ] {
+            assert_eq!(
+                tool(name)["annotations"]["readOnlyHint"],
+                json!(true),
+                "{name}"
+            );
+            assert_eq!(
+                tool(name)["annotations"]["idempotentHint"],
+                json!(true),
+                "{name}"
+            );
+        }
+        let apply = tool(APPLY_CONFIG);
+        assert_eq!(
+            apply["annotations"],
+            json!({"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false})
+        );
+        let seed = tool(SEED_RECORDS);
+        assert_eq!(
+            seed["annotations"],
+            json!({"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false})
+        );
+        let plan = tool(PLAN_CONFIG)["description"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        for phrase in [
+            "describe_config_type",
+            "apply_config",
+            "digest",
+            "kn://docs/configuration",
+        ] {
+            assert!(plan.contains(phrase), "{phrase}");
+        }
+        assert!(
+            tool(APPLY_CONFIG)["description"]
+                .as_str()
+                .unwrap()
+                .contains("kelta approve")
+        );
+        assert!(
+            tool(LIST_CONFIG_TYPES)["description"]
+                .as_str()
+                .unwrap()
+                .contains("natural key")
+        );
+        assert_eq!(
+            tool(GET_CONFIG_ITEM)["inputSchema"]["required"],
+            json!(["type", "key"])
+        );
+    }
+
+    fn every_key(value: &Value, out: &mut BTreeSet<String>) {
+        match value {
+            Value::Object(members) => {
+                for (key, value) in members {
+                    out.insert(key.clone());
+                    every_key(value, out);
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| every_key(item, out)),
+            _ => {}
+        }
+    }
+
+    /// C4: the published write schemas hold no `$ref` and no top-level combinator, and keep the
+    /// contract's members.
+    #[test]
+    fn write_schemas_are_self_contained() {
+        let catalog = writer_catalog();
+        for name in [PLAN_CONFIG, APPLY_CONFIG, EXPORT_CONFIG] {
+            let schema = catalog.tool(name).unwrap()["inputSchema"].clone();
+            let mut keys = BTreeSet::new();
+            every_key(&schema, &mut keys);
+            assert!(!keys.contains("$ref"), "{name}: {schema}");
+            assert!(!keys.contains("$defs"), "{name}");
+            for keyword in config_schema::TOP_LEVEL_COMBINATORS {
+                assert!(schema.get(keyword).is_none(), "{name}: {keyword}");
+            }
+            assert!(
+                jsonschema::draft202012::options().build(&schema).is_ok(),
+                "{name}"
+            );
+        }
+        let plan = catalog.tool(PLAN_CONFIG).unwrap()["inputSchema"].clone();
+        let members: BTreeSet<&str> = plan["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            members,
+            BTreeSet::from(["bundle", "deletes", "environment", "files", "items", "mode"])
+        );
+        assert_eq!(plan["properties"]["mode"]["enum"], json!(["full", "merge"]));
+        assert!(
+            plan["properties"]["bundle"]["properties"]["manifest"]["properties"]["name"]["pattern"]
+                .is_string()
+        );
+        let apply = catalog.tool(APPLY_CONFIG).unwrap()["inputSchema"].clone();
+        assert_eq!(apply["required"], json!(["planDigest"]));
+        for member in ["planDigest", "allowDestructive", "touchesAdministrators"] {
+            assert!(apply["properties"].get(member).is_some(), "{member}");
+        }
+    }
+
+    /// kn-protocol's own verdict on `attributes` as `$defs/<name>` of `config-plan.v1` (or
+    /// `config-export.v1`), its `$ref`s resolved from the embedded files.
+    fn protocol_verdict(file: &str, name: &str, attributes: &Value) -> bool {
+        struct Files;
+        impl jsonschema::Retrieve for Files {
+            fn retrieve(
+                &self,
+                uri: &jsonschema::Uri<String>,
+            ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+                let text = match uri.as_str().trim_end_matches('#').rsplit('/').next() {
+                    Some("config-plan.v1.schema.json") => config_schema::PLAN_SCHEMA,
+                    Some("bundle.v1.schema.json") => config_schema::BUNDLE_SCHEMA,
+                    Some("config-export.v1.schema.json") => config_schema::EXPORT_SCHEMA,
+                    // Only the export's request document names it; no request attribute does.
+                    Some("document.schema.json") => r#"{"$defs": {"jsonapi": {}}}"#,
+                    _ => return Err("no other schema".into()),
+                };
+                Ok(serde_json::from_str(text)?)
+            }
+        }
+        let base = format!("https://schemas.kelta.io/kn-protocol/schemas/config/{file}");
+        let schema = json!({"$ref": format!("{base}#/$defs/{name}")});
+        jsonschema::draft202012::options()
+            .with_retriever(Files)
+            .build(&schema)
+            .unwrap()
+            .is_valid(attributes)
+    }
+
+    /// kn-mcp's verdict: the published schema, then its own form check.
+    fn mcp_verdict(tool: &str, attributes: &Value) -> bool {
+        let (schema, form) = match tool {
+            PLAN_CONFIG => (
+                config_schema::plan_input(),
+                config_schema::plan_form_problem(attributes),
+            ),
+            APPLY_CONFIG => (
+                config_schema::apply_input(),
+                config_schema::plan_form_problem(attributes),
+            ),
+            _ => (
+                config_schema::export_input(),
+                config_schema::export_form_problem(attributes),
+            ),
+        };
+        crate::tools::problems(schema, attributes).is_empty() && form.is_none()
+    }
+
+    /// C4: the dereferenced schema plus kn-mcp's form check give kn-protocol's verdict on the
+    /// p5/20 items-form vectors (kn-protocol `scripts/config-plan.test.mjs`) and the request
+    /// vectors beside them.
+    #[test]
+    fn write_schemas_validate_like_the_protocols() {
+        let h = "a".repeat(64);
+        let file = json!({"path": "collections/k~acc.json", "content": "{}\n"});
+        let entry = json!({"configType": "global-picklists", "content": {"name": "priority"}});
+        let reference = json!({"type": "global-picklists", "key": "old"});
+        let manifest = json!({"formatVersion": 1, "name": "starter", "version": "1.0.0", "title": "Starter", "requires": {}});
+        let plans = [
+            (json!({"files": [file], "mode": "full"}), true),
+            (json!({"files": [file], "tenantId": h}), false),
+            (json!({"files": [file], "mode": "skip"}), false),
+            (json!({"items": [entry]}), true),
+            (json!({"deletes": [reference]}), true),
+            (
+                json!({"items": [entry], "deletes": [reference], "mode": "merge"}),
+                true,
+            ),
+            (json!({"items": [entry], "files": [file]}), false),
+            (json!({"items": [entry], "mode": "full"}), false),
+            (json!({"mode": "merge"}), false),
+            (
+                json!({"items": [{"configType": "x", "content": ["no"]}]}),
+                false,
+            ),
+            (json!({"deletes": [{"type": "x"}]}), false),
+            (json!({"items": [], "deletes": []}), true),
+            (
+                json!({"files": [file], "bundle": {"manifest": manifest}}),
+                true,
+            ),
+            (
+                json!({"items": [entry], "bundle": {"manifest": manifest}}),
+                false,
+            ),
+            (
+                json!({"files": [file], "bundle": {"manifest": {"name": "x"}}}),
+                false,
+            ),
+            (json!({"files": [], "items": [], "mode": "merge"}), false),
+        ];
+        for (attributes, valid) in &plans {
+            let protocol = protocol_verdict(
+                "config-plan.v1.schema.json",
+                "PlanRequestAttributes",
+                attributes,
+            );
+            assert_eq!(protocol, *valid, "kn-protocol on {attributes}");
+            assert_eq!(
+                mcp_verdict(PLAN_CONFIG, attributes),
+                protocol,
+                "plan {attributes}"
+            );
+        }
+        let applies = [
+            (json!({"files": [file], "planDigest": h}), true),
+            (json!({"files": [file]}), false),
+            (
+                json!({"items": [entry], "planDigest": h, "allowDestructive": true}),
+                true,
+            ),
+            (json!({"items": [entry]}), false),
+            (
+                json!({"deletes": [reference], "planDigest": "short"}),
+                false,
+            ),
+            (
+                json!({"items": [entry], "files": [file], "planDigest": h}),
+                false,
+            ),
+            (
+                json!({"deletes": [reference], "planDigest": h, "touchesAdministrators": true}),
+                true,
+            ),
+        ];
+        for (attributes, valid) in &applies {
+            let protocol = protocol_verdict(
+                "config-plan.v1.schema.json",
+                "ApplyRequestAttributes",
+                attributes,
+            );
+            assert_eq!(protocol, *valid, "kn-protocol on {attributes}");
+            assert_eq!(
+                mcp_verdict(APPLY_CONFIG, attributes),
+                protocol,
+                "apply {attributes}"
+            );
+        }
+        let exports = [
+            (json!({}), true),
+            (json!({"roots": [reference], "closure": "exact"}), true),
+            (json!({"closure": "exact"}), false),
+            (json!({"roots": [], "excludeTypes": ["flows"]}), true),
+            (
+                json!({"roots": [reference], "closure": "everything"}),
+                false,
+            ),
+        ];
+        for (attributes, valid) in &exports {
+            let protocol = protocol_verdict(
+                "config-export.v1.schema.json",
+                "RequestAttributes",
+                attributes,
+            );
+            assert_eq!(protocol, *valid, "kn-protocol on {attributes}");
+            assert_eq!(
+                mcp_verdict(EXPORT_CONFIG, attributes),
+                protocol,
+                "export {attributes}"
+            );
+        }
     }
 
     /// C17: past `maxCollections` the catalog keeps the first by name and says `truncated`.

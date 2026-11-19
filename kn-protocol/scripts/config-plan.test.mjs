@@ -61,6 +61,27 @@ test('a plan is a closed resource whose steps carry their flags', () => {
   assert.equal(document({ data: { type: 'config-plans', id: h, attributes: { ...attributes, steps: [{ ...step, action: 'keep' }] } } }), false)
 })
 
+test('an unwritable step carries its reason (kn-dev spec p5/15 C8)', () => {
+  const attributes = { digest: h, treeDigest: h, baseDigest: h, environment: 'default', mode: 'merge', empty: false, destructive: false, touchesAdministrators: false, selfLockout: false, steps: [], access: [], blocked: [], unwritable: [] }
+  const document = validate('PlanDocument')
+  const of = (unwritable) => document({ data: { type: 'config-plans', id: h, attributes: { ...attributes, unwritable } } })
+  for (const reason of ['setting', 'permission', 'delegated', 'activation-needs-session', 'read-only']) {
+    assert.equal(of([{ type: 'flows', key: 'f', reason }]), true, reason)
+  }
+  assert.equal(of([{ type: 'flows', key: 'f' }]), false)
+  assert.equal(of([{ type: 'flows', key: 'f', reason: 'other' }]), false)
+})
+
+test('an apply names the install it acted through (kn-dev spec p5/15 C9)', () => {
+  const attributes = { environment: 'default', mode: 'merge', treeDigest: h, planDigest: h, baseDigest: h, outcome: 'applied', counts: {}, destructiveCount: 0, startedAt: '2026-11-06T00:00:00Z' }
+  const resource = validate('ApplyResource')
+  const via = (data) => resource({ type: 'config-applies', id: 'x', attributes, relationships: { actorVia: { data } } })
+  assert.equal(via(null), true)
+  assert.equal(via({ type: 'users', id: '0190f0a0-0000-7000-8000-000000000001' }), true)
+  assert.equal(via({ type: 'module-installs', id: '0190f0a0-0000-7000-8000-000000000001' }), false)
+  assert.equal(resource({ type: 'config-applies', id: 'x', attributes, relationships: { other: { data: null } } }), false)
+})
+
 test('the apply log holds no file', () => {
   const attributes = { environment: 'default', mode: 'full', treeDigest: h, planDigest: h, baseDigest: h, outcome: 'failed', errorCode: 'PLAN_STALE', counts: {}, destructiveCount: 0, startedAt: '2026-11-06T00:00:00Z' }
   assert.equal(validate('ApplyResource')({ type: 'config-applies', id: 'x', attributes }), true)

@@ -1,7 +1,8 @@
 # P5.15 — kn-mcp: configuration and package tools
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
-> me"; drafted 2026-11-18). The open questions are decided as recommended under that approval (§5).
+> **Status:** 🔵 Built, in review (2026-11-19; the build PR waits for Craig's review, rule 10). Spec
+> reviewed (Craig, 2026-11-19: "continue the plan and approve everything for me"; drafted
+> 2026-11-18). The build's departures are in §10. The open questions are decided as recommended under that approval (§5).
 > **Security slice.** Its code lands in `kn-mcp/crates/` (spec p5/14 C24) and in kn-core's
 > `core-authz` config engine, and it widens kn-mcp's delegated consent with setup-grade
 > permissions (C1). The reviewer bot read this spec, and its findings are answered in §9. The
@@ -85,7 +86,7 @@ Each row is a job today's MCP admin tools do. §3 says how Kelta Next does it.
 
 | # | Change | Visible to a client? | Why |
 |---|---|---|---|
-| C1 | **kn-mcp asks for three setup grants on its acting route.** The manifest's `permissions.delegated.system` lists `VIEW_SETUP`, `CUSTOMIZE_APPLICATION` and `MANAGE_WORKFLOWS`, all `delegationGrantable: true` and `setupGrade: true` (spec p5/01 C2), beside 1.0.0's `objects` and `userCollections`. Slice 16 also asks for `MANAGE_WORKFLOWS`: one entry serves both. A write permission is "any of" its list (core-authz `records.rs`, `access.rs`), so at today's seed these grants open exactly these config types for writing: **`CUSTOMIZE_APPLICATION`**: `collections`, `fields`, `global-picklists`, `validation-rules`, `list-views`, `member-quotas`, `message-templates` (transactional mail copy included), `ui-menus`, `ui-messages`, `ui-routes`, `ui-setup-categories`, `ui-slot-assignments`, `ui-themes`, `ui-views`; **`MANAGE_WORKFLOWS`**: `flows`, `flow-tools`, `scheduled-jobs`; **`VIEW_SETUP`**: `setting-values`, which C7 refuses for a delegated caller. This list is the consent's meaning, and kn-mcp's package `description` and the `configuration` doc state it. A kn-core test pins it: `config_types_opened_by_kn_mcps_grants` derives the set from the compiled definitions and the manifest, and fails when a definition change moves a type in or out, so the spec and the docs change in that PR. No permission that `delegationGrantable: false` refuses is asked for (`MODIFY_ALL_DATA`, `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, …). So grant rows, users, sign-in methods, OIDC providers, connected apps and credentials can be neither written nor read through kn-mcp (C6), whatever its user holds. The consenting admin must hold all three (`CONSENT_EXCEEDS_CALLER`, spec p4/03 C9). This is a new minor version. The manifest's `version` and kn-mcp's `Cargo.toml` move together, and if slice 16's build lands first, this one takes the next minor after it. The route table is 1.0.0's (spec p5/14 C1: it only grows). An install on an older version gets the config tools only after its admin upgrades (spec p4/03 C25), and the upgrade's `consent.widened` lists the added grants. | yes (consent, upgrade) | Spec p5/01 Q2 (decided): a module may act for an admin with setup-grade permissions through `permissions.delegated`. Three named grants, not a wildcard. `MANAGE_LISTVIEWS` adds nothing next to `CUSTOMIZE_APPLICATION` (`list-views` is written by either), so it is not asked for |
+| C1 | **kn-mcp asks for three setup grants on its acting route.** The manifest's `permissions.delegated.system` lists `VIEW_SETUP`, `CUSTOMIZE_APPLICATION` and `MANAGE_WORKFLOWS`, all `delegationGrantable: true` and `setupGrade: true` (spec p5/01 C2), beside 1.0.0's `objects` and `userCollections`. Slice 16 also asks for `MANAGE_WORKFLOWS`: one entry serves both. A write permission is "any of" its list (core-authz `records.rs`, `access.rs`), so at today's seed these grants open exactly these config types for writing: **`CUSTOMIZE_APPLICATION`**: `collections`, `field-types` (a tenant's own `CUSTOM_` rows; core and module rows are read-only), `fields`, `global-picklists`, `validation-rules`, `list-views`, `member-quotas`, `message-templates` (transactional mail copy included), `ui-menus`, `ui-messages`, `ui-routes`, `ui-setup-categories`, `ui-slot-assignments`, `ui-themes`, `ui-views`; **`MANAGE_WORKFLOWS`**: `flows`, `flow-tools`, `scheduled-jobs`; **`VIEW_SETUP`**: `setting-values`, which C7 refuses for a delegated caller. This list is the consent's meaning, and kn-mcp's package `description` and the `configuration` doc state it. A kn-core test pins it: `config_types_opened_by_kn_mcps_grants` derives the set from the compiled definitions and the manifest, and fails when a definition change moves a type in or out, so the spec and the docs change in that PR. No permission that `delegationGrantable: false` refuses is asked for (`MODIFY_ALL_DATA`, `MANAGE_USERS`, `MANAGE_CONNECTED_APPS`, `MANAGE_CREDENTIALS`, …). So grant rows, users, sign-in methods, OIDC providers, connected apps and credentials can be neither written nor read through kn-mcp (C6), whatever its user holds. The consenting admin must hold all three (`CONSENT_EXCEEDS_CALLER`, spec p4/03 C9). This is a new minor version. The manifest's `version` and kn-mcp's `Cargo.toml` move together, and if slice 16's build lands first, this one takes the next minor after it. The route table is 1.0.0's (spec p5/14 C1: it only grows). An install on an older version gets the config tools only after its admin upgrades (spec p4/03 C25), and the upgrade's `consent.widened` lists the added grants. | yes (consent, upgrade) | Spec p5/01 Q2 (decided): a module may act for an admin with setup-grade permissions through `permissions.delegated`. Three named grants, not a wildcard. `MANAGE_LISTVIEWS` adds nothing next to `CUSTOMIZE_APPLICATION` (`list-views` is written by either), so it is not asked for |
 
 ### The catalog (kn-mcp)
 
@@ -280,3 +281,66 @@ against the cited code or spec before it was answered.
 | N10 `mcpVersionId` is ambiguous; consent untested black-box | Accepted. It uses the newest version; a case reads the upgrade's consent | `support/mcp.ts`, §6 C1 |
 | N11 coverage: isolation, older install, access step, `413` | Accepted: a tenant B case, an access-step case, a unit test for an older install and for `RESULT_TOO_LARGE`; the `413` is the route proxy's existing test | §6 |
 | N12 write enums offer types the agent cannot write | Accepted. The served `writable` flag | C2, C6 |
+
+## 10. Departures (build, 2026-11-19)
+
+Design calls the build made where the spec left a question open, and test-map paths that moved.
+
+- **A fifth reason, `read-only`** (C8). The engine's own refusal (a package, platform or read-only
+  row, spec p2/31 R7/R14) is `unwritable` and `ITEM_NOT_WRITABLE` with `reason: "read-only"`, so
+  every entry has a reason. kn-protocol `config-plan.v1` `UnwritableReason` has five values.
+- **`permission` is decided per step action** (C8) with `access::allowed` on the caller's grants
+  (the meet for a delegated caller), object grants included: a create needs create, an update or
+  reset edit, a replace or delete delete. A grant row of a platform profile is `permission` too.
+- **A non-delegated caller reads every type** (C6): `readable` is true for a session or PAT
+  caller, who keeps spec p2/08's `VIEW_SETUP` rule.
+- **`field-types` is opened** (C1). `CUSTOMIZE_APPLICATION` writes a tenant's own `CUSTOM_` field
+  types; `config_types_opened_by_kn_mcps_grants` found it, and C1, the manifest `description` and
+  the `configuration` doc list it.
+- **C7 (b) on the existing hooks.** The views and slot hooks decide on tenant data and the view
+  ceilings pinned at admission; `author.rs` was the one apply hook on an opened type that read
+  the raw profile, and it now reads the pinned meet (a delegated write without pinned evidence
+  holds nothing). `run_as.rs` still compares the writer's own profile: it is exempt because a
+  delegated flow is saved inactive (C9) and activation is the person's own write, which re-runs
+  the run-as check on that person's profile. The scan test documents the exemption.
+- **One refusal list per path** (C7 (c)). `delegated::REFUSED_TYPES` (`setting-values`) is
+  refused on every path; `delegated::PROFILE_PROOF_TYPES` (`ui-views`, `ui-slot-assignments`) only
+  on the record routes, whose writers' proofs read the caller's profile; `ui-routes` needed no
+  record-route refusal.
+- **`actorVia` names a `users` resource** (C9 (c)): the install's service principal, as
+  `changedVia` does.
+- **Audit events** (C9 (c)). A config apply emits no audit event of its own. The events its hooks
+  emit carry `actor.via` from `Actor::User.via`, which spec p5/01 C18 stores and
+  `audit_writer::it::a_delegated_event_stores_actor_via` tests. So
+  `audit_writer::it::a_delegated_apply_audits_actor_via` is not a separate test: the apply's
+  `via` is pinned by `authz_it::delegated::a_delegated_apply_records_via`.
+- **Test paths.** `core_config::plan::tests::unwritable_carries_its_reason` is
+  `core_authz::config_plan::tests::unwritable_carries_its_reason`: the reason is decided in
+  core-authz, the pure planner has none. `compared_kinds` takes the plan's steps.
+- **C9 (a) is checked at the plan and the apply** before any write: the step's expected row is
+  active, so its apply is `422 ITEM_NOT_WRITABLE`, not a refusal at a pointer inside the write.
+- **kn-cli** (C14): `PLAN_CHANGED` uses the shared conflict exit `5` and prints the new digest,
+  not the plan; `kelta approve` sets `requiresSession` and does not refuse a PAT on the client.
+- **C4, schemas in code.** The write tools' input schemas are dereferenced from the embedded
+  kn-protocol contract once per process (`config_schema.rs`, read through the link
+  `kn-mcp/crates/kn-mcp/schemas`), not generated at build time; the type enums are written per
+  request. `write_schemas_validate_like_the_protocols` checks the dereferenced copy plus kn-mcp's
+  form check gives kn-protocol's verdict on the p5/20 vectors and file, bundle and export cases.
+  `export_config` loses its "no roots, no closure" combinator; kn-mcp checks it
+  (`INVALID_ARGUMENT` at `/closure`).
+- **C10, the approval hint** is `{digest, command, file, detail}`: `file` (`plan-request.json`)
+  and `detail` (what to tell the person) beside the spec's `{digest, command}`; the platform's
+  error stays unchanged.
+- **C12, seed references.** A reference's collection must equal the field's `x-kn-ref.type`
+  (`INVALID_ARGUMENT` at `/references/<field>`). A resolution failure reports every unresolved or
+  ambiguous value at once, each at the first record that uses it, with `created: []` and
+  `failed: null`.
+- **C2, C13.** `export_config` is listed for every config writer and has no type enum.
+  `kn_mcp_catalog_reads_total`'s outcomes are `ok` and `error`, emitted as
+  `kn.mcp.catalog_reads` like the other instruments.
+- **C15.** The views, list-views and menus docs describe each type broadly and send the agent to
+  `describe_config_type` for its members, so no doc copies a schema.
+- **A step the caller may not write is refused before any write** (C8). An apply whose caller
+  lacks a type's write permission (for example `credentials` without `MANAGE_CREDENTIALS`, spec
+  p3/05 C9) was `403 FORBIDDEN` from the write; it is now `unwritable` on the plan with reason
+  `permission` and `422 ITEM_NOT_WRITABLE` at apply, before consent and before any write.

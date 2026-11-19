@@ -285,7 +285,16 @@ fn summary(plan: &Map<String, Value>, show_values: bool) -> String {
     }
     for (name, label) in [("blocked", "blocked"), ("unwritable", "not writable by this caller")] {
         for item in list(name) {
-            lines.push(format!("  {label}: {} {}", text(&item["type"]), text(&item["key"])));
+            // Kn-dev spec p5/15 C8: an unwritable entry names why.
+            let reason = item["reason"]
+                .as_str()
+                .map(|reason| format!(" ({reason})"))
+                .unwrap_or_default();
+            lines.push(format!(
+                "  {label}: {} {}{reason}",
+                text(&item["type"]),
+                text(&item["key"])
+            ));
         }
     }
     if plan.get("selfLockout") == Some(&Value::Bool(true)) {

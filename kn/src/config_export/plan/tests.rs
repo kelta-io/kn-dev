@@ -125,13 +125,13 @@ fn output_is_keys_and_values_only_when_asked() {
             "action": "update", "type": "profiles", "key": "A", "destructive": true,
             "changes": [{"pointer": "/description", "after": "the value"}],
         }],
-        "unwritable": [{"type": "setting-values", "key": "tenant:x"}],
+        "unwritable": [{"type": "setting-values", "key": "tenant:x", "reason": "setting"}],
         "selfLockout": true,
     });
     let plan = plan.as_object().unwrap();
     let quiet = summary(plan, false);
     assert!(quiet.contains("update profiles A (destructive)"), "{quiet}");
-    assert!(quiet.contains("setting-values tenant:x"), "{quiet}");
+    assert!(quiet.contains("setting-values tenant:x (setting)"), "{quiet}");
     assert!(!quiet.contains("the value"), "{quiet}");
     assert!(summary(plan, true).contains("the value"));
 }

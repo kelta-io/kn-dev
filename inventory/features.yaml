@@ -5099,7 +5099,7 @@
     - "ci-script:ci/mcp-replay-compare.sh"
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
-    planned: slice p5/15
+    built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
 
 - id: mcp.admin-ui-tools
   name: "MCP admin tools: layouts, list views, menus, pages, dashboards"
@@ -5131,7 +5131,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     `create_layout` is deprecated and delegates to `apply_layout`; keep only as an alias.
-    planned: slice p5/15
+    built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
 
 - id: mcp.admin-flow-tools
   name: "MCP admin tools: flows"
@@ -5151,7 +5151,7 @@
   tests:
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
-    planned: slice p5/15
+    built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
 
 - id: mcp.admin-package-tools
   name: "MCP admin tools: metadata export / diff / apply, seed records"
@@ -5173,7 +5173,7 @@
     - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     Meta operations stay hand-written in kn-mcp (ROADMAP).
-    planned: slice p5/15
+    built: slice p5/15 (kn-mcp config tools `list_config_types`, `describe_config_type`, `list_config_items`, `get_config_item`, `plan_config`, `apply_config`, `export_config`, `seed_records`; kn-core config engine on the meet; kn-cli `kelta approve`).
 
 - id: mcp.admin-api-spec-tools
   name: "MCP admin tools: API spec import and materialize"

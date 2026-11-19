@@ -334,6 +334,34 @@ kelta config <type> delete <keys> [options]
   kelta config <type> delete <key> --yes
   ```
 
+### kelta approve
+
+Approve a plan's digest, so a personal access token may apply its destructive steps.
+
+```text
+kelta approve [options]
+```
+
+It needs a session; may ask for consent (`--yes`).
+
+| Option | Description |
+|---|---|
+| `--digest <digest>` | the plan digest to approve (the hint of DESTRUCTIVE_NEEDS_SESSION) |
+| `-f, --file <file>` | the plan request (JSON attributes of a config plan); - is stdin |
+| `--yes` | do not ask first |
+
+- print the plan and approve its digest for a personal access token:
+
+  ```bash
+  kelta approve --digest <digest> -f <file> --yes
+  ```
+
+- the plan request from standard input:
+
+  ```bash
+  kelta approve --digest <digest> -f - --yes
+  ```
+
 ### kelta records
 
 Read and change any collection's records, typed by its definition (kelta records --help).

@@ -7,6 +7,8 @@
 pub mod catalog;
 pub mod cli;
 pub mod config;
+pub mod config_schema;
+pub mod config_tools;
 pub mod metrics;
 pub mod migrate;
 pub mod package;
@@ -150,8 +152,8 @@ mod tests {
         }
     }
 
-    /// C17: the package's `module-settings.json` passes core's checks (module-settings.v1),
-    /// with its three settings. The keys are kebab-case: module-settings.v1's key pattern has no
+    /// Spec p5/14 C17, p5/15 C13: the package's `module-settings.json` passes core's checks
+    /// (module-settings.v1), with its four settings. The keys are kebab-case: module-settings.v1's key pattern has no
     /// upper case.
     #[test]
     fn module_settings_parse() {
@@ -160,12 +162,30 @@ mod tests {
         let keys: Vec<&str> = definitions.iter().map(|d| d.key.as_str()).collect();
         assert_eq!(
             keys,
-            ["max-result-bytes", "max-collections", "instructions"]
+            [
+                "max-result-bytes",
+                "max-collections",
+                "instructions",
+                "max-seed-records"
+            ]
         );
         let defaults = core_modules::module_settings::defaults(&definitions);
         assert_eq!(defaults["max-result-bytes"], 1_048_576);
         assert_eq!(defaults["max-collections"], 500);
         assert_eq!(defaults["instructions"], Value::Null);
+        assert_eq!(defaults["max-seed-records"], 200);
+        let seed = definitions
+            .iter()
+            .find(|d| d.key == "max-seed-records")
+            .unwrap();
+        let bounded = |value: i64| {
+            let mut values = serde_json::Map::new();
+            values.insert("max-seed-records".to_owned(), value.into());
+            core_modules::module_settings::check_values(std::slice::from_ref(seed), &values)
+                .is_empty()
+        };
+        assert!(bounded(1) && bounded(1000));
+        assert!(!bounded(0) && !bounded(1001));
     }
 
     /// C17: the largest settings object fits the signed `route.settings` bound. The widest
@@ -178,6 +198,7 @@ mod tests {
         let largest = serde_json::json!({
             "max-result-bytes": 4_194_304,
             "max-collections": 2000,
+            "max-seed-records": 1000,
             "instructions": "\u{1}".repeat(1000),
         });
         let values = largest.as_object().unwrap().clone();
