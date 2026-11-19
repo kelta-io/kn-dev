@@ -199,13 +199,9 @@ export function expectToolError(result: ToolResult, status: number, code?: strin
 // The install (spec C1, C22; spec p4/03's API)
 // ---------------------------------------------------------------------------------------------
 
-/** kn-mcp's distribution version as the tenant lists it (`source: platform`). */
-export async function mcpVersionId(request: APIRequestContext, client: Client): Promise<string> {
-  const listed = await call(request, client, 'GET', `/api/module-versions?filter%5BmoduleId%5D=${MODULE_ID}`);
-  expect(listed.status, show(listed)).toBe(200);
-  const versions = resourcesOf(listed).filter((version) => version.attributes.moduleId === MODULE_ID);
-  expect(versions.length, show(listed)).toBeGreaterThan(0);
-  return versions[0].id;
+/** kn-mcp's distribution version as the tenant lists it (`source: platform`): the newest one. */
+export function mcpVersionId(request: APIRequestContext, client: Client): Promise<string> {
+  return latestVersionId(request, client);
 }
 
 /** kn-mcp's install in the tenant, or null. */
@@ -322,9 +318,10 @@ export async function settingsOf(request: APIRequestContext, client: Client, ins
   return isRecord(settings) ? settings : {};
 }
 
-/** The newest install consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3). */
-export async function installApply(request: APIRequestContext, client: Client): Promise<Record<string, unknown>> {
-  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}&filter%5Boperation%5D=install&sort=-createdAt&page%5Bsize%5D=1`);
+/** The newest consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3) of `operation` (default `install`; null is any). */
+export async function installApply(request: APIRequestContext, client: Client, operation: string | null = 'install'): Promise<Record<string, unknown>> {
+  const filter = operation === null ? '' : `&filter%5Boperation%5D=${operation}`;
+  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}${filter}&sort=-createdAt&page%5Bsize%5D=1`);
   expect(listed.status, show(listed)).toBe(200);
   const rows = resourcesOf(listed);
   expect(rows.length, show(listed)).toBe(1);

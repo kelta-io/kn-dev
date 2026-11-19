@@ -5,13 +5,14 @@
 // newest kn-mcp version first (spec C1: the setup grants are a consent widening).
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
-import { admin, call, isRecord, member, need, resourceOf, show, uniqueName, type Client } from '../support/api';
+import { admin, call, isRecord, member, need, resourceOf, show, tenantB, uniqueName, type Client } from '../support/api';
 import {
   callTool,
   documentOf,
   dropScratch,
   ensureLatest,
   expectToolError,
+  installApply,
   resultOf,
   rpc,
   rpcErrorOf,
@@ -70,6 +71,28 @@ function stepsOf(attributes: Record<string, unknown>): Record<string, unknown>[]
   return Array.isArray(attributes.steps) ? attributes.steps.filter(isRecord) : [];
 }
 
+/** The plan's `unwritable` entries (spec C8: `{type, key, reason}`). */
+function unwritableOf(attributes: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(attributes.unwritable) ? attributes.unwritable.filter(isRecord) : [];
+}
+
+/** The served `config-types` rows of `list_config_types` (spec C3, C6). */
+function typeRows(result: ToolResult): Record<string, unknown>[] {
+  const document = documentOf(result);
+  return Array.isArray(document.data) ? document.data.filter(isRecord) : [];
+}
+
+function attributesOf(row: Record<string, unknown>): Record<string, unknown> {
+  return isRecord(row.attributes) ? row.attributes : {};
+}
+
+/** The one `config-items` resource of `get_config_item` (spec C3: served unchanged). */
+function itemOf(result: ToolResult): Record<string, unknown> {
+  const document = documentOf(result);
+  expect(isRecord(document.data) && document.data.type === 'config-items', JSON.stringify(document)).toBe(true);
+  return attributesOf(document.data as Record<string, unknown>);
+}
+
 test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test.describe.configure({ mode: 'serial' });
 
@@ -119,6 +142,12 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // The catalog (C2, C3)
   // -------------------------------------------------------------------------------------------
 
+  test("the upgrade's consent lists the three delegated setup grants", async ({ request }) => {
+    const consent = JSON.stringify(await installApply(request, admin, null));
+    for (const grant of ['VIEW_SETUP', 'CUSTOMIZE_APPLICATION', 'MANAGE_WORKFLOWS']) expect(consent, grant).toContain(grant);
+    for (const refused of ['MODIFY_ALL_DATA', 'MANAGE_USERS', 'MANAGE_LISTVIEWS']) expect(consent, refused).not.toContain(refused);
+  });
+
   test("an admin lists the eight config tools whose type enums name the tenant's types", async ({ request }) => {
     const tools = await toolsOf(request, admin);
     const names = tools.map((tool) => tool.name);
@@ -144,22 +173,38 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     });
   });
 
-  test('a read-only type is in the read enums and in no write enum', async ({ request }) => {
-    const types = documentOf(await callTool(request, admin, 'list_config_types', {}));
-    const rows = Array.isArray(types.data) ? types.data.filter(isRecord) : [];
-    const readOnly = rows.find((row) => isRecord(row.attributes) && row.attributes.readOnly === true);
-    test.skip(readOnly === undefined, 'the tenant has no read-only config type');
-    const name = String((readOnly as Record<string, unknown>).id);
+  test('a type the caller cannot write is in no write enum, and one it cannot read is in no read enum', async ({ request }) => {
+    const rows = typeRows(await callTool(request, admin, 'list_config_types', {}));
     const tools = await toolsOf(request, admin);
-    expect(enumAt(tools, 'list_config_items', ['type'])).toContain(name);
-    expect(enumAt(tools, 'plan_config', ['items', 'items', 'configType'])).not.toContain(name);
-    expect(enumAt(tools, 'apply_config', ['deletes', 'items', 'type'])).not.toContain(name);
+    const writeEnum = enumAt(tools, 'plan_config', ['items', 'items', 'configType']);
+    const readEnum = enumAt(tools, 'list_config_items', ['type']);
+    expect(writeEnum.length, 'the write enum is not empty').toBeGreaterThan(0);
+    for (const row of rows) {
+      const name = String(row.id);
+      const attributes = attributesOf(row);
+      expect(writeEnum.includes(name), `${name} writable`).toBe(attributes.writable === true);
+      expect(readEnum.includes(name), `${name} readable`).toBe(attributes.readable === true);
+      if (attributes.readOnly === true) expect(attributes.writable, `${name} is read-only`).toBe(false);
+    }
+    // Spec C6, C7: the grant rows are unreadable for the agent, tenant settings unwritable.
+    const byName = new Map(rows.map((row) => [String(row.id), attributesOf(row)]));
+    expect(byName.get('profile-system-permissions')?.readable).toBe(false);
+    expect(byName.get('setting-values')?.writable).toBe(false);
+  });
+
+  test('the grant rows are not readable through kn-mcp', async ({ request }) => {
+    const result = await callTool(request, admin, 'list_config_items', { type: 'profile-system-permissions' });
+    expect(result.isError, JSON.stringify(result.structuredContent)).toBe(true);
+    // The enum leaves the type out, so kn-mcp refuses the argument; the server would answer 403.
+    expect([400, 403]).toContain(result.structuredContent.status);
+    expect(JSON.stringify(result.structuredContent)).not.toContain('permissionName');
   });
 
   test('list_config_types and describe_config_type answer the types and a schema', async ({ request }) => {
-    const types = documentOf(await callTool(request, admin, 'list_config_types', {}));
-    const ids = (Array.isArray(types.data) ? types.data.filter(isRecord) : []).map((row) => String(row.id));
-    expect(ids).toEqual(expect.arrayContaining(['collections', 'fields', 'flows', 'ui-views']));
+    const rows = typeRows(await callTool(request, admin, 'list_config_types', {}));
+    expect(rows.map((row) => String(row.id))).toEqual(expect.arrayContaining(['collections', 'fields', 'flows', 'ui-views']));
+    const fields = attributesOf(rows.find((row) => row.id === 'fields') ?? {});
+    expect(fields.naturalKeySeparator, 'the served document, separator included').toBe('.');
     const described = documentOf(await callTool(request, admin, 'describe_config_type', { type: 'global-picklists' }));
     const attributes = isRecord(described.data) && isRecord(described.data.attributes) ? described.data.attributes : {};
     expect(isRecord(attributes.schema), JSON.stringify(described)).toBe(true);
@@ -171,8 +216,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       await write(request, [picklist(name, { description: 'read me' })]);
       const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'global-picklists', key: name }));
       expect(JSON.stringify(listed)).toContain(name);
-      const got = documentOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
-      expect(got).toMatchObject({ type: 'global-picklists', key: name });
+      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
+      expect(got).toMatchObject({ configType: 'global-picklists', key: name });
       expect(got.content).toMatchObject({ name, description: 'read me' });
       expectToolError(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: `${name}_missing` }), 404, 'CONFIG_ITEM_NOT_FOUND');
     } finally {
@@ -184,7 +229,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   // Plan and apply (C4, C5)
   // -------------------------------------------------------------------------------------------
 
-  test('plan_config of a collection, a field and a picklist writes nothing, and apply_config of its digest creates them', async ({ request }) => {
+  test('plan_config of a collection, a field and a picklist writes nothing, and apply_config of its digest creates them via kn-mcp', async ({ request }) => {
     const collection = uniqueName('acc_mcp_c');
     const pl = uniqueName('acc_mcp_pl');
     const items: Entry[] = [
@@ -198,7 +243,11 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       const actions = stepsOf(planned).map((step) => `${step.action} ${step.type}`);
       expect(actions).toEqual(expect.arrayContaining(['create collections', 'create fields', 'create global-picklists']));
       expectToolError(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: pl }), 404, 'CONFIG_ITEM_NOT_FOUND');
-      documentOf(await apply(request, { items }, planned));
+      const applied = documentOf(await apply(request, { items }, planned));
+      // Spec C9 (c): the config-applies row names the install as `via`.
+      const applyData = isRecord(applied.data) ? applied.data : {};
+      const via = isRecord(applyData.relationships) && isRecord(applyData.relationships.actorVia) ? applyData.relationships.actorVia.data : null;
+      expect(isRecord(via), JSON.stringify(applied)).toBe(true);
       documentOf(await callTool(request, admin, 'get_config_item', { type: 'collections', key: collection }));
       documentOf(await callTool(request, admin, 'get_config_item', { type: 'fields', key: `${collection}.title` }));
       expect((await plan(request, { items })).empty, 'the same request plans nothing').toBe(true);
@@ -214,7 +263,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const name = uniqueName('acc_mcp_pl');
     try {
       await write(request, [picklist(name, { description: 'round trip' })]);
-      const got = documentOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
+      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'global-picklists', key: name }));
       const again = await plan(request, { items: [{ configType: 'global-picklists', content: got.content }] });
       expect(again.empty, JSON.stringify(again)).toBe(true);
     } finally {
@@ -267,8 +316,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
         },
       ];
       const planned = await plan(request, { items });
-      const unwritable = Array.isArray(planned.unwritable) ? planned.unwritable : [];
-      expect(unwritable, JSON.stringify(planned)).toHaveLength(0);
+      expect(unwritableOf(planned), JSON.stringify(planned)).toHaveLength(0);
       documentOf(await apply(request, { items }, planned));
       const keys: Ref[] = [
         { type: 'validation-rules', key: `${scratch.name}:${rule}` },
@@ -300,13 +348,11 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     });
     try {
       const activePlan = await plan(request, { items: [flow(true)] });
-      const unwritable = JSON.stringify(activePlan.unwritable ?? []);
-      expect(unwritable, JSON.stringify(activePlan)).toContain(name);
-      expect(unwritable).toContain('activation-needs-session');
+      expect(unwritableOf(activePlan), JSON.stringify(activePlan)).toEqual([{ type: 'flows', key: name, reason: 'activation-needs-session' }]);
       expectToolError(await apply(request, { items: [flow(true)] }, activePlan), 422, 'ITEM_NOT_WRITABLE');
       const draft = await plan(request, { items: [flow(false)] });
       documentOf(await apply(request, { items: [flow(false)] }, draft));
-      const got = documentOf(await callTool(request, admin, 'get_config_item', { type: 'flows', key: name }));
+      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'flows', key: name }));
       expect((got.content as Record<string, unknown>).active).toBe(false);
     } finally {
       await remove(request, [{ type: 'flows', key: name }]);
@@ -326,23 +372,31 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   // -------------------------------------------------------------------------------------------
-  // The delegated engine (C6, C8)
+  // The delegated engine (C6–C11)
   // -------------------------------------------------------------------------------------------
 
-  test('a type the consent does not grant is unwritable', async ({ request }) => {
-    const item: Entry = {
-      configType: 'profile-system-permissions',
-      content: { profileId: 'Standard User', permissionName: 'VIEW_SETUP' },
-    };
-    const result = await callTool(request, admin, 'plan_config', { items: [item] });
-    if (result.isError) {
-      // A type the delegation side cannot even read is refused at the plan.
-      expect([403, 422]).toContain(result.structuredContent.status);
-      return;
-    }
-    const planned = planAttributes(result);
-    expect(JSON.stringify(planned.unwritable ?? []), JSON.stringify(planned)).toContain('permission');
-    expectToolError(await apply(request, { items: [item] }, planned), 422, 'ITEM_NOT_WRITABLE');
+  test('a tenant setting is unwritable for the agent', async ({ request }) => {
+    const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'setting-values', page: { size: 1 } }));
+    const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
+    test.skip(rows.length === 0, 'the tenant has no setting value');
+    const item = attributesOf(rows[0]);
+    const entry: Entry = { configType: 'setting-values', content: item.content as Record<string, unknown> };
+    // The tool's own enum leaves setting-values out (spec C6), so the request goes to the platform.
+    expectToolError(await callTool(request, admin, 'plan_config', { items: [entry] }), 400, 'INVALID_ARGUMENT');
+  });
+
+  test('a type the consent does not open is unwritable before consent', async ({ request }) => {
+    // auth-methods: readable with VIEW_SETUP, written only with MANAGE_USERS, which kn-mcp never asks for.
+    const listed = documentOf(await callTool(request, admin, 'list_config_items', { type: 'auth-methods', page: { size: 1 } }));
+    const rows = Array.isArray(listed.data) ? listed.data.filter(isRecord) : [];
+    test.skip(rows.length === 0, 'the tenant has no auth-methods item');
+    const key = String(attributesOf(rows[0]).key);
+    const args = { items: [], deletes: [{ type: 'auth-methods', key }] };
+    // The write enum leaves auth-methods out; the platform's plan is the proof, so plan with the admin's session too.
+    expectToolError(await callTool(request, admin, 'plan_config', args), 400, 'INVALID_ARGUMENT');
+    const sessionPlan = await call(request, admin, 'POST', '/api/admin/config/plans', { data: { type: 'config-plans', attributes: args } });
+    expect(sessionPlan.status, show(sessionPlan)).toBe(200);
+    expect(resourceOf(sessionPlan).attributes.destructive).toBe(true);
   });
 
   test('a delete is DESTRUCTIVE_NEEDS_SESSION with the approve command, and applies after a session\'s approval', async ({ request }) => {
@@ -357,8 +411,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
       const approval = refused.structuredContent.approval;
       expect(isRecord(approval), JSON.stringify(refused.structuredContent)).toBe(true);
       expect((approval as Record<string, unknown>).digest).toBe(planned.digest);
-      expect(String((approval as Record<string, unknown>).command)).toContain('kelta config approve --digest');
-      // What `kelta config approve` sends, on the admin's signed-in session (spec C11).
+      expect(String((approval as Record<string, unknown>).command)).toContain(`kelta approve --digest ${String(planned.digest)} -f `);
+      // What `kelta approve` sends, on the admin's signed-in session (spec C14).
       const approved = await call(request, admin, 'POST', '/api/admin/config/approvals', {
         data: { type: 'config-approvals', attributes: { ...args, planDigest: planned.digest } },
       });
@@ -370,8 +424,35 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     }
   });
 
+  test('an access step needs an approval', async ({ request }) => {
+    let scratch: Scratch | null = null;
+    try {
+      scratch = await scratchCollection(request, admin, uniqueName('acc_mcp_acc'), ['title']);
+      const got = itemOf(await callTool(request, admin, 'get_config_item', { type: 'collections', key: scratch.name }));
+      const content = { ...(got.content as Record<string, unknown>), ownerField: 'createdBy', ownerScope: 'owner' };
+      const args = { items: [{ configType: 'collections', content }] };
+      const planned = await plan(request, args);
+      expect(planned.destructive, JSON.stringify(planned)).toBe(true);
+      expectToolError(await apply(request, args, planned, true), 403, 'DESTRUCTIVE_NEEDS_SESSION');
+    } finally {
+      await dropScratch(request, admin, scratch);
+    }
+  });
+
+  test("another tenant's item is not found through this tenant's endpoint", async ({ request }) => {
+    const other = need(tenantB, 'TENANT_B_BASE_URL and TENANT_B_TOKEN are required');
+    await ensureLatest(request, other);
+    const name = uniqueName('acc_mcp_pl');
+    try {
+      await write(request, [picklist(name)]);
+      expectToolError(await callTool(request, other, 'get_config_item', { type: 'global-picklists', key: name }), 404, 'CONFIG_ITEM_NOT_FOUND');
+    } finally {
+      await remove(request, [{ type: 'global-picklists', key: name }]);
+    }
+  });
+
   // -------------------------------------------------------------------------------------------
-  // Package tools (C3, C9)
+  // Package tools (C3, C12)
   // -------------------------------------------------------------------------------------------
 
   test('export_config answers a selection, and its files plan empty', async ({ request }) => {
@@ -448,7 +529,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
           references: { account: `${p.name}.name` },
         }),
         422,
-        'REFERENCE_UNRESOLVED',
+        'SEED_REFERENCE_UNRESOLVED',
       );
       expect(JSON.stringify(unresolved)).toContain('/records/1/account');
       const after = await call(request, admin, 'GET', `/api/${c.name}?page[size]=1000`);
@@ -465,7 +546,7 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   });
 
   // -------------------------------------------------------------------------------------------
-  // Resources (C12)
+  // Resources (C15)
   // -------------------------------------------------------------------------------------------
 
   test("the configuration docs are resources, and a config type resource is the caller's", async ({ request }) => {
