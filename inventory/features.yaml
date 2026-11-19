@@ -7420,9 +7420,11 @@
     - ".claude/docs/specs/kelta-cli/5-local-mcp.md"
   tests:
     - "ci-script:ci/mcp-smoke.sh"
+    - "kn-dev:acceptance/platform-modules/tests/cli-agent.spec.ts"
+    - "kn-dev:acceptance/platform-modules/tests/token-snippet.spec.ts"
   notes: |
     `mcp install` only prints config; manifest has no per-command examples.
-    planned: slice p5/22
+    specced: specs/p5/22-cli-agent-ergonomics.md (slice p5/22)
 
 - id: cli.distribution
   name: "CLI binaries, downloads service and self-update"
