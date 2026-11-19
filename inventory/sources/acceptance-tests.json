@@ -349,7 +349,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/connected-apps.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 142,
+    "line": 150,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.connected-apps",
@@ -360,7 +360,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/consent.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 148,
+    "line": 156,
     "suite": "acceptance/auth",
     "rows": [
       "identity.consent"
@@ -370,15 +370,27 @@
   {
     "id": "kn-dev:acceptance/auth/tests/delegated-tokens.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 141,
+    "line": 149,
     "suite": "acceptance/auth",
     "rows": [],
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/auth/tests/headless-portal.spec.ts",
+    "file": "acceptance/auth/README.md",
+    "line": 157,
+    "suite": "acceptance/auth",
+    "rows": [
+      "identity.bot-challenge",
+      "identity.headless-portal-auth",
+      "identity.portal-signup"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/auth/tests/jit-provisioning.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 144,
+    "line": 152,
     "suite": "acceptance/auth",
     "rows": [
       "identity.jit-provisioning"
@@ -388,7 +400,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/mfa.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 147,
+    "line": 155,
     "suite": "acceptance/auth",
     "rows": [
       "identity.mfa",
@@ -399,7 +411,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 143,
+    "line": 151,
     "suite": "acceptance/auth",
     "rows": [
       "identity.oidc-federation"
@@ -409,7 +421,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-policy.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 138,
+    "line": 146,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.password-policy"
@@ -419,7 +431,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-recovery.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 146,
+    "line": 154,
     "suite": "acceptance/auth",
     "rows": [
       "identity.email-verification",
@@ -430,7 +442,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 145,
+    "line": 153,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.portal-users",
@@ -441,7 +453,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-methods.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 139,
+    "line": 147,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -451,7 +463,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-pages.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 140,
+    "line": 148,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"

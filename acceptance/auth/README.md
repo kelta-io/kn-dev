@@ -32,6 +32,11 @@ in the code flow, approve and deny, asking again when scopes widen, `prompt=none
 `prompt=consent`, the token endpoint's re-check, the user's `I/app-consents` list and withdrawal,
 and their audit; added 2026-11-18, from its reviewed spec). `support/issuer.ts`'s `authorize`
 approves a consent screen by default for a connected app (`kca_…`) only, so the p5/08 code-flow cases pass once apps ask, and a platform client that shows one fails its case.
+So do p5/11's (40, `tests/headless-portal.spec.ts`: the portal fields of `connected-apps`, the headless
+request `I/sign-in-links` and its mailed link-code, the link-code at the token endpoint with PKCE and
+the tokens it gives (refresh, revocation, reuse), self-signup through `I/portal-signups`, the bot
+challenge `I/bot-challenges`, invites that land on the landing app, and CORS for portal apps; added
+2026-11-18, from its reviewed spec).
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
@@ -72,6 +77,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `PLATFORM_TOKEN` | optional (p5/07): the seat-limit case sets tenant A's protected `quota.max-users` through `…/admin/tenants/{id}/setting-values` and skips without it |
 | `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10, p5/03): every portal case reads the mailed sign-in link from it, and every p5/03 case its mailed reset or verification link, and fails without it |
 | `PLATFORM_TOKEN` | optional (p5/10): the portal seat-limit case sets tenant A's protected `quota.max-portal-users` and skips without it |
+| `MAILPIT_URL`, `TENANT_B_ISSUER`, `PLATFORM_TOKEN` | p5/11: `MAILPIT_URL` is required (every link-code is read from it); without `TENANT_B_ISSUER` the cross-tenant challenge case skips and without `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` and `TENANT_B_ISSUER` the cross-tenant link-code case, without `PLATFORM_TOKEN` the seat-limit case. Its portal apps use the redirect URI `http://127.0.0.1:53683/p511/callback`, which no server answers |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -126,6 +132,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/mfa.spec.ts` | Playwright `request` spec (p5/05) | R1, R2, R4–R9, R11, R14–R17, C2–C4, C6–C17 |
 | `support/consent.ts` | p5/09: consent apps, the code flow with a consent decision, redemption and refresh for a public app, `I/app-consents`, the consent page's scopes | — |
 | `tests/consent.spec.ts` | Playwright `request` spec (p5/09) | R1–R7, C1–C9, C11–C13 |
+| `support/headless.ts` | p5/11: portal apps, the bot challenge and its solver, the headless request and the signup, the mailed link-code (Mailpit), its redemption, refresh and revocation, CORS preflights | — |
+| `tests/headless-portal.spec.ts` | Playwright `request` spec (p5/11) | R1–R3, R5–R10, C1–C7, C9–C11 |
 
 ## Inventory rows
 
@@ -146,6 +154,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/password-recovery.spec.ts` | `identity.forgot-password`, `identity.email-verification` |
 | `tests/mfa.spec.ts` | `identity.mfa`, `identity.mfa-admin` |
 | `tests/consent.spec.ts` | `identity.consent` |
+| `tests/headless-portal.spec.ts` | `identity.headless-portal-auth`, `identity.portal-signup`, `identity.bot-challenge` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
