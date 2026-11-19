@@ -272,6 +272,99 @@ async fn widening_needs_a_session(pool: PgPoolOptions, connect: PgConnectOptions
         (StatusCode::FORBIDDEN, NEEDS_SESSION),
         "{answer}"
     );
+
+    // kn-dev spec p5/09 C2: turning consent off widens the app; turning it on narrows it.
+    let (status, answer) = pat(
+        &h,
+        Method::PATCH,
+        &item,
+        &h.a,
+        admin,
+        body(&id, json!({"requireConsent": false})),
+    )
+    .await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::FORBIDDEN, NEEDS_SESSION),
+        "{answer}"
+    );
+    let (status, answer) = h
+        .call(
+            Method::PATCH,
+            &item,
+            &h.a,
+            Some(admin),
+            body(&id, json!({"requireConsent": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "a session turns it off: {answer}");
+    let (status, answer) = pat(
+        &h,
+        Method::PATCH,
+        &item,
+        &h.a,
+        admin,
+        body(&id, json!({"requireConsent": true})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "a PAT turns it on: {answer}");
+    let mut off = machine("no-consent", json!({}));
+    off["requireConsent"] = json!(false);
+    let (status, answer) = pat(&h, Method::POST, &path, &h.a, admin, Some(create_body(TYPE, off))).await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::FORBIDDEN, NEEDS_SESSION),
+        "{answer}"
+    );
+}
+
+/// kn-dev spec p5/09 C2: in a config apply, turning `requireConsent` off needs a session too,
+/// even where the tenant lets a PAT apply destructive plans.
+#[sqlx::test(migrations = false)]
+async fn apply_turning_consent_off_needs_a_session(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let admin = h.a.admin;
+    create(&h, &h.a, admin, machine("consent-app", json!({}))).await;
+    // Whatever `config.apply.destructive-by-pat` says (spec p5/08 C3a): opt the tenant in.
+    let route = format!("/{}/api/admin/setting-values", h.a.slug);
+    let opt_in = json!({"data": {"type": "setting-values", "attributes": {
+        "scope": "tenant", "key": "config.apply.destructive-by-pat", "value": true}}});
+    let (status, answer) = h.call(Method::POST, &route, &h.a, Some(admin), Some(opt_in)).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let mut content = machine("consent-app", json!({}));
+    content["requireConsent"] = json!(false);
+    let items = json!({"items": [{"configType": TYPE, "content": content}]});
+    let plans = format!("/{}/api/admin/config/plans", h.a.slug);
+    let applies = format!("/{}/api/admin/config/applies", h.a.slug);
+    let (status, plan) = h
+        .call(
+            Method::POST,
+            &plans,
+            &h.a,
+            Some(admin),
+            Some(json!({"data": {"type": "config-plans", "attributes": items}})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let mut attributes = items.clone();
+    attributes["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    attributes["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    attributes["allowDestructive"] = json!(true);
+    let apply = json!({"data": {"type": "config-applies", "attributes": attributes}});
+    let (status, answer) = pat(&h, Method::POST, &applies, &h.a, admin, Some(apply.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer.to_string().contains(NEEDS_SESSION), "{answer}");
+    let (status, answer) = h.call(Method::POST, &applies, &h.a, Some(admin), Some(apply)).await;
+    assert_eq!(status, StatusCode::CREATED, "a session applies it: {answer}");
+    let mut db = h.tdb.admin().await;
+    let stored: bool =
+        sqlx::query_scalar("SELECT require_consent FROM connected_app WHERE tenant_id = $1 AND name = $2")
+            .bind(h.a.uuid())
+            .bind("consent-app")
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+    assert!(!stored);
 }
 
 /// C13: the module grant rules at the value's pointer, `MANAGE_CONNECTED_APPS` is not grantable,

@@ -382,6 +382,28 @@ async fn run(
     if expired(&locked, issued_at) {
         return Err(dead());
     }
+    // 9b. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
+    // the grant's scopes, read under the lock. A family without it (a withdrawal, consent turned
+    // on, a family older than the consent) ends here, reason `consent-missing`.
+    if client.consent
+        && !crate::consent::consented(&mut tx, grant.user_id, &client.client_id, &grant.scope)
+            .await
+            .map_err(|_| unavailable())?
+    {
+        let mut revocations = Revocations::new();
+        revocations
+            .revoke(
+                &state.outbox,
+                &mut tx,
+                &lock,
+                Selector::Grant(grant.id),
+                Reason::ConsentMissing,
+            )
+            .await
+            .map_err(|_| unavailable())?;
+        revocations.commit(&state.outbox, tx).await.map_err(|_| unavailable())?;
+        return Err(dead());
+    }
     let tokens = issue(
         &state.keys,
         &Issue {

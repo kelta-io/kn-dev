@@ -12,9 +12,8 @@ use tokio::time::Instant;
 use url::Url;
 use uuid::Uuid;
 
-use super::authorize::issue_code;
 use super::claims::Subject;
-use super::{Grant, Pending, pending_key};
+use super::{Pending, pending_key};
 use crate::audit::Staged;
 use crate::audit::attempt::{self, Attempt, Decided, detach};
 use crate::audit::events;
@@ -796,7 +795,7 @@ async fn submit_attempt(
                 &ctx,
                 &tenant_values,
                 &spec,
-                &pending.value.grant,
+                &pending.value,
                 &found,
                 started,
                 &pages,
@@ -879,15 +878,15 @@ pub(crate) async fn start_session_with(
 }
 
 /// The end of every interactive sign-in (09a's, and the forced change's, C16), after the
-/// transaction that wrote `started` committed: the login recorded, a code, and `303` to the
-/// client with the session cookie.
+/// transaction that wrote `started` committed: the login recorded, the consent step (kn-dev spec
+/// p5/09 C3: a code, or the consent page), and `303` there with the session cookie.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn finish_sign_in(
     state: &Identity,
     ctx: &TenantCtx,
     tenant_values: &Values,
     spec: &CookieSpec,
-    grant: &Grant,
+    pending: &Pending,
     found: &LoginMatch,
     started: StartedSession,
     pages: &crate::pages::Pages,
@@ -903,14 +902,24 @@ pub(crate) async fn finish_sign_in(
         user_id = %found.user_id,
         "sign-in"
     );
-    let location = match issue_code(state, ctx, grant, subject_of_match(found), &session, key).await {
+    let cookie_value = format!("{}.{id}", found.user_id);
+    let input = crate::consent::StepInput {
+        grant: &pending.grant,
+        prompt_none: false,
+        prompt_consent: pending.prompt_consent,
+        max_age: pending.max_age,
+        session: &session,
+        session_key: &key,
+        cookie_value: &cookie_value,
+    };
+    let location = match crate::consent::step(state, ctx, subject_of_match(found), input).await {
         Ok(location) => location,
-        Err(_) => return pages.unavailable(),
+        Err(crate::consent::StepError::UnknownClient) => {
+            return pages.sign_in_error(crate::oidc::authorize::NOT_VALID);
+        }
+        Err(crate::consent::StepError::Unavailable) => return pages.unavailable(),
     };
     let mut response = redirect(StatusCode::SEE_OTHER, &location);
-    set_cookie(
-        &mut response,
-        &spec.set(&format!("{}.{id}", found.user_id), tenant_values.session_max_age()),
-    );
+    set_cookie(&mut response, &spec.set(&cookie_value, tenant_values.session_max_age()));
     response
 }

@@ -96,6 +96,11 @@ pub struct ConnectedApp {
     pub name: String,
     /// The display name.
     pub display_name: Option<String>,
+    /// What the app is for (kn-dev spec p5/09 C7: the consent page shows it).
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The code flow asks the user before a code (kn-dev spec p5/09 C1).
+    pub require_consent: bool,
     /// `confidential` or `public`.
     #[serde(rename = "type")]
     pub client_type: crate::clients::ClientType,
@@ -811,7 +816,7 @@ mod tests {
             let app = parts.next().unwrap_or_default().to_owned();
             let tenant = parts.next().unwrap_or_default().to_owned();
             format!(
-                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true}}"#
+                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"requireConsent":true,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true}}"#
             )
         } else if path == OIDC_CLIENT_READS {
             r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()

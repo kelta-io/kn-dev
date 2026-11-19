@@ -594,11 +594,11 @@ impl DeleteGuard for Prune {
 /// The most rows one page answers.
 pub const MAX_PAGE: i64 = 500;
 
-const ROWS: &str = "SELECT id, client_id, name, display_name, client_type, grant_types, redirect_uris, scopes, \
+const ROWS: &str = "SELECT id, client_id, name, display_name, description, require_consent, client_type, grant_types, redirect_uris, scopes, \
      access_token_ttl_seconds, active, principal_id, \
      to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM connected_app \
      WHERE tenant_id = $1 AND id > $2 ORDER BY id LIMIT $3";
-const ROW: &str = "SELECT id, client_id, name, display_name, client_type, grant_types, redirect_uris, scopes, \
+const ROW: &str = "SELECT id, client_id, name, display_name, description, require_consent, client_type, grant_types, redirect_uris, scopes, \
      access_token_ttl_seconds, active, principal_id, \
      to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM connected_app \
      WHERE tenant_id = $1 AND id = $2";
@@ -609,6 +609,8 @@ type Row = (
     String,
     String,
     Option<String>,
+    Option<String>,
+    bool,
     String,
     Value,
     Value,
@@ -620,14 +622,30 @@ type Row = (
 );
 
 fn row_doc(tenant: Uuid, row: Row) -> Value {
-    let (id, client_id, name, display_name, kind, grant_types, redirect_uris, scopes, ttl, active, principal, updated) =
-        row;
+    let (
+        id,
+        client_id,
+        name,
+        display_name,
+        description,
+        require_consent,
+        kind,
+        grant_types,
+        redirect_uris,
+        scopes,
+        ttl,
+        active,
+        principal,
+        updated,
+    ) = row;
     json!({
         "tenantId": tenant,
         "appId": id,
         "clientId": client_id,
         "name": name,
         "displayName": display_name,
+        "description": description,
+        "requireConsent": require_consent,
         "type": kind,
         "grantTypes": grant_types,
         "redirectUris": redirect_uris,

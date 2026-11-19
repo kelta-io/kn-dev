@@ -15,12 +15,15 @@ use, and reaches no log line, trace attribute, metric label, error, snapshot, co
   cookie's value, and (P4) the sign-out ticket (`logout_request`). (spec p5/05 C16) The TOTP seed (sealed
   in `identity.mfa_factor` and in the MFA ticket, open only while a code is checked or the
   enrolment page is rendered), the submitted TOTP and recovery codes, the recovery codes shown
-  once, and the MFA ticket (`mfa_request`).
+  once, and the MFA ticket (`mfa_request`). (spec p5/09 C5) The consent request id (`request`):
+  stored only as the key `c.<sha256(id)>` in `KN_IDENTITY_PENDING`, bound to the session cookie
+  value, carried in `I/consent`'s query (the edge records no query, kn-identity's request logs
+  record the path only) and the page's hidden field; it is useless without the bound session.
 
 The bodies of `POST I/login`, `I/claim`, `I/oauth2/token`, `I/oauth2/revoke`,
 `I/auth/direct-login`, `I/auth/password/change`, `I/change-password` and
 `I/connect/logout/confirm`, `I/mfa/challenge`, `I/mfa/recovery`, `I/mfa/enrol`,
-`I/mfa/continue` and `I/mfa/cancel`, and the body and query
+`I/mfa/continue` and `I/mfa/cancel`, `I/consent`, and the body and query
 string of `I/connect/logout` (the `id_token_hint`, spec p1/09b X19), are never logged or
 traced; no span records a query string or a cookie. A ticket is stored only as its hash (the
 key `t.<sha256(ticket)>`, `l.<sha256(ticket)>` or the MFA ticket's `m.<sha256(ticket)>`); the parsed bodies (`password::change::ChangeBody`,
@@ -40,6 +43,7 @@ a sign-in, token, userinfo, claim and direct login, at TRACE), `it::logout::end_
 (end-session by `GET` and `POST`), `it::secrets::new_route_bodies_are_not_logged` (marker values
 through the refresh grant, revocation, end-session, the sign-out confirmation and both password
 changes), `mfa::it::mfa_route_bodies_are_not_logged` (the five MFA posts),
+`it::consent::request_id_is_never_logged` (the consent request id and its code),
 `it::secrets::refresh_cookie_is_not_logged`, `store::tests::passwords_and_ticket_have_no_serialize`
 (a compile-time check that the secrets and the bodies holding them have no `Serialize`),
 kn-identity-admin's

@@ -14,6 +14,8 @@ relative to `crates/kn-identity/src/`.
 | `connected_apps::audit` | the `connected-app.*` audit entries, their coalescing windows (`identity.connected-apps.audit-window-seconds`) and `commit_user_issue` (a user token of an app is audited, a platform client's is not) | C22 |
 | `retention` | the native job `authorization.retention` core calls on kn-identity's internal listener: `JobCalls` (core's module-call keys, refetched on `module-signing-keys`), the bounded sweep of expired grants | C24 |
 
+Consent (kn-dev spec p5/09) is below: [Consent](#consent).
+
 Migration `0007_connected_apps.sql` adds `identity.connected_app_secret` and
 `identity.grant.grant_type` (backfilled from the existing rows).
 
@@ -51,7 +53,9 @@ admits it (`verify_bearer_of(.., true)`), every other bearer check does not.
 Each `connected-apps` delivery reloads the named tenant (or every tenant on `reloaded`), then
 reconciles every reloaded tenant that is routable: grants of an inactive app are revoked
 (`client-inactive`), grants wider than the app's scopes (`client-changed`), grants of a deleted
-app (`client-deleted`), and a deleted app's secrets go. A secret whose app core does not list is
+app (`client-deleted`), and a deleted app's secrets go. The consents of every app that is not
+active (deleted or set inactive) are deleted too, in batches of 1000, one `TenantTx` each
+(`Reconciled.consents_deleted`), so a reactivated app asks every user again (spec p5/09 C12). A secret whose app core does not list is
 deleted only after core's one-row read answers `404`. The startup task does the same for every
 tenant, so a change made while kn-identity was down takes effect at start.
 
@@ -65,6 +69,33 @@ refused). The tenant must be routable and its slug the claim's. The sweep delete
 `retention.max-batches` batches of `retention.batch-size` (`remaining: true` when the bound is
 reached). `identity.grant-retention.dry-run` counts and deletes nothing. A live grant is never
 deleted, whatever its age.
+
+## Consent
+
+Spec p5/09. Paths relative to `crates/kn-identity/src/`.
+
+| Module | Owns | Spec |
+|---|---|---|
+| `consent` | the step (`step`: the only function that issues a code; it reads the user's row for an app with `consent: true` and asks when there is none, the request widens it, `prompt=consent` was asked, or the app is public with a non-`https` redirect URI; `prompt=none` answers `consent_required`), the consent request (`c.<sha256(id)>` in `KN_IDENTITY_PENDING`, bound to the session cookie value, no token or code), `GET I/consent` (every check again, the page) and `POST I/consent` (from the page: `Sec-Fetch-Site: same-origin`, else `Origin` the issuer's; checks, take at the revision read; approve upserts under the user lock before the code, deny stores nothing), `consented` (the token endpoint's re-check) | C3–C9 |
+| `consent::api` | `GET I/app-consents` (own rows, `-updatedAt`, cursor `<µs>.<id>`), `GET`/`DELETE I/app-consents/{id}` (the withdrawal: row deleted and `Selector::UserClient` revoked with `consent-withdrawn` in one `TenantTx` under the user lock); only a user's code-flow token | C11, C12 |
+| `consent::audit` | `consent.granted` (coalesced when it adds nothing), `consent.denied` (coalesced), `consent.withdrawn` (containment lane) | C13 |
+| `store::sql::consent` | `identity.app_consent` (migration `0014_app_consent.sql`, also the revoke reasons `consent-withdrawn`, `consent-missing`) | C10 |
+
+The token endpoint (`oidc::token`, code redemption) and the refresh grant (`oidc::refresh`, step
+9b) re-check the consent in their transaction under the user lock for a client with `consent:
+true` now: a code is `invalid_grant`, a refresh revokes its grant (`consent-missing`). The user
+rule (`sweeps`) deletes a gone or anonymized user's consents.
+
+Operations:
+
+- **A user withdraws an app.** The shell's account page Connected apps (`core.account.apps`), or
+  `DELETE I/app-consents/{id}` with the user's session token. The app's tokens of that user stop
+  within about 1 s; the next authorization asks again.
+- **Ask every user again.** Set the app `active: false`, then `true` (core): the reconcile deletes
+  its consents and revokes its grants (`client-inactive`). Turning `requireConsent` on for an app
+  that had it off makes each grant's next refresh need a consent, so users are asked.
+- **Turn consent off** (a first-party app): only a signed-in admin (`CONNECTED_APP_NEEDS_SESSION`
+  for a PAT, spec p5/09 C2).
 
 ## Settings
 

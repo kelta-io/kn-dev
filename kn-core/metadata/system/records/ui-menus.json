@@ -77,6 +77,10 @@
           "action": "shell.api-tokens"
         },
         {
+          "key": "apps",
+          "route": "core.account.apps"
+        },
+        {
           "key": "setup",
           "route": "core.setup",
           "areas": [

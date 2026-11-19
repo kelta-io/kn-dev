@@ -94,6 +94,14 @@
       "description": "The lifetime of the app's access and ID tokens, in seconds."
     },
     {
+      "name": "requireConsent",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "access": true,
+      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session."
+    },
+    {
       "name": "active",
       "type": "BOOLEAN",
       "required": true,

@@ -1393,6 +1393,7 @@ Immutable: `clientType`.
 | `redirectUris` | `JSON` | `redirect_uris` | required, default `[]` | The exact redirect URIs of the code flow: 1-10 with authorization_code, none without. https, http on 127.0.0.1 or [::1], or a reverse-domain scheme for a public app. |
 | `scopes` | `JSON` | `scopes` | required | The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code. |
 | `accessTokenTtlSeconds` | `INTEGER` | `access_token_ttl_seconds` | required, default `900` | The lifetime of the app's access and ID tokens, in seconds. |
+| `requireConsent` | `BOOLEAN` | `require_consent` | required, default `true` | The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token. |
 | `permissions` | `JSON` | `permissions` | required, default `{}` | The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant. |
 | `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |

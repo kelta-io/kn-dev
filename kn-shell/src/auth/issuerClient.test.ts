@@ -173,6 +173,40 @@ describe('the issuer client', () => {
     expect(calls.map((c) => c.credentials)).toEqual(['omit', 'omit']);
   });
 
+  it('the consent commands carry Authorization only on the app-consents paths (kn-dev spec p5/09 C11, C12)', async () => {
+    const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
+    for (const url of [
+      `${ISSUER}/app-consents`,
+      `${ISSUER}/app-consents?page%5Bafter%5D=1.x`,
+      `${ISSUER}/app-consents/${ID}`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(true);
+    }
+    for (const url of [
+      `${ISSUER}/app-consents?filter%5Buser%5D=${ID}`,
+      `${ISSUER}/app-consents?include=connectedApp`,
+      `${ISSUER}/app-consents/${ID}?x=1`,
+      `${ISSUER}/app-consents/${ID}/extra`,
+      `https://evil.example.com/${SLUG}/app-consents`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(false);
+    }
+    const { fetch, calls } = fakeFetch({
+      [`${ISSUER}/app-consents`]: () => json(200, { data: [] }),
+      [`${ISSUER}/app-consents/c1`]: () => new Response(null, { status: 204 }),
+    });
+    const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
+    await expect(client.listAppConsents(undefined)).resolves.toMatchObject({ status: 200 });
+    await expect(client.listAppConsents('1.x')).resolves.toMatchObject({ status: 200 });
+    await expect(client.withdrawAppConsent('c1')).resolves.toMatchObject({ status: 204 });
+    expect(calls.map((c) => [c.method, c.url.replace(ISSUER, '')])).toEqual([
+      ['GET', '/app-consents'],
+      ['GET', '/app-consents?page%5Bafter%5D=1.x'],
+      ['DELETE', '/app-consents/c1'],
+    ]);
+    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(['Bearer tok', 'Bearer tok', 'Bearer tok']);
+  });
+
   it('credentials are included only on the token and revocation endpoints', async () => {
     const now = Date.now();
     const { fetch, calls } = fakeFetch({

@@ -169,6 +169,14 @@ preflight_route!(
 );
 
 preflight_route!(
+    /// `OPTIONS /{slug}/app-consents` (kn-dev spec p5/09 C11).
+    app_consents => Preflight {
+        methods: "GET",
+        credentials: false,
+    }
+);
+
+preflight_route!(
     /// `OPTIONS /{slug}/mfa-factors` (kn-dev spec p5/05 C11).
     mfa_factors => Preflight {
         methods: "GET",
@@ -198,8 +206,8 @@ pub async fn federated_identity_item(
     )
 }
 
-/// `OPTIONS I/connected-app-secrets/{id}` and `I/connected-app-grants/{id}` (kn-dev spec p5/08
-/// C7, C20, C21): a read or a delete.
+/// `OPTIONS I/connected-app-secrets/{id}`, `I/connected-app-grants/{id}` (kn-dev spec p5/08
+/// C7, C20, C21) and `I/app-consents/{id}` (kn-dev spec p5/09 C11, C12): a read or a delete.
 pub async fn connected_app_item(
     State(state): State<AppState>,
     Path((slug, _id)): Path<(String, String)>,

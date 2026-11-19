@@ -12,6 +12,7 @@ pub mod cli;
 pub mod clients;
 pub mod config;
 pub mod connected_apps;
+pub mod consent;
 pub mod core_client;
 pub mod core_keys;
 pub mod delegation;

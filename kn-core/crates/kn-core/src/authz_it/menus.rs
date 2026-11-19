@@ -220,7 +220,9 @@ async fn each_region_serves_its_own_row(pool: PgPoolOptions, connect: PgConnectO
         .collect();
     assert_eq!(
         keys,
-        ["switch", "password", "tokens", "app", "mode", "density", "sign-out"]
+        [
+            "switch", "password", "tokens", "apps", "app", "mode", "density", "sign-out"
+        ]
     );
 
     for (region, item) in [

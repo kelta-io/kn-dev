@@ -37,9 +37,10 @@ const MAGIC_LINK: &str = include_str!("../templates/magic-link.html");
 const MFA_CHALLENGE: &str = include_str!("../templates/mfa-challenge.html");
 const MFA_ENROL: &str = include_str!("../templates/mfa-enrol.html");
 const MFA_CODES: &str = include_str!("../templates/mfa-codes.html");
+const CONSENT: &str = include_str!("../templates/consent.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 13] = [
+const TEMPLATES: [(&str, &str); 14] = [
     ("forgot.html", FORGOT),
     ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
@@ -53,6 +54,7 @@ const TEMPLATES: [(&str, &str); 13] = [
     ("mfa-challenge.html", MFA_CHALLENGE),
     ("mfa-enrol.html", MFA_ENROL),
     ("mfa-codes.html", MFA_CODES),
+    ("consent.html", CONSENT),
 ];
 
 /// The sign-in error page's title.
@@ -292,6 +294,58 @@ pub struct ChangeForm<'a> {
     /// change your password before continuing.".
     pub expired: bool,
 }
+
+/// The consent page's values (kn-dev spec p5/09 C7).
+#[derive(Debug)]
+pub struct ConsentForm<'a> {
+    /// `<path of I>/consent`.
+    pub action: &'a str,
+    /// The consent request id (`request`).
+    pub request: &'a str,
+    /// The app's `displayName`, else its `name`.
+    pub app_name: &'a str,
+    /// The app's `description`.
+    pub description: Option<&'a str>,
+    /// The signed-in user's email.
+    pub email: &'a str,
+    /// Where the browser goes back to.
+    pub destination: crate::consent::Destination,
+    /// The requested scopes, new ones first.
+    pub scopes: &'a [ConsentScope],
+}
+
+/// One scope of the consent page: `<li data-scope="…" data-new="true|false">`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ConsentScope {
+    /// The scope.
+    pub scope: String,
+    /// Its copy key (`consent.scope.<scope>`, one of [`CONSENT_SCOPE_KEYS`]).
+    pub key: String,
+    /// Not approved before.
+    pub new: bool,
+}
+
+/// The copy key of each scope the consent page lists (kn-dev spec p5/09 C7).
+pub const CONSENT_SCOPE_KEYS: [&str; 4] = [
+    "consent.scope.openid",
+    "consent.scope.profile",
+    "consent.scope.email",
+    "consent.scope.api",
+];
+
+impl ConsentScope {
+    /// The row of `scope`; `new` when the user never approved it.
+    pub fn new(scope: &str, new: bool) -> Self {
+        Self {
+            scope: scope.to_owned(),
+            key: format!("consent.scope.{scope}"),
+            new,
+        }
+    }
+}
+
+/// The consent page's heading: "{app} wants to access your {tenant} account".
+pub const CONSENT_HEADING: Key = Key("module.kn-identity.consent.heading");
 
 /// One section of the sign-in page.
 #[derive(Debug, Serialize)]
@@ -650,6 +704,41 @@ impl Pages {
             html,
             false,
             &FormAction::SelfAnd(redirect_origin.to_owned()),
+        )
+    }
+
+    /// The consent page (`200`; kn-dev spec p5/09 C7): the app, the tenant, the signed-in user,
+    /// the scopes (new first, marked) and where the browser goes back to, and one form with the
+    /// `approve` and `deny` buttons. Its `form-action` is `'self'` and the redirect URI's origin
+    /// (or private-use scheme): the decision's `303` goes there.
+    pub fn consent(&self, form: &ConsentForm<'_>, redirect_target: &str) -> Response {
+        let heading = self
+            .texts
+            .message(&Message::with(CONSENT_HEADING, vec![("app", form.app_name.to_owned())]));
+        let (device, destination) = match &form.destination {
+            crate::consent::Destination::Site(site) => (false, site.clone()),
+            crate::consent::Destination::Device(what) => (true, what.clone()),
+        };
+        let html = self.render(
+            "consent.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                request => form.request,
+                app_name => form.app_name,
+                description => form.description,
+                email => form.email,
+                heading,
+                scopes => form.scopes,
+                device,
+                destination,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(redirect_target.to_owned()),
         )
     }
 
@@ -1337,6 +1426,113 @@ mod tests {
         }
     }
 
+    fn consent_form<'a>(scopes: &'a [ConsentScope], destination: crate::consent::Destination) -> ConsentForm<'a> {
+        ConsentForm {
+            action: "/acme/consent",
+            request: "req-1",
+            app_name: "<b>Acme & Co</b>",
+            description: Some("Reports \"for\" <you>"),
+            email: "ann@example.test",
+            destination,
+            scopes,
+        }
+    }
+
+    /// C7: the page is framed by nobody, its `form-action` names only `'self'` and the
+    /// redirect's origin, and the app's name and description are escaped.
+    #[tokio::test]
+    async fn consent_page_headers_and_escaping() {
+        let pages = Pages::new();
+        let scopes = [ConsentScope::new("openid", false)];
+        let form = consent_form(&scopes, crate::consent::destination("https://app.test/cb"));
+        let response = pages.consent(&form, &crate::consent::form_target("https://app.test/cb"));
+        assert_eq!(response.status(), StatusCode::OK);
+        let csp = response.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap_or_default()
+            .to_owned();
+        assert!(csp.contains("form-action 'self' https://app.test"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{csp}");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let html = body(response).await;
+        assert!(!html.contains("<b>Acme"), "{html}");
+        assert!(html.contains("&lt;b&gt;Acme &amp; Co"), "{html}");
+        assert!(!html.contains("<you>"), "{html}");
+        assert!(html.contains(r#"name="request" value="req-1""#), "{html}");
+        assert!(html.contains(r#"id="approve""#) && html.contains(r#"id="deny""#));
+    }
+
+    /// C7: a web redirect shows as its ASCII origin; a loopback or private-use one as "an app on
+    /// this device" with what identifies it.
+    #[tokio::test]
+    async fn redirect_shown_as_ascii_host_or_this_device() {
+        let pages = Pages::new();
+        let scopes = [ConsentScope::new("openid", false)];
+        let site = body(pages.consent(
+            &consent_form(&scopes, crate::consent::destination("https://bücher.example/cb")),
+            "https://xn--bcher-kva.example",
+        ))
+        .await;
+        assert!(
+            site.contains("<code>https:&#x2f;&#x2f;xn--bcher-kva.example</code>"),
+            "{site}"
+        );
+        assert!(!site.contains("bücher"), "{site}");
+        let device_text = copy::packaged()["module.kn-identity.consent.device"].clone();
+        for (uri, shown) in [
+            ("http://127.0.0.1:4711/cb", "http:&#x2f;&#x2f;127.0.0.1:4711"),
+            ("com.example.app:/cb", "com.example.app:"),
+        ] {
+            let html = body(pages.consent(
+                &consent_form(&scopes, crate::consent::destination(uri)),
+                &crate::consent::form_target(uri),
+            ))
+            .await;
+            assert!(html.contains(&device_text), "{uri}: {html}");
+            assert!(html.contains(&format!("(<code>{shown}</code>)")), "{uri}: {html}");
+        }
+    }
+
+    /// C7: new scopes first, each `<li>` with `data-scope` and `data-new`, the copy's text and
+    /// the "new" badge only on new ones.
+    #[tokio::test]
+    async fn consent_scopes_new_first_with_data_attributes() {
+        let scope: Vec<String> = ["openid", "email", "api"].iter().map(|s| (*s).to_owned()).collect();
+        let listed = crate::consent::page_scopes(&scope, &["openid".to_owned()]);
+        let order: Vec<(&str, bool)> = listed.iter().map(|s| (s.scope.as_str(), s.new)).collect();
+        assert_eq!(order, [("email", true), ("api", true), ("openid", false)]);
+        let pages = Pages::new();
+        let html = body(pages.consent(
+            &consent_form(&listed, crate::consent::destination("https://app.test/cb")),
+            "https://app.test",
+        ))
+        .await;
+        let email = html.find(r#"data-scope="email" data-new="true""#).unwrap_or(usize::MAX);
+        let api = html.find(r#"data-scope="api" data-new="true""#).unwrap_or(usize::MAX);
+        let openid = html
+            .find(r#"data-scope="openid" data-new="false""#)
+            .unwrap_or(usize::MAX);
+        assert!(email < api && api < openid && openid < usize::MAX, "{html}");
+        assert!(html.contains(&copy::packaged()["module.kn-identity.consent.scope.api"]));
+        assert_eq!(html.matches(r#"class="badge""#).count(), 2, "{html}");
+    }
+
+    /// C7: every scope's text and the page's copy are seeded rows of the package.
+    #[test]
+    fn consent_copy_keys_are_seeded() {
+        for key in CONSENT_SCOPE_KEYS {
+            let full = format!("{}{key}", copy::PREFIX);
+            assert!(copy::packaged().contains_key(&full), "{full}");
+        }
+        for scope in ["openid", "profile", "email", "api"] {
+            assert!(
+                CONSENT_SCOPE_KEYS.contains(&ConsentScope::new(scope, true).key.as_str()),
+                "{scope}"
+            );
+        }
+        assert!(copy::packaged().contains_key(CONSENT_HEADING.0));
+    }
+
     // ---- Spec p5/02: sign-in methods, the theme and the copy -------------------------------
 
     use std::collections::BTreeMap;
@@ -1786,6 +1982,7 @@ mod tests {
             OIDC_LABEL,
             FEDERATION_FAILED,
             FEDERATION_CONFIRM_TEXT,
+            CONSENT_HEADING,
         ];
         for key in constants {
             assert!(copy::packaged().contains_key(key.0), "{}", key.0);

@@ -81,6 +81,10 @@ paths:
         hold, a 400 HTML page and never a redirect); then `response_type=code`, PKCE `S256`,
         scope, `prompt`, `max_age`, `claims`, each answered by a redirect with `error` and `iss`.
         A browser with a good session gets the code at once; otherwise a 303 to `{I}/login`.
+        (kn-dev spec p5/09) Before any code, a connected app with `requireConsent` (and a public
+        app with a non-https redirect URI, every time) without the user's consent for the scope,
+        or a request with `prompt=consent`, answers a 303 to `{I}/consent`; with `prompt=none`
+        instead, a redirect with `error=consent_required`.
       parameters:
         - { $ref: '#/components/parameters/slug' }
         - { name: response_type, in: query, required: true, schema: { const: code } }
@@ -91,7 +95,7 @@ paths:
         - { name: nonce, in: query, schema: { type: string } }
         - { name: code_challenge, in: query, description: "Required unless a confidential client sets `requirePkce` false.", schema: { type: string } }
         - { name: code_challenge_method, in: query, schema: { const: S256 } }
-        - { name: prompt, in: query, schema: { enum: [none, login] } }
+        - { name: prompt, in: query, schema: { enum: [none, login, consent] } }
         - { name: max_age, in: query, schema: { type: integer, minimum: 0 } }
         - { name: claims, in: query, description: "Not supported (`claims_parameter_supported: false`): a JSON object is ignored, anything else is `invalid_request`.", schema: { type: string } }
         - { name: acr_values, in: query, description: "`password` puts `acr: password` in the ID token, the only way to ask for `acr`; other values are ignored.", schema: { type: string } }
@@ -627,6 +631,47 @@ paths:
         '303': { description: "To the ticket's authorization request (`I/oauth2/authorize?…`)." }
         '400': { description: "As `I/mfa/challenge`." }
         '503': { description: "Unavailable (KV or the database down)." }
+  /{slug}/consent:
+    get:
+      operationId: consentPage
+      description: |
+        Not external contract (kn-dev spec p5/09 C5–C7). The consent page of a pending request
+        (`request`): the app's name and description, the signed-in user, the scopes (new ones
+        first, marked), where the browser returns (an https app's ASCII host, else "an app on this
+        device"), Approve and Deny. The request is bound to the browser's session cookie set at
+        the sign-in's completion: another browser, another session, a removed redirect URI, a
+        narrowed app scope or a passed `max_age` answers the error page (`400`), never a form.
+      parameters:
+        - { $ref: '#/components/parameters/slug' }
+        - { name: request, in: query, required: true, schema: { type: string }, description: "The consent request id. A secret: never logged." }
+      responses:
+        '200': { description: "The consent page (HTML, `no-store`, CSP; `form-action` names the redirect origin)." }
+        '400': { description: "The error page: an unknown, expired or answered request, or a failed check." }
+        '503': { description: "Unavailable (KV, core or the database down)." }
+    post:
+      operationId: consentDecision
+      description: |
+        Not external contract (kn-dev spec p5/09 C8). The page's form, same-origin only
+        (`Sec-Fetch-Site: same-origin`, else an `Origin` of the issuer; `null` or neither is
+        `400` and the request stays). The page's checks again, then the request is taken once.
+        `approve`: the user's consent for the requested scopes is stored (the union with any
+        earlier ones), then the code is issued. `deny`: nothing is stored.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [request, decision]
+              properties:
+                request: { type: string, description: "The consent request id. A secret: never logged." }
+                decision: { enum: [approve, deny] }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "To `redirect_uri` with `code`, `state` and `iss` (approve), or with `error=access_denied`, `error_description`, `state` and `iss` (deny)." }
+        '400': { description: "The error page: an unknown decision, a cross-site post, a request already answered, or a failed check." }
+        '503': { description: "Unavailable (KV, core or the database down)." }
   /{slug}/userinfo:
     get:
       operationId: userinfo

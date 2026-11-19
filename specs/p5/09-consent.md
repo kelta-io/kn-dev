@@ -1,7 +1,8 @@
 # P5.09 — Consent for third-party apps (security)
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
-> me"; drafted 2026-11-18). Q1 and Q2 are taken as recommended under that instruction (§5).
+> **Status:** 🔵 Built, in review (implementer session p5/09, 2026-11-19; spec reviewed by Craig,
+> 2026-11-19: "continue the plan and approve everything for me", drafted 2026-11-18). Q1 and Q2
+> are taken as recommended under that instruction (§5). Departures from this spec are in §10.
 > **Security slice**: the reviewer bot reviewed this spec on its PR, and §9 answers each finding.
 > Its code PR touches security paths and waits for Craig's review (CLAUDE.md rule 10): all of
 > `kn-identity/` (the consent step, the consent routes, the token endpoint's consent check, the
@@ -11,7 +12,7 @@
 > paths it touches.
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-shell (one account page), kn-dev
 > (`acceptance/auth/`) · **Extractor session:** p5/09 extraction, 2026-11-18 · **Implementer
-> session:** —
+> session:** p5/09 implementation, 2026-11-19
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. It shows the jobs, not the shapes: Java compatibility is dropped (Craig,
 > 2026-11-02).
@@ -282,3 +283,21 @@ None changes Q1 or Q2.
 | 21 | minor | Test gaps; the default auto-approve hides regressions | Partly: `state` and `iss` on `consent_required`, the description, auto-approve only for `kca_` clients (a platform client's page fails its case), and internal tests for another session of the same user, another user's session, the config-apply path and the user's session surviving a withdrawal. The tenant's display name has no environment value in the suite, so it stays an internal page test. `a platform client never asks` keeps its skip without `OIDC_CLIENT_ID`; the gate sets it |
 | 22 | minor | Code paths added later could skip the step; p5/08's "until slice 09" sentences | Fixed: C3 makes the step the only writer of `Bucket::Codes`, C9 refuses at redemption any code that went around it, and p5/08 C3a and C16 are amended in this PR |
 | 23 | minor | `max_age` at the POST; the request id in a query | Fixed: C5 and C6 carry and re-check `max_age`; C5 states why the id in the query is not logged (the edge records no query) and is useless alone |
+
+## 10. Departures (implementation)
+
+What the build does that this spec did not say, or says differently. Each is the smaller design
+the implementer chose; none changes a rule of §3.
+
+| # | Where | Departure | Why |
+|---|---|---|---|
+| D1 | C1, C7 | Core's internal row `connected-app.v1` also carries `description` (string or null, at most 1000), so the page shows it from the registry | The page shows the app's description (C7); the registry is the only place kn-identity reads an app from |
+| D2 | C7 | For a loopback `http` redirect the page shows "an app on this device" and the origin (`http://127.0.0.1:<port>`); for a private-use scheme, the scheme | The port tells a user which local app asks; it is ASCII and cannot be a homograph |
+| D3 | C11, C12 | The edge routes `identity.app-consents` and `identity.app-consent` (kn-identity's package `routes.json`) carry the `session-only` tag, so the edge already refuses a PAT (`403`); kn-identity's own caller check stays | Two checks for the one rule, as spec p5/08's secrets and grants routes |
+| D4 | C11, C12 | A consent whose client id the registry does not know is `404` to `GET` and `DELETE` by id, as it is left out of the list | One answer for "not served"; the reconcile deletes such rows (C12) |
+| D5 | C12 | The user rule deletes the user's consents when core answers `404` and when the user is anonymized; the federated identities stay deleted only on anonymization (spec p5/06) | C12 names both branches; spec p5/06 keeps its own rule (`sweeps::Gone`) |
+| D6 | C14 | The account page's scope texts are kn-shell copy (`shell.appConsents.scope.*`, in the page's lazy chunk), not kn-identity's `module.kn-identity.consent.scope.*` rows | The shell's app catalog does not carry identity-area rows (spec p5/02: area `identity` is never in the catalog) |
+| D7 | §6 C3 | `it::consent::every_code_path_passes_the_step` drives the session branch, the password form and the forced change; federation and MFA are checked by their call of `finish_sign_in`, which calls the step, and the test scans the crate for any other writer of `Bucket::Codes` | Federation and MFA need their own harnesses (`it::federation`, `mfa::it`), whose code paths end in the same function |
+| D8 | C12 | The reconcile's consent delete keeps the consents of the tenant's active apps (`delete_not_in` the active client ids), in batches of 1000, one `TenantTx` each | One statement shape covers delete and deactivation; the grant verdict already decides which apps are active |
+| D9 | C10 | The first approval's column is `created_at`, not `granted_at` (kn-core `docs/schema.md` convention 6, checked by `it::outbox::identity_schema_follows_the_conventions`); the API attribute stays `grantedAt` | The schema convention every identity table follows |
+

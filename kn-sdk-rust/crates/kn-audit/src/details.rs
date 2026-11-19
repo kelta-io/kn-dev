@@ -497,6 +497,29 @@ details! {
     "connected-app.grant-revoked" => ConnectedAppGrantRevoked { app_id: Uuid, grant_id: Uuid, user_id: Uuid, reason: String }
     /// `connected-app.grants-revoked` (kn-dev spec p5/08 C10, C12): one sweep's reason and count.
     "connected-app.grants-revoked" => ConnectedAppGrantsRevoked { app_id: Uuid, reason: String, count: u64 }
+    /// `consent.granted` (kn-dev spec p5/09 C13): the stored scopes, the scopes this approval
+    /// added and whether `prompt=consent` asked. An approval that adds nothing is coalesced per
+    /// app and user, with `repeats`.
+    "consent.granted" => ConsentGranted {
+        app_id: Uuid,
+        client_id: String,
+        scope: Vec<String>,
+        added: Vec<String>,
+        prompted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `consent.denied` (kn-dev spec p5/09 C13): the requested scopes; coalesced per app and user.
+    "consent.denied" => ConsentDenied {
+        app_id: Uuid,
+        client_id: String,
+        scope: Vec<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `consent.withdrawn` (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the grants it
+    /// revoked.
+    "consent.withdrawn" => ConsentWithdrawn { app_id: Uuid, client_id: String, scope: Vec<String>, grants_revoked: u64 }
 }
 
 fn property_names<T: JsonSchema>() -> BTreeSet<String> {

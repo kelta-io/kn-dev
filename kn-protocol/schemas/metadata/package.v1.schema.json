@@ -12156,6 +12156,56 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the confirmation.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "One h1, the page title; focus moves to it after navigation. The confirmation is a WAI-ARIA alert dialog that returns focus to its opener.",
+            "pattern": "none"
+          },
+          "category": "pages",
+          "codeExport": null,
+          "description": "The apps the signed-in user allowed to act for them: each app, its access and when it was approved, and Withdraw.",
+          "displayName": "Connected apps",
+          "events": [],
+          "icon": "key",
+          "key": "shell.app-consents",
+          "placements": [
+            "route"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Shown when no app has access.",
+                "id": "app-consents-empty"
+              },
+              {
+                "description": "Shown when the list could not be read.",
+                "id": "app-consents-error"
+              },
+              {
+                "description": "The user's consents.",
+                "id": "app-consents-table"
+              },
+              {
+                "description": "Confirms a withdrawal.",
+                "id": "withdraw-app-consent-confirm"
+              }
+            ],
+            "root": "app-consents-page"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "One h1, the page title; focus moves to it after navigation.",
             "pattern": "none"
@@ -19544,6 +19594,269 @@
         },
         {
           "audit": true,
+          "category": "connected-app",
+          "description": "A user approved a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the stored scopes, the scopes this approval added and whether `prompt=consent` asked. The target is the app; `user` is the user. An approval that adds no scope is coalesced per app and user, with `repeats`; one that adds a scope is never coalesced.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "added": {
+                "items": {
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array",
+                "uniqueItems": true
+              },
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "prompted": {
+                "type": "boolean"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "items": {
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "scope",
+              "added",
+              "prompted"
+            ],
+            "type": "object"
+          },
+          "displayName": "Consent granted",
+          "lane": "ordinary",
+          "name": "consent.granted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.consent.granted"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A user denied a connected app on the consent screen (kn-dev spec p5/09 C8, C13): the requested scopes. Nothing is stored. The target is the app; `user` is the user. Coalesced per app and user, with `repeats`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "items": {
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "displayName": "Consent denied",
+          "lane": "ordinary",
+          "name": "consent.denied",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.consent.denied"
+        },
+        {
+          "audit": true,
+          "category": "connected-app",
+          "description": "A user withdrew their consent for a connected app (kn-dev spec p5/09 C12, C13): the withdrawn scopes and the number of the user's grants of the app it revoked. The target is the app; `user` is the user.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "appId": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "clientId": {
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "grantsRevoked": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "scope": {
+                "items": {
+                  "enum": [
+                    "openid",
+                    "profile",
+                    "email",
+                    "api"
+                  ],
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array",
+                "uniqueItems": true
+              }
+            },
+            "required": [
+              "appId",
+              "clientId",
+              "scope",
+              "grantsRevoked"
+            ],
+            "type": "object"
+          },
+          "displayName": "Consent withdrawn",
+          "lane": "containment",
+          "name": "consent.withdrawn",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/09",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.consent.withdrawn"
+        },
+        {
+          "audit": true,
           "category": "sign-in",
           "description": "An external identity (issuer, sub) was linked to the user on proof at sign-in: a verified email under the provider's verified-email rule, the user's password (kn-dev spec p5/06 C11, C12), or the user just-in-time provisioning created (jit, kn-dev spec p5/07). The subject is never in the entry.",
           "detailsSchema": {
@@ -21731,6 +22044,20 @@
           "chrome": "app",
           "enabled": true,
           "icon": "key",
+          "name": "core.account.apps",
+          "path": "/account/apps",
+          "sortOrder": 0,
+          "target": {
+            "kind": "component",
+            "ref": "shell.app-consents"
+          },
+          "title": "Connected apps"
+        },
+        {
+          "area": "app",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "key",
           "name": "core.account.tokens",
           "path": "/account/tokens",
           "sortOrder": 0,
@@ -23547,6 +23874,10 @@
             {
               "action": "shell.api-tokens",
               "key": "tokens"
+            },
+            {
+              "key": "apps",
+              "route": "core.account.apps"
             },
             {
               "areas": [
@@ -41484,6 +41815,14 @@
             "maxValue": 3600.0,
             "minValue": 300.0
           }
+        },
+        {
+          "access": true,
+          "default": true,
+          "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
+          "name": "requireConsent",
+          "required": true,
+          "type": "BOOLEAN"
         },
         {
           "access": true,

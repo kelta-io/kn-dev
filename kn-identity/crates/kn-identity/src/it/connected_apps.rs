@@ -1131,6 +1131,8 @@ async fn refresh_rechecks_scope_and_app(pool: PgPoolOptions, connect: PgConnectO
     app.redirect_uris = vec!["https://app.example.test/callback".into()];
     app.scopes = vec!["openid".into(), "profile".into(), "api".into()];
     app.principal_id = None;
+    // The consent re-check is `it::consent::refresh_without_consent_revokes_consent_missing`.
+    app.require_consent = false;
     s.h.app(app.clone()).await;
 
     let first = s.seed_grant(&user, &app.client_id, None).await;

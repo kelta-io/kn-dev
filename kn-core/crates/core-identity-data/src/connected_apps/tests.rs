@@ -169,3 +169,32 @@ fn redirect_uris_match_identitys_vectors() {
         );
     }
 }
+
+/// kn-dev spec p5/09 C1: `requireConsent` is a required boolean that defaults to `true` in the
+/// collection and in the column, and the validator never refuses it, on a machine app either.
+#[test]
+fn require_consent_defaults_true() {
+    let collection: Value = serde_json::from_str(include_str!(
+        "../../../../metadata/system/collections/connected-apps.json"
+    ))
+    .unwrap_or(Value::Null);
+    let field = collection["fields"]
+        .as_array()
+        .and_then(|fields| fields.iter().find(|f| f["name"] == "requireConsent"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    assert_eq!(field["type"], "BOOLEAN");
+    assert_eq!(field["required"], true);
+    assert_eq!(field["default"], true);
+    let migration = include_str!("../../../kn-core/migrations/0102_connected_app_consent.sql");
+    assert!(
+        migration.contains("require_consent boolean NOT NULL DEFAULT true"),
+        "{migration}"
+    );
+    for value in [true, false] {
+        assert!(
+            codes(&with(machine(), "requireConsent", json!(value))).is_empty(),
+            "{value}"
+        );
+    }
+}

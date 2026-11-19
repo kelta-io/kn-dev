@@ -276,7 +276,9 @@ pub fn client_of(app: &ConnectedApp) -> Client {
             principal_id: app.principal_id,
             grant_types: app.grant_types.clone(),
             loopback_any_port: !confidential,
+            description: app.description.clone(),
         }),
+        consent: app.require_consent,
     }
 }
 
@@ -307,6 +309,8 @@ pub struct Reconciled {
     pub revoked: usize,
     /// Secrets deleted.
     pub secrets_deleted: usize,
+    /// Consents deleted (kn-dev spec p5/09 C12): of apps deleted or set inactive.
+    pub consents_deleted: u64,
 }
 
 /// C10 after a load: every tenant the delivery reloaded. A tenant that fails is logged and
@@ -323,6 +327,7 @@ pub async fn reconcile_after(state: &Identity, reloaded: &Reloaded) -> Reconcile
             Ok(done) => {
                 total.revoked += done.revoked;
                 total.secrets_deleted += done.secrets_deleted;
+                total.consents_deleted += done.consents_deleted;
             }
             Err(error) => tracing::warn!(tenant_id = %tenant, %error, "connected apps: a reconcile failed"),
         }
@@ -399,7 +404,43 @@ pub async fn reconcile(state: &Identity, tenant: Uuid) -> Result<Reconciled, cra
             .await?;
     }
     done.secrets_deleted = delete_orphan_secrets(state, tenant, &scope).await?;
+    done.consents_deleted = delete_stale_consents(state, tenant, &scope).await?;
     Ok(done)
+}
+
+/// Consents deleted per transaction by the reconcile.
+const CONSENT_DELETE_BATCH: i64 = 1000;
+
+/// kn-dev spec p5/09 C12: deletes the consents of every client that is not an active app of the
+/// tenant (an app deleted or set inactive), in bounded batches, one `TenantTx` each. An admin who
+/// deactivates and reactivates an app has every user asked again.
+async fn delete_stale_consents(
+    state: &Identity,
+    tenant: Uuid,
+    scope: &kn_db::TenantScope,
+) -> Result<u64, crate::store::revoke::RevokeError> {
+    use crate::store::revoke::RevokeError;
+    let keep: Vec<String> = state
+        .connected_apps
+        .apps_of(tenant)
+        .iter()
+        .filter(|a| a.active)
+        .map(|a| a.client_id.clone())
+        .collect();
+    let mut deleted = 0;
+    loop {
+        let mut tx = state.db.begin_tenant(scope).await?;
+        let done = sql::consent::delete_not_in(&mut tx, &keep, CONSENT_DELETE_BATCH).await?;
+        tx.commit().await.map_err(RevokeError::Begin)?;
+        deleted += done;
+        if done < u64::try_from(CONSENT_DELETE_BATCH).unwrap_or(u64::MAX) {
+            break;
+        }
+    }
+    if deleted > 0 {
+        tracing::info!(tenant_id = %tenant, deleted, "connected apps: consents of inactive or deleted apps deleted");
+    }
+    Ok(deleted)
 }
 
 /// Deletes the secrets of apps the registry no longer has, once core confirms each app is gone
@@ -456,6 +497,8 @@ pub(crate) mod tests {
             client_id: client.to_owned(),
             name: "acme-sync".into(),
             display_name: Some("Acme sync".into()),
+            description: None,
+            require_consent: true,
             client_type: ClientType::Confidential,
             grant_types: vec!["client_credentials".into()],
             redirect_uris: Vec::new(),
@@ -556,6 +599,40 @@ pub(crate) mod tests {
         let platform = h.state.client(tenant, "kelta-platform").unwrap();
         assert!(platform.app.is_none(), "the platform client wins");
         assert!(h.state.client(tenant, CLIENT).unwrap().app.is_some());
+    }
+
+    /// kn-dev spec p5/09 C1: an app's `requireConsent` becomes its client's `consent`.
+    #[tokio::test]
+    async fn maps_require_consent() {
+        let core = Arc::new(StubCore::default());
+        let tenant = core.add_tenant("acme");
+        let other = "kca_zzzzzzzzzzzzzzzzzzzzzzzzzz";
+        core.put_app(app(tenant, CLIENT));
+        let mut off = app(tenant, other);
+        off.require_consent = false;
+        core.put_app(off);
+        let apps = ConnectedApps::new(core.clone());
+        apps.load().await.unwrap();
+        assert!(apps.client(tenant, CLIENT).unwrap().consent);
+        assert!(!apps.client(tenant, other).unwrap().consent);
+    }
+
+    /// kn-dev spec p5/09 C1: a platform client (`identity.clients`) never asks, even when an
+    /// app shadows its id.
+    #[tokio::test]
+    async fn platform_clients_never_consent() {
+        use crate::testing::{harness, lazy_db};
+        let h = harness(lazy_db()).await;
+        let tenant = h.tenant("acme").await;
+        let mut shadow = app(tenant, "kelta-platform");
+        shadow.client_type = ClientType::Public;
+        h.core.put_app(shadow);
+        h.state.connected_apps.apply(&reloaded_delivery()).await.unwrap();
+        for client in h.state.settings.platform().clients() {
+            assert!(!client.consent, "{}", client.client_id);
+        }
+        assert!(!h.state.client(tenant, "kelta-platform").unwrap().consent);
+        assert!(!h.state.client(tenant, "kelta-cli").unwrap().consent);
     }
 
     #[tokio::test]

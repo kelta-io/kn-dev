@@ -75,3 +75,10 @@ GET /{slug}/mfa-factors
 OPTIONS /{slug}/mfa-factors
 DELETE /{slug}/mfa-factors/{id}
 OPTIONS /{slug}/mfa-factors/{id}
+GET /{slug}/consent
+POST /{slug}/consent
+GET /{slug}/app-consents
+OPTIONS /{slug}/app-consents
+GET /{slug}/app-consents/{id}
+DELETE /{slug}/app-consents/{id}
+OPTIONS /{slug}/app-consents/{id}

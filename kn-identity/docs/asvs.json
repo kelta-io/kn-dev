@@ -1601,15 +1601,37 @@
     },
     {
       "id": "V10.7.1",
-      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+      "tests": [
+        "kn-identity::consent::tests::asks_when_missing_wider_or_prompted",
+        "kn-identity::consent::tests::never_for_consent_false",
+        "kn-identity::consent::tests::public_non_https_always_asks",
+        "kn-identity::it::consent::every_code_path_passes_the_step",
+        "kn-identity::it::consent::prompt_none_answers_consent_required",
+        "kn-identity::it::consent::redemption_rechecks_under_the_lock",
+        "kn-identity::connected_apps::registry::tests::platform_clients_never_consent"
+      ],
+      "note": "A connected app with requireConsent (on by default) asks each user before its first code and again for a wider scope or prompt=consent; a public app whose redirect URI is not https (loopback or a private-use scheme) asks every time, since its identity cannot be assured (kn-dev spec p5/09 C3). The consent step is the only writer of codes, and the token endpoint re-checks the consent at redemption and refresh (C9). Platform clients (identity.clients) are first-party and never ask."
     },
     {
       "id": "V10.7.2",
-      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+      "tests": [
+        "kn-identity::pages::tests::consent_page_headers_and_escaping",
+        "kn-identity::pages::tests::redirect_shown_as_ascii_host_or_this_device",
+        "kn-identity::pages::tests::consent_scopes_new_first_with_data_attributes",
+        "kn-identity::pages::tests::consent_copy_keys_are_seeded"
+      ],
+      "note": "The consent page names the app (its display name and description), the signed-in user, where the browser goes back to (an ASCII host, or an app on this device) and each requested scope as text, new scopes first and marked; it cannot be framed or cached (kn-dev spec p5/09 C7)."
     },
     {
       "id": "V10.7.3",
-      "planned": "Phase 5: connected apps (third-party clients) bring the consent page. Phase 1 clients are first-party, set by platform operators in identity.clients, and ask no consent."
+      "tests": [
+        "kn-identity::it::consent::list_is_own_paged_and_newest_first",
+        "kn-identity::it::consent::withdraw_revokes_only_that_client",
+        "kn-identity::it::consent::caller_must_be_code_flow",
+        "kn-identity::it::consent::other_user_and_tenant_are_404",
+        "kn-identity::it::consent::app_delete_and_deactivate_delete_consents"
+      ],
+      "note": "A user lists their consents (I/app-consents, the shell's Connected apps page) and withdraws one, which revokes that app's grants of the user at once; only the user's own code-flow token reads or withdraws (kn-dev spec p5/09 C11, C12)."
     },
     {
       "id": "V11.1.1",

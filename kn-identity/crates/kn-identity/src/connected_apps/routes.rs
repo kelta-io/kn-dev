@@ -616,7 +616,7 @@ fn page_of(params: &QueryParams) -> Result<(Option<apps::GrantCursor>, u64), Err
 /// The cursor-page links of the grants list at `path`: `self` (this request), `first` (no
 /// cursor) and `next` (the last row's cursor, `null` on the last page). Each repeats every other
 /// parameter of `params` in order.
-fn cursor_links(
+pub(crate) fn cursor_links(
     path: &str,
     params: &[(String, String)],
     size: u64,

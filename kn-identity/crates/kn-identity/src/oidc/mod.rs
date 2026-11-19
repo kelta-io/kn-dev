@@ -74,6 +74,10 @@ pub struct Pending {
     /// `max_age`, forwarded the same way.
     #[serde(default)]
     pub max_age: Option<u64>,
+    /// `prompt=consent` was asked: the consent step after the sign-in asks (kn-dev spec p5/09
+    /// C3).
+    #[serde(default)]
+    pub prompt_consent: bool,
     /// The browser redeemed a reset for this request's user (kn-dev spec p5/03 C5): the sign-in
     /// page shows `#password-reset-notice`, and `login_hint` is the user's login.
     #[serde(default)]

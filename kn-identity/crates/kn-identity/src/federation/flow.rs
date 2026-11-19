@@ -939,17 +939,7 @@ async fn complete(
     } else {
         "succeeded"
     });
-    Ok(signin::finish_sign_in(
-        state,
-        ctx,
-        tenant_values,
-        spec,
-        &pending.value.grant,
-        user,
-        started,
-        pages,
-    )
-    .await)
+    Ok(signin::finish_sign_in(state, ctx, tenant_values, spec, &pending.value, user, started, pages).await)
 }
 
 /// C12: a link request and the confirmation page; the federation cookie kept for it (its

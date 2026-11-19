@@ -140,6 +140,84 @@
       "text": "Set your password"
     },
     {
+      "key": "module.kn-identity.consent.approve",
+      "locale": "en",
+      "area": "identity",
+      "text": "Approve"
+    },
+    {
+      "key": "module.kn-identity.consent.deny",
+      "locale": "en",
+      "area": "identity",
+      "text": "Deny"
+    },
+    {
+      "key": "module.kn-identity.consent.device",
+      "locale": "en",
+      "area": "identity",
+      "text": "an app on this device"
+    },
+    {
+      "key": "module.kn-identity.consent.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "{app} wants to access your {tenant} account."
+    },
+    {
+      "key": "module.kn-identity.consent.new",
+      "locale": "en",
+      "area": "identity",
+      "text": "New"
+    },
+    {
+      "key": "module.kn-identity.consent.returns-to",
+      "locale": "en",
+      "area": "identity",
+      "text": "After you choose, you go back to"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.api",
+      "locale": "en",
+      "area": "identity",
+      "text": "Read and change your data as you can"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.email",
+      "locale": "en",
+      "area": "identity",
+      "text": "See your email address"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.openid",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign you in with your account"
+    },
+    {
+      "key": "module.kn-identity.consent.scope.profile",
+      "locale": "en",
+      "area": "identity",
+      "text": "See your name and profile"
+    },
+    {
+      "key": "module.kn-identity.consent.scopes",
+      "locale": "en",
+      "area": "identity",
+      "text": "It will be able to:"
+    },
+    {
+      "key": "module.kn-identity.consent.signed-in-as",
+      "locale": "en",
+      "area": "identity",
+      "text": "Signed in as"
+    },
+    {
+      "key": "module.kn-identity.consent.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Approve access"
+    },
+    {
       "key": "module.kn-identity.error.not-found",
       "locale": "en",
       "area": "identity",

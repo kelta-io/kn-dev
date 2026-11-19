@@ -6,6 +6,7 @@
 import type { ComponentDescriptor } from '@kn/sdk';
 import { accessDeniedDescriptor } from './access-denied.ts';
 import { apiTokensDescriptor } from './api-tokens.ts';
+import { appConsentsDescriptor } from './app-consents.ts';
 import { appHomeDescriptor } from './app-home.ts';
 import {
   approvalApproveDescriptor,
@@ -21,6 +22,7 @@ import { viewDescriptor } from './view.ts';
 export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   accessDeniedDescriptor,
   apiTokensDescriptor,
+  appConsentsDescriptor,
   appHomeDescriptor,
   approvalApproveDescriptor,
   approvalCancelDescriptor,

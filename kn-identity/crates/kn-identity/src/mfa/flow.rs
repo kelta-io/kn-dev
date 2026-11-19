@@ -1167,7 +1167,7 @@ async fn complete(
                 p.ctx,
                 &p.tenant_values,
                 &p.spec,
-                &p.read.value.pending.grant,
+                &p.read.value.pending,
                 &found,
                 *started,
                 pages,

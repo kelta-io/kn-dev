@@ -10884,6 +10884,56 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the confirmation.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "One h1, the page title; focus moves to it after navigation. The confirmation is a WAI-ARIA alert dialog that returns focus to its opener.",
+        "pattern": "none"
+      },
+      "category": "pages",
+      "codeExport": null,
+      "description": "The apps the signed-in user allowed to act for them: each app, its access and when it was approved, and Withdraw.",
+      "displayName": "Connected apps",
+      "events": [],
+      "icon": "key",
+      "key": "shell.app-consents",
+      "placements": [
+        "route"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown when no app has access.",
+            "id": "app-consents-empty"
+          },
+          {
+            "description": "Shown when the list could not be read.",
+            "id": "app-consents-error"
+          },
+          {
+            "description": "The user's consents.",
+            "id": "app-consents-table"
+          },
+          {
+            "description": "Confirms a withdrawal.",
+            "id": "withdraw-app-consent-confirm"
+          }
+        ],
+        "root": "app-consents-page"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "One h1, the page title; focus moves to it after navigation.",
         "pattern": "none"

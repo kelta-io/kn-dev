@@ -152,7 +152,7 @@
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 8
+      "x-kn-order": 9
     },
     "clientId": {
       "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
@@ -161,7 +161,7 @@
       "title": "clientId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 10,
+      "x-kn-order": 11,
       "x-kn-unique": true
     },
     "clientType": {
@@ -219,7 +219,7 @@
       "title": "permissions",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
-      "x-kn-order": 9
+      "x-kn-order": 10
     },
     "principalId": {
       "description": "The app's SERVICE user, created when the app first gets client_credentials; managed only by the app.",
@@ -228,7 +228,7 @@
       "title": "principalId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 11
+      "x-kn-order": 12
     },
     "redirectUris": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
@@ -238,6 +238,15 @@
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
+    },
+    "requireConsent": {
+      "default": true,
+      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
+      "title": "requireConsent",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 8
     },
     "scopes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",

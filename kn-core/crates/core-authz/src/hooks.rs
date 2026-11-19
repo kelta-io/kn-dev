@@ -307,8 +307,8 @@ const CONNECTED_APPS: &str = "connected-apps";
 const APP_WIDENING: [&str; 5] = ["clientType", "grantTypes", "redirectUris", "scopes", "permissions"];
 
 /// Kn-dev spec p5/08 C3a: only a signed-in admin widens an app. A user's create, and an update
-/// that changes [`APP_WIDENING`] against the stored row or sets `active: true` on an inactive app,
-/// needs `amr` `oidc`, on the resource routes and under an apply alike, whatever
+/// that changes [`APP_WIDENING`] against the stored row, sets `active: true` on an inactive app or
+/// sets `requireConsent: false` on an app that asks (kn-dev spec p5/09 C2), needs `amr` `oidc`, on the resource routes and under an apply alike, whatever
 /// [`DESTRUCTIVE_BY_PAT`] says: `403` [`CONNECTED_APP_NEEDS_SESSION`]. `active: false` (the kill
 /// switch) and a rename admit a PAT; a delete keeps [`PatConsent`]'s guard. Platform writers
 /// (`CONNECTED_APPS` pruning a deleted collection's grants) and platform admins pass.
@@ -331,6 +331,8 @@ pub fn widens_app(access: Access, stored: Option<&Record>, body: Option<&Record>
             APP_WIDENING.iter().any(|name| changed(name))
                 || (body.get("active") == Some(&Value::Bool(true))
                     && stored.and_then(|s| s.get("active")) != Some(&Value::Bool(true)))
+                || (body.get("requireConsent") == Some(&Value::Bool(false))
+                    && stored.and_then(|s| s.get("requireConsent")) != Some(&Value::Bool(false)))
         }
     }
 }
@@ -361,7 +363,7 @@ impl AccessHook for ConnectedAppSession {
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         APP_WIDENING
             .iter()
-            .chain(["active"].iter())
+            .chain(["active", "requireConsent"].iter())
             .map(|name| StoredRead::new(Trigger::Field((*name).to_owned()), collection.name(), name))
             .collect()
     }

@@ -183,6 +183,7 @@ mod tests {
                 "connected-app.secret-deleted",
                 "connected-app.grant-revoked",
                 "connected-app.grants-revoked",
+                "consent.withdrawn",
                 "federated-identity.unlinked"
             ]
         );
