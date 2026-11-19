@@ -349,7 +349,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/connected-apps.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 129,
+    "line": 135,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.connected-apps",
@@ -360,7 +360,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/delegated-tokens.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 128,
+    "line": 134,
     "suite": "acceptance/auth",
     "rows": [],
     "tags": []
@@ -368,7 +368,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/jit-provisioning.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 131,
+    "line": 137,
     "suite": "acceptance/auth",
     "rows": [
       "identity.jit-provisioning"
@@ -376,9 +376,20 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/auth/tests/mfa.spec.ts",
+    "file": "acceptance/auth/README.md",
+    "line": 140,
+    "suite": "acceptance/auth",
+    "rows": [
+      "identity.mfa",
+      "identity.mfa-admin"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/auth/tests/oidc-federation.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 130,
+    "line": 136,
     "suite": "acceptance/auth",
     "rows": [
       "identity.oidc-federation"
@@ -388,7 +399,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-policy.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 125,
+    "line": 131,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.password-policy"
@@ -398,7 +409,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/password-recovery.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 133,
+    "line": 139,
     "suite": "acceptance/auth",
     "rows": [
       "identity.email-verification",
@@ -409,7 +420,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 132,
+    "line": 138,
     "suite": "acceptance/auth",
     "rows": [
       "core.identity-data.portal-users",
@@ -420,7 +431,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-methods.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 126,
+    "line": 132,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"
@@ -430,7 +441,7 @@
   {
     "id": "kn-dev:acceptance/auth/tests/sign-in-pages.spec.ts",
     "file": "acceptance/auth/README.md",
-    "line": 127,
+    "line": 133,
     "suite": "acceptance/auth",
     "rows": [
       "identity.password-login"

@@ -4233,11 +4233,12 @@
     - "kn-acc:api/tests/endpoints/auth-mfa.spec.ts › Endpoints: kelta-auth MFA setup › POST /mfa-setup"
     - "kn-acc:identity/tests/mfa.spec.ts › Enrolled user › *"
     - "kn-acc:identity/tests/mfa.spec.ts › MFA required, not enrolled › *"
+    - "kn-dev:acceptance/auth/tests/mfa.spec.ts"
   notes: |
     finding: zero e2e coverage of MFA (ROADMAP gap list).
     finding: status.md cites `MfaController (/api/auth/mfa/*)`; the mappings are `/mfa-challenge` and `/mfa-setup` in kelta-auth.
     planned: identity/ — TOTP enrolment, sign-in and recovery codes
-    planned: slice p5/05
+    planned: slice p5/05 (spec specs/p5/05-mfa.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.mfa-admin
@@ -4264,9 +4265,10 @@
     - "kn-acc:identity/tests/mfa.spec.ts › Enrolled user › *"
     - "kn-acc:identity/tests/mfa.spec.ts › MFA admin › *"
     - "kn-acc:identity/tests/mfa.spec.ts › MFA policy › *"
+    - "kn-dev:acceptance/auth/tests/mfa.spec.ts"
   notes: |
     planned: identity/ — MFA policy enforcement and per-user reset
-    planned: slice p5/05
+    planned: slice p5/05 (spec specs/p5/05-mfa.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.sms-otp

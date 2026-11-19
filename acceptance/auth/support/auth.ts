@@ -348,6 +348,8 @@ export interface Page {
   readonly status: number;
   readonly location: string | null;
   readonly text: string;
+  /** The response headers, lower-case names. */
+  readonly headers: Record<string, string>;
 }
 
 export interface Form {
@@ -402,7 +404,10 @@ export class Browser {
   private async page(url: string, response: APIResponse): Promise<Page> {
     const text = await credentialText(response);
     const location = response.headers().location;
-    return { url, status: response.status(), location: location === undefined ? null : new URL(location, url).toString(), text };
+    return {
+      url, status: response.status(), location: location === undefined ? null : new URL(location, url).toString(), text,
+      headers: response.headers(),
+    };
   }
 
   async get(url: string): Promise<Page> {
