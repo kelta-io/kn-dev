@@ -180,7 +180,7 @@ pub const REFRESH_IDLE: &str = "identity.refresh.idle-timeout-seconds";
 /// `identity.refresh.max-age-seconds` (spec 09b P1).
 pub const REFRESH_MAX_AGE: &str = "identity.refresh.max-age-seconds";
 /// The lifetimes a tenant may only shorten (spec 09b finding 19).
-pub const SHORTEN_ONLY: [&str; 6] = [
+pub const SHORTEN_ONLY: [&str; 8] = [
     SESSION_MAX_AGE,
     SESSION_IDLE,
     REFRESH_IDLE,
@@ -189,6 +189,9 @@ pub const SHORTEN_ONLY: [&str; 6] = [
     // cap of live machine grants.
     APP_SECRET_MAX_DAYS,
     APP_MAX_LIVE_MACHINE_GRANTS,
+    // kn-dev spec p5/11 → Settings: a tenant may only lower its signup caps.
+    PORTAL_SIGNUP_TENANT_MAX_PER_HOUR,
+    PORTAL_SIGNUP_MAX_PENDING,
 ];
 /// `identity.outbox.relay.tasks` and the other relay knobs of kn-identity's own outbox.
 pub const RELAY_TASKS: &str = "identity.outbox.relay.tasks";
@@ -277,6 +280,28 @@ pub const MAGIC_LINK_MAX_PER_WINDOW: &str = "identity.magic-link.max-links";
 pub const MAGIC_LINK_WINDOW: &str = "identity.magic-link.window-seconds";
 /// `identity.portal-invite.ttl-seconds`.
 pub const PORTAL_INVITE_TTL: &str = "identity.portal-invite.ttl-seconds";
+/// Kn-dev spec p5/11 → Settings.
+pub const PORTAL_SIGNUP_TTL: &str = "identity.portal-signup.ttl-seconds";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const PORTAL_SIGNUP_TENANT_MAX_PER_HOUR: &str = "identity.portal-signup.tenant-max-per-hour";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const PORTAL_SIGNUP_MAX_PENDING: &str = "identity.portal-signup.max-pending";
+/// `identity.portal-signup.cleanup-batch`.
+pub const PORTAL_SIGNUP_CLEANUP_BATCH: &str = "identity.portal-signup.cleanup-batch";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const PORTAL_SIGNUP_WORK_TIMEOUT: &str = "identity.portal-signup.work-timeout-ms";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const PORTAL_SIGNUP_MAX_CONCURRENT: &str = "identity.portal-signup.max-concurrent";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const SIGN_IN_LINKS_TTL: &str = "identity.sign-in-links.ttl-seconds";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const BOT_CHALLENGE_MAX_NUMBER: &str = "identity.bot-challenge.max-number";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const BOT_CHALLENGE_TTL: &str = "identity.bot-challenge.ttl-seconds";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const BOT_CHALLENGE_SIGN_IN_LINKS: &str = "identity.bot-challenge.sign-in-links";
+/// See [`PORTAL_SIGNUP_TTL`].
+pub const PORTAL_LANDING_APP: &str = "identity.portal.landing-app";
 /// `identity.sign-in-link.retention-days` (platform).
 pub const SIGN_IN_LINK_RETENTION: &str = "identity.sign-in-link.retention-days";
 /// `identity.core-call.timeout-ms`.
@@ -771,6 +796,61 @@ impl Values {
     /// `identity.portal-invite.ttl-seconds`.
     pub fn portal_invite_ttl(&self) -> Duration {
         Duration::from_secs(self.get_u64(PORTAL_INVITE_TTL))
+    }
+
+    /// `identity.portal-signup.ttl-seconds` (kn-dev spec p5/11): a signup link's and its user's
+    /// pending lifetime.
+    pub fn portal_signup_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(PORTAL_SIGNUP_TTL))
+    }
+
+    /// `identity.portal-signup.tenant-max-per-hour`.
+    pub fn portal_signup_tenant_max_per_hour(&self) -> i64 {
+        i64::try_from(self.get_u64(PORTAL_SIGNUP_TENANT_MAX_PER_HOUR)).unwrap_or(i64::MAX)
+    }
+
+    /// `identity.portal-signup.cleanup-batch` (core reads it; kn-identity only repeats while
+    /// core answers `more`).
+    pub fn portal_signup_cleanup_batch(&self) -> u64 {
+        self.get_u64(PORTAL_SIGNUP_CLEANUP_BATCH)
+    }
+
+    /// `identity.portal-signup.work-timeout-ms`: the detached signup work's own deadline.
+    pub fn portal_signup_work_timeout(&self) -> Duration {
+        self.millis(PORTAL_SIGNUP_WORK_TIMEOUT)
+    }
+
+    /// `identity.portal-signup.max-concurrent`: the signup work pool's size, per replica.
+    pub fn portal_signup_max_concurrent(&self) -> usize {
+        usize::try_from(self.get_u64(PORTAL_SIGNUP_MAX_CONCURRENT)).unwrap_or(1)
+    }
+
+    /// `identity.sign-in-links.ttl-seconds`: a headless link-code's lifetime.
+    pub fn sign_in_links_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(SIGN_IN_LINKS_TTL))
+    }
+
+    /// `identity.bot-challenge.max-number`.
+    pub fn bot_challenge_max_number(&self) -> u64 {
+        self.get_u64(BOT_CHALLENGE_MAX_NUMBER)
+    }
+
+    /// `identity.bot-challenge.ttl-seconds`.
+    pub fn bot_challenge_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(BOT_CHALLENGE_TTL))
+    }
+
+    /// `identity.bot-challenge.sign-in-links`: whether a headless sign-in request needs a solved
+    /// challenge (a signup always does).
+    pub fn bot_challenge_sign_in_links(&self) -> bool {
+        self.get::<bool>(BOT_CHALLENGE_SIGN_IN_LINKS)
+    }
+
+    /// `identity.portal.landing-app`: the `connected-apps` name whose `initiateLoginUri` an
+    /// invite lands on, if any.
+    pub fn portal_landing_app(&self) -> Option<String> {
+        self.get::<Option<String>>(PORTAL_LANDING_APP)
+            .filter(|name| !name.is_empty())
     }
 
     /// `identity.sign-in-link.retention-days`.
@@ -1415,8 +1495,16 @@ pub(crate) mod tests {
             } else {
                 assert_eq!(d.exposure, Exposure::Admin, "{}", d.key);
                 // kn-dev spec p5/08 C25: the connected-app keys are written with the apps' own
-                // permission.
-                let permission = if d.key.starts_with("identity.connected-apps.") {
+                // permission, and so are p5/11's portal keys (→ Settings), except the invite's.
+                let portal = [
+                    "identity.portal-signup.",
+                    "identity.sign-in-links.",
+                    "identity.bot-challenge.",
+                    "identity.portal.",
+                ];
+                let permission = if d.key.starts_with("identity.connected-apps.")
+                    || portal.iter().any(|prefix| d.key.starts_with(prefix))
+                {
                     crate::connected_apps::MANAGE
                 } else {
                     "MANAGE_USERS"

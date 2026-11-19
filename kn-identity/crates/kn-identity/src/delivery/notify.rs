@@ -236,6 +236,60 @@ impl Client {
         tokio::time::timeout(timeout, call).await.map_err(|_| Unavailable)?
     }
 
+    /// `POST {core}{path}` with `body` (JSON), `KN_INTERNAL_TOKEN` and a `Kn-System-Call` signed
+    /// for this call with `tenant` (kn-dev spec p5/11 → Core's signup route: the portal-signup
+    /// routes take the same caller rule as p5/03's stamp). Answers the status and at most
+    /// `max_answer` bytes of the body; a larger answer, a transport failure or the timeout is
+    /// [`Unavailable`]. Neither body is logged.
+    pub async fn signed_post(
+        &self,
+        path: &str,
+        tenant: Uuid,
+        body: Vec<u8>,
+        max_answer: usize,
+        timeout: Duration,
+    ) -> Result<(u16, Vec<u8>), Unavailable> {
+        if timeout.is_zero() {
+            return Err(Unavailable);
+        }
+        let url = self.core.join(path).map_err(|_| Unavailable)?;
+        let now = jiff::Timestamp::now().as_second();
+        let assertion = Secret::new(
+            system_call::sign(
+                &self.key,
+                &self.issuer,
+                SOURCE,
+                &tenant.hyphenated().to_string(),
+                &body,
+                now,
+            )
+            .map_err(|_| Unavailable)?,
+        );
+        let call = async {
+            let mut response = self
+                .http
+                .post(url)
+                .header("authorization", format!("Bearer {}", self.token.expose()))
+                .header(system_call::HEADER, assertion.expose())
+                .header("content-type", "application/json")
+                .header("cache-control", "no-store")
+                .body(body)
+                .send()
+                .await
+                .map_err(|_| Unavailable)?;
+            let status = response.status().as_u16();
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response.chunk().await.map_err(|_| Unavailable)? {
+                if bytes.len() + chunk.len() > max_answer {
+                    return Err(Unavailable);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok((status, bytes))
+        };
+        tokio::time::timeout(timeout, call).await.map_err(|_| Unavailable)?
+    }
+
     /// core's internal base, for a test's stand-in.
     #[cfg(test)]
     pub(crate) fn core_base(&self) -> &Url {

@@ -2918,6 +2918,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             "fields": {"collectionId": "READ_ONLY", "name": "READ_ONLY", "picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
+            // Kn-dev spec p5/11: `signup-profiles` reads a profile's grants by `profileId` to keep
+            // a signup profile below setup grade.
+            "profile-system-permissions": {"profileId": "READ_ONLY"},
             "profiles": {"name": "READ_ONLY"},
             "trigger-types": {"key": "READ_ONLY"},
             "ui-setup-categories": {"name": "READ_ONLY"},
@@ -3161,6 +3164,7 @@ async fn config_read_api(pool: PgPoolOptions, connect: PgConnectOptions) {
 }
 
 mod pats;
+mod portal_signups;
 
 mod revisions;
 

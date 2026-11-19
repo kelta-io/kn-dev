@@ -1,0 +1,165 @@
+# kn-core's internal self-signup routes (kn-dev spec p5/11 → Self-signup). kn-identity calls them
+# from `POST I/portal-signups`, the link-code redemption and its hourly cleanup. Never routed by
+# the edge (it answers 404 for `/internal/**`). Plain JSON, like every internal route; errors use
+# the JSON:API error envelope of `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next internal portal signups
+  version: 1.0.0
+  description: |
+    Every route checks, in order: the shared internal secret `KN_INTERNAL_TOKEN` as
+    `Authorization: Bearer <token>` (401, no body); a `Kn-System-Call` signed by kn-identity's
+    ring whose `sub` is `kn-identity` and whose `body_sha256` binds this exact body (403, no body;
+    503 while kn-identity's keys cannot be read); the path's `tenantId` is the call's `tenant_id`
+    (403); the body, at most 4 KiB (`400 INVALID_PAYLOAD`); the tenant is `ACTIVE` (`404
+    TENANT_NOT_FOUND`). Then one tenant transaction, holding the tenant's signup lock, writes
+    `users` through the pipeline as the platform writer `PORTAL_SIGNUP`.
+
+    Signup: (1) the app `clientId` is active with `selfSignup`, and its signup profile (its
+    `signupProfile`, or `Portal User`) exists, is not a service profile and holds no setup-grade
+    permission, else `409 PORTAL_SIGNUP_OFF`; (2) up to 100 expired signups are anonymized;
+    (3) a signup user with the email is reset to this request (`signupPendingUntil` the smaller
+    of `expiresAt` and its `createdAt` + `identity.portal-signup.max-pending-seconds`, the names
+    replaced, the app's profile): `200`; any other user with the email is
+    `409 PORTAL_SIGNUP_EMAIL_TAKEN`; (4) else, with `identity.portal-signup.max-pending` (capped at
+    `quota.max-portal-users`) unexpired signups or more, `409 PORTAL_SIGNUP_PENDING_LIMIT`; then the
+    quota stage (`409 QUOTA_EXCEEDED`) and the create: `201`.
+
+    Activation: the app is active with `selfSignup` (else `409 PORTAL_SIGNUP_OFF`); a missing or
+    anonymized user is `404`; a signup user with the body's email, unexpired, at the body's
+    `subjectGeneration` becomes `ACTIVE`, verified, `signupPendingUntil` cleared (`activated:
+    true`); a user this route already activated, whose last write was that activation, answers its
+    generation and writes nothing (`activated: false`); anything else is
+    `409 PORTAL_SIGNUP_NOT_PENDING`. Core writes no audit entry: kn-identity records
+    `portal-signup.completed`.
+
+    Cleanup: up to `identity.portal-signup.cleanup-batch` expired signups, oldest first, become
+    `ANONYMIZED` with their email and names erased.
+paths:
+  /internal/tenants/{tenantId}/portal-signups:
+    post:
+      operationId: createPortalSignup
+      summary: Creates a signup user, or resets the signup user with the email (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/tenantId'
+        - $ref: '#/components/parameters/systemCall'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json' }
+            example:
+              clientId: kca_0123456789abcdefghjkmnpqrs
+              email: ada@example.com
+              firstName: Ada
+              expiresAt: '2026-11-19T13:00:00Z'
+      responses:
+        '200':
+          description: The signup user with the email, reset to this request.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/signup' }
+        '201':
+          description: A new signup user.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/signup' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { description: A missing or refused system call, another caller or another tenant; no body. }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Busy' }
+  /internal/tenants/{tenantId}/portal-signups/{userId}/activation:
+    post:
+      operationId: activatePortalSignup
+      summary: Activates a redeemed signup user (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/tenantId'
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/systemCall'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/activationRequest' }
+      responses:
+        '200':
+          description: The user is active; its generation now.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/activation' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { description: A missing or refused system call, another caller or another tenant; no body. }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Busy' }
+  /internal/tenants/{tenantId}/portal-signups/expired:
+    post:
+      operationId: cleanUpPortalSignups
+      summary: Anonymizes a batch of expired signup users (kn-core).
+      security:
+        - internalToken: []
+      parameters:
+        - $ref: '#/components/parameters/tenantId'
+        - $ref: '#/components/parameters/systemCall'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/expiredRequest' }
+      responses:
+        '200':
+          description: How many were anonymized, and whether more are left.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '../../schemas/internal/portal-signup.v1.schema.json#/$defs/expired' }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { description: A missing or wrong internal token; no body. }
+        '403': { description: A missing or refused system call, another caller or another tenant; no body. }
+        '404': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Busy' }
+components:
+  securitySchemes:
+    internalToken:
+      type: http
+      scheme: bearer
+      description: KN_INTERNAL_TOKEN.
+  parameters:
+    tenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    systemCall:
+      name: Kn-System-Call
+      in: header
+      required: true
+      description: kn-identity's system call (kn-dev spec p4/07 C9), `sub` `kn-identity`.
+      schema: { type: string }
+  responses:
+    Error:
+      description: The JSON:API error envelope (codes in errors.yaml).
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/error-document.schema.json' }
+    Busy:
+      description: The database, a busy lock or kn-identity's keys; `Retry-After` when the database.
+      headers:
+        Retry-After: { schema: { type: integer } }

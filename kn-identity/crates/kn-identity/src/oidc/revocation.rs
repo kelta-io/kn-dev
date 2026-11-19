@@ -16,7 +16,7 @@ use crate::oidc::refresh::{self, RefreshCookie, with_cookie};
 use crate::oidc::token::{TokenError, authenticated_client};
 use crate::store::revoke::{Reason, Selector};
 use crate::store::sql::{self, GrantRow};
-use crate::web::{AppState, Identity, TenantCtx, cors, pairs, resolve, take_secret};
+use crate::web::{AppState, Identity, TenantCtx, pairs, resolve, take_secret};
 
 /// `POST I/oauth2/revoke`.
 pub async fn revoke(
@@ -35,7 +35,7 @@ pub async fn revoke(
         Ok(response) => response,
         Err(error) => error.into_response(),
     };
-    cors(&headers, &state.settings.platform().cors_origins(), true, &mut response);
+    crate::web::portal_cors(&state, ctx.id(), &headers, true, &mut response);
     response
 }
 

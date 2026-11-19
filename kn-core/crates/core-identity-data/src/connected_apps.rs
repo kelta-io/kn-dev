@@ -46,6 +46,24 @@ pub const OIDC_SCOPE_NEEDS_CODE: &str = "OIDC_SCOPE_NEEDS_CODE";
 pub const PERMISSIONS_NEED_MACHINE: &str = "PERMISSIONS_NEED_MACHINE";
 /// `API_ACCESS` listed: every principal holds it.
 pub const API_ACCESS_IMPLIED: &str = "API_ACCESS_IMPLIED";
+/// `signInLinks` without `authorization_code` (kn-dev spec p5/11 → The connected app).
+pub const SIGN_IN_LINKS_NEED_CODE: &str = "SIGN_IN_LINKS_NEED_CODE";
+/// `signInLinks` without an `https` or literal-loopback `http` redirect URI, or with a redirect URI
+/// whose query holds `code`, `state` or `iss`.
+pub const SIGN_IN_LINKS_NEED_WEB_REDIRECT: &str = "SIGN_IN_LINKS_NEED_WEB_REDIRECT";
+/// `selfSignup` without `signInLinks`.
+pub const SIGNUP_NEEDS_SIGN_IN_LINKS: &str = "SIGNUP_NEEDS_SIGN_IN_LINKS";
+/// A `signupProfile` that is missing, a service profile or holds a setup-grade permission.
+pub const SIGNUP_PROFILE_INVALID: &str = "SIGNUP_PROFILE_INVALID";
+/// A `signupProfile` without `selfSignup`.
+pub const SIGNUP_PROFILE_NEEDS_SIGNUP: &str = "SIGNUP_PROFILE_NEEDS_SIGNUP";
+/// An `initiateLoginUri` of the wrong form, or of no redirect URI's origin.
+pub const INITIATE_LOGIN_URI: &str = "INITIATE_LOGIN_URI";
+/// The profile a `signupProfile` of null means.
+pub const DEFAULT_SIGNUP_PROFILE: &str = "Portal User";
+/// The redirect URI query members a sign-in link's redemption answers with (RFC 6749 §4.1.2,
+/// RFC 9207): a redirect URI that already holds one would collide.
+const ANSWER_PARAMETERS: [&str; 3] = ["code", "state", "iss"];
 
 /// The `$id` of each `JSON` attribute's schema, by attribute.
 pub const SCHEMAS: [(&str, &str); 4] = [
@@ -314,8 +332,131 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
         ));
     }
     errors.extend(permission_shape(permissions));
+    errors.extend(portal_problems(record, code, public, &uris));
     errors
 }
+
+fn flag(record: &Record, name: &str) -> bool {
+    record.get(name).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The portal fields' rules that read no store (kn-dev spec p5/11 → The connected app): whether
+/// `signupProfile` names an eligible profile is [`signup_profile_eligible`]'s.
+fn portal_problems(record: &Record, code: bool, public: bool, uris: &[&str]) -> Vec<FieldError> {
+    let mut errors = Vec::new();
+    let links = flag(record, "signInLinks");
+    if links && !code {
+        errors.push(FieldError::new(
+            "signInLinks",
+            SIGN_IN_LINKS_NEED_CODE,
+            "Sign-in links need authorization_code".to_owned(),
+        ));
+    } else if links {
+        let parsed: Vec<Url> = uris
+            .iter()
+            .filter(|uri| redirect_problem(uri, public).is_none())
+            .filter_map(|uri| Url::parse(uri).ok())
+            .collect();
+        let web = parsed
+            .iter()
+            .any(|url| url.scheme() == "https" || (url.scheme() == "http" && literal_loopback(url)));
+        let colliding = parsed.iter().any(|url| {
+            url.query_pairs()
+                .any(|(key, _)| ANSWER_PARAMETERS.contains(&key.as_ref()))
+        });
+        if !web {
+            errors.push(FieldError::new(
+                "signInLinks",
+                SIGN_IN_LINKS_NEED_WEB_REDIRECT,
+                "Sign-in links need an https redirect URI, or http on 127.0.0.1 or [::1]".to_owned(),
+            ));
+        } else if colliding {
+            errors.push(FieldError::new(
+                "signInLinks",
+                SIGN_IN_LINKS_NEED_WEB_REDIRECT,
+                "A redirect URI of sign-in links must not hold code, state or iss in its query".to_owned(),
+            ));
+        }
+    }
+    let signup = flag(record, "selfSignup");
+    if signup && !links {
+        errors.push(FieldError::new(
+            "selfSignup",
+            SIGNUP_NEEDS_SIGN_IN_LINKS,
+            "Self-signup needs signInLinks".to_owned(),
+        ));
+    }
+    if !signup && record.get("signupProfile").is_some_and(|v| !v.is_null()) {
+        errors.push(FieldError::new(
+            "signupProfile",
+            SIGNUP_PROFILE_NEEDS_SIGNUP,
+            "A signup profile is set only with selfSignup".to_owned(),
+        ));
+    }
+    if let Some(raw) = record.get("initiateLoginUri").and_then(Value::as_str)
+        && let Some(problem) = initiate_login_problem(raw, uris)
+    {
+        errors.push(FieldError::new(
+            "initiateLoginUri",
+            INITIATE_LOGIN_URI,
+            format!("The initiate login URI {problem}"),
+        ));
+    }
+    errors
+}
+
+/// An `initiateLoginUri`'s problem, or `None` (kn-dev spec p5/11; OIDC Registration's
+/// `initiate_login_uri`): `https`, or `http` on a literal loopback IP; no fragment, no userinfo;
+/// the origin of one of `redirect_uris`.
+pub fn initiate_login_problem(raw: &str, redirect_uris: &[&str]) -> Option<&'static str> {
+    if raw.chars().count() > MAX_REDIRECT_URI_CHARS {
+        return Some("must be at most 2000 characters");
+    }
+    if raw.contains('#') {
+        return Some("must not hold a fragment");
+    }
+    let Ok(url) = Url::parse(raw) else {
+        return Some("must be an absolute URI");
+    };
+    match url.scheme() {
+        "https" => {}
+        "http" if literal_loopback(&url) => {}
+        _ => return Some("must be https, or http on 127.0.0.1 or [::1]"),
+    }
+    if !url.username().is_empty() || url.password().is_some() || authority(raw).contains('@') {
+        return Some("must not hold userinfo");
+    }
+    let origin = url.origin();
+    let same = redirect_uris
+        .iter()
+        .filter_map(|uri| Url::parse(uri).ok())
+        .any(|uri| uri.origin() == origin);
+    if !same {
+        return Some("must have the origin of one of the redirect URIs");
+    }
+    None
+}
+
+/// Whether profile `name` of the transaction's tenant may be a signup profile (kn-dev spec p5/11):
+/// it exists, is not a service profile and holds no setup-grade permission. Its id when it may.
+pub async fn signup_profile_eligible(tx: &mut Tx<'_, '_>, name: &str) -> Result<Option<uuid::Uuid>, WriteError> {
+    let Some(tenant) = tx.tenant() else {
+        return Ok(None);
+    };
+    let query = sqlx::query_scalar::<_, uuid::Uuid>(ELIGIBLE_SIGNUP_PROFILE)
+        .bind(tenant.as_uuid())
+        .bind(name);
+    Ok(match tx {
+        Tx::Tenant(tx) => query.fetch_optional(tx.conn()).await?,
+        Tx::PlatformFor(tx, _) | Tx::Platform(tx) => query.fetch_optional(tx.conn()).await?,
+    })
+}
+
+/// The eligible profile named `$2` (see [`signup_profile_eligible`]).
+pub const ELIGIBLE_SIGNUP_PROFILE: &str = "SELECT p.id FROM profile p WHERE p.tenant_id = $1 AND p.name = $2 \
+     AND NOT p.service_principal AND NOT EXISTS (SELECT 1 FROM profile_system_permission g \
+     JOIN permission m ON m.tenant_id = g.tenant_id AND m.name = g.permission_name \
+     WHERE g.tenant_id = p.tenant_id AND g.profile_id = p.id AND m.setup_grade)";
 
 /// The code checks of `permissions` beside its schema (spec p4/02 C15a's): `API_ACCESS` is
 /// implied, and one entry per collection and per field.
@@ -410,19 +551,47 @@ impl ValidatorHook for Rules {
     fn validate<'a>(
         &'a self,
         _context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
+        tx: &'a mut Tx<'_, '_>,
         _before: Option<&'a Record>,
         after: &'a Record,
     ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
-        Box::pin(async move { Ok(problems(after)) })
+        Box::pin(async move {
+            let mut errors = problems(after);
+            // Kn-dev spec p5/11: a named signup profile is checked against the store, in the
+            // write's transaction, only once its shape and `selfSignup` hold.
+            if flag(after, "selfSignup")
+                && !errors.iter().any(|e| e.field.as_deref() == Some("signupProfile"))
+                && let Some(name) = after.get("signupProfile").and_then(Value::as_str)
+                && signup_profile_eligible(tx, name).await?.is_none()
+            {
+                errors.push(FieldError::new(
+                    "signupProfile",
+                    SIGNUP_PROFILE_INVALID,
+                    "The signup profile must be an existing profile that is not a service profile and holds no \
+                     setup-grade permission"
+                        .to_owned(),
+                ));
+            }
+            Ok(errors)
+        })
     }
 
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         // An update judges the merged record: every attribute the rules read.
-        ["clientType", "grantTypes", "redirectUris", "scopes", "permissions"]
-            .iter()
-            .map(|name| StoredRead::new(Trigger::AnyUpdate, collection.name(), name))
-            .collect()
+        [
+            "clientType",
+            "grantTypes",
+            "redirectUris",
+            "scopes",
+            "permissions",
+            "signInLinks",
+            "selfSignup",
+            "signupProfile",
+            "initiateLoginUri",
+        ]
+        .iter()
+        .map(|name| StoredRead::new(Trigger::AnyUpdate, collection.name(), name))
+        .collect()
     }
 }
 

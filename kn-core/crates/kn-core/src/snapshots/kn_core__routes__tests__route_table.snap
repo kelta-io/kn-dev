@@ -177,6 +177,9 @@ POST /internal/port-calls
 POST /internal/tenants/{tenantId}/module-records/{collection}/lookups
 POST /internal/tenants/{tenantId}/module-records/{collection}/upserts
 POST /internal/users/{userId}/email-verifications
+POST /internal/tenants/{tenantId}/portal-signups
+POST /internal/tenants/{tenantId}/portal-signups/expired
+POST /internal/tenants/{tenantId}/portal-signups/{userId}/activation
 GET /internal/connected-apps
 GET /internal/connected-apps/{tenantId}/{appId}
 GET /{slug}/api/module-tasks/{id}

@@ -47,7 +47,7 @@ interface ListedOperation {
   readonly method: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   readonly path: string;
   readonly operationId: string;
-  readonly caller: 'member' | 'admin' | 'platform';
+  readonly caller: 'member' | 'admin' | 'platform' | 'public';
   readonly body: boolean;
   readonly families: readonly string[];
   readonly familyParameters: readonly string[];
@@ -105,6 +105,8 @@ function callerOf(op: Operation): Client {
     return platform;
   }
   if (op.caller === 'member') return requiredMember();
+  // `admin`, and `public` (kn-identity's headless routes, kn-dev spec p5/11), which take no
+  // credential: any client's request is anonymous to them.
   return admin;
 }
 

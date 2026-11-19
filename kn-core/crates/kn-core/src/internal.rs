@@ -22,6 +22,7 @@
 
 pub mod email_verifications;
 pub mod module_records;
+pub mod portal_signups;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -285,6 +286,9 @@ where
         .post(module_records::LOOKUPS_PATH, module_records::lookups)
         .post(module_records::UPSERTS_PATH, module_records::upserts)
         .post(email_verifications::PATH, email_verifications::post)
+        .post(portal_signups::SIGNUPS_PATH, portal_signups::signup)
+        .post(portal_signups::EXPIRED_PATH, portal_signups::expired)
+        .post(portal_signups::ACTIVATION_PATH, portal_signups::activation)
 }
 
 fn status_only(status: StatusCode) -> Response {

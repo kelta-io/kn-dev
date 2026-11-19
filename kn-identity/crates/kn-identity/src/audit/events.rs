@@ -4,7 +4,8 @@ use kn_audit::details::{
     AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
     DelegatedTokenIssued, DelegationSource, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
     FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
-    PasswordExpired, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
+    PasswordExpired, PortalSignupCompleted, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
+    TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -41,6 +42,8 @@ pub fn sign_in_succeeded(
             provisioned: None,
             forced_change: forced,
             purpose: None,
+            client_id: None,
+            headless: None,
             second_factor: second.0.map(|f| f.as_str().to_owned()),
             recovery_codes_left: second.1,
         })
@@ -76,6 +79,8 @@ pub fn federated_sign_in_succeeded(
             provisioned: provisioned.map(str::to_owned),
             forced_change: false,
             purpose: None,
+            client_id: None,
+            headless: None,
             second_factor: second.0.map(|f| f.as_str().to_owned()),
             recovery_codes_left: second.1,
         })
@@ -101,8 +106,45 @@ pub fn sign_in_link_succeeded(
             provisioned: None,
             forced_change: false,
             purpose: Some(purpose.to_owned()),
+            client_id: None,
+            headless: None,
             second_factor: None,
             recovery_codes_left: None,
+        })
+}
+
+/// `sign-in.succeeded` of a link-code redeemed at the token endpoint (kn-dev spec p5/11 → The
+/// redemption, step 5): `method` `magic-link`, the `auth-methods` row's name, the link's
+/// `purpose` (`MAGIC_LINK` or `PORTAL_SIGNUP`), `clientId` the portal app and `headless: true`.
+pub fn headless_sign_in_succeeded(user: Uuid, client_id: &str, auth_method: &str, purpose: &str) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.succeeded")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(oauth_client(client_id)))
+        .details(&SignInSucceeded {
+            method: crate::core_client::sign_in::MAGIC_LINK_KIND.to_owned(),
+            auth_method: Some(auth_method.to_owned()),
+            provider: None,
+            provisioned: None,
+            forced_change: false,
+            purpose: Some(purpose.to_owned()),
+            client_id: Some(client_id.to_owned()),
+            headless: Some(true),
+            second_factor: None,
+            recovery_codes_left: None,
+        })
+}
+
+/// `portal-signup.completed` (kn-dev spec p5/11 → Activation): core activated the self-signup
+/// `user` on its first `200`, so the actor is `system`, the target the user and `clientId` the
+/// portal app.
+pub fn portal_signup_completed(user: Uuid, client_id: &str) -> AuditEventBuilder {
+    AuditEvent::builder("portal-signup.completed")
+        .actor(Actor::system())
+        .user(Some(user))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&PortalSignupCompleted {
+            client_id: client_id.to_owned(),
         })
 }
 
@@ -347,23 +389,43 @@ pub fn password_change_failed(user: Uuid, reason: &'static str) -> AuditEventBui
 
 /// `claim-link.created`; its actor is [`super::links::Acting`]'s. `purpose` is the link's.
 pub fn claim_link_created(user: Uuid, link: Uuid, expires_at: String, purpose: &str) -> AuditEventBuilder {
+    claim_link_created_for(user, link, expires_at, purpose, None)
+}
+
+/// [`claim_link_created`] of a link-code: `client_id` is the headless request's app (kn-dev spec
+/// p5/11 C11).
+pub fn claim_link_created_for(
+    user: Uuid,
+    link: Uuid,
+    expires_at: String,
+    purpose: &str,
+    client_id: Option<&str>,
+) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.created")
         .user(Some(user))
         .target(Some(claim_link(link)))
         .details(&ClaimLinkCreated {
             expires_at,
             purpose: Some(purpose.to_owned()),
+            client_id: client_id.map(str::to_owned),
         })
 }
 
 /// `claim-link.redeemed`: the redeemer is the link's user.
 pub fn claim_link_redeemed(user: Uuid, link: Uuid, purpose: &str) -> AuditEventBuilder {
+    claim_link_redeemed_for(user, link, purpose, None)
+}
+
+/// [`claim_link_redeemed`] of a link-code: `client_id` is the headless request's app (kn-dev spec
+/// p5/11 C11).
+pub fn claim_link_redeemed_for(user: Uuid, link: Uuid, purpose: &str, client_id: Option<&str>) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.redeemed")
         .actor(Actor::user(user))
         .user(Some(user))
         .target(Some(claim_link(link)))
         .details(&ClaimLinkRedeemed {
             purpose: Some(purpose.to_owned()),
+            client_id: client_id.map(str::to_owned),
         })
 }
 
@@ -385,14 +447,22 @@ pub fn email_verified(user: Uuid, via: &str) -> AuditEventBuilder {
         .details(&EmailVerified { via: via.to_owned() })
 }
 
-/// `claim-link.revoked`; its actor is [`super::links::Acting`]'s.
-pub fn claim_link_revoked(user: Uuid, link: Uuid, reason: &str, purpose: &str) -> AuditEventBuilder {
+/// `claim-link.revoked`; its actor is [`super::links::Acting`]'s. `client_id` is a link-code's
+/// app (kn-dev spec p5/11 C11).
+pub fn claim_link_revoked(
+    user: Uuid,
+    link: Uuid,
+    reason: &str,
+    purpose: &str,
+    client_id: Option<&str>,
+) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.revoked")
         .user(Some(user))
         .target(Some(claim_link(link)))
         .details(&ClaimLinkRevoked {
             reason: reason.to_owned(),
             purpose: Some(purpose.to_owned()),
+            client_id: client_id.map(str::to_owned),
         })
 }
 

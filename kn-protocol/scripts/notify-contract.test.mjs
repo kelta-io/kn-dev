@@ -30,16 +30,22 @@ test('notify templates use the shared collection definition and separate permiss
   for (const name of ['name', 'subject', 'html']) assert.equal(definition.fields.find(field => field.name === name).validation.minLength, 1)
 })
 
-test('twelve English identity defaults validate with optional firstName and secret action links', () => {
+test('thirteen English identity defaults validate with optional firstName and secret action links', () => {
   const seeds = read(`${root}/records/message-templates.json`)
   assert.equal(seeds.collection, 'message-templates')
-  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
+  assert.deepEqual(seeds.records.map(record => record.key), ['user.invite', 'user.password_reset', 'user.password_changed', 'user.account_locked', 'user.account_unlocked', 'user.password_recovery', 'user.email_verification', 'user.magic_link', 'user.portal_invite', 'user.portal_signup', 'user.mfa_enrolled', 'user.mfa_reset', 'user.mfa_locked', 'notify.relay_test', 'notify.unsubscribe.confirm', 'notify.unsubscribe.done', 'notify.unsubscribe.invalid', 'notify.unsubscribe.unavailable'])
   for (const row of seeds.records.filter(record => record.key.startsWith('user.'))) {
     assert.equal(template(row), true, JSON.stringify(template.errors))
     assert.equal(row.locale, 'en')
     assert.ok(!row.variables.required.includes('firstName'))
-    assert.match(row.html, /firstName\|default\('there'\)/)
-    assert.match(row.text, /firstName\|default\('there'\)/)
+    if (row.key === 'user.portal_signup') {
+      // kn-dev spec p5/11 finding 7: the signup mail carries no name; the requester chose it.
+      assert.ok(!('firstName' in row.variables.properties))
+      for (const body of [row.subject, row.html, row.text]) assert.ok(!body.includes('firstName'))
+    } else {
+      assert.match(row.html, /firstName\|default\('there'\)/)
+      assert.match(row.text, /firstName\|default\('there'\)/)
+    }
     const validateVariables = ajv.compile(row.variables)
     const variables = Object.fromEntries(row.variables.required.map(name => [name, name === 'actionUrl' ? 'https://example.com/claim#secret' : name === 'email' ? 'ada@example.com' : '2030-01-01T00:00:00Z']))
     assert.equal(validateVariables(variables), true, JSON.stringify(validateVariables.errors))

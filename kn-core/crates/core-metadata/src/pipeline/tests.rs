@@ -737,6 +737,7 @@ impl crate::quota::QuotaRules for ToolQuota {
             collection: "tools".into(),
             matching: vec![("size".into(), vec![json!(1)])],
             per: None,
+            expires: None,
         }])
     }
 

@@ -1435,6 +1435,96 @@ codes:
     detail: "The user's email is another address"
     since: p5/03
     description: "kn-core's internal email-verification stamp (kn-dev spec p5/03 C9) for a user whose stored email is not the address the redeemed link was mailed to: the email changed after the link was sent. Nothing is written."
+  - code: SIGN_IN_LINKS_NEED_CODE
+    status: 400
+    title: Bad Request
+    detail: "Sign-in links need authorization_code"
+    source: pointer
+    since: p5/11
+    description: "A connected app with `signInLinks: true` whose `grantTypes` lack `authorization_code` (kn-dev spec p5/11 → The connected app). `source.pointer` is `/data/attributes/signInLinks`."
+  - code: SIGN_IN_LINKS_NEED_WEB_REDIRECT
+    status: 400
+    title: Bad Request
+    detail: "Sign-in links need an https redirect URI, or http on 127.0.0.1 or [::1]"
+    source: pointer
+    since: p5/11
+    description: "A connected app with `signInLinks: true` and no `https` or literal-loopback `http` redirect URI (a private-use scheme cannot be a mail link), or with a redirect URI whose query holds `code`, `state` or `iss` (kn-dev spec p5/11). `source.pointer` is `/data/attributes/signInLinks`."
+  - code: SIGNUP_NEEDS_SIGN_IN_LINKS
+    status: 400
+    title: Bad Request
+    detail: "Self-signup needs signInLinks"
+    source: pointer
+    since: p5/11
+    description: "A connected app with `selfSignup: true` and `signInLinks` false (kn-dev spec p5/11). `source.pointer` is `/data/attributes/selfSignup`."
+  - code: SIGNUP_PROFILE_INVALID
+    status: 400
+    title: Bad Request
+    detail: "The signup profile must be an existing profile that is not a service profile and holds no setup-grade permission"
+    source: pointer
+    since: p5/11
+    description: "A connected app's `signupProfile` that names no profile of the tenant, a service profile, or a profile holding a setup-grade permission (kn-dev spec p5/11). `source.pointer` is `/data/attributes/signupProfile`."
+  - code: SIGNUP_PROFILE_NEEDS_SIGNUP
+    status: 400
+    title: Bad Request
+    detail: "A signup profile is set only with selfSignup"
+    source: pointer
+    since: p5/11
+    description: "A connected app with a `signupProfile` and `selfSignup` false (kn-dev spec p5/11). `source.pointer` is `/data/attributes/signupProfile`."
+  - code: INITIATE_LOGIN_URI
+    status: 400
+    title: Bad Request
+    detail: "The initiate login URI <problem>"
+    source: pointer
+    since: p5/11
+    description: "A connected app's `initiateLoginUri` that is not `https` (or `http` on a literal loopback IP), holds a fragment or userinfo, is over 2000 characters, or has the origin of none of the app's `redirectUris` (kn-dev spec p5/11; OIDC Registration's `initiate_login_uri`). `source.pointer` is `/data/attributes/initiateLoginUri`."
+  - code: PROFILE_IN_USE
+    status: 409
+    title: Conflict
+    detail: "The connected app '<app>' signs users up with this profile"
+    since: p5/11
+    description: "A profile delete that a connected app's `signupProfile` names (kn-dev spec p5/11). `meta.connectedApp` is the app's name. Nothing is deleted."
+  - code: PROFILE_USED_BY_SIGNUP
+    status: 409
+    title: Conflict
+    detail: "The connected app '<app>' signs users up with this profile: it cannot hold <permission>"
+    since: p5/11
+    description: "A system grant of a setup-grade permission on a profile an active `selfSignup` connected app signs users up with (its `signupProfile`, or the built-in `Portal User`) (kn-dev spec p5/11, review finding 3). `meta.connectedApp` is the app's name. The admin first points the app at another profile or turns signup off."
+  - code: PORTAL_SIGNUP_OFF
+    status: 409
+    title: Conflict
+    detail: "The app does not take self-signups"
+    since: p5/11
+    description: "kn-core's internal portal-signup routes (kn-dev spec p5/11 → Self-signup) for an app that is unknown, inactive or without `selfSignup`, or whose signup profile is no longer eligible (missing, a service profile, or holding a setup-grade permission). Nothing is written."
+  - code: PORTAL_SIGNUP_EMAIL_TAKEN
+    status: 409
+    title: Conflict
+    detail: "A user has this email"
+    since: p5/11
+    description: "kn-core's internal portal signup (kn-dev spec p5/11) for an email another user that is not a signup user holds. Nothing is written."
+  - code: PORTAL_SIGNUP_NOT_PENDING
+    status: 409
+    title: Conflict
+    detail: "The user is not a pending signup"
+    since: p5/11
+    description: "kn-core's internal signup activation (kn-dev spec p5/11) for a user that is not a pending signup user with the body's email and subject generation: another email, another generation, expired, or another status. Nothing is written."
+  - code: PORTAL_SIGNUP_PENDING_LIMIT
+    status: 409
+    title: Conflict
+    detail: "The tenant has too many pending signups"
+    since: p5/11
+    description: "kn-core's internal portal signup (kn-dev spec p5/11, review finding 2) when the tenant's unexpired signups number `identity.portal-signup.max-pending` (capped at the portal quota) or more. Nothing is written."
+  - code: INVALID_CLIENT
+    status: 400
+    title: Bad Request
+    detail: The client is not valid for this request
+    since: p5/11
+    description: "kn-identity's headless routes `POST I/sign-in-links`, `I/portal-signups` (kn-dev spec p5/11 → The headless request, step 2): `clientId` names no active portal app of the issuer's tenant (one with `signInLinks` and `authorization_code`), or `redirectUri` is not one of its redirect URIs byte for byte, or `scope` asks for a scope the app does not have. `source.pointer` is the attribute. One answer for an unknown, inactive or non-portal app."
+  - code: BOT_CHALLENGE_FAILED
+    status: 400
+    title: Bad Request
+    detail: The bot challenge failed
+    since: p5/11
+    description: "kn-identity's headless routes (kn-dev spec p5/11 → Bot challenge): `botChallenge` is missing, malformed, not signed for this tenant, expired or already used. `source.pointer` is `/data/attributes/botChallenge`. One answer for every reason; the reason goes only to the coalesced `bot-challenge.failed` audit entry. Always required by `I/portal-signups`; by `I/sign-in-links` when `identity.bot-challenge.sign-in-links` is true."
 constraints:
   - code: maxBytes
     since: p1/04

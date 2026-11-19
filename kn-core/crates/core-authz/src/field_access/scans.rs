@@ -160,6 +160,16 @@ fn platform_writers_are_used_only_by_their_owners() {
                 "kn-core/src/federation/provision.rs",
             ],
         ),
+        // Kn-dev spec p5/11: the portal-signup routes' writes, the pipeline's guard that closes its
+        // scope to `users`, and the grant-holder stage that leaves signup users to the routes.
+        (
+            concat!("PlatformWriter::", "PORTAL_SIGNUP"),
+            &[
+                "core-authz/src/users.rs",
+                "core-metadata/src/pipeline.rs",
+                "kn-core/src/internal/portal_signups.rs",
+            ],
+        ),
         (
             concat!("PlatformWriter::", "CONNECTED_APPS"),
             &[
@@ -362,6 +372,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // served.
             "core-flow-runs/src/records.rs",
             "core-flow-runs/src/store.rs",
+            // Kn-dev spec p5/11: whether a named profile may be a signup profile (its id only);
+            // nothing is served.
+            "core-identity-data/src/connected_apps.rs",
             "core-identity-data/src/pats.rs",
             "core-identity-data/src/security.rs",
             "core-identity-data/src/signin.rs",
@@ -487,6 +500,10 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p5/07: the provider row, the receipt and the stored user of a JIT
             // provisioning, all in the URL's tenant; the route answers no `/api` field.
             "kn-core/src/federation/provision.rs",
+            // Kn-dev spec p5/11: kn-identity's portal signups read the app's signup profile, the
+            // user by email and the user's last version; the routes answer ids and the subject
+            // generation only.
+            "kn-core/src/internal/portal_signups.rs",
             // Kn-dev spec p4/05 C6, C10, C16: the subscription rows the fan-out matches, the
             // installs the supervisor keeps durables for and a delivery's dead-letter insert;
             // none serves a record field.

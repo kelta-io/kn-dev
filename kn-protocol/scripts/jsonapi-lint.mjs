@@ -8,13 +8,14 @@
 //   media-type      request and response content types are `application/vnd.api+json` only;
 //   no-content      a `204` has no content;
 //   document        each response schema `$ref`s or `allOf`s `schemas/jsonapi/document.schema.json`'s
-//                   `resourceDocument`, `collectionDocument` or `errorDocument`, and every `4xx`/`5xx`
+//                   `resourceDocument`, `collectionDocument`, `metaDocument` (a `202` only) or `errorDocument`, and every `4xx`/`5xx`
 //                   response is the error document;
 //   method          the method is `GET`, `POST`, `PATCH` or `DELETE`;
 //   query-parameter every query parameter is a JSON:API family (`include`, `fields[TYPE]`, `sort`,
 //                   `page[number]`, `page[size]`, `page[after]` (cursor pages), `filter[…]`) or an implementation parameter whose
 //                   name has a character outside `a-z`;
-//   caller          `x-kn-caller` is `member`, `admin` or `platform`;
+//   caller          `x-kn-caller` is `member`, `admin`, `platform` or `public` (no credential: kn-identity's
+//                   headless routes, kn-dev spec p5/11);
 //   location        a `201` declares a `Location` header unless `x-kn-no-location` says why.
 //
 // Then it writes generated/jsonapi-operations.json, the conformance suite's list of operations
@@ -35,10 +36,10 @@ export const OUT = join(root, 'generated/jsonapi-operations.json')
 
 const MEDIA_TYPE = 'application/vnd.api+json'
 const DOCUMENT_SCHEMA = 'schemas/jsonapi/document.schema.json'
-const DOCUMENT_DEFS = new Set(['resourceDocument', 'collectionDocument', 'errorDocument'])
+const DOCUMENT_DEFS = new Set(['resourceDocument', 'collectionDocument', 'metaDocument', 'errorDocument'])
 const ALLOWED_METHODS = ['get', 'post', 'patch', 'delete']
 const ALL_METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']
-const CALLERS = new Set(['member', 'admin', 'platform'])
+const CALLERS = new Set(['member', 'admin', 'platform', 'public'])
 const RESERVED_BASES = ['include', 'fields', 'sort', 'page', 'filter']
 
 /**
@@ -148,7 +149,7 @@ export function lintDocument({ file, doc }) {
         continue
       }
       if (!ALLOWED_METHODS.includes(method)) fail('method', `${method.toUpperCase()} is not a JSON:API method (GET, POST, PATCH, DELETE only)`)
-      if (!CALLERS.has(op['x-kn-caller'])) fail('caller', `x-kn-caller must be member, admin or platform, got ${JSON.stringify(op['x-kn-caller'])}`)
+      if (!CALLERS.has(op['x-kn-caller'])) fail('caller', `x-kn-caller must be member, admin, platform or public, got ${JSON.stringify(op['x-kn-caller'])}`)
       if (typeof op.operationId !== 'string' || op.operationId === '') fail('caller', 'operationId is required: the operations list names each operation by it')
 
       // Query parameters, path-level then operation-level (an operation's entry wins by name).
@@ -196,8 +197,8 @@ export function lintDocument({ file, doc }) {
         const def = documentDef(rFile, content[MEDIA_TYPE].schema)
         if (/^[45]/.test(status)) {
           if (def !== 'errorDocument') fail('document', `${status} must be the error document (document.schema.json#/$defs/errorDocument), got ${def ?? 'no document schema'}`)
-        } else if (def !== 'resourceDocument' && def !== 'collectionDocument') {
-          fail('document', `${status} must $ref or allOf document.schema.json's resourceDocument or collectionDocument, got ${def ?? 'no document schema'}`)
+        } else if (def === 'metaDocument' ? status !== '202' : def !== 'resourceDocument' && def !== 'collectionDocument') {
+          fail('document', `${status} must $ref or allOf document.schema.json's resourceDocument or collectionDocument (a 202 may be its metaDocument), got ${def ?? 'no document schema'}`)
         }
         if (status === '201') {
           const noLocation = op['x-kn-no-location']

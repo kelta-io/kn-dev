@@ -1,14 +1,15 @@
 # P5.11 — Headless portal and self-signup (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
-> me"; drafted 2026-11-18). Q1 and Q2 are taken as recommended under that instruction (§5).
+> me"; drafted 2026-11-18). Q1 and Q2 are taken as recommended under that instruction (§5). 🔵 Built,
+> in review (2026-11-19; §10 records the build's departures).
 > **Security slice**: the reviewer bot reviews this spec on its PR, and §9 answers each finding. Its
 > code PRs touch security paths (all of `kn-identity/`; kn-core's `crates/core-identity-data/` for
 > the signup user and its activation, `crates/core-authz/` for the session rule of the new app
 > fields) and wait for Craig's review (CLAUDE.md rule 10).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-notify (one mail template), kn-dev
 > (`acceptance/auth/`) · **Extractor session:** p5/11 extraction, 2026-11-18 · **Implementer
-> session:** —
+> session:** p5/11 implementation, 2026-11-19
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. It shows the jobs, not the shapes: Java compatibility is dropped (Craig,
 > 2026-11-02).
@@ -713,3 +714,71 @@ PR as a comment. Each finding and what changed:
 | 16. A listed case does not exist; findings 2, 3, 7 and 8 untested | Accepted. §6 names only cases in the file, and adds a black-box case or kn-core/kn-identity test for each. |
 | 17. `appKnown` mints signups on every poll; "no mail" checks lean on a wait | Accepted. `appKnown` probes with `POST I/sign-in-links` only. The no-mail cases also assert the audit reason. |
 | 18. The status date is in the future; "at scale" overstates the challenge | The date stands: the review ran on 2026-11-19 (UTC), the day of Craig's quote. Scope now says the challenge only adds cost to each request, and admission and the caps do the limiting. |
+
+## 10. Build notes
+
+What the build settled that the spec left open, and where it departs:
+
+- **Modules.** kn-identity `headless` (the shared steps 1–3, the request, the shared mint, the
+  link-code SQL in `headless::store`, core's signup routes behind the `SignupCore` seam in
+  `headless::core`), `headless::signup`, `headless::token` (the token step, entered from
+  `oidc::token` for any code with the `ksl_` prefix after client authentication), and
+  `bot_challenge`. `Identity` gains `signups` (`HttpSignups` over a second system-call client of
+  core's internal base; tests run a stand-in) and `signup_work`, the per-replica in-flight count
+  that bounds the detached signup work.
+- **The internal app row carries the signup profile's name** (`signupProfile`, next to its id),
+  so the offer check of Self-signup step 6 (`magic-link` offered to `PORTAL` users of that
+  profile) needs no profile read.
+- **Activation answers `activated`** (`true` when this call wrote the activation, `false` on the
+  idempotent retry). kn-identity records `portal-signup.completed` on `true` only, in its own audit
+  queue, so a retry after a crash records it once. Core does not record it.
+- **An admin's `PENDING_ACTIVATION` portal user** is not told apart from a signup user before the
+  call: Self-signup step 6 sends every `PENDING_ACTIVATION` portal address to core, which refuses a
+  non-signup user `PORTAL_SIGNUP_EMAIL_TAKEN`, so the refusal reason is `email-taken`, not
+  `inactive-user`. The answer is the same `202` either way.
+- **`PORTAL_SIGNUP` links are not revoked by the principal-event rule or the gap sweep**
+  (`store::sql::revoke_open_links`, `users_with_open_links`). A signup user is
+  `PENDING_ACTIVATION`, and activation itself emits a principal event before the redemption reads
+  the link, so those rules would revoke every signup link they saw. Core's activation (signup user,
+  email, generation) and the dispatch fence validate a `PORTAL_SIGNUP` link instead, and the
+  redemption checks the user again under the lock.
+- **The dispatch fence** admitted `PASSWORD_RESET`, `EMAIL_VERIFICATION`, `MAGIC_LINK` and
+  `PORTAL_INVITE` only for an active own-password user, so it cancelled a portal user's mail. It
+  now admits each purpose as `fence::Current::admits` does at mint (The fences).
+- **Link-code mint and redeem audit names the app**: `claim-link.created` and `.redeemed` carry
+  `clientId`; `sign-in.succeeded` has `method` `magic-link`, `clientId` and `headless: true`.
+  `sign-in.failed` of a headless request targets the portal app.
+- **The KV bucket `KN_IDENTITY_CHALLENGES`** (the replay set, keys `bc.<challenge>`, max age one
+  hour, above `identity.bot-challenge.ttl-seconds`'s ceiling) is sized by a new platform setting,
+  `identity.stream.kn-identity-challenges.max-bytes` (64 MiB), as the other buckets are.
+- **The challenge's HMAC message** is the tenant id in its hyphenated form, then the challenge.
+- **A meta-only JSON:API document.** The headless `202` has no primary data, so
+  `schemas/jsonapi/document.schema.json` gains `metaDocument` (JSON:API 1.1 allows a top-level
+  `meta` without `data`), and the JSON:API lint accepts it for a `202` only. The routes take no
+  credential, so the lint's `x-kn-caller` gains `public`; the contract is
+  `openapi/identity/headless.yaml`.
+- **The token step's MFA rule**: a user whose MFA rule asks for a factor gets no grant
+  (`invalid_grant`) and the link stays open for a hosted sign-in; the request route already refuses
+  such a user (`mfa-required`).
+- **The signup mint compares core's generation** with the locked target's: a mismatch (another
+  request reset the user meanwhile) mints nothing, reason `unavailable`.
+- **The cleanup** calls core's expired route at most 20 times per tenant per run (the sign-in link
+  cleanup's batch bound), each a routable tenant.
+- **Core's half** (kn-core `internal::portal_signups`, `openapi/internal/portal-signups.yaml`):
+  migration `0105_portal_signup` adds `platform_user.signup_pending_until`; a trigger clears it
+  when an admin sets the user `ACTIVE`, so an admin-activated signup is an ordinary portal user. An
+  anonymized signup has no email: the `platform_user_service_email` check now admits a null email
+  on an `ANONYMIZED` non-`SERVICE` user.
+- **The seat count is quota metadata**: `quota.max-portal-users` names
+  `expires: signupPendingUntil`, so the generic quota stage (8b) leaves an expired signup out; no
+  special case in the quota code.
+- **A profile rename is not guarded**: `PROFILE_USED_BY_SIGNUP` and `PROFILE_IN_USE` guard a
+  setup-grade grant and a delete; after a rename the app's signup answers `PORTAL_SIGNUP_OFF`
+  (reason `signup-off`) until its `signupProfile` is fixed, which fails closed.
+- **Activation keeps no history**: `users` has none, so a replayed activation is recognised by
+  `emailVerifiedAt` equal to `statusChangedAt` (both the transaction's `now()`), and answers
+  `activated: false`.
+- **Where things live**: core's signup routes are `openapi/internal/portal-signups.yaml` (there is
+  no `core.yaml`), and their tests are kn-core `authz_it::portal_signups`, not
+  `kn_core::portal_signups::it`. The signup answer carries no `signupPendingUntil`: kn-identity
+  reads it through the target projection.

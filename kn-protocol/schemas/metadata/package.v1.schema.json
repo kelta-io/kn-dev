@@ -12942,7 +12942,16 @@
                 "pattern": "^[a-z][a-z0-9-]*$",
                 "type": "string"
               },
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
               "forcedChange": {
+                "type": "boolean"
+              },
+              "headless": {
+                "description": "A link-code redeemed at the token endpoint (kn-dev spec p5/11 → The redemption); absent otherwise.",
                 "type": "boolean"
               },
               "method": {
@@ -12969,10 +12978,11 @@
                 "type": "string"
               },
               "purpose": {
-                "description": "On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).",
+                "description": "On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17, p5/11).",
                 "enum": [
                   "MAGIC_LINK",
-                  "PORTAL_INVITE"
+                  "PORTAL_INVITE",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               },
@@ -13210,7 +13220,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13479,7 +13489,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13699,7 +13709,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -13911,7 +13921,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14194,7 +14204,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -14467,19 +14477,25 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
               "expiresAt": {
                 "format": "date-time",
                 "type": "string"
               },
               "purpose": {
-                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03).",
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03, p5/11).",
                 "enum": [
                   "FIRST_PASSWORD",
                   "ADMIN_RESET",
                   "MAGIC_LINK",
                   "PORTAL_INVITE",
                   "PASSWORD_RESET",
-                  "EMAIL_VERIFICATION"
+                  "EMAIL_VERIFICATION",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               }
@@ -14509,15 +14525,21 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
               "purpose": {
-                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03).",
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03, p5/11).",
                 "enum": [
                   "FIRST_PASSWORD",
                   "ADMIN_RESET",
                   "MAGIC_LINK",
                   "PORTAL_INVITE",
                   "PASSWORD_RESET",
-                  "EMAIL_VERIFICATION"
+                  "EMAIL_VERIFICATION",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               }
@@ -14545,13 +14567,21 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
               "purpose": {
-                "description": "The claim link's purpose (kn-dev spec p5/10 C17).",
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03, p5/11).",
                 "enum": [
                   "FIRST_PASSWORD",
                   "ADMIN_RESET",
                   "MAGIC_LINK",
-                  "PORTAL_INVITE"
+                  "PORTAL_INVITE",
+                  "PASSWORD_RESET",
+                  "EMAIL_VERIFICATION",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               },
@@ -14586,6 +14616,11 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
               "coalescing": {
                 "additionalProperties": false,
                 "properties": {
@@ -14626,12 +14661,15 @@
                 "type": "object"
               },
               "purpose": {
-                "description": "The claim link's purpose (kn-dev spec p5/10 C17); absent when the link is unknown.",
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17, p5/03, p5/11); absent when the link is unknown.",
                 "enum": [
                   "FIRST_PASSWORD",
                   "ADMIN_RESET",
                   "MAGIC_LINK",
-                  "PORTAL_INVITE"
+                  "PORTAL_INVITE",
+                  "PASSWORD_RESET",
+                  "EMAIL_VERIFICATION",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               },
@@ -14785,7 +14823,8 @@
                   "MAGIC_LINK",
                   "PORTAL_INVITE",
                   "PASSWORD_RESET",
-                  "EMAIL_VERIFICATION"
+                  "EMAIL_VERIFICATION",
+                  "PORTAL_SIGNUP"
                 ],
                 "type": "string"
               }
@@ -14807,6 +14846,217 @@
           "since": "p5/03",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.email.verified"
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "A portal self-signup request sent no confirmation link (kn-dev spec p5/11 → Self-signup). The address is only `actor.login`. Coalesced like `sign-in.failed`: a first event at once, a closed event with the count when the window ends.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "reason": {
+                "enum": [
+                  "signup-off",
+                  "staff-account",
+                  "inactive-user",
+                  "method-not-offered",
+                  "seat-limit",
+                  "pending-limit",
+                  "email-taken",
+                  "throttled",
+                  "unavailable"
+                ],
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "Portal signup not sent",
+          "lane": "ordinary",
+          "name": "portal-signup.refused",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.portal-signup.refused"
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "A self-signup user redeemed their confirmation link and core activated the account (kn-dev spec p5/11 → Activation).",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientId"
+            ],
+            "type": "object"
+          },
+          "displayName": "Portal signup completed",
+          "lane": "ordinary",
+          "name": "portal-signup.completed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.portal-signup.completed"
+        },
+        {
+          "audit": true,
+          "category": "access",
+          "description": "A headless sign-in link or signup request carried no valid bot-challenge solution and was refused before any account lookup (kn-dev spec p5/11 → Bot challenge). No entry holds the solution. Coalesced like `sign-in.failed`.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "clientId": {
+                "description": "The connected app of a headless request (kn-dev spec p5/11 C11).",
+                "pattern": "^kca_[0-9a-hjkmnp-tv-z]{26}$",
+                "type": "string"
+              },
+              "coalescing": {
+                "additionalProperties": false,
+                "properties": {
+                  "aggregate": {
+                    "type": "boolean"
+                  },
+                  "firstEventId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "incomplete": {
+                    "type": "boolean"
+                  },
+                  "lostRepeats": {
+                    "type": "boolean"
+                  },
+                  "phase": {
+                    "enum": [
+                      "first",
+                      "closed"
+                    ],
+                    "type": "string"
+                  },
+                  "windowEndsAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "windowId": {
+                    "format": "uuid",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "windowId",
+                  "phase",
+                  "windowEndsAt"
+                ],
+                "type": "object"
+              },
+              "reason": {
+                "enum": [
+                  "missing",
+                  "invalid",
+                  "expired",
+                  "replayed"
+                ],
+                "type": "string"
+              },
+              "repeats": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "route": {
+                "description": "The headless route the request posted to.",
+                "enum": [
+                  "sign-in-links",
+                  "portal-signups"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "reason",
+              "route"
+            ],
+            "type": "object"
+          },
+          "displayName": "Bot challenge failed",
+          "lane": "ordinary",
+          "name": "bot-challenge.failed",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/11",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.bot-challenge.failed"
         },
         {
           "audit": true,
@@ -14856,7 +15106,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -15066,7 +15316,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -15287,7 +15537,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -15509,7 +15759,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -15846,7 +16096,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -16159,7 +16409,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -18276,7 +18526,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -18507,7 +18757,7 @@
                 "additionalProperties": false,
                 "properties": {
                   "login": {
-                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
                     "maxLength": 320,
                     "type": [
                       "string",
@@ -41909,6 +42159,40 @@
           "type": "JSON"
         },
         {
+          "access": true,
+          "default": false,
+          "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+          "name": "signInLinks",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "default": false,
+          "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.",
+          "name": "selfSignup",
+          "required": true,
+          "type": "BOOLEAN"
+        },
+        {
+          "access": true,
+          "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.",
+          "name": "signupProfile",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 100
+          }
+        },
+        {
+          "access": true,
+          "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.",
+          "name": "initiateLoginUri",
+          "type": "STRING",
+          "validation": {
+            "maxLength": 2000
+          }
+        },
+        {
           "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
           "name": "clientId",
           "systemMaintained": true,
@@ -44506,7 +44790,7 @@
           ],
           "category": "quota",
           "default": 1000,
-          "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. Empty (null) is no limit.",
+          "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. A self-signup whose link expired holds no seat. Empty (null) is no limit.",
           "exposure": "admin",
           "key": "quota.max-portal-users",
           "label": "Portal users",
@@ -44514,6 +44798,7 @@
           "quota": {
             "collection": "users",
             "counter": "count",
+            "expires": "signupPendingUntil",
             "where": {
               "status": [
                 "ACTIVE",

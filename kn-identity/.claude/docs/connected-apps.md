@@ -59,6 +59,50 @@ active (deleted or set inactive) are deleted too, in batches of 1000, one `Tenan
 deleted only after core's one-row read answers `404`. The startup task does the same for every
 tenant, so a change made while kn-identity was down takes effect at start.
 
+## Portal apps (kn-dev spec p5/11)
+
+An app with `signInLinks` and `authorization_code` is a **portal app**: a tenant's own frontend
+that signs portal users in with a mailed link-code (`headless`, `claim-links.md` → Link-codes).
+The registry carries `signInLinks`, `selfSignup`, `signupProfileId` and `initiateLoginUri` from
+core's internal row (`connected-app.v1.1`).
+
+- **CORS.** `web::portal_cors`: on `POST I/oauth2/token`, `POST I/oauth2/revoke`, userinfo and the
+  headless routes (`sign-in-links`, `portal-signups`, `bot-challenges`), an active portal app's
+  redirect-URI origins get CORS, never `Access-Control-Allow-Credentials`, preflight included.
+  An origin in `identity.cors.allowed-origins` keeps the platform rule.
+- **Reconcile.** Besides the grants (below), turning `signInLinks` off revokes the app's open
+  link-codes, and turning `selfSignup` off its open `PORTAL_SIGNUP` links (`ineligible`); grants
+  already issued stay.
+- **Landing app.** `identity.portal.landing-app` names an active app with `initiateLoginUri`. A
+  hosted magic link or invite of a `PORTAL` user with no pending request redirects there (`303`,
+  `iss` appended; `magic_link::landing_app`), and the app starts a standard code flow.
+
+### Runbook: a tenant's headless portal
+
+1. **The app.** Create a `connected-apps` record (session with `amr` `oidc`): `grantTypes`
+   `[authorization_code]` (plus `refresh_token` if wanted), an `https` redirect URI on the
+   frontend's callback page (no `code`, `state` or `iss` in its query), `signInLinks: true`. For
+   self-signup add `selfSignup: true` and optionally `signupProfile` (not a service principal, no
+   setup-grade permission). For invites add `initiateLoginUri` on a redirect URI's origin.
+2. **The tenant's settings.** `identity.sign-in-links.ttl-seconds` (120–900),
+   `identity.bot-challenge.sign-in-links`, `identity.portal-signup.*` (the TTL, the per-hour cap,
+   the pending cap), `identity.portal.landing-app` for invites. Offer the `magic-link` method to
+   `PORTAL` users (spec p5/10).
+3. **The API's CORS** is the edge's: set `edge.cors.allowed-origin-patterns` to the frontend's
+   origin (spec p1/10). kn-identity's routes need nothing: their CORS comes from the app.
+4. **The frontend's rules.** On the callback page read `code`, `state` and `iss` from the
+   fragment and remove it at once (`history.replaceState`); check `state` and `iss`; send
+   `Referrer-Policy: no-referrer`; load no third-party script before the redemption; redeem at
+   `POST I/oauth2/token` with `client_id`, `redirect_uri` and the `code_verifier`. Every headless
+   request answers the same `202`: show "check your mail" whatever happened.
+5. **Turning it off.** `signInLinks: false` (a PAT may) revokes open link-codes at once;
+   `active: false` also revokes the app's grants.
+6. **Why no mail arrived.** The answer never says. Read the audit log: `sign-in.failed` or
+   `portal-signup.refused` with the reason (throttled, staff-account, inactive-user,
+   method-not-offered, seat-limit, pending-limit, email-taken, unavailable), and
+   `bot-challenge.failed`. `identity_portal_signup_work_dropped_total` counts signups dropped by a
+   full work pool.
+
 ## Retention
 
 Core's scheduler calls `POST /modules/kn-identity/jobs/authorization.retention` on the internal

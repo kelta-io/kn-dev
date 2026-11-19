@@ -1,5 +1,5 @@
 ---
-source: crates/kn-core/src/records_it/golden.rs
+source: kn-core/crates/kn-core/src/records_it/golden.rs
 expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
 ---
 {
@@ -142,6 +142,7 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
           "loginCount": 0,
           "mfaEnabled": false,
           "retiredAt": null,
+          "signupPendingUntil": null,
           "status": "ACTIVE",
           "timezone": "UTC",
           "updatedAt": "<time>",

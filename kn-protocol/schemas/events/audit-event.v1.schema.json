@@ -21,7 +21,7 @@
         "login": {
           "type": ["string", "null"],
           "maxLength": 320,
-          "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window."
+          "description": "Only on `sign-in.failed`, `password-reset.refused` (kn-dev spec p5/03) and `portal-signup.refused` (kn-dev spec p5/11): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window."
         },
         "via": {
           "oneOf": [

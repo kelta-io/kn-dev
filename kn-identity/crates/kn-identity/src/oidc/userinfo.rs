@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::core_client::{CoreError, LoginMatch};
 use crate::keys::{SigningKeys, Typ};
 use crate::store::sql;
-use crate::web::{AppState, Identity, TenantCtx, cors, json_no_store, pairs, resolve, single};
+use crate::web::{AppState, Identity, TenantCtx, json_no_store, pairs, resolve, single};
 
 /// Why a bearer token is refused.
 #[derive(Debug, PartialEq, Eq)]
@@ -208,12 +208,7 @@ pub async fn userinfo(
             },
         },
     };
-    cors(
-        &headers,
-        &state.settings.platform().cors_origins(),
-        false,
-        &mut response,
-    );
+    crate::web::portal_cors(&state, ctx.id(), &headers, false, &mut response);
     response
 }
 

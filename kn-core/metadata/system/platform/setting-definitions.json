@@ -2333,7 +2333,7 @@
     {
       "key": "quota.max-portal-users",
       "label": "Portal users",
-      "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. Empty (null) is no limit.",
+      "description": "Portal seats: PORTAL users who are ACTIVE, LOCKED or PENDING_ACTIVATION, counted apart from staff seats. A self-signup whose link expired holds no seat. Empty (null) is no limit.",
       "category": "quota",
       "schema": {
         "type": [
@@ -2353,6 +2353,7 @@
       "quota": {
         "counter": "count",
         "collection": "users",
+        "expires": "signupPendingUntil",
         "where": {
           "userType": [
             "PORTAL"

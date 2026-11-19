@@ -198,3 +198,88 @@ fn require_consent_defaults_true() {
         );
     }
 }
+
+fn portal() -> Value {
+    json!({
+        "name": "portal",
+        "clientType": "public",
+        "grantTypes": ["authorization_code"],
+        "redirectUris": ["https://portal.example.com/cb"],
+        "scopes": ["openid"],
+        "accessTokenTtlSeconds": 900,
+        "active": true,
+        "permissions": {},
+        "signInLinks": true,
+        "selfSignup": true,
+    })
+}
+
+/// Kn-dev spec p5/11: the portal fields' refusals, one per code, at its pointer; a valid portal
+/// app has none.
+#[test]
+fn portal_field_refusals() {
+    assert!(codes(&record(portal())).is_empty(), "{:?}", codes(&record(portal())));
+    let pair = |field: &str, code: &str| vec![(field.to_owned(), code.to_owned())];
+
+    let mut machine_links = machine();
+    machine_links["signInLinks"] = json!(true);
+    assert_eq!(
+        codes(&record(machine_links)),
+        pair("signInLinks", SIGN_IN_LINKS_NEED_CODE)
+    );
+
+    let native = with(portal(), "redirectUris", json!(["com.example.app:/cb"]));
+    assert_eq!(codes(&native), pair("signInLinks", SIGN_IN_LINKS_NEED_WEB_REDIRECT));
+    let loopback = with(portal(), "redirectUris", json!(["http://127.0.0.1:8080/cb"]));
+    assert!(codes(&loopback).is_empty(), "{:?}", codes(&loopback));
+    let answer = with(
+        portal(),
+        "redirectUris",
+        json!(["https://portal.example.com/cb?state=x"]),
+    );
+    assert_eq!(codes(&answer), pair("signInLinks", SIGN_IN_LINKS_NEED_WEB_REDIRECT));
+
+    let mut no_links = portal();
+    no_links["signInLinks"] = json!(false);
+    assert_eq!(codes(&record(no_links)), pair("selfSignup", SIGNUP_NEEDS_SIGN_IN_LINKS));
+
+    let mut profile_alone = portal();
+    profile_alone["selfSignup"] = json!(false);
+    profile_alone["signupProfile"] = json!("Portal User");
+    assert_eq!(
+        codes(&record(profile_alone)),
+        pair("signupProfile", SIGNUP_PROFILE_NEEDS_SIGNUP)
+    );
+
+    let foreign = with(portal(), "initiateLoginUri", json!("https://other.example.com/login"));
+    assert_eq!(codes(&foreign), pair("initiateLoginUri", INITIATE_LOGIN_URI));
+    let own = with(portal(), "initiateLoginUri", json!("https://portal.example.com/login"));
+    assert!(codes(&own).is_empty(), "{:?}", codes(&own));
+}
+
+/// Kn-dev spec p5/11: `initiateLoginUri` is `https` (or loopback `http`), without fragment or
+/// userinfo, at a redirect URI's origin, at most 2000 characters.
+#[test]
+fn initiate_login_uri_rules() {
+    let uris = ["https://portal.example.com/cb", "http://127.0.0.1:8080/cb"];
+    for good in [
+        "https://portal.example.com/login",
+        "https://portal.example.com:443/start?x=1",
+        "http://127.0.0.1:8080/login",
+    ] {
+        assert_eq!(initiate_login_problem(good, &uris), None, "{good}");
+    }
+    let long = format!("https://portal.example.com/{}", "a".repeat(2000));
+    for bad in [
+        "https://portal.example.com/login#x",
+        "http://portal.example.com/login",
+        "http://localhost:8080/login",
+        "https://user@portal.example.com/login",
+        "https://portal.example.com:8443/login",
+        "https://other.example.com/login",
+        "/login",
+        long.as_str(),
+    ] {
+        assert!(initiate_login_problem(bad, &uris).is_some(), "{bad}");
+    }
+}

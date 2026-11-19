@@ -114,6 +114,10 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
         /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+        /// `true` on a link-code redeemed at the token endpoint (kn-dev spec p5/11); absent otherwise.
+        #[serde(skip_serializing_if = "Option::is_none")] headless: Option<bool>,
         forced_change: bool,
         /// The second factor of the sign-in (kn-dev spec p5/05 C15): `totp`, `recovery-code`,
         /// `enrolled` or `idp`; absent when the rule asked for none.
@@ -176,23 +180,31 @@ details! {
         expires_at: String,
         /// The sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
     }
     /// `claim-link.redeemed`.
     "claim-link.redeemed" => ClaimLinkRedeemed {
         /// The sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
     }
     /// `claim-link.revoked`.
     "claim-link.revoked" => ClaimLinkRevoked {
         reason: String,
         /// The sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
     }
     /// `claim-link.redeem-failed`.
     "claim-link.redeem-failed" => ClaimLinkRedeemFailed {
         reason: String,
         /// The link's purpose, when the link is known (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -200,6 +212,27 @@ details! {
     /// coalesced like `sign-in.failed`.
     "password-reset.refused" => PasswordResetRefused {
         reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `portal-signup.refused` (kn-dev spec p5/11 C11): a signup request that sent nothing;
+    /// coalesced like `sign-in.failed`.
+    "portal-signup.refused" => PortalSignupRefused {
+        reason: String,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `portal-signup.completed` (kn-dev spec p5/11 C11): the app the user signed up through.
+    "portal-signup.completed" => PortalSignupCompleted { client_id: String }
+    /// `bot-challenge.failed` (kn-dev spec p5/11 → Bot challenge): the reason and the headless
+    /// route; coalesced like `sign-in.failed`. Never the solution.
+    "bot-challenge.failed" => BotChallengeFailed {
+        reason: String,
+        route: String,
+        /// The connected app of a headless request (kn-dev spec p5/11 C11).
+        #[serde(skip_serializing_if = "Option::is_none")] client_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -595,6 +628,8 @@ mod tests {
             provider: None,
             provisioned: None,
             purpose: None,
+            client_id: None,
+            headless: None,
             forced_change: false,
             second_factor: None,
             recovery_codes_left: None,

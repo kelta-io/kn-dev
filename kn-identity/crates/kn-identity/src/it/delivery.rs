@@ -169,6 +169,7 @@ async fn late_notify_acceptance_survives_canceled_and_expired_capability(
                 generation: &generation,
                 credential_epoch: epoch,
                 resume: None,
+                headless: None,
             },
         )
         .await
@@ -923,6 +924,7 @@ async fn missing_epoch_for_existing_unclaimed_capability_never_reinitializes_to_
             generation: &generation,
             credential_epoch: epoch,
             resume: None,
+            headless: None,
         },
     )
     .await

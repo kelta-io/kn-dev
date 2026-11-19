@@ -70,7 +70,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12); kn-protocol `modules/kn-notify/` 2.8.0, so the crate is 2.8.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.9.0, so the crate is 2.9.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.

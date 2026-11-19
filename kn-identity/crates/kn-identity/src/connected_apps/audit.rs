@@ -235,15 +235,31 @@ pub struct UserIssue<'a> {
 /// A closed lane or a storage failure: nothing is committed.
 pub async fn commit_user_issue(
     queue: &AuditQueue,
-    mut tx: TenantTx<'_>,
+    tx: TenantTx<'_>,
     client: &crate::clients::Client,
     issue: &UserIssue<'_>,
     window: Duration,
 ) -> Result<(), CommitError> {
+    commit_user_issue_with(queue, tx, client, issue, window, Staged::new()).await
+}
+
+/// [`commit_user_issue`] of a transaction that staged audit entries of its own (a link-code's
+/// redemption, kn-dev spec p5/11): one commit for all of them.
+///
+/// # Errors
+///
+/// As [`commit_user_issue`].
+pub async fn commit_user_issue_with(
+    queue: &AuditQueue,
+    mut tx: TenantTx<'_>,
+    client: &crate::clients::Client,
+    issue: &UserIssue<'_>,
+    window: Duration,
+    mut staged: Staged,
+) -> Result<(), CommitError> {
     let Some(app) = &client.app else {
-        return tx.commit().await.map_err(CommitError::Db);
+        return staged.commit(queue, tx).await.map_err(CommitError::Outbox);
     };
-    let mut staged = Staged::new();
     let issued = Issued {
         app_id: app.app_id,
         client_id: client.client_id.clone(),

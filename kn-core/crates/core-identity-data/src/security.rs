@@ -46,6 +46,9 @@ pub struct TargetProjection {
     pub coordination: Coordination,
     /// Canonical semantic version, independent of unrelated users' changes.
     pub subject_generation: String,
+    /// A self-signup user whose link is still open (kn-dev spec p5/11 → The fences):
+    /// `signupPendingUntil` is set and later than the database clock of this read.
+    pub signup_pending: bool,
 }
 
 /// Encode the approved fixed97-byte semantic tuple; invalid IDs/counters fail closed.
@@ -180,12 +183,14 @@ async fn read<'a>(
         Option<i64>,
         Option<i64>,
         Option<i64>,
+        bool,
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT u.email,u.first_name,u.last_name,u.status,u.user_type,(eligibility.status='ACTIVE'),u.profile_id, \
       t.incarnation,t.revision,t.tenant_epoch,s.user_epoch,CASE WHEN live.id IS NOT NULL THEN p.profile_epoch END,s.grant_epoch, \
       CASE WHEN isfinite(u.status_changed_at) THEN (extract(epoch FROM u.status_changed_at)*1000000)::bigint END, \
-      CASE WHEN isfinite(eligibility.status_changed_at) THEN (extract(epoch FROM eligibility.status_changed_at)*1000000)::bigint END \
+      CASE WHEN isfinite(eligibility.status_changed_at) THEN (extract(epoch FROM eligibility.status_changed_at)*1000000)::bigint END, \
+      coalesce(u.signup_pending_until > clock_timestamp(), false) \
       FROM platform_user u JOIN tenant eligibility ON eligibility.id=u.tenant_id LEFT JOIN identity_tenant_security t ON t.tenant_id=u.tenant_id \
       LEFT JOIN identity_user_security s ON s.tenant_id=u.tenant_id AND s.user_id=u.id \
       LEFT JOIN profile live ON live.tenant_id=u.tenant_id AND live.id=u.profile_id \
@@ -212,6 +217,7 @@ async fn read<'a>(
         grant_epoch,
         user_changed,
         tenant_changed,
+        signup_pending,
     )) = row
     else {
         return Ok(None);
@@ -260,6 +266,7 @@ async fn read<'a>(
             profile_epoch,
             grant_epoch,
         )?,
+        signup_pending,
     }))
 }
 

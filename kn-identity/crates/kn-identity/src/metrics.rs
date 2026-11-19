@@ -44,6 +44,8 @@ struct Instruments {
     stamp_failures: Counter<u64>,
     magic_link_floor_overruns: Counter<u64>,
     sign_in_links_deleted: Counter<u64>,
+    bot_challenges: Counter<u64>,
+    signup_work_dropped: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
 
@@ -70,6 +72,14 @@ fn instruments() -> &'static Instruments {
             sign_in_links_deleted: meter
                 .u64_counter("identity_sign_in_links_deleted_total")
                 .with_description("Spent sign-in links deleted after their retention (kn-dev spec p5/10)")
+                .build(),
+            bot_challenges: meter
+                .u64_counter("identity_bot_challenge_total")
+                .with_description("Bot challenges issued and verified, by route and outcome (kn-dev spec p5/11)")
+                .build(),
+            signup_work_dropped: meter
+                .u64_counter("identity_portal_signup_work_dropped_total")
+                .with_description("Portal signups whose work found the pool full (kn-dev spec p5/11)")
                 .build(),
             refresh: meter
                 .u64_counter("identity_refresh_total")
@@ -151,6 +161,21 @@ fn instruments() -> &'static Instruments {
 pub fn magic_link_floor_overrun() {
     tracing::warn!("a magic-link request ended after the failure floor");
     instruments().magic_link_floor_overruns.add(1, &[]);
+}
+
+/// A bot challenge issued or verified (kn-dev spec p5/11 → Bot challenge): `route` `issue`,
+/// `sign-in-links` or `portal-signups`; `outcome` `issued`, `passed`, `missing`, `invalid`,
+/// `expired`, `replayed` or `unavailable`. Closed label sets.
+pub fn bot_challenge(route: &'static str, outcome: &'static str) {
+    instruments()
+        .bot_challenges
+        .add(1, &[KeyValue::new("route", route), KeyValue::new("outcome", outcome)]);
+}
+
+/// A signup whose detached work found the pool full (kn-dev spec p5/11 → Self-signup, step 4): no
+/// label, so the count says nothing about the address.
+pub fn portal_signup_work_dropped() {
+    instruments().signup_work_dropped.add(1, &[]);
 }
 
 /// Spent sign-in links the cleanup deleted (kn-dev spec p5/10 → Sign-in links, Retention).

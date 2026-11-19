@@ -1,5 +1,5 @@
 ---
-source: crates/kn-identity/src/routes.rs
+source: kn-identity/crates/kn-identity/src/routes.rs
 expression: "lines.join(\"\\n\")"
 ---
 GET /actuator/health
@@ -32,6 +32,12 @@ POST /{slug}/claim
 POST /{slug}/magic-link
 GET /{slug}/magic-link/continue
 POST /{slug}/magic-link/redeem
+POST /{slug}/sign-in-links
+OPTIONS /{slug}/sign-in-links
+POST /{slug}/portal-signups
+OPTIONS /{slug}/portal-signups
+POST /{slug}/bot-challenges
+OPTIONS /{slug}/bot-challenges
 POST /{slug}/claim-links
 OPTIONS /{slug}/claim-links
 POST /{slug}/user-invitations

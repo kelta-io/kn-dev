@@ -389,7 +389,8 @@ impl ValidatorHook for AnonymizedStatus {
 /// profile, which no other user holds. Every other writer gets `403` [`MANAGED_BY_MODULE`] (or
 /// [`MANAGED_BY_CONNECTED_APP`] for an app's principal) for a
 /// write of a `SERVICE` row or a service profile assignment, and `400` `enum` for a create that
-/// names `SERVICE` (the API's list is `INTERNAL`, `PORTAL`). Every other row needs an email.
+/// names `SERVICE` (the API's list is `INTERNAL`, `PORTAL`). Every other row needs an email, but an
+/// `ANONYMIZED` one, whose email is erased.
 #[derive(Debug)]
 pub struct ServiceUsers;
 
@@ -471,7 +472,8 @@ impl ValidatorHook for ServiceUsers {
                         errors.push(FieldError::new(name, "VALIDATION_FAILED", message));
                     }
                 }
-            } else if after.get("email").is_none_or(Value::is_null) {
+            } else if after.get("email").is_none_or(Value::is_null) && text(after, "status") != Some(ANONYMIZED) {
+                // An anonymized user's email is erased (R18; kn-dev spec p5/11's cleanup).
                 errors.push(FieldError::new("email", "nullable", render("nullable", &[])));
             }
             if before.is_none() || written(before, after, "profileId") {
@@ -511,6 +513,8 @@ impl ValidatorHook for ServiceUsers {
             core_model::kernel::PROFILES,
             &["name"],
         ));
+        // An anonymized row needs no email: its stored status decides an update without one.
+        reads.push(StoredRead::new(Trigger::AnyUpdate, USERS, "status"));
         reads.extend(StoredRead::each(
             &Trigger::Field("profileId".into()),
             core_model::kernel::PROFILES,

@@ -3,6 +3,10 @@
 //! than `identity.sign-in-link.retention-days` ago, with their final mail intents. One `TenantTx`
 //! per batch of a tenant, at most [`BATCH`] links each; a tenant that fails is logged and left for
 //! the next run. Restartable: it holds no state.
+//!
+//! Each run also asks core to anonymize every routable tenant's expired self-signups (kn-dev spec
+//! p5/11 → Cleanup): `POST /internal/tenants/{tenantId}/portal-signups/expired`, again while core
+//! answers `more`, at most [`MAX_BATCHES`] calls per tenant.
 
 use std::time::Duration;
 
@@ -30,6 +34,9 @@ pub async fn run_once(state: &Identity) -> u64 {
             Ok(deleted) => total += deleted,
             Err(error) => tracing::warn!(%error, tenant_id = %tenant.id, "sign-in link cleanup failed"),
         }
+        if tenant.is_routable() {
+            expire_signups(state, tenant.id).await;
+        }
     }
     if total > 0 {
         crate::metrics::sign_in_links_deleted(total);
@@ -55,6 +62,27 @@ async fn tenant_run(
         }
     }
     Ok(deleted)
+}
+
+/// Core's signup cleanup for `tenant`, while it answers `more`; answers the signups anonymized.
+pub async fn expire_signups(state: &Identity, tenant: uuid::Uuid) -> u64 {
+    let timeout = state.settings.platform().core_timeout();
+    let mut anonymized = 0;
+    for _ in 0..MAX_BATCHES {
+        match state.signups.expired(tenant, timeout).await {
+            Ok(answer) => {
+                anonymized += answer.anonymized;
+                if !answer.more {
+                    break;
+                }
+            }
+            Err(()) => {
+                tracing::warn!(tenant_id = %tenant, "expired signup cleanup failed");
+                break;
+            }
+        }
+    }
+    anonymized
 }
 
 /// The task's loop: a run, then [`INTERVAL`], until `cancel`.

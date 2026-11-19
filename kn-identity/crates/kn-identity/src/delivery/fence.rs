@@ -71,6 +71,35 @@ impl Current {
     pub fn active_internal(&self) -> bool {
         self.row.tenant_active && self.row.status == "ACTIVE" && self.row.user_type == "INTERNAL"
     }
+    /// A self-signup user (kn-dev spec p5/11 → The fences): `PORTAL`, `PENDING_ACTIVATION`, its
+    /// `signupPendingUntil` set and in the future. Only `PORTAL_SIGNUP` admits one.
+    pub fn signup_user(&self) -> bool {
+        self.row.tenant_active
+            && self.row.status == "PENDING_ACTIVATION"
+            && self.row.user_type == "PORTAL"
+            && self.row.signup_pending
+    }
+    /// Whether a mail of `purpose` may still go to this target. An invite and an admin reset
+    /// are `INTERNAL` only; a portal sign-in link is `PORTAL` only; a signup link only a signup
+    /// user's (kn-dev spec p5/11 → The fences); every other purpose any active own-password user.
+    pub fn admits(&self, purpose: super::crypto::Purpose) -> bool {
+        use super::crypto::Purpose;
+        match purpose {
+            Purpose::FirstPassword | Purpose::AdminReset => self.active_internal(),
+            Purpose::MagicLink | Purpose::PortalInvite => {
+                self.row.tenant_active && self.row.status == "ACTIVE" && self.row.user_type == "PORTAL"
+            }
+            Purpose::PortalSignup => self.signup_user(),
+            Purpose::PasswordReset
+            | Purpose::EmailVerification
+            | Purpose::PasswordChanged
+            | Purpose::AccountLocked
+            | Purpose::AccountUnlocked
+            | Purpose::MfaEnrolled
+            | Purpose::MfaReset
+            | Purpose::MfaLocked => self.active_password_user(),
+        }
+    }
     /// The stored recipient, which is also the login. Only a `SERVICE` row has none (kn-dev spec
     /// p4/02 C14), and neither check above admits one: a caller refuses on `None` as it does on
     /// an ineligible target, never sends to or compares against an empty address.

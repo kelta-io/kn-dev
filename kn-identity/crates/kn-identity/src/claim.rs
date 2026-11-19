@@ -63,6 +63,26 @@ pub fn new_token() -> NewToken {
     }
 }
 
+/// The prefix of a link-code (kn-dev spec p5/11 → Terms): a sign-in link minted with a headless
+/// request, redeemed only at the token endpoint.
+pub const LINK_CODE_PREFIX: &str = "ksl_";
+
+/// A link-code: `ksl_` and base64url of 32 CSPRNG bytes; only the bytes' SHA-256 is stored, as for
+/// every claim link (`claim::mint` takes the prefix from the purpose and the request).
+pub fn new_link_code() -> NewToken {
+    let bytes = random_bytes::<32>();
+    NewToken {
+        token: Secret::new(format!("{LINK_CODE_PREFIX}{}", b64url(&bytes))),
+        hash: Secret::new(sha256(&bytes)),
+    }
+}
+
+/// The stored hash of a presented link-code; `None` when it has no `ksl_` prefix or its rest is
+/// not 32 base64url bytes.
+pub fn link_code_hash(code: &str) -> Option<Secret<[u8; 32]>> {
+    code.strip_prefix(LINK_CODE_PREFIX).and_then(hash_of)
+}
+
 /// The stored hash of a presented token; `None` when it is not 32 base64url bytes.
 pub fn hash_of(token: &str) -> Option<Secret<[u8; 32]>> {
     let bytes = b64url_decode(token)?;
@@ -182,6 +202,7 @@ pub async fn mint(
             generation: &generation,
             credential_epoch: epoch,
             resume: None,
+            headless: None,
         },
     )
     .await
@@ -487,7 +508,8 @@ async fn redeem_attempt(
     };
     // A sign-in link (kn-dev spec p5/10) is redeemed only at `I/magic-link/redeem`: here it is
     // as unknown as any other token.
-    if matches!(link.purpose.as_str(), "MAGIC_LINK" | "PORTAL_INVITE") {
+    // A link-code (kn-dev spec p5/11) only at the token endpoint.
+    if matches!(link.purpose.as_str(), "MAGIC_LINK" | "PORTAL_INVITE" | "PORTAL_SIGNUP") || link.client_id.is_some() {
         return if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
             pages.link_expired()
         } else {
@@ -721,6 +743,30 @@ pub async fn run_revocations(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    /// kn-dev spec p5/11 → Terms: `ksl_` and 43 base64url characters; the stored hash is the
+    /// SHA-256 of the 32 bytes, never of the text, and a token without the prefix is no link-code.
+    #[test]
+    fn link_codes_carry_the_prefix_and_store_only_the_hash() {
+        let code = super::new_link_code();
+        let text = code.token.expose();
+        assert!(text.starts_with("ksl_") && text.len() == 47, "{}", text.len());
+        assert!(
+            text[4..]
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        );
+        let bytes = crate::util::b64url_decode(&text[4..]).unwrap();
+        assert_eq!(code.hash.expose(), &crate::util::sha256(&bytes));
+        assert_eq!(super::link_code_hash(text).unwrap().expose(), code.hash.expose());
+        assert!(super::link_code_hash(&text[4..]).is_none(), "no prefix, no link-code");
+        assert!(
+            super::hash_of(text).is_none(),
+            "the hosted pages never decode a link-code"
+        );
+        assert_ne!(super::new_link_code().token.expose(), text);
+    }
+
     use kn_jsonapi::Source;
 
     use super::*;

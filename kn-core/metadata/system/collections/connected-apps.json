@@ -119,6 +119,40 @@
       "description": "The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant."
     },
     {
+      "name": "signInLinks",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session."
+    },
+    {
+      "name": "selfSignup",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": false,
+      "access": true,
+      "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks."
+    },
+    {
+      "name": "signupProfile",
+      "type": "STRING",
+      "access": true,
+      "validation": {
+        "maxLength": 100
+      },
+      "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User."
+    },
+    {
+      "name": "initiateLoginUri",
+      "type": "STRING",
+      "access": true,
+      "validation": {
+        "maxLength": 2000
+      },
+      "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs."
+    },
+    {
       "name": "clientId",
       "type": "STRING",
       "systemMaintained": true,

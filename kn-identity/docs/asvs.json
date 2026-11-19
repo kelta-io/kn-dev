@@ -563,7 +563,12 @@
         "kn-identity::password::tests::saturated_pool_answers_503_and_counts_nothing",
         "kn-identity::store::kv::tests::value_size_is_checked_before_write",
         "kn-identity::oidc::authorize::tests::oversized_parameters_are_refused",
-        "kn-identity::it::provisions_identity_buckets"
+        "kn-identity::it::provisions_identity_buckets",
+        "kn-identity::bot_challenge::tests::rfc_vectors_and_constant_time",
+        "kn-identity::bot_challenge::tests::expiry_is_inside_the_signed_salt",
+        "kn-identity::bot_challenge::tests::kv_down_fails_closed",
+        "kn-identity::it::headless::the_address_window_runs_before_core",
+        "kn-identity::it::headless::the_tenant_signup_cap_throttles"
       ],
       "planned": "Phase 2: request rate limits per client and address are the edge's (ROADMAP Phase 2, edge rate limits).",
       "note": "Per-account lockout, a bounded hashing queue, one KV bucket per kind of state with max_bytes, value and parameter size limits."
@@ -860,7 +865,10 @@
         "kn-identity::password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock",
         "kn-identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome",
         "kn-identity::it::recovery::parallel_requests_mint_at_most_the_window",
-        "kn-identity::it::portal::request_answers_after_the_floor_whatever_the_outcome"
+        "kn-identity::it::portal::request_answers_after_the_floor_whatever_the_outcome",
+        "kn-identity::it::headless::request_answers_after_the_floor_whatever_the_outcome",
+        "kn-identity::it::headless::signup_answers_at_the_floor_whatever_core_does",
+        "kn-identity::it::headless::no_reason_reaches_the_answer_or_a_log_line"
       ]
     },
     {
@@ -1442,7 +1450,8 @@
         "kn-identity::oidc::authorize::tests::missing_redirect_uri_is_a_400_page",
         "kn-identity::clients::tests::origin_tenant_callback",
         "kn-identity::clients::tests::loopback_any_port",
-        "kn-identity::clients::tests::loopback_refuses_localhost_name"
+        "kn-identity::clients::tests::loopback_refuses_localhost_name",
+        "kn-identity::headless::tests::step_one_checks_each_attribute_at_its_pointer"
       ],
       "note": "Rules per client: exact; origin-tenant-callback (one exact URI from a registered origin and the issuer's slug); loopback for native clients (RFC 8252 7.3: any port on 127.0.0.1 or [::1], fixed path)."
     },
@@ -1451,7 +1460,9 @@
       "tests": [
         "kn-identity::it::code_reuse_revokes_the_grant",
         "kn-identity::it::concurrent_redemptions_one_wins_then_both_end",
-        "kn-identity::store::kv::tests::code_redeemed_once_under_race"
+        "kn-identity::store::kv::tests::code_redeemed_once_under_race",
+        "kn-identity::it::headless::parallel_redemptions_issue_one_grant",
+        "kn-identity::it::headless::reuse_by_another_client_revokes_nothing"
       ]
     },
     {

@@ -21,7 +21,7 @@ use crate::store::revoke::{Reason, Selector};
 use crate::store::sql::{self, GrantInsertError, NewGrant, NewRefresh};
 use crate::util::{b64url, ct_eq, hmac_sha256, sha256};
 use crate::web::{
-    AppState, Identity, TenantCtx, cors, json_no_store, oauth_error, pairs, resolve, single, take_secret,
+    AppState, Identity, TenantCtx, json_no_store, oauth_error, pairs, resolve, single, take_secret,
     temporarily_unavailable,
 };
 
@@ -211,7 +211,7 @@ pub async fn token(
         Ok(response) => response,
         Err(error) => error.into_response(),
     };
-    cors(&headers, &state.settings.platform().cors_origins(), true, &mut response);
+    crate::web::portal_cors(&state, ctx.id(), &headers, true, &mut response);
     response
 }
 
@@ -349,6 +349,15 @@ async fn grant(state: &Identity, ctx: &TenantCtx, headers: &HeaderMap, body: Str
     let Some(code_value) = field("code")?.filter(|c| !c.is_empty()) else {
         return Err(TokenError::BadRequest("invalid_request", "code is required."));
     };
+    // A link-code (kn-dev spec p5/11): redeemed against its stored headless request.
+    if code_value.starts_with(crate::claim::LINK_CODE_PREFIX) {
+        let presented = crate::headless::token::Presented {
+            client: &client,
+            redirect_uri: field("redirect_uri")?,
+            verifier: field("code_verifier")?,
+        };
+        return crate::headless::token::grant(state, ctx, headers, code_value, presented).await;
+    }
     let key = code_key(code_value);
     let now = state.clock.now();
     let read: Read<Code> = match state.kv.read::<Code>(Bucket::Codes, &key, now).await {

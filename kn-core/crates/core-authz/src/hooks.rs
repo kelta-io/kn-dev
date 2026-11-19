@@ -303,14 +303,28 @@ pub async fn require_session_or_consent(
 /// The connected-apps collection (kn-dev spec p5/08).
 const CONNECTED_APPS: &str = "connected-apps";
 
-/// The attributes of an app whose change widens what it may do (kn-dev spec p5/08 C3a).
-const APP_WIDENING: [&str; 5] = ["clientType", "grantTypes", "redirectUris", "scopes", "permissions"];
+/// The attributes of an app whose change widens what it may do (kn-dev spec p5/08 C3a; kn-dev
+/// spec p5/11 adds `signupProfile` and `initiateLoginUri`).
+const APP_WIDENING: [&str; 7] = [
+    "clientType",
+    "grantTypes",
+    "redirectUris",
+    "scopes",
+    "permissions",
+    "signupProfile",
+    "initiateLoginUri",
+];
+
+/// The portal flags (kn-dev spec p5/11 → The connected app): turning one on widens the app,
+/// turning it off is a kill switch a PAT may use, like `active: false`.
+const APP_SWITCHES: [&str; 3] = ["active", "signInLinks", "selfSignup"];
 
 /// Kn-dev spec p5/08 C3a: only a signed-in admin widens an app. A user's create, and an update
-/// that changes [`APP_WIDENING`] against the stored row, sets `active: true` on an inactive app or
-/// sets `requireConsent: false` on an app that asks (kn-dev spec p5/09 C2), needs `amr` `oidc`, on the resource routes and under an apply alike, whatever
-/// [`DESTRUCTIVE_BY_PAT`] says: `403` [`CONNECTED_APP_NEEDS_SESSION`]. `active: false` (the kill
-/// switch) and a rename admit a PAT; a delete keeps [`PatConsent`]'s guard. Platform writers
+/// that changes [`APP_WIDENING`] against the stored row, turns one of [`APP_SWITCHES`] on (from
+/// anything but `true`) or sets `requireConsent: false` on an app that asks (kn-dev spec p5/09 C2),
+/// needs `amr` `oidc`, on the resource routes and under an apply alike, whatever
+/// [`DESTRUCTIVE_BY_PAT`] says: `403` [`CONNECTED_APP_NEEDS_SESSION`]. Turning a switch off (the
+/// kill switches) and a rename admit a PAT; a delete keeps [`PatConsent`]'s guard. Platform writers
 /// (`CONNECTED_APPS` pruning a deleted collection's grants) and platform admins pass.
 #[derive(Debug, Default)]
 pub struct ConnectedAppSession;
@@ -329,8 +343,10 @@ pub fn widens_app(access: Access, stored: Option<&Record>, body: Option<&Record>
                     .is_some_and(|value| stored.and_then(|s| s.get(name)) != Some(value))
             };
             APP_WIDENING.iter().any(|name| changed(name))
-                || (body.get("active") == Some(&Value::Bool(true))
-                    && stored.and_then(|s| s.get("active")) != Some(&Value::Bool(true)))
+                || APP_SWITCHES.iter().any(|name| {
+                    body.get(*name) == Some(&Value::Bool(true))
+                        && stored.and_then(|s| s.get(*name)) != Some(&Value::Bool(true))
+                })
                 || (body.get("requireConsent") == Some(&Value::Bool(false))
                     && stored.and_then(|s| s.get("requireConsent")) != Some(&Value::Bool(false)))
         }
@@ -363,7 +379,8 @@ impl AccessHook for ConnectedAppSession {
     fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
         APP_WIDENING
             .iter()
-            .chain(["active", "requireConsent"].iter())
+            .chain(APP_SWITCHES.iter())
+            .chain(["requireConsent"].iter())
             .map(|name| StoredRead::new(Trigger::Field((*name).to_owned()), collection.name(), name))
             .collect()
     }

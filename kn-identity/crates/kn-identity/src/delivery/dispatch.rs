@@ -85,11 +85,8 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
         let now = sql::fresh_now(&mut tx).await.map_err(|_| Unavailable)?;
         let expired = intent.expires_at.is_some_and(|value| value <= now);
         let valid_target = current.as_ref().is_some_and(|value| {
-            (if intent.identity.purpose().has_link() {
-                value.active_internal()
-            } else {
-                value.active_password_user()
-            }) && value.generation == intent.generation
+            value.admits(intent.identity.purpose())
+                && value.generation == intent.generation
                 && (!value.protected || intent.protected)
         });
         let mut valid = valid_target && !expired;
@@ -100,7 +97,12 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
         if valid && let Some(link) = intent.identity.link() {
             let epoch = store::credential_epoch(&mut tx, &lock).await?;
             let has = sql::has_credential(&mut tx, user).await.map_err(|_| Unavailable)?;
-            let reset = intent.identity.purpose() == super::crypto::Purpose::AdminReset;
+            use super::crypto::Purpose;
+            let reset = intent.identity.purpose() == Purpose::AdminReset;
+            // Only an invite and an admin reset depend on the credential: a self-service reset,
+            // a verification, a sign-in link or a signup link goes whether a password exists or
+            // not (kn-dev spec p5/03, p5/10, p5/11).
+            let credential_bound = matches!(intent.identity.purpose(), Purpose::FirstPassword | Purpose::AdminReset);
             let link_valid:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM identity.claim_link WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND subject_generation=$4 AND credential_epoch=$5 AND purpose=$6 AND revoked_at IS NULL AND redeemed_at IS NULL AND expires_at>clock_timestamp())")
                 .bind(tenant.as_uuid()).bind(user).bind(link).bind(intent.generation.as_str()).bind(intent.credential_epoch)
                 .bind(intent.identity.purpose().as_str()).fetch_one(tx.conn()).await.map_err(|_| Unavailable)?;
@@ -110,7 +112,10 @@ async fn run(state: &crate::web::Identity, tenant: TenantId, id: Uuid, deadline:
             } else {
                 false
             };
-            valid = epoch == intent.credential_epoch && has == reset && (!reset || forced) && link_valid;
+            valid = epoch == intent.credential_epoch
+                && (!credential_bound || has == reset)
+                && (!reset || forced)
+                && link_valid;
         }
         if !valid {
             store::cancel(&mut tx, &lock, id, expired).await?;

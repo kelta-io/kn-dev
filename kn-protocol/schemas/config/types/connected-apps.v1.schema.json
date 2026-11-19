@@ -161,7 +161,7 @@
       "title": "clientId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 11,
+      "x-kn-order": 15,
       "x-kn-unique": true
     },
     "clientType": {
@@ -201,6 +201,15 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
+    "initiateLoginUri": {
+      "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.",
+      "maxLength": 2000,
+      "title": "initiateLoginUri",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 14
+    },
     "name": {
       "description": "The natural key.",
       "maxLength": 100,
@@ -228,7 +237,7 @@
       "title": "principalId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 16
     },
     "redirectUris": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
@@ -255,6 +264,33 @@
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
+    },
+    "selfSignup": {
+      "default": false,
+      "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.",
+      "title": "selfSignup",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 12
+    },
+    "signInLinks": {
+      "default": false,
+      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+      "title": "signInLinks",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 11
+    },
+    "signupProfile": {
+      "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.",
+      "maxLength": 100,
+      "title": "signupProfile",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 13
     }
   },
   "required": [

@@ -507,6 +507,35 @@ kn-identity reads apps through `GET /internal/connected-apps` and
 `GET /internal/connected-apps/{tenantId}/{appId}?caller=` (kn-core `connected_apps`), which never
 answer a secret or `permissions`; the one-row read answers `callerCovers` for the secret mint.
 
+### Portal fields (p5/11)
+
+Four attributes serve the headless portal (kn-dev spec p5/11): `signInLinks` and `selfSignup`
+(booleans, default `false`), `signupProfile` (a profile name; null is `Portal User`) and
+`initiateLoginUri` (OIDC Registration's `initiate_login_uri`). All four are access attributes.
+
+- `connected-app-rules` adds `SIGN_IN_LINKS_NEED_CODE` (links without `authorization_code`),
+  `SIGN_IN_LINKS_NEED_WEB_REDIRECT` (no `https` or loopback-`http` redirect URI, or one whose
+  query holds `code`, `state` or `iss`), both at `signInLinks`; `SIGNUP_NEEDS_SIGN_IN_LINKS` at
+  `selfSignup`; `SIGNUP_PROFILE_NEEDS_SIGNUP` at `signupProfile`; `INITIATE_LOGIN_URI` (not
+  `https` or loopback `http`, a fragment, userinfo, or no redirect URI's origin); and, read in the
+  write's transaction, `SIGNUP_PROFILE_INVALID`: a named profile that is missing, a service
+  profile, or holds a setup-grade permission.
+- `connected-app-session` counts naming `signupProfile` or `initiateLoginUri`, and turning
+  `signInLinks` or `selfSignup` on, as widening: `403 CONNECTED_APP_NEEDS_SESSION` without an
+  `oidc` session. Turning them off admits a PAT.
+- `signup-profiles` (core-authz) keeps a signup profile below setup grade: a setup-grade grant on
+  the profile an active self-signup app signs users up to is `409 PROFILE_USED_BY_SIGNUP`, and its
+  delete `409 PROFILE_IN_USE`, each with `meta.connectedApp`. A rename is not guarded: the app's
+  signup then answers `PORTAL_SIGNUP_OFF` until its `signupProfile` is fixed.
+- The internal row (`connected-app.v1` 1.1) adds `signInLinks`, `selfSignup`, `signupProfileId`,
+  `signupProfile` (the effective name) and `initiateLoginUri`.
+- kn-identity's signups go through `POST /internal/tenants/{tenantId}/portal-signups`,
+  `…/{userId}/activation` and `…/expired` (kn-core `internal::portal_signups`, kn-protocol
+  `openapi/internal/portal-signups.yaml`): a `Kn-System-Call` with `sub` `kn-identity`, written as
+  `PlatformWriter::PORTAL_SIGNUP` (scope `users`; it holds `emailVerifiedAt` and
+  `signupPendingUntil`, and runs quota stage 8b). `quota.max-portal-users` names
+  `expires: signupPendingUntil`, so an expired signup holds no seat.
+
 ## Picklists (p2/15)
 
 `fields.picklist` contains ordered local values or a tenant natural-key `global` source.

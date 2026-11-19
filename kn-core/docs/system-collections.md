@@ -109,6 +109,7 @@ Immutable: `tenantId`, `userType`.
 | `mfaEnabled` | `BOOLEAN` | `mfa_enabled` | system-maintained, default `false` | Whether multi-factor authentication is enrolled for this user. |
 | `retiredAt` | `DATETIME` | `retired_at` | system-maintained | When a service principal's install was uninstalled; it never becomes active again. |
 | `emailVerifiedAt` | `DATETIME` | `email_verified_at` | system-maintained | When the user's current email address was verified; empty while it is not. |
+| `signupPendingUntil` | `DATETIME` | `signup_pending_until` | system-maintained | When a self-signup's pending account expires unless its link is redeemed; empty otherwise. |
 
 ## `profiles`
 
@@ -1397,6 +1398,10 @@ Immutable: `clientType`.
 | `requireConsent` | `BOOLEAN` | `require_consent` | required, default `true` | The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session. |
 | `active` | `BOOLEAN` | `active` | required, default `true` | An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token. |
 | `permissions` | `JSON` | `permissions` | required, default `{}` | The grants of a machine app's service principal (system, objects, fields), beside API_ACCESS. Needs client_credentials; the writer must hold each grant. |
+| `signInLinks` | `BOOLEAN` | `sign_in_links` | required, default `false` | The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session. |
+| `selfSignup` | `BOOLEAN` | `self_signup` | required, default `false` | Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks. |
+| `signupProfile` | `STRING` | `signup_profile` | ≤ 100 chars | The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User. |
+| `initiateLoginUri` | `STRING` | `initiate_login_uri` | ≤ 2000 chars | OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs. |
 | `clientId` | `STRING` | `client_id` | unique, system-maintained, ≤ 30 chars | The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree. |
 | `principalId` | `STRING` | `principal_id` | system-maintained, ≤ 36 chars | The app's SERVICE user, created when the app first gets client_credentials; managed only by the app. |
 

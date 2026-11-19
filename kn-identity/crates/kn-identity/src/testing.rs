@@ -80,6 +80,95 @@ pub(crate) struct StubCore {
     provisioning: Mutex<Option<ProvisionAnswer>>,
     /// Every provisioning request, as `(tenant, body)`.
     provision_requests: Mutex<Vec<(Uuid, serde_json::Value)>>,
+    /// Core's portal-signup routes (kn-dev spec p5/11).
+    pub(crate) signup: Mutex<SignupStub>,
+}
+
+/// The stub's signup create: the tenant and the address, to core's answer.
+pub(crate) type SignupCreate = Arc<
+    dyn Fn(
+            Uuid,
+            String,
+        )
+            -> futures::future::BoxFuture<'static, Result<crate::headless::core::Signed, crate::headless::core::Refused>>
+        + Send
+        + Sync,
+>;
+/// The stub's activation: tenant, user and the link's generation, to core's answer.
+pub(crate) type SignupActivate = Arc<
+    dyn Fn(Uuid, Uuid, String) -> futures::future::BoxFuture<'static, crate::headless::core::Activation> + Send + Sync,
+>;
+
+/// What the stub's portal-signup routes answer; unset: unavailable.
+#[derive(Default)]
+pub(crate) struct SignupStub {
+    /// The create route.
+    pub(crate) create: Option<SignupCreate>,
+    /// The activation route.
+    pub(crate) activate: Option<SignupActivate>,
+    /// The cleanup route's answers, in turn; empty: unavailable.
+    pub(crate) expired: std::collections::VecDeque<crate::headless::core::Expired>,
+    /// Every create, as `(tenant, email)`.
+    pub(crate) creates: Vec<(Uuid, String)>,
+    /// Every activation, as `(tenant, user)`.
+    pub(crate) activations: Vec<(Uuid, Uuid)>,
+    /// Every cleanup call's tenant.
+    pub(crate) cleanups: Vec<Uuid>,
+}
+
+impl crate::headless::core::SignupCore for StubCore {
+    fn create<'a>(
+        &'a self,
+        tenant: Uuid,
+        signup: &'a crate::headless::core::NewSignup<'a>,
+        _timeout: std::time::Duration,
+    ) -> futures::future::BoxFuture<'a, Result<crate::headless::core::Signed, crate::headless::core::Refused>> {
+        Box::pin(async move {
+            let answer = {
+                let mut stub = self.signup.lock().unwrap();
+                stub.creates.push((tenant, signup.email.to_owned()));
+                stub.create.clone()
+            };
+            match answer {
+                Some(answer) => answer(tenant, signup.email.to_owned()).await,
+                None => Err(crate::headless::core::Refused::Unavailable),
+            }
+        })
+    }
+
+    fn activate<'a>(
+        &'a self,
+        tenant: Uuid,
+        user: Uuid,
+        _email: &'a str,
+        _client_id: &'a str,
+        subject_generation: &'a str,
+        _timeout: std::time::Duration,
+    ) -> futures::future::BoxFuture<'a, crate::headless::core::Activation> {
+        Box::pin(async move {
+            let answer = {
+                let mut stub = self.signup.lock().unwrap();
+                stub.activations.push((tenant, user));
+                stub.activate.clone()
+            };
+            match answer {
+                Some(answer) => answer(tenant, user, subject_generation.to_owned()).await,
+                None => crate::headless::core::Activation::Unavailable,
+            }
+        })
+    }
+
+    fn expired(
+        &self,
+        tenant: Uuid,
+        _timeout: std::time::Duration,
+    ) -> futures::future::BoxFuture<'_, Result<crate::headless::core::Expired, ()>> {
+        Box::pin(async move {
+            let mut stub = self.signup.lock().unwrap();
+            stub.cleanups.push(tenant);
+            stub.expired.pop_front().ok_or(())
+        })
+    }
 }
 
 /// The stub's federated-users route: the tenant and the request, to core's answer.
@@ -1199,6 +1288,8 @@ pub(crate) async fn harness_with_notify(
             crate::wiring::admission_limits(&admission_settings),
         )),
         attempts: tokio_util::task::TaskTracker::new(),
+        signups: core.clone(),
+        signup_work: Arc::default(),
         hasher: Hasher::new(4),
         verifier: Verifier::new(signer.keys(), crate::AUDIENCE),
         clock: clock.clone(),

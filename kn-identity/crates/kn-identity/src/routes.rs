@@ -44,6 +44,9 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/mfa-factors/{id}",
     "/{slug}/app-consents",
     "/{slug}/app-consents/{id}",
+    "/{slug}/sign-in-links",
+    "/{slug}/portal-signups",
+    "/{slug}/bot-challenges",
 ];
 
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
@@ -99,6 +102,12 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("POST", "/{slug}/magic-link", Credential::NoBearer),
     ("GET", "/{slug}/magic-link/continue", Credential::NoBearer),
     ("POST", "/{slug}/magic-link/redeem", Credential::NoBearer),
+    ("POST", "/{slug}/sign-in-links", Credential::NoBearer),
+    ("OPTIONS", "/{slug}/sign-in-links", Credential::NoBearer),
+    ("POST", "/{slug}/portal-signups", Credential::NoBearer),
+    ("OPTIONS", "/{slug}/portal-signups", Credential::NoBearer),
+    ("POST", "/{slug}/bot-challenges", Credential::NoBearer),
+    ("OPTIONS", "/{slug}/bot-challenges", Credential::NoBearer),
     ("POST", "/{slug}/claim-links", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/claim-links", Credential::NoBearer),
     ("POST", "/{slug}/user-invitations", Credential::OidcAssertion),
@@ -207,6 +216,16 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .post("/{slug}/magic-link", crate::magic_link::request)
         .get("/{slug}/magic-link/continue", crate::magic_link::landing)
         .post("/{slug}/magic-link/redeem", crate::magic_link::redeem)
+        .post_api("/{slug}/sign-in-links", &NO_QUERY, crate::headless::sign_in_links)
+        .options("/{slug}/sign-in-links", preflight::sign_in_links)
+        .post_api(
+            "/{slug}/portal-signups",
+            &NO_QUERY,
+            crate::headless::signup::portal_signups,
+        )
+        .options("/{slug}/portal-signups", preflight::portal_signups)
+        .post_api("/{slug}/bot-challenges", &NO_QUERY, crate::bot_challenge::issue_route)
+        .options("/{slug}/bot-challenges", preflight::bot_challenges)
         .post_api("/{slug}/claim-links", &NO_QUERY, claim::mint_route)
         .options("/{slug}/claim-links", preflight::claim_links)
         .post_api("/{slug}/user-invitations", &NO_QUERY, crate::delivery::commands::invite)

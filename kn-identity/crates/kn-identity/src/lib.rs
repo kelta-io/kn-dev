@@ -7,6 +7,7 @@
 //! [`cli`]) and by the all-in-one `kn` binary in kn-dev.
 
 pub mod audit;
+pub mod bot_challenge;
 pub mod claim;
 pub mod cli;
 pub mod clients;
@@ -19,6 +20,7 @@ pub mod delegation;
 pub mod delivery;
 pub mod direct;
 pub mod federation;
+pub mod headless;
 pub mod internal;
 pub mod keys;
 pub mod magic_link;
@@ -167,6 +169,13 @@ fn wire(bootstrap: &Bootstrap, identity: &IdentityConfig, binary: &'static str) 
             &settings,
         ))),
         attempts: tokio_util::task::TaskTracker::new(),
+        signups: Arc::new(headless::core::HttpSignups::new(delivery::notify::Client::of_identity(
+            identity.core_url.clone(),
+            bootstrap.internal_token.clone(),
+            &identity.keys,
+            &identity.issuer,
+        )?)),
+        signup_work: Arc::default(),
         hasher: Hasher::new(settings.platform().hash_workers()),
         verifier: Verifier::new(keys.clone(), AUDIENCE),
         clock: Arc::new(SystemClock),

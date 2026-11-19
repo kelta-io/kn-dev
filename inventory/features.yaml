@@ -4437,7 +4437,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:auth:POST /portal/api/login/request"
     - "endpoint:auth:POST /portal/api/login/verify"
@@ -4455,8 +4455,9 @@
     - "kn-acc:identity/tests/portal.spec.ts › Portal auth settings › *"
     - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
+    built: slice p5/11 (kn-identity: `POST I/sign-in-links` at the failure floor, a `MAGIC_LINK` link-code `ksl_…` mailed to the portal app's redirect URI with `#code=…&state=…&iss=…`, redeemed only at `POST I/oauth2/token` with PKCE, so portal tokens refresh and revoke like any other; the portal apps' redirect-URI origins are the CORS allowlist; open link-codes revoked when an app stops being a portal app; kn-core: `signInLinks` and `initiateLoginUri` on `connected-apps`, behind a signed-in session).
     planned: slice p5/11 (specs/p5/11-headless-portal.md: a portal app's link-code redeemed at /oauth2/token with PKCE; the allowlist is the app's redirectUris)
-    Missing: portal refresh tokens, revocation of issued portal JWTs, allowlist authoring UI. Security — not auto-merged.
+    Security — not auto-merged. The allowlist is authored as the app's `redirectUris` (connected-apps).
     planned: identity/ — headless portal magic-link login for an external frontend
 
 - id: identity.portal-signup
@@ -4466,7 +4467,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:auth:POST /portal/api/signup"
     - "endpoint:worker:POST /api/internal/portal/signup"
@@ -4479,6 +4480,7 @@
     - "kn-acc:identity/tests/portal.spec.ts › Self-signup › *"
     - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
+    built: slice p5/11 (kn-identity: `POST I/portal-signups`, always `202` at the floor, the work detached on a bounded pool, the address window and tenant cap before core, a `PORTAL_SIGNUP` link-code with `user.portal_signup`, activation at redemption, `portal-signup.refused`/`.completed`; kn-core: `selfSignup`/`signupProfile`, the internal signup, activation and expired routes as `PlatformWriter::PORTAL_SIGNUP`, expired signups hold no seat).
     Always 202, off by default, seat-capped.
     planned: identity/ — portal self-signup and verification
     planned: slice p5/11 (specs/p5/11-headless-portal.md: POST I/portal-signups, a PENDING_ACTIVATION user activated verified at redemption)
@@ -4490,7 +4492,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:auth:GET /portal/api/challenge"
   usage: { requests30d: 9, tenantsUsing: null, rowCount: null }
@@ -4501,6 +4503,7 @@
     - "kn-acc:identity/tests/portal.spec.ts › Bot challenge › *"
     - "kn-dev:acceptance/auth/tests/headless-portal.spec.ts"
   notes: |
+    built: slice p5/11 (kn-identity: `POST I/bot-challenges` in the ALTCHA format, HKDF key from `KN_IDENTITY_HASH_KEY`, tenant-bound, one use through the KV bucket `KN_IDENTITY_CHALLENGES`, required on signup and on sign-in links by setting; `bot-challenge.failed` coalesced).
     planned: identity/ — proof-of-work challenge required on public sign-up
     planned: slice p5/11 (specs/p5/11-headless-portal.md: POST I/bot-challenges, ALTCHA format, replay in NATS KV)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).

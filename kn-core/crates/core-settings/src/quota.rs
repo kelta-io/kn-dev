@@ -120,6 +120,10 @@ pub struct QuotaSpec {
     /// `count`: the field the limit applies to separately.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub per: Option<String>,
+    /// `count`: a `DATETIME` field; a row whose value is set and past does not count (kn-dev spec
+    /// p5/11: an expired signup holds no seat).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
     /// `period`: `day` or `month`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period: Option<Period>,
@@ -199,7 +203,7 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
                 return problems;
             };
             if OWNED_COUNTS.contains(&name.as_str()) {
-                if spec.matching.is_some() || spec.per.is_some() {
+                if spec.matching.is_some() || spec.per.is_some() || spec.expires.is_some() {
                     problems.push(format!("quota: {name} is counted by its owner, with no where or per"));
                 }
                 return problems;
@@ -228,6 +232,13 @@ pub fn check_definition(quota: &Value, definition: &Definition, collections: &[C
                 }
                 if values.iter().any(|v| kind_of(v) != kind) {
                     problems.push(format!("quota: where {field} holds a value that is not a {kind}"));
+                }
+            }
+            if let Some(expires) = &spec.expires {
+                match collection.fields.iter().find(|f| &f.name == expires) {
+                    Some(f) if f.type_key == "DATETIME" => {}
+                    Some(_) => problems.push(format!("quota: expires {expires} is not a DATETIME field")),
+                    None => problems.push(format!("quota: expires names {expires}, not a field of {name}")),
                 }
             }
             if let Some(per) = &spec.per {
@@ -276,6 +287,7 @@ impl Quota {
                 .map(|(field, values)| (field.clone(), values.clone()))
                 .collect(),
             per: self.spec.per.clone(),
+            expires: self.spec.expires.clone(),
         })
     }
 }
@@ -570,13 +582,19 @@ pub async fn usage(
                 fields.push((field, values.as_slice()));
             }
             let matching: Vec<Matching<'_>> = fields;
+            let expires = match &quota.spec.expires {
+                Some(field) => Some(collection.field(field).ok_or_else(|| {
+                    WriteError::Internal(format!("quota {}: {name} has no field {field}", quota.key))
+                })?),
+                None => None,
+            };
             let mut tx = Tx::Tenant(tx);
             match &quota.spec.per {
                 Some(per) => {
                     let field = collection.field(per).ok_or_else(|| {
                         WriteError::Internal(format!("quota {}: {name} has no field {per}", quota.key))
                     })?;
-                    let top = store::top_group(&mut tx, collection, &matching, field).await?;
+                    let top = store::top_group(&mut tx, collection, &matching, expires, field).await?;
                     let mut usage =
                         json!({"counter": "count", "used": top.as_ref().map_or(0, |(_, n)| *n), "per": per});
                     if let (Some((parent, _)), Some(usage)) = (top, usage.as_object_mut()) {
@@ -585,7 +603,7 @@ pub async fn usage(
                     Ok(usage)
                 }
                 None => {
-                    let used = store::count_matching(&mut tx, collection, &matching, None).await?;
+                    let used = store::count_unexpired(&mut tx, collection, &matching, expires, None).await?;
                     Ok(json!({"counter": "count", "used": used}))
                 }
             }
