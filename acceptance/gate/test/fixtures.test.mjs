@@ -111,6 +111,10 @@ function stack(log) {
         const value = state.settings["net.egress.allowed-hosts"] ?? [];
         return send(200, { data: { type: "effective-settings", id: "net.egress.allowed-hosts", attributes: { value } } });
       }
+      if (req.method === "GET" && (m = /^\/dev\/api\/admin\/settings\/(notify\.feedback\.ses\.cert-(?:hosts|subjects))$/.exec(p))) {
+        // Phase 5's list settings: the stored platform value, else the seeded default [].
+        return send(200, { data: { type: "effective-settings", id: m[1], attributes: { value: state.settings[m[1]] ?? [] } } });
+      }
       // The platform values are `setting-values` resources (spec p2/40 → Settings): ids `value-<key>`.
       const stored = (key) => ({ type: "setting-values", id: `value-${key}`, attributes: { key, scope: "platform", value: state.settings[key] } });
       const store = (key, value) => {
@@ -145,6 +149,34 @@ function stack(log) {
       }
       if (req.method === "GET" && p === "/gate-a/api/profiles") {
         return send(200, { data: [{ type: "profiles", id: `profile:${url.searchParams.get("filter[name][eq]")}` }] });
+      }
+      // Phase 5 (spec p5/23 C3): kn-mcp's install, the delegate's profile and tenant A's id.
+      if (req.method === "GET" && p === "/gate-a/api/tenant-modules") {
+        return send(200, { data: [] });
+      }
+      if (req.method === "GET" && p === "/gate-a/api/module-versions") {
+        return send(200, { data: ["0.9.0", "0.10.0"].map((version) => ({ type: "module-versions", id: `kn-mcp@${version}`, attributes: { moduleId: "kn-mcp", version } })) });
+      }
+      if (req.method === "POST" && p === "/gate-a/api/tenant-module-plans") {
+        state.mcpPlans = [...(state.mcpPlans ?? []), JSON.parse(body).data];
+        return send(200, { data: { type: "tenant-module-plans", id: "plan-digest", attributes: { blockers: [] } } });
+      }
+      if (req.method === "POST" && p === "/gate-a/api/tenant-module-applies") {
+        state.mcpApplies = [...(state.mcpApplies ?? []), JSON.parse(body).data];
+        return send(201, { data: { type: "tenant-module-applies", id: "apply-1" } });
+      }
+      if (req.method === "POST" && p === "/gate-a/api/profiles") {
+        const { attributes } = JSON.parse(body).data;
+        state.profiles = [...(state.profiles ?? []), attributes.name];
+        return send(201, { data: { type: "profiles", id: `profile:${attributes.name}`, attributes } });
+      }
+      if (req.method === "POST" && p === "/gate-a/api/profile-system-permissions") {
+        const { attributes, relationships } = JSON.parse(body).data;
+        state.grants = [...(state.grants ?? []), `${relationships.profileId.data.id}\t${attributes.permissionName}`];
+        return send(201, { data: { type: "profile-system-permissions", id: `grant-${state.grants.length}` } });
+      }
+      if (req.method === "GET" && p === "/dev/api/admin/tenants") {
+        return send(200, { data: ["dev", "gate-b", "gate-a"].map((slug) => ({ type: "tenants", id: `tenant-${slug}`, attributes: { slug } })) });
       }
       if (req.method === "POST" && p === "/gate-a/api/users") {
         const { attributes, relationships } = JSON.parse(body).data;
@@ -527,5 +559,94 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
       rmSync(path.dirname(secrets), { recursive: true, force: true });
     }
     fake.stack.state.settings["edge.isolated-ui.origin"] = isolated;
+  });
+});
+
+describe("fixtures.sh with KN_PHASE=5", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "" };
+  let result;
+  let values;
+
+  const phaseEnv = (secrets, extra = {}) => ({
+    KN_PHASE: "5",
+    KN_GATE_TOPOLOGY: "split",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: "docker compose -p kn-gate-p5-test -f compose.split.yaml",
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    KN_GATE_SECRETS: secrets,
+    KN_GATE_MODULE_READY: "",
+    KN_GATE_STAND_IN_READY: `${fake.stack.origin}/readyz/keycloak ${fake.stack.origin}/readyz/lgtm`,
+    KN_GATE_STAND_IN_READY_SECONDS: "20",
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+    ...extra,
+  });
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    // Keycloak stays unready for two probes: the wait outlasts it.
+    fake.stack.state.ready = { keycloak: 2, lgtm: 0 };
+    const origin = fake.stack.origin;
+    fake.stack.state.settings["edge.isolated-ui.origin"] = `${new URL(origin).protocol}//module-ui.localhost:${new URL(origin).port}`;
+    result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+    if (result.code === 0) values = await sourced(path.join(fake.dir, "gate.env"));
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("waits for the Phase 5 stand-ins before any fixture (spec p5/23 C7)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(fake.stack.state.readyCalls.keycloak, 3);
+    assert.equal(fake.stack.state.readyCalls.lgtm, 1);
+    const steps = result.stderr.trim().split("\n");
+    const wait = steps.findIndex((line) => line.startsWith("fixtures: the Phase 5 stand-ins' readiness: "));
+    assert.ok(wait >= 0 && wait < steps.findIndex((line) => line === "fixtures: first access: the platform admin"), "the wait comes before any fixture");
+  });
+
+  test("a stand-in that never answers fails fixtures and writes no file", async () => {
+    const secrets = path.join(mkdtempSync(path.join(SHM, "kn-gate-fixtures-")), "gate.env");
+    const failed = await fixtures(phaseEnv(secrets, { KN_GATE_STAND_IN_READY: `${fake.stack.origin}/readyz/missing`, KN_GATE_STAND_IN_READY_SECONDS: "1" }));
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /^fixtures: .*\/readyz\/missing is not ready \(last answer: 503\)/m);
+    assert.doesNotMatch(failed.stderr, /first access/);
+    assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
+    rmSync(path.dirname(secrets), { recursive: true, force: true });
+  });
+
+  test("installs kn-mcp in tenant A at its newest version", () => {
+    assert.deepEqual(fake.stack.state.mcpPlans.map((plan) => [plan.attributes.operation, plan.relationships.moduleVersion.data.id]), [["install", "kn-mcp@0.10.0"]]);
+    assert.equal(fake.stack.state.mcpApplies[0].attributes.planDigest, "plan-digest");
+  });
+
+  test("makes the delegate's profile with API_ACCESS and MANAGE_CONNECTED_APPS alone (spec p5/23 C3)", () => {
+    const profile = "profile:Gate connected-app delegate";
+    assert.deepEqual(fake.stack.state.profiles, ["Gate connected-app delegate"]);
+    assert.deepEqual(fake.stack.state.grants, [`${profile}\tAPI_ACCESS`, `${profile}\tMANAGE_CONNECTED_APPS`]);
+    const users = Object.fromEntries(Object.values(fake.stack.state.users).map((user) => [user.email, user.profileId]));
+    assert.equal(users["gate-delegate@example.test"], profile);
+    assert.equal(users["gate-session@example.test"], "profile:Standard User");
+    assert.equal(users["gate-grant-holder@example.test"], "profile:Standard User");
+  });
+
+  test("writes the Phase 5 users and tenant A's id, each claimed with its own password", () => {
+    for (const name of ["DELEGATE", "SESSION"]) {
+      assert.equal(values[`GATE_${name}_USERNAME`].length > 0, true, name);
+      assert.equal(fake.stack.state.claimed[`gate-${name.toLowerCase()}@example.test`], values[`GATE_${name}_PASSWORD`], name);
+    }
+    const holder = Object.entries(fake.stack.state.users).find(([, user]) => user.email === "gate-grant-holder@example.test")[0];
+    assert.equal(values.GATE_GRANT_HOLDER_USER_ID, holder);
+    assert.equal(values.GATE_A_TENANT_ID, "tenant-gate-a");
+    assert.equal(values.GATE_DELEGATE_PASSWORD === values.GATE_SESSION_PASSWORD, false);
   });
 });

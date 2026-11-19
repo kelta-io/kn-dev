@@ -1,0 +1,35 @@
+# Phase 5 all-in-one gate overlay (kn-dev spec p5/23 C6), layered last, after compose.p5.test.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 5 file> stack-files all-in-one --phase 5
+#
+# The test stand-ins of the Phase 5 test overlay (Keycloak, the tenant relay stand-in, LGTM) run as
+# they are, with no published port, and every committed test-only file they mount reaches its
+# container by content: a CI runner's Docker daemon cannot see the runner's checkout, so scripts/gate.sh
+# reads each file into its KN_GATE_* variable (as it does KN_GATE_TEST_CA_BUNDLE). The test-only
+# keys are committed test files, not run secrets. In the gate the runner container is
+# `sns-fixture` on the stack's network (gate.sh, spec C4), so `kn` loses the test overlay's host
+# entry. The split stack's gate overlay is compose.split.p5.gate.yaml: this file changes `kn`,
+# which the split stack does not run.
+x-kn-phase: 5
+
+services:
+  kn:
+    extra_hosts: !reset []
+  keycloak:
+    ports: !reset []
+  mailpit-relay:
+    ports: !reset []
+
+configs:
+  keycloak-cert: !override
+    environment: KN_GATE_KEYCLOAK_CERT
+  keycloak-key: !override
+    environment: KN_GATE_KEYCLOAK_KEY
+  lgtm-tempo: !override
+    environment: KN_GATE_LGTM_TEMPO
+  mailpit-relay-cert: !override
+    environment: KN_GATE_RELAY_CERT
+  mailpit-relay-key: !override
+    environment: KN_GATE_RELAY_KEY
+  mailpit-relay-auth: !override
+    environment: KN_GATE_RELAY_AUTH

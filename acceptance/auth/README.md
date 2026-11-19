@@ -4,7 +4,9 @@ Playwright specs for the Phase 5 identity slices p5/01–p5/11 (kn-dev
 [`specs/p5/README.md`](../../specs/p5/README.md) → Definition of done: these cases never go into a
 suite that a Phase 1–4 gate lists). Kelta Next only, through the edge. Each case is tagged with its
 slice by `forSlice('p5/NN')` (`support/slices.ts`) and skips until the stack under test has built
-it. No gate lists this suite before slice p5/23 (`acceptance/gate/p5.yaml`).
+it. The Phase 5 gate lists it as `kn-auth` (`acceptance/gate/p5.yaml`, spec p5/23); no earlier
+gate does. `../gate/env.sh kn-auth` gives every case its variables (`../gate/README.md` → The
+Phase 5 list).
 
 **Status (2026-11-14):** draft. The cases of slices p5/01 (17, `tests/delegated-tokens.spec.ts`:
 acting module routes, their consent, the delegated token a module receives, what it reaches, who a

@@ -35,6 +35,16 @@
 #                          reaches it (default http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}, a
 #                          local Phase 5 test stack's published port; the gate runner is given
 #                          http://mailpit-relay:8025).
+#   KEYCLOAK_URL           kn-auth: the test IdP as this host reaches it (default
+#                          https://localhost:${KN_DEV_KEYCLOAK_PORT:-8443}, a local Phase 5 test
+#                          stack's published port; the gate runner is given https://keycloak:8443).
+#   KN_GATE_TEST_CA_BUNDLE kn-auth, kn-platform-modules: the test-only CA bundle's content (gate.sh
+#                          passes it from phase 4), written next to the fixtures file for
+#                          NODE_EXTRA_CA_CERTS; default compose/test-ca-bundle.test-only.pem.
+#   KN_GATE_RELAY_AUTH     kn-platform-modules: the relay stand-in's test-only login, by content
+#                          (gate.sh from phase 5); default compose/mailpit-relay/auth.test-only.txt.
+#   KN_GATE_CLI_PINNED_FILES  kn-platform-modules: `distribution.py get images.kn-cli.files` (gate.sh
+#                          from phase 5); KN_CLI_PINNED_FILES keeps any value already set.
 #
 # Exit codes: the command's; 2 for a usage error or an unknown suite; 1 when the fixtures file
 # is missing or unsafe, or an account cannot sign in. Needs bash 4.4+, curl, jq, openssl and, for
@@ -72,7 +82,7 @@ fi
 
 # The suites and probe scripts this file maps; keep in step with p1.yaml (test/env.test.mjs).
 case "$suite" in
-  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-platform-modules)
+  kn-api | kn-edge | kn-identity | kn-identity-direct-login-off | kn-platform | kn-ui | kn-authz | kn-authz-runtime | kn-metadata-contract | kn-config | kn-ui-runtime | kn-automation | kn-modules | kn-auth | kn-platform-modules)
     [[ -z "$script" ]] || usage ;;
   kn-sdk-node) [[ "$script" == sdk-node.sh ]] || usage ;;
   kn-probes)
@@ -173,6 +183,46 @@ platform() {
 tenant_b() {
   export TENANT_B_BASE_URL="$B_BASE"
   mint TENANT_B_TOKEN "$GATE_B_ISSUER" "$GATE_B_USERNAME" GATE_B_PASSWORD
+}
+
+# test_cas: NODE_EXTRA_CA_CERTS, the test-only CA bundle (Keycloak's, the relay stand-in's, the
+# SNS fixture's and the module fixture's CAs) in a file next to the fixtures file, from its content
+# (gate.sh) or the checkout's copy. No suite gets AUTH_INSECURE_TLS.
+test_cas() {
+  local bundle="${KN_GATE_TEST_CA_BUNDLE:-}" out
+  if [[ -z "$bundle" ]]; then
+    bundle="$(cat "$HERE/../../compose/test-ca-bundle.test-only.pem" 2>/dev/null)" || die "no test CA bundle: set KN_GATE_TEST_CA_BUNDLE"
+  fi
+  out="$(dirname "$file")/test-ca-bundle.pem"
+  (umask 077 && printf '%s\n' "$bundle" >"$out")
+  unset AUTH_INSECURE_TLS
+  export NODE_EXTRA_CA_CERTS="$out"
+}
+
+# platform_grant <grant|revoke>: tenant A's grant holder (fixtures.sh with KN_PHASE=5) holds a
+# platform-admin grant only while kn-auth runs (its p5/06 case reads GRANT_HOLDER_EMAIL). A
+# standing grant would skip kn-api's LAST_PLATFORM_ADMIN cases, which need every grant in the
+# platform tenant. The platform admin's token reaches curl in a header file next to the fixtures file.
+platform_grant() {
+  local work status id
+  work="$(mktemp -d -p "$(dirname "$file")" .env.XXXXXX)"
+  (umask 077 && printf 'Authorization: Bearer %s\n' "$PLATFORM_TOKEN" >"$work/h")
+  if [[ "$1" == grant ]]; then
+    status="$(jq -cn --arg t "$GATE_A_TENANT_ID" --arg u "$GATE_GRANT_HOLDER_USER_ID" \
+        '{data: {type: "platform-admins", attributes: {granteeTenantId: $t, granteeUserId: $u}}}' \
+      | curl -sS -o "$work/body" -w '%{http_code}' --max-time 30 -X POST -H @"$work/h" \
+        -H 'Accept: application/vnd.api+json' -H 'Content-Type: application/vnd.api+json' --data-binary @- \
+        "$PLATFORM_BASE/api/admin/platform-admins")" || status=000
+    id="$(jq -r '.data.id // empty' "$work/body" 2>/dev/null)" || id=""
+    rm -rf "$work"
+    [[ "$status" == 201 && -n "$id" ]] || die "granting the grant holder platform admin answered $status"
+    GRANT_ID="$id"
+  else
+    status="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X DELETE -H @"$work/h" \
+      -H 'Accept: application/vnd.api+json' "$PLATFORM_BASE/api/admin/platform-admins/$GRANT_ID")" || status=000
+    rm -rf "$work"
+    [[ "$status" == 204 ]] || die "revoking the grant holder's platform-admin grant answered $status"
+  fi
 }
 
 # direct_login <true|false>: writes the platform value of identity.direct-login.enabled as the
@@ -335,9 +385,49 @@ case "$suite" in
     export UI_USERNAME="$GATE_A_USERNAME" UI_PASSWORD="$GATE_A_PASSWORD"
     export RELAY_TENANT_BASE_URL="$ORIGIN/$GATE_TENANT_RELAY"
     mint RELAY_TENANT_TOKEN "$GATE_RELAY_TENANT_ISSUER" "$GATE_RELAY_TENANT_USERNAME" GATE_RELAY_TENANT_PASSWORD
-    relay_login="$(cat "$HERE/../../compose/mailpit-relay/auth.test-only.txt")" || die "no relay stand-in login"
+    relay_login="${KN_GATE_RELAY_AUTH:-}"
+    [[ -n "$relay_login" ]] || relay_login="$(cat "$HERE/../../compose/mailpit-relay/auth.test-only.txt")" || die "no relay stand-in login"
+    relay_login="${relay_login%%$'\n'*}"
     export RELAY_USERNAME="${relay_login%%:*}" RELAY_PASSWORD="${relay_login#*:}"
-    export RELAY_MAILPIT_URL="${RELAY_MAILPIT_URL:-http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}}" ;;
+    # Spec p5/23 C3: every optional variable of the suite's cases, so none skips (R3). The platform
+    # admin (the observability backend, the CLI's platform case), tenant A's admin's session token
+    # and the stack's issuer base (the CLI's sign-in), the pinned CLI files (by content: the runner
+    # has no distribution checkout) and the SNS fixture's name and bind on the stack's network.
+    platform
+    export OIDC_ISSUER_BASE="$GATE_ISSUER_BASE"
+    export KN_CLI_PINNED_FILES="${KN_CLI_PINNED_FILES:-${KN_GATE_CLI_PINNED_FILES:-}}"
+    test_cas
+    export RELAY_MAILPIT_URL="${RELAY_MAILPIT_URL:-http://localhost:${KN_DEV_MAILPIT_RELAY_PORT:-8026}}"
+    export SNS_FIXTURE_HOST=sns-fixture SNS_FIXTURE_BIND=0.0.0.0 ;;
+  kn-auth)
+    # acceptance/auth (Phase 5, spec p5/23 C3): tenant A's issuer, API base and admin (also the
+    # code-flow user, with the CLI client without refresh tokens, as kn-identity), its member, tenant
+    # B, the platform admin, the module fixture (p5/01, in the suite's worker as `module-fixture`)
+    # and the test IdP (p5/06, its compose/keycloak.yaml admin literals). The Phase 5 fixture users:
+    # the limited author (CUSTOMIZE_APPLICATION, no MANAGE_USERS), the connected-app delegate
+    # (MANAGE_CONNECTED_APPS, no object grant) and, minted last, the disposable session user whom
+    # the p5/01 case deactivates. The grant holder holds its platform-admin grant only while the
+    # suite runs (below). MAILPIT_URL comes from gate.sh. AUTH_BASE_URL stays unset: the runner
+    # reaches each issuer at its own origin.
+    [[ -n "${GATE_DELEGATE_USERNAME:-}" && -n "${GATE_SESSION_USERNAME:-}" && -n "${GATE_GRANT_HOLDER_USER_ID:-}" && -n "${GATE_LIMITED_USERNAME:-}" ]] \
+      || die "kn-auth needs the Phase 5 users (fixtures.sh with KN_PHASE=5)"
+    unset AUTH_BASE_URL
+    export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" ALLOW_MUTATION=1
+    export OIDC_USERNAME="$GATE_A_USERNAME" OIDC_PASSWORD="$GATE_A_PASSWORD"
+    export OIDC_CLIENT_ID="$GATE_CLI_CLIENT" OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    export TENANT_B_ISSUER="$GATE_B_ISSUER" TENANT_B_API_BASE_URL="$B_BASE"
+    export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
+    export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:${KN_DEV_KEYCLOAK_PORT:-8443}}" KEYCLOAK_ISSUER_ORIGIN=https://keycloak:8443
+    # compose/keycloak.yaml's master-realm admin: test-only literals (test/env.test.mjs compares them).
+    export KEYCLOAK_ADMIN=admin KEYCLOAK_ADMIN_PASSWORD=keycloak-test-only
+    export GRANT_HOLDER_EMAIL="$GATE_GRANT_HOLDER_USERNAME"
+    test_cas
+    admin_a; member; platform
+    mint TENANT_B_TOKEN "$GATE_B_ISSUER" "$GATE_B_USERNAME" GATE_B_PASSWORD
+    mint CUSTOMIZER_TOKEN "$GATE_A_ISSUER" "$GATE_LIMITED_USERNAME" GATE_LIMITED_PASSWORD
+    mint DELEGATE_TOKEN "$GATE_A_ISSUER" "$GATE_DELEGATE_USERNAME" GATE_DELEGATE_PASSWORD
+    mint SESSION_TOKEN "$GATE_A_ISSUER" "$GATE_SESSION_USERNAME" GATE_SESSION_PASSWORD
+    export SESSION_CLIENT_ID="$GATE_TOKEN_CLIENT" ;;
   kn-conformance)
     # acceptance/modules/conformance.sh (spec p4/15 C7): the gate's compose command, through which
     # it runs the kit, and the secret inventory its input fixtures' secrets are registered in. It
@@ -468,6 +558,16 @@ if [[ "$suite" == kn-identity-direct-login-off ]]; then
   "$@" || rc=$?
   trap - TERM INT
   direct_login true
+  exit "$rc"
+fi
+if [[ "$suite" == kn-auth ]]; then
+  # The grant holder's platform-admin grant, for this suite only, and revoked whatever the command did.
+  platform_grant grant
+  trap 'platform_grant revoke; exit 143' TERM INT
+  rc=0
+  "$@" || rc=$?
+  trap - TERM INT
+  platform_grant revoke
   exit "$rc"
 fi
 if [[ "$suite" == kn-probes && ( "$script" == identity-bootstrap.sh || "$script" == identity-sessions.sh ) ]]; then

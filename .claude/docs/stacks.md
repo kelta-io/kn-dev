@@ -429,6 +429,18 @@ install kn-mcp in tenant A on both topologies (`fixtures.sh` step 9). `scripts/s
 No other file runs `lgtm` or sets the endpoint
 (`kn/tests/compose.rs › lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`).
 
+Spec p5/23 C6 → the Phase 5 gate overlays: `compose.p5.gate.yaml` (all-in-one) and
+`compose.split.p5.gate.yaml` (split, layered in place of the shared one by `distribution.py
+stack-files`), each last, close the published ports of `keycloak` and `mailpit-relay` (`lgtm`
+publishes none) and take every committed test-only file those stand-ins and `lgtm` mount by content:
+`keycloak-cert`, `keycloak-key`, `lgtm-tempo`, `mailpit-relay-cert`, `mailpit-relay-key` and
+`mailpit-relay-auth` from `KN_GATE_KEYCLOAK_CERT`, `KN_GATE_KEYCLOAK_KEY`, `KN_GATE_LGTM_TEMPO`,
+`KN_GATE_RELAY_CERT`, `KN_GATE_RELAY_KEY` and `KN_GATE_RELAY_AUTH`, which `scripts/gate.sh` reads
+from the files (a CI runner's daemon cannot see the checkout). The all-in-one overlay also resets
+`kn`'s `sns-fixture` host entry: in the gate the runner container is `sns-fixture` on the stack's
+network. They build nothing and change nothing else
+(`kn/tests/compose.rs › the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_by_content`).
+
 Spec p5/18 C2, C19 → span metrics: `compose/lgtm.yaml` mounts `compose/lgtm/tempo.yaml` (a security
 path) over the image's Tempo config at `/otel-lgtm/tempo-config.yaml`. It keeps the image's
 settings and adds the `span-metrics` processor only: an include filter on `span.kn.entry = true`,

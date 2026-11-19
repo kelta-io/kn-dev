@@ -6,6 +6,8 @@
 # the probe answers 404 while it is false, 400 otherwise. -w prints the status, -o takes the body
 # (stdout without it). A PAT mint (POST …/tokens) answers 201 with the token stub-pat-1 and logs
 # nothing to $STUB_CURL_LOG; with $STUB_PAT_LOG set, it appends "POST <url> <bearer token>" there.
+# kn-auth's platform-admin grant: POST …/api/admin/platform-admins answers 201 with grant g1 and
+# logs "POST <url> <body>"; DELETE …/platform-admins/g1 answers 204 and logs "DELETE <url>".
 set -euo pipefail
 method=GET url="" out=/dev/stdout status=0 headers=()
 while (($#)); do
@@ -44,6 +46,13 @@ case "$method $url" in
     printf 'PATCH %s %s\n' "$url" "$value" >>"$log"
     [[ "$out" == /dev/stdout ]] || printf '{}' >"$out"
     if ((status)); then printf '200'; fi ;;
+  "POST "*/api/admin/platform-admins)
+    printf 'POST %s %s\n' "$url" "$(jq -c .)" >>"$log"
+    printf '%s' '{"data":{"type":"platform-admins","id":"g1"}}' >"$out"
+    if ((status)); then printf '201'; fi ;;
+  "DELETE "*/api/admin/platform-admins/g1)
+    printf 'DELETE %s\n' "$url" >>"$log"
+    if ((status)); then printf '204'; fi ;;
   "POST "*/auth/direct-login)
     printf 'POST %s\n' "$url" >>"$log"
     if [[ "$(cat "$log.state" 2>/dev/null || echo true)" == false ]]; then printf '404'; else printf '400'; fi ;;

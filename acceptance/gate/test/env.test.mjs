@@ -72,6 +72,19 @@ const FIXTURE_VALUES = (overrides = {}) => ({
   FORCED_LOCKOUT_ISSUER: "http://auth.app.localhost:8080/acc-forced-lockout",
   FORCED_LOCKOUT_USERNAME: "acc-forced-lockout@example.test",
   FORCED_LOCKOUT_REDIRECT_URI: "http://127.0.0.1:53682/acc-forced-lockout/auth/callback",
+  LIMITED_USERNAME: "gate-limited@example.test",
+  LIMITED_PASSWORD: "Gate-limited-password-00000000000",
+  TENANT_RELAY: "gate-relay",
+  RELAY_TENANT_ISSUER: "http://auth.app.localhost:8080/gate-relay",
+  RELAY_TENANT_USERNAME: "gate-relay@example.test",
+  RELAY_TENANT_PASSWORD: "Gate-relay-password-0000000000000",
+  DELEGATE_USERNAME: "gate-delegate@example.test",
+  DELEGATE_PASSWORD: "Gate-delegate-password-0000000000",
+  SESSION_USERNAME: "gate-session@example.test",
+  SESSION_PASSWORD: "Gate-session-password-00000000000",
+  GRANT_HOLDER_USERNAME: "gate-grant-holder@example.test",
+  GRANT_HOLDER_USER_ID: "01900000-0000-7000-8000-000000000103",
+  A_TENANT_ID: "01900000-0000-7000-8000-000000000001",
   EXPIRED_A_TOKEN: jwt({ sub: "gate-a@example.test", exp: now() - 600 }),
   EXPIRED_USABLE_AT: String(now() - 400),
   ...overrides,
@@ -404,6 +417,138 @@ describe("env.sh", () => {
     assert.equal("MODULE_ISSUER" in vars, false, "its default is the gate's");
     for (const name of ["NATS_URL", "OIDC_CLIENT_ID", "TENANT_C_BASE_URL", "LIMITED_AUTHOR_TOKEN", "GIT_TENANT_TOKEN", "EDGE_URL", "GATE_A_PASSWORD"]) {
       assert.equal(name in vars, false, name);
+    }
+  });
+
+  test("kn-auth receives its variables and no other suite's (spec p5/23 C3)", async () => {
+    const log = path.join(dir, "auth-curl.log");
+    writeFileSync(log, "");
+    const { code, vars, stderr } = await envOf(split, ["kn-auth"], {
+      KN_SLICES: "p5/01", STUB_CURL_LOG: log, KEYCLOAK_URL: "https://keycloak:8443", AUTH_INSECURE_TLS: "1",
+      AUTH_BASE_URL: "http://elsewhere.example.test", KN_GATE_TEST_CA_BUNDLE: "-----BEGIN CERTIFICATE-----\nstub\n-----END CERTIFICATE-----",
+    });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(vars.OIDC_ISSUER, "http://auth.app.localhost:8080/gate-a");
+    assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test");
+    assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
+    assert.equal(vars.OIDC_PASSWORD, "Gate-a-password-00000000000000000");
+    assert.equal(vars.OIDC_CLIENT_ID, "kn-gate-cli");
+    assert.equal(vars.OIDC_REDIRECT_URI, "http://127.0.0.1:53682/gate-a/auth/callback");
+    assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+    assert.equal(vars.TENANT_B_ISSUER, "http://auth.app.localhost:8080/gate-b");
+    assert.equal(vars.TENANT_B_API_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(claims(vars.CUSTOMIZER_TOKEN).sub, "gate-limited@example.test", "the limited author: CUSTOMIZE_APPLICATION without MANAGE_USERS");
+    assert.equal(claims(vars.DELEGATE_TOKEN).sub, "gate-delegate@example.test");
+    assert.equal(claims(vars.SESSION_TOKEN).sub, "gate-session@example.test");
+    assert.equal(vars.SESSION_CLIENT_ID, "kn-gate-tokens", "the client the session token was minted with");
+    assert.equal(vars.GRANT_HOLDER_EMAIL, "gate-grant-holder@example.test");
+    assert.equal(vars.ALLOW_MUTATION, "1");
+    assert.equal(vars.MODULE_FIXTURE_ORIGIN, "https://module-fixture:8443");
+    assert.equal(vars.KEYCLOAK_URL, "https://keycloak:8443");
+    assert.equal(vars.KEYCLOAK_ISSUER_ORIGIN, "https://keycloak:8443");
+    // compose/keycloak.yaml's admin literals.
+    const keycloak = readFileSync(path.join(GATE_DIR, "..", "..", "compose", "keycloak.yaml"), "utf8");
+    assert.match(keycloak, new RegExp(`KC_BOOTSTRAP_ADMIN_USERNAME: ${vars.KEYCLOAK_ADMIN}\\n`));
+    assert.match(keycloak, new RegExp(`KC_BOOTSTRAP_ADMIN_PASSWORD: ${vars.KEYCLOAK_ADMIN_PASSWORD}\\n`));
+    assert.equal(readFileSync(vars.NODE_EXTRA_CA_CERTS, "utf8").includes("stub"), true, "the bundle by content");
+    assert.equal((statSync(vars.NODE_EXTRA_CA_CERTS).mode & 0o777).toString(8), "600");
+    // The grant holder holds the grant only around the command (the session tokens' mint is last).
+    const calls = readFileSync(log, "utf8").trim().split("\n");
+    assert.equal(calls.length, 2, calls.join("\n"));
+    assert.match(calls[0], /^POST http:\/\/app\.localhost:8080\/dev\/api\/admin\/platform-admins /);
+    assert.deepEqual(JSON.parse(calls[0].slice(calls[0].indexOf("{"))).data.attributes,
+      { granteeTenantId: "01900000-0000-7000-8000-000000000001", granteeUserId: "01900000-0000-7000-8000-000000000103" });
+    assert.equal(calls[1], "DELETE http://app.localhost:8080/dev/api/admin/platform-admins/g1");
+    for (const name of ["KN_SLICES", "AUTH_INSECURE_TLS", "AUTH_BASE_URL", "NATS_URL", "TENANT_B_BASE_URL", "RELAY_TENANT_TOKEN", "API_PAT", "LIMITED_AUTHOR_TOKEN", "GATE_A_PASSWORD"]) {
+      assert.equal(name in vars, false, name);
+    }
+  });
+
+  test("kn-auth: a failed command keeps its exit code and the grant is revoked", async () => {
+    const log = path.join(dir, "auth-fail-curl.log");
+    writeFileSync(log, "");
+    const { code } = await envOf(split, ["kn-auth"], { STUB_CURL_LOG: log }, ["false"]);
+    assert.equal(code, 1);
+    assert.match(readFileSync(log, "utf8"), /^DELETE .*\/platform-admins\/g1$/m);
+  });
+
+  test("kn-auth refuses fixtures without the Phase 5 users", async () => {
+    const bare = fixturesFile(tempDir("kn-gate-env-"), FIXTURE_VALUES({ DELEGATE_USERNAME: "" }));
+    const { code, stderr } = await envOf(bare, ["kn-auth"]);
+    assert.equal(code, 1);
+    assert.match(stderr, /kn-auth needs the Phase 5 users/);
+    rmSync(path.dirname(bare), { recursive: true, force: true });
+  });
+
+  test("kn-platform-modules receives every optional variable of its cases (spec p5/23 C3)", async () => {
+    const pinned = JSON.stringify({ "linux-x64": { sha256: "0".repeat(64), size: 1 } });
+    const { code, vars, stderr } = await envOf(split, ["kn-platform-modules"], {
+      KN_GATE_RELAY_AUTH: "relay-user:relay-pass\n", KN_GATE_CLI_PINNED_FILES: pinned,
+      RELAY_MAILPIT_URL: "http://mailpit-relay:8025", KN_GATE_TEST_CA_BUNDLE: "stub-bundle",
+    });
+    assert.equal(code, 0, stderr);
+    assert.equal(vars.API_BASE_URL, `${ORIGIN}/gate-a`);
+    assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test");
+    assert.equal(vars.API_PAT, "stub-pat-1");
+    assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
+    assert.equal(vars.TENANT_B_BASE_URL, `${ORIGIN}/gate-b`);
+    assert.equal(claims(vars.TENANT_B_TOKEN).sub, "gate-b@example.test");
+    assert.equal(vars.PLATFORM_BASE_URL, `${ORIGIN}/dev`);
+    assert.equal(claims(vars.PLATFORM_TOKEN).sub, "admin@example.test");
+    assert.equal(vars.OIDC_ISSUER_BASE, "http://auth.app.localhost:8080");
+    assert.equal(vars.KN_CLI_PINNED_FILES, pinned);
+    assert.equal(vars.RELAY_TENANT_BASE_URL, `${ORIGIN}/gate-relay`);
+    assert.equal(claims(vars.RELAY_TENANT_TOKEN).sub, "gate-relay@example.test");
+    assert.equal(vars.RELAY_USERNAME, "relay-user");
+    assert.equal(vars.RELAY_PASSWORD, "relay-pass");
+    assert.equal(vars.RELAY_MAILPIT_URL, "http://mailpit-relay:8025");
+    assert.equal(vars.SNS_FIXTURE_HOST, "sns-fixture");
+    assert.equal(vars.SNS_FIXTURE_BIND, "0.0.0.0");
+    assert.equal(readFileSync(vars.NODE_EXTRA_CA_CERTS, "utf8"), "stub-bundle\n");
+    assert.equal(vars.UI_BASE_URL, ORIGIN);
+    assert.equal(vars.UI_USERNAME, "gate-a@example.test");
+    for (const name of ["KN_SLICES", "CUSTOMIZER_TOKEN", "DELEGATE_TOKEN", "SESSION_TOKEN", "KEYCLOAK_ADMIN", "GATE_A_PASSWORD"]) {
+      assert.equal(name in vars, false, name);
+    }
+    const allInOneRun = await envOf(allInOne, ["kn-platform-modules"], { KN_GATE_RELAY_AUTH: "u:p" });
+    assert.equal(allInOneRun.code, 0, allInOneRun.stderr);
+    assert.equal(allInOneRun.vars.OIDC_ISSUER_BASE, "http://localhost:8080/auth");
+  });
+
+  test("no kn-auth or kn-platform-modules case reads an optional variable the gate leaves unset (R3)", async () => {
+    // Every optional() name in each suite's support/ and tests/ against the mapping. AUTH_INSECURE_TLS
+    // is the local self-signed escape (the gate trusts the bundle instead), and the tuning knobs keep
+    // their defaults.
+    const tuning = new Set(["AUTH_INSECURE_TLS", "SETTLE_MS", "MAIL_TIMEOUT_MS", "REVOCATION_BOUND_MS", "RELAY_HOST", "RELAY_PORT", "RELAY_BLOCKED_HOST", "SNS_FIXTURE_PORT", "SNS_FIXTURE_CERTS", "AUTH_BASE_URL"]);
+    // From gate.sh, not env.sh.
+    const fromGate = new Set(["MAILPIT_URL", "KN_PHASE"]);
+    const runs = {
+      "kn-auth": await envOf(split, ["kn-auth"], { STUB_CURL_LOG: path.join(dir, "r3-curl.log"), KN_GATE_TEST_CA_BUNDLE: "x" }),
+      "kn-platform-modules": await envOf(split, ["kn-platform-modules"], { KN_GATE_RELAY_AUTH: "u:p", KN_GATE_CLI_PINNED_FILES: "{}", KN_GATE_TEST_CA_BUNDLE: "x" }),
+    };
+    for (const [suite, dirName] of [["kn-auth", "auth"], ["kn-platform-modules", "platform-modules"]]) {
+      assert.equal(runs[suite].code, 0, runs[suite].stderr);
+      const root = path.join(GATE_DIR, "..", dirName);
+      const names = new Set();
+      const walk = (folder) => {
+        for (const entry of readdirSync(folder, { withFileTypes: true })) {
+          const full = path.join(folder, entry.name);
+          if (entry.isDirectory()) walk(full);
+          else if (/\.ts$/.test(entry.name)) {
+            for (const m of readFileSync(full, "utf8").matchAll(/(?:optional|authOptional|required)\(['"]([A-Z][A-Z0-9_]*)['"]/g)) names.add(m[1]);
+          }
+        }
+      };
+      walk(path.join(root, "support"));
+      walk(path.join(root, "tests"));
+      for (const name of names) {
+        if (tuning.has(name) || fromGate.has(name)) continue;
+        assert.ok(name in runs[suite].vars, `${suite}: ${name} is read and not set`);
+      }
     }
   });
 

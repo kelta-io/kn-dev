@@ -372,6 +372,28 @@ cmd_run() {
     export KN_GATE_TEST_CA_BUNDLE
     content_env+=(-e KN_GATE_TEST_CA_BUNDLE)
   fi
+  # Phase 5 (spec p5/23 C6): the committed test-only files the Phase 5 stand-ins mount, by content
+  # for compose.p5.gate.yaml and compose.split.p5.gate.yaml (Keycloak's leaf and key, LGTM's Tempo
+  # config, the relay stand-in's leaf, key and login), and the pinned CLI files for the CLI cases
+  # (C3: the runner has no distribution checkout). The keys are committed test files, not run secrets.
+  if ((PHASE >= 5)); then
+    local variable source content
+    for variable in KN_GATE_KEYCLOAK_CERT=compose/keycloak/certs/keycloak.test-only.pem \
+        KN_GATE_KEYCLOAK_KEY=compose/keycloak/certs/keycloak-key.test-only.pem \
+        KN_GATE_LGTM_TEMPO=compose/lgtm/tempo.yaml \
+        KN_GATE_RELAY_CERT=compose/mailpit-relay/certs/mailpit-relay.test-only.pem \
+        KN_GATE_RELAY_KEY=compose/mailpit-relay/certs/mailpit-relay-key.test-only.pem \
+        KN_GATE_RELAY_AUTH=compose/mailpit-relay/auth.test-only.txt; do
+      source="${variable#*=}" variable="${variable%%=*}"
+      content="$(cat "$ROOT/$source")" || die "cannot read $source" 2
+      printf -v "$variable" '%s' "$content"
+      export "${variable?}"
+      content_env+=(-e "$variable")
+    done
+    KN_GATE_CLI_PINNED_FILES="$(dist get images.kn-cli.files)" || die "distribution pins no kn-cli files" 2
+    export KN_GATE_CLI_PINNED_FILES
+    content_env+=(-e KN_GATE_CLI_PINNED_FILES)
+  fi
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
@@ -439,6 +461,13 @@ cmd_run() {
   local runner_net=()
   if ((PHASE >= 4)); then
     runner_net+=(--network-alias module-fixture --add-host module-ui.localhost:127.0.0.1)
+  fi
+  # Phase 5 (spec p5/23 C4): kn-notify fetches the SNS fixture, which the platform-modules suite's
+  # worker runs in this container, as `sns-fixture` on the stack's network; the suites reach Keycloak
+  # and the relay stand-in's Mailpit API there too.
+  if ((PHASE >= 5)); then
+    runner_net+=(--network-alias sns-fixture)
+    phase_env+=(-e KEYCLOAK_URL=https://keycloak:8443 -e RELAY_MAILPIT_URL=http://mailpit-relay:8025)
   fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"
   edge="$(edge_service "$topology")"

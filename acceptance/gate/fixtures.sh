@@ -33,6 +33,11 @@
 #      the newest version, spec p5/16 N20), planned then applied with the
 #      plan's digest as tenant A's admin; nothing is written when it is installed. Both
 #      topologies run kn-mcp (spec p5/23 C5), so a stack that offers no kn-mcp version fails here.
+#  10. Phase 5 (spec p5/23 C3, C7): tenant A's connected-app delegate (a profile of its own with
+#      API_ACCESS and MANAGE_CONNECTED_APPS, no object grant), a disposable session user and the
+#      grant holder (both Standard User), each with a password; tenant A's id, for the grant
+#      ./env.sh kn-auth gives the grant holder while that suite runs. Before step 1 it waits for
+#      the Phase 5 stand-ins (Keycloak, LGTM and, on split, kn-mcp and kn-observability).
 #
 # KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
@@ -59,6 +64,9 @@
 # failed step leaves no file and exits 1.
 #
 # Environment:
+#   KN_GATE_STAND_IN_READY Phase 5: the URLs to wait for before step 1 (default Keycloak's
+#                          /health/ready, LGTM's three readiness paths and, on split, kn-mcp's and
+#                          kn-observability's liveness); KN_GATE_STAND_IN_READY_SECONDS (300).
 #   KN_GATE_TOPOLOGY       required. all-in-one or split.
 #   KN_GATE_COMPOSE        required. The stack's compose command, as the runner container runs it
 #                          ("docker compose -p kn-gate-<topology> -f … -f …").
@@ -122,6 +130,13 @@ MINIMUM_EMAIL=gate-minimum@example.test
 SECOND_EMAIL=gate-second-admin@example.test
 PORTAL_EMAIL=gate-portal@example.test
 LIMITED_EMAIL=gate-limited@example.test
+# Phase 5 (spec p5/23 C3, C7): the connected-app delegate, the disposable session user and the
+# grant holder (acceptance/auth DELEGATE_TOKEN, SESSION_TOKEN, GRANT_HOLDER_EMAIL), and the
+# delegate's profile.
+DELEGATE_EMAIL=gate-delegate@example.test
+DELEGATE_PROFILE="Gate connected-app delegate"
+SESSION_EMAIL=gate-session@example.test
+GRANT_HOLDER_EMAIL=gate-grant-holder@example.test
 TOKEN_CLIENT=kn-gate-tokens
 EXPIRING_CLIENT=kn-gate-expiring
 CLI_CLIENT=kn-gate-cli
@@ -428,6 +443,20 @@ if ((KN_PHASE >= 4)); then
   wait_ready "$ready_seconds" "${module_ready[@]}"
 fi
 
+if ((KN_PHASE >= 5)); then
+  # Spec p5/23 C7: the Phase 5 stand-ins answer before any fixture. kn-mcp's and kn-observability's
+  # probe listener serves kn-service's health, not kn-module's /livez (spec §9, PR 1).
+  stand_ins="http://keycloak:9000/health/ready http://lgtm:3200/ready http://lgtm:3100/ready http://lgtm:9090/-/ready"
+  if [[ "$KN_GATE_TOPOLOGY" == split ]]; then
+    stand_ins+=" http://kn-mcp:8081/actuator/health/liveness http://kn-observability:8081/actuator/health/liveness"
+  fi
+  read -r -a stand_in_ready <<<"${KN_GATE_STAND_IN_READY-$stand_ins}"
+  stand_in_seconds="${KN_GATE_STAND_IN_READY_SECONDS:-300}"
+  [[ "$stand_in_seconds" =~ ^[0-9]+$ ]] || die "KN_GATE_STAND_IN_READY_SECONDS must be a number of seconds"
+  step "the Phase 5 stand-ins' readiness: ${stand_in_ready[*]}"
+  wait_ready "$stand_in_seconds" "${stand_in_ready[@]}"
+fi
+
 # --- 1. the platform admin ---------------------------------------------------------------------
 
 step "first access: the platform admin"
@@ -637,6 +666,34 @@ if ((KN_PHASE >= 5)); then
   fi
 fi
 
+# --- 10. the Phase 5 users ----------------------------------------------------------------------
+
+DELEGATE_USERNAME='' DELEGATE_PASSWORD='' SESSION_USERNAME='' SESSION_PASSWORD=''
+GRANT_HOLDER_USERNAME='' GRANT_HOLDER_USER_ID='' A_TENANT_ID=''
+if ((KN_PHASE >= 5)); then
+  step "tenant $TENANT_A: the connected-app delegate, a disposable session user and the grant holder"
+  status="$(api a "$WORK/profile" POST "$A_BASE" /api/profiles "$(jq -cn --arg n "$DELEGATE_PROFILE" \
+    '{data: {type: "profiles", attributes: {name: $n, description: "kn-dev gate: MANAGE_CONNECTED_APPS without object grants (spec p5/23 C3)"}}}')")"
+  [[ "$status" == 201 ]] || die "creating the profile $DELEGATE_PROFILE answered $status $(errors_of "$WORK/profile")"
+  delegate_profile="$(jq -r '.data.id // empty' "$WORK/profile")"
+  [[ -n "$delegate_profile" ]] || die "the profile answer holds no id"
+  for permission in API_ACCESS MANAGE_CONNECTED_APPS; do
+    status="$(api a "$WORK/grant" POST "$A_BASE" /api/profile-system-permissions "$(jq -cn --arg p "$delegate_profile" --arg n "$permission" \
+      '{data: {type: "profile-system-permissions", attributes: {permissionName: $n}, relationships: {profileId: {data: {type: "profiles", id: $p}}}}}')")"
+    [[ "$status" == 201 ]] || die "granting $permission to $DELEGATE_PROFILE answered $status $(errors_of "$WORK/grant")"
+  done
+  tenant_user DELEGATE "$DELEGATE_EMAIL" "$DELEGATE_PROFILE"
+  tenant_user SESSION "$SESSION_EMAIL" "Standard User"
+  tenant_user GRANT_HOLDER "$GRANT_HOLDER_EMAIL" "Standard User"
+  # Tenant A's id, as the platform admin reads it (the grant names the grantee's tenant). A token of
+  # the gate's own client, which keeps no refresh token.
+  token platform5 "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$TOKEN_CLIENT"
+  status="$(api platform5 "$WORK/tenants" GET "$PLATFORM_BASE" /api/admin/tenants)"
+  [[ "$status" == 200 ]] || die "GET the tenants answered $status $(errors_of "$WORK/tenants")"
+  A_TENANT_ID="$(jq -r --arg s "$TENANT_A" '[.data[]? | select(.attributes.slug == $s)][0].id // empty' "$WORK/tenants")"
+  [[ -n "$A_TENANT_ID" ]] || die "the platform lists no tenant $TENANT_A"
+fi
+
 # --- the file ----------------------------------------------------------------------------------
 
 step "writing $KN_GATE_SECRETS"
@@ -644,6 +701,8 @@ step "writing $KN_GATE_SECRETS"
 later=()
 ((KN_PHASE < 3)) || later+=(TENANT_GIT GIT_ISSUER GIT_USERNAME GIT_PASSWORD)
 ((KN_PHASE < 5)) || later+=(TENANT_RELAY RELAY_TENANT_ISSUER RELAY_TENANT_USERNAME RELAY_TENANT_PASSWORD)
+((KN_PHASE < 5)) || later+=(DELEGATE_USERNAME DELEGATE_PASSWORD SESSION_USERNAME SESSION_PASSWORD
+  GRANT_HOLDER_USERNAME GRANT_HOLDER_USER_ID A_TENANT_ID)
 {
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \

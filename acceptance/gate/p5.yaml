@@ -1,0 +1,126 @@
+# The Phase 5 gate cases (kn-dev spec p5/23, C1). The cumulative list: every entry of p4.yaml in
+# its order, with KN_PHASE=5 and KN_SLICES unset, then the Phase 5 suites (C2, C3). Spec p5/23 §10
+# PR 3 adds the new conformance targets (C9), the OIDF plans (C8) and the CLI and MCP smokes (C10,
+# C11). No gate has passed since Phase 2 (specs p3/16 §9, p4/15; docs/history.md), so this list is
+# the first passing proof of every Phase 3, 4 and 5 case.
+# Read by kn-dev's scripts/gate.sh (KN_GATE_PHASE=5, through `verdict.mjs plan --list`) and by
+# verdict.mjs. Schema: schema/gate-list.schema.json; check with
+# `node acceptance/gate/verdict.mjs validate --list acceptance/gate/p5.yaml`.
+#
+# The rules are p1.yaml's (R1–R5): a gate case must pass on its first and only attempt; a skip, a
+# retry or a missing case fails the run. A case tagged for a slice of Phase 6 or later is out by
+# rule. Every other exclusion needs Craig's OK: `status: proposed` waits for it, and the gate
+# cannot pass while a run's list holds one. Craig, 2026-11-19 (spec p5/23 Q1–Q2): up to three
+# diagnostic runs, then the pair; every Phase 4 open failure is fixed, none excluded.
+#
+# `cases` is what `playwright test --list` names for the entry with KN_PHASE=5, KN_SLICES unset
+# and the entry's grep: `node acceptance/gate/verdict.mjs counts --list acceptance/gate/p5.yaml`
+# (each suite installed) prints the right numbers; kn-dev's acceptance workflow checks them. A
+# slice that adds or removes a Phase 5 case moves kn-auth's or kn-platform-modules' count in its
+# own PR.
+#
+# A fix to p4.yaml is carried here. Phase 5 fixtures add the connected-app delegate, the
+# disposable session user and the grant holder, and wait for the Phase 5 stand-ins (fixtures.sh
+# with KN_PHASE=5); gate.sh gives the runner container the network alias `sns-fixture` too, so the
+# SNS fixture the platform-modules suite's worker runs is the host kn-notify fetches from.
+schema: 1
+phase: 5
+topologies: [all-in-one, split]
+env: { KN_PHASE: "5" }                 # KN_SLICES must be unset (R8): the schema refuses it here
+suites:                                # in run order
+  # 3600 s: its cases take about 2050 s and the suite about 2400 s, and gate run 43640217369 cut
+  # it off at 584 of 592 at the old 2400 s.
+  - { id: kn-api,      dir: acceptance/api,      cases: 592, timeout: 3600 }
+  - { id: kn-edge,     dir: acceptance/edge,     cases: 85,  timeout: 1200 }
+  - { id: kn-identity, dir: acceptance/identity, grepInvert: "@direct-login-off", cases: 147, timeout: 1800 }
+  # The gate stacks have direct login on; this pass turns the platform setting off around the one
+  # case that needs it off, and back on (env.sh).
+  - { id: kn-identity-direct-login-off, dir: acceptance/identity, grep: "@direct-login-off", cases: 1, timeout: 600 }
+  - { id: kn-platform, dir: acceptance/platform, cases: 125, timeout: 1800 }
+  - { id: kn-metadata-contract, dir: acceptance/metadata-contract, cases: 69, timeout: 1800 }
+  - { id: kn-authz,    dir: acceptance/authz,    cases: 167, timeout: 1800 }
+  - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
+  - { id: kn-config,   dir: acceptance/config,   cases: 93, timeout: 2400 }
+  - { id: kn-ui,       dir: acceptance/ui,       cases: 182, timeout: 3300 }   # its globalTimeout is 50 min
+  - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views", cases: 146, timeout: 3300 }
+  # Admin as views (p2/41) mutates and resets the shared setup rows: a pass of its own, after the
+  # rest of the suite, as the limited author (LIMITED_AUTHOR_TOKEN) and tenant A's admin.
+  - { id: kn-ui-runtime-admin, dir: acceptance/ui-runtime, fixture: kn-ui-runtime, grep: "P2\\.41 admin as views", cases: 36, timeout: 1800 }
+  - id: kn-probes
+    dir: acceptance/platform
+    probes:
+      package-rows.sh: 12
+      provisioning.sh: 7
+      reconcile.sh: 5
+      user-tables.sh: 11
+      identity-bootstrap.sh: 13
+      identity-startup.sh: 11
+      identity-sessions.sh: 1
+  - { id: kn-sdk-node, dir: acceptance/sdk-node, probes: { sdk-node.sh: 1 } }
+  - { id: settings-propagation, dir: acceptance/platform, probes: { settings-propagation.sh: 3 }, topologies: [all-in-one] }
+  - { id: edge-lifecycle, dir: acceptance/platform, probes: { edge-lifecycle.sh: 3 }, env: { CASES: lifecycle }, topologies: [split] }
+  # Phase 3 (spec p3/16 C1, C2): scheduled jobs, flows, approvals, the vault, webhooks and the git
+  # connector against the GitHub stand-in; its browser cases sign in as the shell does.
+  - { id: kn-automation, dir: acceptance/automation, cases: 264, timeout: 3600 }
+  # Phase 4 (spec p4/15 C1, C2): the module host. Its browser cases sign in as the shell does; the
+  # module fixture runs in the suite's one worker.
+  - { id: kn-modules, dir: acceptance/modules, cases: 353, timeout: 3600 }
+  # The conformance kit against each module target (spec p4/15 C7, D3): the stub's main and
+  # wasm-only versions and kn-billing, each started to trust the kit. The count is the sum of the
+  # targets' expected passes (acceptance/modules/conformance/*.json): 54 + 4 + 48.
+  - { id: kn-conformance, dir: acceptance/modules, probes: { conformance.sh: 108 } }
+  # kn-notify, a native module, against its conformance replica (C6): split only, since the
+  # all-in-one stack's core keeps its internal API on kn's loopback. Expected passes:
+  # acceptance/modules/conformance/kn-notify.json.
+  - { id: kn-conformance-notify, dir: acceptance/modules, probes: { conformance-notify.sh: 35 }, topologies: [split] }
+  # Phase 5 (spec p5/23 C1–C3): identity (slices 01–11), then notify, kn-mcp, kn-observability
+  # and kn-cli (slices 12–22). One worker each; budgets from C12 until a diagnostic measures them.
+  - { id: kn-auth, dir: acceptance/auth, cases: 335, timeout: 5400 }
+  - { id: kn-platform-modules, dir: acceptance/platform-modules, cases: 302, timeout: 5400 }
+
+exclude:
+  # Approved for Phase 1 (p1.yaml) and still true of the topologies.
+  - case: "acceptance/ui/tests/shell/security.spec.ts › * › sign-in works with the issuer on its own origin"
+    topologies: [all-in-one]
+    why: "needs the issuer on its own origin; the all-in-one stack serves it under /auth of the app origin"
+  - case: "acceptance/platform/edge-lifecycle.sh › *"
+    topologies: [all-in-one]
+    why: "the lifecycle group stops core alone; the all-in-one kn starts the edge and core together"
+  - case: "acceptance/platform/edge-lifecycle.sh › a direct connection is refused when PROXY is required"
+    why: "the PROXY group (CASES=proxy) needs an edge with KN_EDGE_PROXY_PROTOCOL=required behind a trusted sender, the homelab front (spec §4); kn-edge's framing tests cover it"
+  - case: "acceptance/platform/edge-lifecycle.sh › the health listener answers without PROXY"
+    why: "the PROXY group (CASES=proxy), as above"
+  - case: "acceptance/modules/conformance-notify.sh › *"
+    topologies: [all-in-one]
+    why: "kn-notify's conformance replica runs on split only: the all-in-one stack's core keeps its internal API on kn's loopback, out of a second kn-notify's reach (spec p4/15 C6)"
+  - case: "acceptance/platform/settings-propagation.sh › *"
+    topologies: [split]
+    why: "needs each replica's own edge (spec X1); on split every gate case runs against two core replicas instead"
+
+  # Phase 1 cases that Phase 2 supersedes on purpose: each skips from KN_PHASE=2. Carried from the
+  # implemented-platform-cohort milestone; Craig accepted them on 2026-11-07 (spec Q1).
+  - case: "acceptance/api/tests/router-golden.spec.ts › *"
+    why: "the goldens are Phase 1 shapes, which slice p2/40 (JSON:API 1.1) drops on purpose, so every case skips once it is built; record-crud, list-query, records and jsonapi-conformance cover the jobs they pinned"
+  - case: "acceptance/api/tests/list-query.spec.ts › P1.08 list query (Kelta Next) › include is 400 in Phase 1"
+    why: "slice p2/03 serves include, so this Phase 1 case skips; list-query and jsonapi-conformance cover include"
+  - case: "acceptance/api/tests/me.spec.ts › /api/me on Kelta Next › Phase 1 object and field permissions are empty"
+    why: "Phase 2 fills these permissions, so this Phase 1 case skips; acceptance/authz covers them"
+  - case: "acceptance/api/tests/system-collections.spec.ts › read-only system collections › profile-system-permissions is read-only"
+    why: "slice p2/04 makes grants editable, so this Phase 1 case skips; acceptance/authz covers who may write them"
+  - case: "acceptance/api/tests/system-collections.spec.ts › read-only system collections › profiles is read-only in Phase 1"
+    why: "Phase 2 lifts the read-only flag on profiles, so this Phase 1 case skips; acceptance/authz covers profile writes"
+
+timeouts:                              # seconds, except run
+  run: 540                             # spec p5/23 C12: Phase 4's measured ~210 min plus Phase 5's estimate, plus 50 %
+  job: 72000
+  preflight: 300
+  pull: 900
+  build: 1200
+  leftover: 300
+  up: 900                              # Keycloak and LGTM join the stack
+  digests: 120
+  fixtures: 1200                       # C7's users and waits
+  probe: 600                           # PR 3 raises it to 2400 for the OIDF plans (C8)
+  verdict: 120
+  teardown: 300
+  report: 900
