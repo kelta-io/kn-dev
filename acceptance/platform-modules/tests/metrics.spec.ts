@@ -15,6 +15,7 @@ import { admin, call, expectError, member, need, raw, resourcesOf, show, until }
 import { signIn, test, uiPath } from '../support/browser';
 import {
   METRICS,
+  METRICS_WAIT_MS,
   endpoints,
   num,
   series,
@@ -127,7 +128,7 @@ test.describe('P5.18 metrics summary', forSlice('p5/18'), () => {
 
   test('an unknown parameter is refused', async ({ request }) => {
     for (const parameter of ['filter[tenant]', 'metric', 'step']) {
-      expectParameterError(await summary(request, admin, { [parameter]: 'x' }), 400, 'INVALID_QUERY_PARAMETER', parameter);
+      expectParameterError(await summary(request, admin, { [parameter]: 'x' }), 400, 'INVALID_QUERY', parameter);
     }
   });
 });
@@ -253,7 +254,7 @@ test.describe('P5.18 metric endpoints', forSlice('p5/18'), () => {
       expect([...values].sort((a, b) => b - a)).toEqual(values);
     }
     for (const sort of ['tenant', '-startedAt', 'requests,p95']) {
-      expectParameterError(await endpoints(request, admin, { sort }), 400, 'INVALID_QUERY_PARAMETER', 'sort');
+      expectParameterError(await endpoints(request, admin, { sort }), 400, 'INVALID_QUERY', 'sort');
     }
   });
 
@@ -310,24 +311,48 @@ test.describe('P5.18 metrics isolation', forSlice('p5/18'), () => {
   test("another tenant's requests are never counted", async ({ request }) => {
     const b = need(tenantB, 'needs TENANT_B_BASE_URL and TENANT_B_TOKEN');
     const start = Date.now() - 60_000;
-    // Anonymous HEAD requests on tenant B's API: the edge answers 401 for B, and almost nothing else
-    // sends HEAD to tenant A, so tenant A's HEAD count stays below B's.
-    for (let i = 0; i < 40; i++) {
+    const params = () => ({ ...since(start), 'filter[method]': 'HEAD', 'page[size]': 100 });
+    const aBefore = totalRequests(await endpoints(request, admin, params()));
+    // Anonymous HEAD requests on tenant B's API: the edge answers 401 for B. Almost nothing else
+    // sends HEAD to tenant A, so tenant A's HEAD count must not rise by B's burst.
+    const burst = 40;
+    for (let i = 0; i < burst; i++) {
       const result = await raw(request, 'HEAD', `${b.base}${PROBE}`);
       expect(result.status).toBe(401);
     }
-    const params = () => ({ ...since(start), 'filter[method]': 'HEAD', 'page[size]': 100 });
     const bLast = await until(
       () => endpoints(request, b, params()),
-      (result) => result.status === 200 && totalRequests(result) > 0,
-      150_000,
+      (result) => result.status === 200 && totalRequests(result) >= burst / 2,
+      METRICS_WAIT_MS,
     );
     const bCount = totalRequests(bLast);
-    expect(bCount, show(bLast)).toBeGreaterThan(0);
-    const aCount = totalRequests(await endpoints(request, admin, params()));
-    expect(aCount).toBeLessThan(bCount);
+    expect(bCount, show(bLast)).toBeGreaterThanOrEqual(burst / 2);
+    const aAfter = totalRequests(await endpoints(request, admin, params()));
+    expect(aAfter - aBefore).toBeLessThan(burst / 2);
     const aSummary = summaryOf(await summary(request, admin, { ...since(start), 'filter[method]': 'HEAD' }));
-    expect(num(aSummary, 'requests')).toBeLessThan(bCount);
+    expect(num(aSummary, 'requests')).toBeLessThan(aBefore + burst / 2);
+    const aSeries = await series(request, admin, { ...since(start), 'filter[metric]': 'requests', 'filter[method]': 'HEAD' });
+    expect(aSeries.status, show(aSeries)).toBe(200);
+    const step = Number(resourcesOf(aSeries)[0].attributes.stepSeconds);
+    const points = resourcesOf(aSeries)[0].attributes.points as { value: number | null }[];
+    const counted = points.reduce((sum, point) => sum + (point.value ?? 0) * step, 0);
+    expect(counted).toBeLessThan(aBefore + burst / 2);
+  });
+
+  test('requests to no tenant are never counted', async ({ request }) => {
+    const start = Date.now() - 60_000;
+    const params = () => ({ ...since(start), 'filter[method]': 'HEAD', 'page[size]': 100 });
+    const before = totalRequests(await endpoints(request, admin, params()));
+    // A slug no tenant has: the edge resolves no tenant, so its entry spans carry none (spec p5/17 C2).
+    const unknown = admin.base.replace(/\/[^/]+$/, `/kn-no-tenant-${Date.now().toString(36)}`);
+    const burst = 40;
+    for (let i = 0; i < burst; i++) await raw(request, 'HEAD', `${unknown}${PROBE}`);
+    // Give the generator the time it takes to count tenant A's own requests in the cases above.
+    const { result } = await traced(request, admin, PROBE);
+    expect(result.status, show(result)).toBe(200);
+    await waitForSummary(request, admin, () => since(start), 'requests', 1);
+    const after = totalRequests(await endpoints(request, admin, params()));
+    expect(after - before).toBeLessThan(burst / 2);
   });
 
   test('a member without the permission is refused', async ({ request }) => {
@@ -383,7 +408,7 @@ test.describe('P5.18 metrics settings', forSlice('p5/18'), () => {
     const hidden = await call(request, admin, 'GET', '/api/admin/settings/observability.metrics.query-url');
     expect(hidden.status, show(hidden)).toBe(404);
     const operator = need(platformAdmin, 'needs PLATFORM_BASE_URL and PLATFORM_TOKEN');
-    const listed = await call(request, operator, 'GET', '/api/admin/settings?filter%5Bcategory%5D%5Beq%5D=observability&page%5Bsize%5D=100');
+    const listed = await call(request, operator, 'GET', '/api/admin/settings?filter%5Bcategory%5D%5Beq%5D=observability');
     expect(listed.status, show(listed)).toBe(200);
     const keys = resourcesOf(listed).map((row) => String(row.attributes.key ?? row.id));
     for (const key of [

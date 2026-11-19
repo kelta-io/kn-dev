@@ -16,7 +16,7 @@ their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11
 | File | Spec |
 |---|---|
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
-| `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (28 cases) |
+| `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
 | `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
