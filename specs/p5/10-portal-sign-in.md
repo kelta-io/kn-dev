@@ -1,8 +1,8 @@
 # P5.10 — Portal sign-in: invites and magic links (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). Q1 and Q2 are taken as recommended under that instruction (§5). 🔵 Built, in
-> review (2026-11-18; one kn-dev PR, waiting on Craig's review; §10 records the build's departures).
+> drafted 2026-11-17). Q1 and Q2 are taken as recommended under that instruction (§5). ✅ Built
+> (2026-11-19, [#665](https://github.com/kelta-io/kn-dev/pull/665); §10 records the build's departures).
 > **Security slice**: the reviewer bot reviews this spec on
 > its PR, and §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`;
 > kn-shell `src/auth/**` and `src/boot/**`; kn-core's `crates/core-authz/` for the view admission

@@ -1,6 +1,6 @@
 # P5.03 — Password recovery and email verification (security)
 
-> **Status:** 🔵 Built, in review (2026-11-18; spec reviewed by Craig, 2026-11-17: "approve
+> **Status:** ✅ Built (2026-11-19, [#666](https://github.com/kelta-io/kn-dev/pull/666); spec reviewed by Craig, 2026-11-17: "approve
 > everything and continue on the plan"). Q1 is taken as recommended under that instruction (§5).
 > What the build changed in this spec is in §10. **Security slice**: the reviewer bot reviews this spec on its PR, and
 > §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
