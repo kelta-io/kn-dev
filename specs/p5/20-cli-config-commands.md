@@ -1,6 +1,6 @@
 # P5.20 — kn-cli configuration commands: `kelta config <type> list|get|schema|apply|delete`
 
-> **Status:** 🔵 Building (since 2026-11-17). 🟡 Spec reviewed (Craig, 2026-11-17: "approve
+> **Status:** ✅ Built (2026-11-18; [#652](https://github.com/kelta-io/kn-dev/pull/652)). 🟡 Spec reviewed (Craig, 2026-11-17: "approve
 > everything and continue on the plan"; drafted 2026-11-17). Not a security slice: it adds no path to rule 10. Its kn-core
 > change extends the plan/apply engine of spec p2/31, which already runs every config write.
 > **Repos:** kn-cli, kn-core, kn-protocol, kn-dev (`acceptance/platform-modules/`) · **Extractor

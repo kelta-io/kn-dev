@@ -1,6 +1,6 @@
 # P5.14 — kn-mcp: server, record and schema tools, resources
 
-> **Status:** 🟢 Built (2026-11-18; the implementer's calls are §3 → Implementation design calls).
+> **Status:** ✅ Built (2026-11-18; [#653](https://github.com/kelta-io/kn-dev/pull/653); the implementer's calls are §3 → Implementation design calls).
 > Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan"; drafted
 > 2026-11-17). Q1–Q3 are decided as recommended under that approval (§5). The split stack's
 > kn-mcp services land with its first image pin (design call 18); the acceptance cases have not
