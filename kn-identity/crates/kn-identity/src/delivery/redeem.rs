@@ -20,10 +20,21 @@ use kn_config::Secret;
 use kn_db::TenantId;
 use tokio::time::Instant;
 
+/// A committed password set.
+#[derive(Debug)]
+pub struct Changed {
+    /// The configured UI base for the sign-in link.
+    pub base: Option<String>,
+    /// The link's purpose.
+    pub purpose: Purpose,
+    /// The link was a mailed link (kn-dev spec p5/03 → Terms): its address is now proven.
+    pub mailed: bool,
+}
+
 /// Closed result for the existing claim HTML route; no token/password is retained here.
 pub enum Outcome {
-    /// Successful password mutation; optional configured UI base for the sign-in link.
-    Changed(Option<String>),
+    /// Successful password mutation.
+    Changed(Changed),
     /// Capability no longer matches; render the existing expired page.
     Expired,
     /// Current password policy failed; render the existing form with these safe errors.
@@ -73,9 +84,19 @@ async fn run(
     let generation = Generation::parse(generation, tenant.as_uuid(), link.user_id).map_err(|_| Unavailable)?;
     let epoch = link.credential_epoch.filter(|v| *v > 0).ok_or(Unavailable)?;
     let purpose = Purpose::parse(&link.purpose).map_err(|_| Unavailable)?;
-    if !matches!(purpose, Purpose::FirstPassword | Purpose::AdminReset) {
-        return Err(Unavailable);
+    // kn-dev spec p5/03 → The reset, step 1: only a credential purpose sets a password; another
+    // link answers the expired page and is neither spent nor revoked.
+    if !purpose.sets_password() {
+        return Ok(Outcome::Expired);
     }
+    // Step 3's facts read outside the locks: the switch, the method and the grant-holder bit.
+    let unrecoverable = if purpose == Purpose::PasswordReset {
+        crate::recovery::unrecoverable(state, tenant, link.user_id)
+            .await
+            .map_err(|_| Unavailable)?
+    } else {
+        None
+    };
     let policy = state
         .core
         .password_policy(tenant.as_uuid(), deadline)
@@ -214,6 +235,40 @@ async fn run(
         let credential = sql::credential_for_update(&mut tx, &lock)
             .await
             .map_err(|_| Unavailable)?;
+        // kn-dev spec p5/03 → The reset, step 3: still recoverable. A user without a password who
+        // has a federated identity never gets one from a mailbox alone (review finding 5).
+        if purpose == Purpose::PasswordReset {
+            let federated = credential.is_none()
+                && !sql::federation::of_user(&mut tx, link.user_id)
+                    .await
+                    .map_err(|_| Unavailable)?
+                    .is_empty();
+            if let Some(reason) = unrecoverable.or(federated.then_some(crate::recovery::NOT_RECOVERABLE)) {
+                sql::revoke_link(&mut tx, link.id, reason)
+                    .await
+                    .map_err(|_| Unavailable)?;
+                sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=$3 AND state IN ('PENDING','RETRYING')")
+                    .bind(tenant.as_uuid()).bind(link.user_id).bind(link.id).execute(tx.conn()).await.map_err(|_|Unavailable)?;
+                let mut staged = Staged::new();
+                links::stage_revoked(&state.audit, &mut tx, &mut staged, &Acting::system(), link.user_id)
+                    .await
+                    .map_err(|_| Unavailable)?;
+                staged.commit(&state.audit, tx).await.map_err(|_| Unavailable)?;
+                crate::claim::audit(
+                    "claim_link.refused",
+                    link.id,
+                    tenant.as_uuid(),
+                    link.user_id,
+                    None,
+                    Some(reason),
+                );
+                return Ok(Outcome::Expired);
+            }
+        }
+        let was_locked = credential
+            .as_ref()
+            .is_some_and(|c| c.locked_until.is_some() || c.failed_attempts > 0);
+        let initial = credential.is_none();
         if (purpose == Purpose::FirstPassword && credential.is_some())
             || (purpose == Purpose::AdminReset && !credential.as_ref().is_some_and(|value| value.force_change))
         {
@@ -252,6 +307,7 @@ async fn run(
         if !changed {
             return Ok(Outcome::Expired);
         }
+        let mailed = sql::link_mailed(&mut tx, link.id).await.map_err(|_| Unavailable)?;
         store::cancel_links(&mut tx, &lock).await.map_err(|_| Unavailable)?;
         sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=$3 AND state IN ('PENDING','RETRYING')")
             .bind(tenant.as_uuid()).bind(link.user_id).bind(link.id).execute(tx.conn()).await.map_err(|_|Unavailable)?;
@@ -273,22 +329,65 @@ async fn run(
         // The redeemer is the link's user, so its events draw on `ordinary`.
         let mut audit = Staged::new();
         let event = attempt
-            .stamp(events::claim_link_redeemed(link.user_id, link.id))
+            .stamp(events::claim_link_redeemed(link.user_id, link.id, purpose.as_str()))
             .build()
             .map_err(|_| Unavailable)?;
         audit
             .enqueue(&state.audit, &mut tx, event)
             .await
             .map_err(|_| Unavailable)?;
+        // kn-dev spec p5/03 → The reset, step 4: every session ends too, and the change and a
+        // lifted lock are recorded with `via: PASSWORD_RESET`. The events go before the purge,
+        // which cannot roll back.
+        let listed = if purpose == Purpose::PasswordReset {
+            let listed = crate::password::forced::list_sessions(state, &tx, &lock)
+                .await
+                .ok_or(Unavailable)?;
+            let ended = crate::password::forced::live(&listed);
+            let via = Some(crate::recovery::VIA_PASSWORD_RESET);
+            let changed = events::password_changed(
+                kn_audit::Actor::user(link.user_id),
+                link.user_id,
+                false,
+                initial,
+                u32::try_from(ended).unwrap_or(u32::MAX),
+                via,
+            );
+            let changed = attempt.stamp(changed).build().map_err(|_| Unavailable)?;
+            audit
+                .enqueue(&state.audit, &mut tx, changed)
+                .await
+                .map_err(|_| Unavailable)?;
+            if was_locked {
+                let unlocked = Acting::user(link.user_id).on(events::account_unlocked(link.user_id, true, via));
+                let unlocked = attempt.stamp(unlocked).build().map_err(|_| Unavailable)?;
+                audit
+                    .enqueue(&state.audit, &mut tx, unlocked)
+                    .await
+                    .map_err(|_| Unavailable)?;
+            }
+            Some(listed)
+        } else {
+            None
+        };
         let actor = Acting::user(link.user_id);
         links::stage_revoked(&state.audit, &mut tx, &mut audit, &actor, link.user_id)
             .await
             .map_err(|_| Unavailable)?;
+        if let Some(listed) = listed {
+            crate::password::forced::purge_sessions(state, &tx, &lock, listed)
+                .await
+                .ok_or(Unavailable)?;
+        }
         revocations
             .commit_audited(&state.outbox, tx, vec![notice], audit, &state.audit)
             .await
             .map_err(|_| Unavailable)?;
         history::clear_refusals(state, tenant, link.user_id).await;
-        return Ok(Outcome::Changed(values.ui_base_url()));
+        return Ok(Outcome::Changed(Changed {
+            base: values.ui_base_url(),
+            purpose,
+            mailed,
+        }));
     }
 }

@@ -39,6 +39,12 @@ answer carries the enabled `auth-methods` rows, the tenant-scope theme and the i
 - **Open:** every other tenant page renders with the built-in look and the packaged copy, and
   keeps its usual status. These pages are the claim, change-password, sign-out, message and
   error pages. `tenant_pages` / `tenant_pages_in` pick `Pages::for_data` or `Pages::for_tenant`.
+- **Forgot password** (`GET`/`POST I/forgot-password`, kn-dev spec p5/03, `recovery`) is closed:
+  it needs the sign-in data to know the password method is offered, and answers `404` while
+  `identity.password-reset.enabled` is false. The post answers one page for every address after
+  the failure floor. The sign-in form links to it (`#forgot-link`) when recovery is on. The
+  verify page (`I/verify-email`) is open; it never submits itself. Both, and `I/claim`, send
+  `no-store` and `no-referrer`.
 
 ## Password post and direct login (C12)
 

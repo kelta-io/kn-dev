@@ -76,7 +76,7 @@ token has the ID-token claims (`iss`, `sub`, `aud`, `azp`, `auth_time`, `at_hash
 issuer, expiry, the grant still live in Postgres) and reads the user by email from core. It does
 not check `aud`: every access token of the issuer, `I/api` or `I/userinfo`, reaches it (spec
 → Userinfo); the edge requires `I/api`. Its answer (`userinfo::answer`) is `sub`, then for
-`email` the `email` and `email_verified` (`false`), and for `profile` `name`, `given_name` and
+`email` the `email` and `email_verified` (core's principal `emailVerified`, kn-dev spec p5/03; also an `idTokenClaims` value), and for `profile` `name`, `given_name` and
 `family_name` when held, `preferred_username` and `updated_at` (epoch seconds), from the lookup
 answer's `displayName`, `firstName`, `lastName` and `updatedAt`. The three name fields are
 optional, so an older core's answer still reads.

@@ -492,6 +492,7 @@ async fn current_subject(
         profile_name: found.profile_name,
         user_type: found.user_type,
         display_name: found.display_name,
+        email_verified: found.email_verified,
     }))
 }
 

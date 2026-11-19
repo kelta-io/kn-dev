@@ -98,6 +98,7 @@
               "items": {
                 "enum": [
                   "email",
+                  "email_verified",
                   "name",
                   "preferred_username",
                   "tenant_id",
@@ -783,6 +784,190 @@
       "allowedScopes": [
         "platform",
         "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.enabled",
+      "label": "Self-service password reset",
+      "description": "Show \"Forgot password?\" on the sign-in page and accept reset requests (kn-dev spec p5/03). Off: the link is absent, the page answers 404 and open reset links stop working.",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.ttl-seconds",
+      "label": "Reset link lifetime",
+      "description": "How long a mailed password reset link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.recovery-link.retention-days",
+      "label": "Ended recovery link retention",
+      "description": "Days an ended password reset or email verification link, with its final mail intent, is kept before the hourly cleanup deletes it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.password-reset.max-requests",
+      "label": "Reset links per user per window",
+      "description": "At most this many reset links are mailed to one user per window; later requests send nothing.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.window-seconds",
+      "label": "Reset link window",
+      "description": "The window of identity.password-reset.max-requests, in seconds.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.tenant-max-per-hour",
+      "label": "Reset links per tenant per hour",
+      "description": "At most this many reset links are mailed per tenant per hour, whatever the addresses.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.password-reset.lock-wait-ms",
+      "label": "Reset request lock wait",
+      "description": "How long a reset request waits for the user's lock before it sends nothing; well inside the failure floor.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 500
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tier"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.ttl-seconds",
+      "label": "Verification link lifetime",
+      "description": "How long a mailed email verification link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 604800
+      },
+      "default": 172800,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.max-requests",
+      "label": "Verification links per user per window",
+      "description": "At most this many verification links per user per window; later requests answer 429.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.email-verification.window-seconds",
+      "label": "Verification link window",
+      "description": "The window of identity.email-verification.max-requests, in seconds.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
       ],
       "exposure": "admin",
       "writePermission": "MANAGE_USERS"

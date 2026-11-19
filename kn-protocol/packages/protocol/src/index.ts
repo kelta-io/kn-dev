@@ -175,7 +175,7 @@ export type IdentityDeliveryCommandResetRequest = {
  *
  * Source: `schemas/identity/delivery-command.v1.schema.json`.
  */
-export type IdentityDeliveryCommand = (IdentityDeliveryCommandInvitationRequest | IdentityDeliveryCommandResetRequest | IdentityDeliveryCommandInvitationAnswer | IdentityDeliveryCommandResetAnswer);
+export type IdentityDeliveryCommand = (IdentityDeliveryCommandInvitationRequest | IdentityDeliveryCommandResetRequest | IdentityDeliveryCommandInvitationAnswer | IdentityDeliveryCommandResetAnswer | IdentityDeliveryCommandVerificationRequest | IdentityDeliveryCommandVerificationAnswer);
 
 /**
  * Secret-free canonical user delivery work v1
@@ -1002,6 +1002,8 @@ export type Principal = {
   status: "ACTIVE";
   /** The caller holds an effective platform-admin grant (the `MANAGE_TENANTS` entry of its permissions). */
   platformAdmin: boolean;
+  /** (kn-dev spec p5/03 C9) When the caller's current email address was verified (`users.emailVerifiedAt`); null while it is not. Core always sends it; optional for readers of earlier answers. */
+  emailVerifiedAt?: string | null;
 };
 
 /**
@@ -1789,6 +1791,32 @@ export type IdentityDeliveryCommandResetAnswer = {
   links?: Record<string, unknown>;
 };
 
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/verificationRequest`. */
+export type IdentityDeliveryCommandVerificationRequest = {
+  data: {
+    type: "email-verifications";
+    attributes: {
+      userId: string;
+      tenantId?: string;
+    };
+  };
+};
+
+/** Source: `schemas/identity/delivery-command.v1.schema.json#/$defs/verificationAnswer`. */
+export type IdentityDeliveryCommandVerificationAnswer = {
+  data: {
+    type: "email-verifications";
+    id: string;
+    attributes: {
+      state: "PENDING";
+      expiresAt: string;
+    };
+  };
+  jsonapi?: Record<string, unknown>;
+  meta?: Record<string, unknown>;
+  links?: Record<string, unknown>;
+};
+
 /** Source: `schemas/internal/identity-security.v1.schema.json#/$defs/admissionRequest`. */
 export type IdentitySecurityAdmissionRequest = {
   schemaVersion: 1;
@@ -1798,7 +1826,7 @@ export type IdentitySecurityAdmissionRequest = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION";
   target: {
     tenantId: string;
     resource: ({
@@ -1824,7 +1852,7 @@ export type IdentitySecurityAdmission = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION";
   target: {
     tenantId: string;
     resource: ({

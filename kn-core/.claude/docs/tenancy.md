@@ -74,6 +74,16 @@ the trimmed, lower-cased login, else whose username equals it ignoring case (R19
 `record_login` sets `last_login_at` and adds one to `login_count`, and nothing else (R20). The
 internal routes over them refuse a tenant that is not routable first (C20).
 
+Email verification (kn-dev spec p5/03 C9): `users.emailVerifiedAt` (column `email_verified_at`,
+migration `0101`) is system-maintained. Only `PlatformWriter::FEDERATION` supplies it (a JIT
+create whose ID token said `email_verified: true`) and `verify_email` stamps it: one narrow
+`UPDATE` like `record_login` (no history, no event, `updated_at` kept) of an `ACTIVE`,
+non-`SERVICE` user whose stored email is the given one, keeping a time already set. The trigger
+`platform_user_email_verification_cleared` sets it to `NULL` on every change of `email`, whatever
+the write path. `by_email` is the lookup's `anyStatus` form: the normalized email in any status,
+`SERVICE` excluded, never a username. Every lookup answer and the principal carry
+`emailVerified`; `/api/me` serves `emailVerifiedAt`.
+
 ## The caller (`core_authz::caller`, C22, C24)
 
 `Authenticator::signed_in(&RequestHead)` runs, in order: verify `Kn-Assertion`
@@ -139,6 +149,12 @@ routes' gate (`core_authz::RecordGate`, spec p1/08).
 Each route checks `KN_INTERNAL_TOKEN` first (`kn_service::is_internal_caller`, constant time) →
 `401`. Tenants come from `core_tenancy::reads` (the table); a principal, a lookup or a login of
 a tenant that is not routable is `404` (C20, C24).
+
+`POST /internal/users/{userId}/email-verifications` (kn-core `internal::email_verifications`,
+kn-dev spec p5/03 C9) also needs a `Kn-System-Call` with `sub` `kn-identity` (audience
+`kn-internal://kn-core/internal/port-calls`, the port-call verifier and replay map), whose
+`tenant_id` equals the body's `tenantId` (`403` otherwise). Body `{tenantId, email}`; `204`,
+`404 NOT_FOUND` (missing or not `ACTIVE`), `409 EMAIL_CHANGED` (another address).
 
 ## Tests
 

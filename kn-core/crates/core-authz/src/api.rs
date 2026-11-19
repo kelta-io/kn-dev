@@ -632,6 +632,8 @@ async fn me(
         .attribute("userType", principal.user_type.clone())
         .attribute("status", principal.status.clone())
         .attribute("platformAdmin", principal.platform_admin)
+        // Kn-dev spec p5/03 C9: the account page's "Verified" or "Not verified".
+        .attribute("emailVerifiedAt", principal.email_verified_at.map(|at| at.to_string()))
         .relationship(
             "user",
             Relationship::to_one(Some(Identifier::new("users", user_id.clone()))),

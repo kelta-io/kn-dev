@@ -3195,6 +3195,7 @@ mod message_templates;
 mod module_versions;
 
 mod identity_security;
+mod internal;
 
 mod admin_views;
 mod federated_users;
@@ -3228,6 +3229,7 @@ mod system_calls;
 pub(crate) mod telemetry;
 mod themes;
 mod user_entitlements;
+mod users;
 mod vault;
 mod views;
 mod webhooks;

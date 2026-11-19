@@ -106,6 +106,8 @@ fn failed_page(
         start_action: &start,
         federation_failed: (!notice).then_some(method),
         federation_pending: notice,
+        forgot_url: "",
+        password_reset: false,
     };
     pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
 }

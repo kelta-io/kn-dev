@@ -404,6 +404,7 @@ export function testShell(options: ShellOptions = {}) {
     inviteUser: vi.fn(async () => answer(500)),
     resetUserPassword: vi.fn(async () => answer(500)),
     unlockUser: vi.fn(async () => answer(500)),
+    requestEmailVerification: vi.fn(async () => answer(500)),
     listConnectedAppSecrets: vi.fn(async () => answer(500)),
     mintConnectedAppSecret: vi.fn(async () => answer(500)),
     deleteConnectedAppSecret: vi.fn(async () => answer(500)),

@@ -2,9 +2,9 @@
 
 use kn_audit::details::{
     AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
-    DelegatedTokenIssued, DelegationSource, FederatedIdentityLinked, FederatedIdentityUnlinked, PasswordChangeFailed,
-    PasswordChanged, PasswordExpired, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded,
-    TokenReuseDetected,
+    DelegatedTokenIssued, DelegationSource, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
+    FederatedIdentityUnlinked, PasswordChangeFailed, PasswordChanged, PasswordExpired, ServiceTokenIssued,
+    SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -162,11 +162,15 @@ pub fn account_locked(user: Uuid, failed_attempts: u32, locked_until: String) ->
 
 /// `account.unlocked` (kn-dev spec p5/04 C10, C14), without its actor: the caller sets the
 /// administrator with `links::Acting::on` (a user, or a platform admin of another tenant).
-/// `wasLocked` says whether a lock was lifted. Written by every unlock.
-pub fn account_unlocked(user: Uuid, was_locked: bool) -> AuditEventBuilder {
+/// `wasLocked` says whether a lock was lifted. Written by every unlock; `via` is
+/// `PASSWORD_RESET` when a password reset lifted it (kn-dev spec p5/03 C7).
+pub fn account_unlocked(user: Uuid, was_locked: bool, via: Option<&str>) -> AuditEventBuilder {
     AuditEvent::builder("account.unlocked")
         .user(Some(user))
-        .details(&AccountUnlocked { was_locked })
+        .details(&AccountUnlocked {
+            was_locked,
+            via: via.map(str::to_owned),
+        })
 }
 
 /// `password.expired` (kn-dev spec p5/04 C8, C14): a right password whose age passed
@@ -205,13 +209,14 @@ pub fn token_reuse(user: Uuid, grant: Uuid, client_id: &str, grants_revoked: u32
         })
 }
 
-/// `password.changed`.
+/// `password.changed`; `via` is `PASSWORD_RESET` for a reset link (kn-dev spec p5/03 C7).
 pub fn password_changed(
     actor: Actor,
     user: Uuid,
     forced: bool,
     initial: bool,
     sessions_ended: u32,
+    via: Option<&str>,
 ) -> AuditEventBuilder {
     AuditEvent::builder("password.changed")
         .actor(actor)
@@ -220,6 +225,7 @@ pub fn password_changed(
             forced,
             initial,
             sessions_ended,
+            via: via.map(str::to_owned),
         })
 }
 
@@ -233,21 +239,44 @@ pub fn password_change_failed(user: Uuid, reason: &'static str) -> AuditEventBui
         })
 }
 
-/// `claim-link.created`; its actor is [`super::links::Acting`]'s.
-pub fn claim_link_created(user: Uuid, link: Uuid, expires_at: String) -> AuditEventBuilder {
+/// `claim-link.created`; its actor is [`super::links::Acting`]'s. `purpose` is the link's.
+pub fn claim_link_created(user: Uuid, link: Uuid, expires_at: String, purpose: &str) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.created")
         .user(Some(user))
         .target(Some(claim_link(link)))
-        .details(&ClaimLinkCreated { expires_at })
+        .details(&ClaimLinkCreated {
+            expires_at,
+            purpose: Some(purpose.to_owned()),
+        })
 }
 
 /// `claim-link.redeemed`: the redeemer is the link's user.
-pub fn claim_link_redeemed(user: Uuid, link: Uuid) -> AuditEventBuilder {
+pub fn claim_link_redeemed(user: Uuid, link: Uuid, purpose: &str) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.redeemed")
         .actor(Actor::user(user))
         .user(Some(user))
         .target(Some(claim_link(link)))
-        .details(&ClaimLinkRedeemed {})
+        .details(&ClaimLinkRedeemed {
+            purpose: Some(purpose.to_owned()),
+        })
+}
+
+/// `email.verification-requested` (kn-dev spec p5/03 C11): `actor` asked for a verification
+/// mail to `user`.
+pub fn email_verification_requested(actor: Uuid, user: Uuid) -> AuditEventBuilder {
+    AuditEvent::builder("email.verification-requested")
+        .actor(Actor::user(actor))
+        .user(Some(actor))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&EmailVerificationRequested {})
+}
+
+/// `email.verified` (kn-dev spec p5/03 C9): a mailed link of `via` proved the address.
+pub fn email_verified(user: Uuid, via: &str) -> AuditEventBuilder {
+    AuditEvent::builder("email.verified")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .details(&EmailVerified { via: via.to_owned() })
 }
 
 /// `claim-link.revoked`; its actor is [`super::links::Acting`]'s.

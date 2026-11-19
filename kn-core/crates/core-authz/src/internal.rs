@@ -303,6 +303,10 @@ async fn get_principal(
 struct LookupBody {
     tenant_id: Uuid,
     login: String,
+    /// Kn-dev spec p5/03: match the normalized email in any status (`SERVICE` excluded) and answer
+    /// the status too. Absent or `false`: the sign-in lookup, unchanged.
+    #[serde(default)]
+    any_status: bool,
 }
 
 #[derive(Deserialize)]
@@ -319,6 +323,18 @@ async fn lookup(State(state): State<InternalState>, headers: HeaderMap, bytes: B
         return Err(not_found());
     };
     let mut tx = state.db.begin_tenant(&found.scope()).await?;
+    if request.any_status {
+        let matched = signin::by_email(&mut tx, &request.login).await?;
+        tx.commit().await?;
+        return match matched {
+            Some((user, status)) => {
+                let mut doc = user.doc();
+                doc["status"] = json!(status);
+                Ok(json(StatusCode::OK, doc))
+            }
+            None => Err(not_found()),
+        };
+    }
     let matched = signin::lookup(&mut tx, &request.login).await?;
     tx.commit().await?;
     match matched {

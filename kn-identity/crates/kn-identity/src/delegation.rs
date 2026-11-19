@@ -257,6 +257,7 @@ async fn mint(state: &Identity, request: &Request<'_>) -> Result<ServiceIssued, 
         profile_name: caller.profile_name.clone(),
         user_type: caller.user_type.clone(),
         display_name: caller.name().to_owned(),
+        email_verified: caller.email_verified,
     };
     let reference = request.source.reference();
     let source = if request.source.kind == SOURCE_ACCESS_TOKEN {

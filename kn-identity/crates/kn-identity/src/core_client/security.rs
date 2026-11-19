@@ -89,6 +89,9 @@ pub enum Action {
     ViewDeliveryWork,
     /// Clear a user's lockout (kn-dev spec p5/04 C10).
     AccountUnlock,
+    /// Mail a verification link (kn-dev spec p5/03 C11): the caller itself, or a user the
+    /// caller manages in its own tenant.
+    EmailVerification,
 }
 
 /// Typed request target. A work UUID is never interpreted as a user UUID.
@@ -156,6 +159,21 @@ pub struct AdmissionRequest {
 }
 
 impl AdmissionRequest {
+    /// The caller asks for its own verification mail (kn-dev spec p5/03 C11): the same tenant and
+    /// the same user, so no `MANAGE_USERS` is needed.
+    /// The admitted action.
+    pub fn action(&self) -> Action {
+        self.action
+    }
+
+    pub(crate) fn is_own_verification(&self) -> bool {
+        self.action == Action::EmailVerification
+            && self.actor.tenant_id == self.target.tenant_id
+            && self.target.resource
+                == Resource::User {
+                    user_id: self.actor.user_id,
+                }
+    }
     /// PAT/anonymous assertions are refused locally, before privileged lookup. `amr`, not the
     /// optional WebSocket credential claims, establishes authenticated credential provenance.
     pub fn for_context(ctx: &TenantCtx, action: Action, tenant: Uuid, resource: Resource) -> Result<Self, Error> {
@@ -333,7 +351,9 @@ fn admission(bytes: &[u8], request: AdmissionRequest, deadline: Instant) -> Resu
         || decimal(&raw.caller.authorization.revision, 9007199254740991, true).is_none()
         || !hash(&raw.caller.authorization.input_hash)
         || (!raw.caller.platform_admin
+            && !request.is_own_verification()
             && (request.actor.tenant_id != request.target.tenant_id || !raw.caller.manage_users))
+        || (request.action == Action::EmailVerification && request.actor.tenant_id != request.target.tenant_id)
         || Instant::now() >= deadline
     {
         return Err(Error::Unavailable);

@@ -612,7 +612,7 @@ async fn first_access(
         sql::insert_credential(&mut tx, admin.id, &hash, true)
             .await
             .map_err(failed("credential"))?;
-        let changed = events::password_changed(kn_audit::Actor::operator(), admin.id, false, true, 0)
+        let changed = events::password_changed(kn_audit::Actor::operator(), admin.id, false, true, 0, None)
             .build()
             .map_err(failed("audit"))?;
         staged

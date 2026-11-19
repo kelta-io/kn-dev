@@ -298,6 +298,7 @@ async fn mint(
         profile_name: current.profile_name.clone(),
         user_type: current.user_type.clone(),
         display_name: current.name().to_owned(),
+        email_verified: current.email_verified,
     };
     let issued = claims::issue_machine(
         &state.keys,

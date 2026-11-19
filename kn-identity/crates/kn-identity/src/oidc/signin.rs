@@ -416,6 +416,7 @@ pub fn subject_of_match(m: &LoginMatch) -> Subject {
         profile_name: m.profile_name.clone(),
         user_type: m.user_type.clone(),
         display_name: m.display_name.clone(),
+        email_verified: m.email_verified,
     }
 }
 
@@ -506,6 +507,13 @@ pub async fn page(
     let expired = session::read_cookie(&headers, &spec.notice_name()).as_deref() == Some("expired");
     let action = ctx.path("/login");
     let start = ctx.path(crate::federation::flow::START);
+    let Some(tenant_id) = ctx.tenant_id() else {
+        return state.pages.for_data(&ctx.tenant.name, &data).unavailable();
+    };
+    let Ok(tenant_values) = state.settings.tenant(tenant_id).await else {
+        return state.pages.for_data(&ctx.tenant.name, &data).unavailable();
+    };
+    let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id);
     let form = SignInForm {
         action: &action,
         auth_request: id,
@@ -516,6 +524,8 @@ pub async fn page(
         start_action: &start,
         federation_failed: None,
         federation_pending: false,
+        forgot_url: &forgot,
+        password_reset: pending.password_reset,
     };
     let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
         &data.methods,
@@ -625,6 +635,7 @@ async fn submit_attempt(
     let render = |failed: bool| {
         let action = ctx.path("/login");
         let start = ctx.path(crate::federation::flow::START);
+        let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
         let form = SignInForm {
             action: &action,
             auth_request: &auth_request,
@@ -635,6 +646,8 @@ async fn submit_attempt(
             start_action: &start,
             federation_failed: None,
             federation_pending: false,
+            forgot_url: &forgot,
+            password_reset: false,
         };
         pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
     };

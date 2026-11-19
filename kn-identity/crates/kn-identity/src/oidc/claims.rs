@@ -32,6 +32,8 @@ pub struct Subject {
     pub user_type: String,
     /// `name`.
     pub display_name: String,
+    /// `email_verified`: core's `emailVerifiedAt` is set (kn-dev spec p5/03 C10).
+    pub email_verified: bool,
 }
 
 /// What one issue needs.
@@ -95,6 +97,7 @@ fn secs(t: Timestamp) -> i64 {
 fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
     Some(match name {
         "email" | "preferred_username" => json!(s.email.as_ref()?),
+        "email_verified" => json!(s.email.as_ref().map(|_| s.email_verified)?),
         "name" => json!(s.display_name),
         "tenant_id" => json!(tenant_id),
         "profile_id" => json!(s.profile_id?),
@@ -513,6 +516,7 @@ pub(crate) mod tests {
             profile_name: Some("Admin".into()),
             user_type: "INTERNAL".into(),
             display_name: "A B".into(),
+            email_verified: false,
         }
     }
 

@@ -84,6 +84,7 @@ fn caller(tenant: TenantId, profile: Uuid, delegation: Option<Uuid>) -> Principa
         status: "ACTIVE".into(),
         status_changed_at: jiff::Timestamp::UNIX_EPOCH,
         retired_at: None,
+        email_verified_at: None,
         profile_id: Some(profile),
         profile_name: None,
         display_name: "Caller".into(),

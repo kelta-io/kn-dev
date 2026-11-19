@@ -294,7 +294,7 @@ A successful sign-in's `sign-in.succeeded` gains `authMethod`, the row's `name` 
 
 | Slice | Adds | Changes nothing of |
 |---|---|---|
-| 03 Password recovery | the password section's "Forgot password?" link and its pages and copy keys (`module.kn-identity.reset.*`); its mail templates | the row; the password kind |
+| 03 Password recovery (built) | the password section's "Forgot password?" link and its pages and copy keys (`module.kn-identity.reset.*`); its mail templates | the row; the password kind |
 | 05 MFA | serves `mfa.required` `always` and `profiles`; the profile check of `mfa.profiles` (each name exists; deleting a named profile is `409` `IN_USE`); the step after a method succeeds; direct login's `mfa_required`; the profile picker | the `mfa` member's shape |
 | 06 OIDC federation | kind `oidc` (requires `provider`, a reference to its provider type, `onDelete: restrict`); its section (a button); `idp_hint` naming a method's `name` | `provider`'s type and place; the page order |
 | 10 Portal sign-in | kind `magic-link` (PORTAL only); **one sign-in page for every user type**: a section per enabled method, whatever its `userTypes` (spec p5/10 D1), so there is no separate portal page | `userTypes`' shape; the page order |

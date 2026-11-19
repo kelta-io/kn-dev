@@ -37,6 +37,12 @@ POST /{slug}/admin-password-resets
 OPTIONS /{slug}/admin-password-resets
 POST /{slug}/account-unlocks
 OPTIONS /{slug}/account-unlocks
+POST /{slug}/email-verifications
+OPTIONS /{slug}/email-verifications
+GET /{slug}/forgot-password
+POST /{slug}/forgot-password
+GET /{slug}/verify-email
+POST /{slug}/verify-email
 GET /{slug}/user-delivery-work/{operationId}
 OPTIONS /{slug}/user-delivery-work/{operationId}
 POST /{slug}/connected-app-secrets

@@ -46,7 +46,8 @@
         "lastName": { "type": ["string", "null"], "minLength": 1 },
         "updatedAt": { "type": "string", "format": "date-time" },
         "statusChangedAt": { "type": "string", "format": "date-time" },
-        "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION"] }
+        "status": { "enum": ["ACTIVE", "INACTIVE", "LOCKED", "PENDING_ACTIVATION"] },
+        "emailVerified": { "type": "boolean", "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set." }
       }
     }
   },
@@ -80,6 +81,10 @@
           "type": "string",
           "format": "uuid",
           "description": "Mode reapply only: the linked user."
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Mode create only (kn-dev spec p5/03 C9): the ID token's `email_verified`. Only `true` creates the user with `emailVerifiedAt` set; absent is `false`, so an `emailTrust: asserted` provider's user starts unverified. A reapply carrying it is refused."
         },
         "claims": {
           "type": "object",

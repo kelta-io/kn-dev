@@ -198,6 +198,30 @@ pub const ENTRIES: &[CatalogEntry] = &[
         producers: &["kn-identity"],
     },
     CatalogEntry {
+        name: "password-reset.refused",
+        category: "credential",
+        severity: Severity::Warning,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "email.verification-requested",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
+        name: "email.verified",
+        category: "credential",
+        severity: Severity::Info,
+        scope: Scope::Tenant,
+        lane: Some(Lane::Ordinary),
+        producers: &["kn-identity"],
+    },
+    CatalogEntry {
         name: "credential.reset",
         category: "credential",
         severity: Severity::Warning,
@@ -836,7 +860,7 @@ mod tests {
     #[test]
     fn entries_match_the_vendored_catalog() {
         let file: Vec<FileEntry> = file_entries().unwrap().into_iter().filter(|e| e.audit).collect();
-        assert_eq!(file.len(), 85);
+        assert_eq!(file.len(), 88);
         assert_eq!(file.len(), ENTRIES.len());
         for found in file {
             let entry = entry(&found.event_type).unwrap();

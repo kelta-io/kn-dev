@@ -14,6 +14,7 @@
 {% if expired %}<div class="alert-warning" role="alert">{{ t["sign-in.expired"] }}</div>{% endif %}
 {% if failed %}<div class="alert-error" role="alert">{{ t["sign-in.failed"] }}</div>{% endif %}
 {% if federation_failed %}<div class="alert-error" id="federation-failed" role="alert">{{ federation_failed }}</div>{% endif %}
+{% if password_reset %}<div class="alert-info" id="password-reset-notice" role="status">{{ t["sign-in.password-reset"] }}</div>{% endif %}
 {% if federation_pending %}<div class="alert-info" id="federation-pending" role="status">{{ t["sign-in.federation-pending"] }}</div>{% endif %}
 {% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">
@@ -26,7 +27,8 @@
 <input id="password" name="password" type="password" autocomplete="current-password" required>
 <button id="submit" type="submit" class="btn-primary">{{ t["sign-in.submit"] }}</button>
 </form>
-{% elif m.kind == "oidc" %}<form method="post" action="{{ start_action }}">
+{% if forgot_url %}<p class="method-links"><a id="forgot-password" href="{{ forgot_url }}">{{ t["reset.link"] }}</a></p>
+{% endif %}{% elif m.kind == "oidc" %}<form method="post" action="{{ start_action }}">
 <input type="hidden" name="auth_request" value="{{ auth_request }}">
 <input type="hidden" name="authorize_url" value="{{ authorize_url }}">
 <input type="hidden" name="method" value="{{ m.name }}">

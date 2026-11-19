@@ -12,7 +12,7 @@
 
 Inventory row: `core.identity-data.invites-resets`. Its `status: complete` describes the reference, per inventory/README.md; it is not evidence that Next implements this slice.
 
-An authorized administrator invites or reinvites an eligible user, requests a password reset that ends that user's sessions, and hands a newly provisioned tenant's first administrator their first access. Password changes and committed account-lock transitions send the approved system notifications through Notify. Keep the existing offline/bootstrap claim-file flow. Public forgot-password and portal sign-in remain Phase 5; do not add anonymous recovery endpoints here.
+An authorized administrator invites or reinvites an eligible user, requests a password reset that ends that user's sessions, and hands a newly provisioned tenant's first administrator their first access. Password changes and committed account-lock transitions send the approved system notifications through Notify. Keep the existing offline/bootstrap claim-file flow. Public forgot-password and portal sign-in remain Phase 5; do not add anonymous recovery endpoints here. (Public forgot password is [spec p5/03](../p5/03-password-recovery.md).)
 
 Dependencies: approved 07 notification templates/idempotent internal delivery; identity claim links and forced-change/revocation (p1/09a, p1/09b); runtime authorization14; tenant provisioning and users. A merged Notify library without a running, wired service is not sufficient deployed evidence.
 

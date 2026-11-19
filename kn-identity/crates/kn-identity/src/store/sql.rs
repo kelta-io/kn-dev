@@ -95,6 +95,17 @@ pub async fn lock_user(tx: &mut TenantTx<'_>, user: Uuid) -> Result<UserLock, sq
     Ok(UserLock { user, tx: tx.id() })
 }
 
+/// [`lock_user`] without waiting (kn-dev spec p5/03 request step 4, review finding 3): `None`
+/// when another transaction holds the lock.
+pub async fn try_lock_user(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Option<UserLock>, sqlx::Error> {
+    let key = user_lock_key(tx.tenant().as_uuid(), user);
+    let taken: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+        .bind(key)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(taken.then(|| UserLock { user, tx: tx.id() }))
+}
+
 /// The database clock of `tx` (`now()`, the transaction's start): `createdAt` of a session and
 /// the tokens' `iat` compare with `statusChangedAt` on this clock (spec 09b finding 2).
 pub async fn now(tx: &mut TenantTx<'_>) -> Result<Timestamp, sqlx::Error> {
@@ -484,6 +495,10 @@ pub struct OpenLink {
     pub subject_generation: Option<String>,
     /// Captured credential mutation epoch.
     pub credential_epoch: Option<i64>,
+    /// A reset link's pending request: its KV key digest (kn-dev spec p5/03 C5).
+    pub pending_key: Option<String>,
+    /// A reset link's `sha256(binding)` of the pending request's browser cookie.
+    pub binding_hash: Option<String>,
 }
 
 /// The open, unexpired link whose token hashes to `hash`, locked for update when `lock`.
@@ -494,11 +509,11 @@ pub async fn open_link(
 ) -> Result<Option<OpenLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let sql = if lock {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp() FOR UPDATE"
     } else {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp()"
     };
@@ -516,6 +531,8 @@ pub async fn open_link(
             purpose: row.try_get(4)?,
             subject_generation: row.try_get(5)?,
             credential_epoch: row.try_get(6)?,
+            pending_key: row.try_get(7)?,
+            binding_hash: row.try_get(8)?,
         })
     })
     .transpose()
@@ -576,6 +593,146 @@ pub async fn failed_link(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Resu
 }
 
 /// Marks a link redeemed.
+/// Whether `link` is a mailed link (kn-dev spec p5/03 → Terms): its delivery intent is
+/// `ACCEPTED`. A handed-over or bootstrap link has no intent and is not mailed.
+pub async fn link_mailed(tx: &mut TenantTx<'_>, link: Uuid) -> Result<bool, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.delivery_intent \
+         WHERE tenant_id = $1 AND link_id = $2 AND state = 'ACCEPTED')",
+    )
+    .bind(tenant)
+    .bind(link)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// How many links of `purpose` were created in the last `window` (kn-dev spec p5/03 throttles):
+/// `user`'s, or the whole tenant's when `None`; and the oldest one's age in seconds.
+pub async fn links_since(
+    tx: &mut TenantTx<'_>,
+    user: Option<Uuid>,
+    purpose: &str,
+    window: std::time::Duration,
+) -> Result<(i64, Option<f64>), sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let row = sqlx::query(
+        "SELECT count(*), extract(epoch FROM clock_timestamp() - min(created_at))::double precision \
+         FROM identity.claim_link WHERE tenant_id = $1 AND purpose = $2 AND ($3::uuid IS NULL OR user_id = $3) \
+         AND created_at > clock_timestamp() - make_interval(secs => $4::double precision)",
+    )
+    .bind(tenant)
+    .bind(purpose)
+    .bind(user)
+    .bind(window.as_secs_f64())
+    .fetch_one(tx.conn())
+    .await?;
+    Ok((row.try_get(0)?, row.try_get(1)?))
+}
+
+/// Whether `user` has an open, unexpired link of one of `purposes`.
+pub async fn has_open_link(tx: &mut TenantTx<'_>, user: Uuid, purposes: &[&str]) -> Result<bool, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let purposes: Vec<String> = purposes.iter().map(|p| (*p).to_owned()).collect();
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM identity.claim_link WHERE tenant_id = $1 AND user_id = $2 \
+         AND purpose = ANY($3) AND redeemed_at IS NULL AND revoked_at IS NULL AND expires_at > clock_timestamp())",
+    )
+    .bind(tenant)
+    .bind(user)
+    .bind(&purposes)
+    .fetch_one(tx.conn())
+    .await
+}
+
+/// Deletes up to `limit` of the tenant's `PASSWORD_RESET` and `EMAIL_VERIFICATION` links that
+/// ended (redeemed, revoked or expired) before `retention`, with their final intents (kn-dev spec
+/// p5/03 → Retention). Answers how many links it deleted.
+pub async fn delete_ended_recovery_links(
+    tx: &mut TenantTx<'_>,
+    retention: std::time::Duration,
+    limit: i64,
+) -> Result<u64, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM identity.claim_link WHERE tenant_id = $1 \
+         AND purpose IN ('PASSWORD_RESET', 'EMAIL_VERIFICATION') \
+         AND (redeemed_at IS NOT NULL OR revoked_at IS NOT NULL OR expires_at < clock_timestamp()) \
+         AND greatest(updated_at, expires_at) < clock_timestamp() - make_interval(secs => $2::double precision) \
+         ORDER BY updated_at LIMIT $3 FOR UPDATE SKIP LOCKED",
+    )
+    .bind(tenant)
+    .bind(retention.as_secs_f64())
+    .bind(limit)
+    .fetch_all(tx.conn())
+    .await?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    sqlx::query(
+        "DELETE FROM identity.delivery_intent WHERE tenant_id = $1 AND link_id = ANY($2) \
+         AND state IN ('ACCEPTED', 'CANCELED', 'EXPIRED')",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .execute(tx.conn())
+    .await?;
+    let deleted = sqlx::query(
+        "DELETE FROM identity.claim_link c WHERE c.tenant_id = $1 AND c.id = ANY($2) \
+         AND NOT EXISTS (SELECT 1 FROM identity.delivery_intent d WHERE d.tenant_id = c.tenant_id AND d.link_id = c.id)",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .execute(tx.conn())
+    .await?;
+    Ok(deleted.rows_affected())
+}
+
+/// Revokes the locked user's open `EMAIL_VERIFICATION` link (kn-dev spec p5/03: after a stamp
+/// answered `204`). Answers the revoked ids.
+pub async fn revoke_open_verification(
+    tx: &mut TenantTx<'_>,
+    lock: &UserLock,
+    reason: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let links: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE identity.claim_link SET revoked_at = clock_timestamp(), revoke_reason = $3, updated_at = clock_timestamp() \
+         WHERE tenant_id = $1 AND user_id = $2 AND purpose = 'EMAIL_VERIFICATION' \
+         AND redeemed_at IS NULL AND revoked_at IS NULL RETURNING id",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(reason)
+    .fetch_all(tx.conn())
+    .await?;
+    sqlx::query(
+        "UPDATE identity.delivery_intent SET state = 'CANCELED', sealed_request = NULL, updated_at = clock_timestamp() \
+         WHERE tenant_id = $1 AND user_id = $2 AND link_id = ANY($3) AND state IN ('PENDING', 'RETRYING')",
+    )
+    .bind(tenant)
+    .bind(lock.user())
+    .bind(&links)
+    .execute(tx.conn())
+    .await?;
+    Ok(links)
+}
+
+/// Cancels the unsent intent of the locked user's `link`.
+pub async fn cancel_link_intent(tx: &mut TenantTx<'_>, lock: &UserLock, link: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE identity.delivery_intent SET state = 'CANCELED', sealed_request = NULL, updated_at = clock_timestamp() \
+         WHERE tenant_id = $1 AND user_id = $2 AND link_id = $3 AND state IN ('PENDING', 'RETRYING')",
+    )
+    .bind(tx.tenant().as_uuid())
+    .bind(lock.user())
+    .bind(link)
+    .execute(tx.conn())
+    .await
+    .map(drop)
+}
+
+/// Redeems `link` while it is open; `false` when it was not (a parallel redemption won).
 pub async fn redeem_link(tx: &mut TenantTx<'_>, link: Uuid) -> Result<bool, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let done = sqlx::query(

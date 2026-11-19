@@ -131,7 +131,7 @@ async fn commit(
     }
     let acting = Acting::caller(tenant, admission.actor());
     let event = acting
-        .on(events::account_unlocked(user, was_locked))
+        .on(events::account_unlocked(user, was_locked, None))
         .build()
         .map_err(|_| Failure::Unavailable)?;
     let mut audit = Staged::new();

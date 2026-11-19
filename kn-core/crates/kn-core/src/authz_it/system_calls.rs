@@ -60,7 +60,7 @@ fn signing_key() -> SystemCallKey {
 }
 
 /// A `Kn-System-Call` from `module_id` in `tenant` for `body`, with `jti`.
-fn system_call(module_id: &str, tenant: Uuid, body: &[u8], jti: Uuid) -> String {
+pub(super) fn system_call(module_id: &str, tenant: Uuid, body: &[u8], jti: Uuid) -> String {
     let now = jiff::Timestamp::now().as_second();
     SystemCallClaims::bind(
         module_calls::ISSUER_BASE,
@@ -78,7 +78,7 @@ fn system_call(module_id: &str, tenant: Uuid, body: &[u8], jti: Uuid) -> String 
 
 /// kn-identity's internal listener: `GET /internal/jwks` behind the internal token; how many
 /// times it was read.
-async fn identity() -> (url::Url, Arc<Mutex<usize>>) {
+pub(super) async fn identity() -> (url::Url, Arc<Mutex<usize>>) {
     let reads = Arc::new(Mutex::new(0_usize));
     let counted = reads.clone();
     let jwks = vectors()["jwks"].clone();

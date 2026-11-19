@@ -425,6 +425,20 @@ pub fn service_token_cleanup(state: AppState) -> BackgroundTask {
     })
 }
 
+/// The background task `recovery link cleanup` (kn-dev spec p5/03 C16): at start, then hourly.
+pub const RECOVERY_CLEANUP: &str = "recovery link cleanup";
+
+/// The `recovery link cleanup` (restartable: it holds no state).
+pub fn recovery_cleanup(state: AppState) -> BackgroundTask {
+    BackgroundTask::restartable(RECOVERY_CLEANUP, move |cancel| {
+        let state = state.clone();
+        async move {
+            crate::recovery::run_cleanup(state, cancel).await;
+            Ok(())
+        }
+    })
+}
+
 /// The task `history prune` (kn-dev spec p5/04 C5): the tenant prunes a lowered history depth
 /// enqueued from the settings handlers ([`history_prune_handler`]).
 pub fn history_prune(state: AppState, prunes: crate::password::history::Prunes) -> BackgroundTask {

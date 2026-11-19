@@ -142,6 +142,10 @@ pub struct Request {
     /// Reapply: the linked user.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user_id: Option<Uuid>,
+    /// Create: `true` only when the ID token said `email_verified: true` (kn-dev spec p5/03 C9,
+    /// review finding 6); absent otherwise, so an `asserted` provider's user starts unverified.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_verified: Option<bool>,
     /// The named claims' values.
     pub claims: Map<String, Value>,
 }
@@ -208,6 +212,9 @@ pub struct User {
     pub status_changed_at: Timestamp,
     /// `ACTIVE`, `INACTIVE`, `LOCKED` or `PENDING_ACTIVATION`.
     pub status: String,
+    /// `users.emailVerifiedAt` is set (kn-dev spec p5/03 C9). Absent: `false`.
+    #[serde(default)]
+    pub email_verified: bool,
 }
 
 impl User {
@@ -224,6 +231,7 @@ impl User {
             last_name: self.last_name.clone(),
             updated_at: Some(self.updated_at),
             status_changed_at: self.status_changed_at,
+            email_verified: self.email_verified,
         }
     }
 }

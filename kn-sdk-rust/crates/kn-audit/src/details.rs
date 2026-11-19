@@ -135,7 +135,11 @@ details! {
     /// `account.locked`.
     "account.locked" => AccountLocked { failed_attempts: u32, locked_until: String }
     /// `account.unlocked` (kn-dev spec p5/04 C10, C14): whether the account was locked.
-    "account.unlocked" => AccountUnlocked { was_locked: bool }
+    "account.unlocked" => AccountUnlocked {
+        was_locked: bool,
+        /// `PASSWORD_RESET` when a self-service reset cleared the lock (kn-dev spec p5/03 C7).
+        #[serde(skip_serializing_if = "Option::is_none")] via: Option<String>,
+    }
     /// `password.expired` (kn-dev spec p5/04 C8, C14): when the expired password was set (RFC 3339).
     "password.expired" => PasswordExpired { password_set_at: String }
     /// `session.ended`.
@@ -143,13 +147,26 @@ details! {
     /// `token.reuse-detected`.
     "token.reuse-detected" => TokenReuseDetected { client_id: String, grants_revoked: u32 }
     /// `password.changed`.
-    "password.changed" => PasswordChanged { forced: bool, initial: bool, sessions_ended: u32 }
+    "password.changed" => PasswordChanged {
+        forced: bool,
+        initial: bool,
+        sessions_ended: u32,
+        /// `PASSWORD_RESET` when a mailed reset link set it (kn-dev spec p5/03 C15).
+        #[serde(skip_serializing_if = "Option::is_none")] via: Option<String>,
+    }
     /// `password.change-failed`.
     "password.change-failed" => PasswordChangeFailed { reason: String }
     /// `claim-link.created`.
-    "claim-link.created" => ClaimLinkCreated { expires_at: String }
+    "claim-link.created" => ClaimLinkCreated {
+        expires_at: String,
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+    }
     /// `claim-link.redeemed`.
-    "claim-link.redeemed" => ClaimLinkRedeemed {}
+    "claim-link.redeemed" => ClaimLinkRedeemed {
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+    }
     /// `claim-link.revoked`.
     "claim-link.revoked" => ClaimLinkRevoked { reason: String }
     /// `claim-link.redeem-failed`.
@@ -158,6 +175,17 @@ details! {
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
+    /// `password-reset.refused` (kn-dev spec p5/03): a forgot-password request that sent nothing;
+    /// coalesced like `sign-in.failed`.
+    "password-reset.refused" => PasswordResetRefused {
+        reason: String,
+        #[serde(skip_serializing_if = "Option::is_none")] coalescing: Option<Coalescing>,
+        #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
+    }
+    /// `email.verification-requested` (kn-dev spec p5/03 C11).
+    "email.verification-requested" => EmailVerificationRequested {}
+    /// `email.verified` (kn-dev spec p5/03 C9): the purpose of the redeemed mailed link.
+    "email.verified" => EmailVerified { via: String }
     /// `credential.reset`.
     "credential.reset" => CredentialReset {}
     /// `pat.created`.

@@ -70,11 +70,12 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10); kn-protocol `modules/kn-notify/` 2.5.0, so the crate is 2.5.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject); kn-protocol `modules/kn-notify/` 2.6.0, so the crate is 2.6.0:
   `package::tests` requires the two to match) show
-  the logo (`alt` the tenant name) when set and color their one button (invite and reset) with
-  it; without a brand they render as before.
+  the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery
+  and verification) with it; without a brand they render as before.
 - Tests: `template::tests::tenant_brand_is_in_the_context`, `::an_invalid_brand_value_is_dropped`,
+  `::recovery_and_verification_templates_render_the_brand`,
   `core_client::tests::template_answer_carries_the_brand`.
 
 ## SMTP authentication through the vault (spec p3/05, security path)

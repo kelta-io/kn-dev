@@ -766,6 +766,12 @@ codes:
     source: pointer
     since: p2/40
     description: "A `POST` or `PATCH` on an API route whose `data.type` is not the type the URL names (a collection's name, `personal-access-tokens`, `tenants`, …). Checked before field validation and before any write (spec p2/40 rule 6). `source.pointer` `/data/type`."
+  - code: EMAIL_ALREADY_VERIFIED
+    status: 409
+    title: Conflict
+    detail: "The user's email is already verified"
+    since: p5/03
+    description: "`POST I/email-verifications` for a user whose `emailVerifiedAt` is set (kn-dev spec p5/03 C11). No link is minted."
   - code: ID_CONFLICT
     status: 409
     title: Conflict
@@ -1404,6 +1410,12 @@ codes:
     detail: "More than one record matches"
     since: p5/13
     description: "A module-record upsert whose `match` finds two or more records (kn-dev spec p5/13 C24). Nothing is written."
+  - code: EMAIL_CHANGED
+    status: 409
+    title: Conflict
+    detail: "The user's email is another address"
+    since: p5/03
+    description: "kn-core's internal email-verification stamp (kn-dev spec p5/03 C9) for a user whose stored email is not the address the redeemed link was mailed to: the email changed after the link was sent. Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04

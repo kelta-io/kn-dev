@@ -17,7 +17,7 @@ pub const GRANT_TX: &str = "platform-admin-grant";
 /// The user, its profile's name, in the transaction's tenant.
 const USER: &str = "SELECT u.email, u.user_type, u.status, \
      (extract(epoch FROM u.status_changed_at) * 1000000)::bigint, u.profile_id, p.name, u.first_name, u.last_name, \
-     (extract(epoch FROM u.retired_at) * 1000000)::bigint \
+     (extract(epoch FROM u.retired_at) * 1000000)::bigint, (extract(epoch FROM u.email_verified_at) * 1000000)::bigint \
      FROM platform_user u LEFT JOIN profile p ON p.tenant_id = u.tenant_id AND p.id = u.profile_id \
      WHERE u.tenant_id = $1 AND u.id = $2";
 
@@ -38,6 +38,7 @@ type UserRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<i64>,
     Option<i64>,
 );
 
@@ -99,7 +100,8 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         .bind(user)
         .fetch_optional(tx.conn())
         .await?;
-    let Some((email, user_type, status, changed, profile_id, profile_name, first, last, retired)) = row else {
+    let Some((email, user_type, status, changed, profile_id, profile_name, first, last, retired, verified)) = row
+    else {
         return Ok(None);
     };
     let mut system_permissions = BTreeMap::new();
@@ -124,6 +126,7 @@ pub async fn read(tx: &mut TenantTx<'_>, user: Uuid, platform_admin: bool) -> Re
         status,
         status_changed_at: jiff::Timestamp::from_microsecond(changed).unwrap_or(jiff::Timestamp::UNIX_EPOCH),
         retired_at: retired.and_then(|at| jiff::Timestamp::from_microsecond(at).ok()),
+        email_verified_at: verified.and_then(|at| jiff::Timestamp::from_microsecond(at).ok()),
         profile_id,
         profile_name,
         system_permissions,
@@ -275,6 +278,8 @@ pub fn internal_doc(principal: &Principal, install: Option<(Uuid, Option<Uuid>)>
         "status": principal.status,
         "statusChangedAt": principal.status_changed_at.to_string(),
         "retiredAt": principal.retired_at.map(|at| at.to_string()),
+        // Kn-dev spec p5/03 C9: userinfo's `email_verified`; not part of the subject generation.
+        "emailVerified": principal.email_verified_at.is_some(),
         "profileId": principal.profile_id,
         "profileName": principal.profile_name,
         "displayName": principal.display_name,

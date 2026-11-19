@@ -31,6 +31,9 @@ pub struct Principal {
     /// When a `SERVICE` user's install was uninstalled; it never becomes `ACTIVE` again (kn-dev
     /// spec p4/02 C16).
     pub retired_at: Option<jiff::Timestamp>,
+    /// `emailVerifiedAt` (kn-dev spec p5/03 C9): when the current email was verified. Set, it is
+    /// userinfo's `email_verified`. It grants nothing and is not part of the subject generation.
+    pub email_verified_at: Option<jiff::Timestamp>,
     /// The profile, if any.
     pub profile_id: Option<Uuid>,
     /// The profile's name, if any.
@@ -153,6 +156,7 @@ mod tests {
             status: "ACTIVE".into(),
             status_changed_at: jiff::Timestamp::UNIX_EPOCH,
             retired_at: None,
+            email_verified_at: None,
             profile_id: profile.then(Uuid::now_v7),
             profile_name: profile.then(|| "Standard User".into()),
             display_name: "a@example.com".into(),

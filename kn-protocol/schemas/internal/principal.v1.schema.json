@@ -64,6 +64,10 @@
       "format": "date-time",
       "description": "When a `SERVICE` user's install was uninstalled (kn-dev spec p4/02 C16); null for every other user. Optional for readers of earlier answers."
     },
+    "emailVerified": {
+      "type": "boolean",
+      "description": "(kn-dev spec p5/03 C9) Whether the user's `emailVerifiedAt` is set: userinfo's `email_verified`. It grants nothing and is not part of the subject generation. Optional for readers of earlier answers."
+    },
     "profileId": {
       "type": [
         "string",

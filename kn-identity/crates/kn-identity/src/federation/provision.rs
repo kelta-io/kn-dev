@@ -131,6 +131,8 @@ pub async fn call(
         subject_sha256: subject_sha256(who.subject.expose()),
         email: email.map(str::to_owned),
         user_id: user,
+        email_verified: (mode == Mode::Create && who.claims.get("email_verified") == Some(&Value::Bool(true)))
+            .then_some(true),
         claims: provisioning.claims(who.claims),
     };
     let answer = state.core.provision_federated_user(ctx.id(), &request).await;

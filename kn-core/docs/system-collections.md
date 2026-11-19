@@ -108,6 +108,7 @@ Immutable: `tenantId`, `userType`.
 | `loginCount` | `INTEGER` | `login_count` | system-maintained, default `0` | Number of successful sign-ins. |
 | `mfaEnabled` | `BOOLEAN` | `mfa_enabled` | system-maintained, default `false` | Whether multi-factor authentication is enrolled for this user. |
 | `retiredAt` | `DATETIME` | `retired_at` | system-maintained | When a service principal's install was uninstalled; it never becomes active again. |
+| `emailVerifiedAt` | `DATETIME` | `email_verified_at` | system-maintained | When the user's current email address was verified; empty while it is not. |
 
 ## `profiles`
 

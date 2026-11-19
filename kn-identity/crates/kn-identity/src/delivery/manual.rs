@@ -137,15 +137,25 @@ async fn run(
                 purpose: Purpose::FirstPassword,
                 generation: &current.generation,
                 credential_epoch: epoch,
+                resume: None,
             },
         )
         .await
         .map_err(|_| Failure::Unavailable)?;
         let mut audit = Staged::new();
         let acting = Acting::caller(tenant, actor);
-        links::stage_minted(&state.audit, &mut tx, &mut audit, &acting, target.user, id, expires_at)
-            .await
-            .map_err(|_| Failure::Unavailable)?;
+        links::stage_minted(
+            &state.audit,
+            &mut tx,
+            &mut audit,
+            &acting,
+            target.user,
+            id,
+            expires_at,
+            Purpose::FirstPassword,
+        )
+        .await
+        .map_err(|_| Failure::Unavailable)?;
         audit.commit(&state.audit, tx).await.map_err(|_| Failure::Unavailable)?;
         for old in revoked {
             crate::claim::audit(

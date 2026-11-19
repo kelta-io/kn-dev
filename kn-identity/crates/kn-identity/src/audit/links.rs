@@ -75,6 +75,7 @@ impl Acting {
 /// # Errors
 ///
 /// A closed lane, the member limit, or a storage failure: the mint rolls back.
+#[allow(clippy::too_many_arguments)]
 pub async fn stage_minted(
     queue: &AuditQueue,
     tx: &mut TenantTx<'_>,
@@ -83,10 +84,16 @@ pub async fn stage_minted(
     user: Uuid,
     link: Uuid,
     expires_at: jiff::Timestamp,
+    purpose: crate::delivery::crypto::Purpose,
 ) -> kn_audit::Result<()> {
     stage_revoked(queue, tx, staged, acting, user).await?;
     let event = acting
-        .on(events::claim_link_created(user, link, expires_at.to_string()))
+        .on(events::claim_link_created(
+            user,
+            link,
+            expires_at.to_string(),
+            purpose.as_str(),
+        ))
         .build()?;
     staged.enqueue(queue, tx, event).await
 }

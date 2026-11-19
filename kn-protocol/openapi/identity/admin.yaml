@@ -277,6 +277,70 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
           description: Current authority, target facts or dependency unavailable.
+  /{slug}/email-verifications:
+    post:
+      operationId: requestEmailVerification
+      x-kn-jsonapi: true
+      x-kn-caller: admin
+      description: kn-dev spec p5/03 C11. Mails an EMAIL_VERIFICATION link to the user's current email. Only a
+        user's code-flow access token (no PAT, no service or delegated token); core's EMAIL_VERIFICATION
+        admission (the caller's own user in the same tenant, else MANAGE_USERS for the tenant or platform admin;
+        another tenant's user never). JSON:API 202 queues a sealed intent, not confirmation of mail; no token or
+        URL in the answer.
+      parameters:
+      - name: slug
+        in: path
+        required: true
+        schema:
+          type: string
+      security:
+      - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/verificationRequest
+      responses:
+        '202':
+          description: Committed intent, Cache-Control:no-store.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/identity/delivery-command.v1.schema.json#/$defs/verificationAnswer
+        '400':
+          $ref: '#/components/responses/Error'
+          description: Malformed body, a SERVICE or inactive user, or a user without an email.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: Missing or invalid authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: Denied current authority/PAT, or another tenant's user; before target disclosure.
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Authorized missing target.
+        '406':
+          $ref: '#/components/responses/Error'
+          description: Unacceptable JSON:API media type.
+        '409':
+          $ref: '#/components/responses/Error'
+          description: TYPE_CONFLICT, or EMAIL_ALREADY_VERIFIED.
+        '415':
+          $ref: '#/components/responses/Error'
+          description: Unsupported JSON:API media type.
+        '429':
+          $ref: '#/components/responses/Error'
+          description: TOO_MANY_ATTEMPTS within identity.email-verification.window-seconds; Retry-After set.
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Current authority, target facts or dependency unavailable.
   /{slug}/user-delivery-work/{operationId}:
     get:
       operationId: getUserDeliveryWork

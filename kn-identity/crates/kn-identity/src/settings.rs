@@ -44,6 +44,29 @@ pub struct Delivery {
     pub quarantine_max_bytes: u64,
 }
 
+/// Password recovery's and email verification's live knobs (kn-dev spec p5/03 → Settings).
+#[derive(Clone, Copy, Debug)]
+pub struct Recovery {
+    /// `identity.password-reset.enabled`.
+    pub enabled: bool,
+    /// `identity.password-reset.ttl-seconds`.
+    pub ttl: Duration,
+    /// `identity.password-reset.max-requests`.
+    pub max_per_window: u64,
+    /// `identity.password-reset.window-seconds`.
+    pub window: Duration,
+    /// `identity.password-reset.tenant-max-per-hour`.
+    pub tenant_max_per_hour: u64,
+    /// `identity.password-reset.lock-wait-ms`.
+    pub lock_wait: Duration,
+    /// `identity.email-verification.ttl-seconds`.
+    pub verify_ttl: Duration,
+    /// `identity.email-verification.max-requests`.
+    pub verify_max_per_window: u64,
+    /// `identity.email-verification.window-seconds`.
+    pub verify_window: Duration,
+}
+
 /// The federation's live knobs (kn-dev spec p5/06 → Settings).
 #[derive(Clone, Copy, Debug)]
 pub struct Federation {
@@ -193,6 +216,27 @@ pub const FEDERATION_MAX_TOKEN_AGE: &str = "identity.federation.max-id-token-age
 pub const MIN_FAILURE: &str = "identity.sign-in.min-failure-ms";
 /// `identity.claim-link.ttl-seconds`.
 pub const CLAIM_LINK_TTL: &str = "identity.claim-link.ttl-seconds";
+/// `identity.password-reset.enabled` (kn-dev spec p5/03).
+pub const RESET_ENABLED: &str = "identity.password-reset.enabled";
+/// `identity.password-reset.ttl-seconds`.
+pub const RESET_TTL: &str = "identity.password-reset.ttl-seconds";
+/// `identity.recovery-link.retention-days`: how long an ended reset or verification link is kept
+/// (kn-dev spec p5/03 C16).
+pub const RECOVERY_RETENTION: &str = "identity.recovery-link.retention-days";
+/// `identity.password-reset.max-requests`.
+pub const RESET_MAX: &str = "identity.password-reset.max-requests";
+/// `identity.password-reset.window-seconds`.
+pub const RESET_WINDOW: &str = "identity.password-reset.window-seconds";
+/// `identity.password-reset.tenant-max-per-hour`.
+pub const RESET_TENANT_MAX: &str = "identity.password-reset.tenant-max-per-hour";
+/// `identity.password-reset.lock-wait-ms`.
+pub const RESET_LOCK_WAIT: &str = "identity.password-reset.lock-wait-ms";
+/// `identity.email-verification.ttl-seconds`.
+pub const VERIFY_TTL: &str = "identity.email-verification.ttl-seconds";
+/// `identity.email-verification.max-requests`.
+pub const VERIFY_MAX: &str = "identity.email-verification.max-requests";
+/// `identity.email-verification.window-seconds`.
+pub const VERIFY_WINDOW: &str = "identity.email-verification.window-seconds";
 /// `identity.bootstrap.claim-link-ttl-minutes`.
 pub const BOOTSTRAP_LINK_TTL: &str = "identity.bootstrap.claim-link-ttl-minutes";
 /// `identity.core-call.timeout-ms`.
@@ -631,6 +675,27 @@ impl Values {
     /// `identity.claim-link.ttl-seconds`.
     pub fn claim_link_ttl(&self) -> Duration {
         Duration::from_secs(self.get_u64(CLAIM_LINK_TTL))
+    }
+
+    /// `identity.recovery-link.retention-days` (kn-dev spec p5/03 C16).
+    pub fn recovery_retention(&self) -> Duration {
+        Duration::from_secs(self.get_u64(RECOVERY_RETENTION).saturating_mul(86_400))
+    }
+
+    /// `identity.password-reset.*` (kn-dev spec p5/03 → Settings), read live per request.
+    pub fn recovery(&self) -> Recovery {
+        let secs = |key| Duration::from_secs(self.get_u64(key));
+        Recovery {
+            enabled: self.get::<bool>(RESET_ENABLED),
+            ttl: secs(RESET_TTL),
+            max_per_window: self.get_u64(RESET_MAX),
+            window: secs(RESET_WINDOW),
+            tenant_max_per_hour: self.get_u64(RESET_TENANT_MAX),
+            lock_wait: self.millis(RESET_LOCK_WAIT),
+            verify_ttl: secs(VERIFY_TTL),
+            verify_max_per_window: self.get_u64(VERIFY_MAX),
+            verify_window: secs(VERIFY_WINDOW),
+        }
     }
 
     /// `identity.bootstrap.claim-link-ttl-minutes`.

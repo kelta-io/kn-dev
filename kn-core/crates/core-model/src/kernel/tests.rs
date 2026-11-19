@@ -111,6 +111,11 @@ fn kernel_matches_reference() {
                     }
                 }
                 expected["fields"].as_array_mut().unwrap().push(added("retiredAt"));
+                // Kn-dev spec p5/03 C9: the verification is new.
+                expected["fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(added("emailVerifiedAt"));
             }
             // Spec p2/04: editable (it lifts spec p1/06 C25's read-only), names unique in a
             // tenant (R1), `isSystem` set only by packages (C15).
@@ -292,6 +297,8 @@ fn kept_tenant_and_user_fields() {
             "mfaEnabled",
             // Kn-dev spec p4/02 C16.
             "retiredAt",
+            // Kn-dev spec p5/03 C9.
+            "emailVerifiedAt",
         ]
     );
 }

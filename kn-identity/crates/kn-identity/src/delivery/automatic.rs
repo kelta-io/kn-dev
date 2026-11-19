@@ -232,6 +232,7 @@ async fn run(
                 purpose: Purpose::FirstPassword,
                 generation: &current.generation,
                 credential_epoch: epoch,
+                resume: None,
             },
         )
         .await?;
@@ -273,6 +274,7 @@ async fn run(
             trigger.user(),
             link,
             expires_at,
+            Purpose::FirstPassword,
         )
         .await
         .map_err(|_| Unavailable)?;
