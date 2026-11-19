@@ -19,7 +19,7 @@ refusal; added 2026-11-17) and p5/07 (26, `tests/jit-provisioning.spec.ts`: the 
 `PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) and p5/10 (34,
 `tests/portal-sign-in.spec.ts`: portal users through the users API, the portal invite, the
 `magic-link` method on the one sign-in page, the request, the landing and the redemption of a mailed
-link, and the portal home; added 2026-11-17, from its reviewed spec) and p5/03 (26,
+link, and the portal home; added 2026-11-17, from its reviewed spec) and p5/03 (33,
 `tests/password-recovery.spec.ts`: the "Forgot password?" link and request, the mailed reset link on
 the claim page, what a reset ends, the verification command, its mailed link and landing, and the
 user's `emailVerifiedAt`; added 2026-11-18, from its reviewed spec) typecheck and list.

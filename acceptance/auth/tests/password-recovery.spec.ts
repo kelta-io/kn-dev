@@ -12,14 +12,14 @@ import {
   attemptSignIn, Browser, createUser, newPassword, signIn, uniqueEmail, userWithPassword, type ApiClient, type TestUser,
 } from '../support/auth';
 import { auditWith, openSignIn } from '../support/federation';
-import { portalUser } from '../support/portal';
+import { invite, portalUser } from '../support/portal';
 import {
   askVerification, comparable, ENABLED, expectLinkExpired, expectVerified, hasId, hrefOf, landVerification, mailArrivedWithin,
-  mailedReset, mailIds, needsMailpit, nextLinkMail, requestReset, RESET_MAX, RESET_WINDOW, setPassword, userinfo, verifiedAt,
-  verify,
+  mailedReset, mailIds, needsMailpit, nextLinkMail, refusal, requestReset, RESET_MAX, RESET_WINDOW, setPassword, userinfo,
+  verifiedAt, verify,
 } from '../support/recovery';
 import {
-  admin, api, attrs, codes, env, expectRefused, isRecord, member, patchRow, pointers, show, Undo, writeTenantSetting, type Client,
+  admin, api, attrs, codes, env, expectRefused, isRecord, member, patchRow, pointers, show, tenantB, Undo, writeTenantSetting, type Client,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
@@ -87,17 +87,21 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
 
     test('the request answers the same page for every address', async ({ playwright, request }) => {
       const user = await recoverable(playwright, request);
+      const gone = await recoverable(playwright, request);
+      expect((await patchRow(request, 'users', gone.id, { status: 'INACTIVE' })).status).toBe(200);
       const unknown = uniqueEmail('acc-p503-nobody');
       const known = await requestReset(await browser(playwright), user.email);
       const nobody = await requestReset(await browser(playwright), unknown);
-      for (const answer of [known.answer, nobody.answer]) {
+      const inactive = await requestReset(await browser(playwright), gone.email);
+      for (const answer of [known.answer, nobody.answer, inactive.answer]) {
         expect(answer.status).toBe(200);
         expect(hasId(answer, 'password-reset-sent')).toBe(true);
       }
-      expect(comparable(known.answer, user.email)).toBe(comparable(nobody.answer, unknown));
+      expect(comparable(nobody.answer, unknown)).toBe(comparable(known.answer, user.email));
+      expect(comparable(inactive.answer, gone.email)).toBe(comparable(known.answer, user.email));
       await nextLinkMail(user.email, [], 'claim');
+      await refusal(request, 'unknown-login', unknown);
       expect(await mailIds(unknown)).toEqual([]);
-      await auditWith(request, 'password-reset.refused', { reason: 'unknown-login' });
     });
 
     test('a malformed email answers the invalid notice', async ({ playwright }) => {
@@ -113,13 +117,15 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       expect((await patchRow(request, 'users', inactive.id, { status: 'INACTIVE' })).status).toBe(200);
       const before = await mailIds(inactive.email);
       expect(hasId((await requestReset(await browser(playwright), inactive.email)).answer, 'password-reset-sent')).toBe(true);
+      // the refusal is written in the request's transaction: once it is there, no intent exists
+      await refusal(request, 'inactive-user', inactive.id);
       expect(await mailArrivedWithin(inactive.email, before)).toBe(false);
-      await auditWith(request, 'password-reset.refused', { reason: 'inactive-user' });
       // a PORTAL user: the password method does not serve them
       const portal = await portalUser(request, undo);
+      const portalBefore = await mailIds(portal.email);
       expect(hasId((await requestReset(await browser(playwright), portal.email)).answer, 'password-reset-sent')).toBe(true);
-      expect(await mailArrivedWithin(portal.email, [])).toBe(false);
-      await auditWith(request, 'password-reset.refused', { reason: 'not-recoverable' }, portal.id);
+      await refusal(request, 'not-recoverable', portal.id);
+      expect(await mailArrivedWithin(portal.email, portalBefore)).toBe(false);
     });
 
     test("the mailed link is the claim page of this tenant's issuer", async ({ playwright, request }) => {
@@ -166,8 +172,8 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       const before = await mailIds(user.email);
       const fourth = await requestReset(await browser(playwright), user.email);
       expect(hasId(fourth.answer, 'password-reset-sent'), 'the same page, throttled or not').toBe(true);
+      await refusal(request, 'throttled', user.id);
       expect(await mailArrivedWithin(user.email, before)).toBe(false);
-      await auditWith(request, 'password-reset.refused', { reason: 'throttled' }, user.id);
     });
 
     test('a password the policy refuses leaves the link usable', async ({ playwright, request }) => {
@@ -223,7 +229,12 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       const { mail } = await mailedReset(await browser(playwright), user.email);
       const fresh = newPassword();
       registerRunSecret(fresh);
-      expect((await setPassword(await browser(playwright), mail.link, fresh)).status).toBe(200);
+      const afterReset = await mailIds(user.email);
+      const done = await setPassword(await browser(playwright), mail.link, fresh);
+      expect(done.status).toBe(200);
+      expect(hasId(done, 'tokens-notice'), 'the done page says API tokens were not revoked').toBe(true);
+      // the user.password_changed notice (p2/17 R9)
+      await expect.poll(async () => (await mailIds(user.email)).some((id) => !afterReset.includes(id)), { timeout: 60_000 }).toBe(true);
       // the access token's marker reaches the edge (09b's revoke procedure)
       await expect.poll(async () => (await api(request, 'GET', '/api/me', undefined, asUser)).status, { timeout: 30_000 }).toBe(401);
       // the browser's session ended: a new authorization request shows the sign-in form again
@@ -257,6 +268,58 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       expect(claim.status).toBe(200);
       const unknown = await setPassword(b, `${env.issuer}/claim#${'A'.repeat(43)}`, newPassword());
       expectLinkExpired(unknown);
+    });
+
+    test('an open invite is not superseded by a request', async ({ playwright, request }) => {
+      await setting(request, 'identity.auto-invite-on-create', false);
+      const user = await createUser(request, apiClient());
+      undo.add(() => retire(request, user.id));
+      const invited = await invite(request, user.id);
+      expect(invited.status, show(invited)).toBe(202);
+      const invitation = await nextLinkMail(user.email, [], 'claim');
+      const before = await mailIds(user.email);
+      expect(hasId((await requestReset(await browser(playwright), user.email)).answer, 'password-reset-sent')).toBe(true);
+      await refusal(request, 'link-open', user.id);
+      expect(await mailArrivedWithin(user.email, before)).toBe(false);
+      const first = newPassword();
+      registerRunSecret(first);
+      expect((await setPassword(await browser(playwright), invitation.link, first)).status, 'the invite still works').toBe(200);
+    });
+
+    test('a verification link never sets a password', async ({ playwright, request }) => {
+      const user = await recoverable(playwright, request);
+      const before = await mailIds(user.email);
+      expect((await askVerification(request, user.id, admin())).status).toBe(202);
+      const verification = await nextLinkMail(user.email, before, 'verify-email');
+      const token = new URL(verification.link).hash.slice(1);
+      const attempt = newPassword();
+      registerRunSecret(attempt);
+      expectLinkExpired(await setPassword(await browser(playwright), `${env.issuer}/claim#${token}`, attempt));
+      // unspent: it still verifies, and the old password still signs in
+      expect((await verify(await browser(playwright), verification.link)).status).toBe(200);
+      expect(await signIn(await browser(playwright), user.email, user.password)).not.toBe('');
+    });
+
+    test('a reset link is refused after an email change', async ({ playwright, request }) => {
+      const user = await recoverable(playwright, request);
+      const { mail } = await mailedReset(await browser(playwright), user.email);
+      expect((await patchRow(request, 'users', user.id, { email: uniqueEmail('acc-p503-moved') })).status).toBe(200);
+      const attempt = newPassword();
+      registerRunSecret(attempt);
+      expectLinkExpired(await setPassword(await browser(playwright), mail.link, attempt));
+    });
+
+    test("another tenant's issuer refuses the link", async ({ playwright, request }) => {
+      const other = tenantB();
+      const user = await recoverable(playwright, request);
+      const { mail } = await mailedReset(await browser(playwright), user.email);
+      const token = new URL(mail.link).hash.slice(1);
+      const attempt = newPassword();
+      registerRunSecret(attempt);
+      const elsewhere = await setPassword(await browser(playwright), `${other.issuer}/claim#${token}`, attempt);
+      expect(elsewhere.status).toBe(400);
+      // unspent here: it still works under its own issuer
+      expect((await setPassword(await browser(playwright), mail.link, attempt)).status).toBe(200);
     });
 
     test('every outcome is an audit entry', async ({ playwright, request }) => {
@@ -341,6 +404,39 @@ test.describe('P5.03 password recovery', forSlice('p5/03'), () => {
       expect((await setPassword(await browser(playwright), mail.link, fresh)).status).toBe(200);
       await expectVerified(request, user.id, true);
       await auditWith(request, 'email.verified', { via: 'PASSWORD_RESET' }, user.id);
+    });
+
+    test('a reset link never verifies', async ({ playwright, request }) => {
+      const user = await recoverable(playwright, request);
+      const { mail } = await mailedReset(await browser(playwright), user.email);
+      const token = new URL(mail.link).hash.slice(1);
+      const refused = await verify(await browser(playwright), `${env.issuer}/verify-email#${token}`);
+      expect(refused.status).toBe(400);
+      expect(hasId(refused, 'verify-email-expired')).toBe(true);
+      expect(await verifiedAt(request, user.id)).toBeNull();
+      // unspent: it still resets
+      const fresh = newPassword();
+      registerRunSecret(fresh);
+      expect((await setPassword(await browser(playwright), mail.link, fresh)).status).toBe(200);
+    });
+
+    test('a verification link is refused after an email change', async ({ playwright, request }) => {
+      const { user, self } = await signedIn(playwright, request);
+      const { mail } = await mailedVerification(request, user, self);
+      expect((await patchRow(request, 'users', user.id, { email: uniqueEmail('acc-p503-moved') })).status).toBe(200);
+      const refused = await verify(await browser(playwright), mail.link);
+      expect(refused.status).toBe(400);
+      expect(hasId(refused, 'verify-email-expired')).toBe(true);
+      expect(await verifiedAt(request, user.id)).toBeNull();
+    });
+
+    test("another tenant's user cannot be asked for", async ({ request }) => {
+      const other = tenantB();
+      const me = await api(request, 'GET', '/api/me', undefined, other);
+      expect(me.status, show(me)).toBe(200);
+      const otherId = String(isRecord(me.body.data) ? me.body.data.id : '');
+      const refused = await askVerification(request, otherId, admin());
+      expect([403, 404], show(refused)).toContain(refused.status);
     });
 
     test('an email change clears the verification', async ({ playwright, request }) => {

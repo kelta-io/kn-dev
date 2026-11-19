@@ -62,8 +62,8 @@ disposable Mailpit sink of the Phase 2 stacks.
 |---|---|
 | reset link | A claim link of purpose `PASSWORD_RESET`, mailed on a forgot-password request. Redeeming it sets the user's password. |
 | verification link | A claim link of purpose `EMAIL_VERIFICATION`. Redeeming it marks the address it was mailed to verified. |
-| mailed link | A claim link that kn-identity mailed through a delivery intent: every purpose except a `FIRST_PASSWORD` link handed over by `POST I/claim-links` or written by `kn bootstrap` (those reach the user by another channel and prove no mailbox). |
-| recoverable | A user may receive a reset link when the user is `ACTIVE` and `INTERNAL`, has an email, is not a grant holder (an effective platform-admin grant, Q1), and the tenant's `password` method is offered to them (p5/02: enabled, `userTypes` holds `INTERNAL`, `profiles` absent or holds the user's profile). A user without a password credential is recoverable too: the link sets their first password (R5). |
+| mailed link | A claim link that has a delivery intent in state `ACCEPTED` (Notify took the mail, p2/17 R12). A link handed over by `POST I/claim-links` or written by `kn bootstrap` has no intent, and one whose intent was cancelled or never accepted is not mailed: neither proves a mailbox (review finding 8). |
+| recoverable | A user may receive a reset link when the user is `ACTIVE` and `INTERNAL`, has an email, is not a grant holder (an effective platform-admin grant, Q1), and the tenant's `password` method is offered to them (p5/02: enabled, `userTypes` holds `INTERNAL`, `profiles` absent or holds the user's profile). A user without a password credential is recoverable too, and the link sets their first password (R5), **unless the user has a federated identity** (p5/06): a user who signs in through an IdP and has no password never gets one from a mailbox alone, which would bypass the IdP's MFA and offboarding (review finding 5). |
 | verified | `users.emailVerifiedAt` is set. Core clears it in the same write that changes `email` (C9). |
 
 ### The "Forgot password?" link (extends spec p5/02)
@@ -107,22 +107,35 @@ admission like a password post (the client address's permit, its `Retry-After`):
    minimum exceeds the mint path's p99, and an overrun is counted as
    `identity_password_reset_floor_overrun_total` (no label but the tenant).
 4. In one `TenantTx` of the issuer path's tenant (never another tenant: C3), the user is looked up
-   by email. Then, in order, the first that holds decides, and only the last one mints:
+   by email. Core stores emails lower-cased (spec p1/06: `CHECK (email = lower(email))`), so the
+   lower-cased address matches exactly; the link's `login` is the **stored** email, never the
+   typed text (review finding 2). Then, in order, the first that holds decides, and only the last
+   one mints:
    - no user: `password-reset.refused` reason `unknown-login`, `actor.login` the address (p2/11
      Q4's rule), user `null`;
    - the user is not `ACTIVE`: reason `inactive-user`;
-   - the user is not recoverable (not `INTERNAL`, no `password` method offered, or a grant holder):
-     reason `not-recoverable`;
-   - under the user's `UserLock`, taken before the count: the user's `PASSWORD_RESET` links created
-     in the last `identity.password-reset.window-seconds` number
-     `identity.password-reset.max-per-window` or more: reason `throttled`;
+   - the user is not recoverable (not `INTERNAL`, no `password` method offered, a grant holder, or
+     federated without a password): reason `not-recoverable`;
+   - the user's `UserLock` is taken with a **bounded try** (`pg_try_advisory_xact_lock`, retried for
+     at most `identity.password-reset.lock-wait-ms`, well inside the floor). Not taken: reason
+     `throttled` (review finding 3: parallel posts for one address must not queue past the floor);
+   - under that lock: the user's `PASSWORD_RESET` links created in the last
+     `identity.password-reset.window-seconds` number `identity.password-reset.max-per-window` or
+     more, or the tenant's `PASSWORD_RESET` links created in the last hour number
+     `identity.password-reset.tenant-max-per-hour` or more: reason `throttled` (review finding 15);
+   - the user has an open `FIRST_PASSWORD` or `ADMIN_RESET` link, which a manager, an invite or an
+     operator minted: reason `link-open`. A self-service request never supersedes it, so someone who
+     knows only the address cannot cancel an invite or an admin reset (review finding 7);
    - otherwise, still under that lock, a `PASSWORD_RESET` link is minted (09a `claim::mint`, the
      purpose and TTL fixed by the route) with the user's current subject generation and
      credential/reset epoch (p2/17), the pending request's id and `sha256(binding)` when the post
      carried an `auth_request` whose browser binding matches (p5/10 C7), and its mail intent
      (`user.password_recovery`) committed in the same transaction (p2/17 R10). It supersedes the
-     user's open credential link (C6). `claim-link.created` records it with `purpose`.
-5. No refusal reason reaches the browser, a log line at `INFO` or above, or a metric label.
+     user's open `PASSWORD_RESET` link (C6). `claim-link.created` records it with `purpose`.
+5. No refusal reason reaches the browser, a log line at `INFO` or above, or a metric label. Every
+   answer after step 2 has the same status, body (but the echoed address and the pending request's
+   ids) and header set; the page sets no cookie. `password-reset.refused` coalesces like
+   `sign-in.failed` (p2/11 → Coalescing), so a flood of unknown addresses writes bounded rows.
 
 A locked-out user (p5/04) is recoverable: the reset is how they get back in (R6).
 
@@ -137,14 +150,20 @@ from the client.
 
 1. The link is looked up by the token's hash in the issuer tenant's `TenantTx`; unknown, expired,
    revoked or redeemed answers the "Link expired" page (`400`), one page for every reason, with a
-   "Request a new link" link to `I/forgot-password` (C8).
+   "Request a new link" link to `I/forgot-password` (C8). **The claim page redeems exactly
+   `FIRST_PASSWORD`, `ADMIN_RESET` and `PASSWORD_RESET`**: a link of any other purpose
+   (`EMAIL_VERIFICATION`, `MAGIC_LINK`, `PORTAL_INVITE`) answers the same page and is neither spent
+   nor revoked (review finding 1: a verification link, which a manager may ask for, must never set
+   a password). The match on purpose is closed; a new purpose redeems nowhere until a spec names
+   its page.
 2. `newPassword` ≠ `confirmPassword`, or a password rule fails: the form again with every failed
    rule's message (p5/04 C6, its classes and history included, the history-refusal bound
    included); the link stays open.
 3. The user is re-checked after the lock waits (p2/17 B): `ACTIVE`, `INTERNAL`, the stored email,
    the subject generation and the credential/reset epoch unchanged, still recoverable (the
-   `password` method offered, not a grant holder). A failure revokes the link (`user-changed`, or
-   `not-recoverable`) and answers "Link expired".
+   `password` method offered, not a grant holder, not federated without a password) and
+   `identity.password-reset.enabled` still true (review finding 12). A failure revokes the link
+   (`user-changed`, or `not-recoverable`) and answers "Link expired".
 4. In one `TenantTx` under the user lock, as p2/17's `ADMIN_RESET` redemption: the link is
    redeemed; the credential is replaced (its old hash becomes a history entry, p5/04 C5) or, for a
    user without one, inserted; `password_set_at` is now, `force_change`, `failed_attempts` and
@@ -155,19 +174,30 @@ from the client.
    markers); the `user.password_changed` notice is enqueued (p2/17 R9); `claim-link.redeemed`
    (`purpose`) and `password.changed` (`via: PASSWORD_RESET`) are recorded; when a lock was cleared,
    `account.unlocked` (p5/04 C14, `actor` the user, `via: PASSWORD_RESET`) too. Commit.
-5. The email is stamped verified (C9: a mailed link, below), after the commit and outside any
-   transaction. A failure is a `WARN` line and `identity_email_verification_stamp_failed_total`;
-   the reset still succeeded.
+   **A sign-in that raced the reset gets nothing** (review finding 4): 09a's sign-in creates its
+   session and code only in its `Proven` transaction under the same user lock, after re-reading the
+   credential hash it verified (09a's rehash guard, `oidc/signin.rs` `check_password`); a reset that
+   committed first changed the hash, so that sign-in fails as a wrong password. A code issued before
+   the reset belongs to a session the reset purged, and its redemption finds no session (09b).
+5. When the link is a mailed link (Terms), the email is stamped verified (C9, below), after the
+   commit and outside any transaction. A failure is a `WARN` line and
+   `identity_email_verification_stamp_failed_total`; the reset still succeeded.
 6. **The answer** (`200`, the message page "Your new password is set. Sign in with it."):
    - when the link carries a pending request that is still open and the request's binding cookie in
-     this browser matches the link's `sha256(binding)`: a link `#continue` to the issuer origin plus
-     that request's `authorize_url`. The authorize endpoint finds no session (redeeming signs
-     nobody in, p2/17 §7) and shows the sign-in page for that request, with the notice
-     `#password-reset-notice` ("Your password was reset. Sign in with your new password.") and the
-     username pre-filled;
+     this browser matches the link's `sha256(binding)`: the redemption writes `passwordReset: true`
+     and the user's login into that pending request's KV record (compare-and-swap at the revision
+     read), and the page has a link `#continue` to the issuer origin plus that request's
+     `authorize_url`. The authorize endpoint finds no session (redeeming signs nobody in, p2/17 §7)
+     and shows the sign-in page for that request, with the notice `#password-reset-notice` ("Your
+     password was reset. Sign in with your new password.") and the username pre-filled, both from
+     the record, never from a query parameter (review finding 20);
    - otherwise: 09a's "Continue to sign in" link `#continue` to the shell's sign-in
      (`<platform.ui-base-url or platform.public-base-url>/<slug>/login`), or no link when neither is
      set.
+   - Both forms add the line `#tokens-notice` "API tokens were not revoked. Review them on your
+     tokens page." with a link to the shell's tokens page (review finding 13).
+   - `I/claim` and `I/verify-email`, and each of their re-renders (which put the token back into a
+     hidden field), send `Cache-Control: no-store` and `Referrer-Policy: no-referrer` (09a).
 
 PATs are not revoked (p2/17 §7, approved 01's unaffected-token rule): a PAT is a separate,
 listed and revocable credential, and the user who resets because of a theft revokes its PATs on
@@ -181,7 +211,9 @@ like `lastLoginAt`, spec p1/06 C15: an API value answers `400` `systemMaintained
 spec p1/09b X17), so no write path can keep a stale verification. It is readable wherever the
 user is (`GET /api/users`, `GET /api/me`, views, flows, the audit's record history).
 
-**The write** (kn-core, `KN_INTERNAL_TOKEN`, caller kn-identity only):
+**The write** (kn-core, caller kn-identity only: `KN_INTERNAL_TOKEN` **and** a `Kn-System-Call`
+assertion with `sub` `kn-identity`, signed with kn-identity's ring key as its port calls are, p4/07
+C25; any other caller, kn-edge and kn-notify included, answers `403`; review finding 14):
 `POST /internal/users/{userId}/email-verifications`, body `{tenantId, email}`. In the tenant's
 `TenantTx`: `UPDATE … SET email_verified_at = now() WHERE id = $user AND email = $email AND
 status = 'ACTIVE'` — a narrow update of a system-maintained field, like the logins stamp (p1/06): no
@@ -200,10 +232,13 @@ lists `email_verified` gets it in the ID token too. kn-protocol's `oidc.yaml` dr
 **Which links verify.** Redeeming a **mailed link** of any purpose (`FIRST_PASSWORD` sent by an
 invite, `ADMIN_RESET`, `PASSWORD_RESET`, `MAGIC_LINK`, `PORTAL_INVITE`, `EMAIL_VERIFICATION`)
 proves the link's user reads mail at the link's `login`: after the redemption commits, kn-identity
-calls the write with that `login`. A `FIRST_PASSWORD` link handed over by `POST I/claim-links` or
-`kn bootstrap` has no delivery intent and verifies nothing. A user that JIT provisioning creates
-(p5/07) is created with `emailVerifiedAt = now()` by core's `federated-users` route, since p5/07 C2
-creates only on an email the IdP verified (or `emailTrust: asserted`).
+calls the write with that `login`, and on `204` records `email.verified` with `via` the link's
+purpose (review finding 10). A link that is not a mailed link (Terms) verifies nothing. The open
+verification link is revoked (`superseded`) only after a stamp answered `204` (finding 8). A user
+that JIT provisioning creates (p5/07) is created with `emailVerifiedAt = now()` by core's
+`federated-users` route **only when the ID token said `email_verified: true`**; an
+`emailTrust: asserted` provider's user starts unverified, since nobody verified that address and
+Kelta must not tell its own OIDC clients it did (review finding 6).
 
 **The command** `POST I/email-verifications` (JSON:API, kn-identity `post_api` with a `Policy`, CORS
 and `OPTIONS` preflight like `user-invitations`; the edge authenticates it):
@@ -212,7 +247,7 @@ and `OPTIONS` preflight like `user-invitations`; the edge authenticates it):
 |---|---|
 | Not a user's code-flow access token (a PAT, a service principal's or a delegated token): `delivery::commands::code_flow_caller` | `403` `FORBIDDEN`, before the body is read |
 | Body `{"data":{"type":"email-verifications","attributes":{"userId": …}}}`; a wrong type `409` `TYPE_CONFLICT`; missing or malformed `userId` | `400` `INVALID_PAYLOAD`, pointer `/data/attributes/userId` |
-| `userId` is the caller: allowed. Another user: p2/17 R1's authority (current `MANAGE_USERS` in the issuer's tenant; a grant holder target only by a platform admin; another tenant never) | `403` `FORBIDDEN`, before the target is looked up |
+| `userId` is the caller (the same tenant, the issuer's, and the same user id): allowed. Another user: p2/17 R1's authority (current `MANAGE_USERS` in the issuer's tenant; a grant holder target only by a platform admin; another tenant never) | `403` `FORBIDDEN`, before the target is looked up |
 | The target is missing | `404` `NOT_FOUND` |
 | The target is not `ACTIVE`, is `SERVICE`, or has no email | `400` `INVALID_PAYLOAD`, pointer `/data/attributes/userId` |
 | The target's email is verified | `409` `EMAIL_ALREADY_VERIFIED` |
@@ -227,18 +262,21 @@ The link and its URL are never in an answer.
 - The mail's link is `I/verify-email#<token>`. **`GET I/verify-email`** answers the page "Verify
   your email" (`200`, 09a's headers, the claim page's one hashed script that copies the fragment
   into the form and removes it from history): one form `POST I/verify-email` with the hidden
-  `token` and the button `#verify-email-submit` ("Verify my email"). A `GET` never redeems (a mail
-  scanner spends nothing).
+  `token` and the button `#verify-email-submit` ("Verify my email"). A `GET` never redeems, and the
+  page never submits itself: only the button posts (a scanner that runs scripts spends nothing,
+  finding 16).
 - **`POST I/verify-email`** (form `token`), under p2/11's pre-authentication admission:
   1. The link is looked up by hash in the issuer tenant's `TenantTx`. Unknown, a purpose other than
      `EMAIL_VERIFICATION`, expired, revoked or redeemed: the page `#verify-email-expired` (`400`,
      "This verification link is invalid, expired or was already used."), one page for every case.
+     A link of another purpose is neither spent nor revoked (finding 1).
   2. The user is re-checked as the claim page does (`ACTIVE`, the stored email, the subject
      generation unchanged). A failure revokes the link (`user-changed`) and answers the expired page.
   3. Core's write with the link's `login`. `409` or `404` revokes the link (`user-changed`) and
      answers the expired page; unreachable answers 09a's `503` page and leaves the link open.
-  4. In one `TenantTx` under the user lock: the link is redeemed; `email.verified` (`via:
-     EMAIL_VERIFICATION`) recorded. Commit. (A crash between 3 and 4 leaves a verified email and an
+  4. In one `TenantTx` under the user lock: the link is redeemed by a conditional update (`WHERE
+     redeemed_at IS NULL AND revoked_at IS NULL`); zero rows (a parallel post won) answers the
+     expired page; `email.verified` (`via: EMAIL_VERIFICATION`) recorded. Commit (finding 11). (A crash between 3 and 4 leaves a verified email and an
      open link, whose second post verifies again: harmless.)
   5. `200` `#email-verified` ("Your email address is verified.") with the "Continue" link to the
      shell (as above), or none.
@@ -290,6 +328,8 @@ kn-identity's (`identity` namespace, platform and tenant scopes, read live):
 | `identity.password-reset.ttl-seconds` | integer 300–86400 | 3600 |
 | `identity.password-reset.max-per-window` | integer 1–20 | 3 |
 | `identity.password-reset.window-seconds` | integer 60–3600 | 900 |
+| `identity.password-reset.tenant-max-per-hour` | integer 10–100000 | 500 |
+| `identity.password-reset.lock-wait-ms` | integer 0–500 | 100 |
 | `identity.email-verification.ttl-seconds` | integer 3600–604800 | 172800 |
 | `identity.email-verification.max-per-window` | integer 1–20 | 3 |
 | `identity.email-verification.window-seconds` | integer 60–86400 | 3600 |
@@ -350,7 +390,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C3 | **The tenant is the issuer path's**: the request looks up one tenant's user, and the link is under that tenant's issuer. Today one request mails a link for every tenant where the address has an account, on the request's `Host` when trusted. | yes | 09a Topology 3: every page knows its tenant. R10's host check becomes unnecessary: the URL is built from the configured issuer, never from a request header (p2/17 R4). |
 | C4 | **Equal answer in equal time**: the mail is an intent committed in the request's transaction and sent by kn-identity's delivery worker, and the answer waits for the failure floor. Today the mail is queued on a virtual thread, and the lookup's work still differs. | no | Account enumeration by timing (ASVS V6.3.1). |
 | C5 | **The same browser resumes its request** by the link's stored `sha256(binding)` (p5/10 D4); any other browser gets the shell's sign-in. Today the saved request lives in the HTTP session. | yes (R8 kept) | One rule for every mailed link. |
-| C6 | **One open credential link and one open verification link per user**; a reset request supersedes an open invite or admin reset link. Today the reset and the invite share one column, and the verification token is a second column. | no | p2/17 R3, extended by class so that a verification mail never kills a pending reset. |
+| C6 | **One open credential link and one open verification link per user**; a reset request supersedes only an earlier reset link, never an open invite or admin reset (`link-open`). Today the reset and the invite share one column, so a reset request replaces an invite, and the verification token is a second column. | no | p2/17 R3, extended by class so that a verification mail never kills a pending reset, and an anonymous request cannot cancel an admin's link (review finding 7). |
 | C7 | **A reset clears the lock** (R6 kept) and records `account.unlocked`. | yes (audit) | p5/04 C14: every unlock is an audit entry. |
 | C8 | **The expired page offers a new link** (`I/forgot-password`). | yes | R9 kept; one step back to recovery. |
 | C9 | **Verification is core's `users.emailVerifiedAt`**, cleared by a trigger when the email changes, and stamped by every mailed link's redemption and by JIT creation. Today `email_verified` is a column nothing reads (only anonymization clears it), set only by the verification link, and kept when the email changes. | yes | A verification is a fact about an address: a new address is unverified. One user resource carries it for views, flows and slice 11. |
@@ -359,7 +399,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | C12 | **The reset revokes every grant and session of the user** (09b's revoke procedure, `KN_REVOCATIONS` markers), not "other sessions": the redeeming browser has none, since redeeming signs nobody in. | yes | p2/17 §7: no automatic sign-in from a mailed link, so MFA (slice 05) and the password rules guard the next sign-in. |
 | C13 | **A tenant switch** `identity.password-reset.enabled` (default true). Today every tenant has the page. | yes | Rule 1: a tenant whose admins manage passwords turns self-service off. |
 | C14 | **Grant holders get no reset link** (Q1); they recover through a peer platform admin's admin reset or `kn bootstrap --reset-admin-credential`. | yes | A mailbox must not be the only factor that replaces a platform admin's password (p5/10 C11). |
-| C15 | **Audit as structured entries** (p2/11): `password-reset.refused` (reasons `unknown-login`, `inactive-user`, `not-recoverable`, `throttled`; the address only as `actor.login`); `claim-link.created` and `.redeemed` with `purpose`; `password.changed` `via`; `email.verification-requested`; `email.verified` `via`. Today the lines interpolate the raw email. | yes (audit API) | README → Definition of done; log injection. |
+| C15 | **Audit as structured entries** (p2/11): `password-reset.refused` (reasons `unknown-login`, `inactive-user`, `not-recoverable`, `throttled`, `link-open`; the address only as `actor.login`); `claim-link.created` and `.redeemed` with `purpose`; `password.changed` `via`; `email.verification-requested`; `email.verified` `via`. Today the lines interpolate the raw email. | yes (audit API) | README → Definition of done; log injection. |
 | C16 | **Spent links are deleted** after `identity.sign-in-link.retention-days`. Today tokens stay in their columns until replaced. | no | Retention. |
 | C17 | **Branded pages and mail** (p5/02 C8, C9, C17) and a separate `user.password_recovery` template. Today one `user.password_reset` mail serves both the self-service and the admin reset. | yes | The two mails say different things: only the admin reset has already disabled the password. |
 
@@ -408,33 +448,34 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 ## 6. Test map
 
 `recovery` = `acceptance/auth/tests/password-recovery.spec.ts` (`forSlice('p5/03')`): the cases under
-`P5.03 password recovery › <reset|verify> ›`, 26 in all. They typecheck and list; none has run
+`P5.03 password recovery › <reset|verify> ›`, 33 in all. They typecheck and list; none has run
 against a stack.
 
 | Rule | Test | Where |
 |---|---|---|
 | R1, C13 | `recovery › reset › the sign-in page links to the forgot-password page`; `recovery › reset › the switch hides the link and the page` | black-box |
-| R1, R12, C4 | `recovery › reset › the request answers the same page for every address`; `recovery › reset › a malformed email answers the invalid notice`; `kn_identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome`, `::no_reason_reaches_the_answer_or_a_log_line` | black-box; kn-identity |
-| R2 | `recovery › reset › only a recoverable user gets a link` (inactive, portal, password method not offered) | black-box |
+| R1, R12, C4 | `recovery › reset › the request answers the same page for every address` (known, unknown and inactive: one body, one header set); `recovery › reset › a malformed email answers the invalid notice`; `kn_identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome` (a contended known address included), `::no_reason_reaches_the_answer_or_a_log_line`, `::a_tenant_over_its_hourly_budget_mints_nothing` | black-box; kn-identity |
+| R2 | `recovery › reset › only a recoverable user gets a link` (inactive, portal); `kn_identity::it::recovery::a_user_without_the_password_method_gets_no_link`, `::a_federated_user_without_a_password_gets_no_link` | black-box; kn-identity |
 | R2, R10, C3, C17 | `recovery › reset › the mailed link is the claim page of this tenant's issuer` | black-box |
-| R3, C6 | `recovery › reset › a link works once`; `recovery › reset › a new request supersedes the earlier link`; `recovery › reset › the fourth request in the window sends nothing`; `kn_identity::it::recovery::parallel_requests_mint_at_most_the_window` | black-box; kn-identity |
+| R3, C6 | `recovery › reset › a link works once`; `recovery › reset › a new request supersedes the earlier link`; `recovery › reset › an open invite is not superseded by a request`; `recovery › reset › the fourth request in the window sends nothing`; `kn_identity::it::recovery::parallel_requests_mint_at_most_the_window` | black-box; kn-identity |
 | R3 | `kn_identity::it::recovery::an_expired_reset_link_is_refused` (clock) | kn-identity |
 | R4 | `recovery › reset › a password the policy refuses leaves the link usable` | black-box |
 | R5 | `recovery › reset › a user without a password sets a first one` | black-box |
 | R6, C7 | `recovery › reset › a reset unlocks a locked-out user` | black-box |
-| R7, C12 | `recovery › reset › a reset ends every session and refresh token`; `kn_identity::it::recovery::a_reset_writes_markers_for_live_access_tokens` | black-box; kn-identity |
+| R7, C12 | `recovery › reset › a reset ends every session and refresh token` (and mails the changed notice); `kn_identity::it::recovery::a_reset_writes_markers_for_live_access_tokens`, `::a_reset_revokes_every_refresh_token` (the refresh grant answers `invalid_grant`), `::a_sign_in_proven_before_a_reset_commits_no_session` | black-box; kn-identity |
 | R8, C5 | `recovery › reset › the same browser returns to its pending sign-in`; `kn_identity::it::recovery::another_browser_gets_the_shell_link` | black-box; kn-identity |
 | R9, C8 | `recovery › reset › a used or unknown link answers one page with a new-link link` | black-box |
 | R13, C15 | `recovery › reset › every outcome is an audit entry`; `kn_identity::it::recovery::the_email_is_actor_login_only` | black-box; kn-identity |
-| C1 | `kn_identity::claim::tests::reset_and_verification_links_store_only_the_hash`; `kn_identity::it::recovery::a_user_change_revokes_an_open_reset_link` | kn-identity |
+| C1 | `recovery › reset › a verification link never sets a password`; `recovery › verify › a reset link never verifies`; `recovery › reset › a reset link is refused after an email change`; `kn_identity::claim::tests::reset_and_verification_links_store_only_the_hash`, `::the_claim_page_redeems_only_credential_purposes`; `kn_identity::it::recovery::a_user_change_revokes_an_open_reset_link`, `::the_switch_is_checked_at_redemption` | black-box; kn-identity |
+| C3 | `recovery › reset › another tenant's issuer refuses the link`; `recovery › verify › another tenant's user cannot be asked for` | black-box |
 | C14, Q1 | `kn_identity::it::recovery::a_grant_holder_gets_no_link` | kn-identity |
 | C16 | `kn_identity::it::recovery::spent_links_are_deleted_after_retention` | kn-identity |
 | C17 | `kn_notify::template::tests::recovery_and_verification_templates_render_the_brand` | kn-notify unit |
 | R11, C2 | `recovery › verify › a user verifies their own email`; `recovery › verify › opening the link verifies nothing until the post` | black-box |
 | R11 | `recovery › verify › a verification link works once` | black-box |
-| C9 | `recovery › verify › a reset verifies the email`; `recovery › verify › an email change clears the verification`; `recovery › verify › emailVerifiedAt cannot be written through the API`; `kn_core::authz_it::users::email_change_clears_verification_in_every_write_path`; `kn_core::authz_it::internal::email_verification_stamps_only_the_current_email`; `kn_core::authz_it::federated_users::a_jit_user_is_created_verified` | black-box; kn-core |
+| C9 | `recovery › verify › a reset verifies the email`; `recovery › verify › an email change clears the verification`; `recovery › verify › a verification link is refused after an email change`; `recovery › verify › emailVerifiedAt cannot be written through the API`; `kn_core::authz_it::users::email_change_clears_verification_in_every_write_path`; `kn_core::authz_it::internal::email_verification_stamps_only_the_current_email`, `::email_verification_needs_kn_identitys_system_call`; `kn_core::authz_it::federated_users::a_jit_user_is_verified_only_on_the_id_tokens_claim` (an `asserted` provider's user starts unverified); `kn_identity::it::recovery::only_an_accepted_intent_stamps`, `::parallel_verification_posts_redeem_once` | black-box; kn-core; kn-identity |
 | C10 | `recovery › verify › userinfo reports the verification` | black-box |
-| C11 | `recovery › verify › only the user or a manager may ask`; `recovery › verify › an already verified email is refused`; `recovery › verify › a PAT cannot ask` | black-box |
+| C11 | `recovery › verify › only the user or a manager may ask`; `recovery › verify › an already verified email is refused`; `recovery › verify › a PAT cannot ask`; `kn_identity::it::recovery::a_tenant_manager_may_ask_for_a_member` (a manager who is not a platform admin) | black-box; kn-identity |
 | C6 | `kn_identity::it::recovery::a_verification_link_never_supersedes_a_reset_link` | kn-identity |
 | C9 (shell) | `kn-shell src/account/verifyEmail.test.tsx › shows the status and sends a verification` | kn-shell unit |
 
@@ -450,15 +491,17 @@ kn-protocol (first, rule 9):
 - `openapi/identity/oidc.yaml`: userinfo's `email_verified` becomes a boolean (no `const`);
 - `openapi/identity/` (the kn-identity JSON:API document): `POST I/email-verifications` and its
   `email-verifications` resource; the error code `EMAIL_ALREADY_VERIFIED`;
-- `openapi/internal/` (core's internal routes): `POST /internal/users/{userId}/email-verifications`;
+- `openapi/internal/` (core's internal routes): `POST /internal/users/{userId}/email-verifications`
+  (the `Kn-System-Call` requirement);
   the principal's `emailVerified`;
 - `packages/core/collections/users.json`: `emailVerifiedAt` (`systemMaintained`);
-- `modules/kn-identity/package/platform/setting-definitions.json` (the seven settings);
+- `modules/kn-identity/package/platform/setting-definitions.json` (the nine settings);
   `modules/kn-identity/package/records/ui-messages.json` (the copy keys); `kn-module.json`;
 - `modules/kn-notify/package/records/message-templates.json` (`user.password_recovery`,
   `user.email_verification`), its `kn-module.json`;
-- the `event-types` rows `password-reset.refused`, `email.verification-requested`, `email.verified`,
-  and `via` on `password.changed` and `account.unlocked`, with their attribute schemas.
+- the `event-types` rows `password-reset.refused` (its five reasons; coalesced), `email.verification-requested`,
+  `email.verified` (`via`: one of the six mailed purposes), and `via` on `password.changed` and
+  `account.unlocked`, with their attribute schemas.
 
 kn-core: the field, its trigger (a migration), the internal route and its route-table snapshot, the
 principal, the `federated-users` create's stamp, the user detail view's action and its copy.
@@ -483,4 +526,28 @@ account page's email row. kn-notify: the two templates.
 
 ## 9. Review dispositions
 
-The reviewer bot's findings on this spec's PR, each with what changed. (Filled in on the PR.)
+An independent reviewer read the spec and its cases on PR #663 (2026-11-18). Each finding and what
+changed:
+
+| Finding | Disposition |
+|---|---|
+| 1. high: nothing stops `I/claim` from redeeming an `EMAIL_VERIFICATION` link, which a manager may ask for, so it would set a password | Reset step 1: the claim page redeems exactly `FIRST_PASSWORD`, `ADMIN_RESET`, `PASSWORD_RESET`; any other purpose answers "Link expired", unspent; verify step 1 the reverse. Cases `a verification link never sets a password`, `a reset link never verifies`; unit `the_claim_page_redeems_only_credential_purposes`. |
+| 2. Lower-cased typed email against an exactly compared stored email | Request step 4: core stores emails lower-cased (p1/06's `CHECK`), and the link's `login` is the stored email, never the typed text. No mixed-case address can exist, so no case is added. |
+| 3. Parallel posts for a known address queue on the user lock past the floor | Request step 4: a bounded try of the lock (`identity.password-reset.lock-wait-ms`); not taken is `throttled`. The floor test includes a contended address. |
+| 4. A sign-in that verified the old password before the reset commits | Reset step 4: the sign-in's `Proven` transaction re-reads the hash under the same user lock (09a's guard), so it fails after a reset; `a_sign_in_proven_before_a_reset_commits_no_session`. |
+| 5. A federated user without a password would get one from the mailbox | Terms (recoverable): such a user is not recoverable; `a_federated_user_without_a_password_gets_no_link`. No tenant opt-in until a tenant needs one. |
+| 6. `emailTrust: asserted` would mark an unverified address verified | Which links verify: JIT stamps only on the ID token's `email_verified: true`; the core test renamed. |
+| 7. An anonymous request supersedes an admin's invite or reset link | Request step 4: an open `FIRST_PASSWORD` or `ADMIN_RESET` link answers `link-open` and mints nothing; C6; case `an open invite is not superseded by a request`. |
+| 8. "Mailed" defined by purpose; a cancelled intent would stamp | Terms (mailed link): an intent in state `ACCEPTED`; the verification link is revoked only after a `204` stamp; `only_an_accepted_intent_stamps`. |
+| 9. Integrity cases missing: email change, another tenant | Cases `a reset link is refused after an email change`, `a verification link is refused after an email change`, `another tenant's issuer refuses the link`, `another tenant's user cannot be asked for`. |
+| 10. `email.verified` with `via: PASSWORD_RESET` was not in the contract | Which links verify: every stamp records `email.verified` with `via` the purpose; §7 lists the values. |
+| 11. Parallel verification posts | Verify step 4: a conditional redeem; the loser answers the expired page; `parallel_verification_posts_redeem_once`. |
+| 12. Open reset links outlive the switch | Reset step 3 re-checks `identity.password-reset.enabled`; `the_switch_is_checked_at_redemption`. |
+| 13. PATs survive a reset and nothing says so | Reset step 6: `#tokens-notice` with a link to the tokens page. PATs stay unrevoked (p2/17 §7). |
+| 14. The internal write trusted any `KN_INTERNAL_TOKEN` holder | The write needs kn-identity's `Kn-System-Call` too; `email_verification_needs_kn_identitys_system_call`. |
+| 15. Tenant-wide mail and audit volume | `identity.password-reset.tenant-max-per-hour`; `password-reset.refused` coalesces like `sign-in.failed`; `actor.login` is at most 320 characters by step 2. |
+| 16. Scanners that run scripts; headers of re-renders | The verify page never submits itself; `no-store` and `no-referrer` on `I/claim`, `I/verify-email` and their re-renders. |
+| 17. The command's self branch ignored the tenant | The self branch compares tenant and user. |
+| 18. Cases that could pass for the wrong reason | Refusal audits are matched by the address or the user id (`support/recovery.ts` `refusal`); the portal branch snapshots its mail first; every "nothing sent" check first waits for the refusal's audit entry, which is written in the request's transaction, before it checks the mailbox. The manager case's admin may also be a platform admin; the plain manager path is `a_tenant_manager_may_ask_for_a_member`. |
+| 19. Coverage gaps: password method not offered, refresh `invalid_grant`, the changed notice, the compared answers | `a_user_without_the_password_method_gets_no_link` and `a_reset_revokes_every_refresh_token` (kn-identity: the suite's client keeps its refresh token in a cookie); the session case waits for the changed notice; the same-page case compares the inactive answer and the header names too. |
+| 20. Where the sign-in page gets its notice and login | Reset step 6: written into the pending request's KV record under the binding match, never from a query. |

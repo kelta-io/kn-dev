@@ -213,3 +213,18 @@ export async function userinfo(request: APIRequestContext, accessToken: string, 
   const body: unknown = await answer.json();
   return isRecord(body) ? body : {};
 }
+
+/**
+ * Waits for a `password-reset.refused` entry with `reason` whose entry names `needle` (the typed
+ * address, as `actor.login`, or the user's id), so an older entry of another case never matches.
+ */
+export async function refusal(request: APIRequestContext, reason: string, needle: string, client: Client = admin()): Promise<void> {
+  await expect.poll(async () => {
+    const listed = await api(request, 'GET', `/api/audit-events?filter[eventType][eq]=password-reset.refused&sort=-occurredAt&page[size]=50`, undefined, client);
+    const events = Array.isArray(listed.body.data) ? listed.body.data.filter(isRecord) : [];
+    return events.some((event) => {
+      const details = attrs(event).details;
+      return isRecord(details) && details.reason === reason && JSON.stringify(event).includes(needle);
+    });
+  }, { timeout: 30_000 }).toBe(true);
+}
