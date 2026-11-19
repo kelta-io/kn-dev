@@ -10,8 +10,9 @@ until the stack under test has built that slice.
 Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/16's, p5/18's, p5/19's, p5/20's and p5/22's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
-their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. Slice p5/15 is built (2026-11-19, in review): kn-mcp's config tools on kn-core's delegated config engine; `mcp-config.spec.ts` has not run in a gate. Slice p5/16 is built (2026-11-19, in review): kn-mcp 1.2.0 adds the flow, approval, search and module-action tools, `fixtures.sh` upgrades an older install to the newest version, and the automation cases upgrade it too (`ensureLatest`). The suite is in no gate list: slice p5/23 adds it to
-`acceptance/gate/p5.yaml`, so no earlier gate's `cases:` count changes.
+their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. Slice p5/15 is built (2026-11-19, in review): kn-mcp's config tools on kn-core's delegated config engine; `mcp-config.spec.ts` has not run in a gate. Slice p5/16 is built (2026-11-19, in review): kn-mcp 1.2.0 adds the flow, approval, search and module-action tools, `fixtures.sh` upgrades an older install to the newest version, and the automation cases upgrade it too (`ensureLatest`). The Phase 5 gate lists it as
+`kn-platform-modules` (`acceptance/gate/p5.yaml`, spec p5/23); no earlier gate does, so no earlier
+gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every case its variables.
 
 | File | Spec |
 |---|---|

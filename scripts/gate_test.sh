@@ -51,6 +51,7 @@ case "$1" in
       *" up "*)
         printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-up"
         printf '%s' "${KN_GATE_TEST_CA_BUNDLE-<unset>}" >"$STUB_LOG.bundle-up"
+        printf '%s' "${KN_GATE_RELAY_AUTH-<unset>}" >"$STUB_LOG.relay-auth-up"
         exit "${STUB_UP:-0}" ;;
       *" down "*)
         if [[ -n "${STUB_CLEANUP_FAIL:-}" ]]; then
@@ -69,6 +70,7 @@ case "$1" in
   run)
     printf '%s' "${KN_GATE_GITHUB_STAND_IN_CA-<unset>}" >"$STUB_LOG.ca-run"
     printf '%s' "${KN_GATE_TEST_CA_BUNDLE-<unset>}" >"$STUB_LOG.bundle-run"
+    printf '%s' "${KN_GATE_CLI_PINNED_FILES-<unset>}" >"$STUB_LOG.cli-files-run"
     echo runner-id ;;
   exec)
     case "$all" in
@@ -487,6 +489,58 @@ EXTRA='KN_GATE_PHASE=4' gate run all-in-one 1
 check "phase four all-in-one: its test overlay comes before its gate overlay" \
   has "-f $phase_root/compose.p3.gate.yaml -f $phase_root/compose.p4.test.yaml -f $phase_root/compose.p4.gate.yaml up"
 check "  the runner receives the bundle by content" same_bundle run
+check "  phase four gives the runner no sns-fixture alias" lacks "network-alias sns-fixture"
+check "  nor the Phase 5 addresses and content variables" bash -c \
+  '! grep -qE "KEYCLOAK_URL|RELAY_MAILPIT_URL|KN_GATE_KEYCLOAK_|KN_GATE_LGTM_TEMPO|KN_GATE_RELAY_|KN_GATE_CLI_PINNED_FILES" "$0"' "$LOG"
+
+# Phase 5 (spec p5/23 C4, C6): the runner is also `sns-fixture` on the stack's network, reaches
+# Keycloak and the relay stand-in's Mailpit there, and the Phase 5 stand-ins' committed test-only
+# files and the pinned CLI files reach compose and the runner by content.
+for file in compose.p5.yaml compose.p5.test.yaml compose.p5.gate.yaml compose.split.p5.yaml compose.split.p5.test.yaml compose.split.p5.gate.yaml; do
+  printf 'x-kn-phase: 5\nservices: {}\n' > "$phase_root/$file"
+done
+for file in compose/keycloak/certs/keycloak.test-only.pem compose/keycloak/certs/keycloak-key.test-only.pem \
+    compose/lgtm/tempo.yaml compose/mailpit-relay/certs/mailpit-relay.test-only.pem \
+    compose/mailpit-relay/certs/mailpit-relay-key.test-only.pem compose/mailpit-relay/auth.test-only.txt; do
+  mkdir -p "$phase_root/${file%/*}"
+  cp "$ROOT/$file" "$phase_root/$file"
+done
+"$REAL_PY" - "$ROOT/acceptance/gate/p1.yaml" "$phase_root/acceptance/gate/p5.yaml" <<'PY'
+import sys, yaml
+doc = yaml.safe_load(open(sys.argv[1]))
+doc["phase"] = 5
+doc["env"]["KN_PHASE"] = "5"
+with open(sys.argv[2], "w") as f:
+    yaml.safe_dump(doc, f)
+PY
+"$REAL_PY" - "$T/distribution.yaml" <<'PYTHON'
+import sys, yaml
+from pathlib import Path
+data = yaml.safe_load(Path(sys.argv[1]).read_text())
+data['phase'] = 5
+data['images'] = {'kn-cli': {'files': {'linux-x64': {'sha256': 'e' * 64, 'size': 7}}}}
+Path(sys.argv[1]).write_text(yaml.safe_dump(data))
+PYTHON
+EXTRA='KN_GATE_PHASE=5' gate run split 1
+check "phase five split run passes" code_is 0
+check "  the split gate overlay of phase five comes last" \
+  has "-f $phase_root/compose.split.p5.test.yaml -f $phase_root/compose.split.p5.gate.yaml up"
+check "  the runner is module-fixture and sns-fixture on the stack's network" \
+  has "--network stub_default --network-alias module-fixture --add-host module-ui.localhost:127.0.0.1 --network-alias sns-fixture"
+check "  the runner reaches Keycloak on the stack's network" has "-e KEYCLOAK_URL=https://keycloak:8443"
+check "  and the relay stand-in's Mailpit" has "-e RELAY_MAILPIT_URL=http://mailpit-relay:8025"
+for variable in KN_GATE_KEYCLOAK_CERT KN_GATE_KEYCLOAK_KEY KN_GATE_LGTM_TEMPO KN_GATE_RELAY_CERT KN_GATE_RELAY_KEY KN_GATE_RELAY_AUTH KN_GATE_CLI_PINNED_FILES; do
+  check "  $variable reaches the runner by content" has "-e $variable"
+done
+check "  the relay login's content reaches compose" bash -c \
+  '[[ "$(cat "$0/compose/mailpit-relay/auth.test-only.txt")" == "$(cat "$1")" ]]' "$ROOT" "$T/log.relay-auth-up"
+check "  the pinned CLI files reach the runner" bash -c \
+  'jq -e ".\"linux-x64\".size == 7" "$0" >/dev/null' "$T/log.cli-files-run"
+check "  the plan uses phase five" has "verdict.mjs plan --list acceptance/gate/p5.yaml"
+EXTRA='KN_GATE_PHASE=5' gate run all-in-one 1
+check "phase five all-in-one: its test overlay comes before its gate overlay" \
+  has "-f $phase_root/compose.p5.test.yaml -f $phase_root/compose.p5.gate.yaml up"
+check "  the runner is sns-fixture on the stack's network" has "--network-alias sns-fixture"
 cp "$T/distribution.p1.yaml" "$T/distribution.yaml"
 GATE="$original_gate"
 
@@ -500,7 +554,7 @@ check "  and its two runs carry one local run id (one job for merge)" same_job
 # with the plan's digest, as tenant A's admin, and nothing when it is installed. fixtures.sh needs
 # a stack, so its kn-mcp step is checked by its text.
 FIXTURES="$ROOT/acceptance/gate/fixtures.sh"
-mcp_step() { sed -n '/^# --- 9\. kn-mcp/,/^# --- the file/p' "$FIXTURES"; }
+mcp_step() { sed -n '/^# --- 9\. kn-mcp/,/^# --- 10\. /p' "$FIXTURES"; }
 in_mcp_step() { grep -qF -- "$1" <<<"$(mcp_step)"; }
 check "fixtures: kn-mcp's install is a Phase 5 step" in_mcp_step 'if ((KN_PHASE >= 5)); then'
 check "  as tenant A's admin" bash -c '! grep -E "\bapi [^a]" <<<"$0" | grep -q .' "$(mcp_step)"

@@ -65,6 +65,21 @@ const PHASE_FIVE_TEST_OVERLAYS: [(&str, &[&str]); 2] = [
     ("compose.p5.test.yaml", &[]),
     ("compose.split.p5.test.yaml", &["kn-identity", "kn-notify"]),
 ];
+/// The Phase 5 gate overlays (kn-dev spec p5/23 C6), each with the service that runs core in its
+/// topology, and the variable `scripts/gate.sh` hands each stand-in's committed test-only file over
+/// in, by content, keyed by the config the test overlays mount it as.
+const PHASE_FIVE_GATE_OVERLAYS: [(&str, &str); 2] = [
+    ("compose.p5.gate.yaml", "kn"),
+    ("compose.split.p5.gate.yaml", "kn-core"),
+];
+const PHASE_FIVE_GATE_CONTENT: [(&str, &str); 6] = [
+    ("keycloak-cert", "KN_GATE_KEYCLOAK_CERT"),
+    ("keycloak-key", "KN_GATE_KEYCLOAK_KEY"),
+    ("lgtm-tempo", "KN_GATE_LGTM_TEMPO"),
+    ("mailpit-relay-cert", "KN_GATE_RELAY_CERT"),
+    ("mailpit-relay-key", "KN_GATE_RELAY_KEY"),
+    ("mailpit-relay-auth", "KN_GATE_RELAY_AUTH"),
+];
 /// The module fixture's one host and the host entry that resolves it on a local test stack.
 const FIXTURE_HOST: &str = "module-fixture";
 const FIXTURE_HOST_ENTRY: &str = "module-fixture:host-gateway";
@@ -1584,7 +1599,8 @@ fn only_phase_five_test_stacks_run_the_relay_stand_in() {
     for name in compose_files() {
         let file = load(&name);
         let runs = includes(&file).contains(&RELAY_FILE.to_owned()) || file["services"].get(SERVICE).is_some();
-        if name == RELAY_FILE {
+        // The Phase 5 gate overlays only close its port (checked below).
+        if name == RELAY_FILE || PHASE_FIVE_GATE_OVERLAYS.iter().any(|(gate, _)| *gate == name) {
             continue;
         }
         assert_eq!(
@@ -1764,7 +1780,8 @@ fn phase_five_test_overlays_trust_the_bundle_and_include_keycloak() {
 }
 
 /// Spec p5/06: no dev, install or gate stack runs the test IdP. Only the Phase 5 test overlays
-/// include compose/keycloak.yaml, and no other file defines `keycloak`, names its file or its CA.
+/// include compose/keycloak.yaml, and no other file defines `keycloak`, names its file or its CA;
+/// the Phase 5 gate overlays only close its port and hand its files over by content (below).
 #[test]
 fn no_install_includes_keycloak() {
     let files = compose_files();
@@ -1780,8 +1797,9 @@ fn no_install_includes_keycloak() {
             included, test_overlay,
             "{name}: only the Phase 5 test overlays include {KEYCLOAK_FILE}"
         );
+        let gate = PHASE_FIVE_GATE_OVERLAYS.iter().any(|(overlay, _)| *overlay == name);
         assert!(
-            file["services"].get(KEYCLOAK).is_none(),
+            gate || file["services"].get(KEYCLOAK).is_none(),
             "{name} defines {KEYCLOAK}: {KEYCLOAK_FILE} is its one definition"
         );
         let named = mentions_of(&file, "keycloak/");
@@ -2287,4 +2305,54 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
             }
         }
     }
+}
+
+/// Kn-dev spec p5/23 C6: each topology's Phase 5 gate overlay, layered last, closes the published
+/// ports of the Phase 5 test stand-ins, takes every committed test-only file they mount by content
+/// from its `KN_GATE_*` variable (a CI runner's daemon cannot see the checkout), and on all-in-one
+/// resets `kn`'s `sns-fixture` host entry (the gate runner is `sns-fixture` on the stack's network,
+/// spec C4). It builds nothing and changes nothing else. Every config it overrides is one a Phase 5
+/// test overlay mounts from a file, and every file config of the Phase 5 stand-ins is overridden.
+#[test]
+fn the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_by_content() {
+    for (gate_name, core) in PHASE_FIVE_GATE_OVERLAYS {
+        let gate = load(gate_name);
+        assert_eq!(gate["x-kn-phase"], serde_json::json!(5), "{gate_name}");
+        assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
+        let mut expected = serde_json::json!({
+            KEYCLOAK: { "ports": [] },
+            "mailpit-relay": { "ports": [] },
+        });
+        if core == "kn" {
+            expected[core] = serde_json::json!({ "extra_hosts": [] });
+        }
+        assert_eq!(gate["services"], expected, "{gate_name}");
+        let mut configs = serde_json::Map::new();
+        for (config, variable) in PHASE_FIVE_GATE_CONTENT {
+            configs.insert(config.to_owned(), serde_json::json!({ "environment": variable }));
+        }
+        assert_eq!(gate["configs"], Value::Object(configs), "{gate_name}");
+        for key in ["volumes", "networks", "secrets"] {
+            assert!(gate.get(key).is_none(), "{gate_name} has {key}");
+        }
+    }
+    // The stand-ins' files come from the files the Phase 5 test overlays include.
+    let mut file_configs: Vec<String> = Vec::new();
+    for source in [KEYCLOAK_FILE, RELAY_FILE, "compose/lgtm.yaml"] {
+        let file = load(source);
+        if let Some(configs) = file["configs"].as_object() {
+            for (name, definition) in configs {
+                if definition.get("file").is_some() {
+                    file_configs.push(name.clone());
+                }
+            }
+        }
+    }
+    file_configs.sort();
+    let mut overridden: Vec<String> = PHASE_FIVE_GATE_CONTENT.iter().map(|(c, _)| (*c).to_owned()).collect();
+    overridden.sort();
+    assert_eq!(
+        file_configs, overridden,
+        "every stand-in file config reaches the gate by content"
+    );
 }

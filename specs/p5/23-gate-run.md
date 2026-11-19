@@ -2,7 +2,8 @@
 
 > **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's instruction of
 > 2026-11-17 ("approve everything and continue on the plan"); Craig answered Q1–Q3 (§5) on
-> 2026-11-19 with the recommendations. Building: §10 PR 1 (split wiring).
+> 2026-11-19 with the recommendations. §10 PR 1 (split wiring) merged as kn-dev #686.
+> Building: §10 PR 2 (runner and list).
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and
@@ -241,8 +242,8 @@ pairs passing, merged into `reports/p5-gate.json`. Its tooling has these tests.
 | C4 | `scripts/gate_test.sh`: at phase 5 the runner has `--network-alias sns-fixture` and receives `KEYCLOAK_URL`, `RELAY_MAILPIT_URL` and the content variables; at phase 4 none of them | kn-dev |
 | C5 | `kn/tests/compose.rs › the phase 5 split stack serves kn-mcp and kn-observability by image`, `› both topologies serve the same native modules`, `› no phase 5 service sets KN_NOTIFY_INTERNAL_URL`, `› split kn-notify mounts the test CA bundle` | kn-dev |
 | C5 | `scripts/test_distribution.py › pin --phase 5 takes kn-mcp and kn-observability from the split overlay` | kn-dev |
-| C6, R5, R6 | `kn/tests/compose.rs › no phase 5 gate stack publishes a port`, `› every phase 5 gate config is sourced by content`, `› nothing builds in a phase 5 gate stack` | kn-dev |
-| C7 | `fixtures.test.mjs › fixtures.sh with KN_PHASE=5 creates the users and the OIDF apps, sets the backend settings and waits for the stand-ins` | kn-dev |
+| C6, R5, R6 | `kn/tests/compose.rs › the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_by_content` (each overlay closes the stand-ins' ports, overrides every stand-in file config by content and nothing else, so it builds nothing; the stand-ins run by digest) | kn-dev |
+| C7 | `fixtures.test.mjs › fixtures.sh with KN_PHASE=5`: the stand-in wait before any fixture and its failure, kn-mcp's install, the delegate's profile and the users, tenant A's id; the OIDF apps with PR 3; the backend settings are `stack-origin.sh`'s | kn-dev |
 | C8, R8 | `acceptance/gate/test/oidf.test.mjs` (a stubbed suite): a PASSED or REVIEW module prints `PASS`; an expected skip prints `INFO`; a FAILURE, an unaccepted WARNING, an unexpected skip, a missing module and a non-PASSED config module each print `FAIL`; the apps' secrets are in the secret inventory before the first plan | kn-dev |
 | C8 | `scripts/test_distribution.py › the OIDF suite images are pinned at pins.env's digests` | kn-dev |
 | C9 | `conformance.test.mjs › the kn-mcp and kn-observability targets`; `test_distribution.py › the probe's kn-mcp and kn-observability manifests carry the pinned versions`; `compose.rs › the phase 5 conformance twins name no stack service` | kn-dev |
@@ -293,6 +294,28 @@ targets' counts and topologies (C9), and the triage of Phase 4's failures (Q2).
   `compose.split.p5.test.yaml` runs the relay stand-in, gives `kn-notify` the CA bundle and points
   both new services' OTLP at `lgtm`; it resolves no `sns-fixture` (the gate's runner is that host,
   C4). `fixtures.sh` step 9 no longer skips the kn-mcp install on split.
+- **PR 2, runner and list (C2, C3, C4, C6, C7), 2026-11-19.** `acceptance/gate/p5.yaml` holds
+  `p4.yaml`'s entries at `KN_PHASE=5`, then `kn-auth` (335 cases) and `kn-platform-modules` (302),
+  each with `timeout` 5400; `timeouts.probe` stays 600 until PR 3's probes. Choices the spec left
+  open, and corrections:
+  - **`AUTH_BASE_URL` stays unset**, against C3's list. The suite uses it to rewrite every issuer to
+    one base. The runner reaches each issuer at its own origin, and on split the base would send
+    tenant B's and the platform's issuers to the wrong host.
+  - **`CUSTOMIZER_TOKEN` is the limited author** of p2/41 (Solution Manager), which already has
+    `CUSTOMIZE_APPLICATION` without `MANAGE_USERS`: no fourth user.
+  - **The delegate needs its own profile.** Only System Administrator holds
+    `MANAGE_CONNECTED_APPS`, and it also grants every object. Step 10 makes the profile
+    `Gate connected-app delegate` with `API_ACCESS` and `MANAGE_CONNECTED_APPS` alone.
+  - **`GRANT_HOLDER_EMAIL` holds its platform-admin grant only while `kn-auth` runs.** A standing
+    grant in tenant A would make `kn-api`'s last-platform-admin cases skip (R3). `env.sh` grants it
+    before the suite and revokes it after, keeping the suite's exit code. The grant names tenant
+    A's id, which step 10 reads as the platform admin.
+  - **The relay login reaches the runner by content** (`KN_GATE_RELAY_AUTH`). The runner image has
+    no `compose/`, so `env.sh`'s read of `compose/mailpit-relay/auth.test-only.txt` found nothing.
+  - **C7's waits on split read `/actuator/health/liveness`**, as PR 1 found.
+  - **The backend settings were already set.** `stack-origin.sh` with `KN_PHASE=5`, which
+    `fixtures.sh` runs, sets `observability.*.query-url`. C7's OIDF apps come with the OIDF probe
+    in PR 3.
 
 ## 10. Still to do
 

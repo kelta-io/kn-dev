@@ -1,0 +1,31 @@
+# Phase 5 split gate overlay (kn-dev spec p5/23 C6), layered last, after compose.split.p5.test.yaml,
+# in place of compose.p5.gate.yaml:
+#
+#   python3 scripts/distribution.py --file <phase 5 file> stack-files split --phase 5
+#
+# The split counterpart of compose.p5.gate.yaml: Keycloak and the tenant relay stand-in publish no
+# port, and every committed test-only file the Phase 5 stand-ins mount comes by content from its
+# KN_GATE_* variable (scripts/gate.sh). kn-notify needs no host entry: it resolves `sns-fixture`,
+# the runner container's alias on the stack's network (spec C4). kn-mcp and kn-observability run
+# from compose.split.p5.yaml's pinned images and build nothing.
+x-kn-phase: 5
+
+services:
+  keycloak:
+    ports: !reset []
+  mailpit-relay:
+    ports: !reset []
+
+configs:
+  keycloak-cert: !override
+    environment: KN_GATE_KEYCLOAK_CERT
+  keycloak-key: !override
+    environment: KN_GATE_KEYCLOAK_KEY
+  lgtm-tempo: !override
+    environment: KN_GATE_LGTM_TEMPO
+  mailpit-relay-cert: !override
+    environment: KN_GATE_RELAY_CERT
+  mailpit-relay-key: !override
+    environment: KN_GATE_RELAY_KEY
+  mailpit-relay-auth: !override
+    environment: KN_GATE_RELAY_AUTH

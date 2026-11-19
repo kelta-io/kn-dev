@@ -9,7 +9,7 @@ changes with the tests, and the gate runs the suites of the same kn-dev commit (
 
 | File | What |
 |---|---|
-| [`p1.yaml`](p1.yaml), [`p2.yaml`](p2.yaml), [`p3.yaml`](p3.yaml), [`p4.yaml`](p4.yaml) | each phase's gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts and the run budget (`timeouts.run`, minutes). Later-phase cases need no entry (→ Later-phase cases) |
+| [`p1.yaml`](p1.yaml), [`p2.yaml`](p2.yaml), [`p3.yaml`](p3.yaml), [`p4.yaml`](p4.yaml), [`p5.yaml`](p5.yaml) | each phase's gate list: the suites in run order, the probe scripts with their `PASS` counts, the exclusions with their reasons, the step timeouts and the run budget (`timeouts.run`, minutes). Later-phase cases need no entry (→ Later-phase cases) |
 | [`schema/gate-list.schema.json`](schema/gate-list.schema.json) | the list's JSON Schema |
 | [`schema/gate-result.schema.json`](schema/gate-result.schema.json) | `gate.json`'s JSON Schema; `#/$defs/run` is one run's `verdict.json`, `#/$defs/meta` the `meta.json` gate.sh writes, `#/$defs/image` an `images.json` entry |
 | [`verdict.mjs`](verdict.mjs) | validates the list, prints a topology's plan, resolves a run's gate cases, judges a run, merges the verdicts into `gate.json` |
@@ -416,6 +416,52 @@ the Phase 4 gate overlays read. The gate stacks run the module services by diges
 `kn-module-stub` and `kn-billing` on port 8081; `KN_GATE_MODULE_READY_SECONDS`, default 120), then,
 after `stack-origin.sh`, fails unless `edge.isolated-ui.origin` is `module-ui.localhost` on the
 origin's scheme and port (C8).
+
+### The Phase 5 list (P5.23)
+
+[`p5.yaml`](p5.yaml) is Phase 5's cumulative list (spec p5/23 C1): every entry of `p4.yaml` in its
+order, counted at `KN_PHASE=5`, then `kn-auth` (`acceptance/auth`, the identity slices p5/01–p5/11)
+and `kn-platform-modules` (`acceptance/platform-modules`, kn-notify, kn-mcp, kn-observability, the CLI
+and the shell slices), each with every case and `timeout` 5400. Phases 3 and 4 closed without a
+passing gate run, so this list is the first passing proof of their cases too. The OIDF, conformance
+and smoke probes join it with their counts in spec p5/23's PR 3. Every optional variable either
+suite reads is set, so no case skips for a missing one (R3; `env.test.mjs › no kn-auth or
+kn-platform-modules case reads an optional variable the gate leaves unset`).
+
+`kn-auth`'s variables (`env.sh`, C3): tenant A's API base and issuer, its admin as the code-flow
+user with the CLI client (`OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI`), `ALLOW_MUTATION=1`; its member,
+tenant B (`TENANT_B_ISSUER`, `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN`) and the platform admin;
+`MODULE_FIXTURE_ORIGIN=https://module-fixture:8443`; the test IdP (`KEYCLOAK_URL` from `gate.sh`,
+`KEYCLOAK_ISSUER_ORIGIN=https://keycloak:8443`, and `compose/keycloak.yaml`'s test-only admin
+literals); `NODE_EXTRA_CA_CERTS`, the test CA bundle written by content to the secrets file's
+tmpfs (never `AUTH_INSECURE_TLS`); and the Phase 5 fixture users: `CUSTOMIZER_TOKEN` (the limited
+author, Solution Manager: `CUSTOMIZE_APPLICATION` without `MANAGE_USERS`), `DELEGATE_TOKEN` (a
+profile with `API_ACCESS` and `MANAGE_CONNECTED_APPS` alone) and, minted last, `SESSION_TOKEN` with
+`SESSION_CLIENT_ID` (a disposable user the p5/01 case deactivates). `GRANT_HOLDER_EMAIL` names a
+Standard User whom `env.sh` grants the platform-admin role only while `kn-auth` runs and revokes
+after it, whatever the suite's exit, so `kn-api`'s last-platform-admin cases still see one grant.
+`AUTH_BASE_URL` stays unset: the runner reaches every issuer at its own origin, and on split a base
+would rewrite the issuers to the wrong host.
+
+`kn-platform-modules` keeps the relay variables of spec p5/12 (the relay login now by content,
+`KN_GATE_RELAY_AUTH`, as the runner image has no `compose/`) and adds the platform admin,
+`OIDC_ISSUER_BASE` (the gate's issuer base), `KN_CLI_PINNED_FILES` (`KN_GATE_CLI_PINNED_FILES`,
+`distribution.py get images.kn-cli.files`, by content), the test CA bundle,
+`RELAY_MAILPIT_URL=http://mailpit-relay:8025` (from `gate.sh`), `SNS_FIXTURE_HOST=sns-fixture` and
+`SNS_FIXTURE_BIND=0.0.0.0`. From phase 5 `gate.sh` starts the runner container with
+`--network-alias sns-fixture` too, so kn-notify fetches the SNS fixture the suite's worker serves,
+and hands the Phase 5 stand-ins' committed test-only files to compose and the runner by content
+(`KN_GATE_KEYCLOAK_CERT`, `KN_GATE_KEYCLOAK_KEY`, `KN_GATE_LGTM_TEMPO`, `KN_GATE_RELAY_CERT`,
+`KN_GATE_RELAY_KEY`, `KN_GATE_RELAY_AUTH`), which the Phase 5 gate overlays read (C4, C6).
+
+`fixtures.sh` with `KN_PHASE=5` (C7) first waits for the stand-ins (`KN_GATE_STAND_IN_READY`,
+default Keycloak's `/health/ready` on 9000 and LGTM's Tempo, Loki and Prometheus readiness, and on
+split kn-mcp's and kn-observability's `/actuator/health/liveness` on 8081;
+`KN_GATE_STAND_IN_READY_SECONDS`, default 300). It installs kn-mcp in tenant A (step 9), then (step
+10) makes the delegate's profile `Gate connected-app delegate`, the delegate, the session user and
+the grant holder, and reads tenant A's id as the platform admin (`GATE_A_TENANT_ID`, the grant's
+`granteeTenantId`). `stack-origin.sh` with `KN_PHASE=5` points the `observability.*.query-url`
+settings at `lgtm`.
 
 ### Phase-aware stack resolution
 

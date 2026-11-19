@@ -35,6 +35,7 @@ COPY schemas/distribution.schema.json schemas/distribution.schema.json
 # Every suite's dependencies first, so a test change does not reinstall them. The list is every
 # Playwright suite of every acceptance/gate/p*.yaml (test/dockerfile.test.mjs checks it).
 COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/
+COPY acceptance/auth/package.json acceptance/auth/package-lock.json acceptance/auth/
 COPY acceptance/authz/package.json acceptance/authz/package-lock.json acceptance/authz/
 COPY acceptance/automation/package.json acceptance/automation/package-lock.json acceptance/automation/
 COPY acceptance/config/package.json acceptance/config/package-lock.json acceptance/config/
@@ -43,10 +44,11 @@ COPY acceptance/identity/package.json acceptance/identity/package-lock.json acce
 COPY acceptance/metadata-contract/package.json acceptance/metadata-contract/package-lock.json acceptance/metadata-contract/
 COPY acceptance/modules/package.json acceptance/modules/package-lock.json acceptance/modules/
 COPY acceptance/platform/package.json acceptance/platform/package-lock.json acceptance/platform/
+COPY acceptance/platform-modules/package.json acceptance/platform-modules/package-lock.json acceptance/platform-modules/
 COPY acceptance/ui/package.json acceptance/ui/package-lock.json acceptance/ui/
 COPY acceptance/ui-runtime/package.json acceptance/ui-runtime/package-lock.json acceptance/ui-runtime/
 COPY acceptance/gate/package.json acceptance/gate/package-lock.json acceptance/gate/
-RUN for suite in acceptance/api acceptance/authz acceptance/automation acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/modules acceptance/platform acceptance/ui acceptance/ui-runtime acceptance/gate; do \
+RUN for suite in acceptance/api acceptance/auth acceptance/authz acceptance/automation acceptance/config acceptance/edge acceptance/identity acceptance/metadata-contract acceptance/modules acceptance/platform acceptance/platform-modules acceptance/ui acceptance/ui-runtime acceptance/gate; do \
       (cd "$suite" && npm ci --no-audit --no-fund) || exit 1; \
     done
 COPY acceptance acceptance

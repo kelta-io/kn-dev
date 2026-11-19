@@ -24,7 +24,16 @@ the kit once per target with `compose run --rm --use-aliases kn-conformance` aga
 twins of the compose profile `conformance`, and prints one PASS per expected pass of
 `acceptance/modules/conformance/<target>.json` (a declared skip is an INFO line, never a case; the
 list's count is the sum of the targets' passes, 54 + 4 + 48). On split, `kn-conformance-notify`
-(`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6). No runner code names a phase: scripts test `KN_PHASE >= n`.
+(`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6).
+Phase 5's is `acceptance/gate/p5.yaml` (every `p4.yaml` entry at `KN_PHASE=5`, then `kn-auth` and
+`kn-platform-modules`; spec p5/23 C1–C3). From phase 5 the runner container is also `sns-fixture` on
+the stack's network and receives `KEYCLOAK_URL=https://keycloak:8443`,
+`RELAY_MAILPIT_URL=http://mailpit-relay:8025`, the Phase 5 stand-ins' test-only files by content
+(`KN_GATE_KEYCLOAK_CERT`, `KN_GATE_KEYCLOAK_KEY`, `KN_GATE_LGTM_TEMPO`, `KN_GATE_RELAY_CERT`,
+`KN_GATE_RELAY_KEY`, `KN_GATE_RELAY_AUTH`, which compose reads too) and the pinned CLI files
+(`KN_GATE_CLI_PINNED_FILES`, `distribution.py get images.kn-cli.files`; C4, C6). `fixtures.sh`
+waits for Keycloak, LGTM and, on split, kn-mcp and kn-observability before any fixture
+(`KN_GATE_STAND_IN_READY`) and makes the Phase 5 users (C7). No runner code names a phase: scripts test `KN_PHASE >= n`.
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` inside the checkout; it outputs the run budget (the list's `timeouts.run`,
