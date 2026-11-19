@@ -13,6 +13,7 @@
 
 pub mod bootstrap;
 pub mod clients;
+pub mod mfa;
 pub mod out_file;
 
 #[cfg(test)]

@@ -233,6 +233,82 @@
     },
     {
       "a11y": {
+        "keyboard": [
+          {
+            "action": "Move through the choice.",
+            "keys": "Arrow keys"
+          },
+          {
+            "action": "Toggles a profile or a provider factor.",
+            "keys": "Space"
+          }
+        ],
+        "notes": "A fieldset with a legend; the server's refusal shows below it as an alert.",
+        "pattern": "form"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Edits a sign-in method's mfa rule: never, always or only for chosen profiles, and on an oidc method the identity provider's second factors to accept. Placed in a record form or named by a config editor's fieldEditors.",
+      "displayName": "MFA rule",
+      "events": [],
+      "icon": "key",
+      "key": "core.auth-methods.mfa-rule",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "default": "mfa",
+            "description": "The JSON field that holds the rule.",
+            "title": "Field",
+            "type": "string",
+            "x-kn-order": 0
+          }
+        },
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "No second factor.",
+            "id": "mfa-rule-never"
+          },
+          {
+            "description": "A second factor for every user of the method.",
+            "id": "mfa-rule-always"
+          },
+          {
+            "description": "Only for the chosen profiles.",
+            "id": "mfa-rule-profiles"
+          },
+          {
+            "description": "The tenant's profiles by name, each a checkbox.",
+            "id": "mfa-rule-profile-list"
+          },
+          {
+            "description": "The profiles could not be read; Retry reads them again.",
+            "id": "mfa-rule-profiles-error"
+          },
+          {
+            "description": "On an oidc method: the provider's second factors to accept.",
+            "id": "mfa-rule-accept-amr"
+          },
+          {
+            "description": "Outside a record form, or the field is not on the collection.",
+            "id": "mfa-rule-unknown"
+          }
+        ],
+        "root": "mfa-rule"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
         "keyboard": [],
         "notes": "No surface of its own: kn.wizard shows its outcome.",
         "pattern": "none"
@@ -725,6 +801,86 @@
           }
         ],
         "root": "user-invite-dialog"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
+            "action": "Closes the dialog.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Returns focus to the record action menu; outcomes are live statuses.",
+        "pattern": "dialog"
+      },
+      "authorPermission": "MANAGE_USERS",
+      "bundle": "setup",
+      "category": "actions",
+      "codeExport": null,
+      "description": "Shows a user's second factor (set up on, last used, recovery codes left, a lockout) and resets it after confirmation; the issuer may ask for a fresh sign-in first.",
+      "displayName": "Two-factor authentication",
+      "events": [],
+      "icon": "key",
+      "key": "core.users.mfa",
+      "placements": [
+        "record-action"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "Shown while the factor is read.",
+            "id": "user-mfa-loading"
+          },
+          {
+            "description": "The factor could not be read.",
+            "id": "user-mfa-read-error"
+          },
+          {
+            "description": "Not set up, or the enrolled factor: set up on, last used, codes left, locked until.",
+            "id": "user-mfa-status"
+          },
+          {
+            "description": "Asks, then confirms one explicit reset; disabled while pending.",
+            "id": "user-mfa-reset"
+          },
+          {
+            "description": "What a reset does, shown before the confirm.",
+            "id": "user-mfa-effect"
+          },
+          {
+            "description": "Closes, or cancels the confirm, without another command.",
+            "id": "user-mfa-close"
+          },
+          {
+            "description": "The reset outcome, a live status.",
+            "id": "user-mfa-outcome"
+          },
+          {
+            "description": "The issuer asks for a fresh sign-in before a reset.",
+            "id": "user-mfa-reauthenticate"
+          },
+          {
+            "description": "Signs in again and comes back to the record.",
+            "id": "user-mfa-sign-in"
+          },
+          {
+            "description": "After a reset: also sends an admin password reset; disabled while pending.",
+            "id": "user-mfa-reset-password"
+          },
+          {
+            "description": "The password reset was queued; never proof of delivery.",
+            "id": "user-mfa-password-queued"
+          }
+        ],
+        "root": "user-mfa-dialog"
       },
       "version": "1.0.0"
     },
@@ -2428,6 +2584,21 @@
             "x-kn-bindable": true,
             "x-kn-order": 0
           },
+          "fieldEditors": {
+            "additionalProperties": {
+              "type": "string",
+              "x-kn-ref": {
+                "by": "key",
+                "onDelete": "restrict",
+                "scope": "tenant",
+                "type": "components"
+              }
+            },
+            "description": "Per field, the component that edits it in place of its generic control, such as a sign-in method's MFA rule.",
+            "title": "Field editors",
+            "type": "object",
+            "x-kn-order": 8
+          },
           "id": {
             "description": "The item's id; empty lists the type.",
             "title": "Item",
@@ -2498,7 +2669,7 @@
         "parts": [],
         "root": null
       },
-      "version": "1.1.0"
+      "version": "1.2.0"
     },
     {
       "a11y": {

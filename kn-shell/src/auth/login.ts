@@ -101,12 +101,14 @@ export async function authorizationUrl(
 /**
  * Starts sign-in for the workspace. An automatic start counts against the loop guard (and is
  * refused when the budget is spent); a manual one (the Sign in button) is never counted.
+ * `promptLogin` asks the issuer for a fresh sign-in (`prompt=login`) whatever this tab did before.
  */
 export async function startSignIn(
   config: ShellConfig,
   slug: string,
   kind: 'automatic' | 'manual',
   deps: SignInDeps,
+  options: { readonly promptLogin?: boolean } = {},
 ): Promise<SignInResult> {
   if (kind === 'automatic' && !mayTripAutomatically(deps.sessionStorage, slug, deps.now())) {
     return { kind: 'refused' };
@@ -135,9 +137,24 @@ export async function startSignIn(
     state: transaction.state,
     nonce: transaction.nonce,
     verifier: transaction.verifier,
-    promptLogin: readKey(deps.sessionStorage, justLoggedOutKey(slug)) !== null,
+    promptLogin: options.promptLogin === true || readKey(deps.sessionStorage, justLoggedOutKey(slug)) !== null,
   });
   saveTransaction(deps.sessionStorage, transaction);
   deps.navigation.assign(url.toString());
   return { kind: 'redirected' };
+}
+
+/**
+ * A step-up (kn-dev spec p5/05 C11, C13): a manual sign-in with `prompt=login` that comes back to
+ * `currentPath`, so a route that needs a recent sign-in can be retried. The session is kept until
+ * the callback replaces it; a refusal or a discovery failure leaves the page as it is.
+ */
+export function reauthenticate(
+  config: ShellConfig,
+  slug: string,
+  currentPath: string,
+  deps: SignInDeps,
+): Promise<SignInResult> {
+  rememberReturnPath(deps.sessionStorage, slug, currentPath, deps.origin);
+  return startSignIn(config, slug, 'manual', deps, { promptLogin: true });
 }

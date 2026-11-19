@@ -12,14 +12,18 @@ use, and reaches no log line, trace attribute, metric label, error, snapshot, co
   form's field and post); the issued access and ID tokens; `id_token_hint`; (spec p1/09b)
   `currentPassword`, `newPassword` and `confirmPassword` of both password changes, the change
   ticket (`change_request`), the bearer token of `POST I/auth/password/change`, the refresh
-  cookie's value, and (P4) the sign-out ticket (`logout_request`).
+  cookie's value, and (P4) the sign-out ticket (`logout_request`). (spec p5/05 C16) The TOTP seed (sealed
+  in `identity.mfa_factor` and in the MFA ticket, open only while a code is checked or the
+  enrolment page is rendered), the submitted TOTP and recovery codes, the recovery codes shown
+  once, and the MFA ticket (`mfa_request`).
 
 The bodies of `POST I/login`, `I/claim`, `I/oauth2/token`, `I/oauth2/revoke`,
 `I/auth/direct-login`, `I/auth/password/change`, `I/change-password` and
-`I/connect/logout/confirm`, and the body and query
+`I/connect/logout/confirm`, `I/mfa/challenge`, `I/mfa/recovery`, `I/mfa/enrol`,
+`I/mfa/continue` and `I/mfa/cancel`, and the body and query
 string of `I/connect/logout` (the `id_token_hint`, spec p1/09b X19), are never logged or
 traced; no span records a query string or a cookie. A ticket is stored only as its hash (the
-key `t.<sha256(ticket)>` or `l.<sha256(ticket)>`); the parsed bodies (`password::change::ChangeBody`,
+key `t.<sha256(ticket)>`, `l.<sha256(ticket)>` or the MFA ticket's `m.<sha256(ticket)>`); the parsed bodies (`password::change::ChangeBody`,
 `password::forced::ForcedForm`) hold every password as a `Secret<String>`. The mint response exposes the
 token in one place (the response writer).
 
@@ -35,7 +39,7 @@ Tests that hold this list: `it::full_flow_and_no_secret_reaches_tracing` (every 
 a sign-in, token, userinfo, claim and direct login, at TRACE), `it::logout::end_session_logs_no_hint`
 (end-session by `GET` and `POST`), `it::secrets::new_route_bodies_are_not_logged` (marker values
 through the refresh grant, revocation, end-session, the sign-out confirmation and both password
-changes),
+changes), `mfa::it::mfa_route_bodies_are_not_logged` (the five MFA posts),
 `it::secrets::refresh_cookie_is_not_logged`, `store::tests::passwords_and_ticket_have_no_serialize`
 (a compile-time check that the secrets and the bodies holding them have no `Serialize`),
 kn-identity-admin's

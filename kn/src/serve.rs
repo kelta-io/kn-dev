@@ -283,8 +283,12 @@ where
     let identity = IdentityConfig::from_vars(&all, Topology::AllInOne, port, placeholder.clone());
     // Identity's federation client reads `KN_TLS_EXTRA_CA_FILE` too (spec p5/06 C8); Core reports
     // it, and `identity_on` hands identity core's roots.
+    // Identity reads `KELTA_ENCRYPTION_KEY_PREVIOUS` too (kn-dev spec p5/05 C5): its TOTP seeds
+    // ride core's ring, which reports a bad value.
     let identity = identity.map_err(|mut errors| {
-        errors.0.retain(|e| e.variable != kn_core::config::EXTRA_CA_FILE);
+        errors.0.retain(|e| {
+            e.variable != kn_core::config::EXTRA_CA_FILE && e.variable != kn_identity::config::ENCRYPTION_KEY_PREVIOUS
+        });
         errors
     });
     let notify =
@@ -607,6 +611,25 @@ pub(crate) mod tests {
             "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=".to_owned(),
         ));
         config_from(vars).unwrap();
+    }
+
+    /// Kn-dev spec p5/05 C5: kn-identity reads the same previous key for its TOTP seeds; a bad
+    /// value is reported once, by name.
+    #[test]
+    fn identity_reads_the_previous_key() {
+        let mut vars = serve_vars();
+        vars.push((
+            kn_core::config::PREVIOUS_KEYS,
+            "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=".to_owned(),
+        ));
+        let config = config_from(vars).unwrap();
+        assert_eq!(config.identity.previous_keys.len(), 1);
+        assert_eq!(config.identity.previous_keys[0].expose()[0], 1);
+
+        let mut vars = serve_vars();
+        vars.push((kn_core::config::PREVIOUS_KEYS, "AAAA".to_owned()));
+        let problems = config_from(vars).unwrap_err();
+        assert_eq!(variables(&problems), [kn_core::config::PREVIOUS_KEYS]);
     }
 
     /// No signing key: the edge names its variable, and the derived KN_ASSERTION_PUBLIC_KEYS is

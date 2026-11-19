@@ -1303,3 +1303,135 @@ async fn a_new_provider_of_the_same_issuer_finds_the_links(pool: PgPoolOptions, 
     assert_eq!(after[0].provider, "corp-idp-2");
     assert!(after[0].last_sign_in_at.is_some());
 }
+
+// -----------------------------------------------------------------------------------------------
+// The MFA step (kn-dev spec p5/05 C1, C3, C6)
+// -----------------------------------------------------------------------------------------------
+
+mod mfa {
+    use super::*;
+    use crate::it::password::hidden;
+    use crate::mfa::flow::{CHALLENGE, CONTINUE, ENROL};
+    use crate::mfa::it::{base32_decode, between, is_challenge_page, is_enrol_page, next_code, now_step, restarted};
+    use crate::mfa::totp;
+
+    /// The oidc method's rule `mfa`.
+    fn rule(f: &Fed, mfa: Value) {
+        f.set_method(|m| m["mfa"] = mfa);
+    }
+
+    fn with_amr(amr: &[&str]) -> impl FnOnce(Value) -> Value {
+        let amr = json!(amr);
+        move |mut claims| {
+            claims["amr"] = amr;
+            claims
+        }
+    }
+
+    /// C3: `always` with an `acceptAmr` value the IdP's `amr` holds signs a user without a factor
+    /// in with no enrolment; the entry's second factor is `idp`.
+    #[sqlx::test(migrations = false)]
+    async fn accepted_amr_skips_the_enrolment(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        f.s.user("ada@example.test").await;
+        rule(&f, json!({"required": "always", "acceptAmr": ["hwk", "mfa"]}));
+        let mut jar = Jar::default();
+        signed_in(&f.sign_in(&mut jar, with_amr(&["mfa", "pwd"])).await);
+        let succeeded = named(&f.s, "sign-in.succeeded").await;
+        assert_eq!(succeeded.last().unwrap()["payload"]["details"]["secondFactor"], "idp");
+    }
+
+    /// C3: an `amr` with no listed value, or none, enrols.
+    #[sqlx::test(migrations = false)]
+    async fn amr_not_listed_enrols(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        f.s.user("ada@example.test").await;
+        rule(&f, json!({"required": "always", "acceptAmr": ["hwk"]}));
+        let page = f.sign_in(&mut Jar::default(), with_amr(&["pwd", "otp"])).await;
+        assert!(is_enrol_page(&page), "{}", page.body);
+        let page = f.sign_in(&mut Jar::default(), |c| c).await;
+        assert!(is_enrol_page(&page), "{}", page.body);
+    }
+
+    /// C3, R1: an enrolled user is challenged whatever the IdP's `amr` says.
+    #[sqlx::test(migrations = false)]
+    async fn an_enrolled_user_is_challenged_whatever_the_amr(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        let ada = f.s.user("ada@example.test").await;
+        f.s.seed_factor(ada.user_id).await;
+        rule(&f, json!({"required": "always", "acceptAmr": ["mfa"]}));
+        let page = f.sign_in(&mut Jar::default(), with_amr(&["mfa"])).await;
+        assert!(is_challenge_page(&page), "{}", page.body);
+    }
+
+    /// C1, C6: with the rule `never`, an enrolled user's federated sign-in is challenged, and the
+    /// code completes it.
+    #[sqlx::test(migrations = false)]
+    async fn an_enrolled_users_federated_sign_in_is_challenged(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        let ada = f.s.user("ada@example.test").await;
+        let seed = f.s.seed_factor(ada.user_id).await;
+        let mut jar = Jar::default();
+        let page = f.sign_in(&mut jar, |c| c).await;
+        assert!(is_challenge_page(&page), "{}", page.body);
+        assert!(jar.session().is_none());
+        let ticket = hidden(&page.body, "mfa_request");
+        signed_in(
+            &f.s.mfa_post(&mut jar, CHALLENGE, &ticket, Some(("code", &next_code(&seed))))
+                .await,
+        );
+        assert!(jar.session().is_some());
+        let succeeded = named(&f.s, "sign-in.succeeded").await;
+        assert_eq!(succeeded.last().unwrap()["payload"]["details"]["secondFactor"], "totp");
+    }
+
+    /// C6: a pending link (by the verified email) is written only by the completion.
+    #[sqlx::test(migrations = false)]
+    async fn a_pending_link_is_written_only_at_completion(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        let ada = f.s.user("ada@example.test").await;
+        rule(&f, json!({"required": "always"}));
+        let mut jar = Jar::default();
+        let page = f.sign_in(&mut jar, |c| c).await;
+        assert!(is_enrol_page(&page), "{}", page.body);
+        assert!(f.links_of(ada.user_id).await.is_empty());
+        let ticket = hidden(&page.body, "mfa_request");
+        let seed = base32_decode(between(&page.body, r#"id="mfa-secret">"#, "<"));
+        let codes =
+            f.s.mfa_post(
+                &mut jar,
+                ENROL,
+                &ticket,
+                Some(("code", &totp::code_of_step(&seed, now_step()))),
+            )
+            .await;
+        assert_eq!(codes.status, 200, "{}", codes.body);
+        assert!(f.links_of(ada.user_id).await.is_empty(), "not at the enrolment either");
+        signed_in(&f.s.mfa_post(&mut jar, CONTINUE, &ticket, None).await);
+        assert_eq!(f.links_of(ada.user_id).await.len(), 1);
+    }
+
+    /// C6: an identity unlinked while the ticket was open restarts the sign-in.
+    #[sqlx::test(migrations = false)]
+    async fn an_unlinked_identity_meanwhile_restarts(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let f = fed(pool, connect).await;
+        let ada = f.s.user("ada@example.test").await;
+        signed_in(&f.sign_in(&mut Jar::default(), |c| c).await);
+        let seed = f.s.seed_factor(ada.user_id).await;
+        let mut jar = Jar::default();
+        let page = f.sign_in(&mut jar, |c| c).await;
+        assert!(is_challenge_page(&page), "{}", page.body);
+        let ticket = hidden(&page.body, "mfa_request");
+        let mut admin = f.s.tdb.admin().await;
+        sqlx::query("DELETE FROM identity.federated_identity WHERE tenant_id = $1 AND user_id = $2")
+            .bind(f.s.tenant)
+            .bind(ada.user_id)
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        restarted(
+            &f.s.mfa_post(&mut jar, CHALLENGE, &ticket, Some(("code", &next_code(&seed))))
+                .await,
+        );
+    }
+}

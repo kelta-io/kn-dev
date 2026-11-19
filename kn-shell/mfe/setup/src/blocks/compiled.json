@@ -1,6 +1,22 @@
 [
   {
     "events": [],
+    "key": "core.auth-methods.mfa-rule",
+    "props": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "default": "mfa",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.admin-changes",
     "props": {
       "additionalProperties": false,
@@ -263,6 +279,12 @@
           "type": "string",
           "x-kn-bindable": true
         },
+        "fieldEditors": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
         "id": {
           "type": "string",
           "x-kn-bindable": true
@@ -296,7 +318,7 @@
       "type": "object"
     },
     "slots": [],
-    "version": "1.1.0"
+    "version": "1.2.0"
   },
   {
     "events": [],

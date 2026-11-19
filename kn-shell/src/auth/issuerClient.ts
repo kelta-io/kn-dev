@@ -1,6 +1,6 @@
 // The issuer client (spec p1/11 and p2/17): explicit authenticated password,
-// claim-link, delivery, unlock (kn-dev spec p5/04 C10) and email verification (kn-dev spec p5/03) commands, and the connected-app secret and grant commands (kn-dev spec
-// p5/08 C6, C7, C20, C21). Discovery, the token
+// claim-link, delivery, unlock (kn-dev spec p5/04 C10) and email verification (kn-dev spec p5/03) commands, the connected-app secret and grant commands (kn-dev spec
+// p5/08 C6, C7, C20, C21), and the MFA status read and reset (kn-dev spec p5/05 C11). Discovery, the token
 // and revocation endpoints and end-session go through oauth4webapi with `oidcFetch`, which
 // includes credentials only on the token and revocation endpoints.
 import type { ShellConfig } from '../boot/config.ts';
@@ -21,9 +21,14 @@ export type BearerIssuerPath = (typeof BEARER_ISSUER_PATHS)[number];
  * The issuer's JSON:API resources (spec p5/08) that receive `Authorization`: the collection path,
  * with only the query parameters `RESOURCE_QUERY` names, or one member by an id segment.
  */
-export const BEARER_ISSUER_RESOURCES = ['/connected-app-secrets', '/connected-app-grants'] as const;
+export const BEARER_ISSUER_RESOURCES = ['/connected-app-secrets', '/connected-app-grants', '/mfa-factors'] as const;
 export type BearerIssuerResource = (typeof BEARER_ISSUER_RESOURCES)[number];
-const RESOURCE_QUERY = new Set(['filter[connectedApp]', 'filter[active]', 'page[after]', 'page[size]']);
+/** Each resource's collection query parameters; any other parameter gets no `Authorization`. */
+const RESOURCE_QUERY: Readonly<Record<BearerIssuerResource, ReadonlySet<string>>> = {
+  '/connected-app-secrets': new Set(['filter[connectedApp]', 'filter[active]', 'page[after]', 'page[size]']),
+  '/connected-app-grants': new Set(['filter[connectedApp]', 'filter[active]', 'page[after]', 'page[size]']),
+  '/mfa-factors': new Set(['filter[user]']),
+};
 const MEMBER_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export interface IssuerClientDeps {
@@ -63,6 +68,10 @@ export interface IssuerClient {
   listConnectedAppGrants(appId: string, page: ConnectedAppGrantPage, signal?: AbortSignal): Promise<IssuerAnswer>;
   /** `DELETE {issuer}/connected-app-grants/{id}` (spec p5/08 C21); 204. */
   revokeConnectedAppGrant(grantId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `GET {issuer}/mfa-factors?filter[user]=` (kn-dev spec p5/05 C11): 0 or 1 factor, never a seed. */
+  listMfaFactors(userId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
+  /** `DELETE {issuer}/mfa-factors/{id}` (kn-dev spec p5/05 C11); 204. */
+  resetMfaFactor(factorId: string, signal?: AbortSignal): Promise<IssuerAnswer>;
 }
 
 /** One page of an app's grants: `filter[active]=true` when `active`, after the cursor `after`. */
@@ -76,7 +85,7 @@ function isBearerResource(target: URL, issuerPath: string): boolean {
   for (const resource of BEARER_ISSUER_RESOURCES) {
     const base = `${issuerPath}${resource}`;
     if (target.pathname === base) {
-      return [...target.searchParams.keys()].every((key) => RESOURCE_QUERY.has(key));
+      return [...target.searchParams.keys()].every((key) => RESOURCE_QUERY[resource].has(key));
     }
     if (target.pathname.startsWith(`${base}/`)) {
       return target.search === '' && MEMBER_ID.test(target.pathname.slice(base.length + 1));
@@ -187,5 +196,8 @@ export function createIssuerClient(config: ShellConfig, slug: string, deps: Issu
       ),
     revokeConnectedAppGrant: (grantId, signal) =>
       send('DELETE', member('/connected-app-grants', grantId), undefined, signal),
+    listMfaFactors: (userId, signal) =>
+      send('GET', collection('/mfa-factors', { 'filter[user]': userId }), undefined, signal),
+    resetMfaFactor: (factorId, signal) => send('DELETE', member('/mfa-factors', factorId), undefined, signal),
   };
 }

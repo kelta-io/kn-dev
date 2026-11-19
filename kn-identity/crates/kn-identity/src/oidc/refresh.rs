@@ -394,6 +394,7 @@ async fn run(
             nonce: None,
             sid: grant.session_sid,
             acr: grant.acr.as_deref(),
+            amr: &grant.amr,
             issued_at,
         },
     );

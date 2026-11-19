@@ -873,7 +873,17 @@
     },
     {
       "id": "V6.3.3",
-      "planned": "Phase 5: MFA (TOTP, recovery codes). Until then a password is the only factor; ASVS L2 asks for MFA or a documented rationale."
+      "tests": [
+        "kn-identity::mfa::rule::tests::every_branch",
+        "kn-identity::mfa::it::always_makes_every_user_without_a_factor_enrol",
+        "kn-identity::mfa::it::completion_writes_a_new_session",
+        "kn-identity::it::federation::mfa::an_enrolled_users_federated_sign_in_is_challenged",
+        "kn-identity::mfa::it::mfa_required_wins_over_credentials_expired"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "TOTP with recovery codes, required per profile by the tenant's auth-methods rule (spec p5/05 C2, C4). The seeded password method keeps required: never (Q2), so V6.3.3 holds per tenant once its admins set the rule; every sign-in path that issues a session goes through the step (the SecondFactorDone guard)."
     },
     {
       "id": "V6.3.4",
@@ -927,27 +937,74 @@
     },
     {
       "id": "V6.4.4",
-      "planned": "Phase 5, with MFA (V6.3.3)."
+      "tests": [
+        "kn-identity::mfa::it::enrolment_and_reset_stage_their_notices",
+        "kn-identity::mfa::it::a_grant_holders_factor_needs_a_platform_admin",
+        "kn-identity::mfa::it::a_stale_session_needs_reauthentication",
+        "kn-identity::mfa::it::an_operator_reset_writes_an_operator_entry"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "A lost factor is reset only by an admin with MANAGE_USERS and a fresh sign-in, or by the audited operator runner; the user is told by mail, and the next sign-in enrols again (C11, C12)."
     },
     {
       "id": "V6.5.1",
-      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+      "tests": [
+        "kn-identity::mfa::it::a_recovery_code_signs_in_once",
+        "kn-identity::mfa::totp::tests::an_older_step_after_a_newer_one_is_replayed",
+        "kn-identity::mfa::totp::tests::the_greatest_unspent_step_is_accepted"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "A recovery code is spent in the transaction that accepts it; a TOTP step is accepted only above the factor's last step (C7)."
     },
     {
       "id": "V6.5.2",
-      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+      "tests": [
+        "kn-identity::mfa::it::recovery_codes_are_only_hmacs",
+        "kn-identity::mfa::it::the_seed_is_sealed_and_bound",
+        "kn-identity::store::tests::passwords_and_ticket_have_no_serialize"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "Recovery codes are stored only as an HMAC under KN_IDENTITY_HASH_KEY; TOTP seeds are sealed with AES-GCM under the field-key ring, bound to tenant, user and factor (C5)."
     },
     {
       "id": "V6.5.3",
-      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+      "tests": [
+        "kn-identity::mfa::recovery::tests::generated_codes_are_shown_grouped_and_normalize_to_themselves",
+        "kn-identity::mfa::totp::tests::rfc6238_vectors"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "Seeds are 160 random bits and recovery codes 50 random bits each, both from the OS CSPRNG (C5, C7)."
     },
     {
       "id": "V6.5.4",
-      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+      "tests": [
+        "kn-identity::mfa::totp::tests::rfc6238_vectors",
+        "kn-identity::mfa::recovery::tests::normalization"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "A TOTP seed has 160 bits of entropy and a recovery code 50, above ASVS's 20-bit floor for one-time codes."
     },
     {
       "id": "V6.5.5",
-      "planned": "Phase 5, with MFA: lookup secrets (recovery codes) and TOTP. Phase 1 has none."
+      "tests": [
+        "kn-identity::mfa::totp::tests::skew_is_the_setting",
+        "kn-identity::mfa::it::locks_in_a_row_double_up_to_the_cap",
+        "kn-identity::mfa::it::a_lock_that_ran_out_counts_from_one"
+      ],
+      "files": [
+        "kn-identity/.claude/docs/mfa.md"
+      ],
+      "note": "A TOTP code is valid for its 30-second step plus at most one step of skew (identity.mfa.totp-skew-steps, max 1); failures lock the factor (C7, C10)."
     },
     {
       "id": "V6.6.1",

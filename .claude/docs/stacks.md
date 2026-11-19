@@ -173,7 +173,10 @@ Project name `kelta-next-split`; Postgres and NATS are `compose/infra.yaml`'s.
   Compose secret); core and identity get its public half written out as
   `KN_ASSERTION_PUBLIC_KEYS` (no `kn serve` derives it here). One `KN_INTERNAL_TOKEN` in edge,
   core and identity; identity's `JWK_SET` and `KN_IDENTITY_HASH_KEY` (also in `kn-bootstrap`, for
-  `kn identity-client-secret`) and `KELTA_ENCRYPTION_KEY` are the dev stack's.
+  `kn identity-client-secret`) and `KELTA_ENCRYPTION_KEY` are the dev stack's. The
+  `x-encryption-key` anchor also passes `KELTA_ENCRYPTION_KEY_PREVIOUS` (blank by default) to
+  core and identity, the ring's retired keys (specs p2/21, p5/05 C5); `compose.split.p4.yaml`'s
+  restated environments carry it too.
 - **`compose.split.test.yaml`**: `KN_IDENTITY_DIRECT_LOGIN_ALLOWED=true` on `kn-identity`, and
   first access by claim link on `kn-bootstrap`, as `compose.test.yaml` does. The
   `acceptance/platform/` scripts take the split service names (`kn-core`, `kn-identity`, `kn-edge`, `kn-core-migrate`,

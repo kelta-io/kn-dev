@@ -1826,7 +1826,7 @@ export type IdentitySecurityAdmissionRequest = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET";
   target: {
     tenantId: string;
     resource: ({
@@ -1852,7 +1852,7 @@ export type IdentitySecurityAdmission = {
     userId: string;
     credentialKind: "OIDC";
   };
-  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION";
+  action: "INVITE_FIRST_PASSWORD" | "ADMIN_RESET" | "CLAIM_FIRST_PASSWORD" | "VIEW_DELIVERY_WORK" | "ACCOUNT_UNLOCK" | "EMAIL_VERIFICATION" | "MFA_RESET";
   target: {
     tenantId: string;
     resource: ({

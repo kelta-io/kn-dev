@@ -1,0 +1,138 @@
+//! Multi-factor authentication (kn-dev spec p5/05): the TOTP factor, recovery codes, the rule that
+//! asks for them after a sign-in method succeeded, the MFA step of an interactive sign-in (the
+//! ticket and the routes `I/mfa/*`), and the admin resource `I/mfa-factors`.
+//!
+//! **The invariant** (C6): no session or token reaches a user whose step is not *nothing*, except
+//! through the step's completion. [`crate::oidc::signin::start_session`] and
+//! [`crate::oidc::signin::start_session_with`] take a [`SecondFactorDone`], which only
+//! [`decide`] (step nothing) and the completion in [`flow`] construct, so a new sign-in path cannot
+//! compile around the step.
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::core_client::sign_in::SignInMethod;
+use crate::store::sql::UserLock;
+
+pub mod api;
+pub mod flow;
+pub mod ops;
+pub mod qr;
+pub mod recovery;
+pub mod rule;
+pub mod seal;
+pub mod store;
+pub mod ticket;
+pub mod totp;
+
+#[cfg(test)]
+pub(crate) mod it;
+
+/// The kind of the one factor this slice serves.
+pub const TOTP: &str = "totp";
+
+/// The second factor a sign-in completed with (C6, C15): the session records it, the audit entry
+/// carries it, the ID token's `amr` shows it (C18).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SecondFactor {
+    /// A TOTP code.
+    Totp,
+    /// A recovery code.
+    RecoveryCode,
+    /// The enrolment, which proved a TOTP code.
+    Enrolled,
+    /// The identity provider's `amr`, accepted by the rule's `acceptAmr` (C3).
+    Idp,
+}
+
+impl SecondFactor {
+    /// The audit value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Totp => "totp",
+            Self::RecoveryCode => "recovery-code",
+            Self::Enrolled => "enrolled",
+            Self::Idp => "idp",
+        }
+    }
+}
+
+/// The proof that the MFA step of a sign-in is behind it (C6 → The invariant). Constructed only in
+/// this module: by [`decide`] when the step is nothing, and by the completion of a step. It carries
+/// what the session records: the ID token's `amr` (C18) and the second factor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SecondFactorDone {
+    amr: Vec<String>,
+    second_factor: Option<SecondFactor>,
+    recovery_codes_left: Option<u32>,
+}
+
+impl SecondFactorDone {
+    fn new(method_kind: &str, second_factor: Option<SecondFactor>, idp: &[String], left: Option<u32>) -> Self {
+        Self {
+            amr: crate::oidc::claims::session_amr(method_kind, second_factor, idp),
+            second_factor,
+            recovery_codes_left: left,
+        }
+    }
+
+    /// The forced change's ticket carries the value of the sign-in it continues (C6 → Order): the
+    /// ticket is written only by [`crate::password::forced::start`], which takes a
+    /// [`SecondFactorDone`] and stores these parts.
+    pub(crate) fn carried(amr: Vec<String>, second_factor: Option<SecondFactor>) -> Self {
+        Self {
+            amr,
+            second_factor,
+            recovery_codes_left: None,
+        }
+    }
+
+    /// The session's `amr`.
+    pub fn amr(&self) -> &[String] {
+        &self.amr
+    }
+
+    /// The second factor, `None` when the rule asked for none.
+    pub fn second_factor(&self) -> Option<SecondFactor> {
+        self.second_factor
+    }
+
+    /// With a recovery code: the codes left.
+    pub fn recovery_codes_left(&self) -> Option<u32> {
+        self.recovery_codes_left
+    }
+}
+
+/// C4's answer for a sign-in under the user lock.
+#[derive(Debug)]
+pub enum Decision {
+    /// The step is nothing: the sign-in goes on.
+    Done(SecondFactorDone),
+    /// A challenge (the factor's id) or an enrolment (`None`).
+    Step(Option<Uuid>),
+}
+
+/// C4 for the locked user after `method` succeeded: reads the user's factor in `tx`.
+///
+/// # Errors
+///
+/// The database.
+pub async fn decide(
+    tx: &mut kn_db::TenantTx<'_>,
+    lock: &UserLock,
+    method: &SignInMethod,
+    profile: Option<&str>,
+    idp_amr: Option<&[String]>,
+) -> Result<Decision, sqlx::Error> {
+    lock.check(tx)?;
+    let factor = store::factor_of(tx, lock.user()).await?;
+    Ok(match rule::decide(method, profile, factor.is_some(), idp_amr) {
+        rule::Step::Challenge => Decision::Step(factor.map(|f| f.id)),
+        rule::Step::Enrol => Decision::Step(None),
+        rule::Step::Nothing { idp } => {
+            let factor = (!idp.is_empty()).then_some(SecondFactor::Idp);
+            Decision::Done(SecondFactorDone::new(&method.kind, factor, &idp, None))
+        }
+    })
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if color_scheme %}<meta name="color-scheme" content="light dark">
+{% endif %}<title>{{ tenant_name|default(t["mfa.title"], true) }}</title>
+<style>{{ style|safe }}</style>
+{% if theme_style %}<style id="kn-theme">{{ theme_style|safe }}</style>
+{% endif %}</head>
+<body>
+{{ brand|safe }}<main>
+<h1>{{ t["mfa.challenge.heading"] }}</h1>
+{% if error %}<div class="alert-error" role="alert">{{ error }}</div>{% endif %}
+{% if totp %}<p>{{ t["mfa.challenge.text"] }}</p>
+<form method="post" action="{{ action }}">
+<input type="hidden" name="mfa_request" value="{{ mfa_request }}">
+<label for="code">{{ t["mfa.code"] }}</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required autofocus>
+<button id="submit" type="submit" class="btn-primary">{{ t["mfa.verify"] }}</button>
+</form>
+{% endif %}<details id="mfa-recovery"{% if not totp or recovery_open %} open{% endif %}>
+<summary>{{ t["mfa.recovery.toggle"] }}</summary>
+<form method="post" action="{{ recovery_action }}">
+<input type="hidden" name="mfa_request" value="{{ mfa_request }}">
+<label for="recovery_code">{{ t["mfa.recovery.label"] }}</label>
+<input id="recovery_code" name="recovery_code" type="text" autocomplete="off" maxlength="32" required>
+<button id="recovery-submit" type="submit" class="btn-secondary">{{ t["mfa.recovery.submit"] }}</button>
+</form>
+</details>
+<form method="post" action="{{ cancel_action }}">
+<input type="hidden" name="mfa_request" value="{{ mfa_request }}">
+<button id="mfa-cancel" type="submit" class="btn-secondary">{{ t["mfa.cancel"] }}</button>
+</form>
+</main>
+</body>
+</html>

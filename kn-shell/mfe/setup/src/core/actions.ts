@@ -9,6 +9,7 @@ import { ProfileCopyAction, ProfileEditAction } from '../blocks/pages/profiles/a
 import { SETUP_MESSAGES } from '../i18n.ts';
 import { ConnectedAppGrantsDialog, ConnectedAppSecretsDialog } from './connectedApps.tsx';
 import { CredentialTestRecordDialog } from './credentialTest.tsx';
+import { UserMfaDialog } from './mfa.tsx';
 import { SignInLinkDialog } from './signInLink.tsx';
 import { UserUnlockDialog } from './unlock.tsx';
 import { UserApiTokensDialog } from './userApiTokens.tsx';
@@ -51,6 +52,17 @@ export const userUnlockAction: RecordAction & { readonly messages: Messages } = 
   labelKey: 'core.unlock.action',
   visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
   Dialog: UserUnlockDialog,
+  messages: SETUP_MESSAGES,
+};
+/**
+ * `core.users.mfa` (kn-dev spec p5/05 C13): a user's second factor, and its reset after a confirm;
+ * the issuer decides, including a fresh sign-in first.
+ */
+export const userMfaAction: RecordAction & { readonly messages: Messages } = {
+  key: 'core.users.mfa',
+  labelKey: 'core.mfa.action',
+  visible: ({ permissions }) => permissions.systemPermissions.MANAGE_USERS === true,
+  Dialog: UserMfaDialog,
   messages: SETUP_MESSAGES,
 };
 

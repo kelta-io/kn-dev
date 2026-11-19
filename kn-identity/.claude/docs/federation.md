@@ -151,6 +151,19 @@ across it. `federation/provision.rs` holds the call, the refusal map and the `ji
 - The confirmation page is `templates/federation-confirm.html`. It shows the user's masked email
   and has one password field.
 
+## The MFA step (kn-dev spec p5/05)
+
+A federated sign-in goes through the MFA step like a password one (`.claude/docs/mfa.md`):
+
+- An `oidc` method's `mfa.acceptAmr` lists the second-factor `amr` values the IdP may report
+  (`otp`, `hwk`, `mfa`, …; never a single-factor value such as `pwd`). When the ID token's `amr`
+  holds one, a user without a factor needs no enrolment; the ID token gets the IdP's values and
+  `mfa`.
+- An enrolled user is always challenged, whatever the IdP's `amr`.
+- When the step is due, the ticket holds the federated identity and its link (`Federated`). A
+  pending link (`verified-email` or `confirm-password`) is written only at the completion.
+- The completion re-reads an existing link: an identity unlinked meanwhile restarts the sign-in.
+
 ## Metrics
 
 | Metric | Labels |
@@ -169,3 +182,6 @@ harness's federation client trusts that CA (`testing::test_idp_roots`). Each sta
 `it::provisioning` (kn-dev spec p5/07) reuses that harness with a core stand-in for the
 federated-users route (`StubCore::answer_provisioning`, `provision_requests`): the receipt, the
 claims sent, and the reapply before the offer check.
+
+`it::federation::mfa` holds the federated MFA cases (`acceptAmr`, the challenge, the link at
+completion, an unlink meanwhile).

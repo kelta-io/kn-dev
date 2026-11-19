@@ -92,6 +92,8 @@ pub enum Action {
     /// Mail a verification link (kn-dev spec p5/03 C11): the caller itself, or a user the
     /// caller manages in its own tenant.
     EmailVerification,
+    /// Reset a user's second factor (kn-dev spec p5/05 C11).
+    MfaReset,
 }
 
 /// Typed request target. A work UUID is never interpreted as a user UUID.

@@ -108,6 +108,25 @@ mod tests {
 
         let key = crate::password::forced::ticket_key("t1cket-value");
         assert_eq!(key, format!("t.{}", crate::util::sha256_hex(b"t1cket-value")));
+
+        // Kn-dev spec p5/05 C16: a factor row and a ticket's sealed seed have no `Serialize` and
+        // print no bytes; the MFA ticket is keyed by its hash.
+        assert_not_serialize!(crate::mfa::store::Factor);
+        assert_not_serialize!(crate::mfa::ticket::SealedSeed);
+        assert_not_serialize!(crate::mfa::seal::Opened);
+        let sealed = crate::mfa::ticket::SealedSeed {
+            bytes: kn_config::Secret::new(b"sealed-seed-bytes".to_vec()),
+            key_id: "0011aabb".to_owned(),
+        };
+        let debug = format!("{sealed:?}");
+        assert!(
+            !debug.contains("sealed-seed-bytes") && !debug.contains("115"),
+            "{debug}"
+        );
+        assert_eq!(
+            crate::mfa::ticket::key("t1cket-value"),
+            format!("m.{}", crate::util::sha256_hex(b"t1cket-value"))
+        );
     }
 
     /// Spec p1/09b C2: a refresh token's hash is a `Secret<[u8; 32]>` from issue to storage, and

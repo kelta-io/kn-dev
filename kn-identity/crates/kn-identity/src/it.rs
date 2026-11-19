@@ -470,6 +470,7 @@ impl Stack {
                 Check::Ok
             }
             Checked::MustChange(..) => Check::MustChange,
+            Checked::Step(..) => Check::Step,
             Checked::Failed | Checked::NotOffered => Check::Failed,
             Checked::Limited(_) => Check::Unavailable,
             Checked::Unavailable => Check::Unavailable,
@@ -687,6 +688,8 @@ impl Stack {
 pub(crate) enum Check {
     Ok,
     MustChange,
+    /// A second factor is due (kn-dev spec p5/05).
+    Step,
     Failed,
     Unavailable,
 }
@@ -771,6 +774,7 @@ impl Stack {
                 nonce: Some("n1"),
                 sid,
                 acr: None,
+                amr: &[],
                 issued_at,
             },
         );
@@ -790,6 +794,7 @@ impl Stack {
                 scope: &scope,
                 auth_time: issued_at,
                 acr: None,
+                amr: &[],
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
                 refresh: refresh.as_ref().map(|(token, expires_at, family)| sql::NewRefresh {
@@ -938,7 +943,7 @@ mod provisioning;
 mod recovery;
 mod refresh;
 mod revoke;
-mod secrets;
+pub(crate) mod secrets;
 mod sessions;
 mod sign_in_methods;
 mod store;
@@ -1318,6 +1323,7 @@ async fn unknown_jti_is_401(pool: PgPoolOptions, connect: PgConnectOptions) {
             nonce: None,
             sid: None,
             acr: None,
+            amr: &[],
             issued_at: Timestamp::now(),
         },
     );

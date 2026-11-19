@@ -2,6 +2,7 @@ import type { CollectionSchema, CollectionSchemaField, JsonApiResource } from '@
 import { createContext, type ReactNode, type RefObject, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { RouteNames, RouteParams } from './context.tsx';
 import type { ReferenceLabels } from './hooks.ts';
+import type { FieldEditor } from './RecordForm.tsx';
 
 /** An item of "More actions" that a slot assignment adds: a route to open, nothing else. */
 export interface RecordSlotAction {
@@ -107,11 +108,19 @@ export interface RecordFormContextValue {
   readonly editable: readonly CollectionSchemaField[];
   /** The record being edited; null on create. */
   readonly record: JsonApiResource | null;
-  /** The control of an editable field; `field` may carry a view's label, help or `required`. */
-  readonly control: (field: CollectionSchemaField) => ReactNode;
+  /**
+   * The control of an editable field; `field` may carry a view's label, help or `required`, and
+   * `editor` replaces the control (a view block that edits one field, kn-dev spec p5/05 C14).
+   */
+  readonly control: (field: CollectionSchemaField, editor?: FieldEditor) => ReactNode;
 }
 
 export const RecordFormContext = createContext<RecordFormContextValue | null>(null);
+
+/** The enclosing `kn.record-form`'s fields and controls; null outside one (a view block's read). */
+export function useRecordForm(): RecordFormContextValue | null {
+  return useContext(RecordFormContext);
+}
 
 /** One of the view's own tabs: each `kn.record-section` of `kn.record-detail`'s `tabs` slot. */
 export interface SectionTab {

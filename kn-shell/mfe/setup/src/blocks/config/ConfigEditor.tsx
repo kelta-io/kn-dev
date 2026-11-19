@@ -7,14 +7,26 @@
 // `actions` names record actions (such as kn-dev spec p5/08's `core.connected-apps.*`) shown as
 // buttons above an item's form; each one's `visible` hides it, and the server stays the authority.
 // `readOnlyFields` names fields the form never holds (a system-maintained id) shown above it.
-import { type RecordAction, RecordDetail, RecordForm, RecordList, type RouteNames, useBlocks } from '@kn/blocks';
+// `fieldEditors` (1.2.0, kn-dev spec p5/05 C14) maps a field to a component key whose code edits it
+// in place of its generic control (`FIELD_EDITORS`); a key without code keeps the generic control.
+import {
+  type FieldControlOptions,
+  type FieldEditor,
+  type RecordAction,
+  RecordDetail,
+  RecordForm,
+  RecordList,
+  type RouteNames,
+  useBlocks,
+} from '@kn/blocks';
 import type { ViewComponentProps } from '@kn/blocks/view-runtime';
 import { fieldValue } from '@kn/sdk';
 import { useApi, useCollectionDefinition, useRecord } from '@kn/sdk/react';
 import { Button, ErrorMessage, Skeleton, useT } from '@kn/ui';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { ConfigHistory } from './ConfigHistory.tsx';
+import { FIELD_EDITORS } from './fieldEditors.ts';
 
 interface ConfigType {
   readonly attributes: {
@@ -29,6 +41,16 @@ const NO_ACTIONS: readonly string[] = [];
 /** A read-only field's value as text: these are ids and names, never a formatted value. */
 const shownValue = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+/** `fieldEditors`' entries whose key has code, as the record form's field options. */
+function editorsOf(value: unknown): FieldControlOptions | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+  const options: Record<string, { readonly editor: FieldEditor }> = {};
+  for (const [field, key] of Object.entries(value)) {
+    const editor = typeof key === 'string' ? FIELD_EDITORS[key] : undefined;
+    if (editor !== undefined) options[field] = { editor };
+  }
+  return Object.keys(options).length === 0 ? undefined : options;
+}
 const keys = (value: unknown): readonly string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item !== '') : NO_ACTIONS;
 
@@ -40,6 +62,7 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
   const creating = props.mode === 'new';
   const actions = keys(props.actions);
   const readOnlyFields = keys(props.readOnlyFields);
+  const fieldControls = useMemo(() => editorsOf(props.fieldEditors), [props.fieldEditors]);
   const listRoute = text(props.listRoute) ?? '';
   const routes: RouteNames = {
     list: listRoute,
@@ -77,6 +100,7 @@ export function ConfigEditor({ props }: ViewComponentProps): ReactNode {
           routes={routes}
           actions={actions}
           readOnlyFields={readOnlyFields}
+          fieldControls={fieldControls}
         />
       )}
     </div>
@@ -92,6 +116,7 @@ interface EditorProps {
   readonly routes: RouteNames;
   readonly actions: readonly string[];
   readonly readOnlyFields: readonly string[];
+  readonly fieldControls: FieldControlOptions | undefined;
 }
 
 function Editor({
@@ -103,6 +128,7 @@ function Editor({
   routes,
   actions,
   readOnlyFields,
+  fieldControls,
 }: EditorProps): ReactNode {
   if (id === undefined && !creating) {
     return (
@@ -125,7 +151,7 @@ function Editor({
         {readOnly && id !== undefined ? (
           <RecordDetail collection={configType} id={id} routes={routes} actions={[]} />
         ) : (
-          <RecordForm collection={configType} id={id} routes={routes} />
+          <RecordForm collection={configType} id={id} routes={routes} fieldControls={fieldControls} />
         )}
       </div>
       {id === undefined ? null : <ConfigHistory configType={configType} id={id} readOnly={readOnly} />}

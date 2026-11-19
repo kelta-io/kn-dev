@@ -82,6 +82,8 @@ pub enum Reason {
     GrantLimit,
     /// The federated identity that opened the session was removed (kn-dev spec p5/06 C14).
     IdentityUnlinked,
+    /// An administrator or an operator reset the user's second factor (kn-dev spec p5/05 C11).
+    MfaReset,
 }
 
 impl Reason {
@@ -102,6 +104,7 @@ impl Reason {
             Self::AdminRevoke => "admin-revoke",
             Self::GrantLimit => "grant-limit",
             Self::IdentityUnlinked => "identity-unlinked",
+            Self::MfaReset => "mfa-reset",
         }
     }
 }

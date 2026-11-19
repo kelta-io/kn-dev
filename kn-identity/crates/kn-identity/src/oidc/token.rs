@@ -453,6 +453,7 @@ async fn redeem(
             nonce: code.grant.nonce.as_deref(),
             sid: Some(code.public_sid),
             acr: code.acr.as_deref(),
+            amr: &code.amr,
             issued_at,
         },
     );
@@ -468,6 +469,7 @@ async fn redeem(
             scope: &code.grant.scope,
             auth_time: code.auth_time,
             acr: code.acr.as_deref(),
+            amr: &code.amr,
             access_jti: tokens.access_jti,
             access_expires_at: tokens.access_expires_at,
             refresh: refresh_token
@@ -583,6 +585,7 @@ mod tests {
             auth_time: Timestamp::now(),
             public_sid: Uuid::now_v7(),
             acr: None,
+            amr: Vec::new(),
             session_key: "u.x".into(),
             state: CodeState::Issued,
             grant_id: None,

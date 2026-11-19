@@ -3,8 +3,8 @@
 use kn_audit::details::{
     AccountLocked, AccountUnlocked, ClaimLinkCreated, ClaimLinkRedeemed, ClaimLinkRevoked, Coalescing, CredentialReset,
     DelegatedTokenIssued, DelegationSource, EmailVerificationRequested, EmailVerified, FederatedIdentityLinked,
-    FederatedIdentityUnlinked, PasswordChangeFailed, PasswordChanged, PasswordExpired, ServiceTokenIssued,
-    SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
+    FederatedIdentityUnlinked, MfaEnrolled, MfaLocked, MfaReset, PasswordChangeFailed, PasswordChanged,
+    PasswordExpired, ServiceTokenIssued, SessionEnded, SignInFailed, SignInSucceeded, TokenReuseDetected,
 };
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, Target};
 use uuid::Uuid;
@@ -28,6 +28,7 @@ pub fn sign_in_succeeded(
     auth_method: &str,
     provider: Option<&str>,
     forced: bool,
+    second: Second,
 ) -> AuditEventBuilder {
     AuditEvent::builder("sign-in.succeeded")
         .actor(Actor::user(user))
@@ -40,7 +41,18 @@ pub fn sign_in_succeeded(
             provisioned: None,
             forced_change: forced,
             purpose: None,
+            second_factor: second.0.map(|f| f.as_str().to_owned()),
+            recovery_codes_left: second.1,
         })
+}
+
+/// `sign-in.succeeded`'s second factor and, with a recovery code, the codes left (kn-dev spec
+/// p5/05 C15).
+pub type Second = (Option<crate::mfa::SecondFactor>, Option<u32>);
+
+/// The [`Second`] of a completed step.
+pub fn second_of(done: &crate::mfa::SecondFactorDone) -> Second {
+    (done.second_factor(), done.recovery_codes_left())
 }
 
 /// `sign-in.succeeded` of a federated sign-in that just-in-time provisioning wrote (kn-dev spec
@@ -51,6 +63,7 @@ pub fn federated_sign_in_succeeded(
     auth_method: &str,
     provider: &str,
     provisioned: Option<&str>,
+    second: Second,
 ) -> AuditEventBuilder {
     AuditEvent::builder("sign-in.succeeded")
         .actor(Actor::user(user))
@@ -63,6 +76,8 @@ pub fn federated_sign_in_succeeded(
             provisioned: provisioned.map(str::to_owned),
             forced_change: false,
             purpose: None,
+            second_factor: second.0.map(|f| f.as_str().to_owned()),
+            recovery_codes_left: second.1,
         })
 }
 
@@ -86,6 +101,8 @@ pub fn sign_in_link_succeeded(
             provisioned: None,
             forced_change: false,
             purpose: Some(purpose.to_owned()),
+            second_factor: None,
+            recovery_codes_left: None,
         })
 }
 
@@ -155,6 +172,70 @@ pub fn federated_identity_unlinked(
             reason: if actor == user { "self" } else { "admin" }.to_owned(),
             sessions_ended,
         })
+}
+
+/// `sign-in.failed` of the MFA step (kn-dev spec p5/05 C15): `mfa-wrong-code`, `mfa-replayed`,
+/// `mfa-locked`, `mfa-recovery-wrong`, `mfa-recovery-none`, `mfa-enrol-wrong` or `mfa-required`,
+/// with the method that succeeded. The user and the method are proven, so never coalesced.
+pub fn mfa_failed(reason: &str, user: Uuid, client_id: Option<&str>, auth_method: &str) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.failed")
+        .actor(Actor::anonymous())
+        .user(Some(user))
+        .target(client_id.map(oauth_client))
+        .details(&SignInFailed {
+            reason: reason.to_owned(),
+            provider: None,
+            auth_method: Some(auth_method.to_owned()),
+            idp_error: None,
+            check: None,
+            code: None,
+            claim: None,
+            coalescing: None,
+            repeats: None,
+        })
+}
+
+/// `mfa.enrolled` (kn-dev spec p5/05 C8, C15): the user enrolled a factor at sign-in.
+pub fn mfa_enrolled(user: Uuid, client_id: &str, recovery_codes: u32, auth_method: &str) -> AuditEventBuilder {
+    AuditEvent::builder("mfa.enrolled")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(Some(oauth_client(client_id)))
+        .details(&MfaEnrolled {
+            kind: crate::mfa::TOTP.to_owned(),
+            recovery_codes,
+            auth_method: auth_method.to_owned(),
+        })
+}
+
+/// `mfa.locked` (kn-dev spec p5/05 C7, C15).
+pub fn mfa_locked(
+    user: Uuid,
+    client_id: &str,
+    failed_attempts: u32,
+    lock_count: u32,
+    locked_until: String,
+    notice_staged: bool,
+) -> AuditEventBuilder {
+    AuditEvent::builder("mfa.locked")
+        .actor(Actor::anonymous())
+        .user(Some(user))
+        .target(Some(oauth_client(client_id)))
+        .details(&MfaLocked {
+            failed_attempts,
+            lock_count,
+            locked_until,
+            notice_staged,
+        })
+}
+
+/// `mfa.reset` (kn-dev spec p5/05 C11, C15), without its actor: the caller sets the administrator
+/// (`links::Acting::on`) or the operator.
+pub fn mfa_reset(user: Uuid, sessions_ended: u32) -> AuditEventBuilder {
+    AuditEvent::builder("mfa.reset")
+        .user(Some(user))
+        .target(Some(Target::new("user", user.to_string(), None)))
+        .details(&MfaReset { sessions_ended })
 }
 
 /// `sign-in.failed` with `wrong-password`: individual, never coalesced.

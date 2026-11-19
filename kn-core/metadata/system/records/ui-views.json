@@ -1038,6 +1038,7 @@
                 "core.users.invite",
                 "core.users.reset-password",
                 "core.users.unlock",
+                "core.users.mfa",
                 "core.users.api-tokens"
               ]
             },
@@ -1532,13 +1533,16 @@
             "kind": "component",
             "id": "editor",
             "type": "kn.config-editor",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.2.0",
             "props": {
               "configType": "auth-methods",
               "mode": "new",
               "listRoute": "core.auth-methods",
               "recordRoute": "core.auth-methods.edit",
-              "newRoute": "core.auth-methods.new"
+              "newRoute": "core.auth-methods.new",
+              "fieldEditors": {
+                "mfa": "core.auth-methods.mfa-rule"
+              }
             },
             "slots": {},
             "events": {}
@@ -1563,7 +1567,7 @@
             "kind": "component",
             "id": "editor",
             "type": "kn.config-editor",
-            "componentVersion": "1.0.0",
+            "componentVersion": "1.2.0",
             "props": {
               "configType": "auth-methods",
               "id": {
@@ -1571,7 +1575,10 @@
               },
               "listRoute": "core.auth-methods",
               "recordRoute": "core.auth-methods.edit",
-              "newRoute": "core.auth-methods.new"
+              "newRoute": "core.auth-methods.new",
+              "fieldEditors": {
+                "mfa": "core.auth-methods.mfa-rule"
+              }
             },
             "slots": {},
             "events": {}
@@ -2393,7 +2400,9 @@
             "id": "config-git",
             "type": "kn.config-git",
             "componentVersion": "1.0.0",
-            "props": {"scheduledJobRoute": "core.resources.record"},
+            "props": {
+              "scheduledJobRoute": "core.resources.record"
+            },
             "slots": {},
             "events": {}
           }

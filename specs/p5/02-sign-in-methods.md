@@ -68,6 +68,13 @@ p2/19, p2/31).
 - `required`: `never`, `always` or `profiles`;
 - `profiles`: present only with `profiles`, 1–100 unique profile names (`profiles`' natural key),
   sorted on write.
+- `acceptAmr` (v1.1, spec [p5/05](05-mfa.md) C3): on an `oidc` method only, 1–8 unique RFC 8176
+  second-factor values the provider's ID token may report in place of an enrolment.
+
+Spec [p5/05](05-mfa.md) C2 serves `always` and `profiles` and adds the checks 4a (each name in
+`mfa.profiles` is a profile, `AUTH_METHOD_PROFILE_UNKNOWN` at `/data/attributes/mfa/profiles/<i>`;
+a named profile is a restricting reference, so its delete is `409 IN_USE`) and 4b (`acceptAmr` only
+on `oidc`, else `AUTH_METHOD_NOT_SERVED` at `/data/attributes/mfa/acceptAmr`).
 
 Later slices may add optional members to both schemas (each a minor version with a default that
 keeps today's behavior). No slice renames, retypes or removes a member.
@@ -121,8 +128,9 @@ answers the `503` page rather than the no-method page.
 **Setup page.** Seeded `ui-routes` `core.auth-methods` (`/auth-methods`, setup category
 `administration`, permissions `MANAGE_USERS`), `core.auth-methods.new` and `core.auth-methods.edit`,
 with seeded `ui-views` of the same names, built like `core.themes` from the generated editor's
-blocks (spec p2/19, p2/41). The `mfa` field's editor is the JSON field editor until slice 05 adds a
-profile picker. No block is new.
+blocks (spec p2/19, p2/41). The `mfa` field's editor was the JSON field editor until slice 05: spec
+[p5/05](05-mfa.md) C14 replaces it with `core.auth-methods.mfa-rule`, named by the two views'
+`kn.config-editor` `fieldEditors`. No block is new here.
 
 ### Sign-in data (core → kn-identity)
 
@@ -304,8 +312,8 @@ A successful sign-in's `sign-in.succeeded` gains `authMethod`, the row's `name` 
 factor is required when `m.mfa.required` is `always`, or `profiles` with `p` in `m.mfa.profiles`. A
 user who has enrolled a factor is asked for it whatever the rule (today's rule,
 `A/service/LoginMfaPolicy.java:40-50`). The rule is on the method, so a tenant can require MFA after
-a password but accept an IdP's own MFA after `oidc` (06 decides what "accept" reads from the ID
-token).
+a password but accept an IdP's own MFA after `oidc` (spec [p5/05](05-mfa.md) C3: `acceptAmr`
+names the ID token's `amr` values that count).
 
 ## 2. Behavior to keep
 

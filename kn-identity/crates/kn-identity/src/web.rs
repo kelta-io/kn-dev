@@ -51,6 +51,9 @@ pub struct Identity {
     pub job_calls: Arc<crate::retention::JobCalls>,
     /// Dedicated HKDF-derived AEAD key; never the raw bootstrap master key.
     pub delivery_key: crate::delivery::crypto::Key,
+    /// The TOTP seeds' key ring (kn-dev spec p5/05 C5): current and previous encryption keys,
+    /// HKDF-derived; never the raw master keys.
+    pub seed_keys: crate::mfa::seal::SeedKeys,
     /// Notify's authenticated private intake, called only outside SQL/locks.
     pub notify: crate::delivery::notify::Client,
     /// The KV buckets.

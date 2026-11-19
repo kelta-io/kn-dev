@@ -57,7 +57,10 @@ a tenant with only secrets `status` alone shows it.
 ## Who holds the key
 
 Each service reads its own `KELTA_ENCRYPTION_KEY`. `kn-core` uses it for fields, and kn-identity for
-sealed delivery intents (spec p2/17), which have no ring. kn-notify derives the unsubscribe token key
+sealed delivery intents (spec p2/17), which have no ring, and for its users' TOTP seeds (kn-dev
+spec p5/05 C5: HKDF salt `kn-identity/mfa-totp-seed/v1`, `identity.mfa_factor.key_id`), which ride
+the same ring: kn-identity reads `KELTA_ENCRYPTION_KEY_PREVIOUS` too, opens a seed under the previous
+key and rewraps it at the next successful challenge or with `kn identity-mfa-rewrap`. kn-notify derives the unsubscribe token key
 from its ring (kn-dev spec p5/13 C7: salt `kn-notify/unsubscribe/v1`) and opens only the tokens it
 sealed; kn-edge does not read it. No value sealed by one service is opened by another, so in a split
 install `kn-core` and kn-notify each rotate their own ring. That needs a value per service:
@@ -79,6 +82,11 @@ step 3. All-in-one `kn` is one process with one variable, so step 3 applies to i
    (kn-dev spec p5/13 C7): the one-click unsubscribe links in bulk mail sealed under K1 open only
    while K1 is in kn-notify's ring, and `status` counts rows, not mailed links, so nothing shows
    them. On a split install, kn-notify's `KELTA_ENCRYPTION_KEY_PREVIOUS` keeps K1 as long.
+   Before K1 leaves kn-identity's ring, run `kn identity-mfa-rewrap` (kn-dev spec p5/05 C5; every
+   tenant, `DATABASE_*` and the ring) until it reports nothing left to rewrap and exits `0`: it
+   prints the rewrapped, already current and unreadable counts, and exits `1` while a seed is
+   unreadable. A seed sealed under a key that has left the ring makes its factor usable only with
+   a recovery code (`ERROR` `mfa.seed_unreadable`), and its user needs an admin reset.
    Remove K1 from the ring, then run `status` again: a line with K1's `kid` (a late write, a restored
    backup) puts K1 back and returns to step 5. A key that must still read legacy values stays in the
    ring until Phase 7 ends, unless it is compromised. Keep K1 in cold storage until no live row or

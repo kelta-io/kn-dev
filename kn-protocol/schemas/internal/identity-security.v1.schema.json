@@ -60,7 +60,8 @@
             "CLAIM_FIRST_PASSWORD",
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
-            "EMAIL_VERIFICATION"
+            "EMAIL_VERIFICATION",
+            "MFA_RESET"
           ]
         },
         "target": {
@@ -266,7 +267,8 @@
             "CLAIM_FIRST_PASSWORD",
             "VIEW_DELIVERY_WORK",
             "ACCOUNT_UNLOCK",
-            "EMAIL_VERIFICATION"
+            "EMAIL_VERIFICATION",
+            "MFA_RESET"
           ]
         },
         "target": {

@@ -3,8 +3,12 @@
 //! The hook `auth-method-rules` checks the `JSON` fields against their kn-protocol schemas (the
 //! pipeline does not, spec p2/23 §9), refuses a value no release serves (C2: a user type a kind
 //! does not serve, `oidc` for `PORTAL`, `magic-link` for `INTERNAL`), a provider on a kind that names none, a provider-kind row
-//! without one (p5/06), a profile that does not exist (p5/06 C15), and a second row of one kind
-//! (and provider) (C3). It sorts `mfa.profiles` and `profiles` on write.
+//! without one (p5/06), a profile that does not exist in `profiles` (p5/06 C15) or in
+//! `mfa.profiles` (p5/05 C2 step 4a), `mfa.acceptAmr` on a kind other than `oidc` (p5/05 C2 step
+//! 4b), and a second row of one kind (and provider) (C3). It sorts `mfa.profiles`,
+//! `mfa.acceptAmr` and `profiles` on write. A profile either list names is a `by: key` reference
+//! of its kn-protocol schema, so the reference guard G2 refuses its delete (`409 IN_USE`, judged on
+//! the transaction's end state) and a config plan that would leave it shows the step `blocked`.
 //!
 //! The lockout guard (C3, amended by p5/06) is not a per-write hook: [`guard_in`] runs once per
 //! transaction that wrote one of [`GUARDED`], before it commits, on every writing path, so a
@@ -101,8 +105,21 @@ pub fn served_user_types(kind: &str) -> &'static [&'static str] {
     }
 }
 
-/// The `mfa.required` values this release serves (slice 05 serves `always` and `profiles`).
-pub const SERVED_MFA: &[&str] = &["never"];
+/// The `mfa.required` values this release serves (kn-dev spec p5/05 C2: every value the schema
+/// takes).
+pub const SERVED_MFA: &[&str] = &["never", "always", "profiles"];
+
+/// The `mfa.required` values a kind serves: a `magic-link` row only `never`, since its landing
+/// has no page for the step (kn-dev spec p5/05 §10; p5/10 Q2), every other kind [`SERVED_MFA`].
+pub fn served_mfa(kind: &str) -> &'static [&'static str] {
+    match kind {
+        MAGIC_LINK => &["never"],
+        _ => SERVED_MFA,
+    }
+}
+
+/// The kinds whose `mfa` may hold `acceptAmr` (kn-dev spec p5/05 C3): a provider reports `amr`.
+pub const ACCEPT_AMR_KINDS: &[&str] = &[OIDC];
 
 /// The kinds that name a provider row (kn-dev spec p5/06: `oidc`, an `oidc-providers` name).
 pub const PROVIDER_KINDS: &[&str] = &[OIDC];
@@ -136,11 +153,18 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     let mfa_shape = crate::theme::shape("mfa", MFA_SCHEMA_ID, mfa);
     if mfa_shape.is_empty() {
         let required = mfa.get("required").and_then(Value::as_str).unwrap_or_default();
-        if !SERVED_MFA.contains(&required) {
+        if !served_mfa(kind).contains(&required) {
             errors.push(FieldError::new(
                 "mfa/required",
                 NOT_SERVED,
-                format!("The MFA rule '{required}' is not served in this release"),
+                format!("A {kind} method does not serve the MFA rule '{required}' in this release"),
+            ));
+        }
+        if mfa.get("acceptAmr").is_some() && !ACCEPT_AMR_KINDS.contains(&kind) {
+            errors.push(FieldError::new(
+                "mfa/acceptAmr",
+                NOT_SERVED,
+                format!("A {kind} method cannot accept an identity provider's second factor"),
             ));
         }
     }
@@ -166,23 +190,33 @@ pub fn problems(record: &Record) -> Vec<FieldError> {
     errors
 }
 
-/// The `profiles` members that name no profile of the tenant, as [`PROFILE_UNKNOWN`] errors at
-/// `profiles/<i>` (kn-dev spec p5/06 C15). Run once the shape passed.
+/// The profile names `record` lists (in `profiles` and, with `required: profiles`, in
+/// `mfa.profiles`) that name no profile of the tenant, as [`PROFILE_UNKNOWN`] errors at
+/// `profiles/<i>` (kn-dev spec p5/06 C15) and `mfa/profiles/<i>` with `meta.profile` (kn-dev spec
+/// p5/05 C2 step 4a). Run once the shape passed.
 async fn unknown_profiles(tx: &mut Tx<'_, '_>, record: &Record) -> Result<Vec<FieldError>, WriteError> {
     let Some(tenant) = tx.tenant() else {
         return Ok(Vec::new());
     };
-    let names: Vec<String> = record
-        .get("profiles")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|v| v.as_str().map(str::to_owned))
-        .collect();
-    if names.is_empty() {
+    let names = |value: Option<&Value>| -> Vec<String> {
+        value
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect()
+    };
+    let profiles = names(record.get("profiles"));
+    let mfa = record.get("mfa");
+    let rule = if mfa.and_then(|m| m.get("required")).and_then(Value::as_str) == Some("profiles") {
+        names(mfa.and_then(|m| m.get("profiles")))
+    } else {
+        Vec::new()
+    };
+    if profiles.is_empty() && rule.is_empty() {
         return Ok(Vec::new());
     }
-    let wanted = names.clone();
+    let wanted: Vec<String> = profiles.iter().chain(&rule).cloned().collect();
     let found: Vec<String> = on_conn!(tx, |conn| {
         sqlx::query_scalar("SELECT name FROM profile WHERE tenant_id = $1 AND name = ANY($2)")
             .bind(tenant.as_uuid())
@@ -190,18 +224,27 @@ async fn unknown_profiles(tx: &mut Tx<'_, '_>, record: &Record) -> Result<Vec<Fi
             .fetch_all(conn)
             .await?
     });
-    Ok(names
-        .iter()
-        .enumerate()
-        .filter(|(_, name)| !found.contains(name))
-        .map(|(i, name)| {
-            FieldError::new(
-                &format!("profiles/{i}"),
-                PROFILE_UNKNOWN,
-                format!("No profile is named '{name}'"),
-            )
-        })
-        .collect())
+    let unknown = |prefix: &'static str, list: Vec<String>| {
+        let found = &found;
+        list.into_iter()
+            .enumerate()
+            .filter(move |(_, name)| !found.contains(name))
+            .map(move |(i, name)| {
+                let error = FieldError::new(
+                    &format!("{prefix}/{i}"),
+                    PROFILE_UNKNOWN,
+                    format!("No profile is named '{name}'"),
+                );
+                if prefix == "profiles" {
+                    error
+                } else {
+                    error.with_meta(Map::from_iter([("profile".to_owned(), json!(name))]))
+                }
+            })
+    };
+    let mut errors: Vec<FieldError> = unknown("profiles", profiles).collect();
+    errors.extend(unknown("mfa/profiles", rule));
+    Ok(errors)
 }
 
 /// Whether `rows` (the tenant's `auth-methods` rows as they would stand) leave no enabled method
@@ -316,6 +359,28 @@ async fn existing(tx: &mut Tx<'_, '_>, after: &Record) -> Result<Option<String>,
     Ok(name)
 }
 
+/// Sorts the sets of an `auth-methods` body in place: `mfa.profiles`, `mfa.acceptAmr` and
+/// `profiles`, so a plan and the tree see one form (the normalize hook).
+pub fn sort_sets(body: &mut Record) {
+    // `mfa.profiles`, `mfa.acceptAmr` and `profiles` are sets: sorted on write, so a plan and
+    // the tree see one form.
+    for member in ["profiles", "acceptAmr"] {
+        if let Some(list) = body
+            .get_mut("mfa")
+            .and_then(|mfa| mfa.get_mut(member))
+            .and_then(Value::as_array_mut)
+            && list.iter().all(Value::is_string)
+        {
+            list.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
+    }
+    if let Some(profiles) = body.get_mut("profiles").and_then(Value::as_array_mut)
+        && profiles.iter().all(Value::is_string)
+    {
+        profiles.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    }
+}
+
 /// The `auth-methods` validator and normalizer.
 #[derive(Debug, Default)]
 pub struct Rules;
@@ -336,21 +401,7 @@ impl NormalizeHook for Rules {
         _before: Option<&'a Record>,
         body: &'a mut Record,
     ) -> Result<(), WriteError> {
-        // `mfa.profiles` and `profiles` are sets: sorted on write, so a plan and the tree see one
-        // form.
-        if let Some(profiles) = body
-            .get_mut("mfa")
-            .and_then(|mfa| mfa.get_mut("profiles"))
-            .and_then(Value::as_array_mut)
-            && profiles.iter().all(Value::is_string)
-        {
-            profiles.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-        }
-        if let Some(profiles) = body.get_mut("profiles").and_then(Value::as_array_mut)
-            && profiles.iter().all(Value::is_string)
-        {
-            profiles.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
-        }
+        sort_sets(body);
         Ok(())
     }
 

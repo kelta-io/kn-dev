@@ -25,6 +25,7 @@ services:
         wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
         -----END PUBLIC KEY-----
       KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      KELTA_ENCRYPTION_KEY_PREVIOUS: ${KELTA_ENCRYPTION_KEY_PREVIOUS:-}
       # Core's principal-token client sends module principals' grants to kn-identity's internal
       # listener, `POST /internal/oauth2/token` beside the edge's JWKS (spec p4/02 C22).
       KN_IDENTITY_INTERNAL_URL: http://kn-identity:8081
@@ -54,6 +55,7 @@ services:
         wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
         -----END PUBLIC KEY-----
       KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+      KELTA_ENCRYPTION_KEY_PREVIOUS: ${KELTA_ENCRYPTION_KEY_PREVIOUS:-}
       KN_IDENTITY_HASH_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8
       KN_CORE_URL: http://kn-core:8080
       KN_IDENTITY_INTERNAL_PORT: "8081"

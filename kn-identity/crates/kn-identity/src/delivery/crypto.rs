@@ -51,6 +51,13 @@ pub enum Purpose {
     PasswordReset = 8,
     /// Email verification (kn-dev spec p5/03 C9); sets no credential.
     EmailVerification = 9,
+    /// Linkless notice following an enrolment of a second factor (kn-dev spec p5/05 C12). Tags 6 and 7
+    /// are kn-dev spec p5/10's sign-in links; 8 and 9 are p5/03's.
+    MfaEnrolled = 10,
+    /// Linkless notice following an admin reset of the second factor (C12).
+    MfaReset = 11,
+    /// Linkless notice following a lock of the second factor (C12).
+    MfaLocked = 12,
 }
 
 impl Purpose {
@@ -66,6 +73,9 @@ impl Purpose {
             Self::EmailVerification => "user.email_verification",
             Self::MagicLink => "user.magic_link",
             Self::PortalInvite => "user.portal_invite",
+            Self::MfaEnrolled => "user.mfa_enrolled",
+            Self::MfaReset => "user.mfa_reset",
+            Self::MfaLocked => "user.mfa_locked",
         }
     }
 
@@ -81,6 +91,9 @@ impl Purpose {
             Self::EmailVerification => "EMAIL_VERIFICATION",
             Self::MagicLink => "MAGIC_LINK",
             Self::PortalInvite => "PORTAL_INVITE",
+            Self::MfaEnrolled => "MFA_ENROLLED",
+            Self::MfaReset => "MFA_RESET",
+            Self::MfaLocked => "MFA_LOCKED",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -95,6 +108,9 @@ impl Purpose {
             "EMAIL_VERIFICATION" => Ok(Self::EmailVerification),
             "MAGIC_LINK" => Ok(Self::MagicLink),
             "PORTAL_INVITE" => Ok(Self::PortalInvite),
+            "MFA_ENROLLED" => Ok(Self::MfaEnrolled),
+            "MFA_RESET" => Ok(Self::MfaReset),
+            "MFA_LOCKED" => Ok(Self::MfaLocked),
             _ => Err(Error),
         }
     }
@@ -123,7 +139,10 @@ impl Purpose {
             | Self::PortalInvite
             | Self::PasswordChanged
             | Self::AccountLocked
-            | Self::AccountUnlocked => false,
+            | Self::AccountUnlocked
+            | Self::MfaEnrolled
+            | Self::MfaReset
+            | Self::MfaLocked => false,
         }
     }
 
@@ -147,6 +166,9 @@ impl TryFrom<u8> for Purpose {
             7 => Ok(Self::PortalInvite),
             8 => Ok(Self::PasswordReset),
             9 => Ok(Self::EmailVerification),
+            10 => Ok(Self::MfaEnrolled),
+            11 => Ok(Self::MfaReset),
+            12 => Ok(Self::MfaLocked),
             _ => Err(Error),
         }
     }
@@ -295,6 +317,7 @@ struct Variables {
     unlocked_at: Option<String>,
     #[serde(default, deserialize_with = "optional_string")]
     email: Option<String>,
+    locked_until: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -370,9 +393,19 @@ fn check_input(
                 && variables.changed_at.is_none()
                 && variables.unlock_at.is_none()
                 && variables.unlocked_at.is_none()
+                && variables.locked_until.is_none()
         }
-        Purpose::PasswordChanged => {
+        Purpose::PasswordChanged | Purpose::MfaEnrolled | Purpose::MfaReset => {
             timestamp(&variables.changed_at)
+                && variables.action_url.is_none()
+                && variables.expires_at.is_none()
+                && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
+                && variables.locked_until.is_none()
+        }
+        Purpose::MfaLocked => {
+            timestamp(&variables.changed_at)
+                && timestamp(&variables.locked_until)
                 && variables.action_url.is_none()
                 && variables.expires_at.is_none()
                 && variables.unlock_at.is_none()
@@ -384,6 +417,7 @@ fn check_input(
                 && variables.expires_at.is_none()
                 && variables.changed_at.is_none()
                 && variables.unlocked_at.is_none()
+                && variables.locked_until.is_none()
         }
         Purpose::AccountUnlocked => {
             timestamp(&variables.unlocked_at)
@@ -391,6 +425,7 @@ fn check_input(
                 && variables.expires_at.is_none()
                 && variables.changed_at.is_none()
                 && variables.unlock_at.is_none()
+                && variables.locked_until.is_none()
         }
     } && (identity.purpose == Purpose::EmailVerification || variables.email.is_none());
     // Parse optional fields as concrete strings; null is never an admitted optional variable.

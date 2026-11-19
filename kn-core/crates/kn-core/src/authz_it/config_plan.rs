@@ -39,7 +39,7 @@ impl Tree {
             .push(json!({"path": path, "content": serde_json::to_string_pretty(&content).unwrap() + "\n"}));
     }
 
-    fn remove(&mut self, path: &str) {
+    pub(super) fn remove(&mut self, path: &str) {
         let before = self.0.len();
         self.0.retain(|f| f["path"] != path);
         assert_eq!(self.0.len() + 1, before, "no file {path}");

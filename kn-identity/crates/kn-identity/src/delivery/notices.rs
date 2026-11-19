@@ -19,6 +19,12 @@ pub enum Transition {
     AccountLocked(Timestamp),
     /// An admin unlock lifted a lock in force at this fresh database time (kn-dev spec p5/04 C10).
     AccountUnlocked(Timestamp),
+    /// A second factor was enrolled at this time (kn-dev spec p5/05 C12).
+    MfaEnrolled(Timestamp),
+    /// An admin or an operator reset the second factor at this time (C12).
+    MfaReset(Timestamp),
+    /// The second factor locked at the first time, until the second (C7, C12).
+    MfaLocked(Timestamp, Timestamp),
 }
 /// Inserts one sealed immutable intent and ID-only wake in the SAME transaction as the actual
 /// password/lock transition. Call only after determining the SQL transition really occurred.
@@ -37,16 +43,22 @@ pub async fn enqueue(
     let Some(recipient) = current.recipient() else {
         return Err(store::Error::Invalid);
     };
-    let (purpose, key, at) = match transition {
-        Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at),
-        Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at),
-        Transition::AccountUnlocked(at) => (Purpose::AccountUnlocked, "unlockedAt", at),
+    let (purpose, key, at, until) = match transition {
+        Transition::PasswordChanged(at) => (Purpose::PasswordChanged, "changedAt", at, None),
+        Transition::AccountLocked(at) => (Purpose::AccountLocked, "unlockAt", at, None),
+        Transition::AccountUnlocked(at) => (Purpose::AccountUnlocked, "unlockedAt", at, None),
+        Transition::MfaEnrolled(at) => (Purpose::MfaEnrolled, "changedAt", at, None),
+        Transition::MfaReset(at) => (Purpose::MfaReset, "changedAt", at, None),
+        Transition::MfaLocked(at, until) => (Purpose::MfaLocked, "changedAt", at, Some(until.to_string())),
     };
     let id = Uuid::now_v7();
     let identity =
         Identity::new(tx.tenant().as_uuid(), id, lock.user(), None, purpose).map_err(|_| store::Error::Invalid)?;
     let timestamp = at.to_string();
     let mut variables = BTreeMap::from([(key, timestamp.as_str())]);
+    if let Some(until) = until.as_deref() {
+        variables.insert("lockedUntil", until);
+    }
     if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
         variables.insert("firstName", name);
     }

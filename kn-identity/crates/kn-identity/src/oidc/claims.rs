@@ -57,6 +57,8 @@ pub struct Issue<'a> {
     pub sid: Option<Uuid>,
     /// `acr`, when asked.
     pub acr: Option<&'a str>,
+    /// The session's `amr` (kn-dev spec p5/05 C18), in the ID token only; empty for none.
+    pub amr: &'a [String],
     /// `iat` (the transaction's `now()` at redemption).
     pub issued_at: Timestamp,
 }
@@ -105,6 +107,34 @@ fn claim_value(name: &str, tenant_id: Uuid, s: &Subject) -> Option<Value> {
         "user_type" => json!(s.user_type),
         _ => return None,
     })
+}
+
+/// The session's `amr` (kn-dev spec p5/05 C18, RFC 8176 values): `pwd` after a password, the
+/// identity provider's accepted values after a federated sign-in, then `otp` and `mfa` after a
+/// TOTP code or the enrolment, `mfa` after a recovery code. No value twice.
+pub fn session_amr(method_kind: &str, second_factor: Option<crate::mfa::SecondFactor>, idp: &[String]) -> Vec<String> {
+    use crate::mfa::SecondFactor;
+    let mut out: Vec<String> = Vec::new();
+    let mut push = |v: &str| {
+        if !out.iter().any(|o| o == v) {
+            out.push(v.to_owned());
+        }
+    };
+    if method_kind == crate::core_client::sign_in::PASSWORD_KIND {
+        push("pwd");
+    }
+    for v in idp {
+        push(v);
+    }
+    match second_factor {
+        Some(SecondFactor::Totp | SecondFactor::Enrolled) => {
+            push("otp");
+            push("mfa");
+        }
+        Some(SecondFactor::RecoveryCode | SecondFactor::Idp) => push("mfa"),
+        None => {}
+    }
+    out
 }
 
 /// `auth_method` of a token issued to a user who signed in (the code flow, refresh, direct login).
@@ -413,6 +443,9 @@ pub fn issue(keys: &SigningKeys, issue: &Issue<'_>) -> Issued {
     if let Some(acr) = issue.acr {
         id.insert("acr".into(), json!(acr));
     }
+    if !issue.amr.is_empty() {
+        id.insert("amr".into(), json!(issue.amr));
+    }
     // C12: only the client's list; the scope's claims are userinfo's.
     for name in &client.id_token_claims {
         if let Some(value) = claim_value(name, issue.tenant_id, s) {
@@ -546,6 +579,7 @@ pub(crate) mod tests {
                 nonce: Some("n"),
                 sid: Some(Uuid::now_v7()),
                 acr: None,
+                amr: &[],
                 issued_at: Timestamp::now(),
             },
         );
@@ -616,11 +650,82 @@ pub(crate) mod tests {
             nonce: None,
             sid: None,
             acr: None,
+            amr: &[],
             issued_at: Timestamp::now(),
         };
         assert!(payload(&issue(&keys, &request).id_token).get("acr").is_none());
         request.acr = Some("password");
         assert_eq!(payload(&issue(&keys, &request).id_token)["acr"], "password");
+    }
+
+    fn with_amr(amr: &[String]) -> (Value, Value) {
+        let keys = SigningKeys::from_jwk_set(&jwk_set()).unwrap();
+        let c = client(true, &[]);
+        let s = subject();
+        let scope = vec!["openid".to_owned()];
+        let out = issue(
+            &keys,
+            &Issue {
+                issuer: "https://auth.test/acme",
+                tenant_id: Uuid::from_u128(9),
+                client: &c,
+                scope: &scope,
+                subject: &s,
+                auth_time: Timestamp::now(),
+                nonce: None,
+                sid: None,
+                acr: None,
+                amr,
+                issued_at: Timestamp::now(),
+            },
+        );
+        (payload(&out.id_token), payload(&out.access_token))
+    }
+
+    /// kn-dev spec p5/05 C18: the session's `amr` per method and second factor, in order, no
+    /// duplicates; an empty list is omitted.
+    #[test]
+    fn id_token_amr_per_second_factor() {
+        use crate::core_client::sign_in::{OIDC_KIND, PASSWORD_KIND};
+        use crate::mfa::SecondFactor;
+        let v = |xs: &[&str]| xs.iter().map(|x| (*x).to_owned()).collect::<Vec<String>>();
+        assert_eq!(session_amr(PASSWORD_KIND, None, &[]), v(&["pwd"]));
+        assert_eq!(
+            session_amr(PASSWORD_KIND, Some(SecondFactor::Totp), &[]),
+            v(&["pwd", "otp", "mfa"])
+        );
+        assert_eq!(
+            session_amr(PASSWORD_KIND, Some(SecondFactor::Enrolled), &[]),
+            v(&["pwd", "otp", "mfa"])
+        );
+        assert_eq!(
+            session_amr(PASSWORD_KIND, Some(SecondFactor::RecoveryCode), &[]),
+            v(&["pwd", "mfa"])
+        );
+        assert!(session_amr(OIDC_KIND, None, &[]).is_empty());
+        assert_eq!(
+            session_amr(OIDC_KIND, Some(SecondFactor::Totp), &[]),
+            v(&["otp", "mfa"])
+        );
+        assert_eq!(
+            session_amr(OIDC_KIND, Some(SecondFactor::Idp), &v(&["hwk", "mfa"])),
+            v(&["hwk", "mfa"])
+        );
+        let (id, _) = with_amr(&v(&["pwd", "otp", "mfa"]));
+        assert_eq!(id["amr"], json!(["pwd", "otp", "mfa"]));
+        let (id, _) = with_amr(&[]);
+        assert!(id.get("amr").is_none());
+    }
+
+    /// kn-dev spec p5/05 C18: the access token keeps its own `auth_method`; the session's `amr`
+    /// never reaches it.
+    #[test]
+    fn access_token_amr_is_unchanged() {
+        let (_, plain) = with_amr(&[]);
+        let (_, mfa) = with_amr(&["pwd".to_owned(), "otp".to_owned(), "mfa".to_owned()]);
+        assert!(mfa.get("amr").is_none());
+        assert_eq!(mfa["auth_method"], plain["auth_method"]);
+        assert_eq!(mfa["auth_method"], AUTH_METHOD_INTERNAL);
     }
 
     /// C12, R17: the client's `idTokenClaims` list adds claims; the SPA lists today's 7.

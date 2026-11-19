@@ -2,7 +2,9 @@
  * The descriptors of the setup bundle's blocks and record actions (spec p2/09 → kn-shell). `scripts/catalog.mjs` merges them with @kn/ui's and @kn/blocks'
  * catalogs into catalog/components.json; runtime code never imports this directory (S3).
  */
+
 import type { ComponentDescriptor } from '@kn/sdk';
+import { authMethodsMfaRuleDescriptor } from './auth-methods-mfa-rule.ts';
 import {
   builderCanvasDescriptor,
   builderDiagnosticsDescriptor,
@@ -63,6 +65,7 @@ import {
 import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
+import { usersMfaDescriptor } from './users-mfa.ts';
 import { usersResetPasswordDescriptor } from './users-reset-password.ts';
 import { usersSignInLinkDescriptor } from './users-sign-in-link.ts';
 import { usersUnlockDescriptor } from './users-unlock.ts';
@@ -81,6 +84,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   configAuditDescriptor,
   configDictionaryDescriptor,
   configEditorDescriptor,
+  authMethodsMfaRuleDescriptor,
   quotasDescriptor,
   settingsDescriptor,
   tenantsDescriptor,
@@ -89,6 +93,7 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   usersInviteDescriptor,
   usersResetPasswordDescriptor,
   usersUnlockDescriptor,
+  usersMfaDescriptor,
   // Spec p5/08: the connected-app record actions.
   connectedAppsSecretsDescriptor,
   connectedAppsGrantsDescriptor,

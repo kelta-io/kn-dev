@@ -17,7 +17,7 @@ import {
   validationWarnings,
 } from '@kn/sdk/react';
 import { Button, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, VisuallyHidden } from '@kn/ui';
-import { type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { BlockError } from './BlockError.tsx';
 import { failedClientRules } from './clientRules.ts';
@@ -40,8 +40,28 @@ import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
 
 /**
- * Per field, options for its control: a reference's `filter` (spec p1/11, finding 20) and `value`,
- * the field's starting value on a create in place of its default (kn-dev spec p5/10 C14).
+ * What a field editor gets in place of the field's own control (kn-dev spec p5/05 C14): the form's
+ * control value (a `JSON` field's is its text), the form's values and the change and blur calls.
+ */
+export interface FieldEditorProps {
+  readonly id: string;
+  readonly field: CollectionSchemaField;
+  readonly value: ControlValue;
+  readonly onChange: (value: ControlValue) => void;
+  readonly onBlur: () => void;
+  readonly error?: string | undefined;
+  readonly disabled: boolean;
+  /** The record's values with the form's current ones over them. */
+  readonly recordValues: Readonly<Record<string, unknown>>;
+}
+
+/** A component that edits one field in place of its control (code only: a host maps keys to it). */
+export type FieldEditor = ComponentType<FieldEditorProps>;
+
+/**
+ * Per field, options for its control: a reference's `filter` (spec p1/11, finding 20), `value`,
+ * the field's starting value on a create in place of its default (kn-dev spec p5/10 C14), and an
+ * `editor` a host passes in code (kn-dev spec p5/05 C14). The form's checks and save stay its own.
  */
 export type FieldControlOptions = Readonly<
   Record<
@@ -49,6 +69,7 @@ export type FieldControlOptions = Readonly<
     {
       readonly filter?: Readonly<Record<string, string>> | undefined;
       readonly value?: string | number | boolean | undefined;
+      readonly editor?: FieldEditor | undefined;
     }
   >
 >;
@@ -418,8 +439,9 @@ function RecordFormBody({
     document.getElementById(controlId(name))?.focus();
   }
 
-  function control(field: CollectionSchemaField): ReactNode {
+  function control(field: CollectionSchemaField, editor?: FieldEditor): ReactNode {
     const renderer = rendererOf(field);
+    const Editor = editor ?? fieldControls[field.name]?.editor;
     return (
       <Controller
         key={field.name}
@@ -428,17 +450,30 @@ function RecordFormBody({
         rules={{ validate: (value) => check(field, renderer, value) }}
         render={({ field: input, fieldState }) => (
           <KeepsWhenBlank.Provider value={mode !== 'create'}>
-            <FieldControl
-              id={controlId(field.name)}
-              field={field}
-              recordValues={recordValues}
-              value={input.value ?? null}
-              onChange={input.onChange}
-              onBlur={input.onBlur}
-              error={fieldState.error?.message}
-              filter={fieldControls[field.name]?.filter}
-              disabled={form.formState.isSubmitting}
-            />
+            {Editor !== undefined ? (
+              <Editor
+                id={controlId(field.name)}
+                field={field}
+                recordValues={recordValues}
+                value={input.value ?? null}
+                onChange={input.onChange}
+                onBlur={input.onBlur}
+                error={fieldState.error?.message}
+                disabled={form.formState.isSubmitting}
+              />
+            ) : (
+              <FieldControl
+                id={controlId(field.name)}
+                field={field}
+                recordValues={recordValues}
+                value={input.value ?? null}
+                onChange={input.onChange}
+                onBlur={input.onBlur}
+                error={fieldState.error?.message}
+                filter={fieldControls[field.name]?.filter}
+                disabled={form.formState.isSubmitting}
+              />
+            )}
           </KeepsWhenBlank.Provider>
         )}
       />
@@ -490,7 +525,7 @@ function RecordFormBody({
           <RecordPageChildren>
             {sections === undefined ? (
               <div data-testid="form-fields" className="grid gap-3 sm:max-w-3xl">
-                {fields.map(control)}
+                {fields.map((field) => control(field))}
               </div>
             ) : (
               <div data-testid="form-fields" className="flex flex-col gap-4">

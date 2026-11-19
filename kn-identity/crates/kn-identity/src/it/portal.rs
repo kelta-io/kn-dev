@@ -604,3 +604,30 @@ async fn spent_sign_in_links_are_deleted_after_retention(pool: PgPoolOptions, co
         .unwrap();
     assert_eq!(intents, 0, "its mail intent goes with it");
 }
+
+/// Kn-dev spec p5/05 C1, C6 (the invariant): a magic link is not a way around the second factor.
+/// A `magic-link` row serves only `never`, so only an enrolled user has a step, and the landing,
+/// which has no page for it, fails closed: the refusal page, no session, the link left unredeemed,
+/// and `sign-in.failed` `mfa-required`.
+#[sqlx::test(migrations = false)]
+async fn the_step_follows_a_magic_link(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = portal_stack(pool, connect, Vec::new()).await;
+    let user = s.user_with_kind(PORTAL_EMAIL, "PORTAL").await;
+    s.seed_factor(user.user_id).await;
+    let (mut jar, token) = link_for(&s, &user).await;
+    let (_, csrf) = land(&s, &mut jar).await;
+    let answer = redeem(&s, &mut jar, &token, &csrf, None).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    assert!(answer.body.contains(r#"id="magic-link-expired""#), "{}", answer.body);
+    assert!(jar.session().is_none(), "no session cookie");
+    assert!(named(&s, "sign-in.succeeded").await.is_empty());
+    let failed = named(&s, "sign-in.failed").await;
+    assert_eq!(failed.last().unwrap()["payload"]["details"]["reason"], "mfa-required");
+    assert!(
+        links(&s, user.user_id)
+            .await
+            .iter()
+            .any(|(_, purpose, open)| purpose == "MAGIC_LINK" && *open),
+        "the link is left open"
+    );
+}

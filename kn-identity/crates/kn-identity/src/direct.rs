@@ -120,6 +120,17 @@ async fn attempt_login(
     .await;
     let (found, proven) = match checked {
         Checked::Ok(found, proven) => (found, proven),
+        // kn-dev spec p5/05 C9: no page to show the step; wins over a flagged or expired credential
+        // (the check decides the step first). `sign-in.failed` `mfa-required` is written.
+        Checked::Step(..) => {
+            return json_no_store(
+                StatusCode::UNAUTHORIZED,
+                &json!({
+                    "error": "mfa_required",
+                    "error_description": "This account requires multi-factor authentication; use the browser sign-in",
+                }),
+            );
+        }
         // Spec p1/09b C17: a flagged credential gets no token until its user changes it at the
         // sign-in form. The password was right, so this is not counted as a failure.
         Checked::MustChange(..) => {
@@ -155,7 +166,12 @@ async fn attempt_login(
         lock,
         db_now: issued_at,
         audit,
+        done,
     } = *proven;
+    // Every token mint for a user takes the step's proof (kn-dev spec p5/05 C6).
+    let Some(done) = done else {
+        return temporarily_unavailable();
+    };
     let recorded = async {
         let tokens = issue(
             &state.keys,
@@ -169,6 +185,7 @@ async fn attempt_login(
                 nonce: None,
                 sid: None,
                 acr: None,
+                amr: done.amr(),
                 issued_at,
             },
         );
@@ -183,6 +200,7 @@ async fn attempt_login(
                 scope: &scope,
                 auth_time: issued_at,
                 acr: None,
+                amr: done.amr(),
                 access_jti: tokens.access_jti,
                 access_expires_at: tokens.access_expires_at,
                 refresh: None,

@@ -80,6 +80,13 @@ pub struct Ticket {
     /// names it (the expired sign-in wrote none, C8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_method: Option<String>,
+    /// The `amr` of the sign-in the change continues (kn-dev spec p5/05 C6 → Order, C18): the MFA
+    /// step is behind it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amr: Vec<String>,
+    /// The second factor that sign-in completed with (C15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub second_factor: Option<crate::mfa::SecondFactor>,
 }
 
 impl Expires for Ticket {
@@ -148,6 +155,7 @@ pub(crate) async fn start(
     cookie: &str,
     credential_epoch: i64,
     expired: Option<String>,
+    done: &crate::mfa::SecondFactorDone,
     pages: &crate::pages::Pages,
 ) -> Response {
     if credential_epoch <= 0 {
@@ -166,6 +174,8 @@ pub(crate) async fn start(
         expires_at: now + ttl,
         expired: expired.is_some(),
         auth_method: expired,
+        amr: done.amr().to_vec(),
+        second_factor: done.second_factor(),
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES + TICKET_OVERHEAD_BYTES;
     if state
@@ -507,6 +517,7 @@ async fn submit_bounded(
                     ticket.auth_method.as_deref().unwrap_or_default(),
                     None,
                     true,
+                    (ticket.second_factor, None),
                 );
                 let event = attempt.stamp(event).build().map_err(|_| Unchanged::Unavailable)?;
                 audit
@@ -534,7 +545,8 @@ async fn submit_bounded(
             let db_now = sql::now(&mut tx).await.map_err(|_| Unchanged::Unavailable)?;
             // The new session under the same lock, after the purges and before the commit (review
             // finding 7): a later change or sweep ends it too.
-            let started = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now)
+            let done = crate::mfa::SecondFactorDone::carried(ticket.amr.clone(), ticket.second_factor);
+            let started = start_session(&state, &ctx, &tenant_values, &found, &done, &tx, &lock, db_now)
                 .await
                 .map_err(|_| Unchanged::Unavailable)?;
             let grants = revocations

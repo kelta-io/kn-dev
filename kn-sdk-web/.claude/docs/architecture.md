@@ -72,7 +72,9 @@ The client is the only code that holds a token. A change under `http/` is a secu
 ## Record pages (spec p2/34)
 
 `kn.record-detail` reads the record once and hands it down through `RecordContext`;
-`kn.record-form` hands its controls down through `RecordFormContext`. A section or rail cannot
+`kn.record-form` hands its controls down through `RecordFormContext`, which a view block outside
+the package reads with the exported hook `useRecordForm()` (a hook, so K1 asks no descriptor).
+A section or rail cannot
 know from metadata whether a child shows, since the child decides per caller, so `useHasContent`
 reads the rendered tree and a `MutationObserver` keeps it current. The section stays mounted,
 `hidden`. `RecordPageProvider` carries the host route's names and slot items;

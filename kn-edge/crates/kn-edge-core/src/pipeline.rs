@@ -584,13 +584,16 @@ enum Held {
 impl Verified {
     /// The credential the assertion signs on `route` (kn-dev spec p2/02 E10, p4/06 C10, p5/01
     /// C13): on an acting module route the source credential, `cjti` for an access token and
-    /// `cpid` for a PAT; on any other `ws` or `sse` route an access token's `cjti`. No other route
-    /// carries `cpid`, and a delegated token never carries either.
+    /// `cpid` for a PAT; on any other `ws` or `sse` route, and on a `credential-issuance` route
+    /// (kn-dev spec p5/05 C11: the service reads the token's grant, its `auth_time`, server side),
+    /// an access token's `cjti`. No other route carries `cpid`, and a delegated token never carries
+    /// either.
     fn credential(&self, route: &Route) -> Option<Credential<'_>> {
         let acting = route.acts_for.is_some();
         let stream = matches!(route.kind, Kind::Ws | Kind::Sse);
+        let issuance = route.tags.iter().any(|tag| tag == "credential-issuance");
         match &self.held {
-            Held::AccessToken { expires_at, jti } if acting || stream => Some(Credential::AccessToken {
+            Held::AccessToken { expires_at, jti } if acting || stream || issuance => Some(Credential::AccessToken {
                 expires_at: *expires_at,
                 jti,
             }),

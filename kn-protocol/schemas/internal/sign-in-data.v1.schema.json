@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
   "title": "Sign-in data v1.3 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own; v1.4, spec p5/05: each method's `mfa` is auth-method-mfa v1.1, which serves `always` and `profiles` and may hold `acceptAmr` on an `oidc` method): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -316,7 +316,10 @@
           "profiles": null,
           "provider": "acme",
           "mfa": {
-            "required": "never"
+            "required": "always",
+            "acceptAmr": [
+              "mfa"
+            ]
           },
           "oidc": {
             "displayName": "Acme SSO",

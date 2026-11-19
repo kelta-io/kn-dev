@@ -393,6 +393,7 @@ mod tests {
             "unlockAt": "2030-01-01T00:00:00Z",
             "unlockedAt": "2030-01-01T00:00:00Z",
             "email": "ada@example.com",
+            "lockedUntil": "2030-01-01T00:00:00Z",
         });
         let (html, text) = packaged(key);
         render(
@@ -412,7 +413,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 9] = [
+    const IDENTITY: [&str; 12] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -422,6 +423,9 @@ mod tests {
         "user.email_verification",
         "user.magic_link",
         "user.portal_invite",
+        "user.mfa_enrolled",
+        "user.mfa_reset",
+        "user.mfa_locked",
     ];
     #[test]
     fn tenant_brand_is_in_the_context() {

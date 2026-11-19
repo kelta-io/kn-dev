@@ -460,11 +460,11 @@ test('an event run names its event, its id and when it happened', () => {
   assert.ok(checkRunError({ name: 'Flow.ChainDepthExceeded' }))
 })
 
-test('flows start on eight phase 3 tenant audit entries and account.unlocked (kn-dev spec p5/04), read with MANAGE_USERS, and on a module install degrading or recovering (kn-dev spec p4/04 C31)', () => {
+test('flows start on eight phase 3 tenant audit entries, account.unlocked (kn-dev spec p5/04) and mfa.locked and mfa.reset (kn-dev spec p5/05), read with MANAGE_USERS, and on a module install degrading or recovering (kn-dev spec p4/04 C31)', () => {
   const triggerable = catalog.eventTypes.filter((entry) => entry.triggerable)
   assert.deepEqual(
     triggerable.map((entry) => entry.eventType).sort(),
-    ['account.locked', 'account.unlocked', 'pat.created', 'pat.revoked', 'tenant-module.degraded', 'tenant-module.recovered', 'token.reuse-detected', 'user.profile-changed', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
+    ['account.locked', 'account.unlocked', 'mfa.locked', 'mfa.reset', 'pat.created', 'pat.revoked', 'tenant-module.degraded', 'tenant-module.recovered', 'token.reuse-detected', 'user.profile-changed', 'user.status-changed', 'vault-credential.created', 'vault-credential.deleted'],
   )
   for (const entry of triggerable) {
     assert.equal(entry.scope, 'tenant', entry.eventType)

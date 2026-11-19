@@ -4241,6 +4241,9 @@
     planned: identity/ — TOTP enrolment, sign-in and recovery codes
     planned: slice p5/05 (spec specs/p5/05-mfa.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
+    spec: specs/p5/05-mfa.md (reviewed, Craig 2026-11-17): TOTP and recovery codes in kn-identity (identity.mfa_factor,
+    identity.mfa_recovery_code), the step after the first factor, the MFA ticket, the per-profile rule on auth-methods.
+    built: slice p5/05 (kn-identity: enrolment, challenge, recovery codes, locks, sealed seeds and the rewrap, the ID token's amr; kn-core: the rule's checks and the seeded pages).
 
 - id: identity.mfa-admin
   name: "MFA policy and per-user reset (admin)"
@@ -4271,6 +4274,9 @@
     planned: identity/ — MFA policy enforcement and per-user reset
     planned: slice p5/05 (spec specs/p5/05-mfa.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
+    spec: specs/p5/05-mfa.md (reviewed, Craig 2026-11-17): the policy is auth-methods' per-profile mfa rule; the status and
+    reset are GET/DELETE I/mfa-factors (MANAGE_USERS, MFA_RESET), plus the operator runner kn identity-mfa-reset.
+    built: slice p5/05 (kn-identity: I/mfa-factors and kn identity-mfa-reset; kn-core: MFA_RESET, the user page's MFA panel and the rule editor).
 
 - id: identity.sms-otp
   name: "SMS one-time codes"

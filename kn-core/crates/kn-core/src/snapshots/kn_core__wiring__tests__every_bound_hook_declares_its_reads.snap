@@ -22,6 +22,7 @@ users on Delete: users.userType
 profiles on write description: profiles.description
 profiles on write description: profiles.isSystem
 profiles on write description: profiles.name
+profiles on write name: auth-methods.mfa
 profiles on write name: auth-methods.name
 profiles on write name: auth-methods.profiles
 profiles on write name: oidc-providers.name
@@ -32,6 +33,7 @@ profiles on write name: ui-slot-assignments.name
 profiles on write name: ui-slot-assignments.profile
 profiles on AnyUpdate: profiles.name
 profiles on AnyUpdate: profiles.servicePrincipal
+profiles on Delete: auth-methods.mfa
 profiles on Delete: auth-methods.name
 profiles on Delete: auth-methods.profiles
 profiles on Delete: oidc-providers.name
@@ -912,6 +914,7 @@ message-templates on AnyUpdate: message-templates.text
 message-templates on AnyUpdate: message-templates.variables
 message-templates on Delete: message-templates.key
 message-templates on Delete: message-templates.locale
+auth-methods on write mfa: profiles.name
 auth-methods on write name: auth-methods.name
 auth-methods on write profiles: profiles.name
 auth-methods on write provider: oidc-providers.name

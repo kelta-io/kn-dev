@@ -400,6 +400,7 @@ export function testShell(options: ShellOptions = {}) {
   const storage = options.localStorage ?? new MemoryStorage();
   const navigation = recordingNavigation();
   const signOut = vi.fn();
+  const reauthenticate = vi.fn();
   const issuer: IssuerClient = {
     changePassword: vi.fn(async () => answer(204)),
     mintClaimLink: vi.fn(async () => answer(500)),
@@ -412,6 +413,8 @@ export function testShell(options: ShellOptions = {}) {
     deleteConnectedAppSecret: vi.fn(async () => answer(500)),
     listConnectedAppGrants: vi.fn(async () => answer(500)),
     revokeConnectedAppGrant: vi.fn(async () => answer(500)),
+    listMfaFactors: vi.fn(async () => answer(500)),
+    resetMfaFactor: vi.fn(async () => answer(500)),
     ...options.issuer,
   };
   const api = fakeApi(options.api, ownSettingValues(options.ownValues));
@@ -463,6 +466,7 @@ export function testShell(options: ShellOptions = {}) {
     exitSafeMode: vi.fn(),
     now: () => Date.now(),
     signOut,
+    reauthenticate,
     ...(options.modules === undefined ? {} : { modules: options.modules }),
   };
   const queryClient = createQueryClient();
@@ -472,6 +476,7 @@ export function testShell(options: ShellOptions = {}) {
     storage,
     navigation,
     signOut,
+    reauthenticate,
     messages: catalog.messages,
     requests: api.requests,
     client: api.client,

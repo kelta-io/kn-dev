@@ -25,8 +25,8 @@ fn codes(record: &Record) -> Vec<(String, String)> {
         .collect()
 }
 
-/// C5: every value `auth-method-mfa.v1` accepts passes its shape and survives a JSON round trip
-/// unchanged, and only the served one (`never`) can be saved; the schema refuses what it must.
+/// p5/02 C5, p5/05 C2: every value `auth-method-mfa.v1` accepts passes its shape and survives a
+/// JSON round trip unchanged, and each is served; the schema refuses what it must.
 #[test]
 fn mfa_schema_round_trips_every_value() {
     let accepted = [
@@ -41,13 +41,8 @@ fn mfa_schema_round_trips_every_value() {
         assert!(crate::theme::shape("mfa", MFA_SCHEMA_ID, &back).is_empty(), "{back}");
         let mut record = seeded();
         record.insert("mfa".into(), back.clone());
-        let served = back["required"] == "never";
         let found = codes(&record);
-        if served {
-            assert!(found.is_empty(), "{found:?}");
-        } else {
-            assert_eq!(found, vec![("mfa/required".to_owned(), NOT_SERVED.to_owned())]);
-        }
+        assert!(found.is_empty(), "{found:?}");
     }
     let refused = [
         json!({}),
@@ -157,4 +152,40 @@ fn a_magic_link_row_never_counts_for_the_lockout_guard() {
     let magic = row(json!({"name": "magic-link", "kind": "magic-link", "enabled": true}));
     assert!(locks_out([&magic]));
     assert!(!locks_out([&magic, &seeded()]));
+}
+
+fn oidc(mfa: Value) -> Record {
+    row(
+        json!({"name": "idp-sign-in", "kind": "oidc", "provider": "idp", "position": 50,
+        "userTypes": ["INTERNAL"], "mfa": mfa}),
+    )
+}
+
+/// p5/05 C3, C2 step 4b: `acceptAmr` passes on an `oidc` method and is `AUTH_METHOD_NOT_SERVED`
+/// at `mfa/acceptAmr` on any other kind; a single-factor value is the schema's refusal.
+#[test]
+fn accept_amr_is_served_only_on_oidc() {
+    let mfa = json!({"required": "always", "acceptAmr": ["otp", "hwk"]});
+    assert!(codes(&oidc(mfa.clone())).is_empty());
+    let mut password = seeded();
+    password.insert("mfa".into(), mfa);
+    assert_eq!(
+        codes(&password),
+        vec![("mfa/acceptAmr".to_owned(), NOT_SERVED.to_owned())]
+    );
+    let found = codes(&oidc(json!({"required": "always", "acceptAmr": ["pwd"]})));
+    assert!(
+        !found.is_empty() && found.iter().all(|(f, c)| f.starts_with("mfa") && c != NOT_SERVED),
+        "{found:?}"
+    );
+}
+
+/// p5/05 C3: `mfa.acceptAmr` and `mfa.profiles` are sorted on write.
+#[test]
+fn the_rule_sets_are_sorted_on_write() {
+    let mut body =
+        oidc(json!({"required": "profiles", "profiles": ["Ops", "Admins"], "acceptAmr": ["otp", "hwk", "mfa"]}));
+    sort_sets(&mut body);
+    assert_eq!(body["mfa"]["profiles"], json!(["Admins", "Ops"]));
+    assert_eq!(body["mfa"]["acceptAmr"], json!(["hwk", "mfa", "otp"]));
 }
