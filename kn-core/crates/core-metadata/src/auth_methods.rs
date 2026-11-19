@@ -2,7 +2,7 @@
 //!
 //! The hook `auth-method-rules` checks the `JSON` fields against their kn-protocol schemas (the
 //! pipeline does not, spec p2/23 §9), refuses a value no release serves (C2: a user type a kind
-//! does not serve, `oidc` for `PORTAL`), a provider on a kind that names none, a provider-kind row
+//! does not serve, `oidc` for `PORTAL`, `magic-link` for `INTERNAL`), a provider on a kind that names none, a provider-kind row
 //! without one (p5/06), a profile that does not exist (p5/06 C15), and a second row of one kind
 //! (and provider) (C3). It sorts `mfa.profiles` and `profiles` on write.
 //!
@@ -80,14 +80,25 @@ pub const GUARDED: &[&str] = &[
 /// The user type every tenant keeps a method for.
 pub const INTERNAL: &str = "INTERNAL";
 
+/// The user type of outside people (customers, patients, members; kn-dev spec p5/10).
+pub const PORTAL: &str = "PORTAL";
+
+/// The kind that signs a user in with a one-time link mailed to them (kn-dev spec p5/10).
+pub const MAGIC_LINK: &str = "magic-link";
+
 /// The user types this release serves: the `password` kind signs in both (Craig, 2026-11-15:
 /// "Serve PORTAL now").
-pub const SERVED_USER_TYPES: &[&str] = &[INTERNAL, "PORTAL"];
+pub const SERVED_USER_TYPES: &[&str] = &[INTERNAL, PORTAL];
 
 /// The user types `kind` serves in this release: `oidc` signs in `INTERNAL` only (kn-dev spec
-/// p5/06; `PORTAL` is slice p5/10's), every other kind [`SERVED_USER_TYPES`].
+/// p5/06), `magic-link` `PORTAL` only (kn-dev spec p5/10 Q2: a mailbox is never a staff user's
+/// only factor), every other kind [`SERVED_USER_TYPES`].
 pub fn served_user_types(kind: &str) -> &'static [&'static str] {
-    if kind == OIDC { &[INTERNAL] } else { SERVED_USER_TYPES }
+    match kind {
+        OIDC => &[INTERNAL],
+        MAGIC_LINK => &[PORTAL],
+        _ => SERVED_USER_TYPES,
+    }
 }
 
 /// The `mfa.required` values this release serves (slice 05 serves `always` and `profiles`).
@@ -196,12 +207,15 @@ async fn unknown_profiles(tx: &mut Tx<'_, '_>, record: &Record) -> Result<Vec<Fi
 /// Whether `rows` (the tenant's `auth-methods` rows as they would stand) leave no enabled method
 /// whose `userTypes` holds `INTERNAL`: the lockout guard over a planned end state. An absent
 /// attribute is its default (`enabled` true, `userTypes` `["INTERNAL"]`), as a tree file may omit it.
+/// A row of a kind that does not serve `INTERNAL` (`magic-link`, kn-dev spec p5/10) never counts.
 /// A plan cannot see a provider's readiness, a credential's secret or who holds a profile (none
 /// is in the tree): a row that names a provider or profiles counts here, and the apply's commit
 /// check ([`guard_in`]) judges it fully.
 pub fn locks_out<'a>(rows: impl IntoIterator<Item = &'a Map<String, Value>>) -> bool {
     !rows.into_iter().any(|row| {
-        row.get("enabled").and_then(Value::as_bool).unwrap_or(true)
+        let kind = row.get("kind").and_then(Value::as_str).unwrap_or_default();
+        served_user_types(kind).contains(&INTERNAL)
+            && row.get("enabled").and_then(Value::as_bool).unwrap_or(true)
             && match row.get("userTypes") {
                 None => true,
                 Some(types) => types

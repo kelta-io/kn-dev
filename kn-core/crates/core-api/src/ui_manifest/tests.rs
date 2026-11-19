@@ -1179,3 +1179,30 @@ fn module_routes_by_permission() {
     );
     assert_eq!(all.len(), 4);
 }
+
+/// Kn-dev spec p5/10 C15: the home follows the caller's type, and is null when that row is not
+/// among the caller's routes (disabled, missing, or closed to the caller).
+#[test]
+fn the_home_follows_the_caller_type() {
+    let app = route(1, APP_HOME, &[], json!({}));
+    let portal = route(2, PORTAL_HOME, &[], json!({"area": "portal"}));
+    let rows = vec![app.clone(), portal.clone()];
+    let none = |_: &str| false;
+    assert_eq!(home(&rows, "INTERNAL", none), json!(APP_HOME));
+    assert_eq!(home(&rows, "PORTAL", none), json!(PORTAL_HOME));
+    assert_eq!(home(&rows, "SERVICE", none), Value::Null);
+    assert_eq!(home(std::slice::from_ref(&app), "PORTAL", none), Value::Null, "missing");
+    let mut off = portal.clone();
+    off.insert("enabled".into(), json!(false));
+    assert_eq!(home(&[off], "PORTAL", none), Value::Null, "disabled");
+    let closed = route(2, PORTAL_HOME, &["VIEW_SETUP"], json!({"area": "portal"}));
+    assert_eq!(
+        home(std::slice::from_ref(&closed), "PORTAL", none),
+        Value::Null,
+        "closed"
+    );
+    assert_eq!(
+        home(&[closed], "PORTAL", |name| name == "VIEW_SETUP"),
+        json!(PORTAL_HOME)
+    );
+}

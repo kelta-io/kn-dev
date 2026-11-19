@@ -1112,3 +1112,93 @@ fn record_route_lists_the_approval_actions() {
         assert!(entry.get("bundle").is_none_or(Value::is_null), "{key}");
     }
 }
+
+/// Kn-dev spec p5/10 C14: the users list offers "New portal user" and shows `userType`; that
+/// route opens the record form over `users` with `userType` `PORTAL` preset and the profile
+/// choices narrowed to `Portal User`, behind the same permissions as "New user". The user detail
+/// keeps the Invite action, which the issuer decides for a portal user.
+#[test]
+fn users_pages_offer_a_new_portal_user() {
+    let views = core_records("records/ui-views.json");
+    let view = |name: &str| views.iter().find(|v| v["name"] == name).unwrap().clone();
+    let list = view("core.users");
+    let nodes = list["definition"]["nodes"].as_array().unwrap();
+    let button = nodes.iter().find(|n| n["type"] == "kn.action-button").unwrap();
+    assert_eq!(button["props"]["route"], json!("core.users.new-portal"), "{list}");
+    assert_eq!(button["props"]["label"], json!("New portal user"), "{list}");
+    let records = nodes.iter().find(|n| n["type"] == "kn.record-list").unwrap();
+    assert!(
+        records["props"]["columns"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("userType")),
+        "{records}"
+    );
+
+    let form = view("core.users.new-portal");
+    assert_eq!(form["area"], json!("setup"));
+    let node = &form["definition"]["nodes"][0];
+    assert_eq!(node["type"], json!("kn.record-form"));
+    assert_eq!(node["props"]["collection"], json!("users"));
+    assert_eq!(
+        node["props"]["fieldControls"],
+        json!({"userType": {"value": "PORTAL"}, "profileId": {"filter": {"name": "Portal User"}}})
+    );
+
+    let routes = core_records("records/ui-routes.json");
+    let route = |name: &str| routes.iter().find(|r| r["name"] == name).unwrap().clone();
+    let portal = route("core.users.new-portal");
+    assert_eq!(
+        (&portal["target"]["kind"], &portal["target"]["ref"]),
+        (&json!("view"), &json!("core.users.new-portal"))
+    );
+    assert_eq!(portal["permissions"], route("core.users.new")["permissions"]);
+
+    let detail = view("core.users.detail");
+    assert!(
+        detail["definition"]["nodes"][0]["props"]["actions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("core.users.invite")),
+        "{detail}"
+    );
+}
+
+/// Kn-dev spec p5/10 C15: the portal's seeded rows: `core.portal` redirects to `core.portal.home`,
+/// which shows the portal view `core.portal.home` (its heading the app message
+/// `core.portal.home.heading`) in the app chrome; neither names a permission.
+#[test]
+fn the_portal_home_is_seeded() {
+    let routes = core_records("records/ui-routes.json");
+    let route = |name: &str| routes.iter().find(|r| r["name"] == name).unwrap().clone();
+    let root = route("core.portal");
+    assert_eq!(
+        (&root["path"], &root["area"], &root["chrome"], &root["target"]),
+        (
+            &json!("/portal"),
+            &json!("portal"),
+            &json!("none"),
+            &json!({"kind": "redirect", "ref": "core.portal.home"})
+        )
+    );
+    let home = route("core.portal.home");
+    assert_eq!(
+        (&home["path"], &home["area"], &home["chrome"], &home["target"]),
+        (
+            &json!("/portal/home"),
+            &json!("portal"),
+            &json!("app"),
+            &json!({"kind": "view", "ref": "core.portal.home"})
+        )
+    );
+    for row in [&root, &home] {
+        assert!(row.get("permissions").is_none(), "{row}");
+    }
+    let views = core_records("records/ui-views.json");
+    let view = views.iter().find(|v| v["name"] == "core.portal.home").unwrap();
+    assert_eq!(view["area"], json!("portal"));
+    assert!(view["definition"].to_string().contains("\"core.portal.home.heading\""));
+    let app: Map<String, Value> =
+        serde_json::from_str(include_str!("../../../../metadata/ui-messages.app.en.json")).unwrap();
+    assert_eq!(app.get("core.portal.home.heading"), Some(&json!("Welcome")));
+}

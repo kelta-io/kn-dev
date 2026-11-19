@@ -73,6 +73,25 @@ describe('RecordForm', () => {
     expect(navigate).toHaveBeenCalledWith('app.record', { collection: 'tasks', id: created?.id });
   });
 
+  it('starts a create from fieldControls values in place of the defaults (kn-dev spec p5/10 C14)', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(
+      <RecordForm
+        collection="tasks"
+        routes={ROUTES}
+        fieldControls={{ title: { value: 'Preset task' }, done: { value: true } }}
+      />,
+    );
+    await screen.findByTestId('form-fields');
+    expect(screen.getByTestId('field-title')).toHaveValue('Preset task');
+    expect(screen.getByTestId('field-done')).toBeChecked();
+    await user.click(screen.getByTestId('save-button'));
+    await waitFor(() => expect(requests(server, 'POST')).toHaveLength(1));
+    expect(requests(server, 'POST')[0]?.body).toEqual({
+      data: { type: 'tasks', attributes: { title: 'Preset task', done: true } },
+    });
+  });
+
   it('edits only the changed fields with If-Match, then opens the detail', async () => {
     const user = userEvent.setup();
     const { server, navigate } = renderBlock(<RecordForm collection="tasks" id={id(1)} routes={ROUTES} />);

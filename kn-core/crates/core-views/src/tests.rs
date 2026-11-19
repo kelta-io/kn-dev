@@ -187,6 +187,34 @@ fn setup_blocks_stay_out_of_app_views() {
     assert!(run(&view, &catalog, true, Area::Setup, Limits::default()).valid());
 }
 
+/// Kn-dev spec p5/10 C16: a portal view holds no setup block, as an app view does not.
+#[test]
+fn a_portal_view_holds_no_setup_block() {
+    let corpus: Value = serde_json::from_str(CORPUS).unwrap();
+    let mut catalog = fixture(&corpus);
+    let mut block = catalog.components["kn.page-header"].clone();
+    block.key = "kn.setup-stats".into();
+    block.bundle = Some("setup".into());
+    catalog.components.insert(block.key.clone(), block);
+    let mut node = heading("a");
+    node["type"] = json!("kn.setup-stats");
+    let view = definition(json!([node]));
+    assert_eq!(
+        codes(&run(&view, &catalog, true, Area::Portal, Limits::default())),
+        ["VIEW_SETUP_CODE"]
+    );
+    assert!(
+        run(
+            &definition(json!([heading("a")])),
+            &catalog,
+            true,
+            Area::Portal,
+            Limits::default()
+        )
+        .valid()
+    );
+}
+
 #[test]
 fn a_message_binding_fits_text_only_and_a_formula_input_is_never_a_formula() {
     let corpus: Value = serde_json::from_str(CORPUS).unwrap();

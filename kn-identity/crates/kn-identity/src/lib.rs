@@ -20,6 +20,7 @@ pub mod direct;
 pub mod federation;
 pub mod internal;
 pub mod keys;
+pub mod magic_link;
 pub mod metrics;
 pub mod migrate;
 pub mod oidc;
@@ -229,6 +230,7 @@ pub fn service(
         .background_task(wiring::tenant_sweep(state.clone(), nats.clone(), reloaded))
         .background_task(wiring::service_token_cleanup(state.clone()))
         .background_task(wiring::recovery_cleanup(state.clone()))
+        .background_task(wiring::sign_in_link_cleanup(state.clone()))
         .background_task(wiring::history_prune(state.clone(), prunes))
         .health_check(wiring::nats_health(nats.clone()))
         .info(wiring::info(&settings, identity.direct_login_allowed));

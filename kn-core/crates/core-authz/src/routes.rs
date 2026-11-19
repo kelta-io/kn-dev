@@ -230,6 +230,15 @@ fn target_errors(after: &Record, target: &Target, changed: bool, facts: &Facts<'
                 let message = format!("View '{}' is not available", target.reference);
                 return vec![error("target", TARGET_UNAVAILABLE, message)];
             }
+            // Kn-dev spec p5/10 C16: a portal route shows a portal view, the only area a PORTAL
+            // caller renders.
+            let portal_view = facts
+                .view
+                .is_some_and(|view| view.get("area").and_then(Value::as_str) == Some("portal"));
+            if area_of(after) == Some(Area::Portal) && !portal_view {
+                let message = format!("View '{}' is not a portal view", target.reference);
+                return vec![error("target", TARGET_UNAVAILABLE, message)];
+            }
             if params.is_some_and(|params| params.keys().any(|name| own.contains(name.as_str()))) {
                 return vec![error(
                     "target",
@@ -315,7 +324,7 @@ pub fn module_name(name: &str, module: Option<&str>) -> bool {
 fn setup_code_errors(after: &Record, facts: &Facts<'_>) -> Vec<FieldError> {
     let view_is_setup = facts
         .view
-        .is_some_and(|view| view.get("area").and_then(Value::as_str) != Some("app"));
+        .is_some_and(|view| !matches!(view.get("area").and_then(Value::as_str), Some("app" | "portal")));
     let views: BTreeSet<&str> = view_is_setup
         .then(|| after.get("target").and_then(|t| t.get("ref")).and_then(Value::as_str))
         .flatten()

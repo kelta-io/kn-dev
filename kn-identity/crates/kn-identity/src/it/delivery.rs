@@ -1495,7 +1495,7 @@ async fn linkless_notices_retry_without_expiry_and_newer_credential_transition_c
     server.abort();
 }
 
-async fn core_creation_trigger_fixture(
+pub(crate) async fn core_creation_trigger_fixture(
     s: &Stack,
     user: Uuid,
     origin: core_events::invitations::Origin,

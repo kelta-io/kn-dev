@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{Staged, events};
 
-const REVOKED_HERE: &str = "SELECT id, user_id, revoke_reason FROM identity.claim_link \
+const REVOKED_HERE: &str = "SELECT id, user_id, revoke_reason, purpose FROM identity.claim_link \
      WHERE tenant_id = $1 AND revoked_at IS NOT NULL AND user_id = $2 \
      AND xmin::text = (pg_current_xact_id()::xid)::text";
 
@@ -119,11 +119,13 @@ pub async fn stage_revoked(
         .await?;
     for row in &rows {
         let reason: Option<String> = row.try_get("revoke_reason")?;
+        let purpose: String = row.try_get("purpose")?;
         let event = acting
             .on(events::claim_link_revoked(
                 row.try_get("user_id")?,
                 row.try_get("id")?,
                 reason.as_deref().unwrap_or("revoked"),
+                &purpose,
             ))
             .build()?;
         staged.enqueue(queue, tx, event).await?;

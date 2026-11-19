@@ -43,8 +43,11 @@ pub enum Purpose {
     AccountLocked = 4,
     /// Linkless notice following an admin unlock that lifted a lock (kn-dev spec p5/04 C10).
     AccountUnlocked = 5,
+    /// A sign-in link a portal user asked for on the sign-in page (kn-dev spec p5/10).
+    MagicLink = 6,
+    /// A sign-in link an admin's invite of a portal user mailed (kn-dev spec p5/10).
+    PortalInvite = 7,
     /// Self-service password reset (kn-dev spec p5/03); a credential may or may not exist.
-    /// Tags 6 and 7 are kn-dev spec p5/10's sign-in links.
     PasswordReset = 8,
     /// Email verification (kn-dev spec p5/03 C9); sets no credential.
     EmailVerification = 9,
@@ -61,6 +64,8 @@ impl Purpose {
             Self::AccountUnlocked => "user.account_unlocked",
             Self::PasswordReset => "user.password_recovery",
             Self::EmailVerification => "user.email_verification",
+            Self::MagicLink => "user.magic_link",
+            Self::PortalInvite => "user.portal_invite",
         }
     }
 
@@ -74,6 +79,8 @@ impl Purpose {
             Self::AccountUnlocked => "ACCOUNT_UNLOCKED",
             Self::PasswordReset => "PASSWORD_RESET",
             Self::EmailVerification => "EMAIL_VERIFICATION",
+            Self::MagicLink => "MAGIC_LINK",
+            Self::PortalInvite => "PORTAL_INVITE",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -86,6 +93,8 @@ impl Purpose {
             "ACCOUNT_UNLOCKED" => Ok(Self::AccountUnlocked),
             "PASSWORD_RESET" => Ok(Self::PasswordReset),
             "EMAIL_VERIFICATION" => Ok(Self::EmailVerification),
+            "MAGIC_LINK" => Ok(Self::MagicLink),
+            "PORTAL_INVITE" => Ok(Self::PortalInvite),
             _ => Err(Error),
         }
     }
@@ -94,7 +103,12 @@ impl Purpose {
     pub fn has_link(self) -> bool {
         matches!(
             self,
-            Self::FirstPassword | Self::AdminReset | Self::PasswordReset | Self::EmailVerification
+            Self::FirstPassword
+                | Self::AdminReset
+                | Self::PasswordReset
+                | Self::EmailVerification
+                | Self::MagicLink
+                | Self::PortalInvite
         )
     }
 
@@ -104,8 +118,18 @@ impl Purpose {
     pub fn sets_password(self) -> bool {
         match self {
             Self::FirstPassword | Self::AdminReset | Self::PasswordReset => true,
-            Self::EmailVerification | Self::PasswordChanged | Self::AccountLocked | Self::AccountUnlocked => false,
+            Self::EmailVerification
+            | Self::MagicLink
+            | Self::PortalInvite
+            | Self::PasswordChanged
+            | Self::AccountLocked
+            | Self::AccountUnlocked => false,
         }
+    }
+
+    /// A sign-in link (kn-dev spec p5/10): redeeming it starts a session and sets no password.
+    pub fn signs_in(self) -> bool {
+        matches!(self, Self::MagicLink | Self::PortalInvite)
     }
 }
 
@@ -119,6 +143,8 @@ impl TryFrom<u8> for Purpose {
             3 => Ok(Self::PasswordChanged),
             4 => Ok(Self::AccountLocked),
             5 => Ok(Self::AccountUnlocked),
+            6 => Ok(Self::MagicLink),
+            7 => Ok(Self::PortalInvite),
             8 => Ok(Self::PasswordReset),
             9 => Ok(Self::EmailVerification),
             _ => Err(Error),
@@ -325,7 +351,11 @@ fn check_input(
     let present = |value: &Option<String>| value.as_ref().is_some_and(|v| !v.is_empty());
     let timestamp = |value: &Option<String>| value.as_ref().is_some_and(|v| v.parse::<jiff::Timestamp>().is_ok());
     let valid = match identity.purpose {
-        Purpose::FirstPassword | Purpose::AdminReset | Purpose::PasswordReset => {
+        Purpose::FirstPassword
+        | Purpose::AdminReset
+        | Purpose::PasswordReset
+        | Purpose::MagicLink
+        | Purpose::PortalInvite => {
             present(&variables.action_url)
                 && timestamp(&variables.expires_at)
                 && variables.changed_at.is_none()

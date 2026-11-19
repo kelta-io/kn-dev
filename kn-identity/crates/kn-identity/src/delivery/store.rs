@@ -317,7 +317,7 @@ pub async fn decide(
     {
         return Err(Error::Invalid);
     }
-    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose='FIRST_PASSWORD'))")
+    let done=sqlx::query("UPDATE identity.delivery_work SET decision=$4,reason=$5,decided_generation=$6,policy_observation=$7,intent_id=$8,revision=revision+1,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND id=$3 AND decision='PENDING' AND ($8::uuid IS NULL OR EXISTS (SELECT 1 FROM identity.delivery_intent i WHERE i.tenant_id=$1 AND i.user_id=$2 AND i.id=$8 AND i.work_id=$3 AND i.subject_generation=$6 AND i.purpose IN ('FIRST_PASSWORD','PORTAL_INVITE')))")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(operation).bind(decision.as_str()).bind(reason.map(Reason::as_str)).bind(generation.map(Generation::as_str)).bind(policy).bind(intent).execute(tx.conn()).await?;
     if done.rows_affected() != 1 {
         return Err(Error::Integrity);
@@ -562,14 +562,15 @@ pub struct NewLink<'a> {
     pub id: Uuid,
     /// Existing caller/login/expiry metadata, including the SHA-256 token hash.
     pub row: crate::store::sql::NewLink<'a>,
-    /// A link purpose: FIRST_PASSWORD, ADMIN_RESET, PASSWORD_RESET or EMAIL_VERIFICATION.
+    /// A link purpose: FIRST_PASSWORD, ADMIN_RESET, PASSWORD_RESET, EMAIL_VERIFICATION or a sign-in
+    /// purpose (kn-dev spec p5/10).
     pub purpose: Purpose,
     /// Complete current target tuple.
     pub generation: &'a Generation,
     /// Separately fenced credential epoch.
     pub credential_epoch: i64,
-    /// A reset link's pending sign-in request (kn-dev spec p5/03 C5): its KV key digest and
-    /// `sha256(binding)` of its browser cookie, both lower-case hex.
+    /// A reset link's or a magic link's pending sign-in request (kn-dev spec p5/03 C5, p5/10 C7):
+    /// its KV key digest and `sha256(binding)` of its browser cookie, both lower-case hex.
     pub resume: Option<(&'a str, &'a str)>,
 }
 /// Replaces the earlier open link of the new link's class (a credential link or a verification
@@ -581,12 +582,12 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         || !link.purpose.has_link()
         || link.generation.target() != (tx.tenant().as_uuid(), lock.user())
         || link.credential_epoch <= 0
-        || (link.resume.is_some() && link.purpose != Purpose::PasswordReset)
+        || (link.resume.is_some() && !matches!(link.purpose, Purpose::PasswordReset | Purpose::MagicLink))
     {
         return Err(Error::Invalid);
     }
     // An invite needs no credential and an admin reset needs one; a self-service reset sets the
-    // password either way and a verification link sets none.
+    // password either way, and a verification link or a sign-in link (kn-dev spec p5/10) sets none.
     if matches!(link.purpose, Purpose::FirstPassword | Purpose::AdminReset) {
         let has_credential = crate::store::sql::has_credential(tx, lock.user()).await?;
         if has_credential != (link.purpose == Purpose::AdminReset) {

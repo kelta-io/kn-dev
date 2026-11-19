@@ -594,6 +594,12 @@ codes:
     detail: "No sign-in method serves this value in this release"
     since: p5/02
     description: "An `auth-methods` write whose `userTypes` holds a user type no release serves (`source.pointer` `/data/attributes/userTypes/<i>`), or whose `mfa.required` is a rule no release serves (`/data/attributes/mfa/required`), kn-dev spec p5/02 C2. p5/02 serves `INTERNAL` and `never`; later slices widen the set."
+  - code: MAGIC_LINK_NOT_OFFERED
+    status: 409
+    title: Conflict
+    detail: "No sign-in by email link is offered to this user"
+    since: p5/10
+    description: "A `POST I/user-invitations` for a `PORTAL` target to whom no enabled `magic-link` method is offered (its `userTypes` and `profiles`), or who holds an effective platform-admin grant (kn-dev spec p5/10 → Portal invites, C11). Nothing is minted or mailed."
   - code: AUTH_METHOD_PROVIDER_UNEXPECTED
     status: 400
     title: Bad Request

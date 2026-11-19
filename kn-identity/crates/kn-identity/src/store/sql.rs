@@ -478,6 +478,22 @@ pub async fn revoke_open_links(
     .await
 }
 
+/// Revokes `user`'s open credential-class links (every purpose but `EMAIL_VERIFICATION`, kn-dev
+/// spec p5/03 C6) as `superseded`; answers their ids. A redeemed sign-in link ends them (kn-dev
+/// spec p5/10 → Redeem, step 5) and leaves an open verification link alone.
+pub async fn supersede_credential_links(tx: &mut TenantTx<'_>, user: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    sqlx::query_scalar(
+        "UPDATE identity.claim_link SET revoked_at = now(), revoke_reason = 'superseded', updated_at = now() \
+         WHERE tenant_id = $1 AND user_id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
+         AND purpose <> 'EMAIL_VERIFICATION' RETURNING id",
+    )
+    .bind(tenant)
+    .bind(user)
+    .fetch_all(tx.conn())
+    .await
+}
+
 /// An open link found by its token hash.
 #[derive(Debug, Clone)]
 pub struct OpenLink {

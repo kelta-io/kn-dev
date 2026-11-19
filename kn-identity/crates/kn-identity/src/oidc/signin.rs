@@ -514,6 +514,7 @@ pub async fn page(
         return state.pages.for_data(&ctx.tenant.name, &data).unavailable();
     };
     let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, id);
+    let magic_link_action = ctx.path(crate::magic_link::REQUEST);
     let form = SignInForm {
         action: &action,
         auth_request: id,
@@ -526,6 +527,8 @@ pub async fn page(
         federation_pending: false,
         forgot_url: &forgot,
         password_reset: pending.password_reset,
+        magic_link_action: &magic_link_action,
+        magic_link: crate::pages::MagicLinkNotice::None,
     };
     let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
         &data.methods,
@@ -636,6 +639,7 @@ async fn submit_attempt(
         let action = ctx.path("/login");
         let start = ctx.path(crate::federation::flow::START);
         let forgot = crate::recovery::forgot_url(&ctx, &tenant_values, &auth_request);
+        let magic_link_action = ctx.path(crate::magic_link::REQUEST);
         let form = SignInForm {
             action: &action,
             auth_request: &auth_request,
@@ -648,6 +652,8 @@ async fn submit_attempt(
             federation_pending: false,
             forgot_url: &forgot,
             password_reset: false,
+            magic_link_action: &magic_link_action,
+            magic_link: crate::pages::MagicLinkNotice::None,
         };
         pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
     };
@@ -719,9 +725,9 @@ async fn submit_attempt(
 
 /// A session written under the user lock, before its transaction commits ([`start_session`]).
 pub(crate) struct StartedSession {
-    id: String,
-    key: String,
-    session: Session,
+    pub(crate) id: String,
+    pub(crate) key: String,
+    pub(crate) session: Session,
 }
 
 /// Writes the new session of `found` while `tx` holds `lock` (spec p1/09b, review finding 7):

@@ -26,8 +26,14 @@ pub const PASSWORD_KIND: &str = "password";
 /// The `oidc` kind (kn-dev spec p5/06): a federated sign-in at an external OpenID Provider.
 pub const OIDC_KIND: &str = "oidc";
 
+/// The `magic-link` kind (kn-dev spec p5/10): a mailed sign-in link, for `PORTAL` users only.
+pub const MAGIC_LINK_KIND: &str = "magic-link";
+
+/// The portal user type (kn-dev spec p5/10).
+pub const PORTAL: &str = "PORTAL";
+
 /// The kinds this release renders a section for and checks at the post.
-pub const SERVED_KINDS: [&str; 2] = [PASSWORD_KIND, OIDC_KIND];
+pub const SERVED_KINDS: [&str; 3] = [PASSWORD_KIND, OIDC_KIND, MAGIC_LINK_KIND];
 
 /// One tenant's sign-in data (kn-protocol `schemas/internal/sign-in-data.v1`). Unknown members
 /// are ignored: a later minor version may add optional ones.
@@ -176,6 +182,21 @@ impl SignInData {
         self.methods
             .iter()
             .find(|m| m.kind == PASSWORD_KIND && m.signs_in(INTERNAL))
+    }
+
+    /// The enabled `magic-link` method `name` (kn-dev spec p5/10 → The request, step 2).
+    pub fn magic_link_method(&self, name: &str) -> Option<&SignInMethod> {
+        self.methods
+            .iter()
+            .find(|m| m.name == name && m.kind == MAGIC_LINK_KIND)
+    }
+
+    /// The enabled `magic-link` method offered to a user of `user_type` and `profile`, if any (kn-dev
+    /// spec p5/10 → Terms, offered). A tenant has at most one.
+    pub fn magic_link_offered(&self, user_type: &str, profile: Option<&str>) -> Option<&SignInMethod> {
+        self.methods
+            .iter()
+            .find(|m| m.kind == MAGIC_LINK_KIND && m.offers(user_type, profile))
     }
 
     /// The enabled `oidc` method `name` offered to `INTERNAL` users, with its ready provider

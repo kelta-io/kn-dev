@@ -1,6 +1,6 @@
 //! `GET /internal/identity/sign-in/{tenantId}?locales=…` (kn-dev spec p5/02 → Sign-in data, C7,
 //! C9, C15, C16; kn-protocol `openapi/internal/identity-sign-in.yaml`, schema
-//! `schemas/internal/sign-in-data.v1`, v1.1 since kn-dev spec p5/06, v1.2 since p5/07: the provider's `provisioning`): what kn-identity reads for
+//! `schemas/internal/sign-in-data.v1`, v1.1 since kn-dev spec p5/06, v1.2 since p5/07: the provider's `provisioning`, v1.3 since p5/10: the kind `magic-link`, sent like any method): what kn-identity reads for
 //! one tenant page render.
 //!
 //! Behind `KN_INTERNAL_TOKEN`; read in one `TenantTx` of the tenant; `Cache-Control: no-store`;

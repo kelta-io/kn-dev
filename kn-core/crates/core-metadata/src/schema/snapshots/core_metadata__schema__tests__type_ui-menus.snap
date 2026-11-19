@@ -253,11 +253,12 @@ expression: to_canonical_pretty(schema)
               ]
             },
             "areas": {
-              "description": "Show the item only in these areas. Absent on a source.",
+              "description": "Show the item only in these areas (`portal`: the portal's app chrome, kn-dev spec p5/10). Absent on a source.",
               "items": {
                 "enum": [
                   "app",
-                  "setup"
+                  "setup",
+                  "portal"
                 ]
               },
               "type": "array",

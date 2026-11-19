@@ -11,13 +11,15 @@ use crate::{Limits, Report, Severity, child, forbidden, graph, is_name, record, 
 
 const INVALID: &str = "VIEW_INVALID";
 
-/// `ui-views.area`. Any stored value but exactly `app` reads as [`Area::Setup`].
+/// `ui-views.area`. Any stored value but exactly `app` or `portal` reads as [`Area::Setup`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Area {
     /// The end-user app.
     App,
     /// The setup area (spec p2/41).
     Setup,
+    /// The portal: the only views a `PORTAL` caller renders (kn-dev spec p5/10 C16).
+    Portal,
 }
 
 /// What [`validate`] checks.
@@ -419,9 +421,12 @@ fn check_component(members: &Map<String, Value>, at: &str, depth: u64, walk: &mu
             "This component cannot be a view node",
         );
     }
-    if walk.input.area == Area::App && descriptor.bundle.as_deref() == Some("setup") {
-        walk.report
-            .error("VIEW_SETUP_CODE", at, "A view of area app may not hold a setup block");
+    if walk.input.area != Area::Setup && descriptor.bundle.as_deref() == Some("setup") {
+        let message = match walk.input.area {
+            Area::Portal => "A view of area portal may not hold a setup block",
+            _ => "A view of area app may not hold a setup block",
+        };
+        walk.report.error("VIEW_SETUP_CODE", at, message);
     }
     let major = |version: &str| version.split('.').next().map(str::to_owned);
     let version = members

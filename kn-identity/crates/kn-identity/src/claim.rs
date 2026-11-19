@@ -485,6 +485,15 @@ async fn redeem_attempt(
             pages.unavailable()
         };
     };
+    // A sign-in link (kn-dev spec p5/10) is redeemed only at `I/magic-link/redeem`: here it is
+    // as unknown as any other token.
+    if matches!(link.purpose.as_str(), "MAGIC_LINK" | "PORTAL_INVITE") {
+        return if settle_redeem(&attempt, decided, Refused::Token(copy), &values).await {
+            pages.link_expired()
+        } else {
+            pages.unavailable()
+        };
+    }
     if link.subject_generation.is_none() || link.credential_epoch.is_none() {
         attempt.pad().await;
         return pages.unavailable();
@@ -609,7 +618,9 @@ pub async fn revoke_for_event(
 }
 
 /// The sweep (start, reconnect, gap): revokes every open link whose user's principal no longer
-/// matches (missing, not `ACTIVE` `INTERNAL`, or another email).
+/// matches (missing, not `ACTIVE` `INTERNAL` or `PORTAL`, or another email). A portal user only
+/// ever holds sign-in links (kn-dev spec p5/10 → Sign-in links); the redeem re-checks the rest
+/// (the offer, the grant holder) under the user lock.
 pub async fn sweep(state: &Identity) -> Result<usize, String> {
     let mut revoked = 0;
     for tenant in state.tenants.routable() {
@@ -623,7 +634,9 @@ pub async fn sweep(state: &Identity) -> Result<usize, String> {
         };
         for (user, login) in open {
             let stale = match state.core.principal(tenant.id, user).await {
-                Ok(p) => !p.is_active_internal() || p.email.as_deref() != Some(login.as_str()),
+                Ok(p) => {
+                    !(p.is_active_internal() || p.is_active_portal()) || p.email.as_deref() != Some(login.as_str())
+                }
                 Err(CoreError::NotFound) => true,
                 Err(CoreError::Unavailable(e)) => return Err(e),
             };

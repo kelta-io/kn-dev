@@ -46,7 +46,12 @@ fn service_api_token_has_no_sign_in_succeeded_event() {
     let schema = entry.details_schema.as_ref().unwrap();
     assert_eq!(
         schema["properties"]["method"]["enum"],
-        serde_json::json!([PASSWORD, DIRECT_LOGIN, FEDERATION])
+        serde_json::json!([
+            PASSWORD,
+            DIRECT_LOGIN,
+            FEDERATION,
+            crate::core_client::sign_in::MAGIC_LINK_KIND
+        ])
     );
 }
 
@@ -80,7 +85,12 @@ fn platform_admin_actor_has_no_ids_in_tenant_event() {
 fn a_tenant_caller_is_a_user() {
     let (tenant, user) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
     let event = links::Acting::caller(tenant, (tenant, user))
-        .on(events::claim_link_revoked(user, uuid::Uuid::now_v7(), "superseded"))
+        .on(events::claim_link_revoked(
+            user,
+            uuid::Uuid::now_v7(),
+            "superseded",
+            "FIRST_PASSWORD",
+        ))
         .build()
         .unwrap();
     let payload = serde_json::to_value(event.payload()).unwrap();

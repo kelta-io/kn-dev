@@ -115,6 +115,11 @@ export interface SignedInLoads {
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
   readonly managedByGit: ManagedByGit;
   /**
+   * The manifest's `home` (kn-dev spec p5/10 C15): the route name the caller lands on after
+   * sign-in, or null (not-found). Absent (safe mode) is null.
+   */
+  readonly home: string | null;
+  /**
    * The module routes the caller may call (the manifest's `moduleRoutes`, kn-dev spec p4/12 C34):
    * `kn.module-route-button` shows only for a route listed here. A malformed entry is dropped.
    */
@@ -336,6 +341,7 @@ export function readUiManifest(document: unknown): {
   readonly messagesVersion: string | null;
   readonly safeModeAvailable: boolean;
   readonly managedByGit: ManagedByGit;
+  readonly home: string | null;
   readonly moduleRoutes: readonly ModuleRouteRef[];
 } {
   const doc = record(document);
@@ -377,6 +383,7 @@ export function readUiManifest(document: unknown): {
     messagesVersion: str(attributes.messagesVersion),
     safeModeAvailable: attributes.safeModeAvailable === true,
     managedByGit: managedByGitOf(attributes.managedByGit),
+    home: str(attributes.home),
     moduleRoutes: moduleRoutesOf(attributes.moduleRoutes),
   };
 }

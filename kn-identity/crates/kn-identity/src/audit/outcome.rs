@@ -40,6 +40,10 @@ pub enum Reason {
     /// The tenant offers no password method to the user's type, or none at all (kn-dev spec
     /// p5/02 C12).
     MethodNotOffered,
+    /// A magic-link request past `identity.magic-link.max-links` (kn-dev spec p5/10).
+    Throttled,
+    /// A magic-link redeem whose landing cookie does not match its `csrf` (kn-dev spec p5/10).
+    MagicLinkInvalid,
 }
 
 impl Reason {
@@ -52,6 +56,8 @@ impl Reason {
             Self::Locked => "locked",
             Self::StaleCredential => "stale-credential",
             Self::MethodNotOffered => "method-not-offered",
+            Self::Throttled => "throttled",
+            Self::MagicLinkInvalid => "magic-link-invalid",
         }
     }
 }

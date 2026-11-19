@@ -78,8 +78,8 @@ export type CollectionScope = 'app' | 'all';
 /** The chrome regions a shared menu can drive (spec p2/22 → Regions). */
 export type MenuRegion = 'app' | 'setup' | 'user';
 
-/** Where a chrome is: an item's `areas` narrows it to these. */
-export type MenuArea = 'app' | 'setup';
+/** Where a chrome is: an item's `areas` narrows it to these (`portal`: kn-dev spec p5/10). */
+export type MenuArea = 'app' | 'setup' | 'portal';
 
 /** One filtered tree of a region, with the layout it renders in. */
 export interface MenuItemsProps {

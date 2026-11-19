@@ -210,6 +210,70 @@
       }
     },
     {
+      "key": "user.magic_link",
+      "locale": "en",
+      "name": "Sign-in link",
+      "subject": "Your sign-in link for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.portal_invite",
+      "locale": "en",
+      "name": "Portal invite",
+      "subject": "You have been invited to {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>You have been invited to {{ tenant.name }}. Use this link to sign in for the first time.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Accept invite</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nYou have been invited to {{ tenant.name }}. Use this link to sign in for the first time.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.",
+      "variables": {
+        "type": "object",
+        "properties": {
+          "firstName": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "key": "notify.relay_test",
       "locale": "en",
       "name": "Mail settings test",

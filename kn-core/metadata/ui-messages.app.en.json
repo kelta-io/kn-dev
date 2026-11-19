@@ -33,5 +33,6 @@
   "core.approvals.submit": "Submit for approval",
   "core.flows.launch.cancel": "Cancel",
   "core.flows.launch.run": "Run",
-  "core.flows.launch.title": "Run this flow?"
+  "core.flows.launch.title": "Run this flow?",
+  "core.portal.home.heading": "Welcome"
 }

@@ -96,6 +96,7 @@ fn failed_page(
 ) -> Response {
     let action = ctx.path("/login");
     let start = ctx.path(START);
+    let magic_link_action = ctx.path(crate::magic_link::REQUEST);
     let form = SignInForm {
         action: &action,
         auth_request,
@@ -108,6 +109,8 @@ fn failed_page(
         federation_pending: notice,
         forgot_url: "",
         password_reset: false,
+        magic_link_action: &magic_link_action,
+        magic_link: crate::pages::MagicLinkNotice::None,
     };
     pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
 }

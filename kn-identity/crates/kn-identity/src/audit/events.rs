@@ -39,6 +39,7 @@ pub fn sign_in_succeeded(
             provider: provider.map(str::to_owned),
             provisioned: None,
             forced_change: forced,
+            purpose: None,
         })
 }
 
@@ -61,6 +62,30 @@ pub fn federated_sign_in_succeeded(
             provider: Some(provider.to_owned()),
             provisioned: provisioned.map(str::to_owned),
             forced_change: false,
+            purpose: None,
+        })
+}
+
+/// `sign-in.succeeded` of a redeemed sign-in link (kn-dev spec p5/10 → The landing and the
+/// redemption, step 5): `method` `magic-link`, the `auth-methods` row's name and the link's
+/// `purpose`; `client_id` is the pending request's client, when the link resumed one.
+pub fn sign_in_link_succeeded(
+    user: Uuid,
+    client_id: Option<&str>,
+    auth_method: &str,
+    purpose: &str,
+) -> AuditEventBuilder {
+    AuditEvent::builder("sign-in.succeeded")
+        .actor(Actor::user(user))
+        .user(Some(user))
+        .target(client_id.map(oauth_client))
+        .details(&SignInSucceeded {
+            method: crate::core_client::sign_in::MAGIC_LINK_KIND.to_owned(),
+            auth_method: Some(auth_method.to_owned()),
+            provider: None,
+            provisioned: None,
+            forced_change: false,
+            purpose: Some(purpose.to_owned()),
         })
 }
 
@@ -280,12 +305,13 @@ pub fn email_verified(user: Uuid, via: &str) -> AuditEventBuilder {
 }
 
 /// `claim-link.revoked`; its actor is [`super::links::Acting`]'s.
-pub fn claim_link_revoked(user: Uuid, link: Uuid, reason: &str) -> AuditEventBuilder {
+pub fn claim_link_revoked(user: Uuid, link: Uuid, reason: &str, purpose: &str) -> AuditEventBuilder {
     AuditEvent::builder("claim-link.revoked")
         .user(Some(user))
         .target(Some(claim_link(link)))
         .details(&ClaimLinkRevoked {
             reason: reason.to_owned(),
+            purpose: Some(purpose.to_owned()),
         })
 }
 

@@ -232,6 +232,11 @@ impl Principal {
         self.status == "ACTIVE" && self.user_type == "INTERNAL"
     }
 
+    /// `ACTIVE` and `PORTAL` (kn-dev spec p5/10: a portal user holds only sign-in links).
+    pub fn is_active_portal(&self) -> bool {
+        self.status == "ACTIVE" && self.user_type == crate::core_client::sign_in::PORTAL
+    }
+
     /// `ACTIVE`, `SERVICE` and not retired: a principal the service-token grant serves (kn-dev
     /// spec p4/02 C20 (9)).
     pub fn is_active_service(&self) -> bool {

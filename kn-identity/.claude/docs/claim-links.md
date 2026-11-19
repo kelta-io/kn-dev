@@ -54,3 +54,20 @@ sealed intent (`delivery`).
   (`password_reset`, the login hint).
 - **Retention.** The task `recovery link cleanup` (hourly) deletes spent and expired reset and
   verification links older than `identity.recovery-link.retention-days`, with their intents.
+
+## Sign-in links (kn-dev spec p5/10)
+
+`MAGIC_LINK` and `PORTAL_INVITE` share the claim link table (migration `0012`) and its token rules:
+32 random bytes, only `sha256` stored, one open credential-class link per user (a new sign-in link
+supersedes an open invite, reset or sign-in link), and the same revocations (`user-changed`, the
+gap sweep, which also keeps an active `PORTAL` user's links). They differ from a claim link in three ways:
+
+- Redeeming one starts a browser session and sets no password. The claim page refuses both as an
+  expired link; `claim-links` refuses a `PORTAL` target.
+- The mailed URL is `{issuer}/magic-link/continue#<token>`, a landing that redeems only on the
+  Continue post (`magic_link::redeem`). A magic link remembers the pending request that asked
+  (`pending_key`, `binding_hash`); another browser first answers a confirmation whose one-time
+  value's digest is stored for 300 s (`confirm_hash`, `confirm_expires_at`).
+- The `sign-in link cleanup` task deletes spent ones (redeemed, revoked or expired) after
+  `identity.sign-in-link.retention-days`, with their mail intents; a link whose intent a
+  `delivery_work` row references stays.

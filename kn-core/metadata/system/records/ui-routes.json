@@ -60,6 +60,33 @@
       "sortOrder": 0
     },
     {
+      "name": "core.portal",
+      "path": "/portal",
+      "area": "portal",
+      "chrome": "none",
+      "target": {
+        "kind": "redirect",
+        "ref": "core.portal.home"
+      },
+      "title": "Home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.portal.home",
+      "path": "/portal/home",
+      "area": "portal",
+      "chrome": "app",
+      "target": {
+        "kind": "view",
+        "ref": "core.portal.home"
+      },
+      "title": "Home",
+      "icon": "home",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.app.approvals",
       "path": "/app/approvals",
       "area": "app",
@@ -557,6 +584,26 @@
         }
       },
       "title": "New user",
+      "permissions": [
+        "MANAGE_USERS",
+        "MODIFY_ALL_DATA"
+      ],
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
+      "name": "core.users.new-portal",
+      "path": "/users/new-portal",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.users.new-portal",
+        "params": {
+          "slots": true
+        }
+      },
+      "title": "New portal user",
       "permissions": [
         "MANAGE_USERS",
         "MODIFY_ALL_DATA"

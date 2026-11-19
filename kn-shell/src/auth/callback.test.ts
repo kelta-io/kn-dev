@@ -221,9 +221,9 @@ describe('the return path', () => {
     expect(resolveReturnPath(`/${SLUG}/app/o/projects?page=2#top`, ORIGIN, SLUG)).toBe(
       `/${SLUG}/app/o/projects?page=2#top`,
     );
-    expect(resolveReturnPath('/other-co/app', ORIGIN, SLUG)).toBe(`/${SLUG}/app`);
-    expect(resolveReturnPath(`/${SLUG}`, ORIGIN, SLUG)).toBe(`/${SLUG}/app`);
-    expect(resolveReturnPath(null, ORIGIN, SLUG)).toBe(`/${SLUG}/app`);
+    expect(resolveReturnPath('/other-co/app', ORIGIN, SLUG)).toBe(`/${SLUG}/auth/home`);
+    expect(resolveReturnPath(`/${SLUG}`, ORIGIN, SLUG)).toBe(`/${SLUG}/auth/home`);
+    expect(resolveReturnPath(null, ORIGIN, SLUG)).toBe(`/${SLUG}/auth/home`);
   });
 
   it('the return path never points at the login page or the callback', () => {
@@ -233,7 +233,7 @@ describe('the return path', () => {
       `/${SLUG}/login?error=x`,
       `/${SLUG}/auth/callback?code=1`,
     ]) {
-      expect(resolveReturnPath(path, ORIGIN, SLUG)).toBe(`/${SLUG}/app`);
+      expect(resolveReturnPath(path, ORIGIN, SLUG)).toBe(`/${SLUG}/auth/home`);
     }
   });
 
@@ -245,7 +245,7 @@ describe('the return path', () => {
       `/${SLUG}/../other-co/app`,
       'javascript:alert(1)',
     ]) {
-      expect(resolveReturnPath(path, ORIGIN, SLUG), path).toBe(`/${SLUG}/app`);
+      expect(resolveReturnPath(path, ORIGIN, SLUG), path).toBe(`/${SLUG}/auth/home`);
     }
   });
 });

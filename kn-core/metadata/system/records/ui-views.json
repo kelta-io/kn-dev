@@ -897,11 +897,32 @@
         "nodes": [
           {
             "kind": "component",
+            "id": "new-portal-user",
+            "type": "kn.action-button",
+            "componentVersion": "1.0.0",
+            "props": {
+              "label": "New portal user",
+              "icon": "plus",
+              "route": "core.users.new-portal"
+            },
+            "slots": {},
+            "events": {}
+          },
+          {
+            "kind": "component",
             "id": "record-list",
             "type": "kn.record-list",
             "componentVersion": "1.0.0",
             "props": {
               "collection": "users",
+              "columns": [
+                "email",
+                "firstName",
+                "lastName",
+                "userType",
+                "status",
+                "profileId"
+              ],
               "routes": {
                 "list": "core.users",
                 "detail": "core.users.detail",
@@ -937,6 +958,47 @@
               "routes": {
                 "list": "core.users",
                 "detail": "core.users.detail"
+              }
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.users.new-portal",
+      "displayName": "New portal user",
+      "description": "The new portal user screen: a PORTAL user of the Portal User profile (kn-dev spec p5/10 C14).",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "record-form",
+            "type": "kn.record-form",
+            "componentVersion": "1.0.0",
+            "props": {
+              "collection": "users",
+              "routes": {
+                "list": "core.users",
+                "detail": "core.users.detail"
+              },
+              "fieldControls": {
+                "userType": {
+                  "value": "PORTAL"
+                },
+                "profileId": {
+                  "filter": {
+                    "name": "Portal User"
+                  }
+                }
               }
             },
             "slots": {},
@@ -3368,6 +3430,35 @@
               "listRoute": "core.approvals",
               "recordRoute": "core.approvals.detail",
               "newRoute": "core.approvals.new"
+            },
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
+      "name": "core.portal.home",
+      "displayName": "Portal home",
+      "description": "Where a PORTAL user lands after sign-in (kn-dev spec p5/10 C15). A tenant edits it or retargets core.portal.",
+      "active": true,
+      "published": true,
+      "area": "portal",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "header",
+            "type": "kn.page-header",
+            "componentVersion": "1.0.0",
+            "props": {
+              "title": {
+                "$message": "core.portal.home.heading"
+              }
             },
             "slots": {},
             "events": {}

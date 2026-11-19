@@ -128,4 +128,9 @@ no log inventory (V16.1.1, V16.2.3); failed sign-ins and lockouts write no `secu
 no test asserts `sign_in.succeeded` or `assertion.refused` (V16.3.1–V16.3.3); no test asserts
 the WARN line of a core or KV failure (V16.3.4).
 
+Portal sign-in (kn-dev spec p5/10) closed V6.6.2 and V6.6.3 with `it::portal` tests, marked
+V6.6.1 not applicable (no PSTN codes), and added tests to V6.3.1 and V7.2.4: a magic-link
+redemption ends the browser's previous session, while a password sign-in still leaves it to its
+TTL. The counts above are the 09a and 09b builds'.
+
 HSTS is the edge's (slice 10), and the entry (V3.4.1) says so.

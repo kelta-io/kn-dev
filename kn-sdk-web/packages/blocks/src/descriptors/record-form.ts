@@ -8,7 +8,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
     "Creates a record, or edits one with an id, from the collection's schema with client checks and server errors per field.",
   category: 'data',
   icon: 'pencil',
-  version: '1.2.0',
+  version: '1.3.0',
   placements: ['route', 'view'],
   codeExport: {
     module: '@kn/blocks',
@@ -87,7 +87,7 @@ export const recordFormDescriptor: ComponentDescriptor = {
         type: 'object',
         title: 'Field controls',
         description:
-          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`).",
+          "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default.",
         additionalProperties: {
           type: 'object',
           properties: {
@@ -97,6 +97,9 @@ export const recordFormDescriptor: ComponentDescriptor = {
                 type: 'string',
                 'x-kn-bindable': true,
               },
+            },
+            value: {
+              type: ['string', 'number', 'boolean'],
             },
           },
           additionalProperties: false,
