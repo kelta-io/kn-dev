@@ -581,3 +581,36 @@ fn no_raw_profile_read_for_delegated() {
         "review each raw profile read for delegated requests: {unreviewed:?}"
     );
 }
+
+/// Kn-dev spec p5/15 C7 (c): the types each delegated refusal covers are one constant, which the
+/// record gate, the config plan and the types list read. `setting-values` is refused on every
+/// path; the profile-proof types only on the record routes.
+#[test]
+fn one_refused_types_constant() {
+    assert_eq!(REFUSED_TYPES, &["setting-values"]);
+    assert_eq!(PROFILE_PROOF_TYPES, &["ui-views", "ui-slot-assignments"]);
+    for name in REFUSED_TYPES.iter().chain(PROFILE_PROOF_TYPES) {
+        assert!(record_route_refuses(name), "{name}");
+    }
+    assert!(!record_route_refuses("ui-routes"));
+    assert!(!record_route_refuses("collections"));
+    // Each reader names the constant, never its own list.
+    let source = |file: &str| std::fs::read_to_string(format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    assert!(source("records.rs").contains("delegated::record_route_refuses(collection)"));
+    assert!(source("config_plan.rs").contains("delegated::REFUSED_TYPES"));
+    assert!(source("config_api.rs").contains("delegated::REFUSED_TYPES"));
+}
+
+/// Kn-dev spec p5/15 C9: the draft types are one list, read by the hook's binding, the plan's
+/// activation rule and its deactivation rule.
+#[test]
+fn draft_types_are_one_list() {
+    assert_eq!(DRAFT_TYPES, &[core_metadata::flows::FLOWS, "scheduled-jobs"]);
+    let wiring = std::fs::read_to_string(format!("{}/../kn-core/src/wiring.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    assert!(wiring.contains("DelegatedDraft::bind(builder, core_authz::delegated::DRAFT_TYPES)"));
+    let plan = std::fs::read_to_string(format!("{}/src/config_plan.rs", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    assert!(
+        plan.matches("delegated::DRAFT_TYPES").count() >= 2,
+        "activation and deactivation read the list"
+    );
+}

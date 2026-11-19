@@ -91,7 +91,10 @@ paths:
         `no-changes`. A bundle apply answers 201 with `meta.outcome` `applied` or `seed-failed`:
         the config committed either way, and a repeat of the same bundle finishes the seed records.
         An items request (kn-dev spec p5/20 C1) repeats its plan's items and deletes; deletes are
-        steps, so different deletes are `409 PLAN_STALE`.
+        steps, so different deletes are `409 PLAN_STALE`. Kn-dev spec p5/15: a plan with an
+        unwritable step is `422 ITEM_NOT_WRITABLE` before destructive consent (C8); a delegated
+        caller's destructive apply needs its user's own approval (C10); the log row names the
+        install's service user in `relationships.actorVia` (C9).
       requestBody:
         required: true
         content:

@@ -531,3 +531,42 @@ fn raw_sql_reads_are_the_checked_list() {
         ])
     );
 }
+
+/// Kn-dev spec p5/15 C7 (d): an apply hook on a type opened to a delegated caller decides on the
+/// permissions pinned at admission (the meet), never on the caller's own profile. The production
+/// sources that read a user's raw profile are this list; of those, the only apply hook is
+/// `author.rs`, and it reads the pinned evidence first. `run_as.rs` compares the writer's own
+/// profile and is exempt: a delegated flow is saved inactive (C10), and activation is the
+/// person's own write, which re-runs the run-as check on that person's profile.
+#[test]
+fn apply_hooks_on_opened_types_read_the_pinned_principal() {
+    assert_eq!(
+        users_of(&["= u.profile_id"]),
+        set(&[
+            "core-authz/src/author.rs",
+            "core-authz/src/principal.rs",
+            "core-authz/src/records.rs",
+            "core-authz/src/views.rs",
+            "core-identity-data/src/signin.rs",
+            "kn-core/src/federation/provision.rs",
+        ]),
+        "a new raw-profile read: an apply hook must read pinned_permissions instead",
+    );
+    let author = sources()
+        .into_iter()
+        .find(|(relative, _)| relative == "core-authz/src/author.rs")
+        .map(|(_, text)| text)
+        .unwrap();
+    let held = author.split("async fn held(").nth(1).unwrap();
+    let pinned = held.find("pinned_permissions()").unwrap();
+    let delegated = held.find("is_delegated_write(context)").unwrap();
+    let raw = held.find("held_by(").unwrap();
+    assert!(
+        pinned < delegated && delegated < raw,
+        "author.rs decides on the pinned meet first"
+    );
+    assert!(
+        users_of(&["pinned_permissions()"]).contains("core-authz/src/trigger_permission.rs"),
+        "trigger_permission.rs decides on the pinned permissions",
+    );
+}

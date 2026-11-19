@@ -24,6 +24,11 @@ describe('errors (spec p5/19 C20, R12)', () => {
     });
   });
 
+  it('PLAN_CHANGED exits 5', () => {
+    expect(CLI_ERRORS.PLAN_CHANGED.exit).toBe(5);
+    expect(describeFailure(new CliError('PLAN_CHANGED', 'plan again')).exitCode).toBe(5);
+  });
+
   it('status to exit code', () => {
     expect([200, 204, 401, 403, 404, 409, 429, 400, 422, 500, 503].map(exitForStatus)).toEqual([
       0, 0, 3, 1, 4, 5, 5, 1, 1, 1, 1,

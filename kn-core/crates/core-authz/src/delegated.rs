@@ -37,6 +37,26 @@ use crate::field_access::{FieldTable, ProfileFields};
 /// The system permission the delegation side always holds (C11).
 pub const API_ACCESS: &str = "API_ACCESS";
 
+/// Types a delegated caller never writes, on any path (kn-dev spec p5/15 C7 (a), (c)): the
+/// settings writer's proofs read the caller's own profile. The record gate refuses them, a config
+/// plan reports their steps `unwritable` with reason `delegated`, and the types list serves them
+/// `writable: false`.
+pub const REFUSED_TYPES: &[&str] = &[kn_settings::SETTING_VALUES];
+
+/// Types whose record-route writer proves on the caller's own profile, so the record gate refuses
+/// a delegated write of them (C11; kn-dev spec p5/15 C7 (b)). A config apply decides their checks
+/// on the meet pinned at admission instead, so they stay writable there.
+pub const PROFILE_PROOF_TYPES: &[&str] = &[crate::views::UI_VIEWS, crate::slots::UI_SLOT_ASSIGNMENTS];
+
+/// The types a delegated save writes inactive (C12, kn-dev spec p5/15 C9): the `delegated-draft`
+/// hook's bound list, the plan's `activation-needs-session` rule and its deactivation rule.
+pub const DRAFT_TYPES: &[&str] = &["flows", "scheduled-jobs"];
+
+/// Whether a delegated write of `collection` is refused on the record routes.
+pub fn record_route_refuses(collection: &str) -> bool {
+    REFUSED_TYPES.contains(&collection) || PROFILE_PROOF_TYPES.contains(&collection)
+}
+
 /// The delegation side of `principal`, as the bundle decides it: the caller's user id and type
 /// with the delegation profile, never a platform admin. `None` on a request that is not delegated.
 /// Only its `allows()` is read: its owner condition is never a scope (rows are the caller's).
@@ -159,7 +179,7 @@ impl NormalizeHook for DelegatedDraft {
 }
 
 /// The switch a delegated save turns off.
-const ACTIVE: &str = "active";
+pub const ACTIVE: &str = "active";
 
 #[cfg(test)]
 mod tests;

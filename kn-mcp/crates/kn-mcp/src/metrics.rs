@@ -1,7 +1,8 @@
-//! kn-mcp's instruments (kn-dev spec p5/14 C19): `kn_mcp_requests_total{method, outcome}`,
-//! `kn_mcp_tool_calls_total{tool, outcome}` and `kn_mcp_tool_call_duration_seconds{tool}`. Every
-//! label is from a closed set: no tenant, user, collection or argument ever becomes one, so the
-//! cardinality never grows with tenants or their data.
+//! kn-mcp's instruments (kn-dev spec p5/14 C19, p5/15 C13): `kn_mcp_requests_total{method,
+//! outcome}`, `kn_mcp_tool_calls_total{tool, outcome}`, `kn_mcp_tool_call_duration_seconds{tool}`
+//! and `kn_mcp_catalog_reads_total{part, outcome}`. Every label is from a closed set: no tenant,
+//! user, collection, config type, key or argument ever becomes one, so the cardinality never grows
+//! with tenants or their data.
 
 use std::time::Duration;
 
@@ -78,12 +79,38 @@ impl ToolOutcome {
     }
 }
 
-/// The three instruments.
+/// One read of the per-request catalog (spec p5/15 C2, C13).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogPart {
+    /// `GET /api/collection-definitions`.
+    Definitions,
+    /// `GET /api/me/permissions`.
+    Permissions,
+    /// `GET /api/admin/config/types`.
+    ConfigTypes,
+}
+
+impl CatalogPart {
+    /// Every part.
+    pub const ALL: [Self; 3] = [Self::Definitions, Self::Permissions, Self::ConfigTypes];
+
+    /// The label value.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Definitions => "definitions",
+            Self::Permissions => "permissions",
+            Self::ConfigTypes => "config-types",
+        }
+    }
+}
+
+/// The instruments.
 #[derive(Clone, Debug)]
 pub struct Metrics {
     requests: Counter<u64>,
     tool_calls: Counter<u64>,
     tool_duration: Histogram<f64>,
+    catalog_reads: Counter<u64>,
 }
 
 impl Metrics {
@@ -104,6 +131,10 @@ impl Metrics {
                 .with_unit("s")
                 .with_description("MCP tool call duration by tool (kn-dev spec p5/14 C19).")
                 .build(),
+            catalog_reads: meter
+                .u64_counter("kn.mcp.catalog_reads")
+                .with_description("Catalog reads by part and outcome (kn-dev spec p5/15 C2, C13).")
+                .build(),
         }
     }
 
@@ -118,6 +149,21 @@ impl Metrics {
         self.tool_duration
             .record(elapsed.as_secs_f64(), &[KeyValue::new("tool", tool)]);
     }
+}
+
+impl Metrics {
+    /// One read of `part` of the catalog, answered (`ok`) or not (`error`).
+    pub fn catalog_read(&self, part: CatalogPart, ok: bool) {
+        self.catalog_reads.add(1, &catalog_labels(part, ok));
+    }
+}
+
+/// The labels of `kn_mcp_catalog_reads_total`.
+pub fn catalog_labels(part: CatalogPart, ok: bool) -> [KeyValue; 2] {
+    [
+        KeyValue::new("part", part.label()),
+        KeyValue::new("outcome", if ok { "ok" } else { "error" }),
+    ]
 }
 
 /// The labels of `kn_mcp_requests_total`.
@@ -140,7 +186,8 @@ pub fn tool_labels(tool: &'static str, outcome: ToolOutcome) -> [KeyValue; 2] {
 mod tests {
     use super::*;
 
-    /// C19: a label value is a method of C9, a tool name or an outcome, never caller input.
+    /// Spec p5/14 C19, p5/15 C13: a label value is a method of C9, a tool name, a catalog part
+    /// or an outcome, never caller input; the tool names are the record and config tools.
     #[test]
     fn labels_are_bounded() {
         assert_eq!(method_label("tools/call"), "tools/call");
@@ -162,5 +209,25 @@ mod tests {
                 assert!(crate::catalog::TOOL_NAMES.contains(&labels[0].value.as_str().as_ref()));
             }
         }
+        assert_eq!(crate::catalog::TOOL_NAMES.len(), 15);
+        for tool in crate::catalog::CONFIG_TOOL_NAMES {
+            assert!(crate::catalog::TOOL_NAMES.contains(&tool), "{tool}");
+        }
+        let parts: Vec<String> = CatalogPart::ALL
+            .iter()
+            .flat_map(|part| [catalog_labels(*part, true), catalog_labels(*part, false)])
+            .map(|labels| format!("{}={}/{}", labels[0].key, labels[0].value, labels[1].value))
+            .collect();
+        assert_eq!(
+            parts,
+            [
+                "part=definitions/ok",
+                "part=definitions/error",
+                "part=permissions/ok",
+                "part=permissions/error",
+                "part=config-types/ok",
+                "part=config-types/error",
+            ]
+        );
     }
 }

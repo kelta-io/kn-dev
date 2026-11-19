@@ -48,7 +48,7 @@ function attributesOf(document: unknown): Record<string, unknown> | null {
   return typeof attributes === 'object' && attributes !== null ? (attributes as Record<string, unknown>) : null;
 }
 
-function planOf(document: unknown): Plan {
+export function planOf(document: unknown): Plan {
   const attributes = attributesOf(document);
   if (attributes === null || typeof attributes.digest !== 'string' || !Array.isArray(attributes.steps)) {
     throw new CliError('INVALID_RESPONSE', `POST ${PLANS} holds no plan`);
@@ -56,7 +56,7 @@ function planOf(document: unknown): Plan {
   return attributes as Plan;
 }
 
-async function post(ctx: Context, connection: Connection, path: string, type: string, attributes: object) {
+export async function post(ctx: Context, connection: Connection, path: string, type: string, attributes: object) {
   const answer = await sendApi(ctx.rt, connection, ctx.verbose, {
     method: 'POST',
     path,
@@ -70,10 +70,13 @@ async function post(ctx: Context, connection: Connection, path: string, type: st
   }
 }
 
-/** C17: a PAT's destructive apply needs an approval; the error says how to get one. */
+/**
+ * C17: a PAT's destructive apply needs an approval; the error says how to get one: `kelta approve`
+ * with the same plan request in a file (kn-dev spec p5/15 C14).
+ */
 function withApproveHint(error: unknown, digest: string): unknown {
   if (!(error instanceof ApiFailure) || !error.errors.some((e) => e.code === 'DESTRUCTIVE_NEEDS_SESSION')) return error;
-  const hint = `kn config approve --digest ${digest}`;
+  const hint = `kelta approve --digest ${digest} -f <file>`;
   return new ApiFailure(
     error.status,
     error.errors.map((e) => (e.code === 'DESTRUCTIVE_NEEDS_SESSION' ? { ...e, meta: { ...e.meta, hint } } : e)),

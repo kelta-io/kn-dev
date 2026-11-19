@@ -1257,3 +1257,73 @@ fn user_collections_widens() {
     assembly.consent = consent;
     assert_ne!(assembly.finish().digest, without);
 }
+
+/// Kn-dev spec p5/15 C1: kn-mcp's delegated setup grants are exactly its three named grants, each
+/// setup-grade and delegation-grantable in core's seeded catalog, and the consenting admin must
+/// hold every one of them.
+#[test]
+fn delegated_setup_grants_are_setup_grade_and_bound() {
+    let manifest: Value = serde_json::from_str(include_str!("../../../../modules/kn-mcp/kn-module.json")).unwrap();
+    let seed: Value =
+        serde_json::from_str(include_str!("../../../../metadata/system/records/permissions.json")).unwrap();
+    let mut catalog = Catalog::default();
+    for row in seed["records"].as_array().unwrap() {
+        let row = row.as_object().unwrap();
+        catalog
+            .permissions
+            .insert(row["name"].as_str().unwrap().to_owned(), permission_facts(row));
+    }
+    let delegated = grants::declared_delegated(&manifest);
+    assert_eq!(
+        delegated.system,
+        ["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"]
+    );
+    for name in &delegated.system {
+        let facts = &catalog.permissions[name];
+        assert!(
+            facts.setup_grade && facts.delegation_grantable && !facts.platform_only,
+            "{name}"
+        );
+    }
+    let system = |found: Vec<Finding>| -> Vec<(String, Option<String>)> {
+        found
+            .into_iter()
+            .filter(|f| {
+                f.pointer
+                    .as_deref()
+                    .is_some_and(|p| p.starts_with("/permissions/delegated/system"))
+            })
+            .map(|f| (f.code.to_owned(), f.pointer))
+            .collect()
+    };
+    assert_eq!(system(grants::check_delegated(&delegated, &catalog)), Vec::new());
+    let mut caller = core_authz::access::Inputs::default();
+    let refused = system(grants::bound_delegated(
+        &delegated,
+        &catalog,
+        &grants::Owned::default(),
+        &caller,
+    ));
+    let pointers: Vec<_> = refused
+        .iter()
+        .map(|(code, pointer)| (code.as_str(), pointer.as_deref()))
+        .collect();
+    assert_eq!(
+        pointers,
+        [
+            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/0")),
+            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/1")),
+            ("CONSENT_EXCEEDS_CALLER", Some("/permissions/delegated/system/2")),
+        ]
+    );
+    caller.grants.held = delegated.system.iter().cloned().collect();
+    assert_eq!(
+        system(grants::bound_delegated(
+            &delegated,
+            &catalog,
+            &grants::Owned::default(),
+            &caller
+        )),
+        Vec::new()
+    );
+}

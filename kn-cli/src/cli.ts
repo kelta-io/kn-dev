@@ -15,6 +15,7 @@ import {
   render,
 } from './command.ts';
 import { api } from './commands/api.ts';
+import { approve } from './commands/approve.ts';
 import { AUDIT_COMMANDS } from './commands/audit.ts';
 import { login, logout, status } from './commands/auth.ts';
 import { config } from './commands/config/index.ts';
@@ -51,6 +52,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   remove,
   api,
   config,
+  approve,
   records,
   ...FLOW_RUN_COMMANDS,
   ...USER_COMMANDS,

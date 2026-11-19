@@ -795,7 +795,8 @@ async fn a_plan_that_changes_the_type_is_a_replace(pool: PgPoolOptions, connect:
 }
 
 /// C9: an apply whose caller reads credentials but lacks `MANAGE_CREDENTIALS` refuses a
-/// credentials step.
+/// credentials step: the plan reports it `unwritable` with reason `permission` and the apply is
+/// `422 ITEM_NOT_WRITABLE` before any write (kn-dev spec p5/15 C8).
 #[sqlx::test(migrations = false)]
 async fn apply_without_manage_credentials_refuses_a_credentials_step(pool: PgPoolOptions, connect: PgConnectOptions) {
     let h = Harness::new(pool, connect).await;
@@ -809,13 +810,12 @@ async fn apply_without_manage_credentials_refuses_a_credentials_step(pool: PgPoo
     });
     let (status, plan) = h.plan(&h.b, deployer, &tree, json!({})).await;
     assert_eq!(status, StatusCode::OK, "{plan}");
+    let expected = json!([{"type": CREDENTIALS, "key": "deploy", "reason": "permission"}]);
+    assert_eq!(plan["data"]["attributes"]["unwritable"], expected, "{plan}");
     let (status, refused) = h.apply(&h.b, deployer, &tree, &plan, json!({})).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-    assert_eq!(refused["errors"][0]["code"], "FORBIDDEN", "{refused}");
-    assert_eq!(
-        refused["errors"][0]["detail"],
-        "Insufficient permissions for edit on credentials"
-    );
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["errors"][0]["code"], "ITEM_NOT_WRITABLE", "{refused}");
+    assert_eq!(refused["errors"][0]["meta"]["items"], expected, "{refused}");
     let (status, applied) = h.apply(&h.b, h.b.admin, &tree, &plan, json!({})).await;
     assert_eq!(status, StatusCode::CREATED, "{applied}");
 }

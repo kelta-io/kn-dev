@@ -19,7 +19,7 @@ use kn_module::routes::{RouteAnswer, RouteCall, RouteHeaders, SseEvent};
 use serde_json::{Map, Value, json};
 use tracing::Instrument as _;
 
-use crate::catalog::{Catalog, TOOL_NAMES};
+use crate::catalog::{Catalog, Limits, TOOL_NAMES};
 use crate::metrics::{Metrics, RequestOutcome, method_label};
 use crate::platform::{Api, ApiError, Platform};
 use crate::resources::{self, ReadError};
@@ -65,6 +65,8 @@ pub struct Settings {
     pub max_result_bytes: usize,
     /// `max-collections`.
     pub max_collections: usize,
+    /// `max-seed-records` (spec p5/15 C13).
+    pub max_seed_records: usize,
     /// `instructions`.
     pub instructions: Option<String>,
 }
@@ -74,6 +76,7 @@ impl Default for Settings {
         Self {
             max_result_bytes: 1_048_576,
             max_collections: 500,
+            max_seed_records: crate::catalog::DEFAULT_MAX_SEED_RECORDS,
             instructions: None,
         }
     }
@@ -94,11 +97,20 @@ impl Settings {
         Self {
             max_result_bytes: bounded("max-result-bytes", 65_536, 4_194_304, d.max_result_bytes),
             max_collections: bounded("max-collections", 1, 2_000, d.max_collections),
+            max_seed_records: bounded("max-seed-records", 1, 1_000, d.max_seed_records),
             instructions: values
                 .get("instructions")
                 .and_then(Value::as_str)
                 .filter(|text| !text.trim().is_empty() && text.chars().count() <= 4_000)
                 .map(str::to_owned),
+        }
+    }
+
+    /// The catalog bounds.
+    pub fn limits(&self) -> Limits {
+        Limits {
+            max_collections: self.max_collections,
+            max_seed_records: self.max_seed_records,
         }
     }
 
@@ -441,7 +453,7 @@ pub async fn answer(
     let result = match rpc.method.as_str() {
         "initialize" => Ok(initialize(&rpc.params, settings, version)),
         "ping" => Ok(json!({})),
-        "tools/list" => match Catalog::read(api, settings.max_collections).await {
+        "tools/list" => match Catalog::read(api, settings.limits(), metrics).await {
             Ok(catalog) => Ok(json!({"tools": catalog.tools()})),
             Err(error) => Err(platform(&error)),
         },
@@ -454,7 +466,7 @@ pub async fn answer(
                 "Invalid params: uri is required".to_owned(),
                 None,
             )),
-            Some(uri) => match resources::read(uri, api, settings.max_collections).await {
+            Some(uri) => match resources::read(uri, api, settings.limits(), metrics).await {
                 Ok(contents) => Ok(contents),
                 Err(ReadError::NotFound) => Err((
                     RESOURCE_NOT_FOUND,
@@ -536,7 +548,7 @@ async fn tools_call(
         return Err(unknown());
     };
     tracing::Span::current().record("mcp.tool", *tool);
-    let catalog = Catalog::read(api, settings.max_collections)
+    let catalog = Catalog::read(api, settings.limits(), metrics)
         .await
         .map_err(|error| platform(&error))?;
     tools::call(
@@ -593,7 +605,7 @@ mod tests {
             &rpc,
             &Fake::new(Vec::new()),
             &Settings::default(),
-            "1.0.0",
+            "1.1.0",
             &Metrics::global(),
         )
         .await
@@ -613,7 +625,7 @@ mod tests {
             json!({"tools": {"listChanged": false}, "resources": {"subscribe": false, "listChanged": false}})
         );
         assert_eq!(response["result"]["serverInfo"]["name"], "kn-mcp");
-        assert_eq!(response["result"]["serverInfo"]["version"], "1.0.0");
+        assert_eq!(response["result"]["serverInfo"]["version"], "1.1.0");
         assert_eq!(response["id"], 7);
         assert!(
             !response["result"]["instructions"]

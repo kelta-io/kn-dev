@@ -56,6 +56,7 @@ export const CLI_ERRORS = {
   ITEM_CHANGED: { title: 'The item changed since it was read', exit: EXIT.conflict },
   DESTRUCTIVE_NOT_ALLOWED: { title: 'The plan is destructive', exit: EXIT.conflict },
   PLAN_BLOCKED: { title: 'The plan is blocked', exit: EXIT.conflict },
+  PLAN_CHANGED: { title: 'The plan changed since it was planned', exit: EXIT.conflict },
   FILE_EXISTS: { title: 'The file exists', exit: EXIT.conflict },
   PROFILE_BUSY: { title: 'Another command holds the profile', exit: EXIT.failure },
   CREDENTIAL_STORE_WRITE_FAILED: { title: 'The session could not be stored', exit: EXIT.failure },

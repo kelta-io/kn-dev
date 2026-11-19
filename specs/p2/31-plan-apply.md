@@ -9,6 +9,8 @@
 > that SHA over any doc.
 > **Audited Next sources (origin/main, 2026-11-06):** kn-core `c30839a`, kn-sdk-rust `946226d`,
 > kn-protocol `16ebb01`, kn-edge `3613015`.
+>
+> **Amended by kn-dev spec p5/15** (kn-mcp config tools): R11, a `merge` plan's visibility rule covers the types it names, its steps and their cascades, not every in-tree type (C11); R49, every `unwritable` entry and `ITEM_NOT_WRITABLE` `meta.items[]` entry carries a `reason`, and an apply checks writability before destructive consent (C8); R32 and R50, a delegated caller's destructive apply needs a live approval its own user made in a session, `config.apply.destructive-by-pat` never covers it, and a delegated deactivation of a flow or scheduled job is destructive (C9, C10). `config_apply` records `actor_via_id` (C9).
 
 Reference paths: `W/` = `kelta-worker/src/main/java/io/kelta/worker/`, `PIS` =
 `W/service/PackageImportService.java`, `PS` = `W/service/PackageService.java`, `PC` =

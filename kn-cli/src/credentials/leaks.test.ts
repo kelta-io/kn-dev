@@ -56,7 +56,7 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
     expect(seen.includes(verifier)).toBe(false);
   });
 
-  it('no token in any output of the config commands (kn-dev spec p5/20)', async () => {
+  it('no token in any output of the config commands and approve (kn-dev spec p5/20, p5/15 C14)', async () => {
     const platform = new FakePlatform();
     const config = new FakeConfig();
     config.install(platform);
@@ -64,6 +64,8 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
     const rt = fakeRuntime({ handler: platform.handler, env: { KN_CREDENTIAL_STORE: 'file' } });
     expect(await browserLogin(rt)).toBe(0);
     const record = storedRecord(rt);
+    rt.stdin = JSON.stringify({ deletes: [{ type: 'global-picklists', key: 'p' }] });
+    const approveDigest = config.plan({ deletes: [{ type: 'global-picklists', key: 'p' }] }).digest;
     for (const argv of [
       ['config', '--verbose'],
       ['config', '--help'],
@@ -74,6 +76,8 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
       ['config', 'global-picklists', 'apply', '--name', 'r', '--verbose'],
       ['config', 'global-picklists', 'delete', 'q', '--yes', '--verbose', '--output', 'json'],
       ['config', 'no-such-type', 'list'],
+      ['approve', '--digest', approveDigest, '-f', '-', '--yes', '--verbose'],
+      ['approve', '--digest', approveDigest, '-f', '-', '--yes', '--verbose', '--output', 'json'],
     ]) {
       await cli(rt, argv);
     }

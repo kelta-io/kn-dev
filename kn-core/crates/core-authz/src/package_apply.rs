@@ -566,7 +566,7 @@ async fn compute_in(
         .collect();
     let plan = match desired(tree, types, frozen, &snapshot) {
         Ok(desired) => {
-            config_plan::check_visibility(&access, types, &snapshot, &desired)?;
+            config_plan::check_visibility(&access, types, &snapshot, &desired, None)?;
             compute(&Inputs {
                 tenant,
                 types,

@@ -3183,6 +3183,7 @@ mod record_triggers;
 
 mod runtime_faults;
 
+mod config_api;
 mod config_export;
 mod config_git;
 mod config_items;

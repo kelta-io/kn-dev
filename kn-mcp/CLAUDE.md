@@ -4,11 +4,12 @@
 [`CLAUDE.md`](../CLAUDE.md) first. Git, CI and releases follow the root guide and
 [`.claude/docs/ci.md`](../.claude/docs/ci.md); this file adds what is specific to kn-mcp. Paths
 below are relative to `kn-mcp/` unless they start at the kn-dev root. The approved behavior is
-[Phase 5 slice 14](../specs/p5/14-mcp.md).
+[Phase 5 slice 14](../specs/p5/14-mcp.md) (record tools) and
+[slice 15](../specs/p5/15-mcp-config-tools.md) (config and package tools).
 
 kn-mcp is an MCP server (Streamable HTTP, stateless) for AI agents that act as the signed-in
-user: record tools and collection resources generated per request from the caller's view of the
-tenant. It is a **`tenant`-tier native distribution module** on `kn-module` (spec C1, C6): a tenant
+user: record tools, config tools and their resources generated per request from the caller's view
+of the tenant. It is a **`tenant`-tier native distribution module** on `kn-module` (spec C1, C6): a tenant
 admin installs it like any module version, core calls its one route `mcp` (an `sse` route,
 `actsFor: caller`) at its native address for that install (C2), and every tool reaches the
 platform API at `KN_MODULE_API_BASE` with the caller's delegated token (C11–C14). It keeps no
@@ -22,19 +23,22 @@ one waits for Craig's review.
 
 | Path | Owns | Spec |
 |---|---|---|
-| `crates/kn-mcp/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`mcp`), `SERVICE_NAMES`, `BUILD`; the package tests (`version_files`, `route_table_only_grows`, `module_settings_parse`, `instructions_fit_the_route_settings_bound`) | C6, C17, C20 |
+| `crates/kn-mcp/src/lib.rs` | `service(bootstrap, config, topology, binary, migrate_command)`, `SERVICE_NAME` (`mcp`), `SERVICE_NAMES`, `BUILD`; the package tests (`version_files`, `route_table_only_grows`, `module_settings_parse` (with `max-seed-records`), `instructions_fit_the_route_settings_bound`) | C6, C17, C20; p5/15 C13 |
 | `src/config.rs` | `VARS` (`KN_CORE_INTERNAL_URL` and the `kn-module` variables; `KN_MODULE_API_BASE` required in split, the edge's own listener in `kn`; `KN_MODULE_BASE_URL` and any `KN_MCP_*` refused), `Config`, `Topology`, the native `ModuleConfig` (JWKS defaults to core's internal module-call JWKS) | C3, C20, C21 |
 | `src/settings.rs` | the platform settings it reads: `platform.public-base-url` (the issuer when `KN_MODULE_ISSUER` is unset), `service.*`, `events.*`, `telemetry.*`; no setting of its own (its knobs are module settings, C17) | C20 |
 | `src/wiring.rs` | the native mount `BASE_PATH` (`/modules/kn-mcp`), the route paths `/modules/kn-mcp/routes` and `…/routes/` (`GET`, `POST`), the config task (`module-signing-keys` and the settings), the module task, `CoreTenants`, health, the NATS drain | C3, C20 |
 | `src/transport.rs` | Streamable HTTP, stateless: `Mcp::new(version)`, `Mcp::register(builder)` | C8, C9 |
 | `src/platform.rs` | the platform API seam over `kn-module`'s `PlatformClient` (the delegated token, the deadline) | C11, C13, C18 |
-| `src/catalog.rs`, `src/tools.rs`, `src/resources.rs` | the per-request tool catalog, `tools/call`, the collection resources | C11–C13, C15 |
-| `src/metrics.rs` | the closed-label instruments | C19 |
+| `src/catalog.rs` | the per-request catalog: `TOOL_NAMES` (`RECORD_TOOL_NAMES` then `CONFIG_TOOL_NAMES`; a later slice appends its table), `Limits`, the reads (definitions, permissions, and `GET /api/admin/config/types` for a config reader only), each tool's schema, enums and annotations | C11, C12; p5/15 C2–C4 |
+| `src/config_schema.rs` | the write tools' input schemas: kn-protocol `config-plan.v1` `PlanRequestAttributes` / `ApplyRequestAttributes` (with `bundle.v1`) and `config-export.v1` `RequestAttributes`, embedded with `include_str!` through the link `crates/kn-mcp/schemas` (kn-protocol `schemas/config/`, `monorepo/symlinks.txt`) and dereferenced once per process (no `$ref`, no top-level combinator); `plan_form_problem`, `export_form_problem` (the removed combinators, checked here); `with_type_enums` | p5/15 C4 |
+| `src/tools.rs`, `src/config_tools.rs` | `tools/call`: the argument check, the record tools; the config tools (plan, apply with the approval command and the deadline detail, export, the item reads, `seed_records`) | C12, C13; p5/15 C3–C5, C10, C12 |
+| `src/resources.rs` | the docs, `kn://collections`, the templates `kn://collections/{name}` and `kn://config-types/{type}` | C15; p5/15 C15 |
+| `src/metrics.rs` | the closed-label instruments, `kn_mcp_catalog_reads_total{part, outcome}` included | C19; p5/15 C13 |
 | `src/migrate.rs` | `MIGRATE_COMMAND` (`kn-mcp migrate`), the one step `seed-mcp-module` (`kn_core::module_seed`) | C6 |
 | `src/package.rs` | the manifest and package (`include_bytes!` through the link), `version_files`, `seed_module` | C6 |
 | `crates/kn-mcp/module` | a link to kn-protocol `modules/kn-mcp/` (`monorepo/symlinks.txt`): the manifest and the package | C6 |
 | `crates/kn-mcp/kn-conformance.json` | the kit's route fixture (`initialize`) | C23 |
-| `docs/agents/`, `instructions.md` | what agents read | C15, C17 |
+| `docs/agents/`, `instructions.md` | what agents read: `api`, `records`, `collections`; `configuration`, `views`, `list-views`, `menus`, `flows`, `packages` (p5/15 C15: each names its config types and points to `describe_config_type`, none copies a schema) | C15, C17; p5/15 C15 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
 ## Connecting a client
@@ -58,6 +62,18 @@ The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev
   route key, path, method or kind never changes or goes (C1, `route_table_only_grows`).
 - **Record content is data.** Nothing from a record steers the server; the packaged instructions
   tell the agent so.
+- **Config tools follow the meet** (p5/15 C2). A config reader's meet holds `VIEW_SETUP`
+  (`systemPermissions.VIEW_SETUP === true`): only then is the types list read, and the four read
+  tools listed. A config writer also holds `CUSTOMIZE_APPLICATION`: `plan_config`, `apply_config`,
+  `export_config`, `seed_records`. The type enums are the served `readable` / `writable` flags; no
+  type list lives in kn-mcp. A types read failure drops the config tools and keeps the record tools.
+- **Plan, then apply exactly the plan** (p5/15 C5). `apply_config` without `planDigest` is refused
+  before any request; arguments go to the engine verbatim as the `config-plans` / `config-applies`
+  resource, and its refusals come back with their pointers unchanged.
+- **The consent's grants** (p5/15 C1): the manifest's `permissions.delegated.system` is
+  `VIEW_SETUP`, `CUSTOMIZE_APPLICATION`, `MANAGE_WORKFLOWS`. The types they open are listed in the
+  manifest's `description` and `docs/agents/configuration.md`; change both with kn-core's
+  `config_types_opened_by_kn_mcps_grants`.
 
 ## Tests
 
@@ -68,6 +84,10 @@ cargo nextest run --locked -j 8 -p kn-mcp       # unit tests and the conformance
 cargo clippy --locked --all-targets -p kn-mcp -- -D warnings
 cargo nextest run --locked -j 8 -p kn -E 'test(kn_mcp) | test(mcp_initialize_through_the_edge)'
 ```
+
+The write schemas are read from kn-protocol `schemas/config/` in place: a contract change there
+reaches the tools on the next build, and `write_schemas_validate_like_the_protocols` checks that
+the dereferenced copy plus the form check gives kn-protocol's verdict.
 
 A change to kn-protocol `modules/kn-mcp/package/` needs `node kn-protocol/scripts/module-packages.mjs`
 (the package digest moves) and is a new module version (bump `version` in the manifest and

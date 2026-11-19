@@ -45,7 +45,7 @@ async fn widgets(h: &Harness) {
 
 impl Fixture {
     /// Installs `version` until it is `active`; the install and its principal.
-    async fn acting_install(&self, version: &Version<'_>) -> (Uuid, Uuid) {
+    pub(super) async fn acting_install(&self, version: &Version<'_>) -> (Uuid, Uuid) {
         let stored = self.stored(version).await;
         let (install, _) = self.install(&stored).await;
         let row = self.settled(install).await;
@@ -54,7 +54,7 @@ impl Fixture {
     }
 
     /// `path` called for `user` of tenant b with a delegated assertion acting through `via`.
-    async fn delegated(
+    pub(super) async fn delegated(
         &self,
         user: Uuid,
         via: Uuid,
@@ -376,4 +376,397 @@ async fn a_delegated_run_records_actor_via_and_decides_each_step(pool: PgPoolOpt
         .delegated(admin, via, Method::POST, &runs, Some(launch(&ids[0])))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+}
+
+// Kn-dev spec p5/15 C7–C11: the config engine decides a delegated caller on the meet.
+
+/// kn-mcp's delegated grants (kn-dev spec p5/15 C1): the three setup grants and the reads its
+/// hooks need.
+pub(super) fn config_agent() -> Version<'static> {
+    acting(json!({
+        "system": ["VIEW_SETUP", "CUSTOMIZE_APPLICATION", "MANAGE_WORKFLOWS"],
+        "objects": [
+            { "collection": "collections", "actions": ["read"] },
+            { "collection": "fields", "actions": ["read"] },
+            { "collection": "users", "actions": ["read"] }
+        ]
+    }))
+}
+
+fn config_document(kind: &str, attributes: Value) -> Value {
+    json!({"data": {"type": kind, "attributes": attributes}})
+}
+
+/// `attributes` bound to `plan`'s digest.
+fn bound(mut attributes: Value, plan: &Value) -> Value {
+    attributes["planDigest"] = plan["data"]["attributes"]["digest"].clone();
+    attributes["touchesAdministrators"] = plan["data"]["attributes"]["touchesAdministrators"].clone();
+    attributes
+}
+
+pub(super) fn picklist(name: &str) -> Value {
+    json!({"configType": "global-picklists", "content": {"name": name, "values": [{"value": "low"}]}})
+}
+
+pub(super) fn config_flow(name: &str, active: bool) -> Value {
+    json!({"configType": "flows", "content": {
+        "name": name, "displayName": name, "active": active,
+        "trigger": {"type": "manual", "config": {}},
+        "definition": {"startAt": "Done", "states": {"Done": {"type": "succeed"}}},
+    }})
+}
+
+fn setting(key: &str, value: Value) -> Value {
+    json!({"configType": "setting-values", "content": {"scope": "tenant", "key": key, "value": value}})
+}
+
+fn unwritable(plan: &Value) -> Value {
+    plan["data"]["attributes"]["unwritable"].clone()
+}
+
+fn first_code(body: &Value) -> &str {
+    body["errors"][0]["code"].as_str().unwrap_or_default()
+}
+
+/// The delete of picklist `levels`, which the admin applied first: one destructive step.
+fn delete_levels() -> Value {
+    json!({"deletes": [{"type": "global-picklists", "key": "levels"}], "allowDestructive": true})
+}
+
+impl Fixture {
+    pub(super) fn config_path(&self, what: &str) -> String {
+        format!("/{}/api/admin/config/{what}", self.h.b.slug)
+    }
+
+    /// A plan of `attributes` (the items form) by the agent acting for tenant b's admin.
+    pub(super) async fn agent_plan(&self, via: Uuid, attributes: Value) -> (StatusCode, Value) {
+        let path = self.config_path("plans");
+        let body = config_document("config-plans", attributes);
+        self.delegated(self.h.b.admin, via, Method::POST, &path, Some(body))
+            .await
+    }
+
+    async fn agent_apply(&self, via: Uuid, attributes: Value, plan: &Value) -> (StatusCode, Value) {
+        let path = self.config_path("applies");
+        let body = config_document("config-applies", bound(attributes, plan));
+        self.delegated(self.h.b.admin, via, Method::POST, &path, Some(body))
+            .await
+    }
+
+    /// `attributes` planned and applied by `user`'s own session.
+    pub(super) async fn session_applied(&self, user: Uuid, attributes: Value) -> Value {
+        let path = self.config_path("plans");
+        let body = config_document("config-plans", attributes.clone());
+        let (status, plan) = self
+            .h
+            .call(Method::POST, &path, &self.h.b, Some(user), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        let path = self.config_path("applies");
+        let body = config_document("config-applies", bound(attributes, &plan));
+        let (status, applied) = self
+            .h
+            .call(Method::POST, &path, &self.h.b, Some(user), Some(body))
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{applied}");
+        applied
+    }
+
+    /// `user`'s session approval of `plan`.
+    async fn approve_items(&self, user: Uuid, attributes: &Value, plan: &Value) -> (StatusCode, Value) {
+        let mut request = bound(attributes.clone(), plan);
+        if let Some(fields) = request.as_object_mut() {
+            fields.remove("allowDestructive");
+        }
+        let path = self.config_path("approvals");
+        let body = config_document("config-approvals", request);
+        self.h
+            .call(Method::POST, &path, &self.h.b, Some(user), Some(body))
+            .await
+    }
+
+    /// The agent's plan of the delete of `levels`, after the admin created it.
+    async fn agent_delete_plan(&self, via: Uuid) -> Value {
+        self.session_applied(self.h.b.admin, json!({"items": [picklist("levels")]}))
+            .await;
+        let (status, plan) = self.agent_plan(via, delete_levels()).await;
+        assert_eq!(status, StatusCode::OK, "{plan}");
+        assert_eq!(plan["data"]["attributes"]["destructive"], json!(true), "{plan}");
+        plan
+    }
+
+    async fn flow_active(&self, name: &str) -> Option<bool> {
+        let mut db = self.h.tdb.admin().await;
+        sqlx::query_scalar("SELECT active FROM flow WHERE tenant_id = $1 AND name = $2")
+            .bind(self.h.b.uuid())
+            .bind(name)
+            .fetch_optional(&mut db)
+            .await
+            .unwrap()
+    }
+}
+
+/// Kn-dev spec p5/15 C7 (a): a delegated plan reports a tenant setting `unwritable` with reason
+/// `delegated`, and its apply is `422 ITEM_NOT_WRITABLE`; the admin's own plan of it is writable.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_setting_step_is_unwritable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let request = json!({"items": [setting("query.page-size.default", json!(5))]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(
+        unwritable(&plan),
+        json!([{"type": "setting-values", "key": "tenant:query.page-size.default", "reason": "delegated"}]),
+        "{plan}"
+    );
+    let (status, refused) = f.agent_apply(via, request.clone(), &plan).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(first_code(&refused), "ITEM_NOT_WRITABLE", "{refused}");
+    f.session_applied(f.h.b.admin, request).await;
+}
+
+/// Kn-dev spec p5/15 C7 (b): a delegated config apply writes a view, its checks decided on the
+/// meet pinned at admission.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_apply_writes_a_view_on_the_meet(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let view = json!({"configType": "ui-views", "content": {"name": "tenant.agent-queue", "displayName": "Queue",
+        "published": true, "definition": view_definition("kn.page-header", json!({"title": "Queue"}))}});
+    let request = json!({"items": [view]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(unwritable(&plan), json!([]), "{plan}");
+    let (status, applied) = f.agent_apply(via, request, &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let (status, body) =
+        f.h.get(
+            &format!("{}?filter[name]=tenant.agent-queue", api_path(&f.h.b, "ui-views")),
+            &f.h.b,
+            f.h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"].as_array().unwrap().len(), 1, "{body}");
+}
+
+fn view_definition(component: &str, props: Value) -> Value {
+    json!({"schemaVersion": 1, "state": {}, "sources": {}, "actions": {}, "nodes": [{
+        "kind": "component", "id": "only", "type": component, "componentVersion": "1.0.0",
+        "props": props, "slots": {}, "events": {},
+    }]})
+}
+
+/// Kn-dev spec p5/15 C7 (b): an author limit the caller passes and the meet does not
+/// (`kn.grant-matrix` needs `MANAGE_USERS`) refuses the delegated apply; the admin's own apply of
+/// the same view passes.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_view_check_never_passes_one_sided(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let view = json!({"configType": "ui-views", "content": {"name": "tenant.agent-grants", "displayName": "Grants", "area": "setup",
+        "published": true, "definition": view_definition("kn.grant-matrix", json!({}))}});
+    let request = json!({"items": [view]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let (status, refused) = f.agent_apply(via, request.clone(), &plan).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(first_code(&refused), "VIEW_AUTHOR_NOT_PERMITTED", "{refused}");
+    f.session_applied(f.h.b.admin, request).await;
+}
+
+/// Kn-dev spec p5/15 C9 (a): a delegated plan that leaves a flow active is unwritable with
+/// `activation-needs-session`.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_plan_of_an_active_flow_is_unwritable(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let request = json!({"items": [config_flow("acted", true)]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(
+        unwritable(&plan),
+        json!([{"type": "flows", "key": "acted", "reason": "activation-needs-session"}]),
+        "{plan}"
+    );
+    let (status, refused) = f.agent_apply(via, request, &plan).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(f.flow_active("acted").await, None);
+}
+
+/// Kn-dev spec p5/15 C9 (a): a delegated plan of an inactive flow applies, and the flow is saved
+/// inactive.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_inactive_flow_applies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let request = json!({"items": [config_flow("acted", false)]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    assert_eq!(unwritable(&plan), json!([]), "{plan}");
+    let (status, applied) = f.agent_apply(via, request, &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    assert_eq!(f.flow_active("acted").await, Some(false));
+}
+
+/// Kn-dev spec p5/15 C9 (b): a delegated step that switches an active flow off is destructive and
+/// needs consent.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_deactivation_is_destructive(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    f.session_applied(f.h.b.admin, json!({"items": [config_flow("running", true)]}))
+        .await;
+    assert_eq!(f.flow_active("running").await, Some(true));
+    let request = json!({"items": [config_flow("running", false)]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let attributes = &plan["data"]["attributes"];
+    assert_eq!(attributes["destructive"], json!(true), "{plan}");
+    let step = attributes["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "running")
+        .unwrap();
+    assert_eq!(step["destructive"], json!(true), "{plan}");
+    let (status, refused) = f.agent_apply(via, request, &plan).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(first_code(&refused), "DESTRUCTIVE_NOT_ALLOWED", "{refused}");
+    assert!(refused.to_string().contains("running"), "{refused}");
+    assert_eq!(f.flow_active("running").await, Some(true));
+}
+
+/// Kn-dev spec p5/15 C9 (c): a delegated apply names the install's principal as `actorVia`
+/// beside the caller; a session's apply has none.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_apply_records_via(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let request = json!({"items": [picklist("levels")]});
+    let (status, plan) = f.agent_plan(via, request.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let (status, applied) = f.agent_apply(via, request, &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    let id = resource_id(&applied);
+    assert_eq!(
+        applied["data"]["relationships"]["actorVia"]["data"],
+        json!({"type": "users", "id": via}),
+        "{applied}"
+    );
+    let mut db = f.h.tdb.admin().await;
+    let row: (Option<Uuid>, Option<Uuid>) =
+        sqlx::query_as("SELECT actor_id, actor_via_id FROM config_apply WHERE tenant_id = $1 AND id = $2")
+            .bind(f.h.b.uuid())
+            .bind(Uuid::parse_str(&id).unwrap())
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+    assert_eq!(row, (Some(f.h.b.admin), Some(via)));
+    let own = f
+        .session_applied(f.h.b.admin, json!({"items": [picklist("other")]}))
+        .await;
+    assert_eq!(own["data"]["relationships"]["actorVia"]["data"], Value::Null, "{own}");
+    let (status, read) =
+        f.h.get(&format!("{}/{id}", f.config_path("applies")), &f.h.b, f.h.b.admin)
+            .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(
+        read["data"]["relationships"]["actorVia"]["data"]["id"],
+        json!(via),
+        "{read}"
+    );
+}
+
+/// Kn-dev spec p5/15 C10: a delegated destructive apply needs a live approval its own user made
+/// in a session; with one, it applies.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_destructive_apply_needs_an_approval(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let plan = f.agent_delete_plan(via).await;
+    let (status, refused) = f.agent_apply(via, delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(first_code(&refused), "DESTRUCTIVE_NEEDS_SESSION", "{refused}");
+    let (status, approved) = f.approve_items(f.h.b.admin, &delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    let (status, applied) = f.agent_apply(via, delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+}
+
+/// Kn-dev spec p5/15 C10: the tenant's `config.apply.destructive-by-pat` never covers a delegated
+/// caller.
+#[sqlx::test(migrations = false)]
+async fn destructive_by_pat_never_covers_delegated(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let route = api_path(&f.h.b, "setting-values");
+    let opt_in = json!({"data": {"type": "setting-values", "attributes": {
+        "scope": "tenant", "key": "config.apply.destructive-by-pat", "value": true}}});
+    let (status, body) =
+        f.h.call(Method::POST, &route, &f.h.b, Some(f.h.b.admin), Some(opt_in))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let plan = f.agent_delete_plan(via).await;
+    let (status, refused) = f.agent_apply(via, delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(first_code(&refused), "DESTRUCTIVE_NEEDS_SESSION", "{refused}");
+}
+
+/// Kn-dev spec p5/15 C10: an approval another admin made does not serve an agent acting for this
+/// admin.
+#[sqlx::test(migrations = false)]
+async fn an_approval_serves_only_its_approvers_agent(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let other =
+        f.h.user(&f.h.b, "approver@tenant-b.example.com", "System Administrator")
+            .await;
+    let plan = f.agent_delete_plan(via).await;
+    let (status, approved) = f.approve_items(other, &delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    let (status, refused) = f.agent_apply(via, delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(first_code(&refused), "DESTRUCTIVE_NEEDS_SESSION", "{refused}");
+}
+
+/// Kn-dev spec p5/15 C10: a PAT apply still uses any admitted approver's approval (spec p2/31
+/// R50), unchanged.
+#[sqlx::test(migrations = false)]
+async fn a_pat_apply_keeps_any_approval(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let other =
+        f.h.user(&f.h.b, "approver@tenant-b.example.com", "System Administrator")
+            .await;
+    let plan = f.agent_delete_plan(via).await;
+    let (status, approved) = f.approve_items(other, &delete_levels(), &plan).await;
+    assert_eq!(status, StatusCode::CREATED, "{approved}");
+    let body = config_document("config-applies", bound(delete_levels(), &plan));
+    let (status, applied) = super::apply_prereqs::pat(
+        &f.h,
+        Method::POST,
+        &f.config_path("applies"),
+        &f.h.b,
+        f.h.b.admin,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+}
+
+/// Kn-dev spec p5/15 C11: a delegated merge plan compares the types it names, so the in-tree
+/// grant rows its meet cannot read do not refuse it; naming one does.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_merge_plan_ignores_unreadable_unnamed_types(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&config_agent()).await;
+    let (status, plan) = f.agent_plan(via, json!({"items": [picklist("levels")]})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    // A grant row of the tenant's own: a delete the engine allows, which the meet cannot read.
+    f.h.on_profile(&f.h.b, "Agents", &["VIEW_SETUP"]).await;
+    let named = json!({"deletes": [{"type": "profile-system-permissions", "key": "Agents:VIEW_SETUP"}]});
+    let (status, refused) = f.agent_plan(via, named).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
 }

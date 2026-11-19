@@ -445,8 +445,8 @@ service profile with `delegation`, held by no user) must both permit it.
   bounds it by the consenting admin's data-wide permissions (`installs::grants::bound_delegated`:
   a catalog permission whose `dataActions` has each action, `VIEW_ALL_DATA` or
   `MODIFY_ALL_DATA` in the shipped catalog); field bounds (c) and (d) do not apply to it.
-- **Refused outright** (C12, or a proof that reads the caller's profile in SQL): views (writes and
-  render), security preparation (`users`, profile grants), the generic `setting-values` route,
+- **Refused outright** (C12, or a proof that reads the caller's profile in SQL): views (record
+  writes and render; a config apply opens them, below), security preparation (`users`, profile grants), the generic `setting-values` route,
   module routes (`module_routes::admit`), a queued git push (`config_export::export_caller`), and
   every `amr != Oidc` rule (session-only routes, PAT mint, guards, plan approval). The PAT opt-in
   `config.apply.destructive-by-pat` is checked as `== Pat`, so it never extends to `delegated`.
@@ -461,3 +461,46 @@ service profile with `delegation`, held by no user) must both permit it.
   `RecordGate::run_identity(tenant, actor, via)`. When the install is disabled, the next step's
   read is `403` and the run fails. An approval answered with a delegated token writes its outcome
   with `via`.
+
+### Config reads, plans and applies of a delegated caller (kn-dev spec p5/15 C6–C11)
+
+kn-mcp's config tools reach the config read API and the config engine with a delegated token, so
+the engine decides on the meet as the record API does, and never one-sided.
+
+- **Reads** (C6). `config_api::Reach` is computed once per request in the read's own tenant
+  transaction. For a delegated caller a type is readable only when the meet passes the type's
+  collection `readPermission` (`access::allowed(Read)`); `…/types/{type}`, its items,
+  `packaged`, `dependants`, `dependencies` and the graph's `filter[type]` answer `403 FORBIDDEN`
+  (`TYPE_NOT_READABLE`) otherwise, and the graph drops the nodes and edges of unreadable types
+  (`Reach::narrow`). A caller who is not delegated keeps the `VIEW_SETUP` rule. Every
+  `config-types` resource serves the caller's `readable` and `writable`; `writable` is `readOnly`
+  false, `allowed(Edit)` on the meet, and not a type in `delegated::REFUSED_TYPES` for a delegated
+  caller.
+- **One list per refusal** (C7 (c)). `delegated::REFUSED_TYPES` (`setting-values`) is refused to a
+  delegated caller on every path: the record gate, the plan (`reason: "delegated"`) and
+  `writable`. `delegated::PROFILE_PROOF_TYPES` (`ui-views`, `ui-slot-assignments`) is refused on
+  the record routes only (`delegated::record_route_refuses`): their record writers' proofs read
+  the caller's own profile. On a config apply their hooks decide on tenant data and the evidence
+  pinned at admission (`VerifiedUser::pinned_permissions`, the meet), so they are opened there.
+  `author.rs` reads the pinned permissions first, and a delegated write without pinned evidence
+  holds nothing. `field_access::scans::apply_hooks_on_opened_types_read_the_pinned_principal` pins
+  the raw-profile readers. `run_as.rs` is exempt: a delegated flow is saved inactive, and
+  activation is the person's own write.
+- **Reasons** (C8). Each `unwritable` entry and each `ITEM_NOT_WRITABLE` `meta.items[]` entry
+  carries `reason`: `delegated`, `setting`, `permission` (decided per step action with
+  `access::allowed`, object grants included; a grant row of a platform profile too), then
+  `activation-needs-session`, or `read-only` for the engine's own refusal (a package, platform or
+  read-only row). An apply checks writability before destructive consent.
+- **Flows and schedules** (C9). `delegated::DRAFT_TYPES` (`flows`, `scheduled-jobs`) is the one
+  list `DelegatedDraft` binds and the plan reads. A delegated plan whose expected row is active is
+  unwritable (`activation-needs-session`): the hook would save it inactive and the apply would not
+  converge. A delegated step that turns a stored active row inactive is destructive. A delegated
+  apply records the install's service user in `config_apply.actor_via_id` (migration `0103`),
+  served as the `actorVia` relationship, and its writes and audit events carry `via`.
+- **Consent** (C10). A delegated destructive apply needs a live approval its own user made in a
+  session; an approval made by anyone else is not used. `config.apply.destructive-by-pat` never
+  covers it. A PAT apply keeps any approver's approval.
+- **What a plan compares** (C11). With a plan in hand, a `merge` plan's visibility rule
+  (`check_visibility`, `compared_kinds`) covers the types it names, its steps' and their cascade
+  members'; a `full` plan, and the check before planning, covers every in-tree type. So a
+  delegated merge plan is not refused for an unrelated type its meet cannot read.
