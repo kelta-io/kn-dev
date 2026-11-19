@@ -117,6 +117,10 @@ pub struct Client {
     /// `identity.clients`, which can never set it.
     #[serde(skip)]
     pub app: Option<AppLink>,
+    /// The code flow asks the user before a code (kn-dev spec p5/09 C1, C3): a connected app's
+    /// `requireConsent`. Never set for a client of `identity.clients` (R5).
+    #[serde(skip)]
+    pub consent: bool,
 }
 
 /// What a client mapped from a connected app keeps of it (kn-dev spec p5/08 C9).
@@ -134,6 +138,8 @@ pub struct AppLink {
     pub grant_types: Vec<String>,
     /// A public app's literal-loopback `http` redirect URIs match on any port (RFC 8252 §7.3).
     pub loopback_any_port: bool,
+    /// What the app is for, shown on the consent page (kn-dev spec p5/09 C7).
+    pub description: Option<String>,
 }
 
 impl AppLink {

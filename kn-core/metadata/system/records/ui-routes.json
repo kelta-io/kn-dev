@@ -260,6 +260,20 @@
       "sortOrder": 0
     },
     {
+      "name": "core.account.apps",
+      "path": "/account/apps",
+      "area": "app",
+      "chrome": "app",
+      "target": {
+        "kind": "component",
+        "ref": "shell.app-consents"
+      },
+      "title": "Connected apps",
+      "icon": "key",
+      "enabled": true,
+      "sortOrder": 0
+    },
+    {
       "name": "core.account.tokens",
       "path": "/account/tokens",
       "area": "app",

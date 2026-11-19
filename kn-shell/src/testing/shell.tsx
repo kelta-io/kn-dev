@@ -415,6 +415,8 @@ export function testShell(options: ShellOptions = {}) {
     revokeConnectedAppGrant: vi.fn(async () => answer(500)),
     listMfaFactors: vi.fn(async () => answer(500)),
     resetMfaFactor: vi.fn(async () => answer(500)),
+    listAppConsents: vi.fn(async () => answer(500)),
+    withdrawAppConsent: vi.fn(async () => answer(500)),
     ...options.issuer,
   };
   const api = fakeApi(options.api, ownSettingValues(options.ownValues));

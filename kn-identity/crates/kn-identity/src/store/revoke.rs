@@ -49,6 +49,8 @@ pub enum Selector<'a> {
     /// Every grant of the user created before a status change (spec 09b → Ending access: the
     /// `statusChangedAt` rule).
     UserCreatedBefore(jiff::Timestamp),
+    /// Every grant of the user for one client (kn-dev spec p5/09 C12: a withdrawn consent).
+    UserClient(&'a str),
 }
 
 /// Why a grant was revoked: the `CHECK` list of `identity.grant.revoke_reason`.
@@ -84,6 +86,10 @@ pub enum Reason {
     IdentityUnlinked,
     /// An administrator or an operator reset the user's second factor (kn-dev spec p5/05 C11).
     MfaReset,
+    /// The user withdrew their consent for the grant's app (kn-dev spec p5/09 C12).
+    ConsentWithdrawn,
+    /// A refresh of an app that requires consent found none for the grant's scopes (C9).
+    ConsentMissing,
 }
 
 impl Reason {
@@ -105,6 +111,8 @@ impl Reason {
             Self::GrantLimit => "grant-limit",
             Self::IdentityUnlinked => "identity-unlinked",
             Self::MfaReset => "mfa-reset",
+            Self::ConsentWithdrawn => "consent-withdrawn",
+            Self::ConsentMissing => "consent-missing",
         }
     }
 }
@@ -169,6 +177,8 @@ const UPDATE_USER: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_
      WHERE tenant_id = $1 AND user_id = $2 AND revoked_at IS NULL RETURNING id, client_id";
 const UPDATE_USER_EXCEPT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND user_id = $2 AND id <> $4 AND revoked_at IS NULL RETURNING id, client_id";
+const UPDATE_USER_CLIENT: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
+     WHERE tenant_id = $1 AND user_id = $2 AND client_id = $4 AND revoked_at IS NULL RETURNING id, client_id";
 const UPDATE_USER_BEFORE: &str = "UPDATE identity.grant SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
      WHERE tenant_id = $1 AND user_id = $2 AND created_at < to_timestamp($4::double precision / 1000000) \
      AND revoked_at IS NULL RETURNING id, client_id";
@@ -216,6 +226,7 @@ impl Revocations {
             Selector::User => base(UPDATE_USER),
             Selector::UserExcept(id) => base(UPDATE_USER_EXCEPT).bind(id),
             Selector::UserCreatedBefore(at) => base(UPDATE_USER_BEFORE).bind(crate::store::sql::micros_f64(at)),
+            Selector::UserClient(client) => base(UPDATE_USER_CLIENT).bind(client),
         };
         let rows = query.fetch_all(tx.conn()).await?;
         let mut revoked = Vec::with_capacity(rows.len());
@@ -348,5 +359,40 @@ impl Revocations {
             }
         }
         grants
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Reason;
+
+    /// The stored values match `grant_revoke_reason_check` (migration `0014`): kn-dev spec p5/09
+    /// C16 adds the two consent reasons.
+    #[test]
+    fn reason_strings() {
+        assert_eq!(Reason::ConsentWithdrawn.as_str(), "consent-withdrawn");
+        assert_eq!(Reason::ConsentMissing.as_str(), "consent-missing");
+        let migration = include_str!("../../migrations/0014_app_consent.sql");
+        for reason in [
+            Reason::SignOut,
+            Reason::RefreshReuse,
+            Reason::CodeReuse,
+            Reason::ClientRevoke,
+            Reason::PasswordChange,
+            Reason::AdminReset,
+            Reason::UserInactive,
+            Reason::TenantInactive,
+            Reason::ClientDeleted,
+            Reason::ClientInactive,
+            Reason::ClientChanged,
+            Reason::AdminRevoke,
+            Reason::GrantLimit,
+            Reason::IdentityUnlinked,
+            Reason::MfaReset,
+            Reason::ConsentWithdrawn,
+            Reason::ConsentMissing,
+        ] {
+            assert!(migration.contains(&format!("'{}'", reason.as_str())), "{reason:?}");
+        }
     }
 }

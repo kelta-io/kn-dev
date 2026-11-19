@@ -583,6 +583,17 @@ fn closed_event(row: &sqlx::postgres::PgRow) -> kn_audit::Result<(Uuid, Option<A
             .transpose()?;
         return Ok((window, event));
     }
+    if crate::consent::audit::is_window_type(&event_type) {
+        let observed: i64 = row.try_get("observed")?;
+        let ends = timestamp(row.try_get("ends_at")?)?;
+        let repeats = u64::try_from(observed - 1).unwrap_or(0);
+        let coalescing = Coalescing::closed(window, ends.to_string(), row.try_get("first_event_id")?, false);
+        let event = crate::consent::audit::closed(row, &event_type, coalescing, repeats)?
+            .id(row.try_get("closed_event_id")?)
+            .at(ends)
+            .build()?;
+        return Ok((window, Some(event)));
+    }
     let reason: Option<String> = row.try_get("reason")?;
     let aggregate: bool = row.try_get("aggregate")?;
     let login: Option<String> = row.try_get("login")?;

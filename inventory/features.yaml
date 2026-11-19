@@ -3962,6 +3962,7 @@
     planned: identity/ — OAuth consent screen for a connected app grant
     planned: slice p5/09 (spec specs/p5/09-consent.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
+    built: slice p5/09 (kn-identity: the consent step on every code path, the consent request and page, I/consent, identity.app_consent, the token endpoint's re-check, I/app-consents list and withdrawal; kn-core: connected-apps.requireConsent and its session rule; kn-shell: the account page core.account.apps).
 
 - id: identity.refresh-rotation
   name: "Refresh-token rotation for the SPA client"

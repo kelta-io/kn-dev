@@ -253,6 +253,45 @@
       "tags": [
         "credential-issuance"
       ]
+    },
+    {
+      "id": "identity.app-consents",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/app-consents",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.app-consent",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/app-consents/*",
+      "methods": [
+        "GET",
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "tags": [
+        "session-only"
+      ],
+      "cors": "upstream",
+      "responseHeaders": "identity"
     }
   ]
 }

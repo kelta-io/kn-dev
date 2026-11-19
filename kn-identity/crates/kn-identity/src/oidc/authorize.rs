@@ -11,7 +11,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::claims::Subject;
-use super::{CODE_MAX_BYTES, CODE_TTL, Code, CodeState, Grant, PENDING_OVERHEAD_BYTES, Pending, code_key, pending_key};
+use super::{Grant, PENDING_OVERHEAD_BYTES, Pending, pending_key};
 use crate::clients::{self, Client};
 use crate::core_client::{CoreError, Principal};
 use crate::keys::Typ;
@@ -31,6 +31,9 @@ pub struct Prompt {
     pub none: bool,
     /// `login` or `select_account`: show the form.
     pub login: bool,
+    /// `consent`: the consent step asks even when the user approved before (kn-dev spec p5/09
+    /// C3); ignored for a client that never asks.
+    pub consent: bool,
 }
 
 /// A checked authorization request.
@@ -228,7 +231,7 @@ pub fn check_with(
             match *value {
                 "none" => prompt.none = true,
                 "login" | "select_account" => prompt.login = true,
-                "consent" => {}
+                "consent" => prompt.consent = true,
                 _ => return Err(fail(&state, "invalid_request", "Unknown prompt value.")),
             }
         }
@@ -319,43 +322,6 @@ pub fn subject_of(principal: &Principal) -> Subject {
         display_name: principal.name().to_owned(),
         email_verified: principal.email_verified,
     }
-}
-
-/// Issues a code for `grant` from `session` and answers the client's redirect URI with `code`,
-/// `state` and `iss`.
-pub async fn issue_code(
-    state: &Identity,
-    ctx: &TenantCtx,
-    grant: &Grant,
-    subject: Subject,
-    session: &Session,
-    session_key: String,
-) -> Result<String, KvError> {
-    let code = random_token();
-    let value = Code {
-        tenant_id: ctx.id(),
-        grant: grant.clone(),
-        subject,
-        auth_time: session.auth_time,
-        public_sid: session.public_sid,
-        // The session's own `acr`: a federated session has none (kn-dev spec p5/06).
-        acr: session.acr.clone().filter(|_| grant.acr_requested),
-        amr: session.amr.clone(),
-        session_key,
-        state: CodeState::Issued,
-        grant_id: None,
-        expires_at: state.clock.now() + CODE_TTL,
-    };
-    state
-        .kv
-        .create(Bucket::Codes, &code_key(&code), &value, CODE_TTL, CODE_MAX_BYTES)
-        .await?;
-    let mut params = vec![("code", code.as_str())];
-    if let Some(s) = grant.state.as_deref() {
-        params.push(("state", s));
-    }
-    params.push(("iss", ctx.issuer.as_str()));
-    Ok(redirect_with(&grant.redirect_uri, &params))
 }
 
 /// `GET I/oauth2/authorize`.
@@ -490,18 +456,24 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
                             Err(_) => return tenant_pages(state, &ctx, headers).await.unavailable(),
                             Ok(None) => {}
                             Ok(Some(session)) => {
-                                return match issue_code(
-                                    state,
-                                    &ctx,
-                                    &request.grant,
-                                    subject_of(&principal),
-                                    &session,
-                                    key,
-                                )
-                                .await
-                                {
+                                let cookie_value = cookie.as_deref().unwrap_or_default();
+                                let input = crate::consent::StepInput {
+                                    grant: &request.grant,
+                                    prompt_none: request.prompt.none,
+                                    prompt_consent: request.prompt.consent,
+                                    max_age: request.max_age,
+                                    session: &session,
+                                    session_key: &key,
+                                    cookie_value,
+                                };
+                                return match crate::consent::step(state, &ctx, subject_of(&principal), input).await {
                                     Ok(location) => found(&location),
-                                    Err(_) => tenant_pages(state, &ctx, headers).await.unavailable(),
+                                    Err(crate::consent::StepError::UnknownClient) => {
+                                        tenant_pages(state, &ctx, headers).await.sign_in_error(NOT_VALID)
+                                    }
+                                    Err(crate::consent::StepError::Unavailable) => {
+                                        tenant_pages(state, &ctx, headers).await.unavailable()
+                                    }
                                 };
                             }
                         }
@@ -546,6 +518,7 @@ async fn run(state: &Identity, slug: &str, method: &Method, uri: &Uri, headers: 
         authorize_url: format!("{}?{raw}", ctx.path("/oauth2/authorize")),
         expires_at: now + pending_ttl,
         prompt_login: request.prompt.login,
+        prompt_consent: request.prompt.consent,
         max_age: request.max_age,
     };
     let max_bytes = values.max_request_bytes() + PENDING_OVERHEAD_BYTES;
@@ -713,7 +686,8 @@ mod tests {
         assert!(p("none").unwrap().prompt.none);
         assert!(p("login").unwrap().prompt.login);
         assert!(p("select_account").unwrap().prompt.login);
-        assert_eq!(p("consent").unwrap().prompt, Prompt::default());
+        assert!(p("consent").unwrap().prompt.consent);
+        assert!(!p("login").unwrap().prompt.consent);
         assert_eq!(error_of(p("none login")), "invalid_request");
         assert_eq!(error_of(p("bogus")), "invalid_request");
     }

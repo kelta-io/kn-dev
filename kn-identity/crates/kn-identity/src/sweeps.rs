@@ -166,14 +166,26 @@ pub async fn end_user(
     reason: Reason,
     list_sessions: bool,
 ) -> Result<Ended, String> {
-    end_user_with(state, tenant, user, cutoff, reason, list_sessions, false).await
+    end_user_with(state, tenant, user, cutoff, reason, list_sessions, Gone::No).await
+}
+
+/// What of a user who is gone the user rule deletes beside ending their access.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gone {
+    /// The user is still there: nothing.
+    No,
+    /// Core answers `404`: the user's app consents (kn-dev spec p5/09 C12).
+    NotFound,
+    /// Anonymized: the app consents and the federated identities (kn-dev spec p5/06).
+    Anonymized,
 }
 
 /// The status of an anonymized user (spec p1/06): only core's anonymization sets it.
 pub const ANONYMIZED: &str = "ANONYMIZED";
 
-/// [`end_user`], and with `delete_links` (an anonymized user, kn-dev spec p5/06 → Federated
-/// identities) the user's federated identities deleted in the same transaction.
+/// [`end_user`], and for a user who is [`Gone`] the user's app consents (kn-dev spec p5/09 C12)
+/// and, when anonymized, federated identities (kn-dev spec p5/06 → Federated identities) deleted
+/// in the same transaction.
 async fn end_user_with(
     state: &Identity,
     tenant: TenantId,
@@ -181,7 +193,7 @@ async fn end_user_with(
     cutoff: Cutoff,
     reason: Reason,
     list_sessions: bool,
-    delete_links: bool,
+    gone: Gone,
 ) -> Result<Ended, String> {
     let mut tx = state
         .db
@@ -217,7 +229,13 @@ async fn end_user_with(
             }
         }
     }
-    let unlinked = if delete_links {
+    if gone != Gone::No {
+        // kn-dev spec p5/09 C12: a user who is gone loses their app consents.
+        crate::store::sql::consent::delete_of_user(&mut tx, user)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let unlinked = if gone == Gone::Anonymized {
         crate::store::sql::federation::delete_all(&mut tx, &lock)
             .await
             .map_err(|e| e.to_string())?
@@ -256,7 +274,11 @@ pub async fn apply_user_rule(
     user: Uuid,
     principal: Result<Principal, CoreError>,
 ) -> Result<Ended, String> {
-    let anonymized = matches!(&principal, Ok(p) if p.status == ANONYMIZED);
+    let gone = match &principal {
+        Err(CoreError::NotFound) => Gone::NotFound,
+        Ok(p) if p.status == ANONYMIZED => Gone::Anonymized,
+        _ => Gone::No,
+    };
     let (cutoff, list) = match principal {
         Err(CoreError::NotFound) => (Cutoff::All, true),
         Err(CoreError::Unavailable(e)) => return Err(e),
@@ -266,7 +288,7 @@ pub async fn apply_user_rule(
             may_predate_a_session(state, p.status_changed_at),
         ),
     };
-    end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, anonymized).await
+    end_user_with(state, tenant, user, cutoff, Reason::UserInactive, list, gone).await
 }
 
 /// Reads `user`'s principal and applies the user rule.

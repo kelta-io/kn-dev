@@ -2857,6 +2857,58 @@
     },
     {
       "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/app-consents",
+      "operationId": "listAppConsents",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields",
+        "page",
+        "sort"
+      ],
+      "familyParameters": [
+        "fields[app-consents]",
+        "page[after]",
+        "page[size]",
+        "sort"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/app-consents.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
+      "path": "/{slug}/app-consents/{id}",
+      "operationId": "getAppConsent",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "fields"
+      ],
+      "familyParameters": [
+        "fields[app-consents]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/app-consents.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/app-consents/{id}",
+      "operationId": "withdrawAppConsent",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/app-consents.yaml"
+    },
+    {
+      "server": "{issuer}",
       "method": "POST",
       "path": "/{slug}/auth/password/change",
       "operationId": "changePassword",

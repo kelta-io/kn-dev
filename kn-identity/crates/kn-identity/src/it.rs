@@ -933,6 +933,7 @@ fn marker_subject(jti: Uuid) -> String {
 }
 
 mod connected_apps;
+mod consent;
 pub(crate) mod delivery;
 mod federation;
 mod logout;

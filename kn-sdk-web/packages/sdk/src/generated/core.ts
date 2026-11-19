@@ -5,7 +5,7 @@
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
  * components: 82e17d339f287ce3ab8b24116eeb7f05d0ec8104195e43351cbcb46addb1d1bf
- * connected-apps: 5336f40e2413361fb77e40f8ff757a9d2d58d870faa30e24031893d4177ebfd7
+ * connected-apps: 11f34cb267313e564349e0611063e26d7fde1ebf26cc7d0e9e956d721eb2ceb2
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
@@ -1003,6 +1003,12 @@ export interface ConnectedAppsAttributes {
    */
   readonly accessTokenTtlSeconds: number | null;
   /**
+   * requireConsent
+   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
+   * @default true
+   */
+  readonly requireConsent: boolean | null;
+  /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
    * @default true
@@ -1091,6 +1097,12 @@ export interface ConnectedAppsCreate {
    */
     readonly accessTokenTtlSeconds?: number | null;
   /**
+   * requireConsent
+   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
+   * @default true
+   */
+    readonly requireConsent?: boolean | null;
+  /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
    * @default true
@@ -1151,6 +1163,12 @@ export interface ConnectedAppsUpdate {
    * @maximum 3600
    */
     readonly accessTokenTtlSeconds?: number | null;
+  /**
+   * requireConsent
+   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
+   * @default true
+   */
+    readonly requireConsent?: boolean | null;
   /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.

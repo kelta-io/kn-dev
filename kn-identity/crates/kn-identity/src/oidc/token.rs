@@ -433,6 +433,15 @@ async fn redeem(
         }
         Err(CoreError::NotFound | CoreError::Unavailable(_)) => return Err(TokenError::Unavailable),
     }
+    // 3a. Consent (kn-dev spec p5/09 C9): an app that requires it holds the user's consent for
+    // every scope of the code, read under the lock, so a withdrawal before this point wins.
+    if client.consent
+        && !crate::consent::consented(&mut tx, user, &client.client_id, &code.grant.scope)
+            .await
+            .map_err(|_| TokenError::Unavailable)?
+    {
+        return Err(INVALID_GRANT);
+    }
     // 4. The grant and its generation-0 token, `iat` on the transaction's clock.
     let issued_at = sql::now(&mut tx).await.map_err(|_| TokenError::Unavailable)?;
     let refresh_token = if client.refresh_tokens {

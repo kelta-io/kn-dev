@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::util::sha256;
 
 pub mod apps;
+pub mod consent;
 pub mod federation;
 pub mod history;
 

@@ -42,6 +42,8 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/federated-identities/{id}",
     "/{slug}/mfa-factors",
     "/{slug}/mfa-factors/{id}",
+    "/{slug}/app-consents",
+    "/{slug}/app-consents/{id}",
 ];
 
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
@@ -152,6 +154,13 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/mfa-factors", Credential::NoBearer),
     ("DELETE", "/{slug}/mfa-factors/{id}", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/mfa-factors/{id}", Credential::NoBearer),
+    ("GET", "/{slug}/consent", Credential::NoBearer),
+    ("POST", "/{slug}/consent", Credential::NoBearer),
+    ("GET", "/{slug}/app-consents", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/app-consents", Credential::NoBearer),
+    ("GET", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
+    ("DELETE", "/{slug}/app-consents/{id}", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/app-consents/{id}", Credential::NoBearer),
 ];
 
 /// The JSON:API routes that take no query parameter.
@@ -164,6 +173,11 @@ static SECRETS_QUERY: Policy = Policy::NONE.filter();
 static GRANTS_QUERY: Policy = Policy::NONE.filter().sort().cursor();
 /// The federated identities list: `filter[user]` (kn-dev spec p5/06 C14).
 static IDENTITIES_QUERY: Policy = Policy::NONE.filter();
+/// The consents list: `sort=-updatedAt`, `page[after]`, `page[size]`, `fields[app-consents]`
+/// (kn-dev spec p5/09 C11); `include` is refused.
+static CONSENTS_QUERY: Policy = Policy::NONE.fields().sort().cursor();
+/// One consent: `fields[app-consents]` (kn-dev spec p5/09 C11).
+static CONSENT_QUERY: Policy = Policy::NONE.fields();
 
 fn table(routes: Routes<AppState>) -> Routes<AppState> {
     routes
@@ -279,6 +293,13 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .options("/{slug}/mfa-factors", preflight::mfa_factors)
         .delete_api("/{slug}/mfa-factors/{id}", &NO_QUERY, crate::mfa::api::delete)
         .options("/{slug}/mfa-factors/{id}", preflight::federated_identity_item)
+        .get("/{slug}/consent", crate::consent::page)
+        .post("/{slug}/consent", crate::consent::decide_post)
+        .get_api("/{slug}/app-consents", &CONSENTS_QUERY, crate::consent::api::list)
+        .options("/{slug}/app-consents", preflight::app_consents)
+        .get_api("/{slug}/app-consents/{id}", &CONSENT_QUERY, crate::consent::api::get)
+        .delete_api("/{slug}/app-consents/{id}", &NO_QUERY, crate::consent::api::delete)
+        .options("/{slug}/app-consents/{id}", preflight::connected_app_item)
         .method_not_allowed_fallback(method_not_allowed)
 }
 
@@ -374,6 +395,7 @@ mod tests {
                         || path.starts_with("/{slug}/connected-app-grants")
                         || *path == "/{slug}/federated-identities"
                         || *path == "/{slug}/mfa-factors"
+                        || *path == "/{slug}/app-consents"
                         || path.ends_with("/{id}")
                     {
                         "GET"

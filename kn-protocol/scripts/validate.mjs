@@ -171,7 +171,7 @@ if (!checkCatalog(catalog)) fail(rel(catalogFile), formatErrors(checkCatalog.err
 const validateEnvelope = ajv.getSchema(envelope.$id)
 const seen = new Set()
 // The semantic rules JSON Schema cannot state (spec p2/11 → Audit event, Coalescing).
-const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued', 'delegated-token.issued', 'connected-app.token-issued', 'connected-app.token-refused', 'password-reset.refused'])
+const COALESCED = new Set(['sign-in.failed', 'claim-link.redeem-failed', 'access.denied', 'vault-credential.read', 'platform-credential.read', 'service-token.issued', 'delegated-token.issued', 'connected-app.token-issued', 'connected-app.token-refused', 'password-reset.refused', 'consent.denied'])
 // kn-dev spec p5/03: a forgot-password refusal names the typed address as `actor.login`, as a failed sign-in does.
 const LOGIN_EVENTS = new Set(['sign-in.failed', 'password-reset.refused'])
 function auditEventProblems(event, entry) {
@@ -188,8 +188,12 @@ function auditEventProblems(event, entry) {
   }
   const window = details?.coalescing
   const wrongPassword = details?.reason === 'wrong-password'
-  if (COALESCED.has(event.eventType) && !wrongPassword && !window) problems.push('a coalesced entry has details.coalescing')
-  if ((!COALESCED.has(event.eventType) || wrongPassword) && window) problems.push('this outcome is individual, never coalesced')
+  // kn-dev spec p5/09 C13: an approval that adds a scope is individual; one that adds none is
+  // coalesced per (app, user).
+  const repeatApproval = event.eventType === 'consent.granted' && (details?.added ?? []).length === 0
+  const coalesced = (COALESCED.has(event.eventType) && !wrongPassword) || repeatApproval
+  if (coalesced && !window) problems.push('a coalesced entry has details.coalescing')
+  if (!coalesced && window) problems.push('this outcome is individual, never coalesced')
   if (window?.phase === 'first' && ('repeats' in details || 'firstEventId' in window)) {
     problems.push('a first event has no repeats and no firstEventId')
   }

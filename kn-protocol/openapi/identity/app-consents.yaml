@@ -1,0 +1,242 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next app consents
+  version: 1.0.0
+  description: |
+    kn-identity's consent routes on the issuer base (kn-dev spec p5/09 C11, C12): the caller's own
+    consents for third-party apps (connected apps with `requireConsent`). A consent is made only
+    by the user's approval on the consent page, so no route creates one. Only a user's code-flow
+    access token (a signed-in session: `amr` `oidc`, no `act`) reads or withdraws; a PAT, a
+    machine token, a connected app's user token and a delegated token are `403`. Another user's
+    consent, another tenant's or an unknown id is `404`. A consent whose app the registry does not
+    know is not served. Every answer is `Cache-Control: no-store`. Documents are
+    `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`.
+paths:
+  /{slug}/app-consents:
+    get:
+      operationId: listAppConsents
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: |
+        The caller's consents, newest first (`sort=-updatedAt`, the only sort; ties by `-id`).
+        Pages by cursor: `page[after]` (the cursor `links.next` carries) and `page[size]` (1–100,
+        default 25); a consent approved again while a client pages may show twice. `include` is
+        `400`: `connectedApp` is core's resource.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - name: sort
+        in: query
+        schema:
+          const: -updatedAt
+      - name: page[after]
+        in: query
+        description: The cursor of the previous page's `links.next`; absent for the first page.
+        schema:
+          type: string
+      - name: page[size]
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 25
+      - $ref: '#/components/parameters/fields'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: One page of consents, with `links` (`self`, `first`, and `next`, null on the last page) and `meta.page.size`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/AppConsentResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_QUERY`: another sort, `include`, `page[number]`, a malformed `page[after]` or a `page[size]` out of range.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+  /{slug}/app-consents/{id}:
+    get:
+      operationId: getAppConsent
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      - $ref: '#/components/parameters/fields'
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The consent.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/AppConsentResource'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Not the caller's consent, or no such consent.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+    delete:
+      operationId: withdrawAppConsent
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: |
+        The withdrawal (kn-dev spec p5/09 C12). In one transaction under the user's lock: the
+        consent goes and every live grant of the user for that app is revoked (the edge's
+        revocation markers, reason `consent-withdrawn`), so the app's access tokens stop within
+        about a second and its refresh tokens end; `consent.withdrawn` is audited with the number
+        of grants revoked. The user's own session and other apps' grants are untouched. The next
+        authorization of the app asks again.
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Withdrawn.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: Not the caller's consent, no such consent, or already withdrawn.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: The database is unavailable.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    fields:
+      name: fields[app-consents]
+      in: query
+      required: false
+      description: A sparse fieldset of `app-consents`' attributes and relationships.
+      schema:
+        type: string
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    AppConsentResource:
+      type: object
+      required:
+      - type
+      - id
+      properties:
+        type:
+          const: app-consents
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          properties:
+            clientId:
+              type: string
+              pattern: ^kca_[0-9a-hjkmnp-tv-z]{26}$
+            appName:
+              type: string
+              description: The app's `displayName`, else its `name`, at read time.
+            scopes:
+              type: array
+              minItems: 1
+              maxItems: 4
+              uniqueItems: true
+              items:
+                enum:
+                - openid
+                - profile
+                - email
+                - api
+            grantedAt:
+              type: string
+              format: date-time
+              description: The first approval.
+            updatedAt:
+              type: string
+              format: date-time
+              description: The last approval.
+        relationships:
+          type: object
+          properties:
+            connectedApp:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - id
+                  properties:
+                    type:
+                      const: connected-apps
+                    id:
+                      type: string
+                      format: uuid
+        links:
+          type: object

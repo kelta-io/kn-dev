@@ -61,7 +61,7 @@ fn field(key: &mut Vec<u8>, value: &[u8]) {
     key.extend_from_slice(value);
 }
 
-fn window_key(tenant: Uuid, event_type: &str, parts: &[&[u8]]) -> Vec<u8> {
+pub(crate) fn window_key(tenant: Uuid, event_type: &str, parts: &[&[u8]]) -> Vec<u8> {
     let mut key = Vec::new();
     field(&mut key, b"connected-app");
     field(&mut key, tenant.as_bytes());
@@ -78,7 +78,7 @@ fn invalid(what: &'static str) -> kn_audit::AuditError {
 
 /// Opens or repeats a window: `true` when this call opened it (the first event is the caller's).
 #[allow(clippy::too_many_arguments, reason = "the window row's columns")]
-async fn open(
+pub(crate) async fn open(
     tx: &mut TenantTx<'_>,
     event_type: &str,
     key: Vec<u8>,
