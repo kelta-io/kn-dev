@@ -1,4 +1,6 @@
-// `kn-observability.request-list` (kn-dev spec p5/17 C26): the tenant's requests, newest first.
+// `kn-observability.request-list` (kn-dev spec p5/17 C26; 1.1.0, spec p5/18 C16: the `route` URL
+// key, sent as `filter[route]`, so an endpoint row opens its requests): the tenant's requests,
+// newest first.
 // Every value is text; the only link is a row's request, by route name, from a validated id.
 import { useApi } from '@kn/sdk/react';
 import type { ModuleComponentProps } from '@kn/shell-api';
@@ -6,12 +8,12 @@ import { useNavigation } from '@kn/shell-api';
 import { useT } from '@kn/ui';
 import { useState } from 'react';
 import { listRequests, type RequestRow } from './api.ts';
+import { METHODS } from './metrics.ts';
 import { Problem, RangeControl } from './RangeControl.tsx';
 import { rangeQuery, useUrlState } from './state.ts';
 import { useList } from './useList.ts';
 
-const KEYS = ['range', 'from', 'to', 'method', 'status', 'path', 'user', 'requestId'] as const;
-const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+const KEYS = ['range', 'from', 'to', 'route', 'method', 'status', 'path', 'user', 'requestId'] as const;
 const STATUSES = ['1xx', '2xx', '3xx', '4xx', '5xx'] as const;
 export const REQUEST_ROUTE = 'kn-observability.request';
 
@@ -20,7 +22,7 @@ export function requestFilters(
   state: Readonly<Record<(typeof KEYS)[number], string>>,
 ): Array<readonly [string, string]> {
   const out = rangeQuery(state.range, state.from, state.to);
-  for (const key of ['method', 'status', 'path', 'user', 'requestId'] as const) {
+  for (const key of ['route', 'method', 'status', 'path', 'user', 'requestId'] as const) {
     if (state[key] !== '') {
       out.push([`filter[${key}]`, state[key]]);
     }
@@ -49,6 +51,14 @@ export function RequestList({ testId }: ModuleComponentProps) {
     <section data-testid={testId}>
       <RangeControl range={state.range} from={state.from} to={state.to} onChange={change} />
       <fieldset>
+        <label>
+          {t('module.kn-observability.filter.route')}
+          <input
+            value={state.route}
+            maxLength={200}
+            onChange={(event) => change({ route: event.target.value.trim() })}
+          />
+        </label>
         <label>
           {t('module.kn-observability.filter.method')}
           <select value={state.method} onChange={(event) => change({ method: event.target.value })}>

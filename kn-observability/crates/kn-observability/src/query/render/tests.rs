@@ -281,3 +281,291 @@ fn oversized_literal_is_refused() {
         .is_ok()
     );
 }
+
+// --- PromQL (kn-dev spec p5/18 C4) ---
+
+mod promql_tests {
+    use super::super::promql::{self, Filters, Function, Label, Quantile, Status};
+    use super::{HOSTILE, scope};
+    use crate::query::QueryError;
+    use crate::scope::TenantScope;
+    use promql_parser::label::MatchOp;
+    use promql_parser::parser::{self, Expr, LabelModifier, VectorSelector};
+
+    /// Every node of `expr`, depth first.
+    fn walk<'a>(expr: &'a Expr, out: &mut Vec<&'a Expr>) {
+        out.push(expr);
+        match expr {
+            Expr::Aggregate(agg) => {
+                walk(&agg.expr, out);
+                if let Some(param) = &agg.param {
+                    walk(param, out);
+                }
+            }
+            Expr::Unary(unary) => walk(&unary.expr, out),
+            Expr::Binary(binary) => {
+                walk(&binary.lhs, out);
+                walk(&binary.rhs, out);
+            }
+            Expr::Paren(paren) => walk(&paren.expr, out),
+            Expr::Subquery(sub) => walk(&sub.expr, out),
+            Expr::Call(call) => {
+                for arg in &call.args.args {
+                    walk(arg, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn selectors<'a>(nodes: &[&'a Expr]) -> Vec<&'a VectorSelector> {
+        nodes
+            .iter()
+            .filter_map(|node| match node {
+                Expr::VectorSelector(vs) => Some(vs),
+                Expr::MatrixSelector(ms) => Some(&ms.vs),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The checks C4 makes of every rendered query, with a real PromQL parser.
+    fn check(query: &str, scope: &TenantScope) {
+        let expr = parser::parse(query).unwrap_or_else(|e| panic!("{e}: {query}"));
+        let mut nodes = Vec::new();
+        walk(&expr, &mut nodes);
+        let tenant = scope.tenant_text();
+        let found = selectors(&nodes);
+        assert!(!found.is_empty(), "{query}");
+        for selector in found {
+            let matchers = &selector.matchers.matchers;
+            assert!(selector.matchers.or_matchers.is_empty(), "{query}");
+            assert!(
+                selector.offset.is_none() && selector.at.is_none(),
+                "{query}"
+            );
+            let first: Vec<&promql_parser::label::Matcher> = matchers
+                .iter()
+                .filter(|m| m.name != "__name__")
+                .take(2)
+                .collect();
+            assert_eq!(first[0].name, promql::TENANT, "{query}");
+            assert!(matches!(first[0].op, MatchOp::Equal), "{query}");
+            assert_eq!(first[0].value, tenant, "{query}");
+            assert_eq!(first[1].name, promql::ENTRY, "{query}");
+            assert_eq!(first[1].value, "true", "{query}");
+            // No other matcher names the tenant.
+            assert_eq!(
+                matchers.iter().filter(|m| m.name == promql::TENANT).count(),
+                1,
+                "{query}"
+            );
+        }
+        for node in &nodes {
+            match node {
+                Expr::Aggregate(agg) => {
+                    assert_eq!(agg.op.to_string(), "sum", "{query}");
+                    match &agg.modifier {
+                        Some(LabelModifier::Include(labels)) => {
+                            assert_eq!(labels.labels[0], promql::TENANT, "{query}");
+                        }
+                        other => panic!("not `sum by (kn_tenant_id, …)`: {other:?} in {query}"),
+                    }
+                }
+                Expr::Call(call) => assert!(
+                    matches!(call.func.name, "rate" | "increase" | "histogram_quantile"),
+                    "{query}"
+                ),
+                Expr::Binary(_) | Expr::Subquery(_) | Expr::Unary(_) => {
+                    panic!("an operator: {query}")
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn rendered(scope: &TenantScope, filters: Filters<'_>) -> Vec<String> {
+        let calls = promql::selector(scope, "traces_spanmetrics_calls_total", filters).unwrap();
+        let bucket = promql::selector(scope, "traces_spanmetrics_latency_bucket", filters).unwrap();
+        let mut out = vec![
+            promql::sum(Function::Increase, &calls, 3600, &[Label::Status]),
+            promql::sum(
+                Function::Increase,
+                &calls,
+                3600,
+                &[Label::Route, Label::Method, Label::Status],
+            ),
+            promql::sum(Function::Rate, &calls, 60, &[]),
+        ];
+        for quantile in Quantile::ALL {
+            out.push(promql::quantile(quantile, &bucket, 60, &[]));
+            out.push(promql::quantile(
+                quantile,
+                &bucket,
+                3600,
+                &[Label::Route, Label::Method],
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn promql_hostile_corpus_keeps_the_tenant_first_in_every_selector() {
+        let scope = scope();
+        for hostile in HOSTILE {
+            for status in [
+                None,
+                Some(Status::Client),
+                Some(Status::Server),
+                Some(Status::Auth),
+                Some(Status::RateLimited),
+            ] {
+                for filters in [
+                    Filters {
+                        route: Some(hostile),
+                        method: None,
+                        status,
+                    },
+                    Filters {
+                        route: None,
+                        method: Some(hostile),
+                        status,
+                    },
+                    Filters {
+                        route: Some(hostile),
+                        method: Some(hostile),
+                        status,
+                    },
+                ] {
+                    for query in rendered(&scope, filters) {
+                        check(&query, &scope);
+                        // The hostile value is one literal of one matcher, nothing else.
+                        let expr = parser::parse(&query).unwrap();
+                        let mut nodes = Vec::new();
+                        walk(&expr, &mut nodes);
+                        for selector in selectors(&nodes) {
+                            let values: Vec<&str> = selector
+                                .matchers
+                                .matchers
+                                .iter()
+                                .filter(|m| m.name == promql::ROUTE || m.name == promql::METHOD)
+                                .map(|m| m.value.as_str())
+                                .collect();
+                            if filters.route.is_some() {
+                                assert!(values.contains(hostile), "{hostile:?}: {query}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn promql_aggregations_keep_the_tenant_label() {
+        let scope = scope();
+        for query in rendered(&scope, Filters::default()) {
+            check(&query, &scope);
+            assert!(
+                query.starts_with("sum by (kn_tenant_id")
+                    || query.starts_with("histogram_quantile("),
+                "{query}"
+            );
+        }
+        let q = promql::quantile(Quantile::P95, "x{a=\"b\"}", 60, &[Label::Route]);
+        assert_eq!(
+            q,
+            "histogram_quantile(0.95, sum by (kn_tenant_id, kn_route, le) (increase(x{a=\"b\"}[60s])))"
+        );
+    }
+
+    #[test]
+    fn promql_has_no_binary_set_or_offset_operators() {
+        let scope = scope();
+        for query in rendered(
+            &scope,
+            Filters {
+                route: Some("core.api"),
+                method: Some("GET"),
+                status: Some(Status::Auth),
+            },
+        ) {
+            check(&query, &scope);
+            for banned in [
+                " or ",
+                " and ",
+                " unless ",
+                " on(",
+                " ignoring(",
+                " offset ",
+                " @ ",
+                "without",
+                "topk",
+                "/",
+                "*",
+                ":]",
+            ] {
+                let outside: String = query.split('"').step_by(2).collect();
+                assert!(!outside.contains(banned), "{banned} in {query}");
+            }
+        }
+    }
+
+    #[test]
+    fn metric_names_are_checked_before_rendering() {
+        let scope = scope();
+        for bad in [
+            "",
+            "1abc",
+            "a{b=\"c\"}",
+            "a b",
+            "x) or vector(1",
+            &"a".repeat(201),
+        ] {
+            assert_eq!(
+                promql::selector(&scope, bad, Filters::default()),
+                Err(QueryError::Failed(crate::query::Backend::Metrics)),
+                "{bad:?}"
+            );
+        }
+        assert!(promql::selector(&scope, "ns:metric_total", Filters::default()).is_ok());
+    }
+
+    #[test]
+    fn own_routes_are_left_out_unless_named() {
+        let scope = scope();
+        let all = promql::selector(&scope, "m", Filters::default()).unwrap();
+        let expr = parser::parse(&all).unwrap();
+        let Expr::VectorSelector(vs) = expr else {
+            panic!("{all}")
+        };
+        let route = vs
+            .matchers
+            .matchers
+            .iter()
+            .find(|m| m.name == promql::ROUTE)
+            .unwrap();
+        match &route.op {
+            MatchOp::NotRe(re) => {
+                assert!(re.is_match("module.kn-observability.metrics-summary"));
+                assert!(!re.is_match("module.kn-observabilityXmetrics"));
+                assert!(!re.is_match("core.api"));
+            }
+            other => panic!("{other:?}"),
+        }
+        let named = promql::selector(
+            &scope,
+            "m",
+            Filters {
+                route: Some("module.kn-observability.requests"),
+                ..Filters::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            named.contains("kn_route=\"module.kn-observability.requests\""),
+            "{named}"
+        );
+        assert!(!named.contains("!~"), "{named}");
+    }
+}

@@ -3,7 +3,10 @@
 
 use super::params::{self, Refusal};
 use super::*;
-use crate::query::{Cursor, LogFilter, Page, RequestFilter, StatusFilter};
+use crate::query::{
+    Cursor, EndpointFilter, EndpointsAnswer, LogFilter, MetricFilter, MetricSeries, MetricSummary,
+    Page, Point, Quantile, RequestFilter, SeriesAnswer, SeriesFilter, SeriesMetric, StatusFilter,
+};
 use crate::test_support::{Harness, settings, version_files};
 use futures::future::BoxFuture;
 use http::Method;
@@ -263,6 +266,104 @@ impl TelemetryQuery for Fixed {
             Backend::Logs,
         ))))
     }
+
+    fn metric_summary<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a MetricFilter,
+    ) -> BoxFuture<'a, Result<MetricSummary, QueryError>> {
+        self.scopes.lock().unwrap().push(*scope);
+        let mut counts = Counts::default();
+        counts.add(200, 8);
+        counts.add(401, 2);
+        let result = match &self.fail {
+            Some(error) => Err(error.clone()),
+            None => Ok(MetricSummary {
+                range: filter.range,
+                counts,
+                latency: LatencyMs {
+                    avg: Some(12.5),
+                    p50: Some(10.0),
+                    p95: None,
+                    p99: None,
+                },
+            }),
+        };
+        Box::pin(std::future::ready(result))
+    }
+
+    fn metric_series<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a SeriesFilter,
+    ) -> BoxFuture<'a, Result<SeriesAnswer, QueryError>> {
+        self.scopes.lock().unwrap().push(*scope);
+        let quantiles: Vec<Option<Quantile>> = if filter.quantiles.is_empty() {
+            vec![None]
+        } else {
+            filter.quantiles.iter().copied().map(Some).collect()
+        };
+        let series = quantiles
+            .into_iter()
+            .map(|quantile| MetricSeries {
+                metric: filter.metric,
+                quantile,
+                step_seconds: filter.step_seconds,
+                points: vec![
+                    Point {
+                        at: filter.base.range.from,
+                        value: Some(1.0),
+                    },
+                    Point {
+                        at: filter.base.range.to,
+                        value: None,
+                    },
+                ],
+            })
+            .collect();
+        Box::pin(std::future::ready(Ok(SeriesAnswer {
+            range: filter.base.range,
+            series,
+        })))
+    }
+
+    fn metric_endpoints<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a EndpointFilter,
+    ) -> BoxFuture<'a, Result<EndpointsAnswer, QueryError>> {
+        self.scopes.lock().unwrap().push(*scope);
+        let rows = vec![
+            endpoint(Some("core.api"), "GET", &[(200, 10)], Some(5.0)),
+            endpoint(Some("core.api"), "POST", &[(200, 1), (500, 3)], Some(50.0)),
+            endpoint(None, "_OTHER", &[(401, 2)], None),
+        ];
+        Box::pin(std::future::ready(Ok(EndpointsAnswer {
+            range: filter.base.range,
+            rows,
+        })))
+    }
+}
+
+fn endpoint(
+    route: Option<&str>,
+    method: &str,
+    statuses: &[(u16, u64)],
+    p95: Option<f64>,
+) -> EndpointRow {
+    let mut counts = Counts::default();
+    for (status, n) in statuses {
+        counts.add(*status, *n);
+    }
+    EndpointRow {
+        route: route.map(str::to_owned),
+        method: method.to_owned(),
+        counts,
+        latency: LatencyMs {
+            p95,
+            ..LatencyMs::default()
+        },
+    }
 }
 
 async fn call(
@@ -395,5 +496,372 @@ async fn backend_failures_answer_424_with_their_backend() {
         assert_eq!(status, StatusCode::FAILED_DEPENDENCY);
         assert_eq!(body["errors"][0]["code"], code);
         assert_eq!(body["errors"][0]["meta"]["backend"], "traces");
+    }
+}
+
+fn series(list: &[(&str, &str)]) -> Result<SeriesFilter, Refusal> {
+    params::metric_series(&pairs(list), now(), 720, 60)
+}
+
+/// Spec p5/18 C8, C10: every metrics parameter is parsed before the port; R14's unknown metric
+/// and every hostile value are refused at their parameter.
+#[test]
+fn metric_filters_parse_and_refuse() {
+    let summary = params::metric_summary(&pairs(&[]), now(), 720).unwrap();
+    assert_eq!(summary.range.to, now());
+    assert_eq!(summary.route, None);
+    let summary = params::metric_summary(
+        &pairs(&[("filter[route]", "core.api"), ("filter[method]", "_OTHER")]),
+        now(),
+        720,
+    )
+    .unwrap();
+    assert_eq!(summary.route.as_deref(), Some("core.api"));
+    assert_eq!(summary.method.as_deref(), Some("_OTHER"));
+    for name in ["filter[tenant]", "metric", "step", "filter[metric]", "sort"] {
+        refused_at(
+            params::metric_summary(&pairs(&[(name, "x")]), now(), 720),
+            "INVALID_QUERY",
+            name,
+        );
+    }
+    refused_at(
+        params::metric_summary(
+            &pairs(&[("filter[from]", "2025-01-01T00:00:00Z")]),
+            now(),
+            720,
+        ),
+        "RANGE_TOO_LONG",
+        "filter[from]",
+    );
+
+    let latency = series(&[("filter[metric]", "latency")]).unwrap();
+    assert_eq!(latency.quantiles, Quantile::ALL);
+    let one = series(&[
+        ("filter[metric]", "latency"),
+        ("filter[quantile]", "p99,p50,p99"),
+    ])
+    .unwrap();
+    assert_eq!(one.quantiles, [Quantile::P50, Quantile::P99]);
+    assert!(
+        series(&[("filter[metric]", "requests")])
+            .unwrap()
+            .quantiles
+            .is_empty()
+    );
+    for metric in SeriesMetric::ALL {
+        assert_eq!(
+            series(&[("filter[metric]", metric.as_str())])
+                .unwrap()
+                .metric,
+            metric
+        );
+    }
+    refused_at(series(&[]), "INVALID_FILTER", "filter[metric]");
+    for (name, value) in [
+        ("filter[metric]", "active_requests"),
+        ("filter[metric]", "up"),
+        ("filter[metric]", ""),
+        ("filter[route]", "core.api\"} or vector(1) #"),
+        ("filter[route]", "core.api\",kn_tenant_id!=\""),
+        ("filter[method]", "GET|POST"),
+        ("filter[method]", "GET\"} or {"),
+        ("filter[method]", "other"),
+        ("filter[step]", "1m])) or sum(rate(x[1m"),
+        ("filter[step]", "+300"),
+        ("filter[step]", "86401"),
+        ("filter[quantile]", "0.5) or vector(1"),
+        ("filter[quantile]", "p90"),
+        ("filter[quantile]", ""),
+    ] {
+        let list = if name == "filter[metric]" {
+            vec![(name, value)]
+        } else {
+            vec![("filter[metric]", "latency"), (name, value)]
+        };
+        refused_at(series(&list), "INVALID_FILTER", name);
+    }
+    refused_at(
+        series(&[("filter[metric]", "requests"), ("filter[quantile]", "p50")]),
+        "INVALID_FILTER",
+        "filter[quantile]",
+    );
+
+    let endpoints = params::metric_endpoints(&pairs(&[]), now(), 720).unwrap();
+    assert_eq!(endpoints.size, 20);
+    assert!(!endpoints.has_errors);
+    assert_eq!(
+        endpoints.sort,
+        params::Sort {
+            key: params::SortKey::Requests,
+            descending: true
+        }
+    );
+    for value in ["tenant", "-startedAt", "requests,p95", "--p95", ""] {
+        refused_at(
+            params::metric_endpoints(&pairs(&[("sort", value)]), now(), 720),
+            "INVALID_QUERY",
+            "sort",
+        );
+    }
+    for (name, value) in [
+        ("filter[hasErrors]", "yes"),
+        ("page[size]", "0"),
+        ("page[size]", "101"),
+    ] {
+        refused_at(
+            params::metric_endpoints(&pairs(&[(name, value)]), now(), 720),
+            "INVALID_FILTER",
+            name,
+        );
+    }
+}
+
+/// R3, C8: the default step is the smallest of the ladder with at most 360 points.
+#[test]
+fn default_step_follows_the_ladder() {
+    let step = |hours: &str, min: u64| {
+        let from = now()
+            .checked_sub(jiff::SignedDuration::from_hours(hours.parse().unwrap()))
+            .unwrap()
+            .to_string();
+        params::metric_series(
+            &pairs(&[("filter[metric]", "requests"), ("filter[from]", &from)]),
+            now(),
+            8784,
+            min,
+        )
+        .unwrap()
+        .step_seconds
+    };
+    assert_eq!(step("1", 60), 60);
+    assert_eq!(step("6", 60), 60);
+    assert_eq!(step("24", 60), 300);
+    assert_eq!(step("168", 60), 1800);
+    assert_eq!(step("720", 60), 7200);
+    assert_eq!(step("8784", 60), 86_400);
+    assert_eq!(step("1", 120), 300, "never below the minimum step");
+}
+
+/// C8: a step below the minimum or with more than 1000 points is `STEP_TOO_SMALL` with the
+/// smallest step the range allows.
+#[test]
+fn step_too_small_and_too_many_points() {
+    let day = now()
+        .checked_sub(jiff::SignedDuration::from_hours(24))
+        .unwrap()
+        .to_string();
+    let with = |step: &str| {
+        series(&[
+            ("filter[metric]", "requests"),
+            ("filter[from]", &day),
+            ("filter[step]", step),
+        ])
+    };
+    for step in ["1", "0", "59", "60"] {
+        let refusal = with(step).unwrap_err();
+        assert_eq!(
+            (refusal.code, refusal.parameter.as_str()),
+            ("STEP_TOO_SMALL", "filter[step]")
+        );
+        assert_eq!(
+            refusal.meta,
+            vec![("minStepSeconds".to_owned(), Value::from(87))]
+        );
+    }
+    assert_eq!(with("87").unwrap().step_seconds, 87);
+    assert_eq!(with("300").unwrap().step_seconds, 300);
+    let hour = series(&[("filter[metric]", "requests"), ("filter[step]", "30")]).unwrap_err();
+    assert_eq!(
+        hour.meta,
+        vec![("minStepSeconds".to_owned(), Value::from(60))]
+    );
+}
+
+/// C8: sort by any column, a null last both ways, ties by route then method.
+#[test]
+fn endpoint_sort_and_ties() {
+    let rows = || {
+        vec![
+            endpoint(Some("b"), "GET", &[(200, 5)], Some(9.0)),
+            endpoint(Some("a"), "POST", &[(200, 5)], None),
+            endpoint(Some("a"), "GET", &[(200, 5), (500, 1)], Some(1.0)),
+            endpoint(None, "GET", &[(404, 2)], Some(9.0)),
+        ]
+    };
+    let order = |key, descending| {
+        let mut rows = rows();
+        sort_endpoints(&mut rows, Sort { key, descending });
+        rows.iter()
+            .map(|row| format!("{} {}", row.method, row.route.as_deref().unwrap_or("-")))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        order(SortKey::Requests, true),
+        ["GET a", "POST a", "GET b", "GET -"]
+    );
+    assert_eq!(
+        order(SortKey::P95, true),
+        ["GET -", "GET b", "GET a", "POST a"]
+    );
+    assert_eq!(
+        order(SortKey::P95, false),
+        ["GET a", "GET -", "GET b", "POST a"]
+    );
+    assert_eq!(
+        order(SortKey::Errors, true),
+        ["GET -", "GET a", "POST a", "GET b"]
+    );
+    assert_eq!(
+        order(SortKey::Route, false),
+        ["GET a", "POST a", "GET b", "GET -"]
+    );
+    assert_eq!(
+        order(SortKey::Route, true),
+        ["GET b", "GET a", "POST a", "GET -"]
+    );
+}
+
+/// Spec p5/18 C1: the request log's `filter[method]` takes `_OTHER`, so an `_OTHER` endpoint row
+/// opens its requests.
+#[test]
+fn other_method_is_a_request_filter() {
+    let parsed = requests(&[("filter[method]", "_OTHER")]).unwrap();
+    assert_eq!(parsed.filter.method.as_deref(), Some("_OTHER"));
+    refused_at(
+        requests(&[("filter[method]", "OTHER")]),
+        "INVALID_FILTER",
+        "filter[method]",
+    );
+}
+
+#[tokio::test]
+async fn metric_routes_answer_json_api() {
+    let harness = Harness::start().await;
+    let fixed = Arc::new(Fixed::default());
+    let module = Api::new(fixed.clone(), settings(&[]).await)
+        .register(harness.builder(version_files()))
+        .build()
+        .unwrap();
+    let router = module.router();
+
+    let (status, body) = call(&harness, &router, METRICS_SUMMARY, "/metrics/summary").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let violations = kn_jsonapi::check::document(&body);
+    assert!(violations.is_empty(), "{violations:?} {body}");
+    assert_eq!(body["data"]["type"], "metric-summaries");
+    assert_eq!(body["data"]["id"], "summary");
+    let attributes = &body["data"]["attributes"];
+    assert_eq!(attributes["requests"], 10);
+    assert_eq!(attributes["clientErrors"], 2);
+    assert_eq!(attributes["authFailures"], 2);
+    assert_eq!(attributes["errorRate"], 0.2);
+    assert_eq!(
+        attributes["latencyMs"],
+        json!({"avg": 12.5, "p50": 10.0, "p95": null, "p99": null})
+    );
+    assert_eq!(body["meta"]["sampleRatio"], 1.0);
+    let iso = |v: &Value| v.as_str().unwrap().len() == 20 && v.as_str().unwrap().ends_with('Z');
+    assert!(
+        iso(&body["meta"]["from"]) && iso(&body["meta"]["to"]),
+        "{body}"
+    );
+
+    let (status, body) = call(
+        &harness,
+        &router,
+        METRICS_SERIES,
+        "/metrics/series?filter%5Bmetric%5D=latency&filter%5Bquantile%5D=p95",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(kn_jsonapi::check::document(&body).is_empty(), "{body}");
+    assert_eq!(body["data"][0]["id"], "latency.p95");
+    assert_eq!(body["data"][0]["attributes"]["unit"], "ms");
+    assert_eq!(body["data"][0]["attributes"]["stepSeconds"], 60);
+    assert_eq!(
+        body["data"][0]["attributes"]["points"][1]["value"],
+        Value::Null
+    );
+
+    let (status, body) = call(
+        &harness,
+        &router,
+        METRICS_ENDPOINTS,
+        "/metrics/endpoints?filter%5BhasErrors%5D=true&sort=-errors&page%5Bsize%5D=1",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(kn_jsonapi::check::document(&body).is_empty(), "{body}");
+    assert_eq!(body["meta"]["total"], 2);
+    let rows = body["data"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["type"], "metric-endpoints");
+    assert_eq!(rows[0]["id"], "POST core.api");
+    assert_eq!(rows[0]["attributes"]["statuses"], json!({"500": 3}));
+    assert_eq!(rows[0]["attributes"]["serverErrors"], 3);
+
+    let (status, body) = call(
+        &harness,
+        &router,
+        METRICS_SERIES,
+        "/metrics/series?filter%5Bmetric%5D=up",
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["errors"][0]["source"]["parameter"], "filter[metric]");
+    let scopes = fixed.scopes.lock().unwrap();
+    assert_eq!(scopes.len(), 3, "refused calls never reach the port");
+    assert!(
+        scopes
+            .iter()
+            .all(|scope| scope.tenant() == harness.platform.tenant_id())
+    );
+}
+
+#[tokio::test]
+async fn metric_failures_answer_424_with_the_metrics_backend() {
+    let harness = Harness::start().await;
+    for (error, code, reason) in [
+        (
+            QueryError::Unavailable(Backend::Metrics),
+            "TELEMETRY_UNAVAILABLE",
+            None,
+        ),
+        (
+            QueryError::TooLarge(Backend::Metrics),
+            "TELEMETRY_ANSWER_TOO_LARGE",
+            None,
+        ),
+        (
+            QueryError::Failed(Backend::Metrics),
+            "TELEMETRY_QUERY_FAILED",
+            None,
+        ),
+        (
+            QueryError::MetricMissing,
+            "TELEMETRY_QUERY_FAILED",
+            Some("metric-missing"),
+        ),
+    ] {
+        let fixed = Arc::new(Fixed {
+            fail: Some(error),
+            ..Fixed::default()
+        });
+        let module = Api::new(fixed, settings(&[]).await)
+            .register(harness.builder(version_files()))
+            .build()
+            .unwrap();
+        let (status, body) = call(
+            &harness,
+            &module.router(),
+            METRICS_SUMMARY,
+            "/metrics/summary",
+        )
+        .await;
+        assert_eq!(status, StatusCode::FAILED_DEPENDENCY);
+        assert_eq!(body["errors"][0]["code"], code);
+        assert_eq!(body["errors"][0]["meta"]["backend"], "metrics");
+        assert_eq!(body["errors"][0]["meta"]["reason"].as_str(), reason);
     }
 }

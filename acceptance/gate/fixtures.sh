@@ -51,8 +51,9 @@
 # (compose/mailpit-relay.yaml), and `keycloak:8443` there too, so core's discovery and
 # kn-identity's federation calls reach the test IdP (compose/keycloak.yaml, spec p5/06);
 # stack-origin.sh with KN_PHASE=5 also points
-# `observability.traces.query-url` and `observability.logs.query-url` at the telemetry backends
-# (compose/lgtm.yaml, spec p5/17 C32).
+# `observability.traces.query-url`, `observability.logs.query-url` and
+# `observability.metrics.query-url` at the telemetry backends (compose/lgtm.yaml, spec p5/17 C32,
+# p5/18 C19).
 #
 # Every password is random (16 bytes of /dev/urandom). The file is written once, at the end; a
 # failed step leaves no file and exits 1.

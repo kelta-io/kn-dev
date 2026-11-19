@@ -1,0 +1,85 @@
+{
+  "key": "kn-observability.metric-chart",
+  "displayName": "Metrics chart",
+  "description": "One metric's time series over the page's range, drawn as inline SVG with a gap for a step without data, and its values as an accessible table.",
+  "category": "monitoring",
+  "icon": null,
+  "version": "1.0.0",
+  "placements": ["view"],
+  "bundle": null,
+  "authorPermission": null,
+  "codeExport": null,
+  "propsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "metric": {
+        "title": "Metric",
+        "type": "string",
+        "enum": ["requests", "client-errors", "server-errors", "auth-failures", "rate-limited", "latency"],
+        "default": "requests",
+        "x-kn-order": 0
+      },
+      "quantiles": {
+        "title": "Latency quantiles",
+        "description": "For the latency metric only.",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["p50", "p95", "p99"]
+        },
+        "minItems": 1,
+        "uniqueItems": true,
+        "default": ["p50", "p95", "p99"],
+        "x-kn-order": 1
+      },
+      "kind": {
+        "title": "Kind",
+        "type": "string",
+        "enum": ["line", "area", "bar"],
+        "default": "line",
+        "x-kn-order": 2
+      },
+      "title": {
+        "title": "Title",
+        "type": "string",
+        "maxLength": 200,
+        "x-kn-bindable": true,
+        "x-kn-order": 3
+      }
+    }
+  },
+  "events": [],
+  "slots": [],
+  "testIds": {
+    "root": null,
+    "parts": [
+      {
+        "id": "kn-observability-empty",
+        "description": "Shown when the range has no data points."
+      },
+      {
+        "id": "kn-observability-error",
+        "description": "Shown when the query failed for another reason."
+      },
+      {
+        "id": "kn-observability-metric-chart",
+        "description": "The chart's figure; its data-metric attribute names the metric."
+      },
+      {
+        "id": "kn-observability-unavailable",
+        "description": "Shown when the metrics store is unavailable or refused the query (any 424), distinct from empty."
+      }
+    ]
+  },
+  "a11y": {
+    "pattern": "img",
+    "keyboard": [
+      {
+        "keys": "Enter, Space",
+        "action": "Expands the table of the step's values."
+      }
+    ],
+    "notes": "The SVG is role img with the title as its label; every value is a text node, in the SVG and in the table; no link."
+  }
+}

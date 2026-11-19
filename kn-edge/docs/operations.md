@@ -429,7 +429,9 @@ best-effort: a denial answers the same whatever happens to its report, and its l
 - **The entry span** (kn-dev spec p5/17 C2): one `edge.request` span per request, the request
   log's row. Attributes: `kn.entry = true`, `kn.request.id` (the `X-Request-Id` the edge set),
   `url.path` (the path only, never the query, at most 2048 bytes), `kn.route`,
-  `http.request.method`, `http.response.status_code`, `upstream`, `amr`, `actor`, and the tenant
+  `http.request.method` (kn-dev spec p5/18 C1: a standard method or `_OTHER`, never the raw
+  method, `kn_edge_core::metrics::span_method`; it is a span metrics dimension),
+  `http.response.status_code`, `upstream`, `amr`, `actor`, and the tenant
   the edge's own route plan resolved, through `kn_telemetry::tenant::record` (never a header):
   every answer after the tenant resolved carries it, the edge's own `401`, `403`, `404`, `413` and
   `429` too. `kn.user.id` is the user of a token the edge verified for that tenant. The pipeline

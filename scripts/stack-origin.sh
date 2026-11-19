@@ -52,8 +52,9 @@
 #                    and `keycloak:8443` in net.egress.allowed-hosts, so core's discovery and
 #                    kn-identity's federation calls reach the test IdP (compose/keycloak.yaml,
 #                    spec p5/06), and the telemetry backends' URLs `observability.traces.query-url`
-#                    (http://lgtm:3200) and `observability.logs.query-url` (http://lgtm:3100)
-#                    (compose/lgtm.yaml, spec p5/17 C32).
+#                    (http://lgtm:3200), `observability.logs.query-url` (http://lgtm:3100) and
+#                    `observability.metrics.query-url` (http://lgtm:9090) (compose/lgtm.yaml,
+#                    spec p5/17 C32, p5/18 C19).
 #
 # Needs bash 4.4+, curl, jq, openssl, GNU sed.
 set -euo pipefail
@@ -320,10 +321,12 @@ if ((KN_PHASE >= 5)); then
   add_to_list notify.feedback.ses.cert-subjects sns-fixture
 fi
 
-# The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32):
-# kn-observability reads Tempo and Loki there. A value that already holds the URL is not written.
+# The telemetry backends of the Phase 5 test stacks (compose/lgtm.yaml, spec p5/17 C32, p5/18
+# C19): kn-observability reads Tempo, Loki and Prometheus there. A value that already holds the URL
+# is not written.
 if ((KN_PHASE >= 5)); then
-  for pair in 'observability.traces.query-url=http://lgtm:3200' 'observability.logs.query-url=http://lgtm:3100'; do
+  for pair in 'observability.traces.query-url=http://lgtm:3200' 'observability.logs.query-url=http://lgtm:3100' \
+    'observability.metrics.query-url=http://lgtm:9090'; do
     key="${pair%%=*}"
     url="${pair#*=}"
     read_setting "$key" "$WORK/telemetry"

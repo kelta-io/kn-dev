@@ -19,13 +19,14 @@ use tracing::field::Empty;
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 /// A new entry span for a request to `target` (the raw request target: only its path is
-/// recorded). Its other fields are recorded as the request goes.
+/// recorded). The method is bounded ([`kn_edge_core::metrics::span_method`], kn-dev spec p5/18
+/// C1). Its other fields are recorded as the request goes.
 pub(crate) fn request_span(method: &str, target: &[u8]) -> Span {
     tracing::info_span!(
         "edge.request",
         otel.kind = "server",
         kn.entry = true,
-        http.request.method = method,
+        http.request.method = kn_edge_core::metrics::span_method(method),
         url.path = %path_of(target),
         kn.request.id = Empty,
         kn.route = Empty,
@@ -212,6 +213,33 @@ mod tests {
         });
         assert_eq!(traced.tenant("edge.request"), None);
         assert_eq!(traced.attribute("edge.request", "kn.user.id"), None);
+    }
+
+    /// kn-dev spec p5/18 C1: a standard method as is, any other as `_OTHER`, never the raw token.
+    #[test]
+    fn entry_span_method_is_standard_or_other() {
+        for (method, recorded) in [
+            ("GET", "GET"),
+            ("HEAD", "HEAD"),
+            ("POST", "POST"),
+            ("PUT", "PUT"),
+            ("PATCH", "PATCH"),
+            ("DELETE", "DELETE"),
+            ("OPTIONS", "OPTIONS"),
+            ("PROPFIND", "_OTHER"),
+            ("get", "_OTHER"),
+            ("X-ATTACKER-1234", "_OTHER"),
+        ] {
+            let traced = kn_telemetry::testing::Traced::new();
+            tracing::dispatcher::with_default(traced.dispatch(), || {
+                drop(request_span(method, b"/acme/api/users"));
+            });
+            assert_eq!(
+                traced.attribute("edge.request", "http.request.method").as_deref(),
+                Some(recorded),
+                "{method}"
+            );
+        }
     }
 
     #[test]

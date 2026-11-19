@@ -7,10 +7,18 @@
 #              (the test overlays' OTEL_EXPORTER_OTLP_ENDPOINT). The ingest boundary (spec C33):
 #              only the platform's own processes get the endpoint, and it is reachable on the
 #              stack's network only.
-#   Tempo      http://lgtm:3200 (`observability.traces.query-url`)
+#   Tempo      http://lgtm:3200 (`observability.traces.query-url`). Its config is
+#              compose/lgtm/tempo.yaml (a security path, spec p5/18 C2): the span metrics
+#              generator derives per-tenant request counts and latency from entry spans only and
+#              writes them to the image's Prometheus.
 #   Loki       http://lgtm:3100 (`observability.logs.query-url`)
-#              acceptance/gate/fixtures.sh and scripts/stack-origin.sh with KN_PHASE=5 write both
-#              settings. No port is published.
+#   Prometheus http://lgtm:9090 (`observability.metrics.query-url`, spec p5/18 C19): the metrics
+#              store. Its remote-write endpoint takes the generator's span metrics; the platform
+#              services' own OTLP metrics reach it too, through the image's collector, and carry
+#              no tenant label (spec p5/17 C8). Only the stack's network reaches it (spec p5/18
+#              C23).
+#              acceptance/gate/fixtures.sh and scripts/stack-origin.sh with KN_PHASE=5 write the
+#              three settings. No port is published.
 #
 # The image is distribution.yaml `infrastructure.lgtm`, by digest.
 x-kn-phase: 5
@@ -18,9 +26,19 @@ x-kn-phase: 5
 services:
   lgtm:
     image: grafana/otel-lgtm:0.39.0@sha256:4c8056c9c05fcb3c8fd93800e85334bfd79b4d0271b47a54a121a64af41fe1fe
+    configs:
+      - source: lgtm-tempo
+        target: /otel-lgtm/tempo-config.yaml
+        mode: 0444
     healthcheck:
-      # Tempo's and Loki's own readiness, on the image's own curl.
-      test: [CMD-SHELL, "curl -sf http://127.0.0.1:3200/ready && curl -sf http://127.0.0.1:3100/ready"]
+      # Tempo's, Loki's and Prometheus's own readiness, on the image's own curl.
+      test:
+        - CMD-SHELL
+        - curl -sf http://127.0.0.1:3200/ready && curl -sf http://127.0.0.1:3100/ready && curl -sf http://127.0.0.1:9090/-/ready
       interval: 3s
       timeout: 3s
       retries: 60
+
+configs:
+  lgtm-tempo:
+    file: ./lgtm/tempo.yaml

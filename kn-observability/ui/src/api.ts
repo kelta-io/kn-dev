@@ -77,17 +77,24 @@ export type Answer<T> =
   | { readonly kind: 'ok'; readonly value: T }
   | { readonly kind: 'not-found' }
   | { readonly kind: 'unavailable' }
-  | { readonly kind: 'failed'; readonly code: string | undefined };
+  | {
+      readonly kind: 'failed';
+      readonly code: string | undefined;
+      /** The answer's HTTP status (0 when the call threw). */
+      readonly status?: number;
+      /** `meta.maxHours` of a `400 RANGE_TOO_LONG` (spec p5/18 C8). */
+      readonly maxHours?: number;
+    };
 
-type Json = Readonly<Record<string, unknown>>;
+export type Json = Readonly<Record<string, unknown>>;
 
-const isObject = (value: unknown): value is Json =>
+export const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const textOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 const num = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
-const record = (value: unknown): Json => (isObject(value) ? value : {});
-const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+export const record = (value: unknown): Json => (isObject(value) ? value : {});
+export const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
 
 function requestRow(id: unknown, attributes: Json): RequestRow | undefined {
   const trace = traceId(attributes.traceId);
@@ -154,7 +161,13 @@ function errorCode(document: Json): string | undefined {
   return isObject(first) && typeof first.code === 'string' ? first.code : undefined;
 }
 
-async function call(
+/** `meta.maxHours` of the first error, when it is a positive integer. */
+function errorMaxHours(document: Json): number | undefined {
+  const value = record(record(list(document.errors)[0]).meta).maxHours;
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+export async function call(
   api: ApiClient,
   path: string,
   query: ReadonlyArray<readonly [string, string]>,
@@ -183,7 +196,10 @@ async function call(
   if (answer.status === 424 && code === 'TELEMETRY_UNAVAILABLE') {
     return { kind: 'unavailable' };
   }
-  return { kind: 'failed', code };
+  const maxHours = errorMaxHours(document);
+  return maxHours === undefined
+    ? { kind: 'failed', code, status: answer.status }
+    : { kind: 'failed', code, status: answer.status, maxHours };
 }
 
 function page<T>(document: Json, row: (id: unknown, attributes: Json) => T | undefined): Page<T> {

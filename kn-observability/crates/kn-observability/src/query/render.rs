@@ -1,11 +1,15 @@
-//! TraceQL and LogQL, built from a small AST, never concatenated from caller text (kn-dev spec
-//! p5/17 C14). **Security path** (rule 10).
+//! TraceQL, LogQL and PromQL, built from a small AST, never concatenated from caller text
+//! (kn-dev spec p5/17 C14, p5/18 C4). **Security path** (rule 10).
 //!
 //! - **TraceQL:** one span selector whose first two conjuncts are always `kn.entry` and the
 //!   scope's tenant; every filter is a further `&&` conjunct of a typed comparison. The only
 //!   pipeline stage is `select(...)` of fixed attribute names.
 //! - **LogQL:** the operator's stream selector (a guarded platform setting), then the scope's
 //!   tenant as the first pipeline stage and `kn.visible` as the second; filters follow.
+//! - **PromQL:** every vector selector is `<metric>{kn_tenant_id="<tenant>", kn_entry="true",
+//!   <route matcher>, <filters>}`, the tenant and entry matchers always first; every aggregation
+//!   is `sum by (kn_tenant_id, …)` of a fixed label list; the only functions are `rate`,
+//!   `increase` and `histogram_quantile` of a fixed quantile ([`promql`]).
 //! - **Literals:** every caller string is a double-quoted literal with `\`, `"` and every
 //!   control character escaped; a path is a regex literal with every metacharacter escaped
 //!   first. A literal over [`MAX_LITERAL_BYTES`] once rendered is refused.
@@ -282,6 +286,216 @@ pub fn logql(scope: &TenantScope, selector: &str, stages: &[Stage]) -> Result<St
         }
     }
     Ok(out)
+}
+
+/// PromQL (kn-dev spec p5/18 C4): built from typed parts only.
+pub mod promql {
+    use super::{MAX_LITERAL_BYTES, quote};
+    use crate::query::QueryError;
+    use crate::scope::TenantScope;
+    use crate::settings::metric_name_ok;
+
+    /// The label of the span metrics' tenant dimension.
+    pub const TENANT: &str = kn_telemetry::tenant::LOKI_ATTRIBUTE;
+    /// `kn.entry` as a label.
+    pub const ENTRY: &str = "kn_entry";
+    /// `kn.route` as a label.
+    pub const ROUTE: &str = "kn_route";
+    /// `http.request.method` as a label.
+    pub const METHOD: &str = "http_request_method";
+    /// `http.response.status_code` as a label.
+    pub const STATUS: &str = "http_response_status_code";
+    /// A histogram bucket's bound.
+    pub const LE: &str = "le";
+    /// The regex of kn-observability's own route ids (spec p5/17 C13's rule), as a PromQL
+    /// literal's escaped text: `module\\.kn-observability\\..*`, the regex `module\.kn-observability\..*`.
+    pub const OWN_ROUTES: &str = "module\\\\.kn-observability\\\\..*";
+
+    /// A label an aggregation keeps, besides the tenant.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Label {
+        /// `kn_route`.
+        Route,
+        /// `http_request_method`.
+        Method,
+        /// `http_response_status_code`.
+        Status,
+        /// `le`.
+        Le,
+    }
+
+    impl Label {
+        fn as_str(self) -> &'static str {
+            match self {
+                Self::Route => ROUTE,
+                Self::Method => METHOD,
+                Self::Status => STATUS,
+                Self::Le => LE,
+            }
+        }
+    }
+
+    /// A status class matcher, written from the parsed class, never from caller text.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Status {
+        /// `=~"4.."`.
+        Client,
+        /// `=~"5.."`.
+        Server,
+        /// `=~"401|403"`.
+        Auth,
+        /// `="429"`.
+        RateLimited,
+    }
+
+    impl Status {
+        fn matcher(self) -> &'static str {
+            match self {
+                Self::Client => "=~\"4..\"",
+                Self::Server => "=~\"5..\"",
+                Self::Auth => "=~\"401|403\"",
+                Self::RateLimited => "=\"429\"",
+            }
+        }
+    }
+
+    /// The filters of one vector selector, each value already parsed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Filters<'a> {
+        /// `filter[route]`: a route id.
+        pub route: Option<&'a str>,
+        /// `filter[method]`: one of the eight methods.
+        pub method: Option<&'a str>,
+        /// A status class.
+        pub status: Option<Status>,
+    }
+
+    /// `rate` or `increase`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Function {
+        /// `rate(…)`: per second.
+        Rate,
+        /// `increase(…)`: a count.
+        Increase,
+    }
+
+    /// The three quantiles.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Quantile {
+        /// `0.5`.
+        P50,
+        /// `0.95`.
+        P95,
+        /// `0.99`.
+        P99,
+    }
+
+    impl Quantile {
+        /// All three, in order.
+        pub const ALL: [Self; 3] = [Self::P50, Self::P95, Self::P99];
+
+        /// `p50`, `p95` or `p99`.
+        pub fn as_str(self) -> &'static str {
+            match self {
+                Self::P50 => "p50",
+                Self::P95 => "p95",
+                Self::P99 => "p99",
+            }
+        }
+
+        /// The quantile named `name`.
+        pub fn parse(name: &str) -> Option<Self> {
+            Self::ALL.into_iter().find(|q| q.as_str() == name)
+        }
+
+        fn value(self) -> &'static str {
+            match self {
+                Self::P50 => "0.5",
+                Self::P95 => "0.95",
+                Self::P99 => "0.99",
+            }
+        }
+    }
+
+    fn literal(value: &str, parameter: &'static str) -> Result<String, QueryError> {
+        let rendered = quote(value);
+        if rendered.len() > MAX_LITERAL_BYTES {
+            return Err(QueryError::InvalidFilter { parameter });
+        }
+        Ok(rendered)
+    }
+
+    /// `metric{kn_tenant_id="<tenant>", kn_entry="true", <route>, <filters>}`. The module's own
+    /// routes are left out (`kn_route!~"module\\.kn-observability\\..*"`) unless `filters.route`
+    /// names a route, whose exact matcher replaces that one.
+    ///
+    /// # Errors
+    /// [`QueryError::Failed`] for a metric name outside the syntax (a guarded setting that slipped
+    /// past its schema); [`QueryError::InvalidFilter`] for an over-long literal.
+    pub fn selector(
+        scope: &TenantScope,
+        metric: &str,
+        filters: Filters<'_>,
+    ) -> Result<String, QueryError> {
+        if !metric_name_ok(metric) {
+            return Err(QueryError::Failed(crate::query::Backend::Metrics));
+        }
+        let mut matchers = vec![
+            format!("{TENANT}={}", quote(&scope.tenant_text())),
+            format!("{ENTRY}=\"true\""),
+        ];
+        match filters.route {
+            Some(route) => matchers.push(format!("{ROUTE}={}", literal(route, "filter[route]")?)),
+            None => matchers.push(format!("{ROUTE}!~\"{OWN_ROUTES}\"")),
+        }
+        if let Some(method) = filters.method {
+            matchers.push(format!("{METHOD}={}", literal(method, "filter[method]")?));
+        }
+        if let Some(status) = filters.status {
+            matchers.push(format!("{STATUS}{}", status.matcher()));
+        }
+        Ok(format!("{metric}{{{}}}", matchers.join(", ")))
+    }
+
+    fn by(labels: &[Label]) -> String {
+        let mut out = vec![TENANT];
+        out.extend(labels.iter().map(|label| label.as_str()));
+        out.join(", ")
+    }
+
+    /// `sum by (kn_tenant_id, <labels>) (<function>(<selector>[<window>s]))`.
+    pub fn sum(
+        function: Function,
+        selector: &str,
+        window_seconds: u64,
+        labels: &[Label],
+    ) -> String {
+        let function = match function {
+            Function::Rate => "rate",
+            Function::Increase => "increase",
+        };
+        format!(
+            "sum by ({}) ({function}({selector}[{window_seconds}s]))",
+            by(labels)
+        )
+    }
+
+    /// `histogram_quantile(<q>, sum by (kn_tenant_id, <labels>, le) (increase(<bucket
+    /// selector>[<window>s])))`: the answer keeps the tenant and `labels`.
+    pub fn quantile(
+        quantile: Quantile,
+        bucket_selector: &str,
+        window_seconds: u64,
+        labels: &[Label],
+    ) -> String {
+        let mut labels = labels.to_vec();
+        labels.push(Label::Le);
+        format!(
+            "histogram_quantile({}, {})",
+            quantile.value(),
+            sum(Function::Increase, bucket_selector, window_seconds, &labels)
+        )
+    }
 }
 
 #[cfg(test)]

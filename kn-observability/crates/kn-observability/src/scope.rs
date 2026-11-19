@@ -80,13 +80,18 @@ mod tests {
                 RouteAnswer::empty(StatusCode::NO_CONTENT)
             }
         };
-        let module = harness
-            .builder(version_files())
-            .route("requests", handler.clone())
-            .route("request", handler.clone())
-            .route("logs", handler)
-            .build()
-            .unwrap();
+        let mut builder = harness.builder(version_files());
+        for key in [
+            "requests",
+            "request",
+            "logs",
+            "metrics-summary",
+            "metrics-series",
+            "metrics-endpoints",
+        ] {
+            builder = builder.route(key, handler.clone());
+        }
+        let module = builder.build().unwrap();
         let other = Uuid::now_v7();
         let call = harness.platform.route_call(
             "requests",

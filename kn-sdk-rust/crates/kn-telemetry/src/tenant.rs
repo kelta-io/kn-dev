@@ -319,6 +319,31 @@ pub(crate) fn is_reserved(key: &str) -> bool {
     key == ATTRIBUTE || key == LOKI_ATTRIBUTE || key == VISIBLE_ATTRIBUTE || key == VISIBLE_FIELD
 }
 
+/// `kn.entry`: the edge's entry span marker. Like the tenant, it is never a resource attribute.
+pub const ENTRY_ATTRIBUTE: &str = "kn.entry";
+
+/// The attributes a process's OpenTelemetry resource keeps (kn-dev spec p5/18 C21): every one of
+/// `attributes` but the tenant ([`is_reserved`]) and `kn.entry`, each dropped with a `warn`. A
+/// metrics generator that falls back from span to resource attributes would otherwise stamp
+/// every span of the process with one tenant, or mark every span an entry span.
+pub(crate) fn resource_attributes(attributes: Vec<KeyValue>) -> Vec<KeyValue> {
+    attributes
+        .into_iter()
+        .filter(|kv| {
+            let key = kv.key.as_str();
+            let refused = is_reserved(key) || key == ENTRY_ATTRIBUTE;
+            if refused {
+                tracing::warn!(
+                    target: "kn_telemetry::tenant",
+                    attribute = key,
+                    "a resource attribute that names a tenant or an entry span is dropped"
+                );
+            }
+            !refused
+        })
+        .collect()
+}
+
 impl<P: SpanProcessor> SpanProcessor for TenantSpanProcessor<P> {
     fn on_start(&self, span: &mut opentelemetry_sdk::trace::Span, cx: &OtelContext) {
         self.inner.on_start(span, cx);
@@ -416,6 +441,21 @@ macro_rules! tenant_event {
 #[cfg(test)]
 pub(crate) mod tests {
     #![allow(clippy::unwrap_used)]
+
+    /// Spec p5/18 C21: the tenant and `kn.entry` never reach a resource.
+    #[test]
+    fn resource_tenant_and_entry_are_dropped() {
+        let kept = resource_attributes(vec![
+            KeyValue::new("service.name", "kn-core"),
+            KeyValue::new(ATTRIBUTE, "0193b1d2-0000-7000-8000-000000000001"),
+            KeyValue::new(LOKI_ATTRIBUTE, "x"),
+            KeyValue::new(ENTRY_ATTRIBUTE, true),
+            KeyValue::new(VISIBLE_ATTRIBUTE, true),
+            KeyValue::new("service.version", "1"),
+        ]);
+        let keys: Vec<&str> = kept.iter().map(|kv| kv.key.as_str()).collect();
+        assert_eq!(keys, ["service.name", "service.version"]);
+    }
 
     use opentelemetry::trace::TracerProvider as _;
     use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider, SimpleSpanProcessor};

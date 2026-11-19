@@ -1,7 +1,8 @@
 # Telemetry contract
 
-What every platform process writes to the trace and log backends, and what kn-observability
-reads back for a tenant (kn-dev spec p5/17). Traces, logs and metrics go out over OTLP/HTTP when
+What every platform process writes to the trace and log backends, what the trace store derives
+into the metrics store, and what kn-observability reads back for a tenant (kn-dev specs p5/17,
+p5/18). Traces, logs and metrics go out over OTLP/HTTP when
 `OTEL_EXPORTER_OTLP_ENDPOINT` is set (kn-sdk-rust `kn-telemetry`).
 
 ## Attributes
@@ -17,7 +18,35 @@ reads back for a tenant (kn-dev spec p5/17). Traces, logs and metrics go out ove
 | `kn.visible` | log records | `true` on a record a tenant may read (C7) | `kn_telemetry::tenant_event!` only. Loki stores it as `kn_visible` |
 
 `http.request.method` and `http.response.status_code` follow the OpenTelemetry semantic
-conventions. The tenant's slug and the user's email are never written.
+conventions. On the entry span the method is bounded (p5/18 C1): one of `GET HEAD POST PUT PATCH
+DELETE OPTIONS`, else `_OTHER`; the raw method of an `_OTHER` request is never recorded. The
+tenant's slug and the user's email are never written.
+
+`kn.tenant.id` and `kn.entry` are never resource attributes (p5/18 C21): kn-telemetry drops them
+from `OTEL_RESOURCE_ATTRIBUTES` and from code at startup and logs `warn`, so no backend that falls
+back from span to resource attributes can stamp a process's every span with one tenant.
+
+## Span metrics (p5/18 C2)
+
+The trace store's metrics generator (Tempo's `span-metrics` processor) derives, from spans with
+`kn.entry = true` only (an include filter policy on `span.kn.entry = true`):
+
+- a call counter and a latency histogram with buckets 5 ms, 25 ms, 100 ms, 250 ms, 500 ms, 1 s,
+  2.5 s and 10 s;
+- with exactly the dimensions `kn.tenant.id`, `kn.entry`, `kn.route`, `http.request.method` and
+  `http.response.status_code`, read from **span** attributes. Every intrinsic dimension (service,
+  span name, span kind, status) is off, and there are no dimension mappings.
+
+In PromQL the labels are `kn_tenant_id`, `kn_entry`, `kn_route`, `http_request_method` and
+`http_response_status_code`. The metric names are the settings `observability.metrics.calls-metric`
+(default `traces_spanmetrics_calls_total`) and `observability.metrics.latency-metric` (default
+`traces_spanmetrics_latency`, read as `_bucket`, `_sum` and `_count`). A span without
+`kn.tenant.id` gives series without the label, which no tenant reads. Counts are of exported entry
+spans: below a `telemetry.traces.sample-ratio` of 1 they are a sample (every answer carries
+`meta.sampleRatio`).
+
+kn-dev's test stacks apply this in `compose/lgtm/tempo.yaml`; a deployment applies it in its own
+trace store's config.
 
 ## What a tenant sees (C7)
 
@@ -46,3 +75,10 @@ from a real one. So:
    published port), a NetworkPolicy or an authenticated collector in Kubernetes.
 3. Nothing else writes to the trace or log store: no node log scraper ships the same stdout lines
    (they would list each line twice), no other tenant of the backends shares their org.
+
+The metrics store extends the boundary (p5/18 C23): only the trace store's generator writes the
+span metrics series. They live in an org (`observability.metrics.org-id`, or the shared one) that
+nothing else writes to, and the store's write endpoint is reachable only from the generator. The
+services' own OTLP metrics go to another org or store. A process that can write to the metrics
+store can forge `kn_tenant_id`, and kn-observability's answer check cannot tell a forged series
+from a real one.

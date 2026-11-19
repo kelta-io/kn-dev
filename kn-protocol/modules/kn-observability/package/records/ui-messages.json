@@ -8,10 +8,76 @@
       "text": "Attributes"
     },
     {
+      "key": "module.kn-observability.chart.auth-failures",
+      "locale": "en",
+      "area": "setup",
+      "text": "Auth failures (401, 403)"
+    },
+    {
+      "key": "module.kn-observability.chart.client-errors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Client errors (4xx)"
+    },
+    {
+      "key": "module.kn-observability.chart.latency",
+      "locale": "en",
+      "area": "setup",
+      "text": "Latency"
+    },
+    {
+      "key": "module.kn-observability.chart.legend",
+      "locale": "en",
+      "area": "setup",
+      "text": "Series"
+    },
+    {
+      "key": "module.kn-observability.chart.rate-limited",
+      "locale": "en",
+      "area": "setup",
+      "text": "Rate limited (429)"
+    },
+    {
+      "key": "module.kn-observability.chart.requests",
+      "locale": "en",
+      "area": "setup",
+      "text": "Requests per second"
+    },
+    {
+      "key": "module.kn-observability.chart.server-errors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Server errors (5xx)"
+    },
+    {
+      "key": "module.kn-observability.chart.values",
+      "locale": "en",
+      "area": "setup",
+      "text": "Values"
+    },
+    {
+      "key": "module.kn-observability.column.avg",
+      "locale": "en",
+      "area": "setup",
+      "text": "Avg"
+    },
+    {
       "key": "module.kn-observability.column.duration",
       "locale": "en",
       "area": "setup",
       "text": "Duration"
+    },
+    {
+      "key": "module.kn-observability.column.error-rate",
+      "locale": "en",
+      "area": "setup",
+      "text": "Error rate"
+    },
+    {
+      "key": "module.kn-observability.column.errors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Errors"
     },
     {
       "key": "module.kn-observability.column.level",
@@ -32,10 +98,40 @@
       "text": "Method"
     },
     {
+      "key": "module.kn-observability.column.p50",
+      "locale": "en",
+      "area": "setup",
+      "text": "P50"
+    },
+    {
+      "key": "module.kn-observability.column.p95",
+      "locale": "en",
+      "area": "setup",
+      "text": "P95"
+    },
+    {
+      "key": "module.kn-observability.column.p99",
+      "locale": "en",
+      "area": "setup",
+      "text": "P99"
+    },
+    {
       "key": "module.kn-observability.column.path",
       "locale": "en",
       "area": "setup",
       "text": "Path"
+    },
+    {
+      "key": "module.kn-observability.column.requests",
+      "locale": "en",
+      "area": "setup",
+      "text": "Requests"
+    },
+    {
+      "key": "module.kn-observability.column.route",
+      "locale": "en",
+      "area": "setup",
+      "text": "Route"
     },
     {
       "key": "module.kn-observability.column.service",
@@ -48,6 +144,12 @@
       "locale": "en",
       "area": "setup",
       "text": "Status"
+    },
+    {
+      "key": "module.kn-observability.column.statuses",
+      "locale": "en",
+      "area": "setup",
+      "text": "Statuses"
     },
     {
       "key": "module.kn-observability.column.time",
@@ -98,10 +200,28 @@
       "text": "Nothing in this range"
     },
     {
+      "key": "module.kn-observability.endpoints.no-route",
+      "locale": "en",
+      "area": "setup",
+      "text": "(no route)"
+    },
+    {
+      "key": "module.kn-observability.endpoints.shown",
+      "locale": "en",
+      "area": "setup",
+      "text": "{shown} of {total} endpoints"
+    },
+    {
       "key": "module.kn-observability.error",
       "locale": "en",
       "area": "setup",
       "text": "The query failed"
+    },
+    {
+      "key": "module.kn-observability.errors.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Errors"
     },
     {
       "key": "module.kn-observability.filter.any",
@@ -140,6 +260,12 @@
       "text": "Request id"
     },
     {
+      "key": "module.kn-observability.filter.route",
+      "locale": "en",
+      "area": "setup",
+      "text": "Route"
+    },
+    {
       "key": "module.kn-observability.filter.service",
       "locale": "en",
       "area": "setup",
@@ -170,6 +296,66 @@
       "text": "Logs"
     },
     {
+      "key": "module.kn-observability.metric.authFailures",
+      "locale": "en",
+      "area": "setup",
+      "text": "Auth failures"
+    },
+    {
+      "key": "module.kn-observability.metric.avg",
+      "locale": "en",
+      "area": "setup",
+      "text": "Average latency"
+    },
+    {
+      "key": "module.kn-observability.metric.clientErrors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Client errors"
+    },
+    {
+      "key": "module.kn-observability.metric.errorRate",
+      "locale": "en",
+      "area": "setup",
+      "text": "Error rate"
+    },
+    {
+      "key": "module.kn-observability.metric.p50",
+      "locale": "en",
+      "area": "setup",
+      "text": "P50 latency"
+    },
+    {
+      "key": "module.kn-observability.metric.p95",
+      "locale": "en",
+      "area": "setup",
+      "text": "P95 latency"
+    },
+    {
+      "key": "module.kn-observability.metric.p99",
+      "locale": "en",
+      "area": "setup",
+      "text": "P99 latency"
+    },
+    {
+      "key": "module.kn-observability.metric.rateLimited",
+      "locale": "en",
+      "area": "setup",
+      "text": "Rate limited"
+    },
+    {
+      "key": "module.kn-observability.metric.requests",
+      "locale": "en",
+      "area": "setup",
+      "text": "Requests"
+    },
+    {
+      "key": "module.kn-observability.metric.serverErrors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Server errors"
+    },
+    {
       "key": "module.kn-observability.next",
       "locale": "en",
       "area": "setup",
@@ -180,6 +366,30 @@
       "locale": "en",
       "area": "setup",
       "text": "This request is not in the tenant's telemetry"
+    },
+    {
+      "key": "module.kn-observability.overview.slowest",
+      "locale": "en",
+      "area": "setup",
+      "text": "Slowest endpoints"
+    },
+    {
+      "key": "module.kn-observability.overview.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Overview"
+    },
+    {
+      "key": "module.kn-observability.overview.top-errors",
+      "locale": "en",
+      "area": "setup",
+      "text": "Top errors"
+    },
+    {
+      "key": "module.kn-observability.performance.title",
+      "locale": "en",
+      "area": "setup",
+      "text": "Endpoint performance"
     },
     {
       "key": "module.kn-observability.range.1h",
@@ -228,6 +438,12 @@
       "locale": "en",
       "area": "setup",
       "text": "To"
+    },
+    {
+      "key": "module.kn-observability.range.too-long",
+      "locale": "en",
+      "area": "setup",
+      "text": "The range is longer than the maximum of {hours} hours"
     },
     {
       "key": "module.kn-observability.refresh",

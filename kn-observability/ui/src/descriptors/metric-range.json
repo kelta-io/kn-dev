@@ -1,0 +1,58 @@
+{
+  "key": "kn-observability.metric-range",
+  "displayName": "Metrics range",
+  "description": "The dashboards' time range (presets and a custom range), route and method filters and a Refresh button, kept in the page URL so every dashboard component on the view shares them.",
+  "category": "monitoring",
+  "icon": null,
+  "version": "1.0.0",
+  "placements": ["view"],
+  "bundle": null,
+  "authorPermission": null,
+  "codeExport": null,
+  "propsSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "ranges": {
+        "title": "Range presets",
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": ["1h", "6h", "24h", "7d", "30d"]
+        },
+        "minItems": 1,
+        "uniqueItems": true,
+        "default": ["1h", "6h", "24h", "7d", "30d"],
+        "x-kn-order": 0
+      },
+      "defaultRange": {
+        "title": "Default range",
+        "type": "string",
+        "enum": ["1h", "6h", "24h", "7d", "30d"],
+        "default": "24h",
+        "x-kn-order": 1
+      }
+    }
+  },
+  "events": [],
+  "slots": [],
+  "testIds": {
+    "root": null,
+    "parts": [
+      {
+        "id": "kn-observability-range-too-long",
+        "description": "The message shown when the range is longer than the platform's maximum (400 RANGE_TOO_LONG), with its maximum in hours."
+      }
+    ]
+  },
+  "a11y": {
+    "pattern": "toolbar",
+    "keyboard": [
+      {
+        "keys": "Enter, Space",
+        "action": "Selects the focused range preset (aria-pressed) or refreshes."
+      }
+    ],
+    "notes": "Each preset is a button labelled with its key, aria-pressed when selected. The route options come from the backend and are text."
+  }
+}

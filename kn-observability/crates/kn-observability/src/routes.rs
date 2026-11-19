@@ -1,12 +1,13 @@
-//! The module routes (kn-dev spec p5/17 C13): `GET /requests`, `GET /requests/{traceId}` and
-//! `GET /logs`, answered as JSON:API (rule 2). Every query parameter is parsed into a typed
+//! The module routes (kn-dev spec p5/17 C13, p5/18 C8): `GET /requests`,
+//! `GET /requests/{traceId}`, `GET /logs` and `GET /metrics/{summary,series,endpoints}`, answered
+//! as JSON:API (rule 2). Every query parameter is parsed into a typed
 //! filter here; the port never sees query text, and the tenant is the call's
 //! ([`TenantScope::of`]).
 pub mod params;
 
 use crate::query::{
-    Backend, Listed, LogRow, QueryError, RequestRow, SpanRow, TelemetryQuery, TraceDetail, TraceId,
-    encode_cursor, millis, rfc3339,
+    Backend, Counts, EndpointRow, LatencyMs, Listed, LogRow, QueryError, Range, RequestRow,
+    SpanRow, TelemetryQuery, TraceDetail, TraceId, encode_cursor, millis, rfc3339,
 };
 use crate::scope::TenantScope;
 use crate::settings::ObservabilitySettings;
@@ -14,7 +15,7 @@ use http::StatusCode;
 use jiff::Timestamp;
 use kn_jsonapi::{Document, ErrorMeta, ErrorObject, Resource, Source};
 use kn_module::routes::{RouteAnswer, RouteCall};
-use params::{Parsed, Refusal};
+use params::{Parsed, Refusal, Sort, SortKey};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
@@ -24,6 +25,12 @@ pub const REQUESTS: &str = "requests";
 pub const REQUEST: &str = "request";
 /// See [`REQUESTS`].
 pub const LOGS: &str = "logs";
+/// See [`REQUESTS`] (spec p5/18 C8).
+pub const METRICS_SUMMARY: &str = "metrics-summary";
+/// See [`REQUESTS`].
+pub const METRICS_SERIES: &str = "metrics-series";
+/// See [`REQUESTS`].
+pub const METRICS_ENDPOINTS: &str = "metrics-endpoints";
 
 /// What the handlers share.
 #[derive(Clone)]
@@ -38,9 +45,10 @@ impl Api {
         Self { query, settings }
     }
 
-    /// The three routes, registered on `builder`.
+    /// The six routes, registered on `builder`.
     pub fn register(self, builder: kn_module::Builder) -> kn_module::Builder {
-        let (requests, request, logs) = (self.clone(), self.clone(), self);
+        let (requests, request, logs) = (self.clone(), self.clone(), self.clone());
+        let (summary, series, endpoints) = (self.clone(), self.clone(), self);
         builder
             .route(REQUESTS, move |call| {
                 let api = requests.clone();
@@ -54,6 +62,149 @@ impl Api {
                 let api = logs.clone();
                 async move { api.logs(call).await }
             })
+            .route(METRICS_SUMMARY, move |call| {
+                let api = summary.clone();
+                async move { api.metric_summary(call).await }
+            })
+            .route(METRICS_SERIES, move |call| {
+                let api = series.clone();
+                async move { api.metric_series(call).await }
+            })
+            .route(METRICS_ENDPOINTS, move |call| {
+                let api = endpoints.clone();
+                async move { api.metric_endpoints(call).await }
+            })
+    }
+
+    async fn metric_summary(&self, call: RouteCall) -> RouteAnswer {
+        let Some(scope) = TenantScope::of(&call) else {
+            return not_found();
+        };
+        let values = self.settings.platform();
+        let filter = match params::metric_summary(
+            &call.query_pairs(),
+            Timestamp::now(),
+            values.metrics_max_range_hours(),
+        ) {
+            Ok(filter) => filter,
+            Err(refusal) => return refused(&refusal),
+        };
+        match self.query.metric_summary(&scope, &filter).await {
+            Ok(summary) => {
+                let mut attributes = counts_attributes(&summary.counts);
+                attributes.insert("latencyMs".into(), latency_value(&summary.latency));
+                let resource = Resource::new("metric-summaries", "summary")
+                    .attributes(attributes)
+                    .self_link(own_path(&call))
+                    .build()
+                    .unwrap_or(Value::Null);
+                metric_document(
+                    Document::resource(resource),
+                    summary.range,
+                    values.sample_ratio(),
+                    None,
+                )
+            }
+            Err(error) => query_error(&error),
+        }
+    }
+
+    async fn metric_series(&self, call: RouteCall) -> RouteAnswer {
+        let Some(scope) = TenantScope::of(&call) else {
+            return not_found();
+        };
+        let values = self.settings.platform();
+        let filter = match params::metric_series(
+            &call.query_pairs(),
+            Timestamp::now(),
+            values.metrics_max_range_hours(),
+            values.min_step_seconds(),
+        ) {
+            Ok(filter) => filter,
+            Err(refusal) => return refused(&refusal),
+        };
+        match self.query.metric_series(&scope, &filter).await {
+            Ok(answer) => {
+                let base = own_path(&call);
+                let data = answer
+                    .series
+                    .iter()
+                    .map(|series| {
+                        let id = match series.quantile {
+                            Some(quantile) => {
+                                format!("{}.{}", series.metric.as_str(), quantile.as_str())
+                            }
+                            None => series.metric.as_str().to_owned(),
+                        };
+                        let points: Vec<Value> = series
+                            .points
+                            .iter()
+                            .map(|point| json!({"at": seconds(point.at), "value": point.value}))
+                            .collect();
+                        let mut link = url::form_urlencoded::Serializer::new(String::new());
+                        link.append_pair("filter[metric]", series.metric.as_str());
+                        if let Some(quantile) = series.quantile {
+                            link.append_pair("filter[quantile]", quantile.as_str());
+                        }
+                        Resource::new("metric-series", id)
+                            .self_link(format!("{base}?{}", link.finish()))
+                            .attribute("metric", series.metric.as_str())
+                            .attribute("quantile", json!(series.quantile.map(|q| q.as_str())))
+                            .attribute("unit", series.metric.unit())
+                            .attribute("stepSeconds", series.step_seconds)
+                            .attribute("points", Value::Array(points))
+                            .build()
+                            .unwrap_or(Value::Null)
+                    })
+                    .collect();
+                metric_document(
+                    Document::collection(data),
+                    answer.range,
+                    values.sample_ratio(),
+                    None,
+                )
+            }
+            Err(error) => query_error(&error),
+        }
+    }
+
+    async fn metric_endpoints(&self, call: RouteCall) -> RouteAnswer {
+        let Some(scope) = TenantScope::of(&call) else {
+            return not_found();
+        };
+        let values = self.settings.platform();
+        let parsed = match params::metric_endpoints(
+            &call.query_pairs(),
+            Timestamp::now(),
+            values.metrics_max_range_hours(),
+        ) {
+            Ok(parsed) => parsed,
+            Err(refusal) => return refused(&refusal),
+        };
+        match self.query.metric_endpoints(&scope, &parsed.filter).await {
+            Ok(answer) => {
+                let mut rows: Vec<EndpointRow> = answer
+                    .rows
+                    .into_iter()
+                    .filter(|row| !parsed.has_errors || row.counts.errors() > 0)
+                    .collect();
+                sort_endpoints(&mut rows, parsed.sort);
+                let total = rows.len();
+                let base = own_path(&call);
+                let data = rows
+                    .iter()
+                    .take(parsed.size)
+                    .map(|row| endpoint_resource(row, &base))
+                    .collect();
+                metric_document(
+                    Document::collection(data),
+                    answer.range,
+                    values.sample_ratio(),
+                    Some(total),
+                )
+            }
+            Err(error) => query_error(&error),
+        }
     }
 
     async fn requests(&self, call: RouteCall) -> RouteAnswer {
@@ -204,6 +355,20 @@ fn query_error(error: &QueryError) -> RouteAnswer {
             "The telemetry backend's answer is over the configured maximum; narrow the range or the filters.",
             *backend,
         ),
+        QueryError::MetricMissing => answer(
+            StatusCode::FAILED_DEPENDENCY,
+            ErrorObject::new(
+                StatusCode::FAILED_DEPENDENCY,
+                "TELEMETRY_QUERY_FAILED",
+                "The span metrics are not in the metrics store.",
+            )
+            .with_title("Failed Dependency")
+            .with_meta(
+                "backend",
+                Value::String(Backend::Metrics.as_str().to_owned()),
+            )
+            .with_meta("reason", Value::String("metric-missing".to_owned())),
+        ),
         QueryError::NotFound => not_found(),
         QueryError::InvalidFilter { parameter } => refused(&Refusal::filter(
             parameter,
@@ -333,6 +498,127 @@ fn detail_document(call: &RouteCall, detail: &TraceDetail) -> RouteAnswer {
         .build()
         .unwrap_or(Value::Null);
     rendered(Document::resource(resource).render(StatusCode::OK))
+}
+
+/// RFC 3339, UTC, whole seconds (spec p5/18 C8).
+fn seconds(at: Timestamp) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+fn metric_document(
+    document: Document,
+    range: Range,
+    sample_ratio: f64,
+    total: Option<usize>,
+) -> RouteAnswer {
+    let mut document = document
+        .meta("sampleRatio", json!(sample_ratio))
+        .meta("from", json!(seconds(range.from)))
+        .meta("to", json!(seconds(range.to)));
+    if let Some(total) = total {
+        document = document.meta("total", json!(total));
+    }
+    rendered(document.render(StatusCode::OK))
+}
+
+fn counts_attributes(counts: &Counts) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert("requests".into(), json!(counts.requests));
+    map.insert("clientErrors".into(), json!(counts.client_errors));
+    map.insert("serverErrors".into(), json!(counts.server_errors));
+    map.insert("errorRate".into(), json!(counts.error_rate()));
+    map.insert("authFailures".into(), json!(counts.auth_failures));
+    map.insert("rateLimited".into(), json!(counts.rate_limited));
+    map
+}
+
+fn latency_value(latency: &LatencyMs) -> Value {
+    json!({"avg": latency.avg, "p50": latency.p50, "p95": latency.p95, "p99": latency.p99})
+}
+
+/// `links.self` of an endpoint is the endpoints list filtered to it; `base` is the list's path.
+fn endpoint_resource(row: &EndpointRow, base: &str) -> Value {
+    let mut attributes = counts_attributes(&row.counts);
+    attributes.remove("authFailures");
+    attributes.remove("rateLimited");
+    attributes.insert("route".into(), json!(row.route));
+    attributes.insert("method".into(), json!(row.method));
+    let statuses: Map<String, Value> = row
+        .counts
+        .statuses
+        .iter()
+        .map(|(status, n)| (status.to_string(), json!(n)))
+        .collect();
+    attributes.insert("statuses".into(), Value::Object(statuses));
+    attributes.insert("latencyMs".into(), latency_value(&row.latency));
+    let id = format!("{} {}", row.method, row.route.as_deref().unwrap_or("-"));
+    let mut link = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(route) = &row.route {
+        link.append_pair("filter[route]", route);
+    }
+    link.append_pair("filter[method]", &row.method);
+    Resource::new("metric-endpoints", id)
+        .attributes(attributes)
+        .self_link(format!("{base}?{}", link.finish()))
+        .build()
+        .unwrap_or(Value::Null)
+}
+
+/// The column `key` of `row`: a number, or `None` (a latency or rate with no data).
+fn sort_value(row: &EndpointRow, key: SortKey) -> Option<f64> {
+    #[allow(clippy::cast_precision_loss)]
+    match key {
+        SortKey::Requests => Some(row.counts.requests as f64),
+        SortKey::Errors => Some(row.counts.errors() as f64),
+        SortKey::ErrorRate => row.counts.error_rate(),
+        SortKey::P50 => row.latency.p50,
+        SortKey::P95 => row.latency.p95,
+        SortKey::P99 => row.latency.p99,
+        SortKey::Avg => row.latency.avg,
+        SortKey::Route => None,
+    }
+}
+
+/// Spec p5/18 C8: by `sort`, a `null` last in both directions, ties by route then method
+/// ascending (a row without a route as `-`).
+pub(crate) fn sort_endpoints(rows: &mut [EndpointRow], sort: Sort) {
+    use std::cmp::Ordering;
+    let tie = |a: &EndpointRow, b: &EndpointRow| {
+        let route = |row: &EndpointRow| row.route.clone().unwrap_or_else(|| "-".to_owned());
+        route(a)
+            .cmp(&route(b))
+            .then_with(|| a.method.cmp(&b.method))
+    };
+    rows.sort_by(|a, b| {
+        let primary = if sort.key == SortKey::Route {
+            let ordering = match (&a.route, &b.route) {
+                (Some(x), Some(y)) => x.cmp(y),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            };
+            if sort.descending && a.route.is_some() && b.route.is_some() {
+                ordering.reverse()
+            } else {
+                ordering
+            }
+        } else {
+            match (sort_value(a, sort.key), sort_value(b, sort.key)) {
+                (Some(x), Some(y)) => {
+                    let ordering = x.total_cmp(&y);
+                    if sort.descending {
+                        ordering.reverse()
+                    } else {
+                        ordering
+                    }
+                }
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            }
+        };
+        primary.then_with(|| tie(a, b))
+    });
 }
 
 #[cfg(test)]

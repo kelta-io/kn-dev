@@ -1,11 +1,14 @@
-//! The telemetry query port (kn-dev spec p5/17 C12, C15, C17). **Security path** (rule 10).
+//! The telemetry query port (kn-dev spec p5/17 C12, C15, C17; p5/18 C3). **Security path**
+//! (rule 10).
 //!
 //! Every method takes a [`TenantScope`]; the filters are typed values the routes parsed, never
-//! query text. The Tempo ([`tempo`]) and Loki ([`loki`]) adapters render their queries with
+//! query text. The Tempo ([`tempo`]), Loki ([`loki`]) and Prometheus ([`prometheus`]) adapters
+//! render their queries with
 //! [`render`], check every answer row against the scope again, and reach the backends through
 //! [`Http`]: a whole-call deadline, an answer cap, no redirects, `X-Scope-OrgID` and the
 //! credential's `Authorization` (C18) sent only to the configured backend.
 pub mod loki;
+pub mod prometheus;
 pub mod render;
 pub mod tempo;
 
@@ -31,14 +34,17 @@ pub enum Backend {
     Traces,
     /// The log store (Loki).
     Logs,
+    /// The metrics store (a Prometheus HTTP API: Mimir, Prometheus; spec p5/18 C6).
+    Metrics,
 }
 
 impl Backend {
-    /// `traces` or `logs`.
+    /// `traces`, `logs` or `metrics`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Traces => "traces",
             Self::Logs => "logs",
+            Self::Metrics => "metrics",
         }
     }
 }
@@ -55,6 +61,10 @@ pub enum QueryError {
     /// `424 TELEMETRY_ANSWER_TOO_LARGE`.
     #[error("the {} backend's answer is over the cap", .0.as_str())]
     TooLarge(Backend),
+    /// `424 TELEMETRY_QUERY_FAILED` with `meta.reason` `metric-missing` (spec p5/18 C22): the
+    /// span metrics are not in the metrics store, so zeros would be a lie.
+    #[error("the span metrics are not in the metrics store")]
+    MetricMissing,
     /// `404 REQUEST_NOT_FOUND`: no entry span of the scope's tenant in the trace.
     #[error("the request is not in the tenant's telemetry")]
     NotFound,
@@ -82,6 +92,256 @@ pub enum StatusFilter {
     Class(u16),
     /// One status, 100–599.
     Exact(u16),
+}
+
+/// The entry span's methods (spec p5/18 C1): the seven standard ones and `_OTHER`.
+pub const METHODS: [&str; 8] = [
+    "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "_OTHER",
+];
+
+/// A route id (spec p5/17 C13): `^[a-z0-9][a-z0-9._-]{0,199}$`.
+pub fn route_id_ok(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    (1..=200).contains(&bytes.len())
+        && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+        && bytes.iter().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'_' | b'-')
+        })
+}
+
+pub use render::promql::Quantile;
+
+/// The filters every metrics route takes (spec p5/18 C8), each value already checked.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MetricFilter {
+    /// The range, as the caller gave it; the adapter aligns it (C3).
+    pub range: Range,
+    /// `filter[route]`: an exact route id.
+    pub route: Option<String>,
+    /// `filter[method]`: one of [`METHODS`].
+    pub method: Option<String>,
+}
+
+/// `filter[metric]` of `GET /metrics/series`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SeriesMetric {
+    /// Requests per second.
+    Requests,
+    /// `4xx` answers per step.
+    ClientErrors,
+    /// `5xx` answers per step.
+    ServerErrors,
+    /// `401` and `403` answers per step.
+    AuthFailures,
+    /// `429` answers per step.
+    RateLimited,
+    /// Latency quantiles, ms.
+    Latency,
+}
+
+impl SeriesMetric {
+    /// Every metric.
+    pub const ALL: [Self; 6] = [
+        Self::Requests,
+        Self::ClientErrors,
+        Self::ServerErrors,
+        Self::AuthFailures,
+        Self::RateLimited,
+        Self::Latency,
+    ];
+
+    /// The name `filter[metric]` takes.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Requests => "requests",
+            Self::ClientErrors => "client-errors",
+            Self::ServerErrors => "server-errors",
+            Self::AuthFailures => "auth-failures",
+            Self::RateLimited => "rate-limited",
+            Self::Latency => "latency",
+        }
+    }
+
+    /// The metric named `name`.
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|metric| metric.as_str() == name)
+    }
+
+    /// `requests-per-second`, `count` or `ms`.
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Requests => "requests-per-second",
+            Self::Latency => "ms",
+            _ => "count",
+        }
+    }
+}
+
+/// `GET /metrics/series`'s filters.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesFilter {
+    /// The common filters.
+    pub base: MetricFilter,
+    /// `filter[metric]`.
+    pub metric: SeriesMetric,
+    /// `filter[quantile]` (latency only), in order, no duplicates.
+    pub quantiles: Vec<Quantile>,
+    /// The step, already checked against the minimum and the point cap.
+    pub step_seconds: u64,
+}
+
+/// `GET /metrics/endpoints`'s filters. Sorting and paging are the route's (C8).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndpointFilter {
+    /// The common filters.
+    pub base: MetricFilter,
+}
+
+/// The counts of one answer, all summed from one query's status series (C4).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Counts {
+    /// Every request.
+    pub requests: u64,
+    /// `4xx`.
+    pub client_errors: u64,
+    /// `5xx`.
+    pub server_errors: u64,
+    /// `401` and `403`.
+    pub auth_failures: u64,
+    /// `429`.
+    pub rate_limited: u64,
+    /// Each `4xx`/`5xx` status with its count.
+    pub statuses: std::collections::BTreeMap<u16, u64>,
+}
+
+impl Counts {
+    /// Adds `count` requests answered `status`.
+    pub fn add(&mut self, status: u16, count: u64) {
+        self.requests += count;
+        match status {
+            400..=499 => self.client_errors += count,
+            500..=599 => self.server_errors += count,
+            _ => {}
+        }
+        if matches!(status, 401 | 403) {
+            self.auth_failures += count;
+        }
+        if status == 429 {
+            self.rate_limited += count;
+        }
+        if status >= 400 && count > 0 {
+            *self.statuses.entry(status).or_default() += count;
+        }
+    }
+
+    /// `4xx` and `5xx`.
+    pub fn errors(&self) -> u64 {
+        self.client_errors + self.server_errors
+    }
+
+    /// `errors / requests`, 4 decimals; `None` without requests (C7).
+    pub fn error_rate(&self) -> Option<f64> {
+        #[allow(clippy::cast_precision_loss)]
+        let rate = (self.requests > 0).then(|| self.errors() as f64 / self.requests as f64);
+        rate.map(|rate| (rate * 10_000.0).round() / 10_000.0)
+    }
+}
+
+/// Latency in ms, 3 decimals; `None` without requests in the window (C7).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LatencyMs {
+    /// The mean.
+    pub avg: Option<f64>,
+    /// The median.
+    pub p50: Option<f64>,
+    /// The 95th percentile.
+    pub p95: Option<f64>,
+    /// The 99th percentile.
+    pub p99: Option<f64>,
+}
+
+impl LatencyMs {
+    /// Sets the quantile `q`.
+    pub fn set(&mut self, quantile: Quantile, value: Option<f64>) {
+        match quantile {
+            Quantile::P50 => self.p50 = value,
+            Quantile::P95 => self.p95 = value,
+            Quantile::P99 => self.p99 = value,
+        }
+    }
+
+    /// The quantile `q`.
+    pub fn get(&self, quantile: Quantile) -> Option<f64> {
+        match quantile {
+            Quantile::P50 => self.p50,
+            Quantile::P95 => self.p95,
+            Quantile::P99 => self.p99,
+        }
+    }
+}
+
+/// `GET /metrics/summary`'s answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MetricSummary {
+    /// The aligned range the numbers cover.
+    pub range: Range,
+    /// The counts.
+    pub counts: Counts,
+    /// The latency.
+    pub latency: LatencyMs,
+}
+
+/// One point of a series.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Point {
+    /// The point's time.
+    pub at: Timestamp,
+    /// The value, or `None` (no data for a latency).
+    pub value: Option<f64>,
+}
+
+/// One series of `GET /metrics/series`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MetricSeries {
+    /// The metric.
+    pub metric: SeriesMetric,
+    /// The quantile of a latency series.
+    pub quantile: Option<Quantile>,
+    /// The step.
+    pub step_seconds: u64,
+    /// One point per step from the aligned `from` to the aligned `to`.
+    pub points: Vec<Point>,
+}
+
+/// `GET /metrics/series`'s answer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeriesAnswer {
+    /// The aligned range.
+    pub range: Range,
+    /// One series, or one per quantile.
+    pub series: Vec<MetricSeries>,
+}
+
+/// One endpoint: a `(kn.route, http.request.method)` pair.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndpointRow {
+    /// `kn.route`, or `None` when the entry span had none.
+    pub route: Option<String>,
+    /// `http.request.method`.
+    pub method: String,
+    /// The counts.
+    pub counts: Counts,
+    /// The latency.
+    pub latency: LatencyMs,
+}
+
+/// `GET /metrics/endpoints`'s answer: every endpoint with requests in the range.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EndpointsAnswer {
+    /// The aligned range.
+    pub range: Range,
+    /// The endpoints, unordered.
+    pub rows: Vec<EndpointRow>,
 }
 
 /// The request list's filters (C13), each value already checked.
@@ -399,6 +659,27 @@ pub trait TelemetryQuery: Send + Sync {
         filter: &'a LogFilter,
         page: &'a Page,
     ) -> BoxFuture<'a, Result<Listed<LogRow>, QueryError>>;
+
+    /// The tenant's summary over `filter` (spec p5/18 C3).
+    fn metric_summary<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a MetricFilter,
+    ) -> BoxFuture<'a, Result<MetricSummary, QueryError>>;
+
+    /// The tenant's time series of one metric.
+    fn metric_series<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a SeriesFilter,
+    ) -> BoxFuture<'a, Result<SeriesAnswer, QueryError>>;
+
+    /// The tenant's endpoints with requests in the range.
+    fn metric_endpoints<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a EndpointFilter,
+    ) -> BoxFuture<'a, Result<EndpointsAnswer, QueryError>>;
 }
 
 /// One backend call's target and limits, from the settings at the time of the call.
@@ -458,6 +739,40 @@ impl Http {
         query: &[(&str, String)],
     ) -> Result<Bytes, QueryError> {
         let backend = target.backend;
+        let (status, body) = self.fetch(target, url, query).await?;
+        if status.is_server_error() {
+            tracing::warn!(
+                backend = backend.as_str(),
+                status = status.as_u16(),
+                "telemetry backend answered 5xx"
+            );
+            return Err(QueryError::Unavailable(backend));
+        }
+        if !status.is_success() {
+            // C17: the status only, never the query or the answer.
+            tracing::error!(
+                backend = backend.as_str(),
+                status = status.as_u16(),
+                "telemetry backend refused a query"
+            );
+            return Err(QueryError::Failed(backend));
+        }
+        Ok(body)
+    }
+
+    /// `GET url?query` within `target`'s deadline and cap: the status and the body, whatever the
+    /// status (the metrics adapter reads Prometheus's error bodies, spec p5/18 C6). The
+    /// credential and the org id are sent only when `url` is on `target.base`'s origin (C18).
+    ///
+    /// # Errors
+    /// [`QueryError::Unavailable`] (transport, deadline) or [`QueryError::TooLarge`].
+    pub async fn fetch(
+        &self,
+        target: &Target,
+        url: Url,
+        query: &[(&str, String)],
+    ) -> Result<(http::StatusCode, Bytes), QueryError> {
+        let backend = target.backend;
         let mut request = self
             .client
             .get(url.clone())
@@ -480,23 +795,6 @@ impl Http {
                 .await
                 .map_err(|_| QueryError::Unavailable(backend))?;
             let status = response.status();
-            if status.is_server_error() {
-                tracing::warn!(
-                    backend = backend.as_str(),
-                    status = status.as_u16(),
-                    "telemetry backend answered 5xx"
-                );
-                return Err(QueryError::Unavailable(backend));
-            }
-            if !status.is_success() {
-                // C17: the status only, never the query or the answer.
-                tracing::error!(
-                    backend = backend.as_str(),
-                    status = status.as_u16(),
-                    "telemetry backend refused a query"
-                );
-                return Err(QueryError::Failed(backend));
-            }
             if response
                 .content_length()
                 .is_some_and(|length| length > target.cap as u64)
@@ -514,7 +812,7 @@ impl Http {
                 }
                 body.extend_from_slice(&chunk);
             }
-            Ok(body.freeze())
+            Ok((status, body.freeze()))
         };
         tokio::time::timeout(target.timeout, call)
             .await
@@ -527,6 +825,7 @@ pub struct Backends {
     http: Http,
     settings: ObservabilitySettings,
     credentials: Arc<CredentialReader>,
+    metrics: prometheus::Metrics,
 }
 
 impl Backends {
@@ -542,6 +841,7 @@ impl Backends {
             http: Http::new()?,
             settings,
             credentials,
+            metrics: prometheus::Metrics::default(),
         })
     }
 
@@ -554,6 +854,7 @@ impl Backends {
         let base = match backend {
             Backend::Traces => values.traces_url(),
             Backend::Logs => values.logs_url(),
+            Backend::Metrics => values.metrics_url(),
         }
         .ok_or(QueryError::Unavailable(backend))?;
         let authorization = self
@@ -569,7 +870,10 @@ impl Backends {
             base,
             timeout: values.timeout(),
             cap: values.max_response_bytes(),
-            org_id: values.org_id(),
+            org_id: match backend {
+                Backend::Metrics => values.metrics_org_id(),
+                Backend::Traces | Backend::Logs => values.org_id(),
+            },
             authorization,
         })
     }
@@ -638,6 +942,48 @@ impl TelemetryQuery for Backends {
             .await
         })
     }
+
+    fn metric_summary<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a MetricFilter,
+    ) -> BoxFuture<'a, Result<MetricSummary, QueryError>> {
+        Box::pin(async move {
+            let values = self.values();
+            let target = self.target(Backend::Metrics, &values).await?;
+            self.metrics
+                .summary(&self.http, &target, &values, scope, filter)
+                .await
+        })
+    }
+
+    fn metric_series<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a SeriesFilter,
+    ) -> BoxFuture<'a, Result<SeriesAnswer, QueryError>> {
+        Box::pin(async move {
+            let values = self.values();
+            let target = self.target(Backend::Metrics, &values).await?;
+            self.metrics
+                .series(&self.http, &target, &values, scope, filter)
+                .await
+        })
+    }
+
+    fn metric_endpoints<'a>(
+        &'a self,
+        scope: &'a TenantScope,
+        filter: &'a EndpointFilter,
+    ) -> BoxFuture<'a, Result<EndpointsAnswer, QueryError>> {
+        Box::pin(async move {
+            let values = self.values();
+            let target = self.target(Backend::Metrics, &values).await?;
+            self.metrics
+                .endpoints(&self.http, &target, &values, scope, filter)
+                .await
+        })
+    }
 }
 
 /// `ns` as RFC 3339 UTC with `digits` fractional digits (3 for spans, 9 for log records).
@@ -665,6 +1011,7 @@ pub mod dropped {
 
     static TRACES: AtomicU64 = AtomicU64::new(0);
     static LOGS: AtomicU64 = AtomicU64::new(0);
+    static METRICS: AtomicU64 = AtomicU64::new(0);
 
     fn counter() -> &'static opentelemetry::metrics::Counter<u64> {
         static COUNTER: OnceLock<opentelemetry::metrics::Counter<u64>> = OnceLock::new();
@@ -686,6 +1033,7 @@ pub mod dropped {
         match backend {
             Backend::Traces => TRACES.fetch_add(n, Ordering::Relaxed),
             Backend::Logs => LOGS.fetch_add(n, Ordering::Relaxed),
+            Backend::Metrics => METRICS.fetch_add(n, Ordering::Relaxed),
         };
         counter().add(
             n,
@@ -698,6 +1046,7 @@ pub mod dropped {
         match backend {
             Backend::Traces => TRACES.load(Ordering::Relaxed),
             Backend::Logs => LOGS.load(Ordering::Relaxed),
+            Backend::Metrics => METRICS.load(Ordering::Relaxed),
         }
     }
 }

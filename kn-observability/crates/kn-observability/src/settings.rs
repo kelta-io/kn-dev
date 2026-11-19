@@ -32,6 +32,20 @@ pub const LOGS_EXPOSED: &str = "observability.logs.exposed-attributes";
 pub const CREDENTIAL: &str = "observability.backends.credential";
 /// `observability.backends.org-id`.
 pub const ORG_ID: &str = "observability.backends.org-id";
+/// `observability.metrics.query-url`: the metrics store's Prometheus HTTP API (spec p5/18 C13).
+pub const METRICS_URL: &str = "observability.metrics.query-url";
+/// `observability.metrics.org-id`.
+pub const METRICS_ORG_ID: &str = "observability.metrics.org-id";
+/// `observability.metrics.calls-metric`.
+pub const CALLS_METRIC: &str = "observability.metrics.calls-metric";
+/// `observability.metrics.latency-metric`.
+pub const LATENCY_METRIC: &str = "observability.metrics.latency-metric";
+/// `observability.metrics.max-range-hours`.
+pub const METRICS_MAX_RANGE_HOURS: &str = "observability.metrics.max-range-hours";
+/// `observability.metrics.min-step-seconds`.
+pub const MIN_STEP_SECONDS: &str = "observability.metrics.min-step-seconds";
+/// `observability.metrics.max-concurrent-queries`.
+pub const MAX_CONCURRENT_QUERIES: &str = "observability.metrics.max-concurrent-queries";
 /// Core's `telemetry.traces.sample-ratio`: `meta.sampleRatio`.
 pub const SAMPLE_RATIO: &str = "telemetry.traces.sample-ratio";
 /// Core's public base URL, the root of the module-call issuer.
@@ -202,14 +216,70 @@ impl Values {
             })
     }
 
-    /// `X-Scope-OrgID`, or `None`.
-    pub fn org_id(&self) -> Option<String> {
-        self.get::<Option<String>>(ORG_ID).flatten().filter(|id| {
+    fn org(&self, key: &str) -> Option<String> {
+        self.get::<Option<String>>(key).flatten().filter(|id| {
             (1..=128).contains(&id.len())
                 && id
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         })
+    }
+
+    /// `X-Scope-OrgID` of the trace and log stores, or `None`.
+    pub fn org_id(&self) -> Option<String> {
+        self.org(ORG_ID)
+    }
+
+    /// The metrics store's base URL, or `None`: `424 TELEMETRY_UNAVAILABLE` (spec p5/18 C13).
+    pub fn metrics_url(&self) -> Option<Url> {
+        self.url(METRICS_URL)
+    }
+
+    /// `X-Scope-OrgID` of the metrics store: `observability.metrics.org-id`, else the shared one
+    /// (C12).
+    pub fn metrics_org_id(&self) -> Option<String> {
+        self.org(METRICS_ORG_ID).or_else(|| self.org_id())
+    }
+
+    fn metric_name(&self, key: &str, fallback: &str) -> String {
+        self.get::<String>(key)
+            .filter(|name| metric_name_ok(name))
+            .unwrap_or_else(|| fallback.to_owned())
+    }
+
+    /// The span metrics call counter's name, checked (C4).
+    pub fn calls_metric(&self) -> String {
+        self.metric_name(CALLS_METRIC, "traces_spanmetrics_calls_total")
+    }
+
+    /// The span metrics latency histogram's base name, checked (C4).
+    pub fn latency_metric(&self) -> String {
+        self.metric_name(LATENCY_METRIC, "traces_spanmetrics_latency")
+    }
+
+    /// The longest range a metrics query may cover.
+    pub fn metrics_max_range_hours(&self) -> u64 {
+        self.bounded(METRICS_MAX_RANGE_HOURS, 1, 8784, 720)
+    }
+
+    /// The smallest series step.
+    pub fn min_step_seconds(&self) -> u64 {
+        self.bounded(MIN_STEP_SECONDS, 60, 3600, 60)
+    }
+
+    /// The metrics store queries one replica runs at a time for one tenant.
+    pub fn max_concurrent_queries(&self) -> usize {
+        usize::try_from(self.bounded(MAX_CONCURRENT_QUERIES, 1, 32, 4)).unwrap_or(4)
+    }
+
+    /// What the metrics adapter's caches depend on: a change of any drops them (C22).
+    pub fn metrics_fingerprint(&self) -> (Option<Url>, Option<String>, String, String) {
+        (
+            self.metrics_url(),
+            self.metrics_org_id(),
+            self.calls_metric(),
+            self.latency_metric(),
+        )
     }
 
     /// The effective trace sample ratio, 0–1.
@@ -229,9 +299,24 @@ impl Values {
 
     /// What a backend client and its credential depend on: a change of any drops the cached
     /// credential.
-    pub fn backend_fingerprint(&self) -> (Option<String>, Option<Url>, Option<Url>) {
-        (self.credential(), self.traces_url(), self.logs_url())
+    pub fn backend_fingerprint(&self) -> (Option<String>, Option<Url>, Option<Url>, Option<Url>) {
+        (
+            self.credential(),
+            self.traces_url(),
+            self.logs_url(),
+            self.metrics_url(),
+        )
     }
+}
+
+/// A Prometheus metric name (C4): `^[a-zA-Z_:][a-zA-Z0-9_:]{0,199}$`.
+pub fn metric_name_ok(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    (1..=200).contains(&bytes.len())
+        && (bytes[0].is_ascii_alphabetic() || matches!(bytes[0], b'_' | b':'))
+        && bytes
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b':'))
 }
 
 /// The live settings. Clone freely: clones share the registry.
@@ -297,7 +382,7 @@ mod tests {
     #[test]
     fn the_package_definitions_compile_with_their_defaults() {
         let definitions = definitions();
-        assert_eq!(definitions.len(), 10);
+        assert_eq!(definitions.len(), 17);
         let values = Values::of_registry(fallback_registry());
         assert_eq!(values.traces_url(), None);
         assert_eq!(values.logs_url(), None);
@@ -310,6 +395,90 @@ mod tests {
         assert_eq!(values.credential(), None);
         assert_eq!(values.org_id(), None);
         assert!((values.sample_ratio() - 1.0).abs() < f64::EPSILON);
+        assert_eq!(values.metrics_url(), None);
+        assert_eq!(values.metrics_org_id(), None);
+        assert_eq!(values.calls_metric(), "traces_spanmetrics_calls_total");
+        assert_eq!(values.latency_metric(), "traces_spanmetrics_latency");
+        assert_eq!(values.metrics_max_range_hours(), 720);
+        assert_eq!(values.min_step_seconds(), 60);
+        assert_eq!(values.max_concurrent_queries(), 4);
+    }
+
+    /// Spec p5/18 C13, rule 3: the metrics settings change only from a `ConfigChanged` delivery,
+    /// and every one is a platform-only setting; the URL, org id and metric names are guards.
+    #[tokio::test]
+    async fn metrics_settings_apply_only_from_config_changed() {
+        for definition in definitions()
+            .iter()
+            .filter(|d| d.key.starts_with("observability.metrics."))
+        {
+            let record: Value = serde_json::from_str::<DefinitionFile>(definitions_json())
+                .unwrap()
+                .records
+                .into_iter()
+                .map(Value::Object)
+                .find(|r| r["key"] == definition.key.as_str())
+                .unwrap();
+            assert_eq!(record["exposure"], "platform", "{}", definition.key);
+            assert_eq!(record["allowedScopes"], serde_json::json!(["platform"]));
+            let guard = matches!(
+                definition.key.as_str(),
+                METRICS_URL | METRICS_ORG_ID | CALLS_METRIC | LATENCY_METRIC
+            );
+            assert_eq!(record["guard"] == true, guard, "{}", definition.key);
+        }
+        let source = Arc::new(StaticLayers::new(layers(&[
+            (METRICS_URL, Value::String("http://prom-a:9090".to_owned())),
+            (ORG_ID, Value::String("shared".to_owned())),
+        ])));
+        let settings =
+            ObservabilitySettings::new(Settings::new(source.clone(), fallback_registry()));
+        settings.settings().load().await.unwrap();
+        let values = settings.platform();
+        assert_eq!(
+            values.metrics_url().unwrap().as_str(),
+            "http://prom-a:9090/"
+        );
+        assert_eq!(values.metrics_org_id().as_deref(), Some("shared"));
+        source.set_platform(layers(&[
+            (METRICS_URL, Value::String("http://prom-b:9090".to_owned())),
+            (METRICS_ORG_ID, Value::String("spans".to_owned())),
+            (CALLS_METRIC, Value::String("calls_total".to_owned())),
+            (MIN_STEP_SECONDS, Value::from(120)),
+            (MAX_CONCURRENT_QUERIES, Value::from(2)),
+        ]));
+        assert_eq!(
+            settings.platform().metrics_url().unwrap().as_str(),
+            "http://prom-a:9090/"
+        );
+        assert_eq!(settings.platform().min_step_seconds(), 60);
+        settings
+            .apply(&kn_nats::testing::reloaded_delivery())
+            .await
+            .unwrap();
+        let values = settings.platform();
+        assert_eq!(
+            values.metrics_url().unwrap().as_str(),
+            "http://prom-b:9090/"
+        );
+        assert_eq!(values.metrics_org_id().as_deref(), Some("spans"));
+        assert_eq!(values.calls_metric(), "calls_total");
+        assert_eq!(values.min_step_seconds(), 120);
+        assert_eq!(values.max_concurrent_queries(), 2);
+    }
+
+    /// C4: a stored metric name outside the syntax keeps the default.
+    #[test]
+    fn bad_metric_names_keep_their_defaults() {
+        let values = Values::of_registry(Registry::from_layers(layers(&[
+            (CALLS_METRIC, Value::String("x{a=\"b\"}".to_owned())),
+            (LATENCY_METRIC, Value::String("1bad".to_owned())),
+        ])));
+        assert_eq!(values.calls_metric(), "traces_spanmetrics_calls_total");
+        assert_eq!(values.latency_metric(), "traces_spanmetrics_latency");
+        assert!(metric_name_ok("a:b_c9"));
+        assert!(!metric_name_ok(""));
+        assert!(!metric_name_ok(&"a".repeat(201)));
     }
 
     /// C19, rule 3: a stored change is read only after the `ConfigChanged` delivery applies it.
