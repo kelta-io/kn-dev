@@ -478,6 +478,7 @@ impl Plan<'_> {
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: None,
+                headless: None,
             },
         )
         .await

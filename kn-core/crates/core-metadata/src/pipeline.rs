@@ -22,7 +22,8 @@
 //!    8a. Validation rules (spec p2/26): the final merged record against the collection's rules
 //!    ([`crate::rules`]); every actor but `Actor::Platform`, and not a cascade's lookup clear.
 //!    8b. Quota (spec p2/06): a `count` quota on the collection refuses a write that would pass
-//!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`.
+//!    the tenant's limit ([`crate::quota`]); every actor but `Actor::Platform`, except self-signup's
+//!    (`PlatformWriter::runs_quota`, kn-dev spec p5/11).
 //! 9. Stamp (C25, C27): the request's one instant ([`crate::extensions::WriteSession`], kn-dev
 //!    spec p4/11 C18), which is also what a guest's clock read.
 //! 10. Store; then (10b) effect hooks.
@@ -882,7 +883,8 @@ impl Pipeline {
         self.maintain_rollups(tx, request, collection, parents).await
     }
 
-    /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer.
+    /// Stage 8b (spec p2/06 → Enforcement: the quota stage): every actor but a platform writer,
+    /// except one whose purpose [`PlatformWriter::runs_quota`].
     async fn quota(
         &self,
         tx: &mut Tx<'_, '_>,
@@ -891,7 +893,7 @@ impl Pipeline {
         before: Option<&Record>,
         body: &Record,
     ) -> Result<(), WriteError> {
-        if matches!(request.actor, Actor::Platform(_)) {
+        if matches!(request.actor, Actor::Platform(writer) if !writer.runs_quota()) {
             return Ok(());
         }
         let mut after = before.cloned().unwrap_or_default();
@@ -998,6 +1000,7 @@ impl Pipeline {
         connected_apps_scope(request.actor, collection)?;
         oidc_discovery_scope(request.actor, collection)?;
         federation_scope(request.actor, collection)?;
+        portal_signup_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2223,6 +2226,18 @@ fn federation_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteE
     }
     Err(WriteError::Forbidden(format!(
         "The federation writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p5/11: `PORTAL_SIGNUP`'s scope is closed: it writes `users` rows only. Which members
+/// it sends is the portal-signup routes'.
+fn portal_signup_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    if *actor != Actor::Platform(PlatformWriter::PORTAL_SIGNUP) || collection.name() == "users" {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The portal signup writer does not write {}",
         collection.name()
     )))
 }

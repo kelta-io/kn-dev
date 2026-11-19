@@ -58,6 +58,9 @@ pub enum Purpose {
     MfaReset = 11,
     /// Linkless notice following a lock of the second factor (C12).
     MfaLocked = 12,
+    /// A self-signup's confirmation link-code (kn-dev spec p5/11): redeemed only at the token
+    /// endpoint, it activates the signup user.
+    PortalSignup = 13,
 }
 
 impl Purpose {
@@ -76,6 +79,7 @@ impl Purpose {
             Self::MfaEnrolled => "user.mfa_enrolled",
             Self::MfaReset => "user.mfa_reset",
             Self::MfaLocked => "user.mfa_locked",
+            Self::PortalSignup => "user.portal_signup",
         }
     }
 
@@ -94,6 +98,7 @@ impl Purpose {
             Self::MfaEnrolled => "MFA_ENROLLED",
             Self::MfaReset => "MFA_RESET",
             Self::MfaLocked => "MFA_LOCKED",
+            Self::PortalSignup => "PORTAL_SIGNUP",
         }
     }
     /// Parses only the closed persisted purpose vocabulary.
@@ -111,6 +116,7 @@ impl Purpose {
             "MFA_ENROLLED" => Ok(Self::MfaEnrolled),
             "MFA_RESET" => Ok(Self::MfaReset),
             "MFA_LOCKED" => Ok(Self::MfaLocked),
+            "PORTAL_SIGNUP" => Ok(Self::PortalSignup),
             _ => Err(Error),
         }
     }
@@ -125,6 +131,7 @@ impl Purpose {
                 | Self::EmailVerification
                 | Self::MagicLink
                 | Self::PortalInvite
+                | Self::PortalSignup
         )
     }
 
@@ -142,7 +149,8 @@ impl Purpose {
             | Self::AccountUnlocked
             | Self::MfaEnrolled
             | Self::MfaReset
-            | Self::MfaLocked => false,
+            | Self::MfaLocked
+            | Self::PortalSignup => false,
         }
     }
 
@@ -169,6 +177,7 @@ impl TryFrom<u8> for Purpose {
             10 => Ok(Self::MfaEnrolled),
             11 => Ok(Self::MfaReset),
             12 => Ok(Self::MfaLocked),
+            13 => Ok(Self::PortalSignup),
             _ => Err(Error),
         }
     }
@@ -385,6 +394,17 @@ fn check_input(
                 && variables.unlock_at.is_none()
                 && variables.unlocked_at.is_none()
                 && variables.email.is_none()
+        }
+        // The signup mail carries no name (kn-dev spec p5/11 finding 7).
+        Purpose::PortalSignup => {
+            present(&variables.action_url)
+                && timestamp(&variables.expires_at)
+                && variables.first_name.is_none()
+                && variables.changed_at.is_none()
+                && variables.unlock_at.is_none()
+                && variables.unlocked_at.is_none()
+                && variables.email.is_none()
+                && variables.locked_until.is_none()
         }
         Purpose::EmailVerification => {
             present(&variables.action_url)

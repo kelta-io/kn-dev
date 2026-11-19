@@ -121,12 +121,34 @@ pub struct ConnectedApp {
     /// Only on the one-row read with `caller`: whether the caller holds every grant of the app.
     #[serde(default)]
     pub caller_covers: Option<bool>,
+    /// A portal app (kn-dev spec p5/11 → The connected app): its pages may ask for a sign-in link
+    /// (`POST I/sign-in-links`).
+    pub sign_in_links: bool,
+    /// Its pages may create accounts (`POST I/portal-signups`); only with `sign_in_links`.
+    pub self_signup: bool,
+    /// The profile a self-signup user gets: the app's `signupProfile`, else `Portal User`.
+    pub signup_profile_id: Uuid,
+    /// That profile's name, which the sign-in method's offer check matches.
+    pub signup_profile: String,
+    /// The app's login initiation URI (OIDC third-party initiated login), where an invite lands.
+    pub initiate_login_uri: Option<String>,
 }
 
 impl ConnectedApp {
     /// Whether the app lists `grant_type`.
     pub fn allows_grant(&self, grant_type: &str) -> bool {
         self.grant_types.iter().any(|g| g == grant_type)
+    }
+
+    /// Whether the app is an active portal app: an active `authorization_code` app with
+    /// `signInLinks` (kn-dev spec p5/11 → The connected app).
+    pub fn is_portal(&self) -> bool {
+        self.active && self.sign_in_links && self.allows_grant("authorization_code")
+    }
+
+    /// Whether the app is an active portal app that offers self-signup.
+    pub fn offers_signup(&self) -> bool {
+        self.is_portal() && self.self_signup
     }
 
     /// The display name, else the name.
@@ -816,7 +838,7 @@ mod tests {
             let app = parts.next().unwrap_or_default().to_owned();
             let tenant = parts.next().unwrap_or_default().to_owned();
             format!(
-                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"requireConsent":true,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true}}"#
+                r#"{{"tenantId":"{tenant}","appId":"{app}","clientId":"kca_01jcx5m8q2r7t9v3w6y8z0a4bc","name":"a","displayName":null,"requireConsent":true,"type":"confidential","grantTypes":["client_credentials"],"redirectUris":[],"scopes":["api"],"accessTokenTtlSeconds":900,"active":true,"principalId":null,"updatedAt":"2026-01-01T00:00:00Z","callerCovers":true,"signInLinks":false,"selfSignup":false,"signupProfileId":"{app}","signupProfile":"Portal User","initiateLoginUri":null}}"#
             )
         } else if path == OIDC_CLIENT_READS {
             r#"{"credential":"00000000-0000-7000-8000-000000000009","credentialType":"oidc-client","properties":{"issuer":"https://idp.test","clientId":"kelta"},"secret":{"clientSecret":"s3cret-value"}}"#.to_owned()

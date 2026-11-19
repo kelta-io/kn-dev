@@ -1,0 +1,248 @@
+# kn-identity's headless portal (kn-dev spec p5/11): a tenant's own frontend asks for a mailed
+# sign-in link, signs a person up, and fetches the bot challenge both use, with no kn-identity page
+# in between. JSON:API routes on the issuer base (spec p2/40 D1; `x-kn-jsonapi: true`, checked by
+# scripts/jsonapi-lint.mjs). They take no credential (`x-kn-caller: public`): each runs under p2/11's
+# pre-authentication admission. The mailed link-code is redeemed only at `POST I/oauth2/token`
+# (oidc.yaml). Paths are relative to the issuer base, as in oidc.yaml.
+openapi: 3.1.0
+info:
+  title: Kelta Next identity headless portal
+  version: 1.0.0
+  description: |
+    CORS: the origins of the tenant's active portal apps' redirect URIs (an app with `signInLinks`
+    and `authorization_code`), never with credentials, preflight included; the platform's
+    `identity.cors.allowed-origins` keep their rule. Documents are
+    `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. Every answer is
+    `Cache-Control: no-store`. A refusal reason after step 3 reaches no answer, log line at `INFO`
+    or above, or metric label: it goes only to the audit log.
+paths:
+  /{slug}/bot-challenges:
+    post:
+      operationId: issueBotChallenge
+      x-kn-jsonapi: true
+      x-kn-caller: public
+      x-kn-no-location: A challenge is solved once and has no read URL.
+      description: |
+        A proof-of-work challenge in the ALTCHA format (`algorithm` `SHA-256`, `challenge`,
+        `maxnumber` `identity.bot-challenge.max-number`, `salt` carrying the tenant-bound expiry,
+        `signature` an HMAC under a key derived from `KN_IDENTITY_HASH_KEY`). It lives
+        `identity.bot-challenge.ttl-seconds`. The client solves it and sends the solution, base64
+        of the JSON `{algorithm, challenge, number, salt, signature}`, as `botChallenge`. Each
+        challenge is accepted once (the replay set `KN_IDENTITY_CHALLENGES`). The body may be
+        empty, or a `bot-challenges` document with no attributes.
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+      requestBody:
+        required: false
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type]
+                  properties:
+                    type: { const: bot-challenges }
+      responses:
+        '201':
+          description: The challenge.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                  - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+                  - $ref: '#/components/schemas/ChallengeData'
+        '400': { $ref: '#/components/responses/Invalid' }
+        '403': { $ref: '#/components/responses/ClientId' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/TypeConflict' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /{slug}/sign-in-links:
+    post:
+      operationId: requestSignInLink
+      x-kn-jsonapi: true
+      x-kn-caller: public
+      description: |
+        The headless request. Steps 1–3 decide on the request alone and look up no user:
+
+        1. **Shape**: `data.type` `sign-in-links` (`409` `TYPE_CONFLICT`), each attribute checked at
+           its pointer (`400` `INVALID_PAYLOAD`), the body within `identity.authorize.max-request-bytes`
+           (`413`). `codeChallengeMethod` is `S256` (absent means `S256`); `plain` is refused.
+        2. **The app**: `clientId` an active portal app of this tenant, `redirectUri` one of its
+           redirect URIs byte for byte, `scope` a subset of its scopes: else `400` `INVALID_CLIENT`
+           at the attribute's pointer.
+        3. **The bot challenge**, when `identity.bot-challenge.sign-in-links` is true: `400`
+           `BOT_CHALLENGE_FAILED`; the replay set unreachable is `503`.
+        4. **The answer**: `202`, the same bytes for every address, no sooner than
+           `identity.sign-in.min-failure-ms` after the request arrived.
+
+        Then, for an `ACTIVE` portal user the magic-link method is offered to, who holds no
+        platform grant, whose MFA rule asks for no factor, within `identity.magic-link.max-links`
+        per `identity.magic-link.window-seconds`: a `MAGIC_LINK` link-code (`ksl_` and 43
+        base64url characters, `identity.sign-in-links.ttl-seconds`) is mailed as the request's
+        `redirectUri` with the fragment `#code=<link-code>&state=<state>&iss=<I>`. The app
+        redeems it at `POST I/oauth2/token` with its `code_verifier`.
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: sign-in-links }
+                    attributes: { $ref: '#/components/schemas/HeadlessRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/Accepted' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '403': { $ref: '#/components/responses/ClientId' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/TypeConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /{slug}/portal-signups:
+    post:
+      operationId: requestPortalSignup
+      x-kn-jsonapi: true
+      x-kn-caller: public
+      description: |
+        Self-signup. Steps 1–3 as `sign-in-links` (type `portal-signups`), the bot challenge
+        **always**, before signup is known to be on. Then `202`, the same bytes, at the floor,
+        whatever the work has done: the work runs detached (`identity.portal-signup.work-timeout-ms`,
+        at most `identity.portal-signup.max-concurrent` per replica). An app with `selfSignup` and
+        an address that is free or a pending signup's gets a `PORTAL_SIGNUP` link-code mailed with
+        `user.portal_signup` (`identity.portal-signup.ttl-seconds`); an `ACTIVE` portal user gets a
+        sign-in link-code instead. Redeeming the link-code activates the account.
+      parameters:
+        - { $ref: '#/components/parameters/Slug' }
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: object
+                  required: [type, attributes]
+                  properties:
+                    type: { const: portal-signups }
+                    attributes:
+                      allOf:
+                        - { $ref: '#/components/schemas/HeadlessRequest' }
+                        - type: object
+                          required: [botChallenge]
+                          properties:
+                            firstName: { type: string, maxLength: 100, description: Trimmed; no control characters. }
+                            lastName: { type: string, maxLength: 100, description: Trimmed; no control characters. }
+      responses:
+        '202': { $ref: '#/components/responses/Accepted' }
+        '400': { $ref: '#/components/responses/Invalid' }
+        '403': { $ref: '#/components/responses/ClientId' }
+        '406': { $ref: '../common/jsonapi.yaml#/components/responses/NotAcceptable' }
+        '409': { $ref: '#/components/responses/TypeConflict' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '415': { $ref: '../common/jsonapi.yaml#/components/responses/UnsupportedMediaType' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  parameters:
+    Slug:
+      name: slug
+      in: path
+      required: true
+      description: The tenant's slug (the last segment of its issuer).
+      schema: { type: string }
+  responses:
+    Accepted:
+      description: Accepted, for every address and outcome.
+      headers:
+        Cache-Control: { schema: { const: no-store } }
+      content:
+        application/vnd.api+json:
+          schema:
+            allOf:
+              - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/metaDocument' }
+              - type: object
+                required: [meta]
+                properties:
+                  meta:
+                    type: object
+                    required: [status]
+                    properties:
+                      status: { const: accepted }
+    Invalid:
+      description: '`INVALID_PAYLOAD` at the attribute''s pointer, `INVALID_CLIENT` (step 2), or `BOT_CHALLENGE_FAILED` at `/data/attributes/botChallenge` (step 3).'
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    ClientId:
+      description: '`CLIENT_ID_UNSUPPORTED`: the body has a `data.id`.'
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    TypeConflict:
+      description: '`TYPE_CONFLICT`: `data.type` is not the route''s type.'
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    PayloadTooLarge:
+      description: '`PAYLOAD_TOO_LARGE`: the body exceeds `identity.authorize.max-request-bytes` (or the edge''s `edge.request.max-body-bytes`).'
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+    Unavailable:
+      description: '`SERVICE_UNAVAILABLE` with `Retry-After: 1`: the admission, the replay set, core or the database did not answer. The same for every address.'
+      headers:
+        Retry-After: { schema: { const: '1' } }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '#/components/schemas/Errors' }
+  schemas:
+    Errors: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+    HeadlessRequest:
+      type: object
+      required: [email, clientId, redirectUri, scope, codeChallenge]
+      properties:
+        email: { type: string, maxLength: 320, description: Trimmed and lower-cased. }
+        clientId: { type: string, description: A portal app's client id. }
+        redirectUri: { type: string, format: uri, description: One of the app's redirect URIs, byte for byte. }
+        scope: { type: string, description: 'Space-separated, a subset of the app''s scopes among `openid`, `profile`, `email`, `api`.' }
+        state: { type: string, description: 'Printable ASCII within `identity.authorize.max-parameter-bytes`; echoed in the link''s fragment.' }
+        nonce: { type: string, description: 'Printable ASCII within `identity.authorize.max-parameter-bytes`; put in the ID token.' }
+        codeChallenge: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: BASE64URL(SHA-256(code_verifier)). }
+        codeChallengeMethod: { const: S256 }
+        botChallenge: { type: string, description: The bot challenge's solution (base64 of its JSON). }
+    ChallengeData:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, id, attributes]
+          additionalProperties: false
+          properties:
+            type: { const: bot-challenges }
+            id: { type: string, description: The challenge (hex). }
+            attributes:
+              type: object
+              required: [algorithm, challenge, maxnumber, salt, signature]
+              additionalProperties: false
+              properties:
+                algorithm: { const: SHA-256 }
+                challenge: { type: string }
+                maxnumber: { type: integer, minimum: 1 }
+                salt: { type: string }
+                signature: { type: string }

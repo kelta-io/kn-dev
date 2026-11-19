@@ -116,6 +116,11 @@ fn kernel_matches_reference() {
                     .as_array_mut()
                     .unwrap()
                     .push(added("emailVerifiedAt"));
+                // Kn-dev spec p5/11: a self-signup's pending end is new.
+                expected["fields"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(added("signupPendingUntil"));
             }
             // Spec p2/04: editable (it lifts spec p1/06 C25's read-only), names unique in a
             // tenant (R1), `isSystem` set only by packages (C15).
@@ -304,6 +309,8 @@ fn kept_tenant_and_user_fields() {
             "retiredAt",
             // Kn-dev spec p5/03 C9.
             "emailVerifiedAt",
+            // Kn-dev spec p5/11.
+            "signupPendingUntil",
         ]
     );
 }

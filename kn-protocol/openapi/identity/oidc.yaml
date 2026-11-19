@@ -162,6 +162,14 @@ paths:
         code's grant, every token refreshed from it included. A client with `refreshTokens` also
         gets a refresh token.
 
+        **Link-code** (kn-dev spec p5/11, `headless.yaml`). A `code` that starts with `ksl_` is a
+        mailed link-code: only a portal app of this tenant presents one, with the `redirect_uri`
+        and the S256 `code_verifier` of the headless request it was minted for; any mismatch is
+        `invalid_grant` and leaves the link open. A redeemed link-code presented again by its own
+        app with its `redirect_uri` revokes the grant it issued. A `PORTAL_SIGNUP` link-code first
+        activates its account (core unreachable: `503`, the link stays open). The grant has no
+        browser session (the ID token has no `sid`) and the request's `nonce`.
+
         **Refresh** (RFC 6749 §6; slice p1/09b). Checks in this order: client authentication; a
         client without `refreshTokens` → `400` `unauthorized_client`; `refresh_token` missing or
         empty → `400` `invalid_request`; a refresh token that is unknown, issued to another

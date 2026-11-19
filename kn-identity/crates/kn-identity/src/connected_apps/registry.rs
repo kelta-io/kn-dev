@@ -10,7 +10,7 @@
 //! p1/09b's procedure every live grant of an app client that its app no longer allows, and
 //! deletes the secrets of an app that is gone.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use kn_db::TenantId;
@@ -35,10 +35,38 @@ const RECONCILE_USERS_PER_TX: usize = 100;
 /// The live grants one reconcile query reads.
 const RECONCILE_PAGE: i64 = 1000;
 
-/// One tenant's apps, by `client_id`.
+/// One tenant's apps, by `client_id`, and the origins of its active portal apps' redirect URIs
+/// (kn-dev spec p5/11 → CORS), built with the apps, so only the handler changes them (rule 3).
 #[derive(Clone, Debug, Default)]
 struct TenantApps {
     by_client: HashMap<String, Arc<ConnectedApp>>,
+    portal_origins: BTreeSet<String>,
+}
+
+impl TenantApps {
+    fn insert(&mut self, app: ConnectedApp) {
+        if app.is_portal() {
+            self.portal_origins
+                .extend(app.redirect_uris.iter().filter_map(|uri| portal_origin(uri)));
+        }
+        self.by_client.insert(app.client_id.clone(), Arc::new(app));
+    }
+}
+
+/// The CORS origin of a portal app's redirect URI: an `https` origin, or a literal-loopback
+/// `http` one (kn-dev spec p5/11 → CORS); none for any other URI.
+pub fn portal_origin(uri: &str) -> Option<String> {
+    let url = url::Url::parse(uri).ok()?;
+    let loopback = match url.host()? {
+        url::Host::Ipv4(ip) => ip.is_loopback(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+        url::Host::Domain(_) => false,
+    };
+    match url.scheme() {
+        "https" => Some(url.origin().ascii_serialization()),
+        "http" if loopback => Some(url.origin().ascii_serialization()),
+        _ => None,
+    }
 }
 
 /// One snapshot of the registry.
@@ -51,12 +79,7 @@ impl Snapshot {
     fn of(apps: Vec<ConnectedApp>) -> Self {
         let mut snapshot = Self::default();
         for app in apps {
-            snapshot
-                .by_tenant
-                .entry(app.tenant_id)
-                .or_default()
-                .by_client
-                .insert(app.client_id.clone(), Arc::new(app));
+            snapshot.by_tenant.entry(app.tenant_id).or_default().insert(app);
         }
         snapshot
     }
@@ -64,7 +87,7 @@ impl Snapshot {
     fn replace_tenant(&mut self, tenant: Uuid, apps: Vec<ConnectedApp>) {
         let mut entry = TenantApps::default();
         for app in apps.into_iter().filter(|a| a.tenant_id == tenant) {
-            entry.by_client.insert(app.client_id.clone(), Arc::new(app));
+            entry.insert(app);
         }
         if entry.by_client.is_empty() {
             self.by_tenant.remove(&tenant);
@@ -235,6 +258,32 @@ impl ConnectedApps {
             .unwrap_or_default()
     }
 
+    /// The active portal app `client_id` of `tenant` (kn-dev spec p5/11 → The headless request,
+    /// step 2): active, with the code flow and `signInLinks`. Any other app, a platform client
+    /// and another tenant's app are none.
+    pub fn portal_app(&self, tenant: Uuid, client_id: &str) -> Option<Arc<ConnectedApp>> {
+        self.app_by_client(tenant, client_id).filter(|app| app.is_portal())
+    }
+
+    /// The app of `tenant` named `name` (its natural key), active or not.
+    pub fn app_named(&self, tenant: Uuid, name: &str) -> Option<Arc<ConnectedApp>> {
+        self.snapshot()?
+            .by_tenant
+            .get(&tenant)?
+            .by_client
+            .values()
+            .find(|a| a.name == name)
+            .cloned()
+    }
+
+    /// Whether `origin` is the origin of a redirect URI of one of `tenant`'s active portal apps
+    /// (kn-dev spec p5/11 → CORS).
+    pub fn is_portal_origin(&self, tenant: Uuid, origin: &str) -> bool {
+        self.snapshot()
+            .and_then(|s| s.by_tenant.get(&tenant).map(|t| t.portal_origins.contains(origin)))
+            .unwrap_or(false)
+    }
+
     /// The client of `client_id` at `tenant`'s issuer: an active app of that tenant, mapped onto
     /// spec p1/09a's client (C9). An inactive app, or another tenant's, is unknown.
     pub fn client(&self, tenant: Uuid, client_id: &str) -> Option<Client> {
@@ -311,6 +360,8 @@ pub struct Reconciled {
     pub secrets_deleted: usize,
     /// Consents deleted (kn-dev spec p5/09 C12): of apps deleted or set inactive.
     pub consents_deleted: u64,
+    /// Open link-codes revoked (kn-dev spec p5/11 C10).
+    pub link_codes_revoked: usize,
 }
 
 /// C10 after a load: every tenant the delivery reloaded. A tenant that fails is logged and
@@ -328,6 +379,7 @@ pub async fn reconcile_after(state: &Identity, reloaded: &Reloaded) -> Reconcile
                 total.revoked += done.revoked;
                 total.secrets_deleted += done.secrets_deleted;
                 total.consents_deleted += done.consents_deleted;
+                total.link_codes_revoked += done.link_codes_revoked;
             }
             Err(error) => tracing::warn!(tenant_id = %tenant, %error, "connected apps: a reconcile failed"),
         }
@@ -403,6 +455,7 @@ pub async fn reconcile(state: &Identity, tenant: Uuid) -> Result<Reconciled, cra
             .commit_audited(&state.outbox, tx, Vec::new(), staged, &state.audit)
             .await?;
     }
+    done.link_codes_revoked = revoke_link_codes(state, tenant, &scope).await?;
     done.secrets_deleted = delete_orphan_secrets(state, tenant, &scope).await?;
     done.consents_deleted = delete_stale_consents(state, tenant, &scope).await?;
     Ok(done)
@@ -441,6 +494,72 @@ async fn delete_stale_consents(
         tracing::info!(tenant_id = %tenant, deleted, "connected apps: consents of inactive or deleted apps deleted");
     }
     Ok(deleted)
+}
+
+/// Kn-dev spec p5/11 C10: revokes `ineligible` every open link-code whose app is no longer a portal
+/// app (inactive, gone, no `signInLinks`, no `authorization_code`), and every open `PORTAL_SIGNUP`
+/// link whose app no longer has `selfSignup`; each under its user's lock, with
+/// `claim-link.revoked`.
+async fn revoke_link_codes(
+    state: &Identity,
+    tenant: Uuid,
+    scope: &kn_db::TenantScope,
+) -> Result<usize, crate::store::revoke::RevokeError> {
+    use crate::store::revoke::RevokeError;
+    let mut ending = Vec::new();
+    let mut after = Uuid::nil();
+    loop {
+        let mut tx = state.db.begin_tenant(scope).await?;
+        let page = crate::headless::store::open_codes(&mut tx, after, RECONCILE_PAGE).await?;
+        tx.commit().await.map_err(RevokeError::Begin)?;
+        let Some(last) = page.last() else { break };
+        after = last.id;
+        let full = i64::try_from(page.len()).unwrap_or(i64::MAX) >= RECONCILE_PAGE;
+        for code in page {
+            let keep = state
+                .connected_apps
+                .portal_app(tenant, &code.client_id)
+                .is_some_and(|app| code.purpose != "PORTAL_SIGNUP" || app.offers_signup());
+            if !keep {
+                ending.push(code);
+            }
+        }
+        if !full {
+            break;
+        }
+    }
+    ending.sort_by_key(|code| code.user_id);
+    let mut revoked = 0;
+    for batch in ending.chunk_by(|a, b| a.user_id == b.user_id) {
+        let user = batch[0].user_id;
+        let mut tx = state.db.begin_tenant(scope).await?;
+        let lock = sql::lock_user(&mut tx, user).await?;
+        let mut ids = Vec::new();
+        for code in batch {
+            if crate::headless::store::revoke(&mut tx, &lock, code.id, "ineligible").await? {
+                ids.push(code.id);
+            }
+        }
+        let mut staged = crate::audit::Staged::new();
+        crate::audit::links::stage_revoked(
+            &state.audit,
+            &mut tx,
+            &mut staged,
+            &crate::audit::links::Acting::system(),
+            user,
+        )
+        .await
+        .map_err(|e| RevokeError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        staged
+            .commit(&state.audit, tx)
+            .await
+            .map_err(|e| RevokeError::Db(sqlx::Error::Protocol(e.to_string())))?;
+        for id in ids {
+            crate::claim::audit("claim_link.revoked", id, tenant, user, None, Some("ineligible"));
+            revoked += 1;
+        }
+    }
+    Ok(revoked)
 }
 
 /// Deletes the secrets of apps the registry no longer has, once core confirms each app is gone
@@ -508,6 +627,11 @@ pub(crate) mod tests {
             principal_id: Some(Uuid::now_v7()),
             updated_at: Timestamp::now(),
             caller_covers: None,
+            sign_in_links: false,
+            self_signup: false,
+            signup_profile_id: Uuid::nil(),
+            signup_profile: "Portal User".into(),
+            initiate_login_uri: None,
         }
     }
 

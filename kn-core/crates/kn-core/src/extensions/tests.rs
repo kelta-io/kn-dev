@@ -63,6 +63,7 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("connected-apps", false),
         ("oidc-discovery", false),
         ("federation", false),
+        ("portal-signup", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

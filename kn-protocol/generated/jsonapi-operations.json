@@ -2971,6 +2971,20 @@
     {
       "server": "{issuer}",
       "method": "POST",
+      "path": "/{slug}/bot-challenges",
+      "operationId": "issueBotChallenge",
+      "caller": "public",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/identity/headless.yaml",
+      "noLocation": "A challenge is solved once and has no read URL."
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
       "path": "/{slug}/claim-links",
       "operationId": "mintClaimLink",
       "caller": "admin",
@@ -3159,6 +3173,32 @@
       "parameters": [],
       "success": 204,
       "file": "openapi/identity/mfa-factors.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/portal-signups",
+      "operationId": "requestPortalSignup",
+      "caller": "public",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/headless.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "POST",
+      "path": "/{slug}/sign-in-links",
+      "operationId": "requestSignInLink",
+      "caller": "public",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/identity/headless.yaml"
     },
     {
       "server": "{issuer}",

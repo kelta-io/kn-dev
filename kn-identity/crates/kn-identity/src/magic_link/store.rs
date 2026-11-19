@@ -144,7 +144,7 @@ pub async fn delete_spent(tx: &mut TenantTx<'_>, retention: std::time::Duration,
     let tenant = tx.tenant().as_uuid();
     let links: Vec<Uuid> = sqlx::query_scalar(
         "SELECT l.id FROM identity.claim_link l \
-         WHERE l.tenant_id = $1 AND l.purpose IN ('MAGIC_LINK', 'PORTAL_INVITE') \
+         WHERE l.tenant_id = $1 AND l.purpose IN ('MAGIC_LINK', 'PORTAL_INVITE', 'PORTAL_SIGNUP') \
          AND (l.redeemed_at IS NOT NULL OR l.revoked_at IS NOT NULL OR l.expires_at <= clock_timestamp()) \
          AND GREATEST(COALESCE(l.redeemed_at, l.revoked_at, l.expires_at), l.updated_at) \
              < clock_timestamp() - make_interval(secs => $2) \

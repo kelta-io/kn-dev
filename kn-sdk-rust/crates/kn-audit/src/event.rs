@@ -616,9 +616,15 @@ fn check_payload(
     if has_platform_actor && (platform_scope || actor.actor_type != ActorType::PlatformAdmin) {
         return Err("only a tenant event with a platform-admin actor has the platform actor header");
     }
-    // kn-dev spec p5/03: a forgot-password refusal names the typed address, as a failed sign-in does.
-    if actor.login.is_some() && !matches!(entry.name, "sign-in.failed" | "password-reset.refused") {
-        return Err("actor.login is only on sign-in.failed and password-reset.refused");
+    // kn-dev spec p5/03, p5/11: a forgot-password or signup refusal names the typed address, as a
+    // failed sign-in does.
+    if actor.login.is_some()
+        && !matches!(
+            entry.name,
+            "sign-in.failed" | "password-reset.refused" | "portal-signup.refused"
+        )
+    {
+        return Err("actor.login is only on sign-in.failed, password-reset.refused and portal-signup.refused");
     }
     if actor
         .login
@@ -835,6 +841,8 @@ mod tests {
             provider: None,
             provisioned: None,
             purpose: None,
+            client_id: None,
+            headless: None,
             forced_change: false,
             second_factor: None,
             recovery_codes_left: None,

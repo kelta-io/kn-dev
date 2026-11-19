@@ -4675,6 +4675,16 @@ export type JsonApiDocumentCollectionDocument = {
 };
 
 /**
+ * A document with no primary data, only `meta` (JSON:API 1.1: a top-level `meta` without `data`): a `202` that accepted work whose outcome it does not tell (kn-identity's headless routes, kn-dev spec p5/11).
+ *
+ * Source: `schemas/jsonapi/document.schema.json#/$defs/metaDocument`.
+ */
+export type JsonApiDocumentMetaDocument = {
+  jsonapi: JsonApiDocumentJsonapi;
+  meta: JsonApiDocumentMeta;
+};
+
+/**
  * Every 4xx and 5xx answer of an API route: `error-document.schema.json`.
  *
  * Source: `schemas/jsonapi/document.schema.json#/$defs/errorDocument`.

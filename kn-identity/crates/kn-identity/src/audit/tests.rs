@@ -90,6 +90,7 @@ fn a_tenant_caller_is_a_user() {
             uuid::Uuid::now_v7(),
             "superseded",
             "FIRST_PASSWORD",
+            None,
         ))
         .build()
         .unwrap();
@@ -204,4 +205,80 @@ fn provisioning_entries_hold_no_claim_or_subject() {
             assert!(!keys.contains(forbidden), "{keys:?}");
         }
     }
+}
+
+/// kn-dev spec p5/11 C11: a headless sign-in names its app and `headless`, a completed signup is
+/// the system's on the user, and a coalesced signup refusal or challenge failure repeats the app
+/// and the route from the window's details, never more.
+#[test]
+fn headless_entries_name_the_app() {
+    let (user, link) = (uuid::Uuid::now_v7(), uuid::Uuid::now_v7());
+    let client = "kca_01j9z3k4m5n6p7q8r9s0t1v2w3";
+    let succeeded = events::headless_sign_in_succeeded(user, client, "magic-link", "PORTAL_SIGNUP")
+        .build()
+        .unwrap();
+    let details = &serde_json::to_value(succeeded.payload()).unwrap()["details"];
+    assert_eq!(details["clientId"], client);
+    assert_eq!(details["headless"], true);
+    assert_eq!(details["purpose"], "PORTAL_SIGNUP");
+
+    let completed = events::portal_signup_completed(user, client).build().unwrap();
+    let payload = serde_json::to_value(completed.payload()).unwrap();
+    assert_eq!(payload["actor"]["type"], "system");
+    assert_eq!(payload["target"]["id"], user.to_string());
+    assert_eq!(payload["details"], serde_json::json!({"clientId": client}));
+
+    let created = links::Acting::caller(uuid::Uuid::now_v7(), (uuid::Uuid::now_v7(), user))
+        .on(events::claim_link_created_for(
+            user,
+            link,
+            "2026-11-07T00:00:00Z".to_owned(),
+            "MAGIC_LINK",
+            Some(client),
+        ))
+        .build()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(created.payload()).unwrap()["details"]["clientId"],
+        client
+    );
+
+    let window = kn_audit::details::Coalescing::first(uuid::Uuid::now_v7(), "2026-11-07T00:05:00Z".to_owned(), false);
+    let extra = coalesce::Extra {
+        client_id: Some(client.to_owned()),
+        route: Some("portal-signups".to_owned()),
+        ..coalesce::Extra::default()
+    };
+    let failed = coalesce::phase(
+        coalesce::CHALLENGE_FAILED,
+        "replayed",
+        window.clone(),
+        None,
+        None,
+        &extra,
+    )
+    .unwrap()
+    .build()
+    .unwrap();
+    let details = &serde_json::to_value(failed.payload()).unwrap()["details"];
+    assert_eq!(details["route"], "portal-signups");
+    assert_eq!(details["clientId"], client);
+    let refused = coalesce::phase(
+        coalesce::SIGNUP_REFUSED,
+        "staff-account",
+        window.clone(),
+        None,
+        Some("someone@example.com"),
+        &extra,
+    )
+    .unwrap()
+    .build()
+    .unwrap();
+    let payload = serde_json::to_value(refused.payload()).unwrap();
+    assert_eq!(payload["actor"]["login"], "someone@example.com");
+    assert_eq!(payload["details"]["clientId"], client);
+    assert!(payload["details"].get("route").is_none());
+    // A challenge window without its route is a bug, never an entry with a guessed one.
+    let no_route = coalesce::Extra { route: None, ..extra };
+    assert!(coalesce::phase(coalesce::CHALLENGE_FAILED, "missing", window, None, None, &no_route).is_err());
 }

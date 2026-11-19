@@ -17,7 +17,9 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use jiff::Timestamp;
-use kn_audit::details::{ClaimLinkRedeemFailed, Coalescing, PasswordResetRefused, SignInFailed};
+use kn_audit::details::{
+    BotChallengeFailed, ClaimLinkRedeemFailed, Coalescing, PasswordResetRefused, PortalSignupRefused, SignInFailed,
+};
 use kn_audit::{Actor, AuditEvent, AuditEventBuilder, AuditQueue, Client, LaneDecided, Target};
 use kn_db::TenantTx;
 use sqlx::Row;
@@ -35,6 +37,10 @@ pub const SIGN_IN_FAILED: &str = "sign-in.failed";
 pub const REDEEM_FAILED: &str = "claim-link.redeem-failed";
 /// `password-reset.refused` (kn-dev spec p5/03 C3).
 pub const RESET_REFUSED: &str = "password-reset.refused";
+/// `portal-signup.refused` (kn-dev spec p5/11 C11).
+pub const SIGNUP_REFUSED: &str = "portal-signup.refused";
+/// `bot-challenge.failed` (kn-dev spec p5/11 → Bot challenge).
+pub const CHALLENGE_FAILED: &str = "bot-challenge.failed";
 /// `service-token.issued` (kn-dev spec p4/02 C25).
 pub const SERVICE_TOKEN_ISSUED: &str = "service-token.issued";
 /// `delegated-token.issued` (kn-dev spec p5/01 C18).
@@ -75,6 +81,13 @@ pub struct Extra {
     /// `claim-link.redeem-failed`: the known link's purpose (kn-dev spec p5/10 C17).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub purpose: Option<String>,
+    /// The portal app of a headless request (kn-dev spec p5/11 C11): `portal-signup.refused`,
+    /// `bot-challenge.failed`, a link-code's `claim-link.redeem-failed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// `bot-challenge.failed`: the headless route, `sign-in-links` or `portal-signups`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
 }
 
 impl Extra {
@@ -95,7 +108,8 @@ impl Extra {
 /// One failed attempt to count.
 #[derive(Clone, Debug)]
 pub struct Observation {
-    /// [`SIGN_IN_FAILED`], [`REDEEM_FAILED`] or [`RESET_REFUSED`].
+    /// [`SIGN_IN_FAILED`], [`REDEEM_FAILED`], [`RESET_REFUSED`], [`SIGNUP_REFUSED`] or
+    /// [`CHALLENGE_FAILED`].
     pub event_type: &'static str,
     /// The reason.
     pub reason: &'static str,
@@ -517,7 +531,7 @@ fn service_token_closed(
 }
 
 /// A coalesced event's type, actor and details.
-fn phase(
+pub(super) fn phase(
     event_type: &str,
     reason: &str,
     coalescing: Coalescing,
@@ -545,6 +559,7 @@ fn phase(
                 .details(&ClaimLinkRedeemFailed {
                     reason: reason.to_owned(),
                     purpose: extra.purpose.clone(),
+                    client_id: extra.client_id.clone(),
                     coalescing,
                     repeats,
                 }))
@@ -556,6 +571,28 @@ fn phase(
                 coalescing: Some(coalescing),
                 repeats,
             })),
+        SIGNUP_REFUSED => Ok(AuditEvent::builder(SIGNUP_REFUSED)
+            .actor(login.map_or_else(Actor::anonymous, Actor::anonymous_login))
+            .details(&PortalSignupRefused {
+                reason: reason.to_owned(),
+                client_id: extra.client_id.clone(),
+                coalescing: Some(coalescing),
+                repeats,
+            })),
+        CHALLENGE_FAILED => {
+            Ok(AuditEvent::builder(CHALLENGE_FAILED)
+                .actor(Actor::anonymous())
+                .details(&BotChallengeFailed {
+                    reason: reason.to_owned(),
+                    route: extra
+                        .route
+                        .clone()
+                        .ok_or(kn_audit::AuditError::Invalid("a challenge window's route"))?,
+                    client_id: extra.client_id.clone(),
+                    coalescing: Some(coalescing),
+                    repeats,
+                }))
+        }
         _ => Err(kn_audit::AuditError::Invalid("a window's event type")),
     }
 }

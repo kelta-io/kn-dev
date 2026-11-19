@@ -834,6 +834,15 @@ fn push_matching(qb: &mut QueryBuilder<Postgres>, matching: &[Matching<'_>]) -> 
     Ok(())
 }
 
+/// A `count` quota's `expires` field (kn-dev spec p5/11): a row whose value is set and not in the
+/// future, at the transaction's `now()`, does not count.
+fn push_unexpired(qb: &mut QueryBuilder<Postgres>, expires: Option<&Field>) {
+    if let Some(field) = expires {
+        let column = quote(&field.column);
+        qb.push(format!(" AND (t.{column} IS NULL OR t.{column} > now())"));
+    }
+}
+
 /// The rows of `collection` in the transaction's tenant that match every filter of `matching`,
 /// other than `except` (spec p2/06: a `count` quota's usage, counted live).
 pub async fn count_matching(
@@ -842,9 +851,22 @@ pub async fn count_matching(
     matching: &[Matching<'_>],
     except: Option<Uuid>,
 ) -> Result<i64, WriteError> {
+    count_unexpired(tx, collection, matching, None, except).await
+}
+
+/// [`count_matching`], without the rows whose `expires` field is past (kn-dev spec p5/11: an
+/// expired signup holds no seat).
+pub async fn count_unexpired(
+    tx: &mut Tx<'_, '_>,
+    collection: &Collection,
+    matching: &[Matching<'_>],
+    expires: Option<&Field>,
+    except: Option<Uuid>,
+) -> Result<i64, WriteError> {
     let mut qb = QueryBuilder::new(format!("SELECT count(*) FROM {} AS t", table_of(tx, collection)?));
     push_where(&mut qb, tx, collection)?;
     push_matching(&mut qb, matching)?;
+    push_unexpired(&mut qb, expires);
     if let Some(except) = except {
         qb.push(" AND t.\"id\" <> ");
         qb.push_bind(except);
@@ -858,6 +880,7 @@ pub async fn top_group(
     tx: &mut Tx<'_, '_>,
     collection: &Collection,
     matching: &[Matching<'_>],
+    expires: Option<&Field>,
     per: &Field,
 ) -> Result<Option<(String, i64)>, WriteError> {
     let column = quote(&per.column);
@@ -867,6 +890,7 @@ pub async fn top_group(
     ));
     push_where(&mut qb, tx, collection)?;
     push_matching(&mut qb, matching)?;
+    push_unexpired(&mut qb, expires);
     qb.push(format!(
         " AND t.{column} IS NOT NULL GROUP BY t.{column} ORDER BY count(*) DESC, t.{column} LIMIT 1"
     ));

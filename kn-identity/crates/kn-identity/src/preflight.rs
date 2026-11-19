@@ -27,32 +27,47 @@ pub struct Preflight {
     /// `Access-Control-Allow-Credentials: true` for a listed origin: only the token and
     /// revocation endpoints, which the refresh cookie rides on (spec 09b, 09a R24).
     pub credentials: bool,
+    /// Whether the origins of the tenant's active portal apps get CORS too (kn-dev spec p5/11 →
+    /// CORS), never with credentials.
+    pub portal: bool,
 }
 
 /// `POST /{slug}/oauth2/token`.
 pub const TOKEN: Preflight = Preflight {
     methods: "POST",
     credentials: true,
+    portal: true,
 };
 /// `POST /{slug}/oauth2/revoke`.
 pub const REVOKE: Preflight = Preflight {
     methods: "POST",
     credentials: true,
+    portal: true,
 };
 /// `GET, POST /{slug}/userinfo`.
 pub const USERINFO: Preflight = Preflight {
     methods: "GET, POST",
     credentials: false,
+    portal: true,
+};
+/// `POST /{slug}/sign-in-links`, `/{slug}/portal-signups` and `/{slug}/bot-challenges` (kn-dev
+/// spec p5/11): a portal app's frontend calls them.
+pub const PORTAL: Preflight = Preflight {
+    methods: "POST",
+    credentials: false,
+    portal: true,
 };
 /// `POST /{slug}/auth/password/change`.
 pub const PASSWORD_CHANGE: Preflight = Preflight {
     methods: "POST",
     credentials: false,
+    portal: false,
 };
 /// `POST /{slug}/claim-links`.
 pub const CLAIM_LINKS: Preflight = Preflight {
     methods: "POST",
     credentials: false,
+    portal: false,
 };
 
 /// The preflight answer for `path` (see the module docs).
@@ -64,20 +79,25 @@ pub fn answer(
     slug: &str,
     path: Preflight,
 ) -> Response {
-    if let Err(refusal) = resolve(state, headers, method, uri, slug) {
-        return refusal.into_response();
-    }
+    let ctx = match resolve(state, headers, method, uri, slug) {
+        Ok(ctx) => ctx,
+        Err(refusal) => return refusal.into_response(),
+    };
     let mut response = StatusCode::NO_CONTENT.into_response();
     let allow = format!("OPTIONS, {}", path.methods);
     if let Ok(value) = HeaderValue::from_str(&allow) {
         response.headers_mut().insert(header::ALLOW, value);
     }
-    cors(
-        headers,
-        &state.settings.platform().cors_origins(),
-        path.credentials,
-        &mut response,
-    );
+    if path.portal {
+        crate::web::portal_cors(state, ctx.id(), headers, path.credentials, &mut response);
+    } else {
+        cors(
+            headers,
+            &state.settings.platform().cors_origins(),
+            path.credentials,
+            &mut response,
+        );
+    }
     let out = response.headers_mut();
     if out.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN) {
         out.insert(
@@ -129,6 +149,19 @@ preflight_route!(
 );
 
 preflight_route!(
+    /// `OPTIONS /{slug}/sign-in-links` (kn-dev spec p5/11).
+    sign_in_links => PORTAL
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/portal-signups` (kn-dev spec p5/11).
+    portal_signups => PORTAL
+);
+preflight_route!(
+    /// `OPTIONS /{slug}/bot-challenges` (kn-dev spec p5/11).
+    bot_challenges => PORTAL
+);
+
+preflight_route!(
     /// `OPTIONS /{slug}/user-invitations`.
     user_invitations => CLAIM_LINKS
 );
@@ -150,6 +183,7 @@ preflight_route!(
     connected_app_secrets => Preflight {
         methods: "GET, POST",
         credentials: false,
+        portal: false,
     }
 );
 preflight_route!(
@@ -157,6 +191,7 @@ preflight_route!(
     connected_app_grants => Preflight {
         methods: "GET",
         credentials: false,
+        portal: false,
     }
 );
 
@@ -165,6 +200,7 @@ preflight_route!(
     federated_identities => Preflight {
         methods: "GET",
         credentials: false,
+        portal: false,
     }
 );
 
@@ -181,6 +217,7 @@ preflight_route!(
     mfa_factors => Preflight {
         methods: "GET",
         credentials: false,
+        portal: false,
     }
 );
 
@@ -202,6 +239,7 @@ pub async fn federated_identity_item(
         Preflight {
             methods: "DELETE",
             credentials: false,
+            portal: false,
         },
     )
 }
@@ -224,6 +262,7 @@ pub async fn connected_app_item(
         Preflight {
             methods: "GET, DELETE",
             credentials: false,
+            portal: false,
         },
     )
 }
@@ -245,6 +284,7 @@ pub async fn user_delivery_work(
         Preflight {
             methods: "GET",
             credentials: false,
+            portal: false,
         },
     )
 }
@@ -307,6 +347,9 @@ mod tests {
             ("/acme/admin-password-resets", "POST", false),
             ("/acme/account-unlocks", "POST", false),
             ("/acme/email-verifications", "POST", false),
+            ("/acme/sign-in-links", "POST", false),
+            ("/acme/portal-signups", "POST", false),
+            ("/acme/bot-challenges", "POST", false),
             (
                 "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
                 "GET",
@@ -379,6 +422,9 @@ mod tests {
             "/acme/admin-password-resets",
             "/acme/account-unlocks",
             "/acme/email-verifications",
+            "/acme/sign-in-links",
+            "/acme/portal-signups",
+            "/acme/bot-challenges",
             "/acme/user-delivery-work/00000000-0000-0000-0000-000000000001",
         ] {
             let (status, headers, body) = h.call(&served, tenant, "PUT", path, None).await;
@@ -398,6 +444,49 @@ mod tests {
         assert_eq!(status, 405);
         assert!(headers.get("content-type").is_none(), "an HTML route's 405 stays empty");
         assert!(body.is_empty(), "{body}");
+        served.stop().await;
+    }
+
+    /// Kn-dev spec p5/11 finding 12: an active portal app's redirect-URI origin gets the CORS
+    /// headers on token, revocation, userinfo and the headless routes, never
+    /// `Access-Control-Allow-Credentials`; an app that stops being a portal app loses its origin.
+    #[tokio::test]
+    async fn portal_origins_never_get_credentials() {
+        const PORTAL: &str = "https://portal.example.test";
+        let h = harness_with(lazy_db(), vec![(CORS_ORIGINS, json!([LISTED]))], false).await;
+        let tenant = h.tenant("acme").await;
+        let mut app =
+            crate::connected_apps::registry::tests::app(tenant, crate::connected_apps::registry::tests::CLIENT);
+        app.client_type = crate::clients::ClientType::Public;
+        app.grant_types = vec!["authorization_code".into()];
+        app.redirect_uris = vec![format!("{PORTAL}/cb")];
+        app.principal_id = None;
+        app.sign_in_links = true;
+        h.app(app.clone()).await;
+        let served = Served::start(h.state.clone()).await;
+        let paths = [
+            "/acme/oauth2/token",
+            "/acme/oauth2/revoke",
+            "/acme/userinfo",
+            "/acme/sign-in-links",
+            "/acme/portal-signups",
+            "/acme/bot-challenges",
+        ];
+        for path in paths {
+            let answer = preflight(&h, &served, tenant, path, Some(PORTAL), true).await;
+            assert_eq!(answer.status(), 204, "{path}");
+            assert_eq!(header(&answer, "access-control-allow-origin"), Some(PORTAL), "{path}");
+            assert_eq!(header(&answer, "access-control-allow-credentials"), None, "{path}");
+        }
+        // Another route keeps the platform's list only.
+        let other = preflight(&h, &served, tenant, "/acme/claim-links", Some(PORTAL), true).await;
+        assert!(other.headers().get("access-control-allow-origin").is_none());
+        app.sign_in_links = false;
+        h.app(app).await;
+        for path in paths {
+            let answer = preflight(&h, &served, tenant, path, Some(PORTAL), true).await;
+            assert!(answer.headers().get("access-control-allow-origin").is_none(), "{path}");
+        }
         served.stop().await;
     }
 

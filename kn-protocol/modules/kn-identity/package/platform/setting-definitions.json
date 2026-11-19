@@ -361,6 +361,22 @@
       "exposure": "platform"
     },
     {
+      "key": "identity.stream.kn-identity-challenges.max-bytes",
+      "label": "Bot-challenge bucket size",
+      "description": "max_bytes of the KN_IDENTITY_CHALLENGES bucket, the solved bot challenges claimed once (kn-dev spec p5/11 → Bot challenge).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1048576,
+        "maximum": 4294967296
+      },
+      "default": 67108864,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "identity.kv.timeout-ms",
       "label": "KV call timeout",
       "description": "The timeout of every NATS KV call kn-identity makes.",
@@ -1991,6 +2007,225 @@
       "exposure": "admin",
       "writePermission": "MANAGE_USERS",
       "guard": true
+    },
+    {
+      "key": "identity.portal-signup.ttl-seconds",
+      "label": "Portal signup link lifetime",
+      "description": "How long a self-signup's confirmation link, and the pending account it holds, lasts (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 900,
+        "maximum": 86400
+      },
+      "default": 3600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.tenant-max-per-hour",
+      "label": "Portal signups per hour",
+      "description": "The most self-signup links a tenant mints in one hour; a signup past it mails nothing (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 100,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.max-pending",
+      "label": "Pending portal signups",
+      "description": "The most unexpired self-signups a tenant may hold; core also caps it at the portal seat quota (kn-dev spec p5/11). A tenant value may only lower the inherited one.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000,
+        "x-kn-check": "at-most-inherited"
+      },
+      "default": 200,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal-signup.max-pending-seconds",
+      "label": "Longest pending signup",
+      "description": "No repeat signup keeps a pending account past its creation plus this many seconds (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 900,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.cleanup-batch",
+      "label": "Expired signup cleanup batch",
+      "description": "Expired self-signups core anonymizes per call of the hourly cleanup (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 10000
+      },
+      "default": 500,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.work-timeout-ms",
+      "label": "Signup work deadline",
+      "description": "The deadline of a self-signup's detached work, after its answer has gone (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1000,
+        "maximum": 30000
+      },
+      "default": 10000,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.portal-signup.max-concurrent",
+      "label": "Concurrent signup work",
+      "description": "Self-signups one replica works on at once; a signup past it is dropped (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      },
+      "default": 32,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.sign-in-links.ttl-seconds",
+      "label": "Headless sign-in link lifetime",
+      "description": "How long a sign-in link mailed for a tenant's own frontend lasts (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 120,
+        "maximum": 900
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.bot-challenge.max-number",
+      "label": "Bot challenge difficulty",
+      "description": "The largest secret number of a proof-of-work challenge; a solve tries up to this many hashes (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 10000,
+        "maximum": 10000000
+      },
+      "default": 100000,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.bot-challenge.ttl-seconds",
+      "label": "Bot challenge lifetime",
+      "description": "How long an issued proof-of-work challenge may be solved and used (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 600,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "guard": true
+    },
+    {
+      "key": "identity.bot-challenge.sign-in-links",
+      "label": "Bot challenge on sign-in links",
+      "description": "Whether a headless sign-in link request must carry a solved proof-of-work challenge; self-signup always must (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": "boolean"
+      },
+      "default": true,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
+    },
+    {
+      "key": "identity.portal.landing-app",
+      "label": "Portal landing app",
+      "description": "The connected app (by name) whose initiate-login URI a portal user lands on after redeeming an invite; unset lands on the shell (kn-dev spec p5/11).",
+      "category": "identity",
+      "schema": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "maxLength": 100
+      },
+      "default": null,
+      "allowedScopes": [
+        "tenant"
+      ],
+      "exposure": "admin",
+      "guard": true,
+      "writePermission": "MANAGE_CONNECTED_APPS"
     }
   ]
 }

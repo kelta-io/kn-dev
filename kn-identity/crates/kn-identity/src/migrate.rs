@@ -177,6 +177,7 @@ mod tests {
         assert_eq!(max_bytes(&without, Bucket::Pending), 67_108_864);
         assert_eq!(max_bytes(&without, Bucket::Codes), 67_108_864);
         assert_eq!(max_bytes(&without, Bucket::Tickets), 67_108_864);
+        assert_eq!(max_bytes(&without, Bucket::Challenges), 67_108_864);
         assert_eq!(max_bytes(&without, Bucket::Sessions), 268_435_456);
         let key = Bucket::Codes.max_bytes_key();
         let set = crate::settings::tests::values_with(&[(key.as_str(), json!(1_048_576))]);

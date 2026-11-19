@@ -936,6 +936,7 @@ mod connected_apps;
 mod consent;
 pub(crate) mod delivery;
 mod federation;
+mod headless;
 mod logout;
 mod outbox;
 pub(crate) mod password;
@@ -2059,8 +2060,8 @@ async fn nats() -> (kn_nats::testing::NatsServer, kn_nats::Nats) {
     (server, nats)
 }
 
-/// C20, spec 05 C15: the migrate step provisions the four buckets (`KN_IDENTITY_TICKETS` since
-/// spec p1/09b), each with its `max_age`, history 1 and `max_bytes`; a second run changes
+/// C20, spec 05 C15: the migrate step provisions the five buckets (`KN_IDENTITY_TICKETS` since
+/// spec p1/09b, `KN_IDENTITY_CHALLENGES` since kn-dev spec p5/11), each with its `max_age`, history 1 and `max_bytes`; a second run changes
 /// nothing. Spec p1/09a §9 item 2: `max_bytes` is the platform value of
 /// `identity.stream.<slug>.max-bytes` in core's tables (core's own steps install kn-identity's
 /// definitions), else the package default, and a changed value applies at the next run.
@@ -2104,6 +2105,7 @@ async fn provisions_identity_buckets(pool: PgPoolOptions, connect: PgConnectOpti
         (Bucket::Codes, 67_108_864),
         (Bucket::Sessions, 268_435_456),
         (Bucket::Tickets, 67_108_864),
+        (Bucket::Challenges, 67_108_864),
     ] {
         assert_eq!(max_bytes(bucket).await, default, "{}", bucket.name());
     }

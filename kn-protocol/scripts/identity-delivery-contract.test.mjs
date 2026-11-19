@@ -42,8 +42,10 @@ test('private identity work events exclude credentials, recipients and mail cont
 test('tenant Identity settings retain user-management write authority', () => {
  const definitions=read('modules/kn-identity/package/platform/setting-definitions.json').records
  for (const definition of definitions.filter(row=>row.allowedScopes.includes('tenant'))) {
-  // kn-dev spec p5/08 C25: a connected app's settings are written by whoever manages the apps.
-  const expected=definition.key.startsWith('identity.connected-apps.')?'MANAGE_CONNECTED_APPS':'MANAGE_USERS'
+  // kn-dev spec p5/08 C25: a connected app's settings are written by whoever manages the apps;
+  // kn-dev spec p5/11: so are the headless portal's, which act through a portal app.
+  const apps=['identity.connected-apps.','identity.portal-signup.','identity.sign-in-links.','identity.bot-challenge.','identity.portal.']
+  const expected=apps.some(prefix=>definition.key.startsWith(prefix))?'MANAGE_CONNECTED_APPS':'MANAGE_USERS'
   assert.equal(definition.writePermission,expected,definition.key)
  }
 })

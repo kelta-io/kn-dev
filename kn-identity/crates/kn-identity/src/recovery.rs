@@ -669,6 +669,7 @@ impl Request<'_> {
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: self.resume.as_ref().map(|(key, hash)| (key.as_str(), hash.as_str())),
+                headless: None,
             },
         )
         .await

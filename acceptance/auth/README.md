@@ -36,7 +36,7 @@ So do p5/11's (40, `tests/headless-portal.spec.ts`: the portal fields of `connec
 request `I/sign-in-links` and its mailed link-code, the link-code at the token endpoint with PKCE and
 the tokens it gives (refresh, revocation, reuse), self-signup through `I/portal-signups`, the bot
 challenge `I/bot-challenges`, invites that land on the landing app, and CORS for portal apps; added
-2026-11-18, from its reviewed spec).
+2026-11-18, from its reviewed spec; built 2026-11-19, kn-identity `headless`, `bot_challenge`).
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).

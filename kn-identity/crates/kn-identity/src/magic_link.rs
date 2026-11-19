@@ -489,6 +489,7 @@ impl Request<'_> {
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: Some((pending_hex, &self.binding_hash)),
+                headless: None,
             },
         )
         .await?;
@@ -728,9 +729,11 @@ async fn redeem_attempt(
         return pages.unavailable();
     };
     let copy = Secret::new(*hash.expose());
-    let Some((link, columns)) =
-        found.filter(|(link, _)| matches!(link.purpose.as_str(), "MAGIC_LINK" | "PORTAL_INVITE"))
-    else {
+    let Some((link, columns)) = found.filter(|(link, _)| {
+        // A link-code (kn-dev spec p5/11) is redeemed only at the token endpoint: here it is
+        // an expired link, neither spent nor revoked.
+        matches!(link.purpose.as_str(), "MAGIC_LINK" | "PORTAL_INVITE") && link.client_id.is_none()
+    }) else {
         return if settle_redeem(&attempt, decided, Refused::Token(copy), &tenant_values).await {
             expired(&pages)
         } else {
@@ -1070,6 +1073,9 @@ impl Redemption<'_> {
             // Step 6: where it goes. Every `Location` is absolute.
             let location = match self.resumed {
                 Some(pending) => restart_location(&self.ctx.issuer, &self.ctx.issuer_path, &pending.authorize_url),
+                // Kn-dev spec p5/11 → Invites land on the frontend: a portal user goes to the
+                // landing app's `initiateLoginUri` with `iss` (OIDC Core §4).
+                None if row.user_type == "PORTAL" => landing_app(self.state, self.ctx, self.values),
                 None => None,
             }
             .or_else(|| self.shell.map(str::to_owned));
@@ -1094,6 +1100,19 @@ impl Redemption<'_> {
             tracing::warn!("the browser's previous session could not be purged; its record expires");
         }
     }
+}
+
+/// The `initiateLoginUri` of the active app `identity.portal.landing-app` names, with `iss=<I>`
+/// appended; `None` when the setting is unset or the app is unknown, inactive or has none.
+pub fn landing_app(state: &Identity, ctx: &TenantCtx, values: &Values) -> Option<String> {
+    let name = values.portal_landing_app()?;
+    let app = state.connected_apps.app_named(ctx.id(), &name)?;
+    if !app.active {
+        return None;
+    }
+    let mut uri = url::Url::parse(app.initiate_login_uri.as_deref()?).ok()?;
+    uri.query_pairs_mut().append_pair("iss", &ctx.issuer);
+    Some(uri.into())
 }
 
 #[cfg(test)]

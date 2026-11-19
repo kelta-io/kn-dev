@@ -152,7 +152,7 @@
       "type": "boolean",
       "x-kn-access": true,
       "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 9
+      "x-kn-order": 8
     },
     "clientId": {
       "description": "The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.",
@@ -161,7 +161,7 @@
       "title": "clientId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 11,
+      "x-kn-order": 14,
       "x-kn-unique": true
     },
     "clientType": {
@@ -201,6 +201,15 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 4
     },
+    "initiateLoginUri": {
+      "description": "OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.",
+      "maxLength": 2000,
+      "title": "initiateLoginUri",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 13
+    },
     "name": {
       "description": "The natural key.",
       "maxLength": 100,
@@ -219,7 +228,7 @@
       "title": "permissions",
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
-      "x-kn-order": 10
+      "x-kn-order": 9
     },
     "principalId": {
       "description": "The app's SERVICE user, created when the app first gets client_credentials; managed only by the app.",
@@ -228,7 +237,7 @@
       "title": "principalId",
       "type": "string",
       "x-kn-field-type": "STRING",
-      "x-kn-order": 12
+      "x-kn-order": 15
     },
     "redirectUris": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-redirect-uris.v1.schema.json",
@@ -239,15 +248,6 @@
       "x-kn-field-type": "JSON",
       "x-kn-order": 5
     },
-    "requireConsent": {
-      "default": true,
-      "description": "The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.",
-      "title": "requireConsent",
-      "type": "boolean",
-      "x-kn-access": true,
-      "x-kn-field-type": "BOOLEAN",
-      "x-kn-order": 8
-    },
     "scopes": {
       "$ref": "https://schemas.kelta.io/kn-protocol/schemas/identity/connected-app-scopes.v1.schema.json",
       "description": "The scopes the app may ask for: api reaches the API; openid, profile and email need authorization_code.",
@@ -255,6 +255,33 @@
       "x-kn-access": true,
       "x-kn-field-type": "JSON",
       "x-kn-order": 6
+    },
+    "selfSignup": {
+      "default": false,
+      "description": "Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.",
+      "title": "selfSignup",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 11
+    },
+    "signInLinks": {
+      "default": false,
+      "description": "The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.",
+      "title": "signInLinks",
+      "type": "boolean",
+      "x-kn-access": true,
+      "x-kn-field-type": "BOOLEAN",
+      "x-kn-order": 10
+    },
+    "signupProfile": {
+      "description": "The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.",
+      "maxLength": 100,
+      "title": "signupProfile",
+      "type": "string",
+      "x-kn-access": true,
+      "x-kn-field-type": "STRING",
+      "x-kn-order": 12
     }
   },
   "required": [

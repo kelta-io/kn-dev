@@ -90,6 +90,7 @@ enum Purpose {
     ConnectedApps,
     OidcDiscovery,
     Federation,
+    PortalSignup,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -161,6 +162,10 @@ const CONNECTED_APPS_FIELDS: &[(&str, &str)] = &[
 /// set only when the ID token said `email_verified: true`.
 const FEDERATION_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt")];
 
+/// Self-signup's maintained fields (kn-dev spec p5/11 → Self-signup): a signup user's pending end,
+/// and the verification its activation stamps.
+const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("users", "signupPendingUntil")];
+
 /// Discovery's maintained fields of `oidc-providers` (kn-dev spec p5/06 C4): the outcome and the
 /// endpoints of the current issuer's discovery document.
 pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
@@ -225,6 +230,11 @@ impl PlatformWriter {
     /// `timezone`; and `emailVerifiedAt` at create when the ID token said `email_verified: true`,
     /// kn-dev spec p5/03 C9). Every other stage of the `users` pipeline runs.
     pub const FEDERATION: Self = Self(Purpose::Federation);
+    /// Self-signup's portal users (kn-dev spec p5/11 → Self-signup; kn-core's internal
+    /// portal-signup routes): `users` rows only. It creates a signup user, resets a repeat, activates
+    /// it and anonymizes an expired one; it alone writes `signupPendingUntil`. Every other stage of
+    /// the `users` pipeline runs.
+    pub const PORTAL_SIGNUP: Self = Self(Purpose::PortalSignup);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -245,6 +255,7 @@ impl PlatformWriter {
             Purpose::ConnectedApps => "connected-apps",
             Purpose::OidcDiscovery => "oidc-discovery",
             Purpose::Federation => "federation",
+            Purpose::PortalSignup => "portal-signup",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -266,6 +277,7 @@ impl PlatformWriter {
             Purpose::ConnectedApps => &Actor::Platform(Self::CONNECTED_APPS),
             Purpose::OidcDiscovery => &Actor::Platform(Self::OIDC_DISCOVERY),
             Purpose::Federation => &Actor::Platform(Self::FEDERATION),
+            Purpose::PortalSignup => &Actor::Platform(Self::PORTAL_SIGNUP),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -287,6 +299,7 @@ impl PlatformWriter {
             Self::CONNECTED_APPS,
             Self::OIDC_DISCOVERY,
             Self::FEDERATION,
+            Self::PORTAL_SIGNUP,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -305,6 +318,31 @@ impl PlatformWriter {
             | Purpose::PackageInstall
             | Purpose::Converter
             | Purpose::UiReset
+            | Purpose::ModuleHost
+            | Purpose::NativeModule
+            | Purpose::ConnectedApps
+            | Purpose::OidcDiscovery
+            | Purpose::Federation
+            | Purpose::PortalSignup => false,
+            #[cfg(any(test, feature = "testing"))]
+            Purpose::Testing => false,
+        }
+    }
+
+    /// Whether this purpose's writes run the quota stage (8b, spec p2/06): only self-signup's,
+    /// whose portal users take seats like an admin's (kn-dev spec p5/11 → Self-signup step 4).
+    /// Every other platform writer is trusted past it. Exhaustive, as [`Self::runs_bindings`].
+    pub fn runs_quota(self) -> bool {
+        match self.0 {
+            Purpose::PortalSignup => true,
+            Purpose::Definitions
+            | Purpose::GrantCleanup
+            | Purpose::Bootstrap
+            | Purpose::Migrate
+            | Purpose::PackageInstall
+            | Purpose::Converter
+            | Purpose::UiReset
+            | Purpose::Approvals
             | Purpose::ModuleHost
             | Purpose::NativeModule
             | Purpose::ConnectedApps
@@ -332,6 +370,7 @@ impl PlatformWriter {
             // Only the verification of an ID token that said `email_verified: true` (kn-dev spec
             // p5/03 C9); every other field it writes an admin writes too.
             Purpose::Federation => FEDERATION_FIELDS,
+            Purpose::PortalSignup => PORTAL_SIGNUP_FIELDS,
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

@@ -89,6 +89,10 @@ impl ModuleRecords {
     pub(crate) fn db(&self) -> &Db {
         &self.db
     }
+    /// The tenant write pipeline (kn-dev spec p5/11's portal-signup routes write `users` with it).
+    pub(crate) fn pipeline(&self) -> &Pipeline {
+        &self.pipeline
+    }
 }
 
 /// `{field, value}`: the lookup's body, and an upsert's `match`.

@@ -71,3 +71,38 @@ gap sweep, which also keeps an active `PORTAL` user's links). They differ from a
 - The `sign-in link cleanup` task deletes spent ones (redeemed, revoked or expired) after
   `identity.sign-in-link.retention-days`, with their mail intents; a link whose intent a
   `delivery_work` row references stays.
+
+## Link-codes (kn-dev spec p5/11)
+
+A **link-code** is a `MAGIC_LINK` or `PORTAL_SIGNUP` claim link minted by a headless request
+(`POST I/sign-in-links`, `POST I/portal-signups`; `headless`). Migration `0015` stores the request
+on the row: `client_id`, `redirect_uri`, `scope`, `state`, `nonce`, `code_challenge`. The code is
+`ksl_` and base64url of 32 random bytes; only its `sha256` is stored. The mail carries the app's
+redirect URI with the fragment `#code=<link-code>&state=<state>&iss=<I>`, built from the stored
+request, never from the mail intent's input.
+
+- **Two code kinds at `POST I/oauth2/token`.** `grant_type=authorization_code` with a code that
+  starts `ksl_` goes to `headless::token::grant`; any other code is the KV authorization code of
+  the hosted flow (`oidc::token`). A link-code is redeemed only by a portal app (`signInLinks` and
+  `authorization_code`), only by the app, redirect URI and PKCE verifier its request named. A
+  mismatch answers `invalid_grant` and leaves the link open; a reuse by its own app (same redirect
+  URI) revokes the grant it issued (`Selector::Code`, `code-reuse`); a reuse by another app revokes
+  nothing.
+- **The redemption** runs under the user lock: the eligibility re-check (a link that is no longer
+  eligible is revoked `ineligible`), the MFA rule (a factor-required user gets `invalid_grant`: the
+  request path refuses them first), the redeem, the supersede of other open links, the grant with
+  no session (`sid` none), `sign-in.succeeded` (`method` `magic-link`) and `claim-link.redeemed` (`clientId`,
+  `headless: true`), then the issue audit (`commit_user_issue_with`). One code, one grant, also
+  under parallel posts.
+- **`PORTAL_SIGNUP`** is a link-code minted for a pending signup user (`PENDING_ACTIVATION`,
+  `signup_pending_until`). Its redemption first calls core's activate route
+  (`headless::core::SignupCore`); an activated user is redeemed as above, an ineligible one has
+  the link revoked, core unreachable answers `503` with the link left open. The mint fence admits
+  only a signup user (`signup_user()`). `PORTAL_SIGNUP` is excluded from the `user-changed` and
+  gap-sweep revocations: its user is pending by design.
+- **Revocation by configuration.** C10's reconcile (`connected_apps::registry::revoke_link_codes`)
+  revokes open link-codes whose app is no longer a portal app, and open `PORTAL_SIGNUP` links
+  whose app no longer offers signup (`ineligible`, per user under the user lock).
+- **Cleanup.** The `sign-in link cleanup` task deletes spent link-codes like other sign-in links,
+  and per routable tenant calls core's expired-signup route while it answers `more` (at most 20
+  calls a run), which anonymizes signups that were never redeemed.

@@ -457,7 +457,11 @@ fn is_unique_violation(error: &sqlx::Error, constraint: &str) -> bool {
 }
 
 /// Revokes `user`'s open links with `reason`; answers their ids. With `before`, only links
-/// created before it (the `kn.inval.principal` rule, finding 16).
+/// created before it (the `kn.inval.principal` rule, finding 16). A `PORTAL_SIGNUP` link stays:
+/// its user is a `PENDING_ACTIVATION` signup user, whom core's activation itself checks against
+/// the link's email and subject generation at the token endpoint (kn-dev spec p5/11 → The link-code
+/// at the token endpoint, step 4), and activation's own principal event must not end the link
+/// it is redeeming.
 pub async fn revoke_open_links(
     tx: &mut TenantTx<'_>,
     user: Uuid,
@@ -468,6 +472,7 @@ pub async fn revoke_open_links(
     sqlx::query_scalar(
         "UPDATE identity.claim_link SET revoked_at = now(), revoke_reason = $3, updated_at = now() \
          WHERE tenant_id = $1 AND user_id = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
+         AND purpose <> 'PORTAL_SIGNUP' \
          AND ($4::double precision IS NULL OR created_at < to_timestamp($4::double precision / 1000000)) \
          RETURNING id",
     )
@@ -516,6 +521,9 @@ pub struct OpenLink {
     pub pending_key: Option<String>,
     /// A reset link's `sha256(binding)` of the pending request's browser cookie.
     pub binding_hash: Option<String>,
+    /// A link-code's portal app (kn-dev spec p5/11): such a link is redeemed only at the token
+    /// endpoint, and every hosted page refuses it as expired, unspent.
+    pub client_id: Option<String>,
 }
 
 /// The open, unexpired link whose token hashes to `hash`, locked for update when `lock`.
@@ -526,11 +534,11 @@ pub async fn open_link(
 ) -> Result<Option<OpenLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let sql = if lock {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp() FOR UPDATE"
     } else {
-        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash FROM identity.claim_link \
+        "SELECT id, user_id, login, minted_by_platform_admin, purpose, subject_generation, credential_epoch, pending_key, binding_hash, client_id FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2 AND redeemed_at IS NULL AND revoked_at IS NULL \
          AND expires_at > clock_timestamp()"
     };
@@ -550,6 +558,7 @@ pub async fn open_link(
             credential_epoch: row.try_get(6)?,
             pending_key: row.try_get(7)?,
             binding_hash: row.try_get(8)?,
+            client_id: row.try_get(9)?,
         })
     })
     .transpose()
@@ -768,7 +777,8 @@ pub async fn users_with_open_links(tx: &mut TenantTx<'_>) -> Result<Vec<(Uuid, S
     let tenant = tx.tenant().as_uuid();
     let rows = sqlx::query(
         "SELECT user_id, login FROM identity.claim_link \
-         WHERE tenant_id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL",
+         WHERE tenant_id = $1 AND redeemed_at IS NULL AND revoked_at IS NULL \
+         AND purpose <> 'PORTAL_SIGNUP'",
     )
     .bind(tenant)
     .fetch_all(tx.conn())

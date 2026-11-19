@@ -16,6 +16,10 @@
 //!   answers `403 MANAGED_BY_MODULE` (a module's) or `403 MANAGED_BY_CONNECTED_APP` (a connected
 //!   app's, named `connected-app-<name>`) to every writer but its owner, a platform admin included,
 //!   for the profile and its grant rows, and keeps them out of the config tree.
+//! - **A signup profile stays harmless** (kn-dev spec p5/11 → The connected app): [`SignupProfiles`]
+//!   answers `409 PROFILE_IN_USE` to a profile delete a connected app's `signupProfile` names, and
+//!   `409 PROFILE_USED_BY_SIGNUP` to a system grant of a setup-grade permission on a profile an
+//!   active `selfSignup` app signs users up with (`meta.connectedApp`, the app's name).
 
 use std::sync::Arc;
 
@@ -59,6 +63,12 @@ pub const GRANT_CLEANUP: Actor = Actor::Platform(PlatformWriter::GRANT_CLEANUP);
 /// The one writer of a service profile and its grants (kn-dev spec p4/02 C15).
 /// The service profile guard's name (kn-dev spec p4/02 C15).
 pub const SERVICE_PROFILES: &str = "service-profiles";
+/// The signup-profile guards' name in the binding snapshot (kn-dev spec p5/11).
+pub const SIGNUP_PROFILES: &str = "signup-profiles";
+/// `409`: a connected app's `signupProfile` names the profile to delete.
+pub const PROFILE_IN_USE: &str = "PROFILE_IN_USE";
+/// `409`: a setup-grade grant on a profile an active `selfSignup` app signs users up with.
+pub const PROFILE_USED_BY_SIGNUP: &str = "PROFILE_USED_BY_SIGNUP";
 
 /// The detail of the built-in guard's refusal of a change.
 pub fn built_in_detail(name: &str) -> String {
@@ -105,6 +115,8 @@ pub fn bind(builder: HooksBuilder) -> HooksBuilder {
         .validator(SYSTEM_GRANTS, BUILT_IN, built_in.clone())
         .delete_guard(SYSTEM_GRANTS, BUILT_IN, built_in)
         .validator(SYSTEM_GRANTS, GRANTABLE, Arc::new(Grantable))
+        .validator(SYSTEM_GRANTS, SIGNUP_PROFILES, Arc::new(SignupProfiles))
+        .delete_guard(PROFILES, SIGNUP_PROFILES, Arc::new(SignupProfiles))
         .validator(SYSTEM_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, UNIQUE_NATURAL_KEY, unique.clone())
         .validator(OBJECT_GRANTS, GUEST_RULES, Arc::new(GuestRules))
@@ -454,6 +466,118 @@ impl ValidatorHook for Grantable {
         let mut reads = StoredRead::each(&Trigger::Field("permissionName".into()), "permissions", &catalog);
         reads.extend(StoredRead::each(&Trigger::AnyUpdate, "permissions", &catalog));
         reads.push(StoredRead::new(Trigger::AnyUpdate, collection.name(), "permissionName"));
+        reads
+    }
+}
+
+/// The first connected app (by name) whose `signupProfile` names profile `$2`.
+const SIGNUP_PROFILE_OF: &str = "SELECT name FROM connected_app WHERE tenant_id = $1 AND signup_profile = $2 \
+     ORDER BY name LIMIT 1";
+/// The first active `selfSignup` app (by name) that signs users up with profile `$2` (its
+/// `signupProfile`, or `Portal User` when it names none), when permission `$3` is setup grade.
+const SIGNUP_APP_OF_GRANT: &str = "SELECT a.name FROM connected_app a JOIN profile p ON p.tenant_id = a.tenant_id \
+     AND p.name = coalesce(a.signup_profile, 'Portal User') \
+     WHERE a.tenant_id = $1 AND p.id = $2 AND a.active AND a.self_signup \
+     AND EXISTS (SELECT 1 FROM permission m WHERE m.tenant_id = $1 AND m.name = $3 AND m.setup_grade) \
+     ORDER BY a.name LIMIT 1";
+
+fn in_use(code: &'static str, detail: String, app: String) -> WriteError {
+    WriteError::Conflict {
+        code,
+        detail,
+        meta: serde_json::Map::from_iter([("connectedApp".to_owned(), Value::String(app))]),
+    }
+}
+
+/// The signup-profile guards (kn-dev spec p5/11, review finding 3), for every writer: a profile a
+/// `signupProfile` names is not deleted, and a profile an active `selfSignup` app signs users up
+/// with gets no setup-grade permission. The admin first points the app at another profile or turns
+/// signup off.
+#[derive(Debug, Default)]
+pub struct SignupProfiles;
+
+impl ValidatorHook for SignupProfiles {
+    fn validate<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        async move {
+            let (Some(profile), Some(permission)) = (id_of(after, "profileId"), text(after, "permissionName")) else {
+                return Ok(Vec::new());
+            };
+            let tenant = tenant_of(tx)?;
+            let query = sqlx::query_scalar::<_, String>(SIGNUP_APP_OF_GRANT)
+                .bind(tenant)
+                .bind(profile)
+                .bind(permission);
+            let app = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
+            match app {
+                Some(app) => Err(in_use(
+                    PROFILE_USED_BY_SIGNUP,
+                    format!("The connected app '{app}' signs users up with this profile: it cannot hold {permission}"),
+                    app,
+                )),
+                None => Ok(Vec::new()),
+            }
+        }
+        .boxed()
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = StoredRead::each(&Trigger::AnyUpdate, collection.name(), &["profileId", "permissionName"]);
+        reads.extend(StoredRead::each(
+            &Trigger::Field("permissionName".into()),
+            "permissions",
+            &["name", "setupGrade"],
+        ));
+        reads.extend(StoredRead::each(
+            &Trigger::Field("profileId".into()),
+            "connected-apps",
+            &["active", "selfSignup", "signupProfile", "name"],
+        ));
+        reads
+    }
+}
+
+impl DeleteGuard for SignupProfiles {
+    fn check<'a>(
+        &'a self,
+        _context: HookContext<'a>,
+        tx: &'a mut Tx<'_, '_>,
+        record: &'a Record,
+        _confirmed: bool,
+    ) -> BoxFuture<'a, Result<(), WriteError>> {
+        async move {
+            let Some(name) = text(record, "name") else {
+                return Ok(());
+            };
+            let tenant = tenant_of(tx)?;
+            let query = sqlx::query_scalar::<_, String>(SIGNUP_PROFILE_OF)
+                .bind(tenant)
+                .bind(name);
+            let app = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
+            match app {
+                Some(app) => Err(in_use(
+                    PROFILE_IN_USE,
+                    format!("The connected app '{app}' signs users up with this profile"),
+                    app,
+                )),
+                None => Ok(()),
+            }
+        }
+        .boxed()
+    }
+
+    fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
+        let mut reads = StoredRead::each(&Trigger::Delete, PROFILES, &["name"]);
+        reads.extend(StoredRead::each(
+            &Trigger::Delete,
+            "connected-apps",
+            &["signupProfile", "name"],
+        ));
         reads
     }
 }

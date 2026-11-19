@@ -319,6 +319,12 @@ fn users() -> CollectionSpec {
                 field("emailVerifiedAt", "DATETIME")
                     .system_maintained()
                     .describe("When the user's current email address was verified; empty while it is not."),
+                // Written only by core's internal portal-signup routes (kn-dev spec p5/11 → Self-signup):
+                // a signup user's link end; a trigger clears it in any write that sets `status`
+                // `ACTIVE`.
+                field("signupPendingUntil", "DATETIME").system_maintained().describe(
+                    "When a self-signup's pending account expires unless its link is redeemed; empty otherwise.",
+                ),
             ],
         )
     }

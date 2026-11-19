@@ -594,14 +594,26 @@ impl DeleteGuard for Prune {
 /// The most rows one page answers.
 pub const MAX_PAGE: i64 = 500;
 
-const ROWS: &str = "SELECT id, client_id, name, display_name, description, require_consent, client_type, grant_types, redirect_uris, scopes, \
-     access_token_ttl_seconds, active, principal_id, \
-     to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM connected_app \
-     WHERE tenant_id = $1 AND id > $2 ORDER BY id LIMIT $3";
-const ROW: &str = "SELECT id, client_id, name, display_name, description, require_consent, client_type, grant_types, redirect_uris, scopes, \
-     access_token_ttl_seconds, active, principal_id, \
-     to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') FROM connected_app \
-     WHERE tenant_id = $1 AND id = $2";
+/// The columns of a row. The portal fields (kn-dev spec p5/11, `connected-app.v1` v1.1) are one
+/// `jsonb`: `signupProfileId` and `signupProfile` are the named profile's, or the built-in
+/// `Portal User`'s when the app names none.
+macro_rules! columns {
+    () => {
+        "SELECT a.id, a.client_id, a.name, a.display_name, a.description, a.require_consent, \
+     a.client_type, a.grant_types, a.redirect_uris, a.scopes, a.access_token_ttl_seconds, a.active, \
+     a.principal_id, to_char(a.updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), \
+     jsonb_build_object('signInLinks', a.sign_in_links, 'selfSignup', a.self_signup, \
+     'signupProfileId', p.id, 'signupProfile', coalesce(a.signup_profile, 'Portal User'), \
+     'initiateLoginUri', a.initiate_login_uri) \
+     FROM connected_app a LEFT JOIN profile p ON p.tenant_id = a.tenant_id \
+     AND p.name = coalesce(a.signup_profile, 'Portal User')"
+    };
+}
+const ROWS: &str = concat!(
+    columns!(),
+    " WHERE a.tenant_id = $1 AND a.id > $2 ORDER BY a.id LIMIT $3"
+);
+const ROW: &str = concat!(columns!(), " WHERE a.tenant_id = $1 AND a.id = $2");
 const PERMISSIONS_OF: &str = "SELECT permissions FROM connected_app WHERE tenant_id = $1 AND id = $2";
 
 type Row = (
@@ -619,6 +631,7 @@ type Row = (
     bool,
     Option<String>,
     String,
+    Value,
 );
 
 fn row_doc(tenant: Uuid, row: Row) -> Value {
@@ -637,8 +650,9 @@ fn row_doc(tenant: Uuid, row: Row) -> Value {
         active,
         principal,
         updated,
+        portal,
     ) = row;
-    json!({
+    let mut doc = json!({
         "tenantId": tenant,
         "appId": id,
         "clientId": client_id,
@@ -654,7 +668,11 @@ fn row_doc(tenant: Uuid, row: Row) -> Value {
         "active": active,
         "principalId": principal,
         "updatedAt": updated,
-    })
+    });
+    if let (Value::Object(doc), Value::Object(portal)) = (&mut doc, portal) {
+        doc.extend(portal);
+    }
+    doc
 }
 
 /// Up to `limit` apps of the tenant after `after` (by id), as `connected-app.v1` rows.

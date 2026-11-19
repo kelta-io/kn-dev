@@ -572,6 +572,26 @@ pub struct NewLink<'a> {
     /// A reset link's or a magic link's pending sign-in request (kn-dev spec p5/03 C5, p5/10 C7):
     /// its KV key digest and `sha256(binding)` of its browser cookie, both lower-case hex.
     pub resume: Option<(&'a str, &'a str)>,
+    /// A link-code's headless request (kn-dev spec p5/11): only `MAGIC_LINK` and `PORTAL_SIGNUP`
+    /// carry one, and `PORTAL_SIGNUP` always does.
+    pub headless: Option<Headless<'a>>,
+}
+
+/// The headless request a link-code is redeemed against (kn-dev spec p5/11 → Terms).
+#[derive(Clone, Copy, Debug)]
+pub struct Headless<'a> {
+    /// The portal app.
+    pub client_id: &'a str,
+    /// One of its registered redirect URIs, exactly.
+    pub redirect_uri: &'a str,
+    /// The requested scope.
+    pub scope: &'a [String],
+    /// The app's `state`, echoed in the link's fragment.
+    pub state: Option<&'a str>,
+    /// The app's `nonce`, put in the ID token.
+    pub nonce: Option<&'a str>,
+    /// The S256 PKCE challenge.
+    pub code_challenge: &'a str,
 }
 /// Replaces the earlier open link of the new link's class (a credential link or a verification
 /// link, kn-dev spec p5/03 C6) and cancels its undelivered intent atomically under the target user
@@ -583,6 +603,9 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         || link.generation.target() != (tx.tenant().as_uuid(), lock.user())
         || link.credential_epoch <= 0
         || (link.resume.is_some() && !matches!(link.purpose, Purpose::PasswordReset | Purpose::MagicLink))
+        || (link.headless.is_some() && !matches!(link.purpose, Purpose::MagicLink | Purpose::PortalSignup))
+        || (link.purpose == Purpose::PortalSignup && link.headless.is_none())
+        || (link.headless.is_some() && link.resume.is_some())
     {
         return Err(Error::Invalid);
     }
@@ -601,8 +624,11 @@ pub async fn insert_link(tx: &mut TenantTx<'_>, lock: &UserLock, link: NewLink<'
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(verification).fetch_all(tx.conn()).await?;
     sqlx::query("UPDATE identity.delivery_intent SET state='CANCELED',sealed_request=NULL,updated_at=clock_timestamp() WHERE tenant_id=$1 AND user_id=$2 AND link_id=ANY($3) AND state IN ('PENDING','RETRYING')")
         .bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&old).execute(tx.conn()).await?;
-    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,clock_timestamp())")
-        .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).bind(link.resume.map(|r| r.0)).bind(link.resume.map(|r| r.1)).execute(tx.conn()).await?;
+    sqlx::query("INSERT INTO identity.claim_link (id,tenant_id,user_id,token_hash,login,expires_at,created_by_tenant_id,created_by_user_id,minted_by_platform_admin,purpose,subject_generation,credential_epoch,pending_key,binding_hash,client_id,redirect_uri,scope,state,nonce,code_challenge,updated_at) VALUES ($1,$2,$3,$4,$5,$6::text::timestamptz,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,clock_timestamp())")
+        .bind(link.id).bind(tx.tenant().as_uuid()).bind(lock.user()).bind(&link.row.token_hash.expose()[..]).bind(link.row.login).bind(link.row.expires_at.to_string()).bind(link.row.created_by_tenant_id).bind(link.row.created_by_user_id).bind(link.row.minted_by_platform_admin).bind(link.purpose.as_str()).bind(link.generation.as_str()).bind(link.credential_epoch).bind(link.resume.map(|r| r.0)).bind(link.resume.map(|r| r.1))
+        .bind(link.headless.map(|h| h.client_id)).bind(link.headless.map(|h| h.redirect_uri)).bind(link.headless.map(|h| h.scope.to_vec()))
+        .bind(link.headless.and_then(|h| h.state)).bind(link.headless.and_then(|h| h.nonce)).bind(link.headless.map(|h| h.code_challenge))
+        .execute(tx.conn()).await?;
     Ok(old)
 }
 

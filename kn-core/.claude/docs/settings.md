@@ -120,6 +120,13 @@ limit is the effective value (`null` = unlimited); tier values are core seed con
   transaction, counts the other matching rows (`store::count_matching`) and refuses at the limit
   with `409 QUOTA_EXCEEDED` (`meta.quota`, `limit`, `used`, `parentId`). A failing count fails
   the write (C11). Seats count `ACTIVE`, `LOCKED` and `PENDING_ACTIVATION` users.
+  Platform writers skip the stage unless `PlatformWriter::runs_quota` says otherwise (today
+  only `PORTAL_SIGNUP`, kn-dev spec p5/11).
+- **`expires`** (kn-dev spec p5/11): a `count` quota may name a `DATETIME` field of its
+  collection; a row whose value is set and not in the future does not count, in the stage 8b
+  count (`store::count_unexpired`), the in-memory match and the usage. Check 7 refuses another
+  type, a missing field, and `expires` on a `period` or owned count. `quota.max-portal-users`
+  names `signupPendingUntil`, so an expired self-signup holds no seat.
 - **Member quotas** (kn-dev spec p4/13 C5–C7, `core_metadata::quota::member`): `member-quotas` is a
   config type (table `member_quota`); a row is a `count` quota per owner whose limit is read from
   the owner's `user-entitlements` row, else the default row (the row with no `user`), through

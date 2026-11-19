@@ -68,6 +68,11 @@ pub struct Identity {
     pub admission: Arc<dyn crate::audit::admission::PreAuthAdmission>,
     /// The detached attempts and their outcome writes, joined at shutdown.
     pub attempts: tokio_util::task::TaskTracker,
+    /// Core's portal-signup routes (kn-dev spec p5/11 → Core's signup route, Activation, Cleanup).
+    pub signups: Arc<dyn crate::headless::core::SignupCore>,
+    /// The signup work in flight on this replica, bounded by
+    /// `identity.portal-signup.max-concurrent` (kn-dev spec p5/11 → Self-signup, step 4).
+    pub signup_work: Arc<std::sync::atomic::AtomicUsize>,
     /// The hashing pool.
     pub hasher: Hasher,
     /// The `Kn-Assertion` verifier (audience [`crate::AUDIENCE`]).
@@ -221,6 +226,30 @@ pub fn cors(request: &HeaderMap, allowed: &[String], credentials: bool, response
                 HeaderValue::from_static("true"),
             );
         }
+    }
+}
+
+/// CORS of a route a portal app calls (kn-dev spec p5/11 → CORS): an origin listed in
+/// `identity.cors.allowed-origins` keeps [`cors`]'s answer (with `credentials` where the path
+/// has them), also when it is a portal app's origin as well; the origin of a redirect URI of one
+/// of `tenant`'s active portal apps gets `Access-Control-Allow-Origin` and **never**
+/// `Access-Control-Allow-Credentials`, since a portal app keeps its refresh token in the body.
+/// Credentials are decided per origin, not per path (review finding 12).
+pub fn portal_cors(
+    state: &Identity,
+    tenant: uuid::Uuid,
+    request: &HeaderMap,
+    credentials: bool,
+    response: &mut Response,
+) {
+    let Some(origin) = request.get(header::ORIGIN).and_then(|o| o.to_str().ok()) else {
+        return;
+    };
+    let platform = state.settings.platform().cors_origins();
+    if platform.iter().any(|allowed| allowed == origin) {
+        cors(request, &platform, credentials, response);
+    } else if state.connected_apps.is_portal_origin(tenant, origin) {
+        cors(request, &[origin.to_owned()], false, response);
     }
 }
 

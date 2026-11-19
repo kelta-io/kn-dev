@@ -214,8 +214,8 @@
       "locale": "en",
       "name": "Sign-in link",
       "subject": "Your sign-in link for {{ tenant.name }}",
-      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}.</p></body></html>",
-      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Hi {{ firstName|default('there') }},</p><p>Use this link to sign in to {{ tenant.name }}. It works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Sign in</a></p><p>This link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.</p></body></html>",
+      "text": "Hi {{ firstName|default('there') }},\n\nUse this link to sign in to {{ tenant.name }}. It works once.\n\n{{ actionUrl }}\n\nThis link expires at {{ expiresAt }}. If you did not ask to sign in, ignore this mail; someone may have typed your address.",
       "variables": {
         "type": "object",
         "properties": {
@@ -255,6 +255,34 @@
             "type": "string",
             "maxLength": 200
           },
+          "actionUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2000,
+            "x-kn-secret": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "actionUrl",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "key": "user.portal_signup",
+      "locale": "en",
+      "name": "Signup confirmation",
+      "subject": "Confirm your email for {{ tenant.name }}",
+      "html": "<!doctype html><html><body>{% if tenant.brand.logoUrl %}<p><img src=\"{{ tenant.brand.logoUrl }}\" alt=\"{{ tenant.name }}\" height=\"48\"></p>{% endif %}<p>Confirm your email to finish signing up for {{ tenant.name }}. The link works once.</p><p><a href=\"{{ actionUrl }}\"{% if tenant.brand.primaryColor %} style=\"display:inline-block;padding:10px 16px;border-radius:4px;background-color:{{ tenant.brand.primaryColor }};color:#ffffff;text-decoration:none\"{% endif %}>Confirm and sign in</a></p><p>This link expires at {{ expiresAt }}.</p><p>If you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.</p></body></html>",
+      "text": "Confirm your email to finish signing up for {{ tenant.name }}. The link works once.\n\nConfirm and sign in: {{ actionUrl }}\n\nThis link expires at {{ expiresAt }}.\n\nIf you did not sign up, ignore this mail; someone may have typed your address. No account is created until you confirm.",
+      "variables": {
+        "type": "object",
+        "properties": {
           "actionUrl": {
             "type": "string",
             "format": "uri",

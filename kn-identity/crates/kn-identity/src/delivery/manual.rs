@@ -138,6 +138,7 @@ async fn run(
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: None,
+                headless: None,
             },
         )
         .await

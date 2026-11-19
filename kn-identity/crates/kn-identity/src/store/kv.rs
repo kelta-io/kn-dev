@@ -1,6 +1,6 @@
 //! The NATS KV buckets (spec p1/09a → Storage, spec p1/09b → Storage): `KN_IDENTITY_PENDING`,
-//! `KN_IDENTITY_CODES`, `KN_IDENTITY_SESSIONS` and `KN_IDENTITY_TICKETS`, one bucket per kind of
-//! state, so a flood of anonymous authorization requests fills only the pending bucket
+//! `KN_IDENTITY_CODES`, `KN_IDENTITY_SESSIONS`, `KN_IDENTITY_TICKETS` and `KN_IDENTITY_CHALLENGES`
+//! (kn-dev spec p5/11), one bucket per kind of state, so a flood of anonymous authorization requests fills only the pending bucket
 //! (finding 6).
 //!
 //! Rules for every call (findings 6 and 7):
@@ -48,11 +48,19 @@ pub enum Bucket {
     Sessions,
     /// Forced password-change tickets (spec p1/09b → Forced change at sign-in).
     Tickets,
+    /// Solved bot challenges, each claimed once (kn-dev spec p5/11 → Bot challenge).
+    Challenges,
 }
 
 impl Bucket {
     /// Every bucket, in provisioning order.
-    pub const ALL: [Self; 4] = [Self::Pending, Self::Codes, Self::Sessions, Self::Tickets];
+    pub const ALL: [Self; 5] = [
+        Self::Pending,
+        Self::Codes,
+        Self::Sessions,
+        Self::Tickets,
+        Self::Challenges,
+    ];
 
     /// The bucket name.
     pub fn name(self) -> &'static str {
@@ -61,6 +69,7 @@ impl Bucket {
             Self::Codes => "KN_IDENTITY_CODES",
             Self::Sessions => "KN_IDENTITY_SESSIONS",
             Self::Tickets => "KN_IDENTITY_TICKETS",
+            Self::Challenges => "KN_IDENTITY_CHALLENGES",
         }
     }
 
@@ -72,7 +81,8 @@ impl Bucket {
     /// The bucket's `max_age`: the largest TTL its settings allow.
     pub fn max_age(self) -> Duration {
         Duration::from_secs(match self {
-            Self::Pending | Self::Tickets => 3_600,
+            // `identity.bot-challenge.ttl-seconds`' maximum is 3600, too.
+            Self::Pending | Self::Tickets | Self::Challenges => 3_600,
             Self::Codes => 86_400,
             Self::Sessions => 2_592_000,
         })
@@ -783,6 +793,7 @@ mod tests {
             (Bucket::Pending, crate::settings::PENDING_TTL),
             (Bucket::Tickets, crate::settings::PENDING_TTL),
             (Bucket::Sessions, crate::settings::SESSION_MAX_AGE),
+            (Bucket::Challenges, crate::settings::BOT_CHALLENGE_TTL),
         ] {
             let maximum = definitions
                 .iter()

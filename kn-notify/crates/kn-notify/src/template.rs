@@ -413,7 +413,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 12] = [
+    const IDENTITY: [&str; 13] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -423,6 +423,7 @@ mod tests {
         "user.email_verification",
         "user.magic_link",
         "user.portal_invite",
+        "user.portal_signup",
         "user.mfa_enrolled",
         "user.mfa_reset",
         "user.mfa_locked",
@@ -473,6 +474,7 @@ mod tests {
                     | "user.email_verification"
                     | "user.magic_link"
                     | "user.portal_invite"
+                    | "user.portal_signup"
             );
             assert_eq!(html.contains("background-color:#1a2b3c"), button, "{key}");
             let plain = identity_mail(key, &Brand::default());
@@ -590,6 +592,7 @@ mod tests {
         for (key, subject) in [
             ("user.magic_link", "Your sign-in link for Acme & Co"),
             ("user.portal_invite", "You have been invited to Acme & Co"),
+            ("user.portal_signup", "Confirm your email for Acme & Co"),
         ] {
             let row = seeds["records"]
                 .as_array()
@@ -639,9 +642,14 @@ mod tests {
                 "{key}"
             );
             assert!(html.contains("2030-01-01T00:15:00Z"), "{key}");
-            assert!(html.contains("Hi Ada,"), "{key}");
             let text = rendered.text.unwrap();
             let text = text.expose();
+            if key == "user.portal_signup" {
+                // Spec p5/11 finding 7: the signup mail carries no name, whatever is passed.
+                assert!(!html.contains("Ada") && !text.contains("Ada"), "{key}");
+            } else {
+                assert!(html.contains("Hi Ada,"), "{key}");
+            }
             assert!(text.contains("Acme & Co"), "{key}");
             assert!(
                 text.contains("https://acme.example.com/portal/sign-in#token-0123456789"),

@@ -46,14 +46,32 @@ pub struct QuotaRule {
     pub matching: Vec<(String, Vec<Value>)>,
     /// The field the limit applies to separately (`collectionId`).
     pub per: Option<String>,
+    /// A `DATETIME` field: a row whose value is set and past does not count (kn-dev spec p5/11:
+    /// an expired signup holds no seat).
+    pub expires: Option<String>,
 }
 
 impl QuotaRule {
-    /// Whether `record` counts: every listed field holds one of its values.
+    /// Whether `record` counts: every listed field holds one of its values, and its `expires`
+    /// value, when set, is in the future.
     pub fn matches(&self, record: &Record) -> bool {
         self.matching
             .iter()
             .all(|(field, values)| values.contains(record.get(field).unwrap_or(&Value::Null)))
+            && self.unexpired(record)
+    }
+
+    fn unexpired(&self, record: &Record) -> bool {
+        let Some(field) = &self.expires else {
+            return true;
+        };
+        match record.get(field) {
+            None | Some(Value::Null) => true,
+            Some(Value::String(at)) => at
+                .parse::<jiff::Timestamp>()
+                .map_or(true, |at| at > jiff::Timestamp::now()),
+            Some(_) => true,
+        }
     }
 
     /// The `per` value of `record` (`Null` without `per`).
@@ -163,7 +181,13 @@ pub(crate) async fn check(
             fields.push((field, per_values.to_vec()));
         }
         let matching: Vec<store::Matching<'_>> = fields.iter().map(|(f, v)| (*f, v.as_slice())).collect();
-        let used = store::count_matching(tx, collection, &matching, own).await?;
+        let expires = match &rule.expires {
+            Some(name) => Some(collection.field(name).ok_or_else(|| {
+                WriteError::Internal(format!("quota {}: {} has no field {name}", rule.key, collection.name()))
+            })?),
+            None => None,
+        };
+        let used = store::count_unexpired(tx, collection, &matching, expires, own).await?;
         if used >= limit {
             return Err(exceeded(&rule.key, &rule.label, limit, used, per.as_str()));
         }
@@ -187,6 +211,7 @@ mod tests {
                 ("status".into(), vec![json!("ACTIVE"), json!("LOCKED")]),
             ],
             per: per.map(str::to_owned),
+            expires: None,
         }
     }
 
@@ -224,6 +249,24 @@ mod tests {
         let there = record(json!({"active": true, "collectionId": "b"}));
         assert!(rule.adds(Some(&here), &there));
         assert!(!rule.adds(Some(&here), &here.clone()));
+    }
+
+    /// Kn-dev spec p5/11: a row whose `expires` value is past does not count; an unset one does.
+    #[test]
+    fn an_expired_row_does_not_count() {
+        let rule = QuotaRule {
+            matching: vec![("userType".into(), vec![json!("PORTAL")])],
+            expires: Some("signupPendingUntil".into()),
+            ..rule(None)
+        };
+        assert!(rule.matches(&record(json!({"userType": "PORTAL"}))));
+        assert!(rule.matches(&record(json!({"userType": "PORTAL", "signupPendingUntil": null}))));
+        assert!(rule.matches(&record(
+            json!({"userType": "PORTAL", "signupPendingUntil": "2999-01-01T00:00:00Z"})
+        )));
+        assert!(!rule.matches(&record(
+            json!({"userType": "PORTAL", "signupPendingUntil": "2000-01-01T00:00:00Z"})
+        )));
     }
 
     #[test]

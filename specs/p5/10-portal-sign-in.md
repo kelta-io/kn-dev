@@ -196,6 +196,8 @@ other-browser case below), under p2/11's pre-authentication admission like the r
      `authorize_url` (09a stores its path and query). The
      authorize endpoint finds the new session and answers the client with a code, as for any
      signed-in browser (09a).
+   - Otherwise, for a `PORTAL` user whose tenant's `identity.portal.landing-app` names an active app
+     with `initiateLoginUri`: `303` there with `iss` appended (spec p5/11 C9, the landing app).
    - Otherwise (another browser, an invite, an expired request): `303` to the tenant's shell sign-in,
      `<platform.ui-base-url or platform.public-base-url>/<slug>/login`, the base the claim page's
      "Continue" link uses (spec p1/11 X4). The shell starts the code flow, and authorize answers it
@@ -364,9 +366,9 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 |---|---|---|
 | Tenant from the session, `?tenant=` or the custom-domain `Host` | The tenant is the issuer path's (09a Topology 3; p5/02 C6). Custom domains are later. | `A/controller/PortalLoginController.java:131-148` |
 | The "couldn't determine your organization" page | C7 and the tenant issuer: every page knows its tenant. | `AT/portal-login.html:49-52` |
-| `portalAuth.redirectUris`, `inviteRedirectUri` | Slice p5/11 (the headless portal): the allowlist becomes a public connected app's redirect URIs. Slice 11 also lets an invite land on the app. | `W/controller/PortalAuthSettingsController.java:70-160` |
-| `portalAuth.selfSignupEnabled` and `/portal/api/signup` | Slice p5/11. | `A/controller/PortalSignupController.java` |
-| `/portal/api/login/request`, `/portal/api/login/verify` | Slice p5/11 (README design call 4). | `A/controller/PortalAuthApiController.java` |
+| `portalAuth.redirectUris`, `inviteRedirectUri` | Slice p5/11 (the headless portal): the allowlist becomes a portal connected app's redirect URIs (`signInLinks`). An invite lands on the app through `identity.portal.landing-app` (spec p5/11 C9). | `W/controller/PortalAuthSettingsController.java:70-160` |
+| `portalAuth.selfSignupEnabled` and `/portal/api/signup` | Slice p5/11: an app's `selfSignup` and `POST I/portal-signups`. | `A/controller/PortalSignupController.java` |
+| `/portal/api/login/request`, `/portal/api/login/verify` | Slice p5/11 (README design call 4): `POST I/sign-in-links` and the link-code at `POST I/oauth2/token`. | `A/controller/PortalAuthApiController.java` |
 | Telehealth visit links minting `PORTAL_LOGIN` tokens | Telehealth is a Phase 6 module; it will ask for a link through a port when it is built. | `W/controller/TelehealthController.java:190-196` |
 | The access token's `auth_method` `sso` for portal users | A quirk of having no local credential; the session's `authMethod` is the method's name. | `A/service/KeltaTokenCustomizer.java:222-224` |
 | `display_name` concatenation | Display names come from core's `users` (spec p1/06). | `PortalLoginService.java:196` |
