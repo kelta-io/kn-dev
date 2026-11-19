@@ -347,7 +347,7 @@ function attr(tag: string, name: string): string | null {
   return (match[1] ?? match[2] ?? match[3] ?? '').replace(/&quot;/g, '"').replace(/&#x2F;/gi, '/').replace(/&amp;/g, '&');
 }
 
-interface Form {
+export interface Form {
   readonly action: string;
   readonly hidden: Record<string, string>;
 }
@@ -366,12 +366,54 @@ function passwordForm(html: string, base: string): Form | null {
   return null;
 }
 
+/**
+ * The consent form (kn-dev spec p5/09 C7): the form with a `decision` button. Answers its action,
+ * its hidden fields and the HTML of the page it is on.
+ */
+export function consentForm(html: string, base: string): (Form & { readonly html: string }) | null {
+  for (const match of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
+    const controls = [...match[2].matchAll(/<(?:input|button)\b[^>]*>/gi)].map((m) => m[0]);
+    if (!controls.some((control) => attr(control, 'name') === 'decision')) continue;
+    const hidden: Record<string, string> = {};
+    for (const control of controls) {
+      const name = attr(control, 'name');
+      if (name !== null && /^<input/i.test(control) && (attr(control, 'type') ?? '').toLowerCase() === 'hidden') {
+        hidden[name] = attr(control, 'value') ?? '';
+      }
+    }
+    return { action: new URL(attr(` ${match[1]}`, 'action') ?? '', base).toString(), hidden, html };
+  }
+  return null;
+}
+
 export interface Authorize {
   readonly clientId: string;
   readonly redirectUri: string;
   readonly scope: string;
   /** Null leaves PKCE out. */
   readonly verifier: string | null;
+  /**
+   * What to do on a consent screen (kn-dev spec p5/09): `approve` (the default, so cases of other
+   * slices pass whether or not the stack asks), `deny`, or `stop` (answer with the page).
+   */
+  readonly consent?: 'approve' | 'deny' | 'stop';
+  /** `prompt`, when set. */
+  readonly prompt?: string;
+  /** A cookie jar to run in and keep (the caller disposes it); a fresh one by default. */
+  readonly context?: APIRequestContext;
+}
+
+export interface ConsentPage {
+  /** The URL the page was served at. */
+  readonly url: string;
+  /** Its status. */
+  readonly status: number;
+  /** Its headers. */
+  readonly headers: Record<string, string>;
+  /** Its HTML. */
+  readonly html: string;
+  /** Its form: the action and the hidden fields. */
+  readonly form: Form;
 }
 
 export interface AuthorizeOutcome {
@@ -379,18 +421,46 @@ export interface AuthorizeOutcome {
   readonly callback: URL | null;
   /** The status of the last answer on the auth host. */
   readonly lastStatus: number;
+  /** The consent screen, when one was shown (the last one, if several). */
+  readonly consentPage: ConsentPage | null;
 }
 
 /**
- * Runs the authorization request in a fresh cookie jar, signs in with tenant A's admin when the
- * password form shows, and follows redirects on the auth host until one goes to the redirect URI.
+ * Posts `decision` on a consent form in `context` as a browser posting from the page does
+ * (`Sec-Fetch-Site: same-origin`, spec p5/09 C8); answers the response (no redirect followed).
+ */
+export async function answerConsent(
+  context: APIRequestContext,
+  form: Form,
+  decision: 'approve' | 'deny',
+  issuer = env.issuer,
+  fetchSite: 'same-origin' | 'same-site' | 'cross-site' = 'same-origin',
+): Promise<APIResponse> {
+  return credentialRequest(reach(form.action, issuer), () =>
+    context.post(reach(form.action, issuer), {
+      form: { ...form.hidden, decision },
+      headers: { Accept: 'text/html', 'Sec-Fetch-Site': fetchSite },
+      maxRedirects: 0,
+      failOnStatusCode: false,
+    }), 'POST');
+}
+
+/**
+ * Runs the authorization request in a fresh cookie jar (or `params.context`), signs in with tenant
+ * A's admin when the password form shows, answers a consent screen as `params.consent` says, and
+ * follows redirects on the auth host until one goes to the redirect URI.
  */
 export async function authorize(
   playwright: { request: { newContext: (options?: { ignoreHTTPSErrors?: boolean }) => Promise<APIRequestContext> } },
   params: Authorize,
 ): Promise<AuthorizeOutcome> {
   const issuer = env.issuer;
-  const context = await playwright.request.newContext({ ignoreHTTPSErrors: optional('AUTH_INSECURE_TLS') === '1' });
+  const context = params.context ?? await playwright.request.newContext({ ignoreHTTPSErrors: optional('AUTH_INSECURE_TLS') === '1' });
+  // Only a connected app (`kca_…`) is approved by default: a platform client never asks (spec
+  // p5/09 R5), so its page stops the flow and `codeOf` fails the case.
+  const decision = params.consent ?? (params.clientId.startsWith('kca_') ? 'approve' : 'stop');
+  let consentPage: ConsentPage | null = null;
+  const toApp = (target: URL): boolean => target.toString().startsWith(params.redirectUri.split('?')[0]);
   try {
     const document = await discovery(context, issuer);
     const query = new URLSearchParams({
@@ -405,20 +475,36 @@ export async function authorize(
       query.set('code_challenge', s256(params.verifier));
       query.set('code_challenge_method', 'S256');
     }
+    if (params.prompt !== undefined) query.set('prompt', params.prompt);
     let next = `${document.authorization_endpoint}?${query.toString()}`;
     let signedIn = false;
+    let consented = false;
     for (let hop = 0; hop < 12; hop++) {
       const response = await credentialRequest(reach(next, issuer), () =>
         context.get(reach(next, issuer), { headers: { Accept: 'text/html' }, maxRedirects: 0, failOnStatusCode: false }), 'GET');
       const location = response.headers().location;
       if (location !== undefined) {
         const target = new URL(location, next);
-        if (target.toString().startsWith(params.redirectUri.split('?')[0])) return { callback: target, lastStatus: response.status() };
+        if (toApp(target)) return { callback: target, lastStatus: response.status(), consentPage };
         next = target.toString();
         continue;
       }
-      const form = passwordForm(await credentialText(response), next);
-      if (form === null || signedIn) return { callback: null, lastStatus: response.status() };
+      const html = await credentialText(response);
+      const consent = consentForm(html, next);
+      if (consent !== null) {
+        consentPage = { url: next, status: response.status(), headers: response.headers(), html, form: consent };
+        if (decision === 'stop' || consented) return { callback: null, lastStatus: response.status(), consentPage };
+        consented = true;
+        const answered = await answerConsent(context, consent, decision, issuer);
+        const after = answered.headers().location;
+        if (after === undefined) return { callback: null, lastStatus: answered.status(), consentPage };
+        const target = new URL(after, consent.action);
+        if (toApp(target)) return { callback: target, lastStatus: answered.status(), consentPage };
+        next = target.toString();
+        continue;
+      }
+      const form = passwordForm(html, next);
+      if (form === null || signedIn) return { callback: null, lastStatus: response.status(), consentPage };
       signedIn = true;
       const posted = await credentialRequest(reach(form.action, issuer), () =>
         context.post(reach(form.action, issuer), {
@@ -428,14 +514,14 @@ export async function authorize(
           failOnStatusCode: false,
         }), 'POST');
       const after = posted.headers().location;
-      if (after === undefined) return { callback: null, lastStatus: posted.status() };
+      if (after === undefined) return { callback: null, lastStatus: posted.status(), consentPage };
       const target = new URL(after, form.action);
-      if (target.toString().startsWith(params.redirectUri.split('?')[0])) return { callback: target, lastStatus: posted.status() };
+      if (toApp(target)) return { callback: target, lastStatus: posted.status(), consentPage };
       next = target.toString();
     }
     throw new Error('more than 12 redirects');
   } finally {
-    await context.dispose();
+    if (params.context === undefined) await context.dispose();
   }
 }
 
