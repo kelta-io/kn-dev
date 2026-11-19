@@ -28,7 +28,7 @@ import {
   answerConsent,
   type Resource,
 } from '../support/issuer';
-import { auditEntry, clientIdOf, codeAppKnown, deleteApp, patchApp, refusedSoon } from '../support/connected-apps';
+import { auditEntry, clientIdOf, codeAppKnown, deleteApp, grantsOf, patchApp, refusedSoon } from '../support/connected-apps';
 import {
   consentApp,
   consentFor,
@@ -94,13 +94,14 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
   // -------------------------------------------------------------------------------------------
 
   test('an app that requires consent shows the consent screen before any code', async ({ request, playwright }) => {
-    const created = await app(request, { displayName: 'Acme Reports' });
+    const created = await app(request, { displayName: 'Acme Reports', description: 'Monthly reports for your team' });
     const { outcome } = await flow(playwright, created, 'openid api', { consent: 'stop' });
     expect(outcome.callback, 'no redirect to the app before a decision').toBeNull();
     const page = outcome.consentPage;
     expect(page, 'the consent screen').not.toBeNull();
     expect(page?.status).toBe(200);
     expect(page?.html).toContain('Acme Reports');
+    expect(page?.html).toContain('Monthly reports for your team');
     expect(page?.html).toContain(env.username);
     expect(page?.html).toContain('127.0.0.1');
     expect(scopesOnPage(page?.html ?? '').map((s) => s.scope).sort()).toEqual(['api', 'openid']);
@@ -109,12 +110,16 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
     expect(page?.html).toMatch(/name="decision"[^>]*value="deny"|value="deny"[^>]*name="decision"/);
   });
 
-  test('the consent screen cannot be framed or cached', async ({ request, playwright }) => {
+  test('the consent screen cannot be framed or cached and may post back to the app', async ({ request, playwright }) => {
     const created = await app(request);
     const { outcome } = await flow(playwright, created, 'openid', { consent: 'stop' });
     const headers = outcome.consentPage?.headers ?? {};
-    expect(headers['content-security-policy'] ?? '').toContain("frame-ancestors 'none'");
+    const csp = headers['content-security-policy'] ?? '';
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp, 'the decision redirects to the app, so form-action names its origin').toMatch(/form-action [^;]*http:\/\/127\.0\.0\.1:53682/);
     expect(headers['cache-control'] ?? '').toContain('no-store');
+    expect(headers['referrer-policy'] ?? '').toBe('no-referrer');
+    expect(headers['x-content-type-options'] ?? '').toBe('nosniff');
   });
 
   test("the consent screen escapes the app's name", async ({ request, playwright }) => {
@@ -178,6 +183,9 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
       const silent = await flow(playwright, created, 'openid', { prompt: 'none', context });
       expect(silent.outcome.consentPage, 'prompt=none never shows a page').toBeNull();
       expect(silent.outcome.callback?.searchParams.get('error')).toBe('consent_required');
+      expect(silent.outcome.callback?.searchParams.get('state')).not.toBeNull();
+      expect(silent.outcome.callback?.searchParams.get('iss')).toBe(env.issuer);
+      expect(silent.outcome.callback?.searchParams.get('code')).toBeNull();
     } finally {
       await context.dispose();
     }
@@ -197,6 +205,32 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
     expect(outcome.consentPage).toBeNull();
     codeOf(outcome);
     expect(await consentFor(request, created)).toBeNull();
+  });
+
+  test('a public app with a loopback redirect asks every time', async ({ request, playwright }) => {
+    const created = await app(request, { clientType: 'public' });
+    await tokensFor(request, playwright, created, 'openid api');
+    const again = await flow(playwright, created, 'openid', { consent: 'stop' });
+    expect(again.outcome.consentPage, 'a loopback client cannot prove who it is').not.toBeNull();
+    expect(scopesOnPage(again.outcome.consentPage?.html ?? '').find((s) => s.scope === 'openid')?.isNew).toBe(false);
+  });
+
+  test('a cross-site decision is refused', async ({ request, playwright }) => {
+    const created = await app(request);
+    const context = await jar(playwright);
+    try {
+      const { outcome } = await flow(playwright, created, 'openid', { consent: 'stop', context });
+      const form = outcome.consentPage?.form ?? { action: '', hidden: {} };
+      for (const site of ['cross-site', 'same-site'] as const) {
+        const posted = await answerConsent(context, form, 'approve', env.issuer, site);
+        expect(posted.status(), site).toBe(400);
+        expect(posted.headers().location ?? '').not.toContain('code=');
+      }
+      const own = await answerConsent(context, form, 'approve');
+      expect(own.headers().location ?? '', 'the refused posts left the request for its own page').toContain('code=');
+    } finally {
+      await context.dispose();
+    }
   });
 
   test('a platform client never asks', async ({ playwright }) => {
@@ -271,15 +305,24 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
     const tokens = await tokensFor(request, playwright, created, 'openid api');
     expect((await patchApp(request, created.id, { requireConsent: true })).status).toBe(200);
     await codeAppKnown(request, created);
-    const refreshed = await until(() => refresh(request, created, tokens.refresh), (a) => a.status === 400, 15_000);
+    // Wait until kn-identity knows the change (spec p5/08 C9): the flow then shows the page.
+    const asked = await until(
+      () => flow(playwright, created, 'openid', { consent: 'stop' }),
+      (f) => f.outcome.consentPage !== null,
+      15_000,
+    );
+    expect(asked.outcome.consentPage, 'the app asks now').not.toBeNull();
+    const refreshed = await refresh(request, created, tokens.refresh);
     expect(refreshed.json.error, JSON.stringify(refreshed.json)).toBe('invalid_grant');
+    const grants = await grantsOf(request, created);
+    expect(grants.map((g) => g.attributes.revokeReason)).toContain('consent-missing');
   });
 
   // -------------------------------------------------------------------------------------------
   // The user's consents (C10–C12)
   // -------------------------------------------------------------------------------------------
 
-  test('withdrawing a consent ends that app's tokens and asks again', async ({ request, playwright }) => {
+  test("withdrawing a consent ends that app's tokens and asks again", async ({ request, playwright }) => {
     const created = await app(request);
     const tokens = await tokensFor(request, playwright, created, 'openid api');
     expect((await api(request, tokens.access, 'GET', '/api/me')).status).toBe(200);
@@ -352,14 +395,17 @@ test.describe('P5.09 consent', forSlice('p5/09'), () => {
     expect(await consentFor(request, created)).not.toBeNull();
   });
 
-  test("deleting an app deletes its users' consents", async ({ request, playwright }) => {
-    const created = await consentApp(request);
+  test('deactivating and reactivating an app asks every user again', async ({ request, playwright }) => {
+    const created = await app(request);
     await tokensFor(request, playwright, created, 'openid');
-    const consent = await consentFor(request, created);
-    expect(consent).not.toBeNull();
-    await deleteApp(request, created);
-    const gone = await until(() => consentsOf(request), (all) => !all.some((c) => c.id === consent?.id), 15_000);
-    expect(gone.map((c) => c.id)).not.toContain(consent?.id);
+    expect(await consentFor(request, created)).not.toBeNull();
+    expect((await patchApp(request, created.id, { active: false })).status).toBe(200);
+    expect((await patchApp(request, created.id, { active: true })).status).toBe(200);
+    await codeAppKnown(request, created);
+    const gone = await until(() => consentFor(request, created), (c) => c === null, 15_000);
+    expect(gone, 'the consent is gone').toBeNull();
+    const again = await flow(playwright, created, 'openid', { consent: 'stop' });
+    expect(again.outcome.consentPage, 'asked again').not.toBeNull();
   });
 
   test('a consent links its app', async ({ request, playwright }) => {

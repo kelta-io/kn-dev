@@ -1,13 +1,13 @@
 /**
  * Consent fixtures for slice p5/09 (kn-dev specs/p5/09-consent.md). Not a test file.
  *
- * Apps are p5/08's `connected-apps` items (support/connected-apps.ts): public code-flow apps, so a
- * code is redeemed with `client_id` alone. The consent screen is driven by support/issuer.ts
+ * Apps are p5/08's `connected-apps` items (support/connected-apps.ts): confidential code-flow apps
+ * with a secret, kept here by app id, so a code is redeemed and refreshed with `client_secret_basic`. The consent screen is driven by support/issuer.ts
  * `authorize` (`consent: 'approve' | 'deny' | 'stop'`). A user's consents are kn-identity's
  * `I/app-consents` (spec C10, C11). Every token is registered with the run's inventory.
  */
 import { expect, type APIRequestContext } from '@playwright/test';
-import { createCodeApp, clientIdOf, REDIRECT_URI, type AppAttributes } from './connected-apps';
+import { createCodeApp, clientIdOf, mintSecret, REDIRECT_URI, type AppAttributes } from './connected-apps';
 import {
   authorize,
   codeOf,
@@ -26,9 +26,26 @@ import {
 
 type Playwright = Parameters<typeof authorize>[0];
 
-/** A public code-flow app with refresh that asks for consent unless `attributes` say otherwise. */
-export function consentApp(request: APIRequestContext, attributes: AppAttributes = {}): Promise<Resource> {
-  return createCodeApp(request, { clientType: 'public', ...attributes });
+/** The client secret of each confidential app made here, by app id. */
+const secrets = new Map<string, string>();
+
+/**
+ * A confidential code-flow app with refresh and a secret, asking for consent unless `attributes`
+ * say otherwise. Confidential, because a public app with a loopback redirect asks every time
+ * (spec C3).
+ */
+export async function consentApp(request: APIRequestContext, attributes: AppAttributes = {}): Promise<Resource> {
+  const created = await createCodeApp(request, { clientType: 'confidential', ...attributes });
+  if (created.attributes.clientType !== 'public') secrets.set(created.id, (await mintSecret(request, created)).value);
+  return created;
+}
+
+/** The client authentication of `app`: its secret (basic), or none for a public app. */
+function clientAuth(app: Resource): { form: Record<string, string>; basic?: { clientId: string; secret: string } } {
+  const value = secrets.get(app.id);
+  return value === undefined
+    ? { form: { client_id: clientIdOf(app) } }
+    : { form: {}, basic: { clientId: clientIdOf(app), secret: value } };
 }
 
 /** A fresh cookie jar the caller disposes. */
@@ -54,15 +71,16 @@ export async function flow(
   return { outcome, verifier };
 }
 
-/** Redeems `code` for the public `app`. */
+/** Redeems `code` for `app`. */
 export function redeem(request: APIRequestContext, app: Resource, code: string, verifier: string) {
+  const auth = clientAuth(app);
   return tokenRequest(request, env.issuer, {
     grant_type: 'authorization_code',
     code,
     redirect_uri: REDIRECT_URI,
     code_verifier: verifier,
-    client_id: clientIdOf(app),
-  });
+    ...auth.form,
+  }, auth.basic);
 }
 
 /** An access and refresh token of tenant A's admin for `app`, approving consent when asked. */
@@ -78,9 +96,10 @@ export async function tokensFor(
   return { access: String(answer.json.access_token), refresh: String(answer.json.refresh_token) };
 }
 
-/** A refresh of the public `app`. */
+/** A refresh of `app`. */
 export function refresh(request: APIRequestContext, app: Resource, token: string) {
-  return tokenRequest(request, env.issuer, { grant_type: 'refresh_token', refresh_token: token, client_id: clientIdOf(app) });
+  const auth = clientAuth(app);
+  return tokenRequest(request, env.issuer, { grant_type: 'refresh_token', refresh_token: token, ...auth.form }, auth.basic);
 }
 
 /** `GET I/app-consents` with `token`. */

@@ -27,11 +27,11 @@ So do p5/05's (24, `tests/mfa.spec.ts`: the per-profile MFA rule, TOTP enrolment
 codes, the challenge, replay and the lock, direct login's `mfa_required`, the admin's status and
 reset through `I/mfa-factors`, and their audit; added 2026-11-18, from its reviewed spec). The p5/05
 cases change only a scratch profile's rule, never the admin's, and reset with a freshly signed-in
-admin. So do p5/09's (25, `tests/consent.spec.ts`: the app's `requireConsent`, the consent screen
+admin. So do p5/09's (27, `tests/consent.spec.ts`: the app's `requireConsent`, the consent screen
 in the code flow, approve and deny, asking again when scopes widen, `prompt=none` and
 `prompt=consent`, the token endpoint's re-check, the user's `I/app-consents` list and withdrawal,
 and their audit; added 2026-11-18, from its reviewed spec). `support/issuer.ts`'s `authorize`
-approves a consent screen by default, so the p5/08 code-flow cases pass once apps ask.
+approves a consent screen by default for a connected app (`kca_…`) only, so the p5/08 code-flow cases pass once apps ask, and a platform client that shows one fails its case.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).

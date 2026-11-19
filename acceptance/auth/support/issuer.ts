@@ -425,12 +425,21 @@ export interface AuthorizeOutcome {
   readonly consentPage: ConsentPage | null;
 }
 
-/** Posts `decision` on a consent form in `context`; answers the response (no redirect followed). */
-export async function answerConsent(context: APIRequestContext, form: Form, decision: 'approve' | 'deny', issuer = env.issuer): Promise<APIResponse> {
+/**
+ * Posts `decision` on a consent form in `context` as a browser posting from the page does
+ * (`Sec-Fetch-Site: same-origin`, spec p5/09 C8); answers the response (no redirect followed).
+ */
+export async function answerConsent(
+  context: APIRequestContext,
+  form: Form,
+  decision: 'approve' | 'deny',
+  issuer = env.issuer,
+  fetchSite: 'same-origin' | 'same-site' | 'cross-site' = 'same-origin',
+): Promise<APIResponse> {
   return credentialRequest(reach(form.action, issuer), () =>
     context.post(reach(form.action, issuer), {
       form: { ...form.hidden, decision },
-      headers: { Accept: 'text/html' },
+      headers: { Accept: 'text/html', 'Sec-Fetch-Site': fetchSite },
       maxRedirects: 0,
       failOnStatusCode: false,
     }), 'POST');
@@ -447,7 +456,9 @@ export async function authorize(
 ): Promise<AuthorizeOutcome> {
   const issuer = env.issuer;
   const context = params.context ?? await playwright.request.newContext({ ignoreHTTPSErrors: optional('AUTH_INSECURE_TLS') === '1' });
-  const decision = params.consent ?? 'approve';
+  // Only a connected app (`kca_…`) is approved by default: a platform client never asks (spec
+  // p5/09 R5), so its page stops the flow and `codeOf` fails the case.
+  const decision = params.consent ?? (params.clientId.startsWith('kca_') ? 'approve' : 'stop');
   let consentPage: ConsentPage | null = null;
   const toApp = (target: URL): boolean => target.toString().startsWith(params.redirectUri.split('?')[0]);
   try {
