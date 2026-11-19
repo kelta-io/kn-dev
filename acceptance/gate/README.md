@@ -387,7 +387,9 @@ tenant A's admin, member, tenant B and the platform admin; the shell sign-in `UI
 
 Budgets are list data (spec p3/16 C6, D4): `timeouts.run` is the minutes one run may take, every
 step included. `gate.yml`'s `plan` job reads the selected list and gives each Run step `run`
-minutes and the topology job `2 × run + 45` (preflight and prepare). `verdict.mjs validate`
+minutes and the topology job `runs × run + 45` (preflight and prepare; `runs` is a dispatch's input,
+default 2, and 1 on a push: a push to `distribution.yaml` is one diagnostic run per topology, spec
+p5/23 Q1, and its `report` fails, since a passing gate needs two runs each). `verdict.mjs validate`
 requires `run` in a gate list; a milestone's selection leaves it out. `p1.yaml` and `p2.yaml` keep
 the earlier fixed 270; `p3.yaml` keeps 270 and `kn-automation`'s `timeout` 3600: every
 measured Phase 3 run fit them (→ spec p3/16 §9, Budgets).

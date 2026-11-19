@@ -341,6 +341,11 @@ targets' counts and topologies (C9), and the triage of Phase 4's failures (Q2).
     exclusion on all-in-one; `kn-conformance`'s count stays 108. The expected outcomes are the
     kit's in-process run in each crate's `conformance_tests` (kn-mcp 31 of 57 checks, kn-observability
     33); the manifest copies are kn-protocol's files, byte for byte (`distribution.py check`).
+  - **A push run is one diagnostic.** `gate.yml` ran run 1 and run 2 on each topology for every
+    push to `distribution.yaml`, so this PR's pins (the OIDF images) would have spent two runs per
+    topology. A dispatch now takes `runs` (default 2, the pair) and a push runs one per topology
+    (Q1: three diagnostics, each one run per topology, then the pair by dispatch). A push run's
+    `report` fails, as a passing gate needs two runs each. This PR's merge is diagnostic 1.
   - **C10's commands** are the CLI's: `--output json` (no `--json`), `config permissions list`,
     `records list users`, `flow-runs list`, `audit events` (no `audit list`), `docs`; `auth logout`
     keeps env.sh's PAT valid.

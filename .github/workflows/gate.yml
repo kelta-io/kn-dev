@@ -9,8 +9,10 @@ name: gate
 #            refused unless acceptance/gate/p<n>.yaml is committed; the run budget from the list's
 #            timeouts.run and the job budget 2 × run + 45 (preflight and prepare); the output path
 #            (out/, out/p<n>/ from phase 2) (spec p3/16 C3, C6).
-#   topology (all-in-one, split, in parallel): preflight, prepare, run 1, run 2; a failed run
-#            ends the job (R6). Each uploads its run directories.
+#   topology (all-in-one, split, in parallel): preflight, prepare, run 1 and, when the plan's
+#            `runs` is 2, run 2; a failed run ends the job (R6). Each uploads its run directories.
+#            A push runs one run per topology, a diagnostic (spec p5/23 Q1); a dispatch takes
+#            `runs` (default 2, the pair a passing gate needs).
 #   report:  merges every run verdict of this workflow run, earlier attempts included (D7), into
 #            gate.json and uploads p<n>-gate-<run id>-<attempt> (90 days). It fails unless the gate
 #            passed: both topologies, two runs each, on one distribution.yaml and one
@@ -42,6 +44,11 @@ on:
         type: string
         default: '1'
         required: true
+      runs:
+        description: 'Fresh runs per topology. 2 is the pair a passing gate needs, 1 a diagnostic (a push runs 1).'
+        type: choice
+        options: ['2', '1']
+        default: '2'
   push:
     branches: [main]
     paths: [distribution.yaml]
@@ -70,6 +77,7 @@ jobs:
       run: ${{ steps.plan.outputs.run }}
       job: ${{ steps.plan.outputs.job }}
       out: ${{ steps.plan.outputs.out }}
+      runs: ${{ steps.plan.outputs.runs }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -91,6 +99,8 @@ jobs:
         env:
           # Empty on a push: the distribution's own phase runs (spec p3/16 C5).
           KN_GATE_PHASE_INPUT: ${{ inputs.phase }}
+          # Empty on a push: one run per topology, a diagnostic (spec p5/23 Q1).
+          KN_GATE_RUNS_INPUT: ${{ inputs.runs }}
         run: |
           set -euo pipefail
           python3 - <<'PYTHON'
@@ -119,16 +129,20 @@ jobs:
           run = timeouts.get('run') if isinstance(timeouts, dict) else None
           if type(run) is not int or run < 1:
               raise SystemExit(f'{gate_list} has no positive timeouts.run')
+          runs = os.environ.get('KN_GATE_RUNS_INPUT', '') or '1'
+          if runs not in ('1', '2'):
+              raise SystemExit('runs must be 1 or 2')
           out = 'out' if phase == '1' else f'out/p{phase}'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
-              print(f'phase={phase}', f'run={run}', f'job={2 * run + 45}', f'out={out}', sep='\n', file=output)
+              print(f'phase={phase}', f'run={run}', f'job={int(runs) * run + 45}', f'out={out}', f'runs={runs}',
+                    sep='\n', file=output)
           PYTHON
 
   topology:
     needs: plan
     name: ${{ matrix.topology }}
     runs-on: ${{ inputs.runner || 'kelta-large' }}
-    # Spec p3/16 C6: the job budget is the list's two runs plus preflight and prepare.
+    # Spec p3/16 C6: the job budget is the plan's runs plus preflight and prepare.
     timeout-minutes: ${{ fromJSON(needs.plan.outputs.job) }}
     env:
       KN_GATE_PHASE: ${{ needs.plan.outputs.phase }}
@@ -202,6 +216,7 @@ jobs:
           TOPOLOGY: ${{ matrix.topology }}
         run: scripts/gate.sh run "$TOPOLOGY" 1
       - name: Run 2
+        if: needs.plan.outputs.runs == '2'
         timeout-minutes: ${{ fromJSON(needs.plan.outputs.run) }}
         env:
           TOPOLOGY: ${{ matrix.topology }}

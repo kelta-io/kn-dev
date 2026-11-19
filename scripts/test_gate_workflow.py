@@ -36,12 +36,12 @@ class GatePlanTest(unittest.TestCase):
         target.write_text(text)
         subprocess.run(['git', 'add', '--', path], cwd=self.root, check=True)
 
-    def plan(self, phase='1', distribution='distribution.yaml'):
+    def plan(self, phase='1', distribution='distribution.yaml', runs=''):
         output = self.root / 'github-output'
         output.write_text('')
         result = subprocess.run(['bash', '-c', self.script], cwd=self.root,
                                 env={**os.environ, 'KN_GATE_PHASE_INPUT': phase, 'KN_GATE_DISTRIBUTION': distribution,
-                                     'GITHUB_OUTPUT': str(output)},
+                                     'KN_GATE_RUNS_INPUT': runs, 'GITHUB_OUTPUT': str(output)},
                                 capture_output=True, text=True)
         outputs = dict(line.split('=', 1) for line in output.read_text().splitlines() if '=' in line)
         return result, outputs
@@ -49,7 +49,7 @@ class GatePlanTest(unittest.TestCase):
     def test_phase_one_default_stays_available(self):
         result, outputs = self.plan()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(outputs, {'phase': '1', 'run': '270', 'job': '585', 'out': 'out'})
+        self.assertEqual(outputs, {'phase': '1', 'run': '270', 'job': '315', 'out': 'out', 'runs': '1'})
 
     def test_any_committed_phase_is_accepted_and_an_uncommitted_one_refused(self):
         for phase in ('2', '3', '12'):
@@ -89,9 +89,11 @@ class GatePlanTest(unittest.TestCase):
 
     def test_the_plan_jobs_budgets_come_from_the_list(self):
         self.track('acceptance/gate/p3.yaml', LIST.format(phase=3, run=400))
-        result, outputs = self.plan('3')
+        result, outputs = self.plan('3', runs='2')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((outputs['run'], outputs['job']), ('400', str(2 * 400 + 45)))
+        self.assertEqual((outputs['run'], outputs['job'], outputs['runs']), ('400', str(2 * 400 + 45), '2'))
+        result, outputs = self.plan('3')
+        self.assertEqual((outputs['job'], outputs['runs']), (str(400 + 45), '1'), 'no input (a push): one run')
         topology = self.workflow['jobs']['topology']
         self.assertEqual(topology['needs'], 'plan')
         self.assertEqual(topology['timeout-minutes'], '${{ fromJSON(needs.plan.outputs.job) }}')
@@ -131,3 +133,19 @@ class GatePlanTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+    def test_a_push_runs_one_diagnostic_and_a_dispatch_the_pair(self):
+        """Spec p5/23 Q1: a push to distribution.yaml runs one run per topology; a dispatch takes
+        `runs`, default 2, the pair a passing gate needs."""
+        runs = self.workflow[True]['workflow_dispatch']['inputs']['runs']
+        self.assertEqual((runs['type'], runs['options'], runs['default']), ('choice', ['2', '1'], '2'))
+        self.assertEqual(self.workflow['jobs']['plan']['steps'][-1]['env']['KN_GATE_RUNS_INPUT'], '${{ inputs.runs }}')
+        self.assertEqual(self.workflow['jobs']['plan']['outputs']['runs'], '${{ steps.plan.outputs.runs }}')
+        steps = {step.get('name'): step for step in self.workflow['jobs']['topology']['steps']}
+        self.assertNotIn('if', steps['Run 1'])
+        self.assertEqual(steps['Run 2']['if'], "needs.plan.outputs.runs == '2'")
+        for bad in ('0', '3', 'two'):
+            with self.subTest(runs=bad):
+                result, _ = self.plan('1', runs=bad)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('runs must be 1 or 2', result.stderr)
