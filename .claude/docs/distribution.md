@@ -62,7 +62,13 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
     `env` does not export;
   - the Playwright image differs from `@playwright/test` in a suite of `acceptance/`;
   - the conformance probe's copy of kn-notify's manifest differs in version from
-    `kn-protocol/modules/kn-notify/`.
+    `kn-protocol/modules/kn-notify/`;
+  - from phase 5, a file of the probe's copies of kn-mcp's and kn-observability's version files
+    (`acceptance/modules/conformance/inputs/<module>/`) differs from kn-protocol's, byte for byte,
+    or a copy lacks `kn-module.json` or `kn-package.json` (spec p5/23 C9);
+  - an `infrastructure.oidf-*` pin (the OpenID conformance suite's server, nginx and mongo, which
+    `compose/oidf.yaml` runs) differs from `kn-identity/conformance/pins.env`'s
+    `SUITE_SERVER_IMAGE`, `SUITE_NGINX_IMAGE` or `MONGO_IMAGE` (spec p5/23 C8; `pin` refuses it too).
 - `eval "$(python3 scripts/distribution.py env)"` exports `<NAME>_IMAGE=<image@digest>` for every
   image and module (the name upper-cased, `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`,
   `KN_BILLING_IMAGE`, …. The split and gate stacks read platform images only from these.

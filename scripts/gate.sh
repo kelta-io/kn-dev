@@ -196,7 +196,10 @@ acceptance_tree() {
   index="$(mktemp)"
   cp "$(git -C "$ROOT" rev-parse --git-path index)" "$index" 2>/dev/null || true
   local tool_inputs=(scripts/requirements-distribution.txt scripts/distribution.py scripts/oci_verify.py
-    scripts/node_sdk_probe.py scripts/node_sdk_bundle.py schemas/distribution.schema.json)
+    scripts/node_sdk_probe.py scripts/node_sdk_bundle.py schemas/distribution.schema.json
+    kn-identity/conformance/pins.env kn-identity/conformance/plan-config.json
+    kn-identity/conformance/expected-skips.json kn-identity/conformance/accepted-warnings.json
+    kn-identity/conformance/summarize.py)
   GIT_INDEX_FILE="$index" git -C "$ROOT" add -A acceptance "${tool_inputs[@]}" >/dev/null 2>&1 || { rm -f "$index"; return 1; }
   tree="$(GIT_INDEX_FILE="$index" git -C "$ROOT" write-tree --prefix=acceptance/)" || { rm -f "$index"; return 1; }
   tools="$(GIT_INDEX_FILE="$index" git -C "$ROOT" ls-files --stage -- "${tool_inputs[@]}")" || { rm -f "$index"; return 1; }
@@ -340,7 +343,7 @@ teardown() {
   seconds="$(limit teardown)"
   say "teardown"
   timeout -k 30 "$seconds" docker rm -f "$RUNNER" >/dev/null 2>&1 || rc=1
-  timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 \
+  timeout -k 30 "$seconds" docker compose "${COMPOSE[@]}" --profile oidf down -v --remove-orphans >/dev/null 2>&1 \
     || { say "down -v failed: the run cannot pass"; rc=1; }
   return "$rc"
 }
@@ -397,6 +400,9 @@ cmd_run() {
 
   PROJECT="$PREFIX-$topology"
   RUNNER="$PROJECT-runner"
+  # Phase 5 (spec p5/23 C8): compose/oidf.yaml's suite shares the runner's network namespace, so
+  # every compose command of the gate stack names the runner container.
+  export KN_GATE_RUNNER_CONTAINER="$RUNNER"
   local files=() file selected_stack
   selected_stack="$(stack_files "$topology")" || die "cannot resolve the phase gate stack" 2
   mapfile -t files <<<"$selected_stack"
@@ -415,7 +421,7 @@ cmd_run() {
 
   say "$topology run $run: remove a leftover stack"
   timeout -k 30 "$(limit leftover)" docker rm -f "$RUNNER" >/dev/null 2>&1 || true
-  timeout -k 30 "$(limit leftover)" docker compose "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 \
+  timeout -k 30 "$(limit leftover)" docker compose "${COMPOSE[@]}" --profile oidf down -v --remove-orphans >/dev/null 2>&1 \
     || die "could not remove the leftover stack of $PROJECT"
 
   json_meta "$topology" "$run" > "$stage/meta.json"
@@ -467,6 +473,11 @@ cmd_run() {
   # and the relay stand-in's Mailpit API there too.
   if ((PHASE >= 5)); then
     runner_net+=(--network-alias sns-fixture)
+    # The OpenID conformance suite (spec p5/23 C8) shares this container's network namespace and
+    # its /etc/hosts: its browser follows redirects to the suite's own host, and its nginx proxies
+    # to `server`, the suite server on 127.0.0.2.
+    runner_net+=(--add-host suite.conformance.test:127.0.0.1 --add-host server:127.0.0.2)
+    phase_env+=(-e KN_GATE_RUNNER_CONTAINER)
     phase_env+=(-e KEYCLOAK_URL=https://keycloak:8443 -e RELAY_MAILPIT_URL=http://mailpit-relay:8025)
   fi
   network="$(jq -r '.networks.default.name' "$stage/config.json")"

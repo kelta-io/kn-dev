@@ -72,6 +72,16 @@ const PHASE_FIVE_GATE_OVERLAYS: [(&str, &str); 2] = [
     ("compose.p5.gate.yaml", "kn"),
     ("compose.split.p5.gate.yaml", "kn-core"),
 ];
+/// Spec p5/23 C9: the conformance twins of the split gate overlay, with their image variables, and
+/// the config that holds the internal token they send to the kit's native JWKS route.
+const PHASE_FIVE_TWINS: [(&str, &str); 2] = [
+    ("kn-mcp-conformance", "KN_MCP_IMAGE"),
+    ("kn-observability-conformance", "KN_OBSERVABILITY_IMAGE"),
+];
+const TWIN_TOKEN_CONFIG: &str = "conformance-internal-token";
+/// Spec p5/23 C8: the OpenID conformance suite's services, which only the Phase 5 gate overlays
+/// include.
+const OIDF_FILE: &str = "compose/oidf.yaml";
 const PHASE_FIVE_GATE_CONTENT: [(&str, &str); 6] = [
     ("keycloak-cert", "KN_GATE_KEYCLOAK_CERT"),
     ("keycloak-key", "KN_GATE_KEYCLOAK_KEY"),
@@ -2318,7 +2328,7 @@ fn the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_b
     for (gate_name, core) in PHASE_FIVE_GATE_OVERLAYS {
         let gate = load(gate_name);
         assert_eq!(gate["x-kn-phase"], serde_json::json!(5), "{gate_name}");
-        assert!(includes(&gate).is_empty(), "{gate_name} includes nothing");
+        assert_eq!(includes(&gate), [OIDF_FILE], "{gate_name} includes the OIDF suite only");
         let mut expected = serde_json::json!({
             KEYCLOAK: { "ports": [] },
             "mailpit-relay": { "ports": [] },
@@ -2326,12 +2336,21 @@ fn the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_b
         if core == "kn" {
             expected[core] = serde_json::json!({ "extra_hosts": [] });
         }
-        assert_eq!(gate["services"], expected, "{gate_name}");
+        // The split overlay also runs the Phase 5 conformance twins (spec C9), checked below.
+        let mut services_here = gate["services"].clone();
+        let mut configs_here = gate["configs"].clone();
+        if core == "kn-core" {
+            for (twin, _) in PHASE_FIVE_TWINS {
+                services_here.as_object_mut().unwrap().remove(twin);
+            }
+            configs_here.as_object_mut().unwrap().remove(TWIN_TOKEN_CONFIG);
+        }
+        assert_eq!(services_here, expected, "{gate_name}");
         let mut configs = serde_json::Map::new();
         for (config, variable) in PHASE_FIVE_GATE_CONTENT {
             configs.insert(config.to_owned(), serde_json::json!({ "environment": variable }));
         }
-        assert_eq!(gate["configs"], Value::Object(configs), "{gate_name}");
+        assert_eq!(configs_here, Value::Object(configs), "{gate_name}");
         for key in ["volumes", "networks", "secrets"] {
             assert!(gate.get(key).is_none(), "{gate_name} has {key}");
         }
@@ -2355,4 +2374,112 @@ fn the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_b
         file_configs, overridden,
         "every stand-in file config reaches the gate by content"
     );
+}
+
+/// Kn-dev spec p5/23 C9: the split Phase 5 gate overlay runs kn-mcp's and kn-observability's
+/// conformance twins by their pinned images, in the profile `conformance` (the probe starts each),
+/// as native modules that trust the kit's issuer and its native JWKS route behind the stack's
+/// internal token, mounted from a content config. They read core's internal API (settings, tenant
+/// check), which is why they are split only; kn-mcp calls the kit's platform API. They build
+/// nothing, publish no port and send no telemetry.
+#[test]
+fn the_phase_five_conformance_twins_trust_the_kit() {
+    let gate_name = "compose.split.p5.gate.yaml";
+    let gate = load(gate_name);
+    let token = env(&load("compose.split.p5.yaml"), "kn-mcp", INTERNAL_TOKEN).to_owned();
+    assert_eq!(
+        gate["configs"][TWIN_TOKEN_CONFIG],
+        serde_json::json!({ "content": token }),
+        "the token file holds the stack's test-only internal token"
+    );
+    for (twin, variable) in PHASE_FIVE_TWINS {
+        assert_eq!(required_image(&gate, gate_name, twin), variable, "{twin}");
+        let definition = &gate["services"][twin];
+        assert_eq!(definition["profiles"], serde_json::json!(["conformance"]), "{twin}");
+        assert_eq!(definition["command"], serde_json::json!(["serve"]), "{twin}");
+        for key in ["build", "ports", "extra_hosts", "volumes"] {
+            assert!(definition.get(key).is_none(), "{twin} has {key}");
+        }
+        assert_eq!(env(&gate, twin, INTERNAL_TOKEN), token, "{twin}");
+        assert_eq!(
+            env(&gate, twin, "KN_CORE_INTERNAL_URL"),
+            "http://kn-core:8080",
+            "{twin}"
+        );
+        assert_eq!(env(&gate, twin, "KN_MODULE_ISSUER"), KIT_ISSUER, "{twin}");
+        assert_eq!(
+            env(&gate, twin, "KN_MODULE_JWKS_URL"),
+            "http://kn-conformance:9000/internal/modules/module-call-jwks",
+            "{twin}"
+        );
+        assert_eq!(
+            definition["configs"],
+            serde_json::json!([{ "source": TWIN_TOKEN_CONFIG, "target": env(&gate, twin, "KN_MODULE_JWKS_TOKEN_FILE") }]),
+            "{twin}"
+        );
+        let api_base = definition["environment"].get("KN_MODULE_API_BASE");
+        if twin == "kn-mcp-conformance" {
+            assert_eq!(
+                api_base,
+                Some(&serde_json::json!("http://kn-conformance:9000")),
+                "{twin}"
+            );
+        } else {
+            assert!(api_base.is_none(), "{twin} calls no platform API");
+        }
+        assert!(
+            definition["environment"].get("OTEL_EXPORTER_OTLP_ENDPOINT").is_none(),
+            "{twin}"
+        );
+    }
+    assert!(
+        load("compose.p5.gate.yaml")["services"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|service| !service.ends_with("-conformance")),
+        "the all-in-one overlay runs no twin"
+    );
+}
+
+/// Kn-dev spec p5/23 C8: the OpenID conformance suite (`compose/oidf.yaml`) runs in the Phase 5
+/// gate stacks only: only their two overlays include it. Its services are in the profile `oidf`
+/// (acceptance/identity/oidf.sh starts them, so `up` never does), share the gate runner's network
+/// namespace (the runner container gate.sh names), are pinned by digest, publish no port and build
+/// nothing.
+#[test]
+fn only_the_phase_five_gate_overlays_run_the_openid_conformance_suite() {
+    let oidf = load(OIDF_FILE);
+    assert_eq!(oidf["x-kn-phase"], serde_json::json!(5));
+    let names = services(&oidf);
+    assert_eq!(names, ["oidf-mongo", "oidf-nginx", "oidf-server"]);
+    for name in &names {
+        let service = &oidf["services"][name.as_str()];
+        assert_eq!(service["profiles"], serde_json::json!(["oidf"]), "{name}");
+        assert_eq!(
+            service["network_mode"],
+            serde_json::json!(
+                "container:${KN_GATE_RUNNER_CONTAINER:?scripts/gate.sh sets the gate runner container's name}"
+            ),
+            "{name}"
+        );
+        assert!(
+            service["image"].as_str().unwrap().contains("@sha256:"),
+            "{name}: by digest"
+        );
+        for key in ["build", "ports", "networks"] {
+            assert!(service.get(key).is_none(), "{name} has {key}");
+        }
+    }
+    for name in compose_files() {
+        if name == OIDF_FILE {
+            continue;
+        }
+        let included = includes(&load(&name)).contains(&OIDF_FILE.to_owned());
+        assert_eq!(
+            included,
+            PHASE_FIVE_GATE_OVERLAYS.iter().any(|(gate, _)| *gate == name),
+            "{name}: only the Phase 5 gate overlays include {OIDF_FILE}"
+        );
+    }
 }

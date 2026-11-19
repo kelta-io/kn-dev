@@ -19,3 +19,13 @@ scripts/*
 !schemas
 schemas/*
 !schemas/distribution.schema.json
+# The OpenID conformance probe's inputs from kn-identity (acceptance/identity/oidf.sh), read as they are.
+!kn-identity
+kn-identity/*
+!kn-identity/conformance
+kn-identity/conformance/*
+!kn-identity/conformance/pins.env
+!kn-identity/conformance/plan-config.json
+!kn-identity/conformance/expected-skips.json
+!kn-identity/conformance/accepted-warnings.json
+!kn-identity/conformance/summarize.py

@@ -25,6 +25,17 @@
 #                           calls must pass) and the replica's internal token, which the kit's
 #                           native JWKS route requires (`docker cp` into a never-started container,
 #                           as module-conformance.yml does: the kit image has no shell).
+#   kn-mcp, kn-observability
+#                           the Phase 5 native modules (--native; kn-dev spec p5/23 C9), against
+#                           their twins kn-mcp-conformance and kn-observability-conformance on the
+#                           split gate stack only (compose.split.p5.gate.yaml): each split binary
+#                           reads core's internal API for its settings and tenant check, which the
+#                           kit does not serve. Each trusts the kit's issuer and its native JWKS.
+#                           The manifest is inputs/<target>/ (the module's kn-module.json,
+#                           kn-package.json and, for kn-observability, its ui/); the fixtures are
+#                           inputs/<target>.json (the module's own kn-conformance.json) with tenant
+#                           A added, whose tenant check the twin makes at core. Before its run the
+#                           probe recreates the twin and seeds a volume as for kn-notify.
 #
 # Each target's expected outcomes are conformance/<target>.json: every check the kit reports,
 # `passed` or `skipped`. The probe prints
@@ -52,6 +63,8 @@
 #                     ({platform.public-base-url}/api/modules) and the stack's database as its
 #                     superuser (env.sh kn-conformance-notify)
 #   NOTIFY_DATABASE   kn-notify only: the replica's database (default kn_notify_conformance)
+#   TENANT_ID         kn-mcp and kn-observability: tenant A's id (with TENANT_SLUG; env.sh
+#                     kn-conformance-p5)
 #   RUN_TIMEOUT       seconds per target (default 180: three fit in the gate's probe timeout, 600)
 set -uo pipefail
 
@@ -87,6 +100,10 @@ args() {
         --native kn-notify --target http://kn-notify-conformance:8081/modules/kn-notify \
         --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
         --internal-token-file "$NOTIFY_DIR/internal-token" ;;
+    kn-mcp | kn-observability)
+      printf '%s\n' "${common[@]}" --native "$1" --target "http://$1-conformance:8080/modules/$1" \
+        --manifest "$NOTIFY_DIR/manifest" --fixtures "$NOTIFY_DIR/fixtures.json" \
+        --internal-token-file "$NOTIFY_DIR/internal-token" ;;
     *) return 1 ;;
   esac
 }
@@ -94,6 +111,7 @@ inputs() {
   case "$1" in
     conformance-stub) printf '%s' "$DIR/inputs/conformance-stub.json" ;;
     kn-billing) printf '%s' "$DIR/inputs/kn-billing.json" ;;
+    kn-mcp | kn-observability) printf '%s' "$DIR/inputs/$1.json" ;;
   esac
 }
 
@@ -148,18 +166,49 @@ notify_prepare() {
   token="$($COMPOSE config --format json | jq -r '.services["kn-notify-conformance"].environment.KN_INTERNAL_TOKEN // empty')"
   image="$($COMPOSE config --format json | jq -r '.services["kn-conformance"].image // empty')"
   [[ -n "$token" && -n "$image" ]] || { printf 'no kn-notify-conformance token or kn-conformance image in the stack'; return 1; }
-  mkdir -p "$work/notify/manifest"
-  cp "$DIR/inputs/kn-notify/kn-module.json" "$DIR/inputs/kn-notify/kn-package.json" "$work/notify/manifest/"
-  printf '%s' "$token" >"$work/notify/internal-token"
-  jq -n --arg id "$tenant" --arg slug "$TENANT_SLUG" '{version: 1, tenant: {id: $id, slug: $slug}}' >"$work/notify/fixtures.json"
-  chmod -R a+rX "$work/notify"
-  notify_volume="kn-conformance-notify-$$-$RANDOM"
+  rm -rf "$work/native"
+  mkdir -p "$work/native/manifest"
+  cp "$DIR/inputs/kn-notify/kn-module.json" "$DIR/inputs/kn-notify/kn-package.json" "$work/native/manifest/"
+  jq -n --arg id "$tenant" --arg slug "$TENANT_SLUG" '{version: 1, tenant: {id: $id, slug: $slug}}' >"$work/native/fixtures.json"
+  native_seed "$token" "$image" kn-conformance-notify
+}
+
+# native_seed <token> <kit image> <volume prefix>: the kit's native inputs ($work/native: the manifest and the
+# fixtures, plus the internal token) in a fresh volume; prints why on failure.
+native_seed() {
+  local seed
+  printf '%s' "$1" >"$work/native/internal-token"
+  chmod -R a+rX "$work/native"
+  [[ -z "$notify_volume" ]] || docker volume rm -f "$notify_volume" >/dev/null 2>&1 || true
+  notify_volume="$3-$$-$RANDOM"
   seed="$notify_volume-seed"
   docker volume create "$notify_volume" >/dev/null \
-    && docker create --name "$seed" -v "$notify_volume:/t" "$image" >/dev/null \
-    && docker cp "$work/notify/." "$seed:/t/" >/dev/null \
+    && docker create --name "$seed" -v "$notify_volume:/t" "$2" >/dev/null \
+    && docker cp "$work/native/." "$seed:/t/" >/dev/null \
     && docker rm "$seed" >/dev/null \
     || { docker rm -f "$seed" >/dev/null 2>&1; printf 'seeding the kit volume failed'; return 1; }
+}
+
+# twin_prepare <target>: the twin recreated (it reads the platform's settings as they are now),
+# and the kit's native inputs: the module's manifest copy, its fixtures with tenant A, and the
+# internal token the twin sends to the kit's JWKS route; prints why on failure.
+twin_prepare() {
+  local twin="$1-conformance" token image name
+  for name in TENANT_ID TENANT_SLUG; do
+    [[ -n "${!name:-}" ]] || { printf 'set %s' "$name"; return 1; }
+  done
+  [[ "$TENANT_ID" =~ ^[0-9a-f-]{36}$ ]] || { printf 'TENANT_ID is not a tenant id'; return 1; }
+  $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 "$twin" >/dev/null 2>"$work/twin-up.err" \
+    || { printf '%s is not ready: %s' "$twin" "$(tail -n 1 "$work/twin-up.err" | cut -c1-200)"; return 1; }
+  token="$($COMPOSE config --format json | jq -r --arg s "$twin" '.services[$s].environment.KN_INTERNAL_TOKEN // empty')"
+  image="$($COMPOSE config --format json | jq -r '.services["kn-conformance"].image // empty')"
+  [[ -n "$token" && -n "$image" ]] || { printf 'no %s token or kn-conformance image in the stack' "$twin"; return 1; }
+  rm -rf "$work/native"
+  mkdir -p "$work/native"
+  cp -R "$DIR/inputs/$1" "$work/native/manifest"
+  jq --arg id "$TENANT_ID" --arg slug "$TENANT_SLUG" '. + {tenant: {id: $id, slug: $slug}}' \
+    "$DIR/inputs/$1.json" >"$work/native/fixtures.json" || { printf 'inputs/%s.json does not parse' "$1"; return 1; }
+  native_seed "$token" "$image" "kn-conformance-$1"
 }
 
 for target in "${targets[@]}"; do
@@ -167,12 +216,15 @@ for target in "${targets[@]}"; do
   file="$(inputs "$target")"
   rc=0
   run=("${kit[@]}")
-  if [[ "$target" == kn-notify ]]; then
+  if [[ "$target" == kn-notify || "$target" == kn-mcp || "$target" == kn-observability ]]; then
     # In this shell, not a subshell: the volume's name must reach cleanup.
-    if ! notify_prepare >"$work/notify.why"; then
-      fail "kn-notify › the kit: $(head -c 300 "$work/notify.why")"
+    if [[ "$target" == kn-notify ]]; then prepare=(notify_prepare); else prepare=(twin_prepare "$target"); fi
+    if ! "${prepare[@]}" >"$work/native.why"; then
+      fail "$target › the kit: $(head -c 300 "$work/native.why")"
       continue
     fi
+    # The kit reads the fixtures from the volume, not stdin.
+    file=
     # The volume, read-only, before the service name (`compose run` takes options first).
     run=("${kit[@]:0:${#kit[@]}-1}" -v "$notify_volume:$NOTIFY_DIR:ro" "${kit[-1]}")
   fi

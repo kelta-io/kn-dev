@@ -148,6 +148,22 @@ the case skips with that reason. "Test stack" is the 2026-11-01 run.
 | `› on › a tenantSlug field must name the path's tenant` | `DIRECT_LOGIN=1` | skip: off |
 | `claim-links.spec.ts` (all 14 cases) | slices 06 and 08 (users are created through `/api/users`), `API_*`, `ALLOW_MUTATION`; per case `TENANT_B_*`, `CORS_ALLOWED_ORIGIN`, `PLATFORM_*`, Chromium | skip: 08 |
 
+## The OIDF probe (kn-dev spec p5/23 C8)
+
+`oidf.sh` is a gate probe, not a Playwright case (`../gate/p5.yaml` `kn-oidf`, 43). It runs the
+OpenID Foundation suite's Basic, RP-Initiated Logout and Config OP plans against tenant A's issuer
+in the gate stack: the suite's server, nginx and mongo (`compose/oidf.yaml`, profile `oidf`, at
+`kn-identity/conformance/pins.env`'s digests, which it checks) share the gate runner's network
+namespace, so they reach the issuer at its own URL through `loopback.mjs`. The plans' user is
+tenant A's admin; the two static clients are `kn-gate-oidf-1` and `kn-gate-oidf-2`, confidential
+`identity.clients` entries in `kn-identity/conformance/clients.json`'s shape, whose secrets
+`../gate/fixtures.sh` sets with `kn identity-client-secret`. It reads `plan-config.json`,
+`expected-skips.json`, `accepted-warnings.json` and `summarize.py` from `kn-identity/conformance/`
+as they are (the plan config's client ids are replaced with the gate's). Each module that
+summarize passes (PASSED, or REVIEW) prints `PASS <plan> › <module>`, an expected skip `INFO`,
+every other outcome `FAIL`. `../gate/env.sh kn-oidf` gives its variables (`OIDF_ISSUER`,
+`OIDF_USERNAME`, `OIDF_PASSWORD`, `OIDF_CLIENT_{1,2}_{ID,SECRET}`, `COMPOSE`, `REGISTER_SECRET`).
+
 ## Environment
 
 The full list, with defaults, is the header of `support/identity.ts`.

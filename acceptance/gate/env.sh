@@ -94,6 +94,10 @@ case "$suite" in
   edge-lifecycle) [[ -z "$script" || "$script" == edge-lifecycle.sh ]] || usage ;;
   kn-conformance) [[ -z "$script" || "$script" == conformance.sh ]] || usage ;;
   kn-conformance-notify) [[ -z "$script" || "$script" == conformance-notify.sh ]] || usage ;;
+  kn-conformance-p5) [[ -z "$script" || "$script" == conformance-p5.sh ]] || usage ;;
+  kn-cli-smoke) [[ -z "$script" || "$script" == cli-smoke.sh ]] || usage ;;
+  kn-mcp-smoke) [[ -z "$script" || "$script" == mcp-smoke.sh ]] || usage ;;
+  kn-oidf) [[ -z "$script" || "$script" == oidf.sh ]] || usage ;;
   *) printf 'env: no mapping for suite "%s"\n' "$suite" >&2; exit 2 ;;
 esac
 ((known == 0)) || exit 0
@@ -441,6 +445,37 @@ case "$suite" in
     probe_common
     export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
     export TENANT_SLUG="$GATE_TENANT_A" MODULE_ISSUER="$ORIGIN/api/modules" ;;
+  kn-conformance-p5)
+    # The kn-mcp and kn-observability targets (spec p5/23 C9, split only): as kn-conformance, plus
+    # tenant A, whose tenant check each twin makes at core (fixtures.sh step 10 reads its id).
+    [[ -n "${GATE_A_TENANT_ID:-}" ]] || die "kn-conformance-p5 needs tenant A's id (fixtures.sh with KN_PHASE=5)"
+    export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
+    export TENANT_SLUG="$GATE_TENANT_A" TENANT_ID="$GATE_A_TENANT_ID" ;;
+  kn-cli-smoke)
+    # The pinned CLI against the stack (spec p5/23 C10): tenant A's base, a PAT of its admin, the
+    # pinned files by content and the secrets file's tmpfs for the binary, HOME and file store.
+    export API_BASE_URL="$A_BASE" REGISTER_SECRET="$HERE/register-secret.mjs" WORK_ROOT="$(dirname "$file")"
+    export KN_CLI_PINNED_FILES="${KN_CLI_PINNED_FILES:-${KN_GATE_CLI_PINNED_FILES:-}}"
+    [[ -n "$KN_CLI_PINNED_FILES" ]] || die "kn-cli-smoke needs KN_GATE_CLI_PINNED_FILES (gate.sh)"
+    admin_a
+    pat CLI_PAT "$A_BASE" kn-gate-cli-smoke ;;
+  kn-oidf)
+    # The OpenID conformance plans against tenant A's issuer (spec p5/23 C8): the gate's compose
+    # command (the suite's containers share the runner's network namespace), tenant A's admin as
+    # the plans' user, and the suite's two static clients (fixtures.sh step 4).
+    [[ -n "${GATE_OIDF_CLIENT_1_SECRET:-}" && -n "${GATE_OIDF_CLIENT_2_SECRET:-}" ]] \
+      || die "kn-oidf needs the OpenID conformance clients (fixtures.sh with KN_PHASE=5)"
+    export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
+    export OIDF_ISSUER="$GATE_A_ISSUER" OIDF_USERNAME="$GATE_A_USERNAME" OIDF_PASSWORD="$GATE_A_PASSWORD"
+    export OIDF_CLIENT_1_ID="$GATE_OIDF_CLIENT_1_ID" OIDF_CLIENT_1_SECRET="$GATE_OIDF_CLIENT_1_SECRET"
+    export OIDF_CLIENT_2_ID="$GATE_OIDF_CLIENT_2_ID" OIDF_CLIENT_2_SECRET="$GATE_OIDF_CLIENT_2_SECRET" ;;
+  kn-mcp-smoke)
+    # A real MCP client against tenant A's kn-mcp route (spec p5/23 C11): its admin, and the
+    # probe's own disposable user, whom the probe deactivates (never kn-auth's session user).
+    [[ -n "${GATE_MCP_SMOKE_USERNAME:-}" ]] || die "kn-mcp-smoke needs its user (fixtures.sh with KN_PHASE=5)"
+    export API_BASE_URL="$A_BASE" REGISTER_SECRET="$HERE/register-secret.mjs"
+    admin_a
+    mint MCP_SMOKE_TOKEN "$GATE_A_ISSUER" "$GATE_MCP_SMOKE_USERNAME" GATE_MCP_SMOKE_PASSWORD ;;
   kn-authz | kn-authz-runtime)
     export API_BASE_URL="$A_BASE" OIDC_ISSUER_BASE="$GATE_ISSUER_BASE" ALLOW_MUTATION=1
     admin_a; platform; tenant_b

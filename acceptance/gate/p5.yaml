@@ -73,10 +73,19 @@ suites:                                # in run order
   # all-in-one stack's core keeps its internal API on kn's loopback. Expected passes:
   # acceptance/modules/conformance/kn-notify.json.
   - { id: kn-conformance-notify, dir: acceptance/modules, probes: { conformance-notify.sh: 35 }, topologies: [split] }
+  # The kit against the Phase 5 native modules (spec p5/23 C9), split only: each twin reads core's
+  # internal API, which the kit does not serve. kn-mcp 31 + kn-observability 33 expected passes.
+  - { id: kn-conformance-p5, dir: acceptance/modules, probes: { conformance-p5.sh: 64 }, topologies: [split] }
   # Phase 5 (spec p5/23 C1–C3): identity (slices 01–11), then notify, kn-mcp, kn-observability
   # and kn-cli (slices 12–22). One worker each; budgets from C12 until a diagnostic measures them.
   - { id: kn-auth, dir: acceptance/auth, cases: 335, timeout: 5400 }
   - { id: kn-platform-modules, dir: acceptance/platform-modules, cases: 302, timeout: 5400 }
+  # The OIDF plans against tenant A's issuer (C8): basic 31, RP-initiated logout 11, config 1;
+  # the 4 expected skips are INFO lines.
+  - { id: kn-oidf, dir: acceptance/identity, probes: { oidf.sh: 43 } }
+  # The shipped clients against the shipped stack (C10, C11).
+  - { id: kn-cli-smoke, dir: acceptance/platform-modules, probes: { cli-smoke.sh: 8 } }
+  - { id: kn-mcp-smoke, dir: acceptance/platform-modules, probes: { mcp-smoke.sh: 6 } }
 
 exclude:
   # Approved for Phase 1 (p1.yaml) and still true of the topologies.
@@ -93,6 +102,9 @@ exclude:
   - case: "acceptance/modules/conformance-notify.sh › *"
     topologies: [all-in-one]
     why: "kn-notify's conformance replica runs on split only: the all-in-one stack's core keeps its internal API on kn's loopback, out of a second kn-notify's reach (spec p4/15 C6)"
+  - case: "acceptance/modules/conformance-p5.sh › *"
+    topologies: [all-in-one]
+    why: "kn-mcp's and kn-observability's conformance twins run on split only: each split binary reads its settings and tenant check from core's internal API, which the all-in-one stack keeps on kn's loopback (spec p5/23 C9)"
   - case: "acceptance/platform/settings-propagation.sh › *"
     topologies: [split]
     why: "needs each replica's own edge (spec X1); on split every gate case runs against two core replicas instead"
@@ -120,7 +132,7 @@ timeouts:                              # seconds, except run
   up: 900                              # Keycloak and LGTM join the stack
   digests: 120
   fixtures: 1200                       # C7's users and waits
-  probe: 600                           # PR 3 raises it to 2400 for the OIDF plans (C8)
+  probe: 2400                          # the OIDF plans (C8); the smokes finish in minutes
   verdict: 120
   teardown: 300
   report: 900

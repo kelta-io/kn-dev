@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "pretest": "test -d ../platform-modules/node_modules/@modelcontextprotocol/sdk || npm ci --prefix ../platform-modules --no-audit --no-fund",
     "test": "node --test test/*.test.mjs",
     "validate": "node verdict.mjs validate"
   },

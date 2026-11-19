@@ -268,6 +268,23 @@ tenant A's row into the replica's database, recreates the replica (it reads
 fixtures (tenant A) and the token. 35 checks pass; the lifecycle, async, event, route, token and
 UI/wasm/settings/routes version checks skip (`conformance/kn-notify.json`).
 
+The `kn-mcp` and `kn-observability` targets (kn-dev spec p5/23 C9, `conformance-p5.sh`) run the
+same way on the split gate stack only, against `kn-mcp-conformance` and
+`kn-observability-conformance` (`compose.split.p5.gate.yaml`, profile `conformance`): the pinned
+images as native modules whose issuer is the kit's (`KN_MODULE_ISSUER`) and whose JWKS is the kit's
+native route (`KN_MODULE_JWKS_URL`, behind the stack's test-only internal token in a content
+config). Each split binary reads its settings and tenant check from core's internal API
+(`KN_CORE_INTERNAL_URL`), which the kit does not serve, so neither runs on all-in-one (a reasoned
+exclusion in `p5.yaml`). kn-mcp's platform calls go to the kit's recording platform API. The
+manifest is `conformance/inputs/<target>/`: the module's `kn-module.json`, `kn-package.json` and,
+for kn-observability, its `ui/`, copied from kn-protocol `modules/<target>/` (`distribution.py
+check` refuses a copy whose version is not kn-protocol's). The fixtures are
+`conformance/inputs/<target>.json`, the module's own `kn-conformance.json`, with tenant A added
+(`TENANT_ID`, `TENANT_SLUG`) before the run. The probe recreates the twin, seeds the volume and
+runs the kit with `--native <target>`. Expected: kn-mcp 31 passes, kn-observability 33
+(`conformance/<target>.json`, each skip with the kit's reason in `skipReasons`), the outcomes of
+the kit's in-process run in each crate's `conformance_tests`.
+
 ## Invocation (slice p4/04)
 
 `tests/invocation.spec.ts` installs a fixture module whose manifest declares `actions` and `jobs`
