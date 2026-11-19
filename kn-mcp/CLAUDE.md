@@ -37,6 +37,17 @@ one waits for Craig's review.
 | `docs/agents/`, `instructions.md` | what agents read | C15, C17 |
 | `Dockerfile` | the split image (module calls on 8080, health on 8081) | C20 |
 
+## Connecting a client
+
+The endpoint is `<origin>/<slug>/modules/kn-mcp` (C6). Two ways reach it (kn-dev spec p5/22):
+
+- **`kelta mcp install <client>`** writes a stdio entry that runs `kelta mcp serve --profile
+  <profile>`: the CLI forwards each message to the endpoint with the profile's session, so the
+  client's file holds no token. The clients are kn-protocol `cli/mcp-clients.json`.
+- **The created-token dialog** (kn-shell `src/account/ApiTokens.tsx`): with `KN_MCP__USE`, a
+  person who mints a personal access token sees an HTTP client's configuration with the endpoint
+  and `Authorization: Bearer <token>`, rendered from the same catalog's `http` templates.
+
 ## Rules
 
 - **The caller's, never more.** Every platform call carries the call's delegated token; kn-mcp

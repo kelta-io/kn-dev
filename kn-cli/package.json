@@ -13,7 +13,8 @@
     "test": "vitest run --coverage && sh docker/entrypoint.test.sh && sh install.test.sh",
     "build": "bun scripts/binaries.ts --host --out dist/host && sh scripts/smoke.sh dist/host/releases/*/kelta-*",
     "binaries": "bun scripts/binaries.ts --out dist/cli",
-    "lint": "biome ci ."
+    "lint": "biome ci .",
+    "gen:docs": "bun scripts/gen-docs.ts"
   },
   "dependencies": {
     "@kn/sdk": "workspace:*",
@@ -23,6 +24,7 @@
     "@biomejs/biome": "2.6.3",
     "@types/node": "24.19.2",
     "@vitest/coverage-v8": "5.0.5",
+    "ajv": "8.20.0",
     "bun": "1.4.4",
     "typescript": "5.9.3",
     "vitest": "5.0.5"

@@ -351,6 +351,24 @@ paths:
   - path: /kn-cli/package.json
     spec: rule 10
     reason: "kn-cli security path (rule 10)"
+  - path: /kn-cli/src/commands/mcp/
+    spec: p5/22
+    reason: "kelta mcp serve sends the profile's session to kn-mcp from a long-running process; mcp install writes a command line into another program's configuration; the catalog symlink decides which templates they use"
+  - path: /kn-protocol/cli/mcp-clients.json
+    spec: p5/22
+    reason: "the MCP client catalog: what a client runs and where a token is written"
+  - path: /kn-protocol/schemas/cli/mcp-clients.v1.schema.json
+    spec: p5/22
+    reason: "confines the catalog's templates: placeholders as whole values, the URL always {url}"
+  - path: /kn-shell/src/account/ApiTokens.tsx
+    spec: p5/22
+    reason: "holds a minted personal access token and shows it as an MCP client's configuration"
+  - path: /kn-shell/src/account/useWith.ts
+    spec: p5/22
+    reason: "renders the minted token into the copyable MCP snippet"
+  - path: /kn-shell/src/account/mcp-clients.json
+    spec: p5/22
+    reason: "the symlink to the MCP client catalog the snippet renders"
   - path: /package.json
     spec: ops/monorepo
     reason: "the root manifest: its packageManager and scripts run in every TypeScript job"

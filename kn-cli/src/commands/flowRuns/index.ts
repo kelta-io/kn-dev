@@ -101,6 +101,13 @@ export const start: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta flow-runs start <flow> --set <key>=<value> --wait',
+      description: 'start a flow and wait for its outcome',
+    },
+    { command: 'kelta flow-runs start <flow> --input @<file>', description: 'start a flow with a JSON input' },
+  ],
   async run(ctx, args, options) {
     const sets = listOption(options, 'set').map((raw) => assignment(raw, '--set'));
     const recordRaw = stringOption(options, 'record');
@@ -140,6 +147,12 @@ export const list: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta flow-runs list --flow <flow> --status FAILED --max 20',
+      description: 'the latest failed runs of a flow',
+    },
+  ],
   async run(ctx, _args, options) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const query = new URLSearchParams({ sort: '-queuedAt' });
@@ -160,6 +173,7 @@ export const get: CommandDefinition = {
   options: [{ flags: '--steps', description: "also read the run's every step" }],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta flow-runs get <run-id> --steps', description: 'one run with its steps' }],
   async run(ctx, args, options) {
     const id = segment(args[0] as string, 'run id');
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
@@ -189,6 +203,7 @@ export const cancel: CommandDefinition = {
   options: [{ flags: '--yes', description: 'do not ask before cancelling' }],
   dangerous: true,
   requiresSession: true,
+  examples: [{ command: 'kelta flow-runs cancel <run-id> --yes', description: 'cancel a running flow run' }],
   async run(ctx, args, options) {
     const raw = args[0] as string;
     const id = segment(raw, 'run id');
@@ -211,6 +226,7 @@ export const retry: CommandDefinition = {
   options: [{ flags: '--mode <mode>', description: 'full (default) or from-failure' }, ...WAIT_OPTIONS],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta flow-runs retry <run-id> --wait', description: 'retry a failed run and wait' }],
   async run(ctx, args, options) {
     const raw = args[0] as string;
     segment(raw, 'run id');

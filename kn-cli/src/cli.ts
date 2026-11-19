@@ -5,15 +5,28 @@
 import { Command, CommanderError } from 'commander';
 
 import type { BuildInfo } from './build.ts';
-import { type CommandDefinition, type Context, type OutputMode, type Result, render } from './command.ts';
+import {
+  type CommandDefinition,
+  type Context,
+  commandName,
+  GLOBAL_OPTIONS,
+  type OutputMode,
+  type Result,
+  render,
+} from './command.ts';
 import { api } from './commands/api.ts';
 import { AUDIT_COMMANDS } from './commands/audit.ts';
 import { login, logout, status } from './commands/auth.ts';
 import { config } from './commands/config/index.ts';
+import { docs } from './commands/docs.ts';
 import { FLOW_RUN_COMMANDS } from './commands/flowRuns/index.ts';
+import { manifest } from './commands/manifest.ts';
+import { mcpInstall } from './commands/mcp/install.ts';
+import { mcpServe } from './commands/mcp/serve.ts';
 import { list, remove, rename, show, use } from './commands/profile.ts';
 import { QUOTA_COMMANDS } from './commands/quotas.ts';
 import { records } from './commands/records/index.ts';
+import { sdkTypes } from './commands/sdk.ts';
 import { TENANT_COMMANDS } from './commands/tenants.ts';
 import { TOKEN_COMMANDS } from './commands/tokens.ts';
 import { update } from './commands/update.ts';
@@ -45,11 +58,19 @@ export const COMMANDS: readonly CommandDefinition[] = [
   ...QUOTA_COMMANDS,
   ...TENANT_COMMANDS,
   ...AUDIT_COMMANDS,
+  manifest,
+  docs,
+  mcpServe,
+  mcpInstall,
+  sdkTypes,
   version,
   update,
 ];
 
-const GROUPS: Record<string, string> = {
+/** The commands after which the passive update check does not run (spec p5/19 C27, p5/22 C1). */
+const NO_PASSIVE_CHECK = new Set(['kelta update', 'kelta version', 'kelta manifest', 'kelta docs', 'kelta mcp serve']);
+
+export const GROUPS: Record<string, string> = {
   auth: 'Sign in and out, and show the session',
   profile: 'Manage profiles (one tenant each)',
   'flow-runs': 'Start, read, cancel and retry flow runs',
@@ -58,41 +79,32 @@ const GROUPS: Record<string, string> = {
   quotas: "The tenant's quotas; a platform admin sets them per tenant",
   tenants: 'Tenants (platform admin)',
   audit: 'The audit logs: events, configuration changes, the platform',
+  mcp: "Connect an MCP client to the tenant's kn-mcp",
+  sdk: 'Generate TypeScript types for the tenant',
 };
 
-/** The `--output` the arguments ask for, read before parsing so a parse failure renders right. */
-export function requestedOutput(argv: readonly string[]): string | undefined {
-  for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] as string;
-    if (arg === '--') break;
-    if (arg === '--output') return argv[i + 1];
-    if (arg.startsWith('--output=')) return arg.slice('--output='.length);
-  }
-  return undefined;
+export interface ParsedLine {
+  definition: CommandDefinition;
+  args: string[];
+  options: Record<string, unknown>;
+  globals: { profile?: string; output?: string; verbose?: boolean };
 }
 
-function collect(value: string, previous: string[] | undefined): string[] {
-  return [...(previous ?? []), value];
-}
-
-/** Runs one command line; resolves to its exit code. */
-export async function runCli(argv: readonly string[], rt: Runtime, build: BuildInfo): Promise<ExitCode> {
-  const requested = requestedOutput(argv);
-  const explicitText = requested === 'text';
-  const jsonErrors = requested === 'json' || (!explicitText && !rt.io.stderrIsTTY);
-  const fail = (error: unknown): ExitCode => {
-    const { errors, exitCode } = describeFailure(error);
-    rt.io.err(renderFailure(errors, jsonErrors));
-    return exitCode;
-  };
-
-  let outcome: { definition: CommandDefinition; context: Context; result: Result } | null = null;
+/**
+ * The commander program: one command per definition. `onAction` receives each parsed line;
+ * `runCli` runs the definition there, and `manifest.test.ts` only records it (C2's dry mode).
+ */
+export function buildProgram(
+  rt: Pick<Runtime, 'io'>,
+  build: BuildInfo,
+  onAction: (line: ParsedLine) => Promise<void>,
+): Command {
   const program = new Command('kelta')
     .description('Kelta Next from the terminal')
-    .option('--profile <name>', 'the profile to use (default: KN_PROFILE, else the default profile)')
-    .option('--output <mode>', 'text or json')
-    .option('--verbose', 'print request lines and headers on stderr (no token, cookie or issuer body)')
-    .version(build.version, '--version', 'print the version')
+    .option(GLOBAL_OPTIONS[0].flags, GLOBAL_OPTIONS[0].description)
+    .option(GLOBAL_OPTIONS[1].flags, GLOBAL_OPTIONS[1].description)
+    .option(GLOBAL_OPTIONS[2].flags, GLOBAL_OPTIONS[2].description)
+    .version(build.version, GLOBAL_OPTIONS[3].flags, GLOBAL_OPTIONS[3].description)
     .exitOverride()
     .configureOutput({
       writeOut: (text) => rt.io.out(text),
@@ -128,22 +140,56 @@ export async function runCli(argv: readonly string[], rt: Runtime, build: BuildI
     command.action(async (...values: unknown[]) => {
       const self = values[values.length - 1] as Command;
       const globals = self.optsWithGlobals() as { profile?: string; output?: string; verbose?: boolean };
-      if (globals.output !== undefined && globals.output !== 'text' && globals.output !== 'json') {
-        throw new CliError('INVALID_ARGUMENTS', '--output is text or json');
-      }
-      const context: Context = {
-        rt,
-        build,
-        output: (globals.output ?? 'text') as OutputMode,
-        outputExplicit: globals.output !== undefined,
-        verbose: verbose(rt, globals.verbose === true),
-        profile: globals.profile,
-      };
       const args = (self.processedArgs as unknown[]).flat().filter((v): v is string => typeof v === 'string');
-      const result = await definition.run(context, args, self.opts());
-      outcome = { definition, context, result };
+      await onAction({ definition, args, options: self.opts(), globals });
     });
   }
+  return program;
+}
+
+/** The `--output` the arguments ask for, read before parsing so a parse failure renders right. */
+export function requestedOutput(argv: readonly string[]): string | undefined {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i] as string;
+    if (arg === '--') break;
+    if (arg === '--output') return argv[i + 1];
+    if (arg.startsWith('--output=')) return arg.slice('--output='.length);
+  }
+  return undefined;
+}
+
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
+
+/** Runs one command line; resolves to its exit code. */
+export async function runCli(argv: readonly string[], rt: Runtime, build: BuildInfo): Promise<ExitCode> {
+  const requested = requestedOutput(argv);
+  const explicitText = requested === 'text';
+  const jsonErrors = requested === 'json' || (!explicitText && !rt.io.stderrIsTTY);
+  const fail = (error: unknown): ExitCode => {
+    const { errors, exitCode } = describeFailure(error);
+    rt.io.err(renderFailure(errors, jsonErrors));
+    return exitCode;
+  };
+
+  let outcome: { definition: CommandDefinition; context: Context; result: Result } | null = null;
+  const program = buildProgram(rt, build, async ({ definition, args, options, globals }) => {
+    if (globals.output !== undefined && globals.output !== 'text' && globals.output !== 'json') {
+      throw new CliError('INVALID_ARGUMENTS', '--output is text or json');
+    }
+    const context: Context = {
+      rt,
+      build,
+      output: (globals.output ?? 'text') as OutputMode,
+      outputExplicit: globals.output !== undefined,
+      verbose: verbose(rt, globals.verbose === true),
+      profile: globals.profile,
+      commands: COMMANDS,
+    };
+    const result = await definition.run(context, args, options);
+    outcome = { definition, context, result };
+  });
 
   try {
     await program.parseAsync([...argv], { from: 'user' });
@@ -167,7 +213,7 @@ export async function runCli(argv: readonly string[], rt: Runtime, build: BuildI
     result: Result;
   };
   render(context, result);
-  if (definition.name !== 'update' && definition.name !== 'version') await passive(rt, build, context.profile);
+  if (!NO_PASSIVE_CHECK.has(commandName(definition))) await passive(rt, build, context.profile);
   return result.exitCode ?? EXIT.ok;
 }
 

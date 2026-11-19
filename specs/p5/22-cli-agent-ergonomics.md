@@ -1,6 +1,7 @@
 # P5.22 — kn-cli agent ergonomics: the manifest, `docs`, `mcp install`, `mcp serve`, `sdk types`, the "use with" snippet
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
+> **Status:** 🔵 Built, in review (2026-11-19; implementer session separate from the extractor;
+> departures in §10). Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
 > me"; drafted 2026-11-18). Q1 is decided as recommended under that approval (§5).
 > **Security review:** `mcp serve` sends the profile's session to kn-mcp from a long-running
 > process, `mcp install` writes a command line into another program's configuration, and the
@@ -286,3 +287,38 @@ Each finding was checked against the file it cites; all 16 are accepted.
 | 14 (minor) `claude` inherited `KN_API_TOKEN`; option injection by name; re-runs | Accepted. The child's environment drops `KN_API_TOKEN` and `KN_BASE_URL`; a name cannot start with `-` or `.`; `--yes` runs `remove` then `add` | C12, §6 C12 |
 | 15 (minor) `generic` fit neither kind | Accepted. A `print` kind | C11 |
 | 16 (minor) a symlinked client file | Accepted. Refused `CLIENT_CONFIG_INVALID`, the entry printed | C12 |
+
+## 10. Departures and answers found while building
+
+Questions the spec left open, answered in the code PR (CLAUDE.md → Operating procedure, step 3).
+
+- **"Compiled" is `build.commit !== 'unknown'`** (C12). A dev run (`bun src/main.ts`, Vitest) has
+  no `--define`d commit, so its entry runs `kelta` from `PATH` and says so on stderr; every built
+  binary, the stack's `0.0.0-dev+<commit>` included, writes the real path of `process.execPath`.
+- **The `http` template has a `file` member** (C11, C16): the file the snippet belongs in, shown
+  as text in the dialog. `{pointer, entry}` alone did not say where to paste it. The schema
+  requires it (a `.json` path, `~/`-relative or project-relative, no `..`).
+- **The `command` kind carries an `entry` template** (C11): the stdio entry `{entry}` becomes (one
+  JSON string argument), so every kind renders its entry the same way.
+- **`prefixItems` is not in the schema** (C11): ajv's strict mode refuses a one-item tuple with
+  open `items`. "The program is a literal" is checked by `cli-contract.test.mjs` and
+  `catalog.test.ts` instead.
+- **`asks(args, options)` on `CommandDefinition`** (C2): whether one line would ask for consent,
+  since `dangerous` is per command and `api`, `config`, `records`, `tokens create --user`,
+  `tenants update --status` and `update` ask only for some lines. Default: `dangerous`. The
+  manifest test requires `--yes` exactly on the examples that would ask.
+- **The docs are text imports** (C4): Bun compiles `import … with { type: 'text' }`; Vitest reads
+  `.md` through a small plugin in `vitest.config.ts`, and `src/text.d.ts` types them.
+- **ajv is a devDependency of kn-cli** (C1's schema test), at the version the lockfile already
+  held for kn-protocol.
+- **`--print` in `--output json` mode** (C12) prints `{client, name, written: null, ran: null,
+  changed: false, printed}`, where `printed` is the entry or the argv; text mode prints the entry
+  (or the argv) alone.
+- **An error the proxy raises before or instead of a request** (a lost answer, `MCP_TIMEOUT`,
+  `SESSION_ENDED`, `AUTH_REQUIRED`) has `data: {status: null, errors: [<the CLI error object>]}`
+  (C8, C10); an HTTP refusal has the answer's status.
+- **`CLIENT_CONFIG_INVALID` carries the entry in its `detail`** (C12), so the person can paste it
+  by hand; there is no other channel on a failure.
+- **The kn-shell descriptor `shell.api-tokens` is 1.1.0**, for its new parts `api-token-use-with`,
+  `api-token-use-with-client`, `api-token-snippet` and `copy-api-token-snippet` (spec p2/09 S1).
+

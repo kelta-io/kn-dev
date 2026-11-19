@@ -233,6 +233,18 @@
 /kn-cli/scripts/ @cklinker
 # spec rule 10: kn-cli security path (rule 10)
 /kn-cli/package.json @cklinker
+# spec p5/22: kelta mcp serve sends the profile's session to kn-mcp from a long-running process; mcp install writes a command line into another program's configuration; the catalog symlink decides which templates they use
+/kn-cli/src/commands/mcp/ @cklinker
+# spec p5/22: the MCP client catalog: what a client runs and where a token is written
+/kn-protocol/cli/mcp-clients.json @cklinker
+# spec p5/22: confines the catalog's templates: placeholders as whole values, the URL always {url}
+/kn-protocol/schemas/cli/mcp-clients.v1.schema.json @cklinker
+# spec p5/22: holds a minted personal access token and shows it as an MCP client's configuration
+/kn-shell/src/account/ApiTokens.tsx @cklinker
+# spec p5/22: renders the minted token into the copyable MCP snippet
+/kn-shell/src/account/useWith.ts @cklinker
+# spec p5/22: the symlink to the MCP client catalog the snippet renders
+/kn-shell/src/account/mcp-clients.json @cklinker
 # spec ops/monorepo: the root manifest: its packageManager and scripts run in every TypeScript job
 /package.json @cklinker
 # spec ops/monorepo: onlyBuiltDependencies decides which install scripts run

@@ -23,7 +23,7 @@ export const READ_VERBS = ['list', 'get', 'schema'] as const;
 export const WRITE_VERBS = ['apply', 'delete'] as const;
 export type Verb = (typeof READ_VERBS)[number] | (typeof WRITE_VERBS)[number];
 
-const VERB_SUMMARIES: Record<Verb, string> = {
+export const VERB_SUMMARIES: Record<Verb, string> = {
   list: 'list the items (--provenance, --in-tree, --prefix)',
   get: 'print one item form',
   schema: "print the type's schema",
@@ -89,6 +89,34 @@ function verbCommand(ctx: Context, type: ConfigType, verb: Verb): Command {
     .action(() => {});
 }
 
+/**
+ * A verb's static arguments and options: the ones every type has. `apply` adds the flags of the
+ * type's schema after them. The command manifest lists these (kn-dev spec p5/22 C3).
+ */
+export function staticOptions(command: Command, verb: Verb): Command {
+  switch (verb) {
+    case 'list':
+      return command
+        .option('--provenance <value>', 'only items of this provenance')
+        .option('--in-tree <bool>', 'only items in (true) or out of (false) the tree')
+        .option('--prefix <text>', 'only keys that start with it');
+    case 'get':
+      return command.argument('<key>', 'the natural key');
+    case 'schema':
+      return command;
+    case 'apply':
+      return writeOptions(
+        command
+          .argument('[key]', 'the natural key of the item to edit')
+          .option('-f, --file <path>', 'a JSON item form or array of them; - for standard input (repeats)', collect)
+          .option('--unset <property>', 'remove a top-level property (repeats)', collect)
+          .option('--allow-destructive', 'apply a plan with destructive steps'),
+      );
+    case 'delete':
+      return writeOptions(command.argument('<keys...>', 'the natural keys of the items to delete'));
+  }
+}
+
 function writeOptions(command: Command): Command {
   return command
     .option('--yes', 'do not ask before applying')
@@ -140,13 +168,9 @@ async function runVerb(
   verb: Verb,
   rest: readonly string[],
 ): Promise<Result> {
-  const command = verbCommand(ctx, type, verb);
+  const command = staticOptions(verbCommand(ctx, type, verb), verb);
   switch (verb) {
     case 'list': {
-      command
-        .option('--provenance <value>', 'only items of this provenance')
-        .option('--in-tree <bool>', 'only items in (true) or out of (false) the tree')
-        .option('--prefix <text>', 'only keys that start with it');
       const { options } = parse(command, rest);
       const filters = {
         ...(stringOf(options, 'provenance') === undefined
@@ -158,7 +182,6 @@ async function runVerb(
       return runList(ctx, connection, type, filters);
     }
     case 'get': {
-      command.argument('<key>', 'the natural key');
       const { args } = parse(command, rest);
       return runGet(ctx, connection, type, args[0] as string);
     }
@@ -167,12 +190,6 @@ async function runVerb(
       return runSchema(ctx, connection, type);
     case 'apply': {
       const generated = flagOptions(command, flagsOf(await readSchema(ctx, connection, type)));
-      command
-        .argument('[key]', 'the natural key of the item to edit')
-        .option('-f, --file <path>', 'a JSON item form or array of them; - for standard input (repeats)', collect)
-        .option('--unset <property>', 'remove a top-level property (repeats)', collect)
-        .option('--allow-destructive', 'apply a plan with destructive steps');
-      writeOptions(command);
       const { args, options } = parse(command, rest);
       const set = new Map<string, unknown>();
       for (const [attribute, flag] of generated) {
@@ -192,8 +209,6 @@ async function runVerb(
       });
     }
     case 'delete': {
-      command.argument('<keys...>', 'the natural keys of the items to delete');
-      writeOptions(command);
       const { args, options } = parse(command, rest);
       return runDelete(ctx, connection, type, {
         keys: args,

@@ -10850,6 +10850,18 @@
             "id": "api-token-created-dialog"
           },
           {
+            "description": "With KN_MCP__USE: the new token as the chosen MCP client's configuration.",
+            "id": "api-token-snippet"
+          },
+          {
+            "description": "With KN_MCP__USE: the section that shows the new token as an MCP client's configuration.",
+            "id": "api-token-use-with"
+          },
+          {
+            "description": "Chooses the MCP client whose configuration the snippet shows.",
+            "id": "api-token-use-with-client"
+          },
+          {
             "description": "Shown when the user has no token.",
             "id": "api-tokens-empty"
           },
@@ -10858,13 +10870,17 @@
             "id": "api-tokens-table"
           },
           {
+            "description": "Copies the MCP client configuration.",
+            "id": "copy-api-token-snippet"
+          },
+          {
             "description": "Opens the create dialog.",
             "id": "create-api-token-button"
           }
         ],
         "root": "api-tokens-page"
       },
-      "version": "1.0.0"
+      "version": "1.1.0"
     },
     {
       "a11y": {

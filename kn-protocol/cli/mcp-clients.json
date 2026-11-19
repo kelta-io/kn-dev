@@ -1,0 +1,71 @@
+{
+  "catalogVersion": 1,
+  "clients": [
+    {
+      "id": "claude-code",
+      "title": "Claude Code",
+      "stdio": {
+        "kind": "command",
+        "add": ["claude", "mcp", "add-json", "--scope", "user", "{name}", "{entry}"],
+        "remove": ["claude", "mcp", "remove", "--scope", "user", "{name}"],
+        "entry": { "type": "stdio", "command": "{command}", "args": "{args}", "env": "{env}" }
+      },
+      "http": {
+        "file": ".mcp.json",
+        "pointer": "/mcpServers",
+        "entry": { "type": "http", "url": "{url}", "headers": { "Authorization": "{authorization}" } }
+      }
+    },
+    {
+      "id": "claude-desktop",
+      "title": "Claude Desktop",
+      "stdio": {
+        "kind": "file",
+        "scope": "user",
+        "paths": { "darwin": "~/Library/Application Support/Claude/claude_desktop_config.json" },
+        "pointer": "/mcpServers",
+        "entry": { "command": "{command}", "args": "{args}", "env": "{env}" }
+      }
+    },
+    {
+      "id": "cursor",
+      "title": "Cursor",
+      "stdio": {
+        "kind": "file",
+        "scope": "user",
+        "paths": { "darwin": "~/.cursor/mcp.json", "linux": "~/.cursor/mcp.json" },
+        "pointer": "/mcpServers",
+        "entry": { "command": "{command}", "args": "{args}", "env": "{env}" }
+      },
+      "http": {
+        "file": "~/.cursor/mcp.json",
+        "pointer": "/mcpServers",
+        "entry": { "url": "{url}", "headers": { "Authorization": "{authorization}" } }
+      }
+    },
+    {
+      "id": "vscode",
+      "title": "VS Code",
+      "stdio": {
+        "kind": "file",
+        "scope": "project",
+        "paths": { "darwin": ".vscode/mcp.json", "linux": ".vscode/mcp.json" },
+        "pointer": "/servers",
+        "entry": { "type": "stdio", "command": "{command}", "args": "{args}", "env": "{env}" }
+      },
+      "http": {
+        "file": ".vscode/mcp.json",
+        "pointer": "/servers",
+        "entry": { "type": "http", "url": "{url}", "headers": { "Authorization": "{authorization}" } }
+      }
+    },
+    {
+      "id": "generic",
+      "title": "Any stdio MCP client",
+      "stdio": {
+        "kind": "print",
+        "entry": { "command": "{command}", "args": "{args}", "env": "{env}" }
+      }
+    }
+  ]
+}

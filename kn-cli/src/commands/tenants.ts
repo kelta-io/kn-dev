@@ -30,6 +30,7 @@ export const listTenants: CommandDefinition = {
   options: [{ flags: '--status <status>', description: 'only tenants in this status' }, ...LIST_OPTIONS],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta tenants list --status ACTIVE', description: 'the active tenants' }],
   async run(ctx, _args, options) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const query = new URLSearchParams();
@@ -53,6 +54,7 @@ export const getTenant: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta tenants get <tenant>', description: 'one tenant by slug or id' }],
   async run(ctx, args) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const { id } = await resolveTenant(ctx, connection, args[0] as string);
@@ -80,6 +82,12 @@ export const createTenant: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta tenants create --slug <slug> --name <name> --admin-email <email> --claim-link-out <file>',
+      description: "create a tenant and write its first admin's claim link",
+    },
+  ],
   async run(ctx, _args, options) {
     const required = (name: string, flag: string): string => {
       const value = stringOption(options, name);
@@ -140,6 +148,11 @@ export const updateTenant: CommandDefinition = {
   ],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    { command: 'kelta tenants update <tenant> --name <name>', description: 'rename a tenant' },
+    { command: 'kelta tenants update <tenant> --status SUSPENDED --yes', description: 'suspend a tenant' },
+  ],
+  asks: (_args, options) => options.status !== undefined,
   async run(ctx, args, options) {
     const attributes: Record<string, unknown> = {};
     for (const [option, name] of [

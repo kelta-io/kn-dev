@@ -107,6 +107,18 @@ export const api: CommandDefinition = {
   ],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    { command: 'kelta api GET /api/me', description: 'the signed-in user' },
+    {
+      command: "kelta api GET '/api/<collection>?page[size]=5&sort=-createdAt'",
+      description: 'the five newest records of a collection',
+    },
+    {
+      command: 'kelta api POST /api/<collection> --data @<file> --yes',
+      description: 'create a record from a JSON:API document in a file',
+    },
+  ],
+  asks: (args) => !SAFE_METHODS.has(String(args[0]).toUpperCase()),
   async run(ctx, args, options) {
     const { rt } = ctx;
     const method = checkMethod(args[0] as string);

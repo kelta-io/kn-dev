@@ -7,9 +7,11 @@
 import { Command } from 'commander';
 
 import type { Connection } from '../../auth/session.ts';
+import type { Example } from '../../command.ts';
 import { type CommandDefinition, type Context, confirm, type Result, stringOption } from '../../command.ts';
 import { resolveConnection } from '../../config/resolve.ts';
 import { CliError } from '../../errors.ts';
+import { verbOf } from '../describe.ts';
 import { assignment, listOption, readObject } from '../shared/input.ts';
 import { type Column, cell, ID, LIST_OPTIONS, listResult, pagingOf, readList } from '../shared/lists.ts';
 import { call, callOne, type Resource } from '../shared/request.ts';
@@ -19,10 +21,36 @@ import { AUDIT_FIELDS, type Definition, readDefinition } from './definition.ts';
 import { applyFilters, parseFilter } from './filter.ts';
 import { fieldsHelp } from './help.ts';
 
+const VERB_EXAMPLES: Record<Verb, readonly Example[]> = {
+  list: [
+    { command: 'kelta records list <collection> --filter <field>=<value> --all', description: 'every matching record' },
+  ],
+  get: [
+    {
+      command: 'kelta records get <collection> <id> --include <relationship>',
+      description: 'one record with related ones',
+    },
+  ],
+  create: [
+    {
+      command: 'kelta records create <collection> --set <field>=<value>',
+      description: 'create a record, each value typed by its field',
+    },
+  ],
+  update: [
+    {
+      command: 'kelta records update <collection> <id> --set <field>=<value> --if-match <etag>',
+      description: 'change fields unless the record changed',
+    },
+  ],
+  delete: [{ command: 'kelta records delete <collection> <id> --yes', description: 'delete a record' }],
+  search: [{ command: 'kelta records search <text> --size 10', description: 'the ten best hits across collections' }],
+};
+
 export const VERBS = ['list', 'get', 'create', 'update', 'delete', 'search'] as const;
 export type Verb = (typeof VERBS)[number];
 
-const SUMMARIES: Record<Verb, string> = {
+export const SUMMARIES: Record<Verb, string> = {
   list: 'list records of a collection (--filter, --sort, --fields, --include, --all)',
   get: 'read one record',
   create: 'create a record (--set field=value, --data)',
@@ -40,8 +68,7 @@ function collect(value: string, previous: string[] | undefined): string[] {
 }
 
 function verbCommand(ctx: Context, verb: Verb): Command {
-  const command = new Command(`kelta records ${verb}`)
-    .description(SUMMARIES[verb])
+  return verbArguments(verb)
     .exitOverride()
     .helpOption(false)
     .configureOutput({
@@ -51,6 +78,11 @@ function verbCommand(ctx: Context, verb: Verb): Command {
     })
     .showSuggestionAfterError(false)
     .action(() => {});
+}
+
+/** A verb's arguments and options; the command manifest lists them (kn-dev spec p5/22 C3). */
+export function verbArguments(verb: Verb): Command {
+  const command = new Command(`kelta records ${verb}`).description(SUMMARIES[verb]);
   switch (verb) {
     case 'list':
       command
@@ -311,6 +343,24 @@ export const records: CommandDefinition = {
   options: [],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta records list <collection> --filter <field>=<value> --sort -createdAt --max 20',
+      description: 'records of a collection',
+    },
+    { command: 'kelta records search <text>', description: 'search every collection you can read' },
+  ],
+  asks: (args) => args[0] === 'delete',
   passthrough: true,
+  verbs: VERBS.map((verb) =>
+    verbOf({
+      command: `kelta records ${verb}`,
+      verb,
+      summary: SUMMARIES[verb],
+      parser: verbArguments(verb),
+      examples: VERB_EXAMPLES[verb],
+      ...(verb === 'create' || verb === 'update' ? { flagsFrom: `kelta records ${verb} <collection> --help` } : {}),
+    }),
+  ),
   run: (ctx, args) => dispatch(ctx, args),
 };

@@ -2,7 +2,9 @@
 // p2/01 → Shell): the list, Create (when `pat.self-service-enabled`) and Revoke, through
 // `/api/me/tokens`. A minted token is shown once in `api-token-created-dialog`: it lives only in
 // this component's state (no web storage, no query or mutation cache entry, no log), and closing
-// the dialog discards it.
+// the dialog discards it. With `KN_MCP__USE`, the dialog also shows the token as an MCP client's
+// configuration (`api-token-use-with`, kn-dev spec p5/22 C16, C17): rendered from the same state by
+// `useWith.ts`, so it is discarded with the token.
 import { type ApiError, fieldErrors, isApiError, type JsonApiResource } from '@kn/sdk';
 import { useApi } from '@kn/sdk/react';
 import {
@@ -31,7 +33,8 @@ import {
 } from '@kn/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import { useShell } from '../shell/context.tsx';
+import { holds, useShell } from '../shell/context.tsx';
+import { renderSnippet, USE_WITH_CLIENTS } from './useWith.ts';
 
 /** The resource type of the token API. */
 export const PERSONAL_ACCESS_TOKENS = 'personal-access-tokens';
@@ -75,6 +78,13 @@ export const API_TOKEN_MESSAGES = {
   'shell.apiTokens.copied': 'Token copied',
   'shell.apiTokens.copyFailed': 'The token could not be copied',
   'shell.apiTokens.done': 'Done',
+  'shell.apiTokens.useWithTitle': 'Use with an MCP client',
+  'shell.apiTokens.useWithClient': 'Client',
+  'shell.apiTokens.useWithFile': 'Add this to {file}.',
+  'shell.apiTokens.useWithStores': 'The client stores this token in its configuration file.',
+  'shell.apiTokens.useWithCli': 'Or, with the CLI: kelta mcp install {client}',
+  'shell.apiTokens.copySnippet': 'Copy',
+  'shell.apiTokens.snippetCopied': 'Configuration copied',
 } as const satisfies Messages;
 const OWN_TOKENS = ['personal-access-tokens', 'me'] as const;
 
@@ -142,7 +152,7 @@ function problemsOf(error: unknown, fallback: string): Problems {
 }
 
 export function ApiTokens(): ReactNode {
-  const { settings, now, addMessages } = useShell();
+  const { settings, now, addMessages, permissions, workspace } = useShell();
   addMessages(API_TOKEN_MESSAGES);
   const t = useT();
   const api = useApi();
@@ -164,6 +174,9 @@ export function ApiTokens(): ReactNode {
   // The minted token: here only, until the dialog closes.
   const [minted, setMinted] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<ApiToken | null>(null);
+  const useWith = holds(permissions, 'KN_MCP__USE') && USE_WITH_CLIENTS.length > 0;
+  const [clientId, setClientId] = useState(USE_WITH_CLIENTS[0]?.id ?? '');
+  const client = USE_WITH_CLIENTS.find((candidate) => candidate.id === clientId) ?? USE_WITH_CLIENTS[0];
 
   const openCreate = (): void => {
     setName('');
@@ -186,6 +199,7 @@ export function ApiTokens(): ReactNode {
       });
       const token = answer.data.data?.attributes?.token;
       setCreating(false);
+      setClientId(USE_WITH_CLIENTS[0]?.id ?? '');
       setMinted(typeof token === 'string' ? token : null);
       await queryClient.invalidateQueries({ queryKey: OWN_TOKENS });
     } catch (error) {
@@ -208,9 +222,9 @@ export function ApiTokens(): ReactNode {
     }
   }
 
-  const copy = (value: string): void => {
+  const copy = (value: string, done: string = t('shell.apiTokens.copied')): void => {
     void navigator.clipboard?.writeText(value).then(
-      () => toast(t('shell.apiTokens.copied'), 'success'),
+      () => toast(done, 'success'),
       () => toast(t('shell.apiTokens.copyFailed'), 'danger'),
     );
   };
@@ -370,6 +384,19 @@ export function ApiTokens(): ReactNode {
                 {t('shell.apiTokens.copy')}
               </Button>
             </div>
+            {useWith && client !== undefined ? (
+              <UseWith
+                clientId={client.id}
+                onClient={setClientId}
+                snippet={renderSnippet(client, {
+                  origin: window.location.origin,
+                  slug: workspace.slug,
+                  token: minted,
+                })}
+                file={client.http.file}
+                onCopy={(snippet) => copy(snippet, t('shell.apiTokens.snippetCopied'))}
+              />
+            ) : null}
           </div>
         )}
       </Dialog>
@@ -393,5 +420,54 @@ export function ApiTokens(): ReactNode {
         }}
       />
     </Page>
+  );
+}
+
+/** The token as an MCP client's configuration (kn-dev spec p5/22 C16); never stored. */
+function UseWith(props: {
+  readonly clientId: string;
+  readonly onClient: (id: string) => void;
+  readonly snippet: string;
+  readonly file: string;
+  readonly onCopy: (snippet: string) => void;
+}): ReactNode {
+  const t = useT();
+  return (
+    <section data-testid="api-token-use-with" className="mt-2 flex flex-col gap-2 border-t pt-3">
+      <h3 className="font-medium text-sm">{t('shell.apiTokens.useWithTitle')}</h3>
+      <Field id="api-token-use-with-client" label={t('shell.apiTokens.useWithClient')}>
+        {(aria) => (
+          <NativeSelect
+            {...aria}
+            testId="api-token-use-with-client"
+            value={props.clientId}
+            onChange={(event) => props.onClient(event.target.value)}
+          >
+            {USE_WITH_CLIENTS.map((choice) => (
+              <option key={choice.id} value={choice.id}>
+                {choice.title}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
+      </Field>
+      <p className="text-muted-fg text-sm">{t('shell.apiTokens.useWithFile', { file: props.file })}</p>
+      <pre data-testid="api-token-snippet" className="max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs">
+        {props.snippet}
+      </pre>
+      <div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => props.onCopy(props.snippet)}
+          testId="copy-api-token-snippet"
+        >
+          <Icon name="copy" />
+          {t('shell.apiTokens.copySnippet')}
+        </Button>
+      </div>
+      <p className="text-muted-fg text-sm">{t('shell.apiTokens.useWithStores')}</p>
+      <p className="text-muted-fg text-sm">{t('shell.apiTokens.useWithCli', { client: props.clientId })}</p>
+    </section>
   );
 }

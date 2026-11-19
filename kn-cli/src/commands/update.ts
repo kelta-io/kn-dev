@@ -27,6 +27,15 @@ export const update: CommandDefinition = {
   ],
   dangerous: true,
   requiresSession: false,
+  examples: [
+    { command: 'kelta update --check', description: 'whether the platform serves another build' },
+    { command: 'kelta update', description: "install the build the active profile's platform serves" },
+    {
+      command: 'kelta update --base-url https://<host>/<slug> --yes',
+      description: 'install from a platform no profile names',
+    },
+  ],
+  asks: (_args, options) => options.check !== true && options.baseUrl !== undefined,
   async run(ctx, _args, options) {
     const { rt, build } = ctx;
     const check = options.check === true;

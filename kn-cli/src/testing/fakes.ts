@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import type { BuildInfo } from '../build.ts';
-import { type Keychain, KeychainUnavailable, type Runtime } from '../runtime.ts';
+import { type ChildOutcome, type Keychain, KeychainUnavailable, type Runtime } from '../runtime.ts';
 
 export interface Captured {
   out: string;
@@ -72,6 +72,44 @@ export interface FakeRuntime extends Runtime {
   /** The handlers `onInterrupt` holds; `interrupt()` calls them. */
   interrupts: Array<() => void>;
   interrupt(): void;
+  /** Standard input as a stream, when set; else `stdin` in one chunk. */
+  stdinStream: AsyncIterable<Uint8Array> | null;
+  /** The children `process.run` was asked to run, and how each ends. */
+  children: Array<{
+    command: string;
+    args: readonly string[];
+    env: Readonly<Record<string, string>>;
+    timeoutMs: number;
+  }>;
+  childOutcome: (command: string, args: readonly string[]) => ChildOutcome;
+}
+
+/** A standard input a test writes to line by line, then ends. */
+export function pushableStdin(): { stream: AsyncIterable<Uint8Array>; write(text: string): void; end(): void } {
+  const queue: Array<Uint8Array | null> = [];
+  let wake: (() => void) | null = null;
+  const push = (item: Uint8Array | null): void => {
+    queue.push(item);
+    wake?.();
+    wake = null;
+  };
+  return {
+    stream: {
+      async *[Symbol.asyncIterator]() {
+        for (;;) {
+          if (queue.length === 0)
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+            });
+          const item = queue.shift();
+          if (item === null || item === undefined) return;
+          yield item;
+        }
+      },
+    },
+    write: (text) => push(new TextEncoder().encode(text)),
+    end: () => push(null),
+  };
 }
 
 /** A private parent directory; the config directory inside it does not exist yet. */
@@ -114,6 +152,11 @@ export function fakeRuntime(
         return rt.tty.stderr;
       },
       readStdin: async () => rt.stdin,
+      stdinChunks: () =>
+        rt.stdinStream ??
+        (async function* () {
+          if (rt.stdin !== '') yield new TextEncoder().encode(rt.stdin);
+        })(),
       readSecretLine: async () => rt.stdin.split(/\r?\n/)[0] ?? '',
       confirm: async () => rt.confirmAnswer,
     },
@@ -125,13 +168,25 @@ export function fakeRuntime(
         headers[name] = value;
       });
       requests.push({ method: request.method, url: request.url, headers, body, redirect: init?.redirect });
-      return handler(
-        new Request(request.url, {
-          method: request.method,
-          headers: request.headers,
-          ...(body === '' ? {} : { body }),
-        }),
+      const answer = Promise.resolve(
+        handler(
+          new Request(request.url, {
+            method: request.method,
+            headers: request.headers,
+            ...(body === '' ? {} : { body }),
+          }),
+        ),
       );
+      const signal = init?.signal;
+      if (signal === undefined || signal === null) return answer;
+      return Promise.race([
+        answer,
+        new Promise<never>((_, reject) => {
+          const abort = (): void => reject(new DOMException('aborted', 'AbortError'));
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort, { once: true });
+        }),
+      ]);
     }) as typeof fetch,
     keychain: options.keychain ?? fakeKeychain('unavailable'),
     process: {
@@ -147,11 +202,22 @@ export function fakeRuntime(
       platform: 'linux',
       arch: 'x64',
       homedir: () => path.dirname(dir),
+      cwd: () => path.dirname(dir),
       onInterrupt(handler) {
         rt.interrupts.push(handler);
         return () => {
           rt.interrupts = rt.interrupts.filter((h) => h !== handler);
         };
+      },
+      onStop(handler) {
+        rt.interrupts.push(handler);
+        return () => {
+          rt.interrupts = rt.interrupts.filter((h) => h !== handler);
+        };
+      },
+      async run(command, args, runOptions) {
+        rt.children.push({ command, args, env: runOptions.env, timeoutMs: runOptions.timeoutMs });
+        return rt.childOutcome(command, args);
       },
     },
     now: () => now,
@@ -163,6 +229,9 @@ export function fakeRuntime(
     setNow(ms) {
       now = ms;
     },
+    stdinStream: null,
+    children: [],
+    childOutcome: () => ({ kind: 'exited', code: 0, stderr: '' }),
     interrupts: [],
     interrupt() {
       for (const handler of [...rt.interrupts]) handler();

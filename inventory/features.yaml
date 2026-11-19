@@ -7427,7 +7427,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-cli, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "cli-command:manifest"
     - "cli-command:api"
@@ -7446,6 +7446,7 @@
   notes: |
     `mcp install` only prints config; manifest has no per-command examples.
     specced: specs/p5/22-cli-agent-ergonomics.md (slice p5/22)
+    built: slice p5/22 (kn-cli `manifest`, `docs`, `mcp serve`, `mcp install`, `sdk types`; kn-protocol `cli/mcp-clients.json`; kn-shell's created-token "use with" snippet).
 
 - id: cli.distribution
   name: "CLI binaries, downloads service and self-update"
