@@ -49,11 +49,13 @@ export async function portalApp(request: APIRequestContext, attributes: Record<s
 /**
  * Waits until kn-identity's registry knows `app` as a portal app (spec → The connected app: a change
  * reaches it through `ConfigChanged`): a request for an address nobody has answers `202`, not
- * `400` `INVALID_CLIENT`. Nothing is mailed.
+ * `400` `INVALID_CLIENT`. Nothing is mailed. It always probes `POST I/sign-in-links`, which never
+ * creates a user, also for a signup app (a signup probe would mint a signup and spend the tenant's
+ * hourly cap).
  */
-export async function appKnown(request: APIRequestContext, app: Resource, signup = false): Promise<void> {
+export async function appKnown(request: APIRequestContext, app: Resource, issuer: string = env.issuer): Promise<void> {
   const last = await until(
-    async () => (await ask(request, app, `nobody-${randomBytes(6).toString('hex')}@example.invalid`, { signup })).result,
+    async () => (await ask(request, app, `nobody-${randomBytes(6).toString('hex')}@example.invalid`, { issuer })).result,
     (r) => r.status !== 400,
     20_000,
   );
@@ -177,19 +179,28 @@ async function message(id: string): Promise<Record<string, unknown>> {
 export interface CodeMail {
   readonly id: string;
   readonly subject: string;
-  /** The mailed link: `redirect` with `code`, `state` and `iss`. */
+  /** The mail's text and HTML bodies, joined. */
+  readonly body: string;
+  /** The mailed link: `redirect` with `code`, `state` and `iss` in the fragment. */
   readonly link: URL;
+  /** The link's fragment parameters (spec → The mailed link). */
+  readonly fragment: URLSearchParams;
   /** The link-code: a run secret. */
   readonly code: string;
 }
 
-/** The links of a body that open `redirect` with a link-code. */
+/** The fragment parameters of `url`. */
+export function fragmentOf(url: URL): URLSearchParams {
+  return new URLSearchParams(url.hash.replace(/^#/, ''));
+}
+
+/** The links of a body that open `redirect` with a link-code in the fragment. */
 function codeLinks(body: string, redirect: string): URL[] {
   const found = new Map<string, URL>();
   for (const match of body.matchAll(/https?:\/\/[^\s<>"']+/g)) {
     try {
       const url = new URL(match[0].replace(/&amp;/g, '&'));
-      if (`${url.origin}${url.pathname}` === redirect && LINK_CODE.test(url.searchParams.get('code') ?? '')) found.set(url.href, url);
+      if (`${url.origin}${url.pathname}` === redirect && LINK_CODE.test(fragmentOf(url).get('code') ?? '')) found.set(url.href, url);
     } catch { /* not a URL */ }
   }
   return [...found.values()];
@@ -204,14 +215,16 @@ export async function nextCodeMail(email: string, before: readonly string[], red
       if (seen.has(id)) continue;
       seen.add(id);
       const m = await message(id);
-      const links = codeLinks(`${String(m.Text ?? '')}\n${String(m.HTML ?? '')}`, redirect);
+      const body = `${String(m.Text ?? '')}\n${String(m.HTML ?? '')}`;
+      const links = codeLinks(body, redirect);
       if (links.length === 0) continue;
       expect(links.length, 'one distinct link-code per message').toBe(1);
-      const code = String(links[0].searchParams.get('code'));
+      const fragment = fragmentOf(links[0]);
+      const code = String(fragment.get('code'));
       registerRunSecret(code);
       const subject = String(m.Subject ?? '');
       expect(subject.includes(code), 'the code is never in the subject').toBe(false);
-      return { id, subject, link: links[0], code };
+      return { id, subject, body, link: links[0], fragment, code };
     }
     await sleep(250);
   }
@@ -232,6 +245,17 @@ export function redeemCode(
   issuer: string = env.issuer,
 ): Promise<TokenAnswer> {
   return tokenRequest(request, issuer, { grant_type: 'authorization_code', code, redirect_uri: redirect, client_id: clientId, code_verifier: verifier });
+}
+
+/** A raw post to a headless route with `contentType` (spec → The headless request, step 1). */
+export async function postAs(request: APIRequestContext, path: string, contentType: string, data: string): Promise<number> {
+  const response = await request.post(reach(`${env.issuer}${path}`, env.issuer), {
+    headers: { 'Content-Type': contentType, Accept: 'application/vnd.api+json' },
+    data,
+    failOnStatusCode: false,
+    maxRedirects: 0,
+  });
+  return response.status();
 }
 
 export function refresh(request: APIRequestContext, clientId: string, refreshToken: string): Promise<TokenAnswer> {

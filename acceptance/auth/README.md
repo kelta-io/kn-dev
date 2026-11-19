@@ -32,7 +32,7 @@ in the code flow, approve and deny, asking again when scopes widen, `prompt=none
 `prompt=consent`, the token endpoint's re-check, the user's `I/app-consents` list and withdrawal,
 and their audit; added 2026-11-18, from its reviewed spec). `support/issuer.ts`'s `authorize`
 approves a consent screen by default for a connected app (`kca_…`) only, so the p5/08 code-flow cases pass once apps ask, and a platform client that shows one fails its case.
-So do p5/11's (36, `tests/headless-portal.spec.ts`: the portal fields of `connected-apps`, the headless
+So do p5/11's (40, `tests/headless-portal.spec.ts`: the portal fields of `connected-apps`, the headless
 request `I/sign-in-links` and its mailed link-code, the link-code at the token endpoint with PKCE and
 the tokens it gives (refresh, revocation, reuse), self-signup through `I/portal-signups`, the bot
 challenge `I/bot-challenges`, invites that land on the landing app, and CORS for portal apps; added
@@ -77,7 +77,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `PLATFORM_TOKEN` | optional (p5/07): the seat-limit case sets tenant A's protected `quota.max-users` through `…/admin/tenants/{id}/setting-values` and skips without it |
 | `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10, p5/03): every portal case reads the mailed sign-in link from it, and every p5/03 case its mailed reset or verification link, and fails without it |
 | `PLATFORM_TOKEN` | optional (p5/10): the portal seat-limit case sets tenant A's protected `quota.max-portal-users` and skips without it |
-| `MAILPIT_URL`, `TENANT_B_ISSUER`, `PLATFORM_TOKEN` | p5/11: `MAILPIT_URL` is required (every link-code is read from it); without `TENANT_B_ISSUER` the two cross-tenant cases skip, without `PLATFORM_TOKEN` the seat-limit case. Its portal apps use the redirect URI `http://127.0.0.1:53683/p511/callback`, which no server answers |
+| `MAILPIT_URL`, `TENANT_B_ISSUER`, `PLATFORM_TOKEN` | p5/11: `MAILPIT_URL` is required (every link-code is read from it); without `TENANT_B_ISSUER` the cross-tenant challenge case skips and without `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` and `TENANT_B_ISSUER` the cross-tenant link-code case, without `PLATFORM_TOKEN` the seat-limit case. Its portal apps use the redirect URI `http://127.0.0.1:53683/p511/callback`, which no server answers |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after

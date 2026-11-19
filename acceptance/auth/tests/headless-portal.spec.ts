@@ -8,20 +8,20 @@
  */
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { Browser, uniqueEmail } from '../support/auth';
-import { deleteApp, clientIdOf, patchApp, postApp, refusedSoon } from '../support/connected-apps';
+import { appBody, createApp, deleteApp, clientIdOf, patchApp, postApp, refusedSoon } from '../support/connected-apps';
 import { auditWith, userByEmail } from '../support/federation';
 import {
-  INITIATE, LINK_CODE, REDIRECT, appKnown, ask, challengeOf, expectAccepted, issueChallenge, nextCodeMail, portalApp, preflight,
+  INITIATE, LINK_CODE, REDIRECT, appKnown, ask, challengeOf, expectAccepted, issueChallenge, nextCodeMail, portalApp, postAs, preflight,
   redeemCode, refresh, revoke, solve, solved,
 } from '../support/headless';
 import {
-  api as issuerApi, decodeJwt, env as issuerEnv, expectError, mintPat, newVerifier, uniqueName, type Resource,
+  api as issuerApi, decodeJwt, env as issuerEnv, expectError, jsonApi, mintPat, newVerifier, uniqueName, type Resource, type Result,
 } from '../support/issuer';
 import {
   autoInvite, continueAndConfirm, continueLink, expiredNotice, invite, magicLinkMethod, mailArrivedWithin, mailIds, needsMailpit, nextSignInMail,
   portalUser, postUser, quotaLimit, setStatus, type PortalUser,
 } from '../support/portal';
-import { attrs, isRecord, optional, Undo, writeTenantSetting, type Json } from '../support/sign-in';
+import { attrs, isRecord, optional, tenantB, Undo, writeTenantSetting, type Json } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
 test.describe.configure({ mode: 'default' });
@@ -35,6 +35,21 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
     const made = await portalApp(request, attributes);
     undo.add(() => deleteApp(request, made));
     return made;
+  }
+
+  /** A public code-flow app without `signInLinks`: kn-identity answers it like an unknown client. */
+  async function plainApp(request: APIRequestContext): Promise<Resource> {
+    const made = await createApp(request, {
+      name: uniqueName('acc-p511'), clientType: 'public', grantTypes: ['authorization_code', 'refresh_token'],
+      scopes: ['openid', 'email', 'api'], redirectUris: [REDIRECT],
+    });
+    undo.add(() => deleteApp(request, made));
+    return made;
+  }
+
+  /** The `errors` of a refusal, without `meta` (its `requestId` differs per request). */
+  function errorsOf(result: Result): unknown {
+    return result.body.errors;
   }
 
   /** The magic-link method, the automatic invite off (its mail would supersede a case's link), a portal user and a portal app. */
@@ -71,6 +86,13 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
         redirectUris: ['com.example.portal:/callback'], signInLinks: true,
       });
       expectError(native, 400, 'SIGN_IN_LINKS_NEED_WEB_REDIRECT', '/data/attributes/signInLinks');
+      for (const name of ['code', 'state', 'iss']) {
+        const colliding = await postApp(request, {
+          name: uniqueName('acc-p511'), clientType: 'public', grantTypes: ['authorization_code'], scopes: ['openid', 'api'],
+          redirectUris: [`${REDIRECT}?${name}=x`], signInLinks: true,
+        });
+        expectError(colliding, 400, 'SIGN_IN_LINKS_NEED_WEB_REDIRECT', '/data/attributes/signInLinks');
+      }
     });
 
     test('selfSignup needs signInLinks and signupProfile needs selfSignup', async ({ request }) => {
@@ -99,7 +121,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
     });
 
     test('enabling sign-in links needs a signed-in session', async ({ request }) => {
-      const made = await app(request, { signInLinks: false });
+      const made = await plainApp(request);
       const minted = await mintPat(request, issuerEnv.adminToken);
       expect(minted.status).toBe(201);
       const pat = String((isRecord(minted.body.data) && isRecord(minted.body.data.attributes) ? minted.body.data.attributes : {}).token);
@@ -138,12 +160,29 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
 
     test('an app without signInLinks answers like an unknown client', async ({ request }) => {
       const { user, portal } = await setup(request);
-      const plain = await app(request, { signInLinks: false });
+      const plain = await plainApp(request);
       await new Promise((resolve) => setTimeout(resolve, Number(optional('SETTLE_MS') ?? '2000')));
       const off = await ask(request, plain, user.email);
       const unknown = await ask(request, { ...portal, attributes: { ...portal.attributes, clientId: 'kca_00000000000000000000000000' } }, user.email);
       expectError(off.result, 400, 'INVALID_CLIENT', '/data/attributes/clientId');
-      expect(off.result.body).toEqual(unknown.result.body);
+      expect(errorsOf(off.result)).toEqual(errorsOf(unknown.result));
+    });
+
+    test('another port of the registered loopback URI is refused', async ({ request }) => {
+      const { user, portal } = await setup(request);
+      const before = await mailIds(user.email);
+      const otherPort = new URL(REDIRECT);
+      otherPort.port = String(Number(otherPort.port) + 1);
+      const refused = await ask(request, portal, user.email, { redirectUri: otherPort.href });
+      expectError(refused.result, 400, 'INVALID_CLIENT', '/data/attributes/redirectUri');
+      expect(await mailArrivedWithin(user.email, before)).toBe(false);
+    });
+
+    test('a form-encoded post is refused', async ({ request }) => {
+      for (const path of ['/sign-in-links', '/portal-signups']) {
+        expect(await postAs(request, path, 'application/x-www-form-urlencoded', 'email=a%40example.invalid'), path).toBe(415);
+        expect(await postAs(request, path, 'text/plain', '{"data":{}}'), path).toBe(415);
+      }
     });
 
     test('a plain code challenge is refused', async ({ request }) => {
@@ -152,14 +191,14 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       expectError(refused.result, 400, 'INVALID_PAYLOAD', '/data/attributes/codeChallengeMethod');
     });
 
-    test('the mail links to the redirect URI with code, state and iss', async ({ request }) => {
+    test('the mail links to the redirect URI with code, state and iss in the fragment', async ({ request }) => {
       const { user, portal } = await setup(request);
       const { asked, mail } = await mailedCode(request, portal, user.email);
       expect(`${mail.link.origin}${mail.link.pathname}`).toBe(REDIRECT);
       expect(mail.code).toMatch(LINK_CODE);
-      expect(mail.link.searchParams.get('state')).toBe(asked.state);
-      expect(mail.link.searchParams.get('iss')).toBe(issuerEnv.issuer);
-      expect(mail.link.hash).toBe('');
+      expect(mail.fragment.get('state')).toBe(asked.state);
+      expect(mail.fragment.get('iss')).toBe(issuerEnv.issuer);
+      expect(mail.link.search, 'nothing in the query: the code never reaches a server log').toBe('');
     });
 
     test('only an eligible portal user gets a link-code', async ({ request }) => {
@@ -176,6 +215,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
         expectAccepted(await ask(request, portal, email));
         expect(await mailArrivedWithin(email, before), `no mail to ${email}`).toBe(false);
       }
+      await auditWith(request, 'sign-in.failed', { reason: 'inactive-user' }, inactive.id);
     });
   });
 
@@ -252,13 +292,21 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       expect((await redeemCode(request, clientIdOf(portal), mail.code, asked.verifier)).status).toBe(200);
     });
 
-    test("another tenant's issuer redeems nothing", async ({ request }) => {
-      const tenantB = issuerEnv.tenantBIssuer;
-      test.skip(tenantB === null, 'needs TENANT_B_ISSUER');
+    test("another tenant's link-code is unknown here", async ({ request }) => {
+      const b = tenantB();
+      const made = await jsonApi(request, `${b.base}/api/connected-apps`, b.token, 'POST', appBody({
+        name: uniqueName('acc-p511'), clientType: 'public', grantTypes: ['authorization_code', 'refresh_token'],
+        scopes: ['openid', 'email', 'api'], redirectUris: [REDIRECT], signInLinks: true,
+      }));
+      expect(made.status, JSON.stringify(made.body).slice(0, 300)).toBe(201);
+      const there = (isRecord(made.body.data) ? made.body.data : {}) as unknown as Resource;
+      undo.add(() => jsonApi(request, `${b.base}/api/connected-apps/${there.id}`, b.token, 'DELETE').then(() => undefined));
+      await appKnown(request, there, b.issuer);
       const { user, portal } = await setup(request);
       const { asked, mail } = await mailedCode(request, portal, user.email);
-      const there = await redeemCode(request, clientIdOf(portal), mail.code, asked.verifier, REDIRECT, String(tenantB));
-      expect([400, 401]).toContain(there.status);
+      const refused = await redeemCode(request, clientIdOf(there), mail.code, asked.verifier, REDIRECT, b.issuer);
+      expect(refused.status, 'B authenticates its own client, then finds no such code').toBe(400);
+      expect(refused.json.error).toBe('invalid_grant');
       expect((await redeemCode(request, clientIdOf(portal), mail.code, asked.verifier)).status, 'the link stays usable at its own issuer').toBe(200);
     });
 
@@ -289,9 +337,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
     async function signupApp(request: APIRequestContext): Promise<Resource> {
       await autoInvite(request, undo, false);
       await magicLinkMethod(request, undo);
-      const made = await app(request, { selfSignup: true });
-      await appKnown(request, made, true);
-      return made;
+      return app(request, { selfSignup: true });
     }
 
     test('signup off answers the same 202 and creates nobody', async ({ request }) => {
@@ -301,6 +347,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       const email = uniqueEmail('acc-p511-off');
       const asked = await ask(request, portal, email, { signup: true });
       expectAccepted(asked);
+      await auditWith(request, 'portal-signup.refused', { reason: 'signup-off', clientId: clientIdOf(portal) });
       expect(await mailArrivedWithin(email, [])).toBe(false);
       expect(await userByEmail(request, email)).toBeUndefined();
     });
@@ -326,6 +373,45 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       await auditWith(request, 'portal-signup.completed', { clientId: clientIdOf(portal) }, pendingId);
     });
 
+    test('the signup mail carries no name', async ({ request }) => {
+      const portal = await signupApp(request);
+      const email = uniqueEmail('acc-p511-name');
+      const marker = `Visit-${uniqueName('spam')}`;
+      const before = await mailIds(email);
+      expectAccepted(await ask(request, portal, email, { signup: true, attributes: { firstName: marker, lastName: marker } }));
+      const mail = await nextCodeMail(email, before);
+      const pending = await userByEmail(request, email);
+      undo.add(() => setStatus(request, String((pending as Json).id), 'INACTIVE').then(() => undefined));
+      expect(mail.subject).not.toContain(marker);
+      expect(mail.body).not.toContain(marker);
+    });
+
+    test("a repeat signup takes the new request's names", async ({ request }) => {
+      const portal = await signupApp(request);
+      const email = uniqueEmail('acc-p511-again');
+      const first = await mailedCode(request, portal, email, true);
+      expect(first.mail.code).toMatch(LINK_CODE);
+      const pending = await userByEmail(request, email);
+      const pendingId = String((pending as Json).id);
+      undo.add(() => setStatus(request, pendingId, 'INACTIVE').then(() => undefined));
+      expectAccepted(await ask(request, portal, email, { signup: true, attributes: { firstName: 'Second', lastName: 'Request' } }));
+      await expect.poll(async () => attrs((await userByEmail(request, email)) as Json).firstName, { timeout: 20_000 }).toBe('Second');
+      const again = attrs((await userByEmail(request, email)) as Json);
+      expect(again).toMatchObject({ lastName: 'Request', status: 'PENDING_ACTIVATION' });
+      expect(String((await userByEmail(request, email) as Json).id), 'the same user, not a second one').toBe(pendingId);
+    });
+
+    test('a missing solution is refused whether or not signup is on', async ({ request }) => {
+      await autoInvite(request, undo, false);
+      await magicLinkMethod(request, undo);
+      const off = await app(request);
+      const on = await app(request, { selfSignup: true });
+      for (const portal of [off, on]) {
+        const refused = await ask(request, portal, uniqueEmail('acc-p511-bot'), { signup: true, botChallenge: null });
+        expectError(refused.result, 400, 'BOT_CHALLENGE_FAILED', '/data/attributes/botChallenge');
+      }
+    });
+
     test('an existing portal user gets a sign-in link', async ({ request }) => {
       const portal = await signupApp(request);
       const user = await portalUser(request, undo, uniqueEmail('acc-p511-has'));
@@ -345,6 +431,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       const before = await mailIds(staff);
       expectAccepted(await ask(request, portal, staff, { signup: true }));
       expect(await mailArrivedWithin(staff, before)).toBe(false);
+      await auditWith(request, 'portal-signup.refused', { reason: 'staff-account', clientId: clientIdOf(portal) });
       expect(attrs((await userByEmail(request, staff)) as Json).userType).toBe('INTERNAL');
     });
 
@@ -356,6 +443,7 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       undo.add(restore as () => Promise<void>);
       const email = uniqueEmail('acc-p511-full');
       expectAccepted(await ask(request, portal, email, { signup: true }));
+      await auditWith(request, 'portal-signup.refused', { reason: 'seat-limit', clientId: clientIdOf(portal) });
       expect(await mailArrivedWithin(email, [])).toBe(false);
       expect(await userByEmail(request, email)).toBeUndefined();
     });
@@ -389,13 +477,6 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
       expect(c.salt).toMatch(/^[0-9a-f]{24}\?expires=[0-9]+$/);
       expect(Number.isInteger(c.maxnumber) && c.maxnumber >= 10_000).toBe(true);
       expect(() => solve(c)).not.toThrow();
-    });
-
-    test('signup without a solution is refused', async ({ request }) => {
-      await magicLinkMethod(request, undo);
-      const portal = await app(request, { selfSignup: true });
-      const refused = await ask(request, portal, uniqueEmail('acc-p511-bot'), { signup: true, botChallenge: null });
-      expectError(refused.result, 400, 'BOT_CHALLENGE_FAILED', '/data/attributes/botChallenge');
     });
 
     test('a solved challenge passes once', async ({ request }) => {

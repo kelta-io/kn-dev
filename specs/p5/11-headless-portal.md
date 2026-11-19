@@ -41,12 +41,14 @@ work:
 - **Self-signup.** A tenant may let anyone create a portal account from its frontend. It is off by
   default, answers the same whatever the address, stays within the tenant's portal seat limit, and
   creates a working account only once the person proved they read mail at the address.
-- **Bot challenge.** Signup and headless link requests carry a proof-of-work solution, so a script
-  cannot use them to mail arbitrary inboxes at scale.
+- **Bot challenge.** Signup and headless link requests carry a proof-of-work solution. It adds a
+  cost to every request (a solve takes milliseconds at the default difficulty) and one solution
+  works once; the pre-authentication admission and the per-address and per-tenant caps are what
+  bound the volume.
 
 How (README design call 4): **the frontend is a connected app** (p5/08) with the new flag
 `signInLinks`. Its magic link is an **authorization code**: the mail links to one of the app's
-registered redirect URIs with `?code=…&state=…&iss=…`, and the app redeems that code at
+registered redirect URIs with `#code=…&state=…&iss=…`, and the app redeems that code at
 `POST I/oauth2/token` with `grant_type=authorization_code` and the PKCE verifier it kept when it asked.
 Every token, refresh and revocation rule of p1/09a, p1/09b and p5/08 then applies unchanged. There
 is no second token minter.
@@ -86,7 +88,7 @@ It moves no gate suite. Its cases are `acceptance/auth/tests/headless-portal.spe
 
 | Field | Type | Default | Rule (each failure `400` at its pointer) |
 |---|---|---|---|
-| `signInLinks` | boolean | `false` | `true` needs `authorization_code` in `grantTypes` (`SIGN_IN_LINKS_NEED_CODE`) and at least one `https` redirect URI or literal-loopback `http` one (`SIGN_IN_LINKS_NEED_WEB_REDIRECT`; a private-use scheme cannot be a mail link). |
+| `signInLinks` | boolean | `false` | `true` needs `authorization_code` in `grantTypes` (`SIGN_IN_LINKS_NEED_CODE`) and at least one `https` redirect URI or literal-loopback `http` one (`SIGN_IN_LINKS_NEED_WEB_REDIRECT`; a private-use scheme cannot be a mail link). A redirect URI whose query holds `code`, `state` or `iss` is refused (`SIGN_IN_LINKS_NEED_WEB_REDIRECT`). A mailed link matches its redirect URI exactly, port included (headless step 2). |
 | `selfSignup` | boolean | `false` | `true` needs `signInLinks` (`SIGNUP_NEEDS_SIGN_IN_LINKS`). |
 | `signupProfile` | string (a `profiles` name), nullable | null (the built-in `Portal User`) | Names an existing profile that is not `servicePrincipal` and holds no setup-grade permission (spec p4/01 C18's meaning): `SIGNUP_PROFILE_INVALID`. Set only with `selfSignup` (`SIGNUP_PROFILE_NEEDS_SIGNUP`). |
 | `initiateLoginUri` | string (URI ≤ 2000), nullable | null | `https`, or `http` on a literal loopback IP, no fragment, no userinfo, and its origin is the origin of one of the app's `redirectUris` (`INITIATE_LOGIN_URI`). OIDC Registration's `initiate_login_uri`. |
@@ -103,7 +105,8 @@ It moves no gate suite. Its cases are `acceptance/auth/tests/headless-portal.spe
   `selfSignup` and `signupProfileId` (the profile's id, or the built-in `Portal User`'s when null),
   and `initiateLoginUri`. kn-identity's registry (p5/08 C9) carries them; a change reaches it through
   `ConfigChanged` like every app change (rule 3). Turning `signInLinks` off revokes the app's open
-  link-codes (`revoke_reason` `ineligible`) in C10's reconciliation; grants already issued stay
+  link-codes, and turning `selfSignup` off its open `PORTAL_SIGNUP` links (`revoke_reason`
+  `ineligible`), in C10's reconciliation; grants already issued stay
   (they are ordinary user tokens of the app, ended by the app's deactivation as before).
 
 ### The headless request (`POST I/sign-in-links`)
@@ -124,15 +127,18 @@ pre-authentication admission (the client address's permit, its `Retry-After`). B
 Steps, in order. Steps 1–4 decide on the request alone and look up no user, so their answers carry
 no account signal:
 
-1. **Shape.** A wrong `type` answers `409` `TYPE_CONFLICT`. Each attribute is checked at its pointer,
+1. **Shape.** A `Content-Type` other than `application/vnd.api+json` answers `415` (so no simple
+   cross-origin form post reaches the route; review finding 12). A wrong `type` answers `409`
+   `TYPE_CONFLICT`. Each attribute is checked at its pointer,
    `400` `INVALID_PAYLOAD`: `email` trimmed and lower-cased as p5/10 request step 3 (empty, over 320
    characters or no `@`); `codeChallenge` exactly 43 base64url characters; `codeChallengeMethod`
    `S256` (absent means `S256`; `plain` is refused); `state` and `nonce` optional, each at most
    `identity.authorize.max-parameter-bytes` and printable ASCII; `scope` required, space-separated.
    The body is capped at `identity.authorize.max-request-bytes` (`413`).
 2. **The app.** `clientId` resolves at this issuer (p5/08 C9: an active app of this tenant; a platform
-   client never) and has `signInLinks`; `redirectUri` equals one of its `redirectUris` byte for byte
-   (an `http` loopback URI on any port only for a `public` app, p5/08 C9); `scope` is a subset of
+   client never) and has `signInLinks`; `redirectUri` equals one of its `redirectUris` byte for byte,
+   port included (p5/08 C9's any-port rule for a public app's loopback URI does not apply to a
+   mailed link; review finding 11); `scope` is a subset of
    its scopes (`openid`, `profile`, `email`, `api`). Any failure answers `400` `INVALID_CLIENT` at
    `/data/attributes/clientId`, `/data/attributes/redirectUri` or `/data/attributes/scope`. An
    unknown client, an inactive one and one without `signInLinks` answer the same bytes.
@@ -155,17 +161,31 @@ no account signal:
    - under the user's `UserLock`, p5/10's window (`identity.magic-link.max-links` `MAGIC_LINK` links
      in `identity.magic-link.window-seconds`, hosted and headless together): `throttled`;
    - otherwise, under that lock: a `MAGIC_LINK` link-code is minted (`claim::mint`, TTL
-     `identity.magic-link.ttl-seconds`) with the headless request stored on the link row (C3), and its
+     `identity.sign-in-links.ttl-seconds`) with the headless request stored on the link row (C3), and its
      `user.magic_link` intent committed in the same transaction (p2/17 R10). It supersedes the user's
      open credential-class link (p5/03 C6). `claim-link.created` records `purpose` `MAGIC_LINK`,
      `clientId`.
 6. No refusal reason reaches the answer, a log line at `INFO` or above, or a metric label.
 
-**The mailed link** is the headless request's `redirectUri` with three query parameters appended
-(`&` when the URI already has a query, else `?`): `code=<link-code>`, `state=<state>` when the
-request had one, and `iss=<I>` (RFC 9207). It is the `actionUrl` of `user.magic_link` (p5/10's
-template, unchanged). The URL is built from the stored request, never from a header. The token
-never appears in a subject.
+**The mailed link** is the headless request's `redirectUri` with a fragment (OAuth 2.0 Multiple
+Response Type Encoding Practices, `response_mode=fragment`): `#code=<link-code>&state=<state>&iss=<I>`
+(`state` only when the request had one; `iss` per RFC 9207). The fragment never reaches the
+frontend's server, its CDN or its access logs (review finding 6). It is the `actionUrl` of
+`user.magic_link` (p5/10's template, unchanged). The URL is built from the stored request, never
+from a header. The token never appears in a subject.
+
+**What the frontend must do** (the runbook's rules for a portal app, §8): read the fragment on its
+callback page, remove it at once (`history.replaceState`), send `Referrer-Policy: no-referrer` on
+that page, load no third-party script before the code is redeemed, and keep the PKCE verifier in
+the tab's storage only. **The residual risk**, stated: anyone may post a headless request for any
+address with a verifier of their own, so the mailed link of such a request is redeemable by its
+requester. A link that leaks from the recipient (forwarded mail, a mail gateway that rewrites and
+logs URLs) is therefore a sign-in for whoever asked for it. The link's own TTL
+(`identity.sign-in-links.ttl-seconds`, default 600 s, shorter than a hosted magic link's), its one
+use, the fragment, and the mail's copy ("If you did not ask to sign in, ignore this mail; someone
+may have typed your address.") bound it. It is the same risk p5/10's hosted magic link has
+(another browser confirms the account, p5/10 redeem step 4), and the reason a grant holder or an
+MFA user never gets a link-code (C12).
 
 ### The link-code at the token endpoint (extends spec p1/09a → Token endpoint)
 
@@ -179,20 +199,26 @@ confidential one):
 2. The link is looked up by the code's SHA-256 **in the `TenantTx` of the issuer path's tenant**
    (another tenant's link-code is unknown here: RLS). Unknown, expired, revoked, a purpose other than
    `MAGIC_LINK` or `PORTAL_SIGNUP`, or a link without a headless request: `invalid_grant`. **A
-   redeemed link-code presented again** revokes the grant it issued (`Selector::Code` of its hash,
-   reason `code-reuse`, p1/09b C13) and answers `invalid_grant` (RFC 6749 §4.1.2).
+   redeemed link-code presented again** answers `invalid_grant`; it also revokes the grant it issued
+   (`Selector::Code` of its hash, reason `code-reuse`, p1/09b C13; RFC 6749 §4.1.2) **only when the
+   presenter is the request's `clientId` and sends its `redirect_uri`**, so a stranger who sees a
+   spent link cannot end the user's tokens with another portal client (review finding 10).
 3. The stored request is checked as a KV code is (`check_code`): the client is the request's
    `clientId`; `redirect_uri` equals the request's `redirectUri`; `BASE64URL(SHA-256(code_verifier))`
    equals `codeChallenge` (RFC 7636, the verifier's format checked first). A failure answers
    `invalid_grant` **and leaves the link open**: a mail scanner, or the app's page opened on another
    device, holds no verifier and spends nothing (C4, Q1).
 4. For a `PORTAL_SIGNUP` link: core's activation (Self-signup, below) runs now, before the
-   transaction. `204` goes on. `404` or `409` revokes the link (`ineligible`) and answers
-   `invalid_grant`; core unreachable answers `503` `temporarily_unavailable` and leaves the link open.
+   transaction, with the link's `clientId` and its mint-time subject generation as preconditions.
+   `200` answers the user's new subject generation (activation changes `status`, which moves the
+   generation, p2/17 R13), and step 5 compares against that one instead of the mint's. `404` or
+   `409` revokes the link (`ineligible`) and answers `invalid_grant`; core unreachable answers `503`
+   `temporarily_unavailable` and leaves the link open (review finding 1).
 5. In one `TenantTx` under the user's `UserLock`: the link is re-read and redeemed by a conditional
    update (`WHERE redeemed_at IS NULL AND revoked_at IS NULL`; zero rows answers `invalid_grant`,
    which a parallel redemption won); the user is checked: `ACTIVE`, unchanged since the mint (the
-   subject generation and email, as p5/10 redeem step 3), still eligible, no MFA rule. A failure
+   subject generation and email, as p5/10 redeem step 3; for `PORTAL_SIGNUP`, the generation step 4
+   received), still eligible, no MFA rule. A failure
    revokes the link (`ineligible` or `user-changed`), records `sign-in.failed` with its reason, and
    answers `invalid_grant`. Then: the user's other open credential-class links are revoked
    (`superseded`); a grant is inserted with `client_id` the app, `grant_type` `authorization_code`,
@@ -221,40 +247,64 @@ deactivation, the app's deactivation or narrowing,
 
 JSON:API, unauthenticated, under p2/11's pre-authentication admission. The body is the headless
 request's (type `portal-signups`) plus `firstName` and `lastName` (each optional, at most 100
-characters, trimmed; control characters refused). Steps:
+characters, trimmed; control characters refused). Steps 1–3 decide on the request alone:
 
-1. **Shape** as the headless request, step 1 (`TYPE_CONFLICT`, `INVALID_PAYLOAD`, `413`).
-2. **The app** as step 2. It must also have `selfSignup`; an app without it answers the same `202` as
-   below and does nothing else (`portal-signup.refused` reason `signup-off`), so a tenant that has not
-   opened signup looks like one that has (R6).
-3. **The challenge is always required** (no setting turns it off): as step 3.
-4. **The answer** is step 4's `202`, same bytes, same floor.
-5. Under a tenant-wide transaction lock for signups (`pg_advisory_xact_lock` on the tenant and
-   `portal-signup`), the tenant's `PORTAL_SIGNUP` links created in the last hour number
-   `identity.portal-signup.tenant-max-per-hour` or more: reason `throttled`.
-6. The user is looked up by email. The first that holds decides:
-   - a `PORTAL` user that is `ACTIVE`: the headless request goes on as a sign-in, step 5 of
+1. **Shape** as the headless request, step 1 (`415`, `TYPE_CONFLICT`, `INVALID_PAYLOAD`, `413`).
+2. **The app** as step 2 (`INVALID_CLIENT`; an app without `signInLinks` answers like an unknown
+   one).
+3. **The challenge is always required** (no setting turns it off), **before** signup is known to be
+   on: as step 3. An app without `selfSignup` therefore answers a missing or wrong solution with the
+   same `400` as an app with it (R6; review finding 5).
+4. **The answer** is step 4's `202`, same bytes, sent at the floor (`identity.sign-in.min-failure-ms`
+   after the post arrived) **whatever the work below has done by then**: the work runs as a
+   detached task with its own deadline (`identity.portal-signup.work-timeout-ms`), on a bounded
+   pool (`identity.portal-signup.max-concurrent` per replica; a full pool drops the work with reason
+   `unavailable`). The answer's time therefore never depends on the outcome, whichever of core's
+   paths the work takes (review finding 4). A crash loses the work: the person asks again.
+
+The work, in order; the first that holds decides:
+
+5. The app has no `selfSignup`: reason `signup-off`, nothing else.
+6. **Read-only pre-checks** (one `TenantTx`, no lock): the `PORTAL_SIGNUP` links minted for this
+   address (`login`) in the last `identity.magic-link.window-seconds` number
+   `identity.magic-link.max-links` or more, or the tenant's `PORTAL_SIGNUP` links of the last hour
+   number `identity.portal-signup.tenant-max-per-hour` or more: reason `throttled`. These run
+   **before** core is called, so a script that re-posts addresses cannot keep extending them past
+   the window (review finding 2). Then the user is looked up by email:
+   - a `PORTAL` user that is `ACTIVE`: the request goes on as a sign-in, step 5 of
      `POST I/sign-in-links` (same refusals, a `MAGIC_LINK` link-code mailed with `user.magic_link`),
      so a person who forgot they signed up gets a sign-in link;
    - an `INTERNAL` user: reason `staff-account`, nothing mailed;
    - any other user that is not a signup user (`INACTIVE`, `LOCKED`, an admin's
      `PENDING_ACTIVATION`): reason `inactive-user`;
    - the `magic-link` method is not offered to `PORTAL` users of the app's signup profile: reason
-     `method-not-offered` (the account could never sign in);
-   - otherwise (no user, or a signup user): **core's signup route** (below) with `clientId`, the
-     email, the names and `expiresAt` = now + `identity.portal-signup.ttl-seconds`. `201` (created) or
-     `200` (an existing signup user, its expiry extended) goes on; `409` `QUOTA_EXCEEDED` is reason
-     `seat-limit`, `409` `PORTAL_SIGNUP_EMAIL_TAKEN` (a race with another create) `email-taken`, `409`
-     `PORTAL_SIGNUP_OFF` `signup-off`; unreachable is reason `unavailable` (the answer is still the
-     `202`, and a `WARN`).
-7. Under the user's `UserLock`, p5/10's window applies to `PORTAL_SIGNUP` links of the user too
-   (`throttled`); otherwise a `PORTAL_SIGNUP` link-code is minted (TTL
-   `identity.portal-signup.ttl-seconds`, which equals the user's `signupPendingUntil`) with the
-   headless request, its `user.portal_signup` intent committed in the same transaction, superseding
-   the user's open credential-class link. `claim-link.created` records it with `purpose`
-   `PORTAL_SIGNUP` and `clientId`.
-8. No refusal reason reaches the answer, a log line at `INFO` or above, or a metric label.
+     `method-not-offered` (the account could never sign in).
+7. Otherwise (no user, or a signup user): **core's signup route** (below) with `clientId`, the
+   email, the names and `expiresAt` = now + `identity.portal-signup.ttl-seconds`, under
+   `identity.core-call.timeout-ms`. No kn-identity transaction or lock is open during the call. `201`
+   (created) or `200` (an existing signup user, reset to this request) answers `{userId,
+   subjectGeneration}` and goes on; `409` `QUOTA_EXCEEDED` is reason `seat-limit`,
+   `PORTAL_SIGNUP_PENDING_LIMIT` `pending-limit`, `PORTAL_SIGNUP_EMAIL_TAKEN` (a race with another
+   create) `email-taken`, `PORTAL_SIGNUP_OFF` `signup-off`; unreachable or late is `unavailable` (a
+   `WARN`).
+8. **The mint** (one `TenantTx`): under the tenant-wide signup lock (`pg_advisory_xact_lock` on the
+   tenant and `portal-signup`) the tenant's hourly count is taken again, and under the user's
+   `UserLock` the address's window again, both authoritative now (`throttled`; a user core just
+   created or extended without a link then simply expires, review finding 9). Otherwise a
+   `PORTAL_SIGNUP` link-code is minted against core's `subjectGeneration` (TTL
+   `identity.portal-signup.ttl-seconds`, equal to the user's `signupPendingUntil`) with the headless
+   request, its `user.portal_signup` intent committed in the same transaction, superseding the user's
+   open credential-class link. `claim-link.created` records it with `purpose` `PORTAL_SIGNUP` and
+   `clientId`. Commit.
+9. No refusal reason reaches a log line at `INFO` or above or a metric label.
    `portal-signup.refused` coalesces like `sign-in.failed` (p2/11 → Coalescing).
+
+**The fences admit a signup user for `PORTAL_SIGNUP` only** (review finding 1). p2/17's mint
+(`claim::mint`) and delivery fences (`delivery/fence.rs`, `delivery/dispatch.rs`) require an
+`ACTIVE` user. For the purpose `PORTAL_SIGNUP`, and only for it, they require instead a signup
+user: `PORTAL`, `PENDING_ACTIVATION`, `signupPendingUntil` set and in the future, the subject
+generation unchanged since the mint. Every other purpose keeps `ACTIVE`, and a `PORTAL_SIGNUP` link
+of a user who is no longer a signup user is revoked (`user-changed`) and its intent cancelled.
 
 **Core's signup route** `POST /internal/tenants/{tenantId}/portal-signups` (kn-core,
 `KN_INTERNAL_TOKEN` and a `Kn-System-Call` assertion with `sub` `kn-identity`, as p5/03's
@@ -264,38 +314,65 @@ expiresAt}` (`schemas/internal/portal-signup.v1`). In one `TenantTx`, as
 `system`):
 
 1. The app is active and has `selfSignup`, read from core's own row (kn-identity cannot choose a
-   profile, as p5/07's route): else `409` `PORTAL_SIGNUP_OFF`. `expiresAt` must be within 24 hours
-   of now (`400`).
-2. Up to 100 expired signups of the tenant are anonymized first (the anonymization feature's write:
-   status `ANONYMIZED`, the email and names cleared; bounded, oldest first), so dead signups never
-   hold an address or linger as unverified personal data while signup is used.
-3. A user with the email: a signup user gets `signupPendingUntil` = `expiresAt` (`200`, nothing else
-   changes); any other user answers `409` `PORTAL_SIGNUP_EMAIL_TAKEN`.
-4. Otherwise core's quota stage for `quota.max-portal-users` (p2/06; `409` `QUOTA_EXCEEDED`), then
-   the create: `userType` `PORTAL`, status `PENDING_ACTIVATION`, the profile `signupProfile` (or the
-   built-in `Portal User`), the names, `signupPendingUntil` = `expiresAt`, `emailVerifiedAt` null.
-   The automatic invite on create (p2/17 R7) does not fire for it: it is not `ACTIVE`. `201` with
-   `{userId}`.
+   profile, as p5/07's route): else `409` `PORTAL_SIGNUP_OFF`. **The signup profile is re-checked
+   here**: it exists, is not `servicePrincipal` and holds no setup-grade permission now; otherwise
+   `409` `PORTAL_SIGNUP_OFF`, a `WARN` and `core_portal_signup_profile_refused_total` (review
+   finding 3). `expiresAt` must be within 24 hours of now (`400`).
+2. Up to 100 expired signups of the tenant are anonymized first (as the cleanup below).
+3. A user with the email: a signup user is **reset to this request**: `signupPendingUntil` =
+   `expiresAt`, but never later than its `createdAt` + `identity.portal-signup.max-pending-seconds`
+   (an absolute bound, so no number of repeats keeps a seat held for longer); its names are this
+   request's (absent ones cleared); its profile is this app's `signupProfile`. `200`. So a victim
+   who signs up after an attacker pre-created their address gets this request's profile and names,
+   and its link supersedes the attacker's (review finding 8). Any other user answers `409`
+   `PORTAL_SIGNUP_EMAIL_TAKEN`.
+4. Otherwise: the tenant's unexpired signups number `identity.portal-signup.max-pending` or more:
+   `409` `PORTAL_SIGNUP_PENDING_LIMIT` (review finding 2). Then core's quota stage for
+   `quota.max-portal-users` (p2/06; `409` `QUOTA_EXCEEDED`), then the create: `userType` `PORTAL`,
+   status `PENDING_ACTIVATION`, the profile `signupProfile` (or the built-in `Portal User`), the
+   names, `signupPendingUntil` = `expiresAt`, `emailVerifiedAt` null. The automatic invite on create
+   (p2/17 R7) does not fire for it: it is not `ACTIVE`. `201`.
+5. Both answers carry `{userId, subjectGeneration}` (p2/17's tuple after the write).
 
 **The seat count** (amends spec p2/06 C3): an expired signup does not count toward
 `quota.max-portal-users`, so squatted signups free their seats when their link expires, before any
-cleanup runs.
+cleanup runs. Unexpired signups count, and `identity.portal-signup.max-pending` (at most the portal
+quota) bounds how many there can be, so admin-created portal users always keep the rest.
 
 **Activation** `POST /internal/tenants/{tenantId}/portal-signups/{userId}/activation` (the same
-caller rule), body `{email}`, in one `TenantTx` as `PlatformWriter::PORTAL_SIGNUP`: the user is a
-signup user (`PORTAL`, `PENDING_ACTIVATION`, `signupPendingUntil` set and in the future) with that
-email → `status` `ACTIVE`, `emailVerifiedAt` now, `signupPendingUntil` null, one write with history
-and the record-change event; `204`. Already activated by this route (`ACTIVE`, the same email,
-`emailVerifiedAt` set, `signupPendingUntil` null, the last write by `PORTAL_SIGNUP`): `204`, nothing
-written (a retry after a crash between activation and redemption). Missing or anonymized: `404`.
-Anything else (another email, expired, another status): `409` `PORTAL_SIGNUP_NOT_PENDING`.
+caller rule), body `{email, clientId, subjectGeneration}`, in one `TenantTx` as
+`PlatformWriter::PORTAL_SIGNUP`: the app `clientId` is active with `selfSignup` (signup turned off
+under abuse stops open links from activating: `409` `PORTAL_SIGNUP_OFF`); the user is a signup user
+with that email whose subject generation equals `subjectGeneration` → `status` `ACTIVE`,
+`emailVerifiedAt` now, `signupPendingUntil` null, one write with history and the record-change
+event; `200` with the new `subjectGeneration`. Already activated by this route (`ACTIVE`, the same
+email, `emailVerifiedAt` set, `signupPendingUntil` null, and the last write the activation, so its
+generation is the one that write produced): `200` with that generation, nothing written (a retry
+after a crash between activation and redemption). Missing or anonymized: `404`. Anything else
+(another email, another generation, expired, another status): `409` `PORTAL_SIGNUP_NOT_PENDING`.
 `portal-signup.completed` (actor `system`, target the user, `clientId`) is recorded on the first
-`204`.
+`200`.
+
+**Cleanup** (review finding 2). p5/10's hourly `sign-in link cleanup`, which already visits every
+tenant, calls core's `POST /internal/tenants/{tenantId}/portal-signups/expired` (the same caller
+rule) once per tenant. Core anonymizes up to `identity.portal-signup.cleanup-batch` of the tenant's
+expired signups, oldest first: status `ANONYMIZED`, the email and names cleared (the anonymization
+feature's write, as `PlatformWriter::PORTAL_SIGNUP`). It answers `{anonymized, more}`, and the task
+repeats while `more`, within its run. An unverified address therefore lingers at most about an hour
+past its link, whether or not signup is still used.
+
+**Turning `selfSignup` off** revokes the app's open `PORTAL_SIGNUP` links in C10's reconciliation
+(`ineligible`), and activation refuses them as well (above). Their users expire and are cleaned up.
 
 **`users.signupPendingUntil`** (`DATETIME`, nullable, `systemMaintained`, spec p1/06 C15: an API value
-answers `400` `systemMaintained`; readable wherever the user is). Only the two routes above write it.
+answers `400` `systemMaintained`; readable wherever the user is). Only the routes above write it.
 An admin who activates a signup user through `PATCH /api/users` (status `ACTIVE`) clears it in the
 same write (a trigger, as `emailVerifiedAt`'s): the user is then an ordinary portal user.
+
+**A profile named as a signup profile stays harmless** (review finding 3): a write that would give a
+profile named by an active `selfSignup` app's `signupProfile` a setup-grade permission answers `409`
+`PROFILE_USED_BY_SIGNUP` (`meta.connectedApp` the app's name). The admin first points the app at
+another profile or turns signup off.
 
 ### Invites land on the frontend (extends spec p5/10 redeem step 6)
 
@@ -356,20 +433,27 @@ kn-identity's CORS for these routes allows, per tenant, the origins of the `redi
 tenant's active portal apps (`https` origins, and literal-loopback `http` origins), besides
 `identity.cors.allowed-origins`: `POST I/oauth2/token`, `POST I/oauth2/revoke`, `GET`/`POST
 I/userinfo`, `POST I/sign-in-links`, `POST I/portal-signups` and `POST I/bot-challenges`, each with
-its `OPTIONS` preflight (`preflight.rs`). These origins never get `Access-Control-Allow-Credentials`:
-a portal app keeps its refresh token in the body (p5/08 C9: `refreshTokenCookie` `false`), and the
-token endpoint's cookie client rule (`origin_allowed`) is unchanged. The set is rebuilt in the
-registry's `ConfigChanged` handler (rule 3).
+its `OPTIONS` preflight (`preflight.rs`). **Credentials are decided per origin, not per path**
+(review finding 12): a portal app's origin never gets `Access-Control-Allow-Credentials`, on the
+token and revocation endpoints too, since a portal app keeps its refresh token in the body (p5/08
+C9: `refreshTokenCookie` `false`); an origin listed in `identity.cors.allowed-origins` keeps today's
+answer (credentials on the token and revocation endpoints), also when it is a portal app's origin as
+well. The token endpoint's cookie client rule (`origin_allowed`) is unchanged: a portal origin is
+not a cookie origin. The set is rebuilt in the registry's `ConfigChanged` handler (rule 3).
 
 The tenant API's own CORS stays the edge's `edge.cors.allowed-origin-patterns`, a tenant setting the
 tenant sets for its frontend's origin (spec p1/10 → CORS): the edge holds no app registry (D6).
 
 ### Mail
 
-`user.portal_signup` (`firstName?`, `actionUrl`, `expiresAt`, `tenant.brand`) is packaged in
+`user.portal_signup` (`actionUrl`, `expiresAt`, `tenant.brand`; **no names**: the names are the
+requester's text, and a signup mail must not carry it to an inbox the requester chose, review
+finding 7) is packaged in
 kn-notify's package with the other identity templates (p5/02 D5), `transactional: true`. Subject
 "Confirm your email for {{ tenant.name }}"; the button "Confirm and sign in"; "If you did not sign
-up, ignore this mail. No account is created until you confirm." The delivery purpose `PORTAL_SIGNUP`
+up, ignore this mail; someone may have typed your address. No account is created until you
+confirm." It holds no other variable. A signup for an existing portal user mails `user.magic_link`
+with that user's stored name (p5/10), never the request's. The delivery purpose `PORTAL_SIGNUP`
 is a link purpose with that fixed template (KI `delivery/crypto.rs` `Purpose`; the intent's AAD
 binds the purpose, p2/17 R11).
 
@@ -396,12 +480,20 @@ kn-identity's (`identity` namespace, read live; P = platform, T = tenant):
 |---|---|---|---|
 | `identity.portal-signup.ttl-seconds` | P T | integer 900–86400 | 3600 |
 | `identity.portal-signup.tenant-max-per-hour` | P T (a tenant value may only lower the platform's) | integer 1–100000 | 100 |
+| `identity.portal-signup.max-pending` | P T (a tenant value may only lower the platform's; core also caps it at the portal quota) | integer 1–100000 | 200 |
+| `identity.portal-signup.max-pending-seconds` | P | integer 900–604800 | 86400 |
+| `identity.portal-signup.cleanup-batch` | P | integer 10–10000 | 500 |
+| `identity.portal-signup.work-timeout-ms` | P | integer 1000–30000 | 10000 |
+| `identity.portal-signup.max-concurrent` | P | integer 1–1000 | 32 |
+| `identity.sign-in-links.ttl-seconds` | P T | integer 120–900 | 600 |
 | `identity.bot-challenge.max-number` | P T | integer 10000–10000000 | 100000 |
 | `identity.bot-challenge.ttl-seconds` | P | integer 60–3600 | 600 |
 | `identity.bot-challenge.sign-in-links` | P T | boolean | true |
 | `identity.portal.landing-app` | T | string (a `connected-apps` name) or null | null |
 
 Each is a guard setting (spec p2/31 R49): no PAT, machine token or app user token changes it.
+Core reads `identity.portal-signup.max-pending` and `.max-pending-seconds` through the settings
+service like any setting.
 
 ### How later slices extend this one
 
@@ -435,13 +527,13 @@ Each is a guard setting (spec p2/31 R49): no PAT, machine token or app user toke
 | C2 | **The link is an authorization code redeemed at `/oauth2/token` with PKCE**, and the answer is a standard token response (access, refresh, ID token). `POST /portal/api/login/request` and `/verify` go. | yes | README design call 4. Today's 8-hour JWT cannot refresh or be revoked (D `8-portal-auth-headless.md` → Out of scope); here rotation, revocation, `KN_REVOCATIONS` markers, the grants list and audit come with the grant. |
 | C3 | **The headless request is stored on the link row** and the link-code is redeemed only by the client, redirect URI and verifier it names. Today any holder of the token gets a JWT. | yes | A stolen link (mail forwarding, a log, a scanner) is useless without the verifier, which never leaves the browser that asked. |
 | C4 | **A failed PKCE check leaves the link open.** | yes | Mail scanners and link previews open the page; spending the link there would make headless sign-in fail at random. The verifier has 256 bits, so guessing is not a concern. |
-| C5 | **The link is `?code=&state=&iss=` on the redirect URI**, the shape of an authorization response (RFC 6749 §4.1.2, RFC 9207), not `?token=`. | yes | The app's one callback handles a hosted code flow and a mailed link alike; `iss` lets it check the issuer. |
-| C6 | **Signup creates the user `PENDING_ACTIVATION` and activates it at redemption**, verified (`emailVerifiedAt`, p5/03); an expired signup holds no seat and is anonymized by the next signup. Today signup creates an `ACTIVE` user at once and mails it an invite. | yes | Email-verified signup (README row 11): an account that never proved its address cannot sign in, and a script with spoofed addresses cannot fill the tenant's seats for longer than one link TTL. |
+| C5 | **The link is `#code=&state=&iss=` on the redirect URI**, an authorization response in fragment mode (OAuth 2.0 Multiple Response Type Encoding Practices; RFC 9207's `iss`), not `?token=`. | yes | The code never reaches the frontend's server, CDN or access logs; `iss` lets the app check the issuer (review finding 6). |
+| C6 | **Signup creates the user `PENDING_ACTIVATION` and activates it at redemption**, verified (`emailVerifiedAt`, p5/03); an expired signup holds no seat and is anonymized within the hour; unexpired signups are capped per tenant and per user lifetime. Today signup creates an `ACTIVE` user at once and mails it an invite. | yes | Email-verified signup (README row 11): an account that never proved its address cannot sign in, and a script with spoofed addresses cannot fill the tenant's seats for longer than one link TTL. |
 | C7 | **The signup profile is the app's `signupProfile`** (default `Portal User`), which may hold no setup-grade permission. Today the profile is fixed. | yes | Rule 1: two portals of one tenant may give different profiles. A public door must never hand out an admin profile. |
 | C8 | **The challenge key is derived from `KN_IDENTITY_HASH_KEY`**, the replay set is NATS KV, the challenge is bound to the tenant, and signup always requires it. Today the key is a separate property, the challenge is opt-in per deployment (off by default), and a challenge of one tenant works at another. | yes | No new secret (rule 6), one replay arbiter for every replica (R8), and signup is never unprotected by accident. |
 | C9 | **Invites land through OIDC third-party initiated login** (`initiateLoginUri`, `identity.portal.landing-app`). Today the invite token itself lands on `inviteRedirectUri` as `?token=`. | yes | An invite has no PKCE verifier, so it cannot be a link-code; the app starts a standard code flow that the redemption's session answers. |
 | C10 | **CORS for portal apps' origins** on kn-identity's public routes, without credentials. | yes | p5/08 C16 left browser public apps to this slice. |
-| C11 | **Audit as structured entries** (p2/11): `sign-in.failed` gains `mfa-required` and `clientId`; `claim-link.*` gain `clientId`; new `portal-signup.refused` (`signup-off`, `staff-account`, `inactive-user`, `method-not-offered`, `seat-limit`, `email-taken`, `throttled`, `unavailable`), `portal-signup.completed` and `bot-challenge.failed` (`missing`, `invalid`, `expired`, `replayed`). The address is only `actor.login`. Today these are `security.audit` log lines. | yes (audit API) | README → Definition of done. |
+| C11 | **Audit as structured entries** (p2/11): `sign-in.failed` gains `mfa-required` and `clientId`; `claim-link.*` gain `clientId`; new `portal-signup.refused` (`signup-off`, `staff-account`, `inactive-user`, `method-not-offered`, `seat-limit`, `pending-limit`, `email-taken`, `throttled`, `unavailable`), `portal-signup.completed` and `bot-challenge.failed` (`missing`, `invalid`, `expired`, `replayed`). The address is only `actor.login`. Today these are `security.audit` log lines. | yes (audit API) | README → Definition of done. |
 | C12 | **Grant holders and MFA users get no link-code.** | yes | p5/10 C11; a headless flow has no MFA step. |
 | C13 | **No `tenant` parameter**: the tenant is the issuer path's. Today the body's `tenant` (slug or id) or the custom-domain `Host` picks it. | yes | p5/10 §4: every route knows its tenant (09a Topology 3). |
 
@@ -484,11 +576,14 @@ Each is a guard setting (spec p2/31 R49): no PAT, machine token or app user toke
   tenant's, not an app's.
 - **D3. Pending until verified** (C6): the user row exists while the link is open, because every
   link and mail intent is user-bound (p2/17's fences); `PENDING_ACTIVATION` keeps it from signing in,
-  the expiry frees its seat at once, and anonymization removes the unverified address.
+  the expiry frees its seat at once, the pending cap and the lifetime bound keep repeats from
+  holding seats, and the hourly cleanup removes the unverified address.
 - **D4. Invites are not link-codes** (C9): nobody holds a verifier for them; OIDC's third-party
   initiated login is the standard way back into the app.
-- **D5. The code is in the query** (C5), as every authorization response is; PKCE (C3) makes a
-  logged code useless. A fragment would need a second callback shape.
+- **D5. The code is in the fragment** (C5). A logged code is not useless when the attacker started
+  the request with a verifier of their own (§1 → The residual risk), so the code must not reach
+  server or CDN logs. The cost is a callback that reads the fragment, which every browser frontend
+  can.
 - **D6. kn-identity derives its CORS from portal apps; the edge keeps its setting** (C10). kn-identity
   has the app registry; the edge does not, and the API's CORS is already a tenant setting.
 - **D7. ALTCHA's format, self-hosted** (C8): an open-source widget exists for it, the server keeps no
@@ -508,13 +603,16 @@ none has run against a stack.
 | R1, R4 | `headless › request › the answer is the same 202 for every address`; `kn_identity::it::headless::request_answers_after_the_floor_whatever_the_outcome` | black-box; kn-identity |
 | R2 | `headless › request › an unregistered redirect URI is refused before any lookup`; `› an app without signInLinks answers like an unknown client` | black-box |
 | R2 | `headless › request › a plain code challenge is refused` | black-box |
-| C5 | `headless › request › the mail links to the redirect URI with code, state and iss` | black-box |
+| C5 | `headless › request › the mail links to the redirect URI with code, state and iss in the fragment` | black-box |
+| C1 (finding 11) | `headless › request › another port of the registered loopback URI is refused` | black-box |
+| finding 12 | `headless › request › a form-encoded post is refused`; `kn_identity::preflight::tests::portal_origins_never_get_credentials` | black-box; kn-identity unit |
 | R3, C2 | `headless › token › the link-code redeems for a portal user's app token with PKCE` | black-box |
 | C2 | `headless › token › portal tokens refresh and the refresh rotates`; `› revoking the refresh token ends the access token` | black-box |
 | R3 | `headless › token › a link-code works once and a second use revokes its grant` | black-box |
 | C3 | `headless › token › another client or redirect URI cannot redeem the link-code` | black-box |
 | C4 | `headless › token › a wrong verifier leaves the link open` | black-box |
-| R3 | `headless › token › another tenant's link-code is unknown here` | black-box |
+| R3 | `headless › token › another tenant's link-code is unknown here` (tenant B's own portal app redeems tenant A's link-code at B's issuer) | black-box |
+| finding 10 | `kn_identity::it::headless::reuse_by_another_client_revokes_nothing` | kn-identity |
 | R4 | `headless › token › a link-code is refused once the user is deactivated`; `kn_identity::it::headless::parallel_redemptions_issue_one_grant` | black-box; kn-identity |
 | R4 | `headless › request › only an eligible portal user gets a link-code`; `kn_identity::it::headless::a_grant_holder_gets_no_link_code` | black-box; kn-identity |
 | C12 | `kn_identity::it::headless::an_mfa_user_gets_no_link_code` | kn-identity |
@@ -525,9 +623,15 @@ none has run against a stack.
 | R7 | `headless › signup › an existing portal user gets a sign-in link`; `› a staff address gets nothing` | black-box |
 | R7 | `headless › signup › at the portal seat limit nobody is created` | black-box |
 | C6 | `kn_core::portal_signups::it::an_expired_signup_holds_no_seat`, `::the_next_signup_anonymizes_expired_signups`, `::activation_is_idempotent_and_refuses_expired`, `::only_kn_identity_may_call` | kn-core |
-| C6 | `headless › signup › the signup profile is the app's` | black-box |
-| R6 | `kn_identity::it::headless::the_tenant_signup_cap_throttles` | kn-identity |
-| R8, C8 | `headless › challenge › a challenge is issued in the ALTCHA format`; `› signup without a solution is refused`; `› a solved challenge passes once` | black-box |
+| C6, C7, findings 3, 8 | `headless › signup › a repeat signup takes the new request's names`; `kn_core::portal_signups::it::a_repeat_signup_takes_the_new_apps_profile_and_names`, `::the_signup_profile_is_rechecked_at_create`; `kn_core::authz_it::profiles::a_setup_grade_grant_on_a_signup_profile_is_refused` | black-box; kn-core |
+| finding 1 | `kn_identity::it::headless::signup_mint_dispatch_and_redeem_end_to_end` (the fences admit only a signup user, activation's generation is the one compared) | kn-identity |
+| finding 2 | `kn_core::portal_signups::it::repeats_never_extend_past_the_lifetime_bound`, `::the_pending_limit_refuses`; `kn_identity::it::headless::the_address_window_runs_before_core`, `::the_cleanup_anonymizes_expired_signups` | kn-core; kn-identity |
+| finding 4 | `kn_identity::it::headless::signup_answers_at_the_floor_whatever_core_does` (created, extended, staff, seat limit and core down fall in one interval) | kn-identity |
+| finding 5 | `headless › signup › a missing solution is refused whether or not signup is on` | black-box |
+| finding 7 | `headless › signup › the signup mail carries no name` | black-box |
+| finding 8 | `kn_identity::it::headless::turning_signup_off_stops_open_signup_links` | kn-identity |
+| R6, finding 9 | `kn_identity::it::headless::the_tenant_signup_cap_throttles` (parallel signups mint at most the cap) | kn-identity |
+| R8, C8 | `headless › challenge › a challenge is issued in the ALTCHA format`; `› a solved challenge passes once` | black-box |
 | R8, C8 | `headless › challenge › another tenant's challenge is refused`; `kn_identity::bot_challenge::tests::rfc_vectors_and_constant_time`, `::expiry_is_inside_the_signed_salt`, `::kv_down_fails_closed` | black-box; kn-identity unit |
 | R8 | `headless › challenge › the link request needs a solution unless the tenant turns it off` | black-box |
 | R9, C11 | `headless › challenge › a failed challenge is an audit entry`; `headless › signup › refusals are audit entries`; `kn_identity::it::headless::no_reason_reaches_the_answer_or_a_log_line` | black-box; kn-identity |
@@ -548,7 +652,7 @@ kn-protocol (first, rule 9):
   and their preflights; the token endpoint's link-code (`ksl_`) under `authorization_code`;
 - `schemas/internal/connected-app.v1` → `v1.1` (`signInLinks`, `selfSignup`, `signupProfileId`,
   `initiateLoginUri`); `schemas/internal/portal-signup.v1` (new);
-  `openapi/internal/core.yaml`: the two `portal-signups` routes;
+  `openapi/internal/core.yaml`: the three `portal-signups` routes;
 - kn-core's generated schema for `connected-apps` and `users` (`signupPendingUntil`), and the
   `event-types` rows `portal-signup.refused`, `portal-signup.completed`, `bot-challenge.failed`, and
   the new attributes of `sign-in.*` and `claim-link.*`;
@@ -558,21 +662,24 @@ kn-protocol (first, rule 9):
 - the error codes `SIGN_IN_LINKS_NEED_CODE`, `SIGN_IN_LINKS_NEED_WEB_REDIRECT`,
   `SIGNUP_NEEDS_SIGN_IN_LINKS`, `SIGNUP_PROFILE_INVALID`, `SIGNUP_PROFILE_NEEDS_SIGNUP`,
   `INITIATE_LOGIN_URI`, `PROFILE_IN_USE` (kn-core); `INVALID_CLIENT`, `BOT_CHALLENGE_FAILED`
-  (kn-identity); `PORTAL_SIGNUP_OFF`, `PORTAL_SIGNUP_EMAIL_TAKEN`, `PORTAL_SIGNUP_NOT_PENDING`
-  (kn-core internal).
+  (kn-identity); `PORTAL_SIGNUP_OFF`, `PORTAL_SIGNUP_EMAIL_TAKEN`, `PORTAL_SIGNUP_NOT_PENDING`,
+  `PORTAL_SIGNUP_PENDING_LIMIT` (kn-core internal); `PROFILE_USED_BY_SIGNUP` (kn-core);
+  `openapi/internal/core.yaml` also gains `POST /internal/tenants/{tenantId}/portal-signups/expired`.
 
 kn-core: the four app fields, their validator and C3a hook, the internal row; `users.signupPendingUntil`
-and its trigger; the two internal routes as `PlatformWriter::PORTAL_SIGNUP`; the quota count's
+and its trigger; the profile guard; the three internal routes as `PlatformWriter::PORTAL_SIGNUP`; the quota count's
 exclusion. kn-identity: the three routes and their route-table snapshot, the link-code path of the
 token endpoint, the purpose and the link columns (migration `0013`), the KV bucket, the challenge,
-the CORS set, the landing app in `magic_link::redeem`. kn-notify: the template.
+the CORS set, the landing app in `magic_link::redeem`, the `PORTAL_SIGNUP` exception of the mint and
+delivery fences, the detached signup work, the cleanup's call. kn-notify: the template.
 
 ## 8. Docs to update
 
 - kn-identity `CLAUDE.md` (the package map: `headless`, `bot_challenge`; the KV bucket) and
   `.claude/docs/` (`claim-links.md`: link-codes and `PORTAL_SIGNUP`; the token endpoint's two code
   kinds); `docs/asvs.json`; a runbook entry "a tenant's headless portal" (the app, its fields, the
-  edge CORS setting, the landing app).
+  edge CORS setting, the landing app, and the frontend's rules: read and drop the fragment,
+`Referrer-Policy: no-referrer`, no third-party script before the redemption).
 - kn-core `docs/config-types.md` (`connected-apps`' four fields), `CLAUDE.md`
   (`PlatformWriter::PORTAL_SIGNUP`, the signup routes, the seat count).
 - kn-dev: this status line; `specs/p5/README.md` row 11; `specs/p5/08-connected-apps.md` C16 and C17
@@ -583,4 +690,26 @@ the CORS set, the landing app in `magic_link::redeem`. kn-notify: the template.
 
 ## 9. Review dispositions
 
-(Filled in from the reviewer bot's findings on this spec's PR.)
+An independent reviewer read the spec and its cases on PR #676 (2026-11-19). Its findings are on the
+PR as a comment. Each finding and what changed:
+
+| Finding | Disposition |
+|---|---|
+| 1. Blocker: the landed fences stop a `PENDING_ACTIVATION` signup user at the mint and at dispatch, and activation bumps the subject generation before the redemption compares it | Accepted. Self-signup → The fences: `PORTAL_SIGNUP` is the one purpose `claim::mint` and dispatch admit for a signup user with an unexpired `signupPendingUntil`. Activation takes the link's mint-time `subjectGeneration` as a precondition and answers the new one; token step 5 compares against that. Test `signup_mint_dispatch_and_redeem_end_to_end`. |
+| 2. Re-posted addresses keep signup seats held forever | Accepted. Signup step 6 checks the address window and the tenant cap **before** core is called; core never extends a signup past `createdAt` + `identity.portal-signup.max-pending-seconds`; `identity.portal-signup.max-pending` caps the tenant's unexpired signups (`PORTAL_SIGNUP_PENDING_LIMIT`); the hourly cleanup (`POST …/portal-signups/expired`) anonymizes expired signups whether or not signup is on. Tests in §6. |
+| 3. A later grant can make the signup profile setup-grade | Accepted. Core's signup route re-checks the profile in its create transaction (`409` `PORTAL_SIGNUP_OFF`), and a grant write that would give a profile named by a `selfSignup` app a setup-grade permission is refused (`PROFILE_USED_BY_SIGNUP`). |
+| 4. The signup's extra work overruns the floor and reveals which path ran | Accepted, first option. Signup step 4: the `202` goes out at the floor and the work runs in a detached task with its own deadline (`identity.portal-signup.work-timeout-ms`, at most `identity.portal-signup.max-concurrent` at once; over that, reason `unavailable`). Test `signup_answers_at_the_floor_whatever_core_does`. |
+| 5. A missing challenge tells whether signup is on | Accepted. Signup step 3: the challenge is always checked, before signup is known to be on. Case `a missing solution is refused whether or not signup is on`. |
+| 6. A leaked link with the attacker's own verifier is a takeover | Accepted. The link carries `code`, `state` and `iss` in the fragment (C5, D5), so it reaches no server or CDN log or `Referer`. Headless links have their own TTL `identity.sign-in-links.ttl-seconds` (600, 120–900). The runbook's frontend rules require reading and removing the fragment at once, `Referrer-Policy: no-referrer` and no third-party script before redemption. The mail says to ignore it when the reader did not ask. The residual risk (a leak from the reader's own mailbox or browser) is stated under The mailed link; D5 no longer claims PKCE alone protects a logged code. |
+| 7. Attacker-written names in tenant-branded mail | Accepted. `user.portal_signup` carries no names. Case `the signup mail carries no name`. |
+| 8. A repeat signup keeps the first request's profile and names; activation ignores `selfSignup` turned off | Accepted. A repeat signup resets the names and the profile from the new request's app (bounded by finding 2's lifetime). Activation requires the app to still have `selfSignup`. Turning `selfSignup` off revokes the app's open `PORTAL_SIGNUP` links in C10's reconciliation. |
+| 9. Where the signup lock is held | Accepted, another fix. Signup steps 6–8 name the boundaries: read-only pre-checks with no lock, the core call with no transaction open, then the mint under the tenant signup lock and the `UserLock`, which re-take both counts authoritatively. A user core created for a refused mint holds no link and expires; `max-pending` bounds how many can exist. No slot row is reserved, so no release path can leak. Test `the_tenant_signup_cap_throttles` runs parallel signups. |
+| 10. Reuse revokes the grant before checking who presents the code | Accepted. Token step 2: reuse revokes only when the presenter is the request's client with its `redirect_uri` (RFC 9700 allows it with PKCE). Test `reuse_by_another_client_revokes_nothing`. |
+| 11. Loopback any-port and colliding query names | Accepted. A portal app's redirect URIs match exactly, port included; a registered URI whose query holds `code`, `state` or `iss` is refused (`SIGN_IN_LINKS_NEED_WEB_REDIRECT`). Case `another port of the registered loopback URI is refused`. |
+| 12. CORS credentials are per path; no `415` | Accepted. CORS decides credentials per origin: a portal origin never gets `Access-Control-Allow-Credentials`; an origin in both sets keeps the platform rule. The new POST routes answer `415` to any `Content-Type` other than `application/vnd.api+json`. Case `a form-encoded post is refused`. |
+| 13. Two cases always fail through `portalApp` | Accepted. The non-portal apps are made with `createApp`. |
+| 14. `toEqual` compares `meta.requestId` | Accepted. The cases compare `errors` only. |
+| 15. The cross-tenant case stops at client authentication | Accepted. Tenant B's own portal app redeems tenant A's link-code at B's issuer (`invalid_grant`), and A then redeems it. |
+| 16. A listed case does not exist; findings 2, 3, 7 and 8 untested | Accepted. §6 names only cases in the file, and adds a black-box case or kn-core/kn-identity test for each. |
+| 17. `appKnown` mints signups on every poll; "no mail" checks lean on a wait | Accepted. `appKnown` probes with `POST I/sign-in-links` only. The no-mail cases also assert the audit reason. |
+| 18. The status date is in the future; "at scale" overstates the challenge | The date stands: the review ran on 2026-11-19 (UTC), the day of Craig's quote. Scope now says the challenge only adds cost to each request, and admission and the caps do the limiting. |
