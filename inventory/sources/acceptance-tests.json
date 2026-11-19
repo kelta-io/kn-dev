@@ -1367,7 +1367,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 133,
+    "line": 135,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.admin-commands",
@@ -1379,7 +1379,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 135,
+    "line": 137,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1390,7 +1390,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 131,
+    "line": 133,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -1401,7 +1401,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 134,
+    "line": 136,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1412,7 +1412,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 132,
+    "line": 134,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.resources",
@@ -1422,9 +1422,23 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 130,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "observability.endpoint-performance",
+      "observability.error-dashboard",
+      "observability.metrics-api",
+      "observability.overview",
+      "observability.settings"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 128,
+    "line": 129,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
@@ -1436,7 +1450,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 130,
+    "line": 132,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.ses-feedback",
@@ -1447,7 +1461,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 129,
+    "line": 131,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.suppression-unsubscribe"
@@ -1457,7 +1471,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 137,
+    "line": 139,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -1467,7 +1481,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 136,
+    "line": 138,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
