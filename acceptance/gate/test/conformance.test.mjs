@@ -16,7 +16,7 @@ const MODULES = path.join(GATE_DIR, "..", "modules");
 const PROBE = path.join(MODULES, "conformance.sh");
 const expected = (target) => JSON.parse(readFileSync(path.join(MODULES, "conformance", `${target}.json`), "utf8")).checks;
 const TARGETS = ["conformance-stub", "conformance-stub-wasm", "kn-billing"];
-const ALL = [...TARGETS, "kn-notify"];
+const ALL = [...TARGETS, "kn-notify", "kn-mcp", "kn-observability"];
 
 /** A kit that answers each target's expected outcomes, with `change` applied to `target`'s. */
 function kit(dir, target, change = (lines) => lines, code = 0) {
@@ -32,10 +32,10 @@ function kit(dir, target, change = (lines) => lines, code = 0) {
     `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${dir}/argv"
 cat > "${dir}/stdin-$$"
-manifest=""; prev=""
-for a in "$@"; do [[ "$prev" == --manifest ]] && manifest="$a"; prev="$a"; done
+manifest=""; native=""; prev=""
+for a in "$@"; do [[ "$prev" == --manifest ]] && manifest="$a"; [[ "$prev" == --native ]] && native="$a"; prev="$a"; done
 case "$manifest" in
-  /run/kn-conformance/manifest) t=kn-notify ;;
+  /run/kn-conformance/manifest) t="$native" ;;
   */wasm/*) t=conformance-stub-wasm ;;
   *kn-module-stub-conformance*) t=conformance-stub ;;
   *kn-billing-conformance*) t=kn-billing ;;
@@ -222,6 +222,69 @@ esac`);
         assert.equal(result.code, 1, result.stdout);
         assert.deepEqual(fails(result.stdout).length, 1, result.stdout);
         assert.match(fails(result.stdout)[0], /^FAIL {3}kn-notify › the kit: /);
+        assert.match(fails(result.stdout)[0], why);
+        assert.throws(() => readFileSync(path.join(dir, "argv")), "the kit never ran");
+      }
+    });
+  });
+
+  describe("the kn-mcp and kn-observability targets (spec p5/23 C9)", () => {
+    const TENANT = "0190a0a0-0000-7000-8000-00000000000a";
+    const PROBE_P5 = path.join(MODULES, "conformance-p5.sh");
+    /** Stubs on PATH for docker and a compose command, each logging to dir/log. */
+    function twinStack(dir, { up = 0 } = {}) {
+      const bin = path.join(dir, "bin");
+      execFileSync("mkdir", ["-p", bin]);
+      const log = path.join(dir, "log");
+      writeFileSync(log, "");
+      const stub = (name, body) => {
+        writeFileSync(path.join(bin, name), `#!/usr/bin/env bash\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(log)}\n${body}\n`);
+        chmodSync(path.join(bin, name), 0o755);
+      };
+      // Each seed is copied to its own folder, named by the volume's prefix.
+      stub("docker", `if [[ "$1" == create ]]; then v="\${5%%:*}"; echo "\${v%-*-*}" > ${JSON.stringify(path.join(dir, "volume"))}; fi
+[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(dir)}/seeded-"$(cat ${JSON.stringify(path.join(dir, "volume"))})"`);
+      stub("compose", `case "$1" in
+  up) exit ${up} ;;
+  config) echo '{"services": {"kn-mcp-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-observability-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}' ;;
+esac`);
+      return { PATH: `${bin}:${process.env.PATH}`, COMPOSE: path.join(bin, "compose"), TENANT_ID: TENANT, TENANT_SLUG: "gate-a", log };
+    }
+
+    test("recreates each twin, seeds its manifest copy and fixtures with tenant A, and runs the kit natively on the kit's issuer", async () => {
+      const dir = tempDir("kn-conformance-");
+      const env = { ...kit(dir), ...twinStack(dir) };
+      const result = await probe(env, PROBE_P5);
+      assert.equal(result.code, 0, result.stdout + result.stderr);
+      const passes = ["kn-mcp", "kn-observability"].reduce((n, t) => n + Object.values(expected(t)).filter((v) => v === "passed").length, 0);
+      assert.equal(result.stdout.split("\n").map(probeLine).filter(Boolean).length, passes);
+      const log = readFileSync(env.log, "utf8");
+      const argv = readFileSync(path.join(dir, "argv"), "utf8").trim().split("\n");
+      for (const [i, target] of ["kn-mcp", "kn-observability"].entries()) {
+        assert.match(log, new RegExp(`^compose up -d --no-deps --force-recreate --wait --wait-timeout 180 ${target}-conformance$`, "m"));
+        const seeded = path.join(dir, `seeded-kn-conformance-${target}`);
+        assert.equal(readFileSync(path.join(seeded, "internal-token"), "utf8"), "twin-token");
+        const own = JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", `${target}.json`), "utf8"));
+        assert.deepEqual(JSON.parse(readFileSync(path.join(seeded, "fixtures.json"), "utf8")), { ...own, tenant: { id: TENANT, slug: "gate-a" } });
+        assert.deepEqual(
+          JSON.parse(readFileSync(path.join(seeded, "manifest", "kn-module.json"), "utf8")),
+          JSON.parse(readFileSync(path.join(MODULES, "conformance", "inputs", target, "kn-module.json"), "utf8")),
+        );
+        assert.match(argv[i], new RegExp(`^-v kn-conformance-${target}-[0-9]+-[0-9]+:/run/kn-conformance:ro kn-conformance run --listen 0\\.0\\.0\\.0:9000 --issuer http://kn-conformance:9000/api/modules `));
+        assert.match(argv[i], new RegExp(`--native ${target} --target http://${target}-conformance:8080/modules/${target} --manifest /run/kn-conformance/manifest --fixtures /run/kn-conformance/fixtures\\.json --internal-token-file /run/kn-conformance/internal-token$`));
+      }
+    });
+
+    test("an unready twin or a missing tenant fails its target before the kit runs", async () => {
+      for (const [stack, extra, why] of [
+        [{ up: 1 }, {}, /kn-mcp-conformance is not ready/],
+        [{}, { TENANT_ID: "" }, /set TENANT_ID/],
+      ]) {
+        const dir = tempDir("kn-conformance-");
+        const result = await probe({ ...kit(dir), ...twinStack(dir, stack), ...extra, TARGETS: "kn-mcp" }, path.join(MODULES, "conformance.sh"));
+        assert.equal(result.code, 1, result.stdout);
+        assert.equal(fails(result.stdout).length, 1, result.stdout);
+        assert.match(fails(result.stdout)[0], /^FAIL {3}kn-mcp › the kit: /);
         assert.match(fails(result.stdout)[0], why);
         assert.throws(() => readFileSync(path.join(dir, "argv")), "the kit never ran");
       }

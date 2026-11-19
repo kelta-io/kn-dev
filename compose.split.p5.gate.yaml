@@ -8,13 +8,78 @@
 # KN_GATE_* variable (scripts/gate.sh). kn-notify needs no host entry: it resolves `sns-fixture`,
 # the runner container's alias on the stack's network (spec C4). kn-mcp and kn-observability run
 # from compose.split.p5.yaml's pinned images and build nothing.
+#
+# The conformance twins of kn-mcp and kn-observability (spec p5/23 C9; profile `conformance`, which
+# acceptance/modules/conformance.sh starts with `up --force-recreate` before each target): the same
+# pinned images, serving as native modules that trust the conformance kit's issuer and its native
+# module-call JWKS route, never the platform's. Like kn-notify's replica (compose.split.p4.gate.yaml),
+# they need core's internal API: each split binary reads its settings layers and checks the call's
+# tenant at KN_CORE_INTERNAL_URL, which the kit does not serve, so they are split only. kn-mcp's
+# platform calls go to the kit's recording platform API. The internal token the kit's JWKS route
+# checks is the stack's test-only literal, also mounted as the token file KN_MODULE_JWKS_TOKEN_FILE
+# names.
 x-kn-phase: 5
+
+# The OpenID conformance suite (spec p5/23 C8), profile `oidf`: acceptance/identity/oidf.sh starts it.
+include:
+  - compose/oidf.yaml
+
+x-conformance-twin: &conformance-twin
+  DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+  DATABASE_PASSWORD: kn-dev
+  NATS_URL: nats://nats:4222
+  KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+  KN_ASSERTION_PUBLIC_KEYS: |
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+    wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+    -----END PUBLIC KEY-----
+  KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+  KN_CORE_INTERNAL_URL: http://kn-core:8080
+  # TEST ONLY: the kit's issuer and native JWKS route (spec p4/10 X2).
+  KN_MODULE_ISSUER: http://kn-conformance:9000/api/modules
+  KN_MODULE_JWKS_URL: http://kn-conformance:9000/internal/modules/module-call-jwks
+  KN_MODULE_JWKS_TOKEN_FILE: /run/kn-conformance/internal-token
 
 services:
   keycloak:
     ports: !reset []
   mailpit-relay:
     ports: !reset []
+
+  kn-mcp-conformance:
+    image: ${KN_MCP_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    profiles: [conformance]
+    environment:
+      <<: *conformance-twin
+      KN_MODULE_API_BASE: http://kn-conformance:9000
+    configs:
+      - source: conformance-internal-token
+        target: /run/kn-conformance/internal-token
+    depends_on:
+      kn-core:
+        condition: service_healthy
+    healthcheck: &twin-health
+      test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/actuator/health/liveness]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+    stop_grace_period: 35s
+  kn-observability-conformance:
+    image: ${KN_OBSERVABILITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    profiles: [conformance]
+    environment:
+      <<: *conformance-twin
+    configs:
+      - source: conformance-internal-token
+        target: /run/kn-conformance/internal-token
+    depends_on:
+      kn-core:
+        condition: service_healthy
+    healthcheck: *twin-health
+    stop_grace_period: 35s
 
 configs:
   keycloak-cert: !override
@@ -29,3 +94,6 @@ configs:
     environment: KN_GATE_RELAY_KEY
   mailpit-relay-auth: !override
     environment: KN_GATE_RELAY_AUTH
+  # The stack's test-only internal token (compose.split.p5.yaml), as the twins' JWKS token file.
+  conformance-internal-token:
+    content: dev-internal-token-0123456789abcdef

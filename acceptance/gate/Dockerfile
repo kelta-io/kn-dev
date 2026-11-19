@@ -32,6 +32,21 @@ RUN python3 -m venv /opt/kn-gate-python \
        --require-hashes -r scripts/requirements-distribution.txt
 COPY scripts/distribution.py scripts/oci_verify.py scripts/node_sdk_probe.py scripts/node_sdk_bundle.py scripts/
 COPY schemas/distribution.schema.json schemas/distribution.schema.json
+# The OpenID conformance probe (acceptance/identity/oidf.sh, spec p5/23 C8): kn-identity's plan
+# configuration, gate inputs and judge as they are; the suite's runner scripts at pins.env's
+# SUITE_COMMIT, fetched and checked as kn-identity/conformance/run.sh does, so a run reaches no git
+# host; and their Python packages by hash (acceptance/gate/oidf-requirements.txt).
+COPY kn-identity/conformance/pins.env kn-identity/conformance/plan-config.json kn-identity/conformance/expected-skips.json kn-identity/conformance/accepted-warnings.json kn-identity/conformance/summarize.py kn-identity/conformance/
+COPY acceptance/gate/oidf-requirements.txt /opt/kn-oidf/requirements.txt
+RUN . kn-identity/conformance/pins.env \
+  && git -c init.defaultBranch=main init -q /opt/kn-oidf/suite \
+  && git -C /opt/kn-oidf/suite fetch -q --depth 1 --filter=blob:none "$SUITE_GIT" "$SUITE_COMMIT" \
+  && git -C /opt/kn-oidf/suite -c advice.detachedHead=false checkout -q FETCH_HEAD -- scripts \
+  && [ "$(git -C /opt/kn-oidf/suite rev-parse FETCH_HEAD)" = "$SUITE_COMMIT" ] \
+  && rm -rf /opt/kn-oidf/suite/.git \
+  && python3 -m venv /opt/kn-oidf/python \
+  && /opt/kn-oidf/python/bin/pip install --disable-pip-version-check --only-binary=:all: \
+       --require-hashes -r /opt/kn-oidf/requirements.txt
 # Every suite's dependencies first, so a test change does not reinstall them. The list is every
 # Playwright suite of every acceptance/gate/p*.yaml (test/dockerfile.test.mjs checks it).
 COPY acceptance/api/package.json acceptance/api/package-lock.json acceptance/api/

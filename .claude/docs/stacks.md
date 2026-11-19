@@ -429,6 +429,14 @@ install kn-mcp in tenant A on both topologies (`fixtures.sh` step 9). `scripts/s
 No other file runs `lgtm` or sets the endpoint
 (`kn/tests/compose.rs › lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays`).
 
+Spec p5/23 C8 → the OpenID conformance suite: `compose/oidf.yaml` (`x-kn-phase: 5`, profile
+`oidf`) runs the suite's server, nginx and mongo at `kn-identity/conformance/pins.env`'s digests
+(`distribution.yaml` `infrastructure.oidf-*`) with `network_mode: container:${KN_GATE_RUNNER_CONTAINER}`:
+they share the gate runner's network namespace and `/etc/hosts`, so they reach the stack's issuer
+through `loopback.mjs`. Only the Phase 5 gate overlays include it, and only
+`acceptance/identity/oidf.sh` starts it (`up` cannot: the runner does not exist yet)
+(`kn/tests/compose.rs › only_the_phase_five_gate_overlays_run_the_openid_conformance_suite`).
+
 Spec p5/23 C6 → the Phase 5 gate overlays: `compose.p5.gate.yaml` (all-in-one) and
 `compose.split.p5.gate.yaml` (split, layered in place of the shared one by `distribution.py
 stack-files`), each last, close the published ports of `keycloak` and `mailpit-relay` (`lgtm`
@@ -438,7 +446,13 @@ publishes none) and take every committed test-only file those stand-ins and `lgt
 `KN_GATE_RELAY_CERT`, `KN_GATE_RELAY_KEY` and `KN_GATE_RELAY_AUTH`, which `scripts/gate.sh` reads
 from the files (a CI runner's daemon cannot see the checkout). The all-in-one overlay also resets
 `kn`'s `sns-fixture` host entry: in the gate the runner container is `sns-fixture` on the stack's
-network. They build nothing and change nothing else
+network. The split overlay also runs the conformance twins `kn-mcp-conformance` and
+`kn-observability-conformance` (spec p5/23 C9; profile `conformance`, started by
+`acceptance/modules/conformance-p5.sh`): the pinned images as native modules that trust the kit's
+issuer and native JWKS route, behind the stack's test-only internal token in the content config
+`conformance-internal-token`, and read core's internal API, which is why they are split only
+(`kn/tests/compose.rs › the_phase_five_conformance_twins_trust_the_kit`). They build nothing and
+change nothing else
 (`kn/tests/compose.rs › the_phase_five_gate_overlays_close_the_stand_ins_ports_and_pass_their_files_by_content`).
 
 Spec p5/18 C2, C19 → span metrics: `compose/lgtm.yaml` mounts `compose/lgtm/tempo.yaml` (a security

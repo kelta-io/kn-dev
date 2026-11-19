@@ -1,0 +1,67 @@
+# The OpenID Foundation conformance suite in the Phase 5 gate stacks (kn-dev spec p5/23 C8, D2):
+# its server, nginx and mongo, at kn-identity/conformance/pins.env's digests. Only the Phase 5 gate
+# overlays include this file (compose.p5.gate.yaml, compose.split.p5.gate.yaml), and only
+# acceptance/identity/oidf.sh starts these services, with `--profile oidf up`, after the runner
+# container is up. `up` never starts them: they join the runner's network namespace, which does
+# not exist before the stack is up.
+# TEST ONLY: no dev, test or install stack includes this file.
+#
+# Every service shares the gate runner container's network namespace
+# (`network_mode: container:<runner>`; scripts/gate.sh exports the runner's name as
+# KN_GATE_RUNNER_CONTAINER and passes it to the runner). So the suite reaches tenant A's issuer
+# through acceptance/gate/loopback.mjs at the issuer's own URL (http://localhost:8080/<slug>
+# all-in-one, http://auth.app.localhost:8080/<slug> split), the URL its tokens name and every
+# suite sees. They also share the runner's /etc/hosts: gate.sh adds
+#   suite.conformance.test -> 127.0.0.1   the suite's own origin (BASE_URL), which its browser
+#                                         follows back to after a sign-in, as in the nightly
+#   server -> 127.0.0.2                   the name the suite's nginx proxies to (its built-in
+#                                         nginx.conf: http://server:8080)
+# The suite server listens on 127.0.0.2:8080 (server.address), because loopback.mjs holds
+# 127.0.0.1:8080 in the same namespace; mongo listens on 127.0.0.1:27017, nginx on 8443 (TLS) and
+# 8444 (mTLS) with the image's own self-signed certificate. No port is published, and nothing here
+# is reachable from the stack's network but through the runner.
+#
+# The images are distribution.yaml's `infrastructure.oidf-*`, by digest; scripts/distribution.py
+# check refuses them when they differ from pins.env's SUITE_SERVER_IMAGE, SUITE_NGINX_IMAGE and
+# MONGO_IMAGE. Bump pins.env, these three lines and distribution.yaml together.
+x-kn-phase: 5
+
+x-runner: &runner "container:${KN_GATE_RUNNER_CONTAINER:?scripts/gate.sh sets the gate runner container's name}"
+
+services:
+  oidf-mongo:
+    image: mongo:6.0.13@sha256:b415b12f638e2685d06c58ab7fb5943577c50fadec6d9340ef67d21aeac72070
+    profiles: [oidf]
+    network_mode: *runner
+    command: [--bind_ip, 127.0.0.1]
+    tmpfs:
+      - /data/db
+    restart: "no"
+
+  oidf-server:
+    image: registry.gitlab.com/openid/conformance-suite:release-v5.3.4@sha256:dcc4bd1fb7e9c00f048a67373fe2bec5ecf9feb45a6b5d55e237e5c30e5312c6
+    profiles: [oidf]
+    network_mode: *runner
+    environment:
+      BASE_URL: https://suite.conformance.test:8443
+      BASE_MTLS_URL: https://suite.conformance.test:8444
+      MONGODB_HOST: 127.0.0.1
+      SPRING_PROFILES_ACTIVE: dev
+      JAVA_EXTRA_ARGS: -Dserver.address=127.0.0.2
+      OIDC_GOOGLE_CLIENTID: unused
+      OIDC_GOOGLE_SECRET: unused
+      OIDC_GITLAB_CLIENTID: unused
+      OIDC_GITLAB_SECRET: unused
+    depends_on:
+      oidf-mongo:
+        condition: service_started
+    restart: "no"
+
+  oidf-nginx:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
+    profiles: [oidf]
+    network_mode: *runner
+    depends_on:
+      oidf-server:
+        condition: service_started
+    restart: "no"

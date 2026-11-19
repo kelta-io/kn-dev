@@ -8,7 +8,7 @@
 // has refresh tokens, C11) revokes its grant once it is done.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -563,16 +563,30 @@ describe("fixtures.sh with KN_PHASE=4", { skip: skipReason }, () => {
 });
 
 describe("fixtures.sh with KN_PHASE=5", { skip: skipReason }, () => {
-  const fake = { stack: null, dir: "", log: "" };
+  const fake = { stack: null, dir: "", log: "", bin: "" };
   let result;
   let values;
+  /** A compose command and a docker on PATH: `kn identity-client-secret` writes a secret per client. */
+  const stubs = (dir) => {
+    const bin = path.join(dir, "bin");
+    execFileSync("mkdir", ["-p", bin]);
+    const log = path.join(dir, "docker.log");
+    writeFileSync(path.join(bin, "compose"), `#!/usr/bin/env bash\nprintf 'compose %s\\n' "$*" >> ${JSON.stringify(log)}\n`);
+    writeFileSync(path.join(bin, "docker"), `#!/usr/bin/env bash
+printf 'docker %s\\n' "$*" >> ${JSON.stringify(log)}
+if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-}" 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ > "$3"; fi
+`);
+    chmodSync(path.join(bin, "compose"), 0o755);
+    chmodSync(path.join(bin, "docker"), 0o755);
+    return bin;
+  };
 
   const phaseEnv = (secrets, extra = {}) => ({
     KN_PHASE: "5",
     KN_GATE_TOPOLOGY: "split",
     KN_GATE_ORIGIN: fake.stack.origin,
     KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
-    KN_GATE_COMPOSE: "docker compose -p kn-gate-p5-test -f compose.split.yaml",
+    KN_GATE_COMPOSE: `${path.join(fake.bin, "compose")} -p kn-gate-p5-test -f compose.split.yaml`,
     KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
     KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
     KN_GATE_PLATFORM_DIR: STUBS,
@@ -583,11 +597,13 @@ describe("fixtures.sh with KN_PHASE=5", { skip: skipReason }, () => {
     KN_GATE_STAND_IN_READY_SECONDS: "20",
     STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
     STUB_LOG: fake.log,
+    PATH: `${fake.bin}:${process.env.PATH}`,
     ...extra,
   });
 
   before(async () => {
     fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.bin = stubs(fake.dir);
     fake.log = path.join(fake.dir, "stub.log");
     writeFileSync(fake.log, "");
     fake.stack = stack(fake.log);
@@ -648,5 +664,24 @@ describe("fixtures.sh with KN_PHASE=5", { skip: skipReason }, () => {
     assert.equal(values.GATE_GRANT_HOLDER_USER_ID, holder);
     assert.equal(values.GATE_A_TENANT_ID, "tenant-gate-a");
     assert.equal(values.GATE_DELEGATE_PASSWORD === values.GATE_SESSION_PASSWORD, false);
+  });
+
+  test("adds the OpenID conformance suite's two static clients and sets each one's secret in a one-off kn-bootstrap (spec p5/23 C8)", () => {
+    const clients = fake.stack.state.settings["identity.clients"].filter((c) => c.clientId.startsWith("kn-gate-oidf-"));
+    assert.deepEqual(clients.map((c) => c.clientId), ["kn-gate-oidf-1", "kn-gate-oidf-2"]);
+    for (const client of clients) {
+      assert.equal(client.type, "confidential");
+      assert.equal(client.requirePkce, false);
+      assert.deepEqual(client.redirectUris, ["https://suite.conformance.test:8443/test/a/kn-identity/callback"]);
+      assert.deepEqual(client.postLogoutRedirectUris, ["https://suite.conformance.test:8443/test/a/kn-identity/post_logout_redirect"]);
+    }
+    const docker = readFileSync(path.join(fake.dir, "docker.log"), "utf8");
+    for (const i of [1, 2]) {
+      assert.match(docker, new RegExp(`^compose -p kn-gate-p5-test -f compose\\.split\\.yaml run --name kn-gate-oidf-secret-[0-9]+-${i} --no-deps -T kn-bootstrap identity-client-secret kn-gate-oidf-${i} --out /tmp/kn-gate-oidf-secret$`, "m"));
+      assert.match(docker, new RegExp(`^docker rm -f kn-gate-oidf-secret-[0-9]+-${i}$`, "m"), "the container goes");
+      assert.equal(values[`GATE_OIDF_CLIENT_${i}_ID`], `kn-gate-oidf-${i}`);
+      assert.equal(values[`GATE_OIDF_CLIENT_${i}_SECRET`], `oidf-secret-${i}-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ`);
+    }
+    assert.ok(!result.stderr.includes("oidf-secret-"), "no secret is printed");
   });
 });

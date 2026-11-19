@@ -25,6 +25,8 @@ function fixturesFile(dir, values) {
 }
 
 const FIXTURE_VALUES = (overrides = {}) => ({
+  MCP_SMOKE_USERNAME: "gate-mcp-smoke@example.test",
+  MCP_SMOKE_PASSWORD: "mcp-smoke-password-value",
   TOPOLOGY: "split",
   ORIGIN,
   ISSUER_BASE: "http://auth.app.localhost:8080",

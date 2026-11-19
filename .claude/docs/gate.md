@@ -26,7 +26,10 @@ twins of the compose profile `conformance`, and prints one PASS per expected pas
 list's count is the sum of the targets' passes, 54 + 4 + 48). On split, `kn-conformance-notify`
 (`conformance-notify.sh`, 35) runs the kit natively against kn-notify's conformance replica (C6).
 Phase 5's is `acceptance/gate/p5.yaml` (every `p4.yaml` entry at `KN_PHASE=5`, then `kn-auth` and
-`kn-platform-modules`; spec p5/23 C1–C3). From phase 5 the runner container is also `sns-fixture` on
+`kn-platform-modules`, then the probes `kn-conformance-p5` (the kit against kn-mcp's and
+kn-observability's twins, split only), `kn-oidf` (the OpenID Foundation plans against tenant A's
+issuer, `compose/oidf.yaml` in the runner's network namespace), `kn-cli-smoke` and `kn-mcp-smoke`;
+spec p5/23 C1–C3, C8–C11). From phase 5 the runner container is also `sns-fixture` on
 the stack's network and receives `KEYCLOAK_URL=https://keycloak:8443`,
 `RELAY_MAILPIT_URL=http://mailpit-relay:8025`, the Phase 5 stand-ins' test-only files by content
 (`KN_GATE_KEYCLOAK_CERT`, `KN_GATE_KEYCLOAK_KEY`, `KN_GATE_LGTM_TEMPO`, `KN_GATE_RELAY_CERT`,
@@ -37,7 +40,8 @@ waits for Keycloak, LGTM and, on split, kn-mcp and kn-observability before any f
 `gate.yml`'s `plan` job takes the manual `phase` (any phase whose list is committed) or, on a push
 that changes `distribution.yaml`, the phase `distribution.py get phase` reports, with a tracked
 `distribution.yaml` inside the checkout; it outputs the run budget (the list's `timeouts.run`,
-minutes; required in a gate list), the job budget `2 × run + 45` and the output path (`out/`,
+minutes; required in a gate list), the runs per topology (`runs`: a dispatch's input, default 2;
+a push runs 1, a diagnostic, spec p5/23 Q1), the job budget `runs × run + 45` and the output path (`out/`,
 `out/p<n>/` from phase 2). `acceptance.yml` validates and counts every committed
 `acceptance/gate/p*.yaml` at its own phase. Workflow artifacts/output paths follow the phase,
 including reuse of topology pairs across attempts. A missing complete phase list fails before
@@ -90,8 +94,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   gate pass. Its run id is `local-<time>`; `pair` gives both runs one (`KN_GATE_LOCAL_RUN_ID`), so
   `merge` reads them as one job. Python is the one `distribution.py` needs (`KN_GATE_PYTHON`).
 - **`gate.yml`**: `workflow_dispatch` and pushes to `main` that change `distribution.yaml` (D10);
-  `concurrency: kn-gate`. `plan` (above), then a matrix job per topology (`2 × run + 45` minutes:
-  preflight, prepare, run 1, run 2, each run `timeouts.run`), each uploading
+  `concurrency: kn-gate`. `plan` (above), then a matrix job per topology (`runs × run + 45` minutes:
+  preflight, prepare, run 1 and, when `runs` is 2, run 2, each run `timeouts.run`), each uploading
   `p<n>-gate-<run id>-<attempt>-<topology>`; then `report` merges every verdict of
   the workflow run, earlier attempts included (D7: `download-artifact` with `run-id` and the job
   token, `actions: read`, lists every attempt's artifacts; without a token only the current

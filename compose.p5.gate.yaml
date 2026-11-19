@@ -12,6 +12,10 @@
 # which the split stack does not run.
 x-kn-phase: 5
 
+# The OpenID conformance suite (spec p5/23 C8), profile `oidf`: acceptance/identity/oidf.sh starts it.
+include:
+  - compose/oidf.yaml
+
 services:
   kn:
     extra_hosts: !reset []

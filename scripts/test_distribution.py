@@ -307,6 +307,94 @@ class CheckTest(Base):
         self.assertEqual(d.notify_manifest_problems(self.data, self.repo.root),
                          [f"{d.NOTIFY_MANIFEST}: version 2.0.5, but {d.NOTIFY_SOURCE} is 2.1.0: copy it from there"])
 
+    def test_the_probes_kn_mcp_and_kn_observability_copies_are_kn_protocols_files(self) -> None:
+        self.data["phase"] = 5
+        for module in ("kn-mcp", "kn-observability"):
+            self.data["images"][module] = {"digest": DIGEST["a"], "builtFrom": C["e"]}
+        self.repo.add({
+            "kn-protocol/modules/kn-mcp/kn-module.json": '{"version": "1.2.0"}',
+            "kn-protocol/modules/kn-mcp/kn-package.json": '{"files": []}',
+            "acceptance/modules/conformance/inputs/kn-mcp/kn-module.json": '{"version": "1.2.0"}',
+            "acceptance/modules/conformance/inputs/kn-mcp/kn-package.json": '{"files": []}',
+            "kn-protocol/modules/kn-observability/kn-module.json": '{"version": "1.1.0"}',
+            "kn-protocol/modules/kn-observability/kn-package.json": '{"files": []}',
+            "kn-protocol/modules/kn-observability/ui/ui-manifest.json": '{"a": 2}',
+            "acceptance/modules/conformance/inputs/kn-observability/kn-module.json": '{"version": "1.0.0"}',
+            "acceptance/modules/conformance/inputs/kn-observability/ui/ui-manifest.json": '{"a": 1}',
+        })
+        copy = Path("acceptance/modules/conformance/inputs/kn-observability")
+        source = Path("kn-protocol/modules/kn-observability")
+        self.assertEqual(d.native_copy_problems(self.data, self.repo.root), [
+            f"{copy}: no kn-package.json: copy it from {source}",
+            f"{copy / 'kn-module.json'}: differs from {source / 'kn-module.json'}: copy it from there",
+            f"{copy / 'ui/ui-manifest.json'}: differs from {source / 'ui/ui-manifest.json'}: copy it from there",
+        ])
+        self.data["phase"] = 4
+        self.assertEqual(d.native_copy_problems(self.data, self.repo.root), [])
+
+
+OIDF = {
+    "SUITE_SERVER_IMAGE": f"registry.gitlab.com/openid/conformance-suite:release-v5.3.4@sha256:{'3' * 64}",
+    "SUITE_NGINX_IMAGE": f"registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:{'4' * 64}",
+    "MONGO_IMAGE": f"mongo:6.0.13@sha256:{'5' * 64}",
+}
+
+
+def oidf_compose(images: dict[str, str]) -> str:
+    return "x-kn-phase: 5\nservices:\n" + "".join(
+        f"  {svc}:\n    image: {images[var]}\n    profiles: [oidf]\n" for svc, var in d.OIDF_IMAGES.items()
+    )
+
+
+def pins_env(images: dict[str, str]) -> str:
+    return "# The suite.\nSUITE_RELEASE=release-v5.3.4\n" + "".join(f"{k}={v}\n" for k, v in images.items()) + 'RUNNER_PACKAGES="httpx==0.28.1"\n'
+
+
+class OidfPinsTest(Base):
+    """Spec p5/23 C8: the OIDF suite's images (compose/oidf.yaml) are infrastructure entries at
+    kn-identity/conformance/pins.env's digests, and neither check nor pin accepts a drift."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.repo.add({"compose/oidf.yaml": oidf_compose(OIDF), str(d.OIDF_PINS): pins_env(OIDF)})
+        self.data["phase"], self.data["name"] = 5, "phase-5"
+        self.data["infrastructure"].update({svc: OIDF[var] for svc, var in d.OIDF_IMAGES.items()})
+
+    def pin(self) -> dict:
+        return d.pin(self.data, self.sources, self.repo.root, log=lambda _: None)
+
+    def test_the_oidf_suite_images_are_pinned_at_pins_envs_digests(self) -> None:
+        self.assertEqual(self.problems(), [])
+        pinned = self.pin()["infrastructure"]
+        self.assertEqual({svc: pinned[svc] for svc in d.OIDF_IMAGES}, {svc: OIDF[var] for svc, var in d.OIDF_IMAGES.items()})
+
+    def test_a_pins_env_drift_fails_check_and_pin(self) -> None:
+        moved = dict(OIDF, SUITE_SERVER_IMAGE=OIDF["SUITE_SERVER_IMAGE"].replace("3" * 64, "6" * 64))
+        self.repo.add({str(d.OIDF_PINS): pins_env(moved)})
+        self.assertProblem("infrastructure.oidf-server: registry.gitlab.com/openid/conformance-suite:release-v5.3.4@sha256:333")
+        self.assertProblem(f"pins SUITE_SERVER_IMAGE={moved['SUITE_SERVER_IMAGE']}")
+        with self.assertRaisesRegex(d.Problem, "infrastructure.oidf-server"):
+            self.pin()
+
+    def test_a_missing_pin_or_pins_env_fails(self) -> None:
+        del self.data["infrastructure"]["oidf-mongo"]
+        self.assertProblem("infrastructure.oidf-mongo: the compose files run mongo:6.0.13")
+        self.assertProblem("infrastructure.oidf-mongo: not pinned, but")
+        (self.repo.root / d.OIDF_PINS).unlink()
+        self.assertProblem(f"{d.OIDF_PINS}: missing")
+
+    def test_a_phase_4_file_runs_no_oidf_image(self) -> None:
+        self.data["phase"], self.data["name"] = 4, "phase-4"
+        for svc in d.OIDF_IMAGES:
+            del self.data["infrastructure"][svc]
+        self.assertEqual(self.problems(), [])
+
+    def test_kn_devs_compose_file_runs_pins_envs_images(self) -> None:
+        infra, problems = d.compose_infrastructure(d.ROOT, 5)
+        self.assertEqual(problems, [])
+        self.assertEqual(d.oidf_problems(infra, d.ROOT), [])
+        self.assertEqual(sorted(svc for svc in infra if svc.startswith("oidf-")), sorted(d.OIDF_IMAGES))
+
 
 class PinTest(Base):
     def pin(self, current=None, **kwargs) -> dict:

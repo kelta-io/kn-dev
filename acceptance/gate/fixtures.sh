@@ -137,10 +137,16 @@ DELEGATE_EMAIL=gate-delegate@example.test
 DELEGATE_PROFILE="Gate connected-app delegate"
 SESSION_EMAIL=gate-session@example.test
 GRANT_HOLDER_EMAIL=gate-grant-holder@example.test
+MCP_SMOKE_EMAIL=gate-mcp-smoke@example.test
 TOKEN_CLIENT=kn-gate-tokens
 EXPIRING_CLIENT=kn-gate-expiring
 CLI_CLIENT=kn-gate-cli
 CONFIDENTIAL_CLIENT=kn-gate-confidential
+# Phase 5 (spec p5/23 C8): the OpenID conformance suite's two static clients, confidential
+# identity.clients entries in kn-identity/conformance/clients.json's shape, and the suite's
+# callback and post-logout URIs (the suite's own host, which the gate runner resolves).
+OIDF_CLIENTS=(kn-gate-oidf-1 kn-gate-oidf-2)
+OIDF_SUITE=https://suite.conformance.test:8443
 REFRESH_CLIENT=kn-gate-refresh
 CORS_ORIGIN=https://cors.example.test
 
@@ -555,10 +561,44 @@ clients="$(TOKENS="$TOKEN_CLIENT" EXPIRING="$EXPIRING_CLIENT" CLI="$CLI_CLIENT" 
         redirectUris: ["https://client.example.test/callback"], scopes: ["openid"],
         requirePkce: true, accessTokenTtlSeconds: 300, idTokenTtlSeconds: 300}]' "$WORK/clients")" \
   || die "identity.clients has no kelta-cli entry to copy"
+if ((KN_PHASE >= 5)); then
+  clients="$(OIDF_1="${OIDF_CLIENTS[0]}" OIDF_2="${OIDF_CLIENTS[1]}" SUITE="$OIDF_SUITE" jq -c '
+    [.[] | select(.clientId != env.OIDF_1 and .clientId != env.OIDF_2)]
+    + ([env.OIDF_1, env.OIDF_2] | to_entries | map({clientId: .value,
+        name: "Gate OpenID conformance suite, client \(.key + 1)", type: "confidential",
+        tokenEndpointAuthMethods: ["client_secret_basic", "client_secret_post"], redirectRule: "exact",
+        redirectUris: ["\(env.SUITE)/test/a/kn-identity/callback"], scopes: ["openid", "profile", "email"],
+        requirePkce: false, accessTokenTtlSeconds: 300, idTokenTtlSeconds: 300, refreshTokens: true,
+        postLogoutRedirectRule: "exact", postLogoutRedirectUris: ["\(env.SUITE)/test/a/kn-identity/post_logout_redirect"]}))' <<<"$clients")" \
+    || die "adding the OpenID conformance clients failed"
+fi
 put_setting identity.clients "$clients"
 wait_authorizes "$A_ISSUER" "$TOKEN_CLIENT" "$A_REDIRECT_URI"
 wait_authorizes "$A_ISSUER" "$EXPIRING_CLIENT" "$A_REDIRECT_URI"
 wait_authorizes "$A_ISSUER" "$CLI_CLIENT" "$A_REDIRECT_URI"
+OIDF_CLIENT_1_ID='' OIDF_CLIENT_1_SECRET='' OIDF_CLIENT_2_ID='' OIDF_CLIENT_2_SECRET=''
+if ((KN_PHASE >= 5)); then
+  # Each client's secret, set by `kn identity-client-secret` in a one-off kn-bootstrap container
+  # (spec p1/09a C16: written only to its --out file, which is copied out and removed with it).
+  read -r -a compose_cmd <<<"$KN_GATE_COMPOSE"
+  for i in 1 2; do
+    id="${OIDF_CLIENTS[i - 1]}"
+    step "the OpenID conformance client $id: its secret"
+    wait_authorizes "$A_ISSUER" "$id" "$OIDF_SUITE/test/a/kn-identity/callback"
+    container="kn-gate-oidf-secret-$$-$i"
+    timeout 180 "${compose_cmd[@]}" run --name "$container" --no-deps -T kn-bootstrap \
+      identity-client-secret "$id" --out /tmp/kn-gate-oidf-secret </dev/null >"$WORK/oidf-secret.out" 2>&1 \
+      || { docker rm -f "$container" >/dev/null 2>&1; die "kn identity-client-secret $id failed"; }
+    docker cp "$container:/tmp/kn-gate-oidf-secret" "$WORK/oidf-secret" >/dev/null 2>&1 \
+      || { docker rm -f "$container" >/dev/null 2>&1; die "kn identity-client-secret $id wrote no --out file"; }
+    docker rm -f "$container" >/dev/null 2>&1 || true
+    secret="$(grep -oE '[A-Za-z0-9_-]{43,}' "$WORK/oidf-secret" | head -n 1)"
+    rm -f "$WORK/oidf-secret" "$WORK/oidf-secret.out"
+    [[ -n "$secret" ]] || die "the --out file of $id holds no secret"
+    printf -v "OIDF_CLIENT_${i}_ID" '%s' "$id"
+    printf -v "OIDF_CLIENT_${i}_SECRET" '%s' "$secret"
+  done
+fi
 # The platform admin's token is done: its sign-in with the seeded CLI client ends here.
 end_grant platform "$PLATFORM_ISSUER" kelta-cli
 
@@ -670,8 +710,9 @@ fi
 
 DELEGATE_USERNAME='' DELEGATE_PASSWORD='' SESSION_USERNAME='' SESSION_PASSWORD=''
 GRANT_HOLDER_USERNAME='' GRANT_HOLDER_USER_ID='' A_TENANT_ID=''
+MCP_SMOKE_USERNAME='' MCP_SMOKE_PASSWORD=''
 if ((KN_PHASE >= 5)); then
-  step "tenant $TENANT_A: the connected-app delegate, a disposable session user and the grant holder"
+  step "tenant $TENANT_A: the connected-app delegate, a disposable session user, the grant holder and the MCP smoke user"
   status="$(api a "$WORK/profile" POST "$A_BASE" /api/profiles "$(jq -cn --arg n "$DELEGATE_PROFILE" \
     '{data: {type: "profiles", attributes: {name: $n, description: "kn-dev gate: MANAGE_CONNECTED_APPS without object grants (spec p5/23 C3)"}}}')")"
   [[ "$status" == 201 ]] || die "creating the profile $DELEGATE_PROFILE answered $status $(errors_of "$WORK/profile")"
@@ -685,6 +726,8 @@ if ((KN_PHASE >= 5)); then
   tenant_user DELEGATE "$DELEGATE_EMAIL" "$DELEGATE_PROFILE"
   tenant_user SESSION "$SESSION_EMAIL" "Standard User"
   tenant_user GRANT_HOLDER "$GRANT_HOLDER_EMAIL" "Standard User"
+  # The MCP smoke's own user, whom that probe deactivates (spec p5/23 C11).
+  tenant_user MCP_SMOKE "$MCP_SMOKE_EMAIL" "Standard User"
   # Tenant A's id, as the platform admin reads it (the grant names the grantee's tenant). A token of
   # the gate's own client, which keeps no refresh token.
   token platform5 "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$TOKEN_CLIENT"
@@ -702,7 +745,8 @@ later=()
 ((KN_PHASE < 3)) || later+=(TENANT_GIT GIT_ISSUER GIT_USERNAME GIT_PASSWORD)
 ((KN_PHASE < 5)) || later+=(TENANT_RELAY RELAY_TENANT_ISSUER RELAY_TENANT_USERNAME RELAY_TENANT_PASSWORD)
 ((KN_PHASE < 5)) || later+=(DELEGATE_USERNAME DELEGATE_PASSWORD SESSION_USERNAME SESSION_PASSWORD
-  GRANT_HOLDER_USERNAME GRANT_HOLDER_USER_ID A_TENANT_ID)
+  GRANT_HOLDER_USERNAME GRANT_HOLDER_USER_ID A_TENANT_ID MCP_SMOKE_USERNAME MCP_SMOKE_PASSWORD
+  OIDF_CLIENT_1_ID OIDF_CLIENT_1_SECRET OIDF_CLIENT_2_ID OIDF_CLIENT_2_SECRET)
 {
   echo "# acceptance/gate/fixtures.sh, $(date -u +%Y-%m-%dT%H:%M:%SZ). Secret: never print, upload or copy it."
   for name in TOPOLOGY ORIGIN ISSUER_BASE COMPOSE NATS_URL CORS_ORIGIN \

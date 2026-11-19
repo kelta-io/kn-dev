@@ -41,7 +41,9 @@ A platform version is one kn-dev commit plus its image digests:
   released mirror tag; a compose file's literal image differs from `infrastructure` or it reads
   an image variable `env` does not export; the Playwright image differs from `@playwright/test` in
   a suite of `acceptance/`; the conformance probe's copy of kn-notify's manifest differs in
-  version from `kn-protocol/modules/kn-notify/`.
+  version from `kn-protocol/modules/kn-notify/`; an OpenID conformance suite image
+  (`infrastructure.oidf-*`, compose/oidf.yaml) differs from kn-identity/conformance/pins.env's.
+  `pin` refuses that drift too.
 - **env** prints `export <NAME>_IMAGE=<image@digest>` for every image and module (the name
   upper-cased, `-` to `_`): `KN_IMAGE`, `KN_CORE_IMAGE`, `KN_BILLING_IMAGE`, …
 - **get** prints one value by its dotted key; **stack-files** the gate's compose files.
@@ -895,6 +897,77 @@ def notify_manifest_problems(data: dict[str, Any], root: Path) -> list[str]:
     return []
 
 
+# Spec p5/23 C9: the conformance probe's copies of kn-mcp's and kn-observability's version files
+# (a native module serves none) are kn-protocol's files as they are, byte for byte: the kit checks
+# the copy's digests, and the twin runs the version the same commit pins.
+NATIVE_COPIES = {
+    "kn-mcp": (Path("acceptance/modules/conformance/inputs/kn-mcp"), Path("kn-protocol/modules/kn-mcp")),
+    "kn-observability": (
+        Path("acceptance/modules/conformance/inputs/kn-observability"),
+        Path("kn-protocol/modules/kn-observability"),
+    ),
+}
+
+
+def native_copy_problems(data: dict[str, Any], root: Path) -> list[str]:
+    problems: list[str] = []
+    if distribution_phase(data) < 5:
+        return problems
+    for module, (copy, source) in NATIVE_COPIES.items():
+        if module not in data["images"] or not (root / copy).is_dir() or not (root / source).is_dir():
+            continue
+        files = sorted(p.relative_to(root / copy) for p in (root / copy).rglob("*") if p.is_file())
+        for required in (Path("kn-module.json"), Path("kn-package.json")):
+            if required not in files:
+                problems.append(f"{copy}: no {required}: copy it from {source}")
+        for relative in files:
+            original = root / source / relative
+            if not original.is_file() or original.read_bytes() != (root / copy / relative).read_bytes():
+                problems.append(f"{copy / relative}: differs from {source / relative}: copy it from there")
+    return problems
+
+# The OpenID conformance suite's services in the Phase 5 gate stacks (compose/oidf.yaml, spec p5/23
+# C8) and the kn-identity/conformance/pins.env variable each must run: the gate proves the images
+# the nightly pins, and pins.env stays the one place a suite release is chosen.
+OIDF_PINS = Path("kn-identity/conformance/pins.env")
+OIDF_IMAGES = {"oidf-server": "SUITE_SERVER_IMAGE", "oidf-nginx": "SUITE_NGINX_IMAGE", "oidf-mongo": "MONGO_IMAGE"}
+
+
+def env_file(path: Path) -> dict[str, str]:
+    """A shell file of `NAME=value` lines (pins.env): comments and blank lines skipped, one level
+    of surrounding quotes removed. Nothing is evaluated."""
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        name, sep, value = line.partition("=")
+        if sep and re.fullmatch(r"[A-Z_][A-Z0-9_]*", name):
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            values[name] = value
+    return values
+
+
+def oidf_problems(infrastructure: dict[str, Any], root: Path) -> list[str]:
+    """The OIDF suite's images are pins.env's (spec p5/23 C8), once any stack runs one of them."""
+    present = [svc for svc in OIDF_IMAGES if svc in infrastructure]
+    if not present:
+        return []
+    path = root / OIDF_PINS
+    if not path.is_file():
+        return [f"{OIDF_PINS}: missing, but the stacks run {', '.join(present)}"]
+    pins = env_file(path)
+    problems = []
+    for svc, var in OIDF_IMAGES.items():
+        want, got = pins.get(var), infrastructure.get(svc)
+        if not want:
+            problems.append(f"{OIDF_PINS}: no {var} for infrastructure.{svc}")
+        elif got != want:
+            problems.append(f"infrastructure.{svc}: {got or 'not pinned'}, but {OIDF_PINS} pins {var}={want}: bump compose/oidf.yaml and distribution.yaml with pins.env")
+    return problems
+
+
 def compose_problems(data: dict[str, Any], root: Path) -> list[str]:
     """The compose files run the file's infrastructure images, and read only the image variables
     `env` exports."""
@@ -926,7 +999,9 @@ def check(data: dict[str, Any], sources: Sources, root: Path = ROOT, log=print) 
     problems += image_problems(data, sources, root)
     problems += module_problems(data, sources)
     problems += notify_manifest_problems(data, root)
+    problems += native_copy_problems(data, root)
     problems += compose_problems(data, root)
+    problems += oidf_problems(data["infrastructure"], root)
     want_version = playwright_image_version(data["gate"]["playwright"])
     for path, version in acceptance_playwright(root).items():
         if version.lstrip("=") != want_version:
@@ -1041,6 +1116,9 @@ def pin(
         log(f"distribution: module {key} {tag} = {peeled[:12]}: {digest}")
 
     infra, infra_problems = compose_infrastructure(root, selected)
+    if infra_problems:
+        raise Problem("; ".join(infra_problems))
+    infra_problems = oidf_problems(infra, root)
     if infra_problems:
         raise Problem("; ".join(infra_problems))
 

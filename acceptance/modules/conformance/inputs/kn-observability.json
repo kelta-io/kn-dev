@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schemas.kelta.io/kn-protocol/schemas/modules/conformance-fixtures.v1.schema.json",
+  "version": 1,
+  "routes": {
+    "requests": {
+      "request": {
+        "method": "GET",
+        "query": "page%5Bsize%5D=5"
+      }
+    },
+    "request": {
+      "request": {
+        "method": "GET"
+      }
+    },
+    "logs": {
+      "request": {
+        "method": "GET",
+        "query": "filter%5Blevel%5D=warn"
+      }
+    },
+    "metrics-summary": {
+      "request": {
+        "method": "GET"
+      }
+    },
+    "metrics-series": {
+      "request": {
+        "method": "GET",
+        "query": "filter%5Bmetric%5D=requests"
+      }
+    },
+    "metrics-endpoints": {
+      "request": {
+        "method": "GET",
+        "query": "sort=-p95&page%5Bsize%5D=5"
+      }
+    }
+  }
+}

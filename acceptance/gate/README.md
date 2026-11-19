@@ -387,7 +387,9 @@ tenant A's admin, member, tenant B and the platform admin; the shell sign-in `UI
 
 Budgets are list data (spec p3/16 C6, D4): `timeouts.run` is the minutes one run may take, every
 step included. `gate.yml`'s `plan` job reads the selected list and gives each Run step `run`
-minutes and the topology job `2 × run + 45` (preflight and prepare). `verdict.mjs validate`
+minutes and the topology job `runs × run + 45` (preflight and prepare; `runs` is a dispatch's input,
+default 2, and 1 on a push: a push to `distribution.yaml` is one diagnostic run per topology, spec
+p5/23 Q1, and its `report` fails, since a passing gate needs two runs each). `verdict.mjs validate`
 requires `run` in a gate list; a milestone's selection leaves it out. `p1.yaml` and `p2.yaml` keep
 the earlier fixed 270; `p3.yaml` keeps 270 and `kn-automation`'s `timeout` 3600: every
 measured Phase 3 run fit them (→ spec p3/16 §9, Budgets).
@@ -423,8 +425,13 @@ origin's scheme and port (C8).
 order, counted at `KN_PHASE=5`, then `kn-auth` (`acceptance/auth`, the identity slices p5/01–p5/11)
 and `kn-platform-modules` (`acceptance/platform-modules`, kn-notify, kn-mcp, kn-observability, the CLI
 and the shell slices), each with every case and `timeout` 5400. Phases 3 and 4 closed without a
-passing gate run, so this list is the first passing proof of their cases too. The OIDF, conformance
-and smoke probes join it with their counts in spec p5/23's PR 3. Every optional variable either
+passing gate run, so this list is the first passing proof of their cases too. Then the probes:
+`kn-conformance-p5` (`acceptance/modules/conformance-p5.sh`, the kit against kn-mcp's and
+kn-observability's twins, 31 + 33, split only, C9), `kn-cli-smoke` (`cli-smoke.sh`, 8, C10) and
+`kn-mcp-smoke` (`mcp-smoke.sh`, 6, C11), both in `acceptance/platform-modules`, and `kn-oidf`
+(`acceptance/identity/oidf.sh`, the OpenID Foundation plans against tenant A's issuer: basic 31,
+RP-initiated logout 11, config 1, C8; `../identity/README.md` → The OIDF probe).
+`timeouts.probe` is 2400 s, for the OIDF plans. Every optional variable either
 suite reads is set, so no case skips for a missing one (R3; `env.test.mjs › no kn-auth or
 kn-platform-modules case reads an optional variable the gate leaves unset`).
 
@@ -460,8 +467,22 @@ split kn-mcp's and kn-observability's `/actuator/health/liveness` on 8081;
 `KN_GATE_STAND_IN_READY_SECONDS`, default 300). It installs kn-mcp in tenant A (step 9), then (step
 10) makes the delegate's profile `Gate connected-app delegate`, the delegate, the session user and
 the grant holder, and reads tenant A's id as the platform admin (`GATE_A_TENANT_ID`, the grant's
-`granteeTenantId`). `stack-origin.sh` with `KN_PHASE=5` points the `observability.*.query-url`
-settings at `lgtm`.
+`granteeTenantId`), and the MCP smoke's own user (`gate-mcp-smoke`, Standard User).
+`stack-origin.sh` with `KN_PHASE=5` points the `observability.*.query-url` settings at `lgtm`.
+
+The probes' variables (`env.sh`): `kn-conformance-p5` takes `kn-conformance`'s plus `TENANT_SLUG`
+and `TENANT_ID` (tenant A, whose tenant check each twin makes at core). `kn-cli-smoke` takes
+`API_BASE_URL` (tenant A), `CLI_PAT` (a PAT of tenant A's admin), `KN_CLI_PINNED_FILES`,
+`REGISTER_SECRET` and `WORK_ROOT` (the secrets file's tmpfs). `kn-mcp-smoke` takes `API_BASE_URL`,
+`API_TOKEN` (tenant A's admin), `MCP_SMOKE_TOKEN` (the smoke user) and `REGISTER_SECRET`.
+`kn-oidf` takes `COMPOSE`, `REGISTER_SECRET`, tenant A's issuer and admin (`OIDF_ISSUER`,
+`OIDF_USERNAME`, `OIDF_PASSWORD`) and the suite's clients (`OIDF_CLIENT_{1,2}_{ID,SECRET}`), which
+`fixtures.sh` step 4 adds to `identity.clients` (`kn-gate-oidf-1`, `-2`) and whose secrets it sets
+with `kn identity-client-secret` in a one-off `kn-bootstrap` container. From phase 5 `gate.sh`
+exports `KN_GATE_RUNNER_CONTAINER` (compose/oidf.yaml's `network_mode: container:<runner>`), gives
+the runner `--add-host suite.conformance.test:127.0.0.1 --add-host server:127.0.0.2` (the suite
+shares its `/etc/hosts`), brings its stack down with `--profile oidf`, and the runner image carries
+`kn-identity/conformance/`'s five inputs and the suite's runner scripts at `SUITE_COMMIT`.
 
 ### Phase-aware stack resolution
 

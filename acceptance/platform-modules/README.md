@@ -138,6 +138,28 @@ KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playw
 npm run typecheck
 ```
 
+## Smoke probes (kn-dev spec p5/23 C10, C11)
+
+Two gate probes, not Playwright cases, run the shipped clients against the gate stack
+(`../gate/p5.yaml`: `kn-cli-smoke` 8, `kn-mcp-smoke` 6; `../gate/env.sh` gives their variables):
+
+- **`cli-smoke.sh`**: downloads `kelta-linux-x64` from the stack's `/cli/` (the edge's route to
+  `kn-cli`), checks its size and SHA-256 against `KN_CLI_PINNED_FILES` (the pin, by content),
+  signs in with `auth login --with-token` (`CLI_PAT`, registered as a secret first, given on stdin),
+  with `KN_CREDENTIAL_STORE=file` and its own `HOME` under `WORK_ROOT`, then runs `config permissions
+  list`, `records list users`, `flow-runs list`, `audit events` and `docs` with `--output json`, and
+  `auth logout`. One `PASS` per step.
+- **`mcp-smoke.sh`** (`mcp-smoke.mjs`, the official `@modelcontextprotocol/sdk`, pinned in this
+  package's lockfile): over Streamable HTTP at `$API_BASE_URL/modules/kn-mcp` as tenant A's admin,
+  `initialize` (revision 2025-11-25), `tools/list` (`list_collections`), `tools/call
+  list_collections`, `resources/list` (`kn://collections`); then as its own disposable Standard
+  User (`MCP_SMOKE_TOKEN`, fixtures.sh's `gate-mcp-smoke` user, never kn-auth's session user) a
+  delegated `tools/call`, the admin sets that user `INACTIVE`, and a second call is refused. One
+  `PASS` per step.
+
+The gate tooling tests stub both (`../gate/test/cli-smoke.test.mjs`, `mcp-smoke.test.mjs`);
+`../gate`'s `npm test` installs this package first when the SDK is missing (its `pretest`).
+
 ## Inventory rows
 
 Row ids from [`kn-dev/inventory/features.yaml`](https://github.com/kelta-io/kn-dev/blob/main/inventory/features.yaml)

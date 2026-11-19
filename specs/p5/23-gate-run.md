@@ -2,8 +2,8 @@
 
 > **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's instruction of
 > 2026-11-17 ("approve everything and continue on the plan"); Craig answered Q1–Q3 (§5) on
-> 2026-11-19 with the recommendations. §10 PR 1 (split wiring) merged as kn-dev #686.
-> Building: §10 PR 2 (runner and list).
+> 2026-11-19 with the recommendations. §10 PR 1 (split wiring) merged as kn-dev #686, PR 2
+> (runner and list) as #687. Building: §10 PR 3 (probes).
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and
@@ -316,6 +316,46 @@ targets' counts and topologies (C9), and the triage of Phase 4's failures (Q2).
   - **The backend settings were already set.** `stack-origin.sh` with `KN_PHASE=5`, which
     `fixtures.sh` runs, sets `observability.*.query-url`. C7's OIDF apps come with the OIDF probe
     in PR 3.
+- **PR 3, probes (C8–C11), 2026-11-19.** `p5.yaml` gains `kn-conformance-p5` (64, split only),
+  `kn-oidf` (43), `kn-cli-smoke` (8) and `kn-mcp-smoke` (6); `timeouts.probe` is 2400. Choices and
+  corrections:
+  - **The OIDF clients are `identity.clients` entries, not connected apps** (against C8 and D3).
+    kn-identity treats every connected app as a PKCE client with no post-logout redirect
+    (spec p5/08 C9), and most Basic-plan modules send no `code_challenge`; allowing either would be
+    a security-path change to the connected-app model. `fixtures.sh` step 4 adds `kn-gate-oidf-1`
+    and `-2` in `kn-identity/conformance/clients.json`'s shape (the nightly's) and sets each secret
+    with `kn identity-client-secret` in a one-off `kn-bootstrap` container.
+  - **`compose/oidf.yaml` is included by both Phase 5 gate overlays, its profile kept, not cleared.**
+    `up --wait` runs before the runner exists, so `network_mode: container:<runner>` cannot start
+    then; `oidf.sh` starts the suite itself and checks its three images' digests against
+    `pins.env`, which gate.sh's digest step never sees. The suite server listens on
+    `127.0.0.2:8080`, since `loopback.mjs` holds `127.0.0.1:8080` in the shared namespace. The
+    probe replaces `plan-config.json`'s client ids with the gate's; it runs no
+    `first_sign_in.py`, so tenant A's admin must not be forced to change its password. D2 (an
+    `http` issuer) is answered by the first diagnostic run.
+  - **C9's targets are split only**, as C9 allowed. kn-mcp's and kn-observability's split binaries
+    read their settings and tenant check from core's internal API, which the kit does not serve, so
+    the twins (`compose.split.p5.gate.yaml`, profile `conformance`) take `KN_CORE_INTERNAL_URL`,
+    the kit's issuer and its native JWKS route, behind the stack's test-only internal token. They
+    run as their own entry (`conformance-p5.sh`, like `conformance-notify.sh`), with a reasoned
+    exclusion on all-in-one; `kn-conformance`'s count stays 108. The expected outcomes are the
+    kit's in-process run in each crate's `conformance_tests` (kn-mcp 31 of 57 checks, kn-observability
+    33); the manifest copies are kn-protocol's files, byte for byte (`distribution.py check`).
+  - **A push run is one diagnostic.** `gate.yml` ran run 1 and run 2 on each topology for every
+    push to `distribution.yaml`, so this PR's pins (the OIDF images) would have spent two runs per
+    topology. A dispatch now takes `runs` (default 2, the pair) and a push runs one per topology
+    (Q1: three diagnostics, each one run per topology, then the pair by dispatch). A push run's
+    `report` fails, as a passing gate needs two runs each. This PR's merge is diagnostic 1.
+  - **C10's commands** are the CLI's: `--output json` (no `--json`), `config permissions list`,
+    `records list users`, `flow-runs list`, `audit events` (no `audit list`), `docs`; `auth logout`
+    keeps env.sh's PAT valid.
+  - **C11's suspension** is tenant A's admin setting the smoke user `INACTIVE` (`PATCH
+    /api/users/{id}`): the platform admin's token is refused at tenant A, and `SUSPENDED` is a
+    tenant status. `tools/list` must hold `list_collections`, the record tool every catalog lists.
+    The smoke user is fixtures' `gate-mcp-smoke`, its own. The SDK is
+    `@modelcontextprotocol/sdk` 1.32.2 in `acceptance/platform-modules`' lockfile; acceptance/gate's
+    `npm test` installs that package when the SDK is missing, so the gate tooling job runs the
+    smoke's tests.
 
 ## 10. Still to do
 
