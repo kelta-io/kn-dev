@@ -450,6 +450,18 @@ service profile with `delegation`, held by no user) must both permit it.
   module routes (`module_routes::admit`), a queued git push (`config_export::export_caller`), and
   every `amr != Oidc` rule (session-only routes, PAT mint, guards, plan approval). The PAT opt-in
   `config.apply.destructive-by-pat` is checked as `== Pat`, so it never extends to `delegated`.
+- **Direct module actions** (kn-dev spec p5/16 C6). `core_authz::delegated::may_call_direct` is
+  the one decision of `GET /api/module-actions` and `POST /api/module-action-calls`: the caller's
+  own profile holds the action's permission (read without the intersection), and on a delegated
+  request the delegation side holds it, or has `delegatedDirectActions` and the permission is
+  delegation-grantable (`ProfileInput::direct_actions`, compiled by the loader through
+  `delegated::direct_action_grants`). It never passes `MANAGE_TENANTS`, a flow's module task or any
+  other permission check, and `delegatedDirectActions` never enters the profile's permissions. It
+  is the one reviewed exception of `no_raw_profile_read_for_delegated`.
+- **Flow runs** (kn-dev spec p5/16 C8). A delegated test run (`test: true`) is `403 FORBIDDEN`
+  `meta.reason` `delegatedTestRun`, and a delegated retry (`retryOf`) `delegatedRetry`, whatever
+  both sides hold (`core_flow_runs::hooks::delegated_launch`, `WriteError::Denied`). A cancel
+  stays allowed.
 - **Saved inactive** (C12, Q3). The normalize hook `delegated-draft`
   (`delegated::DelegatedDraft`, on `flows` and `scheduled-jobs`) sets `active` to `false` on every
   delegated create and update. A session activates it.

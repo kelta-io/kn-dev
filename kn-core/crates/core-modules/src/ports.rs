@@ -162,11 +162,13 @@ impl Requester {
                 sub: principal.to_string(),
                 user_type: "SERVICE".to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+                via: None,
             },
             Self::System { module_id } => Caller {
                 sub: module_id.clone(),
                 user_type: kn_jose::call::USER_TYPE_SYSTEM.to_owned(),
                 source: Some(kn_jose::call::SOURCE_PORT.to_owned()),
+                via: None,
             },
         }
     }

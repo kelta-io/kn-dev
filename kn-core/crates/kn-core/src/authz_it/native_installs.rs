@@ -48,6 +48,11 @@ impl Module {
                         "body": body,
                     }));
                     let status = axum::http::StatusCode::from_u16(answer.load(Ordering::SeqCst)).unwrap();
+                    if uri.path().contains("/actions/") {
+                        // Kn-dev spec p5/16 C5: a direct action's answer.
+                        let answer = json!({"output": {"summary": "short"}});
+                        return axum::response::IntoResponse::into_response((status, axum::Json(answer)));
+                    }
                     if uri.path().ends_with("/stream") {
                         return axum::response::IntoResponse::into_response((
                             status,
@@ -568,4 +573,46 @@ pub(crate) async fn an_uninstalled_install_is_404(pool: PgPoolOptions, connect: 
         2,
         "only the calls while installed and enabled"
     );
+}
+
+/// Kn-dev spec p5/16 C4 (spec p4/07 C14, p5/14 C2): a direct call of an installed native version's
+/// action goes to `{native address}/actions/<key>`, signed for `kn-native://<id>` with `sub` the
+/// install, the install's principal token and `caller` the user; the answer is the call's outcome.
+pub(crate) async fn direct_action_is_called_natively(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let n = Native::new(pool, connect).await;
+    let (install, caller) = n.install().await;
+    let path = api_path(&n.h.b, "module-actions");
+    let (status, listed) = n.h.call(Method::GET, &path, &n.h.b, Some(caller), None).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(
+        listed["data"][0]["id"],
+        json!(crate::testing::TENANT_NATIVE_MODULE_ACTION),
+        "{listed}"
+    );
+    let document = json!({"data": {"type": "module-action-calls", "attributes": {
+        "action": crate::testing::TENANT_NATIVE_MODULE_ACTION, "parameters": {"text": "a long text"}}}});
+    let path = api_path(&n.h.b, "module-action-calls");
+    let (status, answer) =
+        n.h.call(Method::POST, &path, &n.h.b, Some(caller), Some(document))
+            .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let attributes = &answer["data"]["attributes"];
+    assert_eq!(attributes["outcome"], json!("output"), "{answer}");
+    assert_eq!(attributes["output"], json!({"summary": "short"}), "{answer}");
+    assert_eq!(attributes["module"], json!(MODULE), "{answer}");
+    let [seen] = n.module.requests().try_into().unwrap();
+    assert_eq!(seen["method"], json!("POST"));
+    assert_eq!(seen["target"], json!(format!("/modules/{MODULE}/actions/summarize")));
+    let token = seen["headers"]["kn-access-token"].as_str().unwrap();
+    assert_eq!(token, PRINCIPAL_CANARY, "the install's principal token");
+    let claims = claims_of(&seen);
+    assert_eq!(claims["aud"], json!(format!("kn-native://{MODULE}")), "{claims}");
+    assert_eq!(claims["sub"], json!(install.to_string()), "{claims}");
+    assert_eq!(claims["caller"]["sub"], json!(caller.to_string()), "{claims}");
+    assert!(claims["caller"].get("via").is_none(), "{claims}");
+    let body: Value = serde_json::from_str(seen["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["direct"], json!(true), "{body}");
+    assert_eq!(body["runId"], Value::Null, "{body}");
+    assert_eq!(body["callId"], answer["data"]["id"], "{body}");
+    assert_eq!(seen["headers"]["idempotency-key"], answer["data"]["id"]);
 }

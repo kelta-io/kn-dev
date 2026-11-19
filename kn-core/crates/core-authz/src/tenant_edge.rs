@@ -221,6 +221,7 @@ mod tests {
                         hidden_fields: BTreeSet::new(),
                         read_only_fields: BTreeSet::new(),
                         user_collections: crate::access::Crud::default(),
+                        direct_actions: std::collections::BTreeSet::new(),
                     },
                 )]),
                 catalog: ["API_ACCESS", "SYNTHETIC_ROUTE"]

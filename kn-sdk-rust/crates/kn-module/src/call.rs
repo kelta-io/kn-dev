@@ -90,6 +90,26 @@ pub struct CallMeta {
     pub run_id: Option<Uuid>,
     /// An action's `visitId` (spec p4/07 C20).
     pub visit_id: Option<Uuid>,
+    /// An action's flow step (`runId`, `flowId`, `step`, `attempt`): `None` on a direct call
+    /// (kn-dev spec p5/16 C2) and on every call that is not an action's.
+    pub run: Option<RunRef>,
+    /// `true` on a direct action call: a user called the action outside any flow (kn-dev spec
+    /// p5/16 C2). `false` from a flow and on every call that is not an action's.
+    pub direct: bool,
+}
+
+/// The flow step an action call runs for (kn-protocol `action-call.v1`: `runId`, `flowId`,
+/// `step`, `attempt`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRef {
+    /// The run (`runId`).
+    pub id: Uuid,
+    /// The flow (`flowId`).
+    pub flow_id: Uuid,
+    /// The step's state name (`step`).
+    pub step: String,
+    /// The attempt, from 1.
+    pub attempt: u32,
 }
 
 /// A call to a handler, with its typed body `B`.
@@ -153,6 +173,19 @@ impl<B> Call<B> {
     /// An action's `visitId`.
     pub fn visit_id(&self) -> Option<Uuid> {
         self.meta.visit_id
+    }
+
+    /// An action's flow step; `None` on a direct call (kn-dev spec p5/16 C2).
+    pub fn run(&self) -> Option<&RunRef> {
+        self.meta.run.as_ref()
+    }
+
+    /// `true` on a direct action call (kn-dev spec p5/16 C2): the parameters and the record are
+    /// the caller's choice, and the handler acts as the install's principal, whose reach can
+    /// exceed the caller's. A direct action's handler authorizes every record its parameters name
+    /// for the caller (`caller()`), or returns nothing the caller could not read.
+    pub fn is_direct(&self) -> bool {
+        self.meta.direct
     }
 
     /// The resolved settings (C25): never read from anywhere else.

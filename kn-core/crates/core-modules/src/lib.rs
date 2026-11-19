@@ -18,6 +18,8 @@
 //! - Spec p4/07: the port broker and `POST /{slug}/api/port-calls` ([`ports`]); native module
 //!   calls at their native addresses ([`native`]).
 //! - Kn-dev spec p5/08: a connected app's grants and service principal ([`connected_apps`]).
+//! - Kn-dev spec p5/16: direct module action calls, `GET /{slug}/api/module-actions` and
+//!   `POST /{slug}/api/module-action-calls` ([`direct`]).
 
 pub mod actions;
 pub mod admission;
@@ -28,6 +30,7 @@ pub mod contributors;
 pub mod dead;
 pub mod dead_api;
 pub mod deliveries;
+pub mod direct;
 pub mod entitlements;
 pub mod fetch;
 pub mod health;

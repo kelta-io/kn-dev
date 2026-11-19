@@ -267,6 +267,8 @@ pub struct Catalog {
     /// The served config types, for a reader whose types read answered.
     config_types: Option<Vec<ConfigType>>,
     max_seed_records: usize,
+    /// The system permissions the meet holds (`systemPermissions`), by name (spec p5/16 C10).
+    system: Vec<String>,
 }
 
 impl Default for Catalog {
@@ -278,6 +280,7 @@ impl Default for Catalog {
             writer: false,
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+            system: Vec::new(),
         }
     }
 }
@@ -325,6 +328,17 @@ impl Catalog {
         collections.dedup_by(|a, b| a.name == b.name);
         let truncated = collections.len() > max_collections;
         collections.truncate(max_collections);
+        let mut system: Vec<String> = permissions
+            .get("systemPermissions")
+            .and_then(Value::as_object)
+            .map(|held| {
+                held.iter()
+                    .filter(|(_, value)| value.as_bool() == Some(true))
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        system.sort();
         Self {
             collections,
             truncated,
@@ -332,6 +346,7 @@ impl Catalog {
             writer: holds(permissions, VIEW_SETUP) && holds(permissions, CUSTOMIZE_APPLICATION),
             config_types: None,
             max_seed_records: DEFAULT_MAX_SEED_RECORDS,
+            system,
         }
     }
 
@@ -352,6 +367,14 @@ impl Catalog {
     pub fn with_max_seed_records(mut self, max_seed_records: usize) -> Self {
         self.max_seed_records = max_seed_records;
         self
+    }
+
+    /// Whether the caller's view (the two-sided meet of `/api/me/permissions`) holds system
+    /// permission `name` (spec p5/16 C10).
+    pub fn holds_system(&self, name: &str) -> bool {
+        self.system
+            .binary_search_by(|held| held.as_str().cmp(name))
+            .is_ok()
     }
 
     /// Reads the caller's catalog through `api` (spec p5/14 C11, p5/15 C2): the definitions,

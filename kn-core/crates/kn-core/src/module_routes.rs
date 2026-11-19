@@ -792,6 +792,7 @@ impl ModuleRoutes {
                         sub: principal.user_id.to_string(),
                         user_type: principal.user_type.clone(),
                         source: None,
+                        via: None,
                     },
                 )),
                 _ => return Err(ApiError::unauthorized().into()),

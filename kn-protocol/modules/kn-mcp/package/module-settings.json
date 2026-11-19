@@ -24,6 +24,39 @@
       "default": 500
     },
     {
+      "key": "max-flows",
+      "displayName": "Most flows in the catalog",
+      "description": "The most flows run_flow and describe_flow name, by name; their descriptions say the list is cut past it.",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2000
+      },
+      "default": 500
+    },
+    {
+      "key": "max-action-tools",
+      "displayName": "Most module-action tools",
+      "description": "The most module-action tools in one catalog, by key; 0 lists none.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "default": 50
+    },
+    {
+      "key": "max-wait-seconds",
+      "displayName": "Longest run_flow wait",
+      "description": "The most seconds run_flow may wait for a run to end.",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 60
+      },
+      "default": 30
+    },
+    {
       "key": "instructions",
       "displayName": "Agent instructions",
       "description": "What initialize tells the agent; empty uses the packaged instructions.",

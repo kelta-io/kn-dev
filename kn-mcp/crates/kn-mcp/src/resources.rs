@@ -4,6 +4,8 @@
 //! config type resource is read as the caller, through the delegated token, so one the caller
 //! cannot read, or one of another tenant, is JSON-RPC `-32002` exactly as an unknown name is, and
 //! a hidden field is absent.
+//! Kn-dev spec p5/16 C11 adds the template `kn://flows/{name}` (`describe_flow`'s answer, read as
+//! the caller: a flow the caller cannot read is `-32002`) and C18 the doc `automation`.
 
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -16,7 +18,7 @@ use crate::platform::{Api, ApiCall, ApiError};
 pub const INDEX: &str = include_str!("../../../docs/agents/index.json");
 
 /// Each doc file of [`INDEX`], embedded, by file name.
-pub const FILES: [(&str, &str); 9] = [
+pub const FILES: [(&str, &str); 10] = [
     ("api.md", include_str!("../../../docs/agents/api.md")),
     (
         "records.md",
@@ -41,6 +43,10 @@ pub const FILES: [(&str, &str); 9] = [
         "packages.md",
         include_str!("../../../docs/agents/packages.md"),
     ),
+    (
+        "automation.md",
+        include_str!("../../../docs/agents/automation.md"),
+    ),
 ];
 
 /// The resource of the collections list.
@@ -55,6 +61,10 @@ pub const COLLECTION_TEMPLATE: &str = "kn://collections/{name}";
 pub const CONFIG_TYPE_PREFIX: &str = "kn://config-types/";
 /// The config type template (spec p5/15 C15).
 pub const CONFIG_TYPE_TEMPLATE: &str = "kn://config-types/{type}";
+/// A flow resource's prefix (spec p5/16 C11).
+pub const FLOW_PREFIX: &str = "kn://flows/";
+/// The flow template (spec p5/16 C11).
+pub const FLOW_TEMPLATE: &str = "kn://flows/{name}";
 
 const JSON: &str = "application/json";
 const MARKDOWN: &str = "text/markdown";
@@ -136,6 +146,13 @@ pub fn templates() -> Vec<Value> {
             "description": "A config type's definition as you may read it: its item schema, natural key and references (the describe_config_type answer).",
             "mimeType": JSON,
         }),
+        json!({
+            "uriTemplate": FLOW_TEMPLATE,
+            "name": "flow",
+            "title": "A flow",
+            "description": "A flow's launch description: its trigger type and the JSON Schema of its input (the describe_flow answer).",
+            "mimeType": JSON,
+        }),
     ]
 }
 
@@ -166,6 +183,19 @@ pub async fn read(
             JSON,
             catalog.list_collections(false).to_string(),
         ));
+    }
+    if let Some(name) = uri.strip_prefix(FLOW_PREFIX) {
+        if name.is_empty() || name.contains('/') {
+            return Err(ReadError::NotFound);
+        }
+        return match crate::automation_tools::describe_flow(api, name).await {
+            Ok(Some(described)) => Ok(contents(uri, JSON, described.to_string())),
+            Ok(None) => Err(ReadError::NotFound),
+            Err(ApiError::Api { status, .. }) if status.is_client_error() => {
+                Err(ReadError::NotFound)
+            }
+            Err(error) => Err(ReadError::Platform(error)),
+        };
     }
     let segment = |prefix: &str| {
         uri.strip_prefix(prefix)
@@ -229,10 +259,11 @@ mod tests {
                 "list-views",
                 "menus",
                 "flows",
-                "packages"
+                "packages",
+                "automation"
             ]
         );
-        assert_eq!(docs().len(), 9);
+        assert_eq!(docs().len(), 10);
         // Spec p5/15 C15: each configuration doc names the config types it covers and points to
         // describe_config_type for the schema.
         for topic in [
@@ -271,11 +302,13 @@ mod tests {
                 "kn://docs/list-views",
                 "kn://docs/menus",
                 "kn://docs/flows",
-                "kn://docs/packages"
+                "kn://docs/packages",
+                "kn://docs/automation"
             ]
         );
         assert_eq!(templates()[0]["uriTemplate"], COLLECTION_TEMPLATE);
         assert_eq!(templates()[1]["uriTemplate"], CONFIG_TYPE_TEMPLATE);
+        assert_eq!(templates()[2]["uriTemplate"], FLOW_TEMPLATE);
     }
 
     async fn read_as(uri: &str, fake: &Fake, max_collections: usize) -> Result<Value, ReadError> {
@@ -380,5 +413,34 @@ mod tests {
         let sent = fake.requests.lock().unwrap().clone();
         assert_eq!(sent[0].segments, ["collection-definitions", "orders"]);
         assert_eq!(sent.len(), 3);
+    }
+
+    /// Spec p5/16 C11: a flow the caller cannot read (the platform's `403`, or no row) is `-32002`,
+    /// as an unknown name is; a readable one is `describe_flow`'s answer.
+    #[tokio::test]
+    async fn an_unreadable_flow_is_32002() {
+        let fake = Fake::new(vec![
+            Err(ApiError::Api {
+                status: StatusCode::FORBIDDEN,
+                errors: Vec::new(),
+            }),
+            Ok(json!({"data": []})),
+            Ok(
+                json!({"data": [{"type": "flows", "id": "f-1", "attributes": {
+                "name": "alpha", "trigger": {"type": "manual"}, "inputSchema": {"type": "object"}}}]}),
+            ),
+        ]);
+        assert_eq!(
+            read_as("kn://flows/alpha", &fake, 500).await,
+            Err(ReadError::NotFound)
+        );
+        assert_eq!(
+            read_as("kn://flows/theirs", &fake, 500).await,
+            Err(ReadError::NotFound)
+        );
+        let read = read_as("kn://flows/alpha", &fake, 500).await.unwrap();
+        let text = read["contents"][0]["text"].as_str().unwrap();
+        assert!(text.contains("\"inputSchema\""), "{text}");
+        assert!(!text.contains("definition"), "{text}");
     }
 }

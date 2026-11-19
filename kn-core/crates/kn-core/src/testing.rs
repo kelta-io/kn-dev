@@ -360,12 +360,23 @@ pub(crate) fn tenant_native_module(version: &str) -> core_modules::seed::SeedMod
             "description": "Call the assistant's routes", "category": "Integration & API", "sortOrder": 10,
             "setupGrade": false, "platformOnly": false, "dataActions": [] }]),
         ),
+        // Kn-dev spec p5/16 C1: a native action users holding the permission may call directly.
+        records(
+            "flow-tools",
+            json!([{ "key": TENANT_NATIVE_MODULE_ACTION, "displayName": "Summarize", "kind": "module",
+            "owner": format!("module:{id}"), "description": "Summarizes a text",
+            "inputSchema": { "type": "object", "additionalProperties": false, "required": ["text"],
+                "properties": { "text": { "type": "string" } } },
+            "outputSchema": { "type": "object" }, "errors": ["Assist.TooLong"], "idempotent": true }]),
+        ),
     ];
     let package = serde_json::to_vec(&json!({ "formatVersion": 1, "files": files })).unwrap_or_default();
     let manifest = serde_json::to_vec(&json!({
         "protocolVersion": 2, "id": id, "version": version, "name": "Assistant", "tier": "tenant",
         "package": { "path": core_modules::seed::PACKAGE_FILE, "sha256": core_modules::sha256_hex(&package) },
         "permissions": { "delegated": { "objects": [{ "collection": "users", "actions": ["read"] }] } },
+        "actions": [{ "key": "summarize", "runtime": "native", "direct": true,
+            "permission": TENANT_NATIVE_MODULE_PERMISSION, "timeoutMs": 5000 }],
     }))
     .unwrap_or_default();
     core_modules::seed::check(id, bytes::Bytes::from(manifest), bytes::Bytes::from(package))
@@ -376,6 +387,8 @@ pub(crate) fn tenant_native_module(version: &str) -> core_modules::seed::SeedMod
 pub(crate) const TENANT_NATIVE_MODULE: &str = "acme-assist";
 /// The permission its routes need.
 pub(crate) const TENANT_NATIVE_MODULE_PERMISSION: &str = "ACME_ASSIST__USE";
+/// Its direct native action's tool key (kn-dev spec p5/16 C1).
+pub(crate) const TENANT_NATIVE_MODULE_ACTION: &str = "acme-assist.summarize";
 
 /// [`tenant_native_module`]'s seeder at `versions`: its migrate step, as kn-notify's registers
 /// kn-notify; a version it no longer seeds is withdrawn.

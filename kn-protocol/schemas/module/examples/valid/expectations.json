@@ -34,5 +34,8 @@
   },
   "with-delegated-user-collections": {
     "source": "fetched"
+  },
+  "actions-direct": {
+    "source": "fetched"
   }
 }

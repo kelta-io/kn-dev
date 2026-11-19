@@ -528,7 +528,7 @@ host allow-list separate from the SSRF guard, breaker → `DEGRADED`, UI pin by 
 | Permissions + seeds | `permissions.defines[]` (new system permissions), `profileTemplates[]` |
 | Catalog entries | one `catalogs` block: `fieldTypes[]`, `quotas[]`, `jobTypes[]`, `eventTypes[]`, `auditEvents[]`, `credentialTypes[]`, `messageTemplates[]`, `promptTemplates[]`, `providers[]`, `components[]` — the module joins the same catalogs core uses (storage types stay closed) |
 | Settings | `settingDefinitions[]` with schema, default and allowed scopes; values sent on every invocation (replaces v1's single per-install `settings` object) |
-| MCP exposure | `actions[].mcp: true` → `kn-mcp` exposes it under the caller's permissions |
+| Direct calls | `actions[].direct: true` (with an own `permission`) → any client calls it through `POST /api/module-action-calls`, and `kn-mcp` exposes it as a tool under the caller's permissions (spec p5/16 D1) |
 | Streaming routes | SSE responses and WebSocket upgrades through edge |
 | Realtime from modules | `channels[] {name, authorize}` + `POST /api/modules/self/realtime` |
 | Legacy mounts | `routes[].mount: "<path>"` only for a path in the external contract (Guiding rule 1), for example an inbound webhook URL; collision-checked and granted per module by the platform admin. With no compatibility since 2026-11-02 there is no such path: revisit before Phase 4 |

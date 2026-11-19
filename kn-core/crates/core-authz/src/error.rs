@@ -242,6 +242,7 @@ impl From<WriteError> for ApiError {
                 Self::new(status, "ROLLUP_OVERFLOW", "The rollup value does not fit its field").with_meta(meta)
             }
             WriteError::Conflict { code, detail, meta } => Self::new(status, code, detail).with_meta(meta),
+            WriteError::Denied { detail, meta } => Self::new(status, "FORBIDDEN", detail).with_meta(meta),
             e if e.is_busy() => Self::busy(&e),
             e if status.is_server_error() => Self::internal(&e),
             e => Self::new(status, e.code(), e.to_string()),

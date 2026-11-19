@@ -470,6 +470,39 @@
       "maxBodyBytes": 4259840
     },
     {
+      "id": "core.module-actions",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-actions/**",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS"
+    },
+    {
+      "id": "core.module-action-calls",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/module-action-calls",
+      "methods": [
+        "POST"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "timeouts": {
+        "readMs": 125000
+      },
+      "maxBodyBytes": 4194304
+    },
+    {
       "id": "core.modules.jwks",
       "base": "root",
       "tenant": false,

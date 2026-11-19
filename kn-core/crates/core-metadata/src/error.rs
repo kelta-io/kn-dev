@@ -57,6 +57,15 @@ pub enum WriteError {
     /// `403` `FORBIDDEN` (C23).
     #[error("{0}")]
     Forbidden(String),
+    /// `403` `FORBIDDEN` with `meta` (kn-dev spec p5/16 C8: `meta.reason` `delegatedTestRun`,
+    /// `delegatedRetry`): a write a rule closes to this writer, with why.
+    #[error("{detail}")]
+    Denied {
+        /// The detail.
+        detail: String,
+        /// The error's `meta`.
+        meta: Map<String, Value>,
+    },
     /// `405` `METHOD_NOT_ALLOWED`: the collection takes no such write from this writer (kn-dev
     /// spec p3/11 C13: no `DELETE` of an approval row, no `POST` of an assignment). The method.
     #[error("{0} is not allowed")]
@@ -157,7 +166,10 @@ impl WriteError {
     /// The HTTP status.
     pub fn status(&self) -> u16 {
         match self {
-            WriteError::ReadOnly(_) | WriteError::Forbidden(_) | WriteError::Refused { .. } => 403,
+            WriteError::ReadOnly(_)
+            | WriteError::Forbidden(_)
+            | WriteError::Denied { .. }
+            | WriteError::Refused { .. } => 403,
             WriteError::Validation(_) => 400,
             WriteError::MethodNotAllowed(_) => 405,
             WriteError::View { status, .. } => *status,
@@ -190,7 +202,7 @@ impl WriteError {
     pub fn code(&self) -> &'static str {
         match self {
             WriteError::ReadOnly(_) => "READ_ONLY_COLLECTION",
-            WriteError::Forbidden(_) => "FORBIDDEN",
+            WriteError::Forbidden(_) | WriteError::Denied { .. } => "FORBIDDEN",
             WriteError::MethodNotAllowed(_) => "METHOD_NOT_ALLOWED",
             WriteError::Validation(_) => "VALIDATION_FAILED",
             WriteError::View { .. } => "VIEW_INVALID",

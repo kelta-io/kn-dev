@@ -1,0 +1,102 @@
+# The caller's view of module actions it may call directly (kn-dev spec p5/16 C3). Documents are
+# `schemas/jsonapi/document.schema.json`; codes are in `errors.yaml`. The call itself is
+# `openapi/core/module-action-calls.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next module actions
+  version: 1.0.0
+  description: |-
+    The direct actions (manifest `actions[].direct: true`, kn-dev spec p5/16 C1) of the tenant's `active` installs that the request may call: for a request that is not delegated, the caller holds the action's `permission`; for a delegated one, `core_authz::delegated::may_call_direct` decides (both sides, C6). Read per request in one transaction from the install rows, their installed versions and the `flow-tools` rows; nothing is cached, so a disabled install or a revoked permission holds for the next request on every replica. An action the caller may not call is absent from the list and `404` by id, the answer of an unknown id. A `service` principal or a connected app is `403 FORBIDDEN`. Writes are `405`.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/module-actions:
+    get:
+      operationId: listModuleActions
+      x-kn-caller: member
+      summary: The direct module actions the caller may call, ordered by id.
+      description: Route `core.module-actions`. `filter[module]` narrows by module id. `page[size]` defaults to 100 and is clamped to 1–200; `page[number]` from 1.
+      parameters:
+      - name: filter[module]
+        in: query
+        required: false
+        schema:
+          type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - name: page[size]
+        in: query
+        required: false
+        description: Default 100, clamped to 1–200. Unparsable is the default.
+        schema: { type: string, default: '100' }
+      responses:
+        '200':
+          description: A page of module actions.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/modules/module-actions.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/module-actions/{id}:
+    get:
+      operationId: getModuleAction
+      x-kn-caller: member
+      summary: One direct module action the caller may call.
+      description: Route `core.module-actions`. An unknown id, a non-direct action, an inactive install's action and an action the caller may not call are the same `404 NOT_FOUND`.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 200
+      responses:
+        '200':
+          description: The action.
+          headers:
+            X-Request-Id:
+              $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/modules/module-actions.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable

@@ -369,6 +369,15 @@ fn profiles() -> CollectionSpec {
                 field("delegatedUserCollections", "JSON").system_maintained().describe(
                     "On a delegation profile: the record actions its module may use for a caller on every collection that is not a system collection, including collections created later (permissions.delegated.userCollections). Null otherwise; only its module changes it.",
                 ),
+                // Kn-dev spec p5/16 C6: a delegation profile passes the permission check of every
+                // direct module action whose permission is delegation-grantable. It never enters
+                // the profile's permissions.
+                field("delegatedDirectActions", "BOOLEAN")
+                    .system_maintained()
+                    .default_value(json!(false))
+                    .describe(
+                        "On a delegation profile: whether its module may call, for a caller, every module action whose module lets users call it directly and whose permission is delegation-grantable, never one the caller may not call (permissions.delegated.directActions). Only its module changes it.",
+                    ),
             ],
         )
     }

@@ -125,6 +125,7 @@ fn answer_mapping() {
 
 fn action(timeout_ms: u64, max_duration: Option<u64>) -> Action {
     Action {
+        direct: false,
         key: "sync-order".to_owned(),
         runtime: "http".to_owned(),
         timeout_ms,
@@ -193,6 +194,7 @@ fn the_body_matches_action_call_v1() {
             "callId",
             "visitId",
             "action",
+            "direct",
             "runId",
             "flowId",
             "step",
@@ -206,6 +208,7 @@ fn the_body_matches_action_call_v1() {
     assert_eq!(sent["callId"], json!(call.call_id));
     assert_eq!(sent["visitId"], json!(entry().visit_id));
     assert_eq!(sent["action"], json!("sync-order"));
+    assert_eq!(sent["direct"], json!(false));
     assert_eq!(sent["step"], json!("Sync"));
     assert_eq!(sent["attempt"], json!(2));
     // The record is its identifier, never its attributes; the tenant and the install are the
@@ -302,4 +305,217 @@ fn absent_timeouts_take_the_actions_bounds() {
     let sync_action = action(90_500, None);
     assert_eq!(task_seconds(&with(None, None), &sync_action), 91);
     assert_eq!(task_seconds(&with(Some(10), Some(20)), &sync_action), 10);
+}
+
+/// The kn-protocol `action-call.v1` schema, read in place.
+fn action_call_schema() -> jsonschema::Validator {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/modules/action-call.v1.schema.json");
+    let mut schema: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    // The one reference into another file, the manifest's `key` pattern, is not under test here.
+    schema["properties"]["action"] = json!({"type": "string"});
+    jsonschema::draft202012::options()
+        .should_validate_formats(true)
+        .build(&schema)
+        .unwrap()
+}
+
+/// Kn-dev spec p5/16 C2: a direct call's body has no run, flow or step, is `direct: true` with
+/// attempt 1 and no task, and both a flow's and a direct body pass kn-protocol `action-call.v1`;
+/// on a delegated call the assertion's caller names the acting install (`via`).
+#[test]
+fn direct_body_matches_action_call_v1() {
+    let schema = action_call_schema();
+    let call_id = Uuid::now_v7();
+    let parameters = json!({"orderId": "A-17"});
+    let sent = direct_body(
+        call_id,
+        &action(30_000, None),
+        Some(("orders", "0193f59f-7000-7000-8000-000000000001")),
+        &parameters,
+        &json!({}),
+        Duration::from_millis(1500),
+    );
+    let keys: Vec<&str> = sent.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        [
+            "callId",
+            "visitId",
+            "action",
+            "direct",
+            "runId",
+            "flowId",
+            "step",
+            "attempt",
+            "record",
+            "parameters",
+            "settings",
+            "timeoutMs"
+        ]
+    );
+    assert_eq!(sent["direct"], json!(true));
+    assert_eq!(
+        (&sent["runId"], &sent["flowId"], &sent["step"]),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+    assert_eq!(sent["attempt"], json!(1));
+    assert_eq!(sent["visitId"], json!(call_id));
+    assert!(sent.get("task").is_none());
+    let errors: Vec<String> = schema.iter_errors(&sent).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let without_record = direct_body(
+        call_id,
+        &action(30_000, None),
+        None,
+        &parameters,
+        &json!({}),
+        Duration::from_millis(1),
+    );
+    assert_eq!(without_record["record"], Value::Null);
+    assert!(schema.is_valid(&without_record));
+    // A direct body that named a run would not pass.
+    let mut wrong = sent.clone();
+    wrong["runId"] = json!(Uuid::now_v7());
+    assert!(!schema.is_valid(&wrong));
+
+    // The flow's body passes too, as `direct: false`.
+    let scope = TenantScope::new(
+        TenantId::from_uuid(Uuid::now_v7()).unwrap(),
+        SchemaName::parse("tenant_actions").unwrap(),
+    );
+    let call = ToolCall {
+        tenant: &scope,
+        run_id: Uuid::now_v7(),
+        step_id: Uuid::now_v7(),
+        call_id: Uuid::now_v7(),
+        flow_id: Some(Uuid::now_v7()),
+        record: None,
+        deadline: tokio::time::Instant::now(),
+        root_run_id: Uuid::now_v7(),
+        actor: None,
+        actor_via: None,
+        parameters: &parameters,
+        written: None,
+    };
+    let mut entry = entry();
+    entry.visit_id = Uuid::now_v7();
+    let flow = body(
+        &entry,
+        &action(30_000, None),
+        &call,
+        &json!({}),
+        Duration::from_millis(1500),
+        None,
+    );
+    let errors: Vec<String> = schema.iter_errors(&flow).map(|e| e.to_string()).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+
+    // The delegated caller's `via`.
+    let principal = Uuid::now_v7();
+    let caller = crate::direct::caller_claim(Uuid::now_v7(), "INTERNAL", Some(principal));
+    assert_eq!(
+        serde_json::to_value(&caller).unwrap()["via"],
+        json!({"type": "module", "userId": principal.to_string()})
+    );
+    let own = crate::direct::caller_claim(Uuid::now_v7(), "INTERNAL", None);
+    assert!(serde_json::to_value(&own).unwrap().get("via").is_none());
+    assert!(own.source.is_none());
+}
+
+/// Kn-dev spec p5/16 C5: every row of the direct call's answer mapping.
+#[test]
+fn direct_answer_mapping() {
+    let entry = entry();
+    assert_eq!(
+        direct_answer(&entry, &answered(200, r#"{"output": {"rows": 42}}"#)),
+        Ok(DirectOutcome::Output(json!({"rows": 42})))
+    );
+    assert_eq!(
+        direct_answer(
+            &entry,
+            &answered(200, r#"{"error": {"name": "Orders.NotFound", "cause": "no A-17"}}"#)
+        ),
+        Ok(DirectOutcome::Error {
+            name: "Orders.NotFound".into(),
+            cause: Some("no A-17".into())
+        })
+    );
+    assert_eq!(
+        direct_answer(&entry, &answered(200, r#"{"error": {"name": "Orders.NotFound"}}"#)),
+        Ok(DirectOutcome::Error {
+            name: "Orders.NotFound".into(),
+            cause: None
+        })
+    );
+    let invalid = |reason| DirectFailure::Invalid {
+        status: None,
+        reason: Some(reason),
+    };
+    // The deadline, the module unreachable, the module's outage statuses.
+    assert_eq!(
+        direct_answer(&entry, &Err(CallError::Egress(EgressError::Timeout))),
+        Err(DirectFailure::Timeout)
+    );
+    for error in [
+        CallError::Egress(EgressError::Unreachable),
+        CallError::Token,
+        CallError::Signing,
+        CallError::Invalid,
+    ] {
+        assert_eq!(
+            direct_answer(&entry, &Err(error)),
+            Err(DirectFailure::Unavailable("unreachable")),
+            "{error:?}"
+        );
+    }
+    for status in [502, 503, 504] {
+        assert_eq!(
+            direct_answer(&entry, &answered(status, "")),
+            Err(DirectFailure::Unavailable("module-status"))
+        );
+    }
+    // Every other status, by its status.
+    for status in [201, 204, 400, 404, 409, 500] {
+        assert_eq!(
+            direct_answer(&entry, &answered(status, r#"{"output": {}}"#)),
+            Err(DirectFailure::Invalid {
+                status: Some(status),
+                reason: None
+            })
+        );
+    }
+    // A `202`, a body of neither shape, an output outside the schema, an unlisted error name, an
+    // answer past the cap.
+    assert_eq!(direct_answer(&entry, &answered(202, "")), Err(invalid("accepted")));
+    for body in [
+        "not json",
+        "[]",
+        r#"{"output": {"rows": 1}, "error": {"name": "Orders.NotFound"}}"#,
+        r#"{"output": 1}"#,
+        r#"{"output": {"rows": 1}, "extra": true}"#,
+        r#"{"error": {"cause": "no name"}}"#,
+        "{}",
+    ] {
+        assert_eq!(
+            direct_answer(&entry, &answered(200, body)),
+            Err(invalid("shape")),
+            "{body}"
+        );
+    }
+    assert_eq!(
+        direct_answer(&entry, &answered(200, r#"{"output": {"rows": -1}}"#)),
+        Err(invalid("output"))
+    );
+    assert_eq!(
+        direct_answer(&entry, &answered(200, r#"{"error": {"name": "Orders.Other"}}"#)),
+        Err(invalid("error-name"))
+    );
+    assert_eq!(
+        direct_answer(&entry, &Err(CallError::Egress(EgressError::TooLarge))),
+        Err(invalid("too-large"))
+    );
+    // A cause or body is never part of a failure.
+    let failure = direct_answer(&entry, &answered(400, "secret-body")).unwrap_err();
+    assert!(!format!("{failure:?}").contains("secret"));
 }

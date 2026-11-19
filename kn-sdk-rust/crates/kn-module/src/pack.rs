@@ -945,6 +945,7 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
     if let Some(delegated) = permissions.get("delegated") {
         grant_set_problems(delegated, "/permissions/delegated", &mut out);
     }
+    direct_action_problems(manifest, id, &mut out);
     let components: Vec<&Value> = list(manifest, "wasmComponents")
         .iter()
         .filter_map(|c| c.get("key"))
@@ -994,6 +995,44 @@ fn cross_references(manifest: &Value) -> Vec<Problem> {
         }
     }
     out
+}
+
+/// Kn-dev spec p5/16 C1: a direct action names a permission in the module's own namespace
+/// (`<ID>__…`, the id upper-cased with `-` as `_`) and is not async. Whether its package declares
+/// that permission is kn-core's check at fetch and seed, which reads the package.
+fn direct_action_problems(manifest: &Value, id: &str, out: &mut Vec<Problem>) {
+    let prefix = format!("{}__", id.to_ascii_uppercase().replace('-', "_"));
+    for (i, action) in list(manifest, "actions").iter().enumerate() {
+        if action.get("direct").and_then(Value::as_bool) != Some(true) {
+            continue;
+        }
+        let pointer = format!("/actions/{i}/direct");
+        match action.get("permission").and_then(Value::as_str) {
+            None => out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("directNeedsPermission"),
+                pointer.clone(),
+                "a direct action declares `permission`",
+            )),
+            Some(permission) if !(permission.starts_with(&prefix) && permission.len() > prefix.len()) => {
+                out.push(Problem::manifest(
+                    Code::InvalidManifest,
+                    Some("directNeedsOwnPermission"),
+                    pointer.clone(),
+                    "a direct action's permission is one of the module's own",
+                ));
+            }
+            Some(_) => {}
+        }
+        if action.get("async").is_some() {
+            out.push(Problem::manifest(
+                Code::InvalidManifest,
+                Some("directNotAsync"),
+                pointer,
+                "a direct action is not async",
+            ));
+        }
+    }
 }
 
 /// A `platform`- or `tenant`-tier version whose every capability is `runtime: native` (kn-dev spec

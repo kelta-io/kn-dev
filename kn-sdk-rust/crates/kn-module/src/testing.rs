@@ -2184,6 +2184,7 @@ mod tests {
             sub: Uuid::new_v4().to_string(),
             user_type: "INTERNAL".to_owned(),
             source: None,
+            via: None,
         };
         let call = SignedCall::new(Method::POST, "/actions/echo")
             .query("b=2&a=1")

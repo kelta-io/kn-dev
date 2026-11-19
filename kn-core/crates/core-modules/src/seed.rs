@@ -240,10 +240,16 @@ pub fn check_with_files(
         usize::MAX,
     )
     .map_err(|problem| vec![at(format!("{PACKAGE_FILE}: {}", problem.detail()))])?;
-    let problems: Vec<String> = route_problems(&manifest, checked.routes.as_ref())
+    let mut problems: Vec<String> = route_problems(&manifest, checked.routes.as_ref())
         .into_iter()
         .map(at)
         .collect();
+    // Kn-dev spec p5/16 C1: a direct action's permission is one its own package declares.
+    problems.extend(
+        manifest::direct_package_problems(&manifest.document, &checked.permission_names())
+            .iter()
+            .map(|p| at(format!("{} at {}: {}", p.code(), p.pointer(), p.detail()))),
+    );
     if !problems.is_empty() {
         return Err(problems);
     }

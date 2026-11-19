@@ -869,6 +869,64 @@ it: the tests use the generic fixture `testing::tenant_native_module`.
   `POST` holds one for the second or less its answer is open, so a tenant's cap bounds its
   concurrent MCP requests too.
 
+## Direct action calls (kn-dev spec p5/16 C1–C7)
+
+A module may mark an action `direct` (`manifest.v2` `actions[].direct`): a user who holds the
+action's permission may then call it outside any flow. The flow engine is unchanged: a direct
+action still runs from flows. Source: `core_modules::direct` (**security path**).
+
+- **Manifest checks** (C1, `core_modules::manifest::direct_problems`, the SDK's `pack` and
+  kn-protocol's `module-manifest.mjs`): a direct action declares a `permission` in the module's own
+  namespace (`directNeedsPermission`, `directNeedsOwnPermission`) and is not `async`
+  (`directNotAsync`), all `INVALID_MANIFEST` at `/actions/<n>/direct`. At fetch and seed
+  (`manifest::direct_package_problems`) the permission must also be one the package's
+  `records/permissions.json` declares. So no direct action is gated by `API_ACCESS` or a core
+  permission.
+- **Consent** (C1, C6): the action capability gains `direct: true` and the disclosure
+  `contributors::actions::direct_disclosure`; a native direct action is listed too. Turning
+  `direct` on or changing a direct action's permission widens (`plan::widened`); turning it off
+  alone narrows. `permissions.delegated.directActions` is listed as
+  `{kind: "directActions", dataWide: true, disclosure}`, widens (kind `system`, pointer
+  `/permissions/delegated/directActions`) and is stored as the delegation profile's
+  `delegatedDirectActions` (migration `0102`). Every delegated consent carries
+  `consent.delegated.disclosure` (approvals).
+- **`GET /{slug}/api/module-actions`** and **`…/{id}`** (C3, edge route `core.module-actions`):
+  `direct::callable` reads, in one `TenantTx`, the tenant's `active` installs, their installed
+  versions' direct actions and the `flow-tools` rows they own, and keeps the ones
+  `AuthzState::may_call_direct` admits. Ordered by id; `filter[module]`; `page[size]` 100 by
+  default, at most 200. An action the request may not call is absent and `404` by id. A service
+  principal or connected app is `403`.
+- **`POST /{slug}/api/module-action-calls`** (C4, edge route `core.module-action-calls`,
+  `readMs` 125000, `maxBodyBytes` 4194304). Checks, in order: (1) a user (`direct::user`); (2) the
+  rate (`direct::take_rate`): the action's module prefix names the install, then one call of the
+  caller's budget (`installs::store::take_caller_budget`, table `tenant_module_caller_budget`,
+  `modules.actions.max-direct-calls-per-minute`) and, once that passed, of the install's
+  (`Budget::DirectCall`, `tenant_module_budget.direct_calls`,
+  `modules.actions.max-direct-calls-per-minute-per-install`); (3) the body (`direct::parse`,
+  `parameters` at most `modules.actions.max-response-bytes`); (4) the action is a direct action of
+  the install that `may_call_direct` admits, with its row, else `404` at
+  `/data/attributes/action`; (5) the install is `active`, else `409 MODULE_NOT_ACTIVE`; (6)
+  `parameters` against the row's `inputSchema`; (7) the named `record` read as the caller
+  (`core_api::records::get_with`), else `404` at `/data/relationships/record`; (8) admission.
+- **The call** (C2, C4): `actions::direct_body` (`direct: true`, no run, `visitId` the call id),
+  signed with `CallKind::Action` and the install's principal token; `caller` is
+  `direct::caller_claim` (the user, `via` the acting install's principal on a delegated request).
+  An `http` install goes through `CallClient::send`, a native install through
+  `CallClient::send_native` at its native address. The deadline is the least of the action's and
+  the body's `timeoutMs`, plus an outer timer. `direct::call_id` is the UUIDv5 (namespace
+  `a72e0767-…`) of the install, the caller, the action and the `idempotencyKey`, else a UUIDv7.
+- **The answer** (C5, `actions::direct_answer`): `201` `module-action-calls`, not stored,
+  `Cache-Control: no-store`. `504 MODULE_TIMEOUT`, `503 MODULE_UNAVAILABLE` (`unreachable`,
+  `module-status`, `degraded`, `not-deployed`) and `502 MODULE_RESPONSE_INVALID` (`meta.status` or
+  `meta.reason`: `accepted`, `shape`, `output`, `error-name`, `too-large`). An `http` install's
+  breaker counts the call; a native install has none. Every call that reached the module writes
+  the audit event `module-action.called` (details `tenantModule`, `outcome`, `errorName`,
+  `durationMs`; never the parameters or the output), and counts
+  `kn.module.action_calls{caller="direct", outcome}` (`refused` for a refusal before the call).
+- **Settings** (C7; platform scope, guard settings): `modules.actions.max-direct-calls-per-minute`
+  (1–6000, default 60) and `modules.actions.max-direct-calls-per-minute-per-install` (1–60000,
+  default 600).
+
 ## Module UI (kn-dev spec p4/08)
 
 A registered (platform registry) version may ship a UI bundle: blocks and record actions the

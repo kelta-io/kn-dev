@@ -142,6 +142,16 @@ const TAKE_HEALTH_CHECK: &str = take_budget!("health_checks", "health_checks_sta
 const TAKE_CREDENTIAL_READ: &str = take_budget!("credential_reads", "credential_reads_started_at");
 const TAKE_EVENT_PUBLISH: &str = take_budget!("events_published", "events_published_started_at");
 const TAKE_PORT_CALL: &str = take_budget!("port_calls", "port_calls_started_at");
+const TAKE_DIRECT_CALL: &str = take_budget!("direct_calls", "direct_calls_started_at");
+/// Kn-dev spec p5/16 C4 (2): one row per install and caller, counted as the install budgets are.
+const TAKE_CALLER_DIRECT_CALL: &str = "INSERT INTO tenant_module_caller_budget \
+     (tenant_id, tenant_module_id, caller_id, direct_calls) VALUES ($1, $2, $3, 1) \
+     ON CONFLICT (tenant_id, tenant_module_id, caller_id) DO UPDATE SET \
+     direct_calls = CASE WHEN tenant_module_caller_budget.direct_calls_started_at <= now() - interval '60 seconds' \
+     THEN 1 ELSE tenant_module_caller_budget.direct_calls + 1 END, \
+     direct_calls_started_at = CASE WHEN tenant_module_caller_budget.direct_calls_started_at \
+     <= now() - interval '60 seconds' THEN now() ELSE tenant_module_caller_budget.direct_calls_started_at END \
+     RETURNING direct_calls, EXTRACT(EPOCH FROM (now() - direct_calls_started_at))::float8";
 const SET_SETTINGS: &str = "UPDATE tenant_module SET settings = $3, updated_at = now(), updated_by = $4 \
      WHERE tenant_id = $1 AND id = $2";
 const SET_DEFINITIONS: &str = "UPDATE tenant_module SET setting_defaults = $3, settings = $4, updated_at = now() \
@@ -172,6 +182,9 @@ pub enum Budget {
     EventPublish,
     /// Port calls (`modules.ports.max-calls-per-minute`, kn-dev spec p4/07 C8).
     PortCall,
+    /// Direct action calls of all callers (`modules.actions.max-direct-calls-per-minute-per-install`,
+    /// kn-dev spec p5/16 C4 (2)).
+    DirectCall,
 }
 
 /// Takes one request of the install's `kind` budget, `max` per minute (kn-dev spec p4/04 C24, C32);
@@ -192,18 +205,45 @@ pub async fn take_budget(
         Budget::CredentialRead => TAKE_CREDENTIAL_READ,
         Budget::EventPublish => TAKE_EVENT_PUBLISH,
         Budget::PortCall => TAKE_PORT_CALL,
+        Budget::DirectCall => TAKE_DIRECT_CALL,
     };
     let (count, elapsed): (i32, f64) = sqlx::query_as(sql)
         .bind(tenant)
         .bind(install)
         .fetch_one(tx.conn())
         .await?;
+    Ok(spent(count, elapsed, max))
+}
+
+/// Takes one direct action call of `caller`'s budget at `install`, `max` per minute (kn-dev spec
+/// p5/16 C4 (2)); `Err(seconds)` until the window ends when it is spent. One statement, so two
+/// replicas share the count.
+///
+/// # Errors
+/// The query's.
+pub async fn take_caller_budget(
+    tx: &mut TenantTx<'_>,
+    install: Uuid,
+    caller: Uuid,
+    max: u64,
+) -> Result<Result<(), u32>, sqlx::Error> {
+    let tenant = tx.tenant().as_uuid();
+    let (count, elapsed): (i32, f64) = sqlx::query_as(TAKE_CALLER_DIRECT_CALL)
+        .bind(tenant)
+        .bind(install)
+        .bind(caller)
+        .fetch_one(tx.conn())
+        .await?;
+    Ok(spent(count, elapsed, max))
+}
+
+fn spent(count: i32, elapsed: f64, max: u64) -> Result<(), u32> {
     if u64::try_from(count).unwrap_or(u64::MAX) <= max {
-        return Ok(Ok(()));
+        return Ok(());
     }
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // 1..=60
     let left = (60.0 - elapsed).ceil().clamp(1.0, 60.0) as u32;
-    Ok(Err(left))
+    Err(left)
 }
 
 /// Replaces the install's own setting values (kn-dev spec p4/04 C20).

@@ -92,6 +92,7 @@ fn world() -> World {
             hidden_fields: BTreeSet::new(),
             read_only_fields: BTreeSet::new(),
             user_collections: Crud::default(),
+            direct_actions: std::collections::BTreeSet::new(),
         },
     )]);
     World {

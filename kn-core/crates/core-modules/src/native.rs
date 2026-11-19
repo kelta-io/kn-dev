@@ -386,7 +386,7 @@ impl NativeClient {
 /// Sends one prepared native request on `http` (no redirect, its connect timeout) and reads the
 /// answer within `limits`: the whole exchange ends at `limits.total`, and an answer over
 /// `limits.max_body` is [`EgressError::TooLarge`].
-async fn exchange(
+pub(crate) async fn exchange(
     http: &reqwest::Client,
     method: Method,
     url: &str,

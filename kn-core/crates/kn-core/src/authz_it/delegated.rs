@@ -770,3 +770,207 @@ async fn a_delegated_merge_plan_ignores_unreadable_unnamed_types(pool: PgPoolOpt
     let (status, refused) = f.agent_plan(via, named).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
 }
+
+/// A module that may use `delegated` for a caller, as module `id`.
+fn acting_as(id: &'static str, delegated: Value) -> Version<'static> {
+    Version {
+        id,
+        ..acting(delegated)
+    }
+}
+
+/// The flow-run launch of `flow`, with `attributes`.
+fn launch_of(flow: &str, attributes: Value) -> Value {
+    json!({"data": {"type": "flow-runs", "attributes": attributes,
+        "relationships": {"flow": {"data": {"type": "flows", "id": flow}}}}})
+}
+
+/// An active manual flow of tenant b whose run waits `seconds`, then succeeds: its id.
+async fn waiting_flow(h: &Harness, name: &str, seconds: u64) -> String {
+    let definition = json!({"startAt": "Wait", "states": {
+        "Wait": {"type": "wait", "seconds": seconds, "next": "Done"},
+        "Done": {"type": "succeed"}}});
+    let flow = json!({"name": name, "displayName": name, "trigger": {"type": "manual", "config": {}},
+        "definition": definition, "active": true});
+    let (status, body) = h.post(&h.b, h.b.admin, "flows", flow).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// The delegated grant a launch needs (kn-dev spec p5/16 C8): `MANAGE_WORKFLOWS`, and `users`
+/// read for the run's identity.
+fn launches() -> Value {
+    json!({"system": ["MANAGE_WORKFLOWS"], "objects": [{ "collection": "users", "actions": ["read"] }]})
+}
+
+/// Kn-dev spec p5/16 C8 (spec p3/11 C13): `approval-requests` declares no permission list, so a
+/// delegated submit needs no grant on it: only the record's `edit`, which a submit needs on both
+/// sides (spec p3/11 C3 (1)).
+#[sqlx::test(migrations = false)]
+async fn a_delegated_submit_needs_no_grant(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    widgets(&f.h).await;
+    let (_, via) = f
+        .acting_install(&acting(json!({
+            "objects": [
+                { "collection": "users", "actions": ["read"] },
+                { "collection": WIDGETS, "actions": ["read", "edit"] }
+            ]
+        })))
+        .await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    h.user(&h.b, "approver@tenant-b.example.com", "System Administrator")
+        .await;
+    let process = json!({"name": "review", "displayName": "Review", "collection": WIDGETS,
+        "steps": [{"name": "review", "approvers": [{"user": "approver@tenant-b.example.com"}]}]});
+    let (status, body) = h.post(&h.b, admin, "approval-processes", process).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = h.post(&h.b, admin, WIDGETS, json!({"label": "one"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let record = resource_id(&body);
+    let submit = json!({"data": {"type": "approval-requests", "attributes": {},
+        "relationships": {"record": {"data": {"type": WIDGETS, "id": record}}}}});
+    let path = api_path(&h.b, "approval-requests");
+    let (status, body) = f.delegated(admin, via, Method::POST, &path, Some(submit)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = resource_id(&body);
+    let (status, body) = f
+        .delegated(admin, via, Method::GET, &format!("{path}/{id}"), None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "the caller reads its request: {body}");
+}
+
+/// Kn-dev spec p5/16 C8: a delegated launch needs `MANAGE_WORKFLOWS` on both sides: the
+/// delegation side without it is `403`, and so is a caller without it whose delegation side
+/// holds it; both holding it launch.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_launch_needs_manage_workflows_on_both_sides(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, without) = f
+        .acting_install(&acting_as(
+            "dl-reading",
+            json!({"objects": [{ "collection": "users", "actions": ["read"] }]}),
+        ))
+        .await;
+    let (_, with) = f.acting_install(&acting_as("dl-launching", launches())).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let flow = waiting_flow(h, "launched", 1).await;
+    let member = h.user(&h.b, "member@tenant-b.example.com", "Standard User").await;
+    let runs = api_path(&h.b, "flow-runs");
+    let (status, body) = f
+        .delegated(
+            admin,
+            without,
+            Method::POST,
+            &runs,
+            Some(launch_of(&flow, json!({"input": {}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the delegation side lacks it: {body}");
+    let (status, body) = f
+        .delegated(
+            member,
+            with,
+            Method::POST,
+            &runs,
+            Some(launch_of(&flow, json!({"input": {}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the caller lacks it: {body}");
+    let (status, body) = f
+        .delegated(
+            admin,
+            with,
+            Method::POST,
+            &runs,
+            Some(launch_of(&flow, json!({"input": {}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+/// Kn-dev spec p5/16 C8: a delegated test run is `403 FORBIDDEN` `meta.reason`
+/// `delegatedTestRun` whatever both sides hold; a session's test run starts.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_test_run_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&acting(launches())).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let flow = waiting_flow(h, "tested", 1).await;
+    let runs = api_path(&h.b, "flow-runs");
+    let test = launch_of(&flow, json!({"input": {}, "test": true}));
+    let (status, body) = f.delegated(admin, via, Method::POST, &runs, Some(test.clone())).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert_eq!(body["errors"][0]["meta"]["reason"], json!("delegatedTestRun"), "{body}");
+    let (status, body) = h.call(Method::POST, &runs, &h.b, Some(admin), Some(test)).await;
+    assert_eq!(status, StatusCode::CREATED, "a session's test run: {body}");
+}
+
+/// Kn-dev spec p5/16 C8: a delegated retry is `403 FORBIDDEN` `meta.reason` `delegatedRetry`
+/// whatever both sides hold; a session's retry starts.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_retry_is_403(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&acting(launches())).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let failing = json!({"name": "failing", "displayName": "failing", "trigger": {"type": "manual", "config": {}},
+        "definition": {"startAt": "Stop", "states": {"Stop": {"type": "fail", "error": "Acme.Failed"}}},
+        "active": true});
+    let (status, body) = h.post(&h.b, admin, "flows", failing).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let flow = resource_id(&body);
+    let runs = api_path(&h.b, "flow-runs");
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &runs,
+            &h.b,
+            Some(admin),
+            Some(launch_of(&flow, json!({"input": {}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    let (ended_as, body) = ended(h, &run).await;
+    assert_eq!(ended_as, "FAILED", "{body}");
+    let retry = json!({"data": {"type": "flow-runs", "attributes": {"mode": "full"},
+        "relationships": {"retryOf": {"data": {"type": "flow-runs", "id": run}}}}});
+    let (status, body) = f.delegated(admin, via, Method::POST, &runs, Some(retry.clone())).await;
+    assert_eq!((status, code(&body)), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert_eq!(body["errors"][0]["meta"]["reason"], json!("delegatedRetry"), "{body}");
+    let (status, body) = h.call(Method::POST, &runs, &h.b, Some(admin), Some(retry)).await;
+    assert_eq!(status, StatusCode::CREATED, "a session's retry: {body}");
+}
+
+/// Kn-dev spec p5/16 C8: a delegated cancel stays allowed: it only stops work.
+#[sqlx::test(migrations = false)]
+async fn a_delegated_cancel_is_allowed(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let (_, via) = f.acting_install(&acting(launches())).await;
+    let h = &f.h;
+    let admin = h.b.admin;
+    let flow = waiting_flow(h, "cancelled", 60).await;
+    let runs = api_path(&h.b, "flow-runs");
+    let (status, body) = f
+        .delegated(
+            admin,
+            via,
+            Method::POST,
+            &runs,
+            Some(launch_of(&flow, json!({"input": {}}))),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let run = resource_id(&body);
+    let cancel = json!({"data": {"type": "flow-runs", "id": run, "attributes": {"status": "CANCELLED"}}});
+    let (status, body) = f
+        .delegated(admin, via, Method::PATCH, &format!("{runs}/{run}"), Some(cancel))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (ended_as, body) = ended(h, &run).await;
+    assert_eq!(ended_as, "CANCELLED", "{body}");
+}

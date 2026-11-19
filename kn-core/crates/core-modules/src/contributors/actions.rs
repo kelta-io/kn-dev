@@ -37,6 +37,8 @@ pub struct Action {
     pub max_duration_seconds: Option<u64>,
     /// The permission a run's identity needs (C7).
     pub permission: Option<String>,
+    /// Kn-dev spec p5/16 C1: a user holding `permission` may call it outside any flow.
+    pub direct: bool,
 }
 
 impl Action {
@@ -86,9 +88,17 @@ pub fn declared(manifest: &Value) -> Vec<Action> {
                     .unwrap_or(DEFAULT_TIMEOUT_MS),
                 max_duration_seconds: entry.pointer("/async/maxDurationSeconds").and_then(Value::as_u64),
                 permission: entry.get("permission").and_then(Value::as_str).map(str::to_owned),
+                direct: entry.get("direct").and_then(Value::as_bool) == Some(true),
             })
         })
         .collect()
+}
+
+/// Kn-dev spec p5/16 C1: the consent's disclosure of a direct action that needs `permission`.
+pub fn direct_disclosure(permission: &str) -> String {
+    format!(
+        "Users holding {permission} may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller."
+    )
 }
 
 /// The manifest's action `key`.
@@ -164,7 +174,8 @@ fn row_problems(action: &Action, row: &Map<String, Value>, items: &Items, node: 
 /// package is a declared action's, the timeouts fit, the error names are the module's and a
 /// declared `permission` resolves in `permissions` (the tenant's catalog with the package's own
 /// rows). The consent lists each action. A `native` action (a distribution module's, C9) is
-/// neither checked nor listed here: slice p4/07 moves those.
+/// neither checked nor listed here: slice p4/07 moves those; a direct one is (kn-dev spec p5/16
+/// C1), so its consent discloses who may call it.
 pub fn plan(module_id: &str, manifest: &Value, items: &Items, permissions: &BTreeSet<String>) -> Planned {
     let mut out = Planned::default();
     let owner = format!("module:{module_id}");
@@ -174,7 +185,11 @@ pub fn plan(module_id: &str, manifest: &Value, items: &Items, permissions: &BTre
         .enumerate()
         .map(|(n, action)| (action.tool_key(module_id), (n, action)))
         .collect();
-    for (n, action) in all.iter().enumerate().filter(|(_, a)| a.runtime != "native") {
+    for (n, action) in all
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.runtime != "native" || a.direct)
+    {
         let node = NodeId::new(FLOW_TOOLS, &action.tool_key(module_id));
         let row = items
             .items
@@ -195,14 +210,21 @@ pub fn plan(module_id: &str, manifest: &Value, items: &Items, permissions: &BTre
                 &format!("/actions/{n}/permission"),
             ));
         }
-        out.capabilities.push(json!({
+        let mut capability = json!({
             "kind": "action",
             "key": action.key,
             "runtime": action.runtime,
             "async": action.max_duration_seconds.is_some(),
             "permission": action.permission,
             "timeoutMs": action.timeout_ms,
-        }));
+        });
+        // Kn-dev spec p5/16 C1: only a direct action carries `direct`, so every other action's
+        // consent and digest stay spec p4/04's.
+        if action.direct {
+            capability["direct"] = json!(true);
+            capability["disclosure"] = json!(direct_disclosure(action.permission.as_deref().unwrap_or_default()));
+        }
+        out.capabilities.push(capability);
     }
     for (node, row) in items.items.iter().filter(|(node, _)| node.kind == FLOW_TOOLS) {
         if row.get("kind").and_then(Value::as_str) != Some(KIND) {

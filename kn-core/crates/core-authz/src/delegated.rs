@@ -31,6 +31,7 @@ use core_metadata::{Actor, WriteError};
 use core_model::Collection;
 use serde_json::Value;
 
+use crate::access::CatalogEntry;
 use crate::compiler::{Decision, Input};
 use crate::field_access::{FieldTable, ProfileFields};
 
@@ -108,6 +109,48 @@ pub fn holds(input: &Input, principal: &Principal, permission: &str) -> bool {
         return principal.platform_admin && principal.delegation.is_none();
     }
     held(input, principal).contains(permission)
+}
+
+/// Kn-dev spec p5/16 C6: whether `principal` may call a direct module action that needs
+/// `permission` (always the action's module's own, spec p5/16 C1). The one decision
+/// `GET /api/module-actions` and `POST /api/module-action-calls` ask.
+///
+/// The caller's own profile must hold `permission`, read without the intersection (on a delegated
+/// request [`held`] keeps only what both sides hold, and `delegatedDirectActions` is not a
+/// permission of the delegation profile). On a delegated request the delegation side must also
+/// pass: its profile holds `permission`, or it has `delegatedDirectActions` and `permission` is
+/// delegation-grantable ([`crate::compiler::ProfileInput::direct_actions`]). Never
+/// `MANAGE_TENANTS`, which no profile holds. This is the one raw read of a caller's profile for a
+/// delegated request outside [`held`] (spec p5/01 C11's scan names it).
+pub fn may_call_direct(input: &Input, principal: &Principal, permission: &str) -> bool {
+    if permission == MANAGE_TENANTS {
+        return false;
+    }
+    let caller = principal
+        .profile_id
+        .and_then(|id| input.profiles.get(&id))
+        .is_some_and(|profile| profile.permissions.contains(permission));
+    if !caller {
+        return false;
+    }
+    let Some(delegation) = principal.delegation else {
+        return true;
+    };
+    input
+        .profiles
+        .get(&delegation.profile_id)
+        .is_some_and(|side| side.permissions.contains(permission) || side.direct_actions.contains(permission))
+}
+
+/// Kn-dev spec p5/16 C6: what a delegation profile with `delegatedDirectActions` passes for a
+/// direct action: every name of `catalog` that is not in `not_delegable` (`delegationGrantable:
+/// false` or `platformOnly`), and never `MANAGE_TENANTS`.
+pub fn direct_action_grants(catalog: &[CatalogEntry], not_delegable: &BTreeSet<String>) -> BTreeSet<String> {
+    catalog
+        .iter()
+        .filter(|entry| entry.name != MANAGE_TENANTS && !entry.platform_only && !not_delegable.contains(&entry.name))
+        .map(|entry| entry.name.clone())
+        .collect()
 }
 
 /// `principal`'s field decisions in `table`: its profile's, and for a delegated request the

@@ -13349,7 +13349,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -13626,7 +13627,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -13831,7 +13833,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -14048,7 +14051,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -14330,7 +14334,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -14985,7 +14990,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -15198,7 +15204,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -15425,7 +15432,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -15640,7 +15648,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -15981,7 +15990,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -16284,7 +16294,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -17924,6 +17935,60 @@
         {
           "audit": true,
           "category": "module",
+          "description": "A user called a module action directly, outside a flow, and the call reached the module (kn-dev spec p5/16 C5). The actor is the caller, with `via` on a delegated request; the target is the action (`module-action`, id `<moduleId>.<key>`). Never the parameters, the output or an error's cause. A refused call is counted in `kn_module_action_calls_total`, not audited.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "durationMs": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "errorName": {
+                "maxLength": 100,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "outcome": {
+                "enum": [
+                  "output",
+                  "error",
+                  "timeout",
+                  "unavailable",
+                  "invalid"
+                ],
+                "type": "string"
+              },
+              "tenantModule": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tenantModule",
+              "outcome",
+              "errorName",
+              "durationMs"
+            ],
+            "type": "object"
+          },
+          "displayName": "Module action called",
+          "lane": "ordinary",
+          "name": "module-action.called",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-core"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/16",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.module-action.called"
+        },
+        {
+          "audit": true,
+          "category": "module",
           "description": "An admin's apply installed a module version: the install, its principal, its package rows and the consent record committed in one transaction (kn-dev spec p4/03 C14, C31). The target is the install; the details name what the admin consented to.",
           "detailsSchema": {
             "additionalProperties": false,
@@ -18363,7 +18428,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -18582,7 +18648,8 @@
                       "platform-credential",
                       "config-git-push",
                       "module-version",
-                      "tenant-module"
+                      "tenant-module",
+                      "module-action"
                     ]
                   }
                 },
@@ -42990,6 +43057,40 @@
           "schema": {
             "maximum": 4194304,
             "minimum": 1024,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 60,
+          "description": "P5/16 C4, C7: how many direct action calls one caller may make of one install in a minute through POST /api/module-action-calls; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.actions.max-direct-calls-per-minute",
+          "label": "Direct action calls per caller per minute",
+          "schema": {
+            "maximum": 6000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        {
+          "allowedScopes": [
+            "platform"
+          ],
+          "category": "modules",
+          "default": 600,
+          "description": "P5/16 C4, C7: how many direct action calls all callers together may make of one install in a minute; past it the call answers 429 RATE_LIMIT_EXCEEDED with Retry-After.",
+          "exposure": "platform",
+          "guard": true,
+          "key": "modules.actions.max-direct-calls-per-minute-per-install",
+          "label": "Direct action calls per install per minute",
+          "schema": {
+            "maximum": 60000,
+            "minimum": 1,
             "type": "integer"
           }
         },

@@ -76,6 +76,37 @@ fn module_port_settings_definitions() {
     );
 }
 
+/// Kn-dev spec p5/16 C7: the two direct action call rates, each a platform-scoped guard setting
+/// with its range and default, and the route's readers clamp to the same bounds.
+#[test]
+fn module_action_settings_definitions() {
+    let definitions = core_settings::definitions::embedded();
+    for (key, min, max, default) in [
+        (core_modules::direct::MAX_CALLS_PER_MINUTE, 1, 6000, 60),
+        (core_modules::direct::MAX_CALLS_PER_MINUTE_PER_INSTALL, 1, 60_000, 600),
+    ] {
+        let definition = definitions
+            .iter()
+            .find(|d| d.key == key)
+            .unwrap_or_else(|| panic!("{key} is not defined"));
+        assert_eq!(definition.schema["type"], serde_json::json!("integer"), "{key}");
+        assert_eq!(definition.schema["minimum"], serde_json::json!(min), "{key}");
+        assert_eq!(definition.schema["maximum"], serde_json::json!(max), "{key}");
+        assert_eq!(definition.default, serde_json::json!(default), "{key}");
+        assert_eq!(definition.allowed_scopes, vec![kn_settings::Scope::Platform], "{key}");
+        assert!(definition.guard, "{key} is a guard setting");
+        assert!(!definition.protected, "{key}");
+    }
+    assert_eq!(
+        core_modules::direct::MAX_CALLS_PER_MINUTE,
+        "modules.actions.max-direct-calls-per-minute"
+    );
+    assert_eq!(
+        core_modules::direct::MAX_CALLS_PER_MINUTE_PER_INSTALL,
+        "modules.actions.max-direct-calls-per-minute-per-install"
+    );
+}
+
 /// Kn-dev spec p5/04 C2, C3: kn-identity's tenant password policy is the category
 /// `password-policy` (the setup page's one filter), each key at scopes P T N, exposure `admin`,
 /// `MANAGE_USERS`, a guard; the platform-only hashing keys stay `identity`. Read in place from

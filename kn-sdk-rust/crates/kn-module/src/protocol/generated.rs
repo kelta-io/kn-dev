@@ -11,6 +11,9 @@ pub mod manifest {
             skip_serializing_if = "::std::option::Option::is_none"
         )]
         pub async_: ::std::option::Option<ActionAsync>,
+        ///(kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`).
+        #[serde(default)]
+        pub direct: bool,
         ///Its palette entry and schemas are the package's `flow-tools` row of kind `module` whose key is `<id>.<key>` (kn-dev spec p4/04 C1): a tool key has no colon, and a module id has no dot, so the first segment is the module's namespace.
         pub key: Key,
         ///A system permission the run's identity must hold to call the action (kn-dev spec p4/04 C7): a name of the tenant's catalog or of the module's own package (`PERMISSION_UNKNOWN` at plan otherwise). Checked by the platform before the call; a run without it raises `Module.Forbidden` and the module is not called. Absent: every run may call the action.
@@ -217,10 +220,16 @@ pub mod manifest {
                 })
         }
     }
-    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5).
+    ///`permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug, Default)]
     #[serde(deny_unknown_fields)]
     pub struct DelegatedGrantSet {
+        ///kn-dev spec p5/16 C6: `true` lets the module call, for each signed-in caller, every module action of the tenant that its module marks `direct` (`POST /api/module-action-calls`), now and later, while that action's permission is `delegationGrantable`; the caller's side still needs the action's permission, so a delegated call reaches an action only where the caller may call it. It passes no other permission check: no route, setting, flow module task or non-direct action. The other module acts as its own principal, never as the user. Allowed only in `permissions.delegated`, never in `permissions`. The consent lists it data-wide (`{kind: "directActions", dataWide: true}`); adding it widens.
+        #[serde(
+            rename = "directActions",
+            skip_serializing_if = "::std::option::Option::is_none"
+        )]
+        pub direct_actions: ::std::option::Option<bool>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub fields: ::std::option::Option<GrantSetFields>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
@@ -3352,37 +3361,46 @@ pub mod lifecycle_notice {
 }
 /// Types of kn-protocol `schemas/modules/action-call.v1.schema.json`.
 pub mod action_call {
-    ///The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. A module ignores members it does not know. `$defs/answer` is the `200` answer.
+    ///The body of an action call the platform sends to a module (kn-dev spec p4/04 C4, Annex A; `module/openapi.yaml`): `POST {baseUrl}/actions/{key}`, `Content-Type: application/json`, `Idempotency-Key: <callId>`, signed with the module-call assertion and carrying `Kn-Access-Token` (spec p4/02). The tenant and the install are the assertion's `tenant_id` and `sub`, and the run's identity is its `caller` claim, never repeated here (kn-dev spec p4/07 C20: no `tenantId` or `actor` member). `parameters` were resolved and checked against the action's `flow-tools` row (`inputSchema`) before the call. `task` is present exactly when the manifest's action declares `async`. A step repeated after a crash repeats `callId`; a retry is a new attempt with a new `callId`. **A direct call** (kn-dev spec p5/16 C2, C4: `POST /api/module-action-calls`, a caller's call of an action its manifest marks `direct`, outside any flow) has the same shape: `direct` is `true`, `runId`, `flowId` and `step` are `null`, `attempt` is `1`, `visitId` is the `callId` (a direct call is its own visit), `task` is absent, and `record` is the call's record or `null`. Its `parameters` and `record` are the caller's choice and the module acts as its own principal, so the handler authorizes every record its parameters name for the caller (the assertion's `caller`, with `via` on a delegated request). `x-kn-call-id-namespace` is the UUIDv5 namespace of a direct call's `callId` made from an `idempotencyKey`: the name is the install id, the caller's user id, the action's tool key `<moduleId>.<key>` and the key, each followed by `\n`; `schemas/modules/action-call-vectors.json` carries vectors. A module ignores members it does not know. `$defs/answer` is the `200` answer.
     #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
     pub struct ActionCall {
         ///The manifest's `actions[].key`; also the path's `{key}`.
         pub action: Key,
         ///1 for the first attempt of the step, one more per retry.
         pub attempt: ::std::num::NonZeroU64,
-        ///The tool call's id; also the `Idempotency-Key`.
+        ///The tool call's id; also the `Idempotency-Key`. On a direct call a UUIDv5 in `x-kn-call-id-namespace` when the caller gave an `idempotencyKey`, else a new UUIDv7.
         #[serde(rename = "callId")]
         pub call_id: ::uuid::Uuid,
-        ///The run's flow.
-        #[serde(rename = "flowId")]
-        pub flow_id: ::uuid::Uuid,
-        ///The task's resolved parameters.
+        ///(kn-dev spec p5/16 C2) `true` on a direct call (`POST /api/module-action-calls`), `false` on a flow's call. A direct call has no run: `runId`, `flowId` and `step` are `null` and `attempt` is `1`.
+        pub direct: bool,
+        ///The run's flow; `null` on a direct call.
+        #[serde(
+            rename = "flowId",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        pub flow_id: ::std::option::Option<::uuid::Uuid>,
+        ///The task's resolved parameters; on a direct call the caller's `parameters`, checked against the row's `inputSchema`.
         pub parameters: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
-        ///The record the run is about (a record-triggered run), else null.
+        ///The record the run is about (a record-triggered run), or the record a direct call names, else null.
         #[serde(deserialize_with = "::std::option::Option::deserialize")]
         pub record: ::std::option::Option<ActionCallRecord>,
-        ///The flow run (`flow-runs` id).
-        #[serde(rename = "runId")]
-        pub run_id: ::uuid::Uuid,
+        ///The flow run (`flow-runs` id); `null` on a direct call.
+        #[serde(
+            rename = "runId",
+            deserialize_with = "::std::option::Option::deserialize"
+        )]
+        pub run_id: ::std::option::Option<::uuid::Uuid>,
         ///The install's resolved settings (C21): each definition's default, overlaid by the install's value.
         pub settings: ::serde_json::Map<::std::string::String, ::serde_json::Value>,
-        ///The task state's name.
-        pub step: ActionCallStep,
+        ///The task state's name; `null` on a direct call.
+        #[serde(deserialize_with = "::std::option::Option::deserialize")]
+        pub step: ::std::option::Option<ActionCallStep>,
         #[serde(skip_serializing_if = "::std::option::Option::is_none")]
         pub task: ::std::option::Option<ActionCallTask>,
-        ///The call's deadline: the least of the action's `timeoutMs` and the task's remaining timeout. The platform stops waiting at it.
+        ///The call's deadline: the least of the action's `timeoutMs` and the task's remaining timeout (on a direct call, the caller's `timeoutMs`). The platform stops waiting at it.
         #[serde(rename = "timeoutMs")]
         pub timeout_ms: ::std::num::NonZeroU64,
-        ///The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt.
+        ///The task state's visit (kn-dev spec p4/07 C20; spec p3/10 C3's call id): the same for every attempt of one visit of the state, new on each visit. A module keys an effect that must happen once per visit on it (kn-notify's send takes `flow:<visitId>` as its idempotency key, so a retry after a lost answer still mails once), while `callId` stays per attempt. On a direct call, the `callId`.
         #[serde(rename = "visitId")]
         pub visit_id: ::uuid::Uuid,
     }
@@ -3501,7 +3519,7 @@ pub mod action_call {
                 })
         }
     }
-    ///The task state's name.
+    ///The task state's name; `null` on a direct call.
     #[derive(::serde::Serialize, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
     #[serde(transparent)]
     pub struct ActionCallStep(::std::string::String);

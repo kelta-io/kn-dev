@@ -809,6 +809,8 @@ mod tests {
                 "core.module-credential-reads",
                 "core.module-events",
                 "core.port-calls",
+                "core.module-actions",
+                "core.module-action-calls",
                 "core.modules.jwks",
                 "core.ui.modules",
                 "core.ui.isolated",
@@ -829,6 +831,11 @@ mod tests {
         let ports = core.iter().find(|r| r.id == "core.port-calls").unwrap();
         assert_eq!(ports.timeouts.read_ms, Some(35_000));
         assert!(ports.max_body_bytes.is_some_and(|max| max > 4_194_304));
+        // Kn-dev spec p5/16 C4: a direct action call waits up to the action's 120 s, and its body
+        // holds parameters of up to the setting's maximum; core checks the live setting.
+        let direct = core.iter().find(|r| r.id == "core.module-action-calls").unwrap();
+        assert_eq!(direct.timeouts.read_ms, Some(125_000));
+        assert_eq!(direct.max_body_bytes, Some(4_194_304));
         for route in core {
             if route.id == "core.ui.isolated" {
                 // Kn-dev spec p4/14 C3: a tenant version's isolated UI files, only on the isolated

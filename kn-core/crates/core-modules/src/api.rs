@@ -340,7 +340,7 @@ pub(crate) fn not_found(id: &str) -> ApiError {
     ApiError::not_found(format!("Module version '{id}' not found"))
 }
 
-fn invalid_query(parameter: &str, detail: impl Into<String>) -> ApiError {
+pub(crate) fn invalid_query(parameter: &str, detail: impl Into<String>) -> ApiError {
     ErrorObject::new(StatusCode::BAD_REQUEST, kn_jsonapi::INVALID_QUERY, detail)
         .with_source(JsonSource::Parameter(parameter.to_owned()))
         .into()

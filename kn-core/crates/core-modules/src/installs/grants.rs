@@ -69,12 +69,19 @@ pub fn declared(manifest: &Value) -> Grants {
 
 /// The manifest's delegated grants (`permissions.delegated`, kn-dev spec p5/01 C2), in its order;
 /// empty without the member. `API_ACCESS` always holds on the delegation side and is never listed.
-/// Only here: `userCollections` (kn-dev spec p5/14 C5), which `permissions` never holds.
+/// Only here: `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16
+/// C6), which `permissions` never holds.
 pub fn declared_delegated(manifest: &Value) -> Grants {
     let delegated = manifest.get("permissions").and_then(|p| p.get("delegated"));
     let mut grants = of_set(delegated);
     grants.user_collections = user_collections_of(delegated);
+    grants.direct_actions = direct_actions_of(delegated);
     grants
+}
+
+/// A grant set's `directActions` (kn-dev spec p5/16 C6): only `true` counts.
+fn direct_actions_of(set: Option<&Value>) -> bool {
+    set.and_then(|s| s.get("directActions")).and_then(Value::as_bool) == Some(true)
 }
 
 /// The `userCollections.actions` of a grant set, in its order (kn-dev spec p5/14 C5).
@@ -163,6 +170,7 @@ fn of_set(permissions: Option<&Value>) -> Grants {
         objects,
         fields,
         user_collections: Vec::new(),
+        direct_actions: false,
     }
 }
 
@@ -215,6 +223,10 @@ pub fn stored(grants: &Grants) -> Value {
     if !user.is_empty() {
         value["userCollections"] = json!({ "actions": user });
     }
+    // Kn-dev spec p5/16 C6: the same, for `directActions`.
+    if grants.direct_actions {
+        value["directActions"] = json!(true);
+    }
     value
 }
 
@@ -223,6 +235,7 @@ pub fn of_stored(value: &Value) -> Grants {
     let mut grants = declared(&json!({ "permissions": value }));
     grants.system.retain(|name| name != API_ACCESS);
     grants.user_collections = user_collections_of(Some(value));
+    grants.direct_actions = direct_actions_of(Some(value));
     grants
 }
 
@@ -581,9 +594,28 @@ pub fn delegated_consent(manifest: &Value, acting: bool, catalog: &Catalog, owne
                 "disclosure": USER_COLLECTIONS_DISCLOSURE,
             });
         }
+        // Kn-dev spec p5/16 C6: every direct action of the tenant's installs, data-wide.
+        if grants.direct_actions {
+            consent["directActions"] = json!({
+                "kind": "directActions",
+                "dataWide": true,
+                "disclosure": DIRECT_ACTIONS_DISCLOSURE,
+            });
+        }
+        // Kn-dev spec p5/16 C8: approvals declare no permission list, so every delegated grant
+        // passes them, decisions included.
+        consent["disclosure"] = json!(APPROVALS_DISCLOSURE);
         consent
     })
 }
+
+/// Kn-dev spec p5/16 C6: what the consent screen says of `directActions`.
+pub const DIRECT_ACTIONS_DISCLOSURE: &str = "This module may call, for each signed-in caller, every module action \
+     that its module lets users call directly, including actions of modules installed later, never one the caller may \
+     not call.";
+
+/// Kn-dev spec p5/16 C8: what the consent screen says of every delegated grant.
+pub const APPROVALS_DISCLOSURE: &str = "This module can submit, read and answer approvals as each caller.";
 
 /// Kn-dev spec p5/14 C5: what the consent screen says of `userCollections`.
 pub const USER_COLLECTIONS_DISCLOSURE: &str = "This module may use these record actions on every collection of this \
@@ -1134,6 +1166,56 @@ mod tests {
                 .is_none()
         );
         assert!(set.names().contains("userCollections:read,create,edit,delete"));
+    }
+
+    /// Kn-dev spec p5/16 C6: `directActions` is allowed only in `permissions.delegated`: the
+    /// manifest refuses it under `permissions`, a principal's own grants never read it, and the
+    /// stored delegated grants keep it, so the delegation profile gets `delegatedDirectActions`.
+    #[test]
+    fn direct_actions_only_delegated() {
+        let manifest = |permissions: Value| {
+            json!({
+                "protocolVersion": 2,
+                "id": "acme-example",
+                "version": "1.0.0",
+                "name": "Example",
+                "tier": "tenant",
+                "package": {
+                    "path": "kn-package.json",
+                    "sha256": "5b0f1e0a3c7d2b9e8f4a6c1d0e9b8a7f6e5d4c3b2a1908f7e6d5c4b3a2918070",
+                },
+                "permissions": permissions,
+            })
+        };
+        let check = |document: &Value| {
+            crate::manifest::check(&serde_json::to_vec(document).unwrap(), crate::manifest::Source::Fetched)
+        };
+        let own = manifest(json!({"directActions": true}));
+        let problems = check(&own).unwrap_err();
+        assert!(
+            problems.iter().any(|p| matches!(
+                p,
+                crate::manifest::Problem::Invalid { pointer, constraint, .. }
+                    if pointer == "/permissions/directActions" && *constraint == "additionalProperties"
+            )),
+            "{problems:?}"
+        );
+        assert!(!declared(&own).direct_actions);
+        let delegated_only = manifest(json!({"delegated": {"directActions": true}}));
+        assert!(check(&delegated_only).is_ok());
+        assert!(!declared(&delegated_only).direct_actions);
+        let grants = declared_delegated(&delegated_only);
+        assert!(grants.direct_actions);
+        assert!(grants.system.is_empty(), "it is no permission");
+        assert!(grants.names().contains("directActions"));
+        let stored_grants = stored(&grants);
+        assert_eq!(stored_grants["directActions"], json!(true));
+        assert_eq!(stored_grants["system"], json!(["API_ACCESS"]));
+        assert!(of_stored(&stored_grants).direct_actions);
+        // `false` and absence are the same: no entry, so every other stored attribute is unchanged.
+        let off = declared_delegated(&manifest(json!({"delegated": {"directActions": false}})));
+        assert!(!off.direct_actions);
+        assert!(stored(&off).get("directActions").is_none());
     }
 
     /// Kn-dev spec p5/14 C5: `userCollections` is allowed only in `permissions.delegated`: the

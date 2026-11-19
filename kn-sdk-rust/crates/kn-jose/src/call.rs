@@ -47,7 +47,28 @@ pub struct Caller {
     /// off a flow and a port call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// The module install a delegated request acted through (kn-dev spec p5/16 C2, the shape of
+    /// spec p5/01 C18): present only on a direct action call a delegated token made, so a module
+    /// can record "user via module". Information only, no authority.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<CallerVia>,
 }
+
+/// The acting install of a delegated request (kn-dev spec p5/01 C18): its service principal's
+/// user id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CallerVia {
+    /// Always [`VIA_MODULE`].
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// The install's service principal's user id.
+    #[serde(rename = "userId")]
+    pub user_id: String,
+}
+
+/// The `type` of a [`CallerVia`].
+pub const VIA_MODULE: &str = "module";
 
 /// The `user_type` of a system module's port call (kn-dev spec p4/07 C7): `sub` is its module id.
 pub const USER_TYPE_SYSTEM: &str = "SYSTEM";

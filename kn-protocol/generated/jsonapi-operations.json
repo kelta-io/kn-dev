@@ -2064,6 +2064,53 @@
     {
       "server": "/{tenantSlug}",
       "method": "POST",
+      "path": "/api/module-action-calls",
+      "operationId": "createModuleActionCall",
+      "caller": "member",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/module-action-calls.yaml",
+      "noLocation": "Nonpersisted answer; a module action call is not stored and has no GET, list or retained representation."
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-actions",
+      "operationId": "listModuleActions",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[module]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-actions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/module-actions/{id}",
+      "operationId": "getModuleAction",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/module-actions.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
       "path": "/api/module-credential-reads",
       "operationId": "createModuleCredentialRead",
       "caller": "member",

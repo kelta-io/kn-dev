@@ -3216,6 +3216,8 @@ export type ModuleManifestAction = {
   async?: {
     maxDurationSeconds: number;
   };
+  /** (kn-dev spec p5/16 C1) `true`: a user holding the action's `permission` may also call it directly, outside any flow, with `POST /api/module-action-calls`; it still runs from flows as before. A direct action declares `permission` (`directNeedsPermission`), one the module's own package declares in its `records/permissions.json`, in the module's namespace `<ID>__` (`directNeedsOwnPermission`: never `API_ACCESS` or a core permission, so the tenant grants each one through profiles), and is not `async` (`directNotAsync`); each is `INVALID_MANIFEST` at `/actions/<n>/direct` at fetch and seed. The consent's action capability says `direct`, and turning it on or changing a direct action's `permission` widens. The module acts as its own principal on a direct call, with parameters the caller chose: its handler authorizes every record they name for the caller (the assertion's `caller`). */
+  direct?: boolean;
 };
 
 /** Source: `schemas/module/manifest.v2.schema.json#/$defs/job`. */
@@ -3345,7 +3347,7 @@ export type ModuleManifestPermissions = {
 };
 
 /**
- * `permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5).
+ * `permissions.delegated` (kn-dev spec p5/01 C2): a `grantSet` plus, only here, `userCollections` (kn-dev spec p5/14 C5) and `directActions` (kn-dev spec p5/16 C6).
  *
  * Source: `schemas/module/manifest.v2.schema.json#/$defs/delegatedGrantSet`.
  */
@@ -3364,6 +3366,8 @@ export type ModuleManifestDelegatedGrantSet = {
   userCollections?: {
     actions: ("read" | "create" | "edit" | "delete")[];
   };
+  /** kn-dev spec p5/16 C6: `true` lets the module call, for each signed-in caller, every module action of the tenant that its module marks `direct` (`POST /api/module-action-calls`), now and later, while that action's permission is `delegationGrantable`; the caller's side still needs the action's permission, so a delegated call reaches an action only where the caller may call it. It passes no other permission check: no route, setting, flow module task or non-direct action. The other module acts as its own principal, never as the user. Allowed only in `permissions.delegated`, never in `permissions`. The consent lists it data-wide (`{kind: "directActions", dataWide: true}`); adding it widens. */
+  directActions?: boolean;
 };
 
 /**
@@ -3530,6 +3534,8 @@ export type TenantModuleGrants = {
   userCollections?: {
     actions: ("read" | "create" | "edit" | "delete")[];
   };
+  /** (kn-dev spec p5/16 C6) Only in `delegatedGrants`, and only when the manifest declares `permissions.delegated.directActions: true`: the module may call, for each caller, every direct action of the tenant's installs whose permission is `delegationGrantable` and that the caller may call. Stored as the delegation profile's `delegatedDirectActions`, never in its `permissions`. Never in a principal's own `grants`. */
+  directActions?: true;
 };
 
 /**
@@ -3756,6 +3762,17 @@ export type TenantModulePlanUserCollectionsGrant = {
   disclosure: "This module may use these record actions on every collection of this workspace that is not a system collection, including collections created later, for each signed-in caller, never beyond what the caller may do.";
 };
 
+/**
+ * (kn-dev spec p5/16 C6) The manifest's `permissions.delegated.directActions: true`: for each signed-in caller, the module may call every direct action of the tenant's installs (now and later) whose permission is `delegationGrantable`, never one the caller may not call. Absent otherwise. Adding it widens (`kind: system`, `pointer` `/permissions/delegated/directActions`). The consenting admin needs no permission beyond the install's own: it adds no right to any caller.
+ *
+ * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/directActionsGrant`.
+ */
+export type TenantModulePlanDirectActionsGrant = {
+  kind: "directActions";
+  dataWide: true;
+  disclosure: "This module may call, for each signed-in caller, every module action that its module lets users call directly, including actions of modules installed later, never one the caller may not call.";
+};
+
 /** Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/objectGrant`. */
 export type TenantModulePlanObjectGrant = {
   collection: ModuleManifestCollectionName;
@@ -3773,7 +3790,7 @@ export type TenantModulePlanFieldGrant = {
 };
 
 /**
- * One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.
+ * One capability the install registers through a contributor (C10, C11): spec p4/11's wasm `hooks` and `validators` (with `collections`, `reads`, `writes`, `guestWritable` and `disclosure`), and kn-dev spec p4/04's `action` (C2: with `async`, `permission` and `timeoutMs`; kn-dev spec p5/16 C1: `direct` and its `disclosure` on a direct action) and `job` (C15: with `timeoutMs`), and kn-dev spec p4/05's `subscription` (C3: with `eventTypes`, `collections` and `timeoutMs`; an upgrade that adds an event type or a collection widens). Later slices add their kinds.
  *
  * Source: `schemas/modules/tenant-module-plan.v1.schema.json#/$defs/capability`.
  */
@@ -3783,6 +3800,8 @@ export type TenantModulePlanCapability = {
   runtime: "wasm" | "http" | "native";
   /** An action that declares `async`: it may answer `202` and complete a module task later (spec p4/04 C10). */
   async?: boolean;
+  /** (kn-dev spec p5/16 C1) Present on an action whose manifest entry sets `direct: true`: a user holding its `permission` may call it outside any flow (`POST /api/module-action-calls`). Its `disclosure` is "Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller." with the permission's name. Absent on every other action, so their consent and digest are spec p4/04's. Turning `direct` on or changing a direct action's `permission` widens (`kind: capability`, `pointer` `/actions/<n>`); turning it off does not. */
+  direct?: true;
   /** The permission a run's identity needs to call the action (spec p4/04 C7); null when every run may. */
   permission?: string | null;
   /** An action's, a job's or a subscription's declared deadline. */
@@ -3799,9 +3818,9 @@ export type TenantModulePlanCapability = {
   writes?: ModuleManifestFieldName[];
   /** Guests may create or edit a bound collection (for `*`: any user collection), at plan time (C11). */
   guestWritable?: boolean;
-  /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. */
+  /** Spec p4/11's disclosure for a capability with `reads` ("This module's messages may include what it reads from: …"), and for `*` that it covers every user collection, including ones added later; null otherwise. A direct action's (kn-dev spec p5/16 C1): "Users holding <permission> may call this action directly, outside a flow. It runs with this module's own access, and its answer goes to the caller." */
   disclosure?: string | null;
-} & unknown & unknown & unknown & unknown;
+} & unknown & unknown & unknown & unknown & unknown;
 
 /**
  * One module route the install serves (kn-dev spec p4/06 C5, Annex B): an entry of the version's `module-routes.json`, registered by the routes contributor. The admin consents to each: its callers make the module act with the principal's grants.
@@ -3963,12 +3982,14 @@ export type TenantModulePlanConsent = {
   ui: TenantModulePlanUi;
   /** An upgrade's widenings; `[]` for an install and for an upgrade that widens nothing. */
   widened: TenantModulePlanWidening[];
-  /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`. */
+  /** (kn-dev spec p5/01 C3) What the module may use for a caller on its acting routes: the manifest's `permissions.delegated` with the same flags as `grants`, `API_ACCESS` first. Present exactly when the version declares `permissions.delegated` or has an acting route (`API_ACCESS` alone then); absent otherwise, so a version without either keeps spec p4/03's consent and digest. A delegated grant gives no profile anything in `access`: it bounds the caller's own access, never adds to it. Its widenings are in `widened` at `/permissions/delegated/...` pointers. `userCollections` (kn-dev spec p5/14 C5) is present only when the manifest declares `permissions.delegated.userCollections`, and `directActions` (kn-dev spec p5/16 C6) only when it declares `permissions.delegated.directActions: true`. `disclosure` (kn-dev spec p5/16 C8) is on every delegated consent: `approval-requests` and `approval-assignments` declare no permission list, so every install with a delegated grant passes them. */
   delegated?: {
+    disclosure?: "This module can submit, read and answer approvals as each caller.";
     system: TenantModulePlanSystemGrant[];
     objects: TenantModulePlanObjectGrant[];
     fields: TenantModulePlanFieldGrant[];
     userCollections?: TenantModulePlanUserCollectionsGrant;
+    directActions?: TenantModulePlanDirectActionsGrant;
   };
 };
 

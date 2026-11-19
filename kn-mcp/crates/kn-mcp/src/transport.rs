@@ -19,6 +19,8 @@ use kn_module::routes::{RouteAnswer, RouteCall, RouteHeaders, SseEvent};
 use serde_json::{Map, Value, json};
 use tracing::Instrument as _;
 
+use crate::automation::{self, AUTOMATION_TOOL_NAMES, Automation};
+use crate::automation_tools;
 use crate::catalog::{Catalog, Limits, TOOL_NAMES};
 use crate::metrics::{Metrics, RequestOutcome, method_label};
 use crate::platform::{Api, ApiError, Platform};
@@ -69,6 +71,12 @@ pub struct Settings {
     pub max_seed_records: usize,
     /// `instructions`.
     pub instructions: Option<String>,
+    /// `max-flows` (spec p5/16 C9).
+    pub max_flows: usize,
+    /// `max-action-tools` (spec p5/16 C9).
+    pub max_action_tools: usize,
+    /// `max-wait-seconds` (spec p5/16 C9).
+    pub max_wait_seconds: u64,
 }
 
 impl Default for Settings {
@@ -78,6 +86,9 @@ impl Default for Settings {
             max_collections: 500,
             max_seed_records: crate::catalog::DEFAULT_MAX_SEED_RECORDS,
             instructions: None,
+            max_flows: 500,
+            max_action_tools: 50,
+            max_wait_seconds: 30,
         }
     }
 }
@@ -98,6 +109,13 @@ impl Settings {
             max_result_bytes: bounded("max-result-bytes", 65_536, 4_194_304, d.max_result_bytes),
             max_collections: bounded("max-collections", 1, 2_000, d.max_collections),
             max_seed_records: bounded("max-seed-records", 1, 1_000, d.max_seed_records),
+            max_flows: bounded("max-flows", 1, 2_000, d.max_flows),
+            max_action_tools: bounded("max-action-tools", 0, 200, d.max_action_tools),
+            max_wait_seconds: values
+                .get("max-wait-seconds")
+                .and_then(Value::as_u64)
+                .filter(|value| *value <= 60)
+                .unwrap_or(d.max_wait_seconds),
             instructions: values
                 .get("instructions")
                 .and_then(Value::as_str)
@@ -111,6 +129,15 @@ impl Settings {
         Limits {
             max_collections: self.max_collections,
             max_seed_records: self.max_seed_records,
+        }
+    }
+
+    /// The bounds of spec p5/16's catalog.
+    pub fn automation_limits(&self) -> automation::Limits {
+        automation::Limits {
+            max_flows: self.max_flows,
+            max_action_tools: self.max_action_tools,
+            max_wait_seconds: self.max_wait_seconds,
         }
     }
 
@@ -374,6 +401,10 @@ impl Mcp {
             Parsed::Call(rpc) => rpc,
         };
         let settings = Settings::of(call.settings());
+        let deadline = call.deadline().map(|deadline| {
+            tokio::time::Instant::now()
+                + deadline.saturating_duration_since(std::time::Instant::now())
+        });
         let (version, metrics) = (self.version.clone(), self.metrics.clone());
         let label = method_label(&rpc.method);
         let span = tracing::info_span!(
@@ -387,7 +418,8 @@ impl Mcp {
                     Some(client) => Box::new(Platform(client)),
                     None => Box::new(NoPlatform),
                 };
-                let response = answer(&rpc, api.as_ref(), &settings, &version, &metrics).await;
+                let response =
+                    answer(&rpc, api.as_ref(), &settings, &version, &metrics, deadline).await;
                 drop(api);
                 let outcome = if response.get("error").is_some() {
                     RequestOutcome::RpcError
@@ -441,23 +473,40 @@ fn headers_of(call: &RouteCall) -> (Option<String>, Option<String>, Option<Strin
     }
 }
 
-/// The JSON-RPC response of `rpc`, as the caller.
+/// The caller's whole catalog: the record tools' and spec p5/16's.
+async fn catalogs(
+    api: &dyn Api,
+    settings: &Settings,
+    metrics: &Metrics,
+) -> Result<(Catalog, Automation), ApiError> {
+    let catalog = Catalog::read(api, settings.limits(), metrics).await?;
+    let automation = Automation::read(api, &catalog, settings.automation_limits()).await?;
+    Ok((catalog, automation))
+}
+
+/// The JSON-RPC response of `rpc`, as the caller. `deadline` is the route call's (spec p5/14
+/// C18), when it has one.
 pub async fn answer(
     rpc: &Rpc,
     api: &dyn Api,
     settings: &Settings,
     version: &str,
     metrics: &Metrics,
+    deadline: Option<tokio::time::Instant>,
 ) -> Value {
     let id = rpc.id.clone();
     let result = match rpc.method.as_str() {
         "initialize" => Ok(initialize(&rpc.params, settings, version)),
         "ping" => Ok(json!({})),
-        "tools/list" => match Catalog::read(api, settings.limits(), metrics).await {
-            Ok(catalog) => Ok(json!({"tools": catalog.tools()})),
+        "tools/list" => match catalogs(api, settings, metrics).await {
+            Ok((catalog, automation)) => {
+                let mut tools = catalog.tools();
+                tools.extend(automation.tools());
+                Ok(json!({"tools": tools}))
+            }
             Err(error) => Err(platform(&error)),
         },
-        "tools/call" => tools_call(&rpc.params, api, settings, metrics).await,
+        "tools/call" => tools_call(&rpc.params, api, settings, metrics, deadline).await,
         "resources/list" => Ok(json!({"resources": resources::list()})),
         "resources/templates/list" => Ok(json!({"resourceTemplates": resources::templates()})),
         "resources/read" => match rpc.params.get("uri").and_then(Value::as_str) {
@@ -524,6 +573,7 @@ async fn tools_call(
     api: &dyn Api,
     settings: &Settings,
     metrics: &Metrics,
+    deadline: Option<tokio::time::Instant>,
 ) -> Result<Value, RpcFailure> {
     let Some(name) = params.get("name").and_then(Value::as_str) else {
         return Err((
@@ -544,24 +594,46 @@ async fn tools_call(
         ));
     }
     let unknown = || (INVALID_PARAMS, "Unknown tool".to_owned(), None);
-    let Some(tool) = TOOL_NAMES.iter().find(|t| **t == name) else {
+    // Spec p5/16 C19: a module-action tool's span and metrics name `module_action`, never its key.
+    let label = TOOL_NAMES
+        .iter()
+        .chain(AUTOMATION_TOOL_NAMES.iter())
+        .copied()
+        .find(|t| *t == name)
+        .or_else(|| automation::is_action_name(name).then_some(automation::MODULE_ACTION));
+    let Some(label) = label else {
         return Err(unknown());
     };
-    tracing::Span::current().record("mcp.tool", *tool);
-    let catalog = Catalog::read(api, settings.limits(), metrics)
+    tracing::Span::current().record("mcp.tool", label);
+    // Spec p5/16 C10: the catalog is rebuilt first, so a lost tool is unknown.
+    let (catalog, automation) = catalogs(api, settings, metrics)
         .await
         .map_err(|error| platform(&error))?;
-    tools::call(
-        &catalog,
-        api,
-        tool,
-        &arguments,
-        settings.max_result_bytes,
-        metrics,
-    )
-    .await
-    .map(|result| result.to_json())
-    .ok_or_else(unknown)
+    let result = if let Some(tool) = TOOL_NAMES.iter().copied().find(|t| *t == name) {
+        tools::call(
+            &catalog,
+            api,
+            tool,
+            &arguments,
+            settings.max_result_bytes,
+            metrics,
+        )
+        .await
+    } else {
+        automation_tools::call(
+            &automation,
+            api,
+            name,
+            &arguments,
+            automation_tools::Call {
+                max_bytes: settings.max_result_bytes,
+                deadline,
+            },
+            metrics,
+        )
+        .await
+    };
+    result.map(|result| result.to_json()).ok_or_else(unknown)
 }
 
 /// The bytes of one `message` event (what the stream sends for `response`).
@@ -607,6 +679,7 @@ mod tests {
             &Settings::default(),
             "1.1.0",
             &Metrics::global(),
+            None,
         )
         .await
     }
@@ -831,6 +904,54 @@ mod tests {
             event_bytes(&json!({"a": 1})),
             Bytes::from_static(b"event: message\ndata: {\"a\":1}\n\n")
         );
+    }
+
+    /// Spec p5/16 C10: each `tools/call` rebuilds the catalog first, so a tool the caller has
+    /// lost (a revoked `MANAGE_WORKFLOWS`, a removed action) is `-32602`, as an unknown tool is,
+    /// and nothing is sent for it.
+    #[tokio::test]
+    async fn a_lost_tool_is_32602() {
+        let reads = || {
+            vec![
+                Ok(json!({"data": []})),
+                Ok(
+                    json!({"data": {"attributes": {"systemPermissions": {}, "objectPermissions": {}}}}),
+                ),
+                Ok(json!({"data": {"type": "users", "id": "u-1"}})),
+                Ok(json!({"data": []})),
+            ]
+        };
+        for (name, arguments) in [
+            ("run_flow", json!({"flow": "alpha"})),
+            ("acme.refund", json!({"parameters": {}})),
+            ("no_such_tool", json!({})),
+        ] {
+            let fake = Fake::new(reads());
+            let rpc = Rpc {
+                id: json!(1),
+                method: "tools/call".to_owned(),
+                params: json!({"name": name, "arguments": arguments}),
+                version: LATEST,
+            };
+            let response = answer(
+                &rpc,
+                &fake,
+                &Settings::default(),
+                "1.1.0",
+                &Metrics::global(),
+                None,
+            )
+            .await;
+            assert_eq!(
+                response["error"]["code"], INVALID_PARAMS,
+                "{name}: {response}"
+            );
+            let sent = fake.requests.lock().unwrap().clone();
+            assert!(
+                sent.iter().all(|call| call.method == Method::GET),
+                "{name}: {sent:?}"
+            );
+        }
     }
 
     /// C8: while a request waits on the platform, the SDK writes `: keep-alive` comments every

@@ -1254,6 +1254,7 @@ mod action_calls;
 mod credential_reads;
 /// Kn-dev spec p4/05: the install's subscriptions, its event types and its dead letters.
 mod deliveries;
+pub(crate) mod direct_actions;
 mod invocation;
 mod job_calls;
 /// Kn-dev spec p4/07: the port broker.

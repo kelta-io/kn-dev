@@ -66,11 +66,12 @@ fn annex_d_fixtures() {
     let invalid = expectations("invalid");
     assert_eq!(
         invalid.len(),
-        37,
+        41,
         "Annex D lists 16 fixtures; spec p4/02 C15a adds the three permissions ones, spec p4/11 `wasm-writes-on-star`, \
          spec p4/07 the ten port ones and `job-http-timeout-too-long`, spec p4/08 `catalog-owner-id`, spec p4/13 \
          C19 the three collection-name ones (a leading hyphen, a space, upper case), spec p5/01 C2 \
-         `delegated-api-access`, spec p5/14 C5 `user-collections-not-delegated`"
+         `delegated-api-access`, spec p5/14 C5 `user-collections-not-delegated`, spec p5/16 C1, C6 the four \
+         `actions-direct-*` ones"
     );
     for (name, want) in &invalid {
         let raw = std::fs::read(examples("invalid").join(format!("{name}.json"))).unwrap();
@@ -93,9 +94,10 @@ fn annex_d_fixtures() {
     let valid = expectations("valid");
     assert_eq!(
         valid.len(),
-        12,
+        13,
         "the eight earlier examples, spec p4/13 C19's two hyphenated collection names, spec p5/01 C2's \
-         `with-delegated` and spec p5/14 C5's `with-delegated-user-collections`"
+         `with-delegated`, spec p5/14 C5's `with-delegated-user-collections` and spec p5/16's \
+         `actions-direct`"
     );
     for (name, want) in &valid {
         let raw = std::fs::read(examples("valid").join(format!("{name}.json"))).unwrap();
@@ -652,4 +654,75 @@ fn a_hyphenated_collection_name_is_a_valid_grant_target() {
         "/permissions/objects/0/collection",
         "pattern"
     ));
+}
+
+/// A manifest with one action `a` of `entry`'s members, its `baseUrl` set.
+fn with_action(entry: Value) -> Value {
+    let mut document = base("tenant");
+    document["baseUrl"] = json!("https://example.test");
+    let mut action = json!({ "key": "a" });
+    for (name, value) in entry.as_object().unwrap() {
+        action[name] = value.clone();
+    }
+    document["actions"] = json!([action]);
+    document
+}
+
+/// Kn-dev spec p5/16 C1: a direct action declares `permission`.
+#[test]
+fn direct_needs_permission() {
+    let found = problems(&with_action(json!({"direct": true})), Source::Fetched);
+    assert!(
+        invalid_at(&found, "/actions/0/direct", DIRECT_NEEDS_PERMISSION),
+        "{found:?}"
+    );
+    let fine = problems(
+        &with_action(json!({"direct": true, "permission": "ACME_EXAMPLE__USE"})),
+        Source::Fetched,
+    );
+    assert!(fine.is_empty(), "{fine:?}");
+    // An action that is not direct needs none.
+    assert!(problems(&with_action(json!({"direct": false})), Source::Fetched).is_empty());
+}
+
+/// Kn-dev spec p5/16 C1: a direct action's permission is the module's own: in its namespace on
+/// the manifest alone, and declared by its package at fetch and seed.
+#[test]
+fn direct_needs_own_permission() {
+    for permission in ["MODIFY_ALL_DATA", "API_ACCESS", "ACME_OTHER__USE", "ACME_EXAMPLE__"] {
+        let found = problems(
+            &with_action(json!({"direct": true, "permission": permission})),
+            Source::Fetched,
+        );
+        assert!(
+            invalid_at(&found, "/actions/0/direct", DIRECT_NEEDS_OWN_PERMISSION),
+            "{permission}: {found:?}"
+        );
+    }
+    let document = with_action(json!({"direct": true, "permission": "ACME_EXAMPLE__USE"}));
+    let declared = BTreeSet::from(["ACME_EXAMPLE__USE".to_owned()]);
+    assert!(direct_package_problems(&document, &declared).is_empty());
+    let found = direct_package_problems(&document, &BTreeSet::from(["ACME_EXAMPLE__OTHER".to_owned()]));
+    assert!(
+        invalid_at(&found, "/actions/0/direct", DIRECT_NEEDS_OWN_PERMISSION),
+        "{found:?}"
+    );
+    // A flow-only action's permission is not checked against the package.
+    let flow_only = with_action(json!({"permission": "MODIFY_ALL_DATA"}));
+    assert!(direct_package_problems(&flow_only, &BTreeSet::new()).is_empty());
+}
+
+/// Kn-dev spec p5/16 C1: a direct action is not async.
+#[test]
+fn direct_not_async() {
+    let found = problems(
+        &with_action(json!({"direct": true, "permission": "ACME_EXAMPLE__USE", "async": {"maxDurationSeconds": 60}})),
+        Source::Fetched,
+    );
+    assert!(invalid_at(&found, "/actions/0/direct", DIRECT_NOT_ASYNC), "{found:?}");
+    let flow_only = problems(
+        &with_action(json!({"async": {"maxDurationSeconds": 60}})),
+        Source::Fetched,
+    );
+    assert!(flow_only.is_empty(), "{flow_only:?}");
 }

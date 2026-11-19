@@ -1,14 +1,15 @@
 # P5.16 — kn-mcp: automation, search and module actions
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-19: "continue the plan and approve everything for
-> me"; drafted 2026-11-18). Q1–Q3 are decided as recommended under that approval (§5).
+> **Status:** 🔵 Built, in review (2026-11-19; the build's departures are §10). Spec reviewed
+> (Craig, 2026-11-19: "continue the plan and approve everything for me"; drafted 2026-11-18). Q1–Q3
+> are decided as recommended under that approval (§5).
 > Security review: this spec amends module-host security paths (kn-core `crates/core-modules/`,
 > `crates/core-authz/`; kn-sdk-rust `crates/kn-module/`, `crates/kn-jose/`) and kn-mcp's crates
 > (spec p5/14 C24), so the reviewer bot read it; its findings are answered in §9. Its code PRs touch
 > those paths and never auto-merge (CLAUDE.md rule 10).
 > **Repos (directories of the kn-dev monorepo):** `kn-mcp/`, kn-core, kn-sdk-rust, kn-protocol,
 > `acceptance/platform-modules/` · **Extractor session:** the p5/16 extractor session, 2026-11-18 ·
-> **Implementer session:** —
+> **Implementer session:** the p5/16 implementer session, 2026-11-19
 > **Reference:** `kelta-io/kelta` at `2fe937b2c` (checkout `~/GitHub/emf`; `kelta-mcp/` last
 > changed at `be3a3e7fd`). Trust the code at that SHA over any doc. It shows the jobs, not the
 > shapes: Java compatibility is dropped (Craig, 2026-11-02).
@@ -289,3 +290,30 @@ finding was checked against the cited spec or code before it was answered.
 | N20 the install is never upgraded | Partly. Gate stacks are fresh, so the fixture installs the newest version; `fixtures.sh`'s kn-mcp install upgrades an older install in the build PR, not in the cases | §8 |
 | N21 the hidden-field search case lacks a positive control | Accepted: the member first finds the record by its title word. Not taken: comparing `actorVia` with kn-mcp's principal id, which no API gives a tenant admin; the case checks it is set and is not the caller | `mcp-automation.spec.ts` |
 | N22 test map gaps | Accepted | §6 |
+
+## 10. The build's departures
+
+Design calls the build made where this spec was open, and every place it differs. Each is in the
+code and its tests.
+
+| # | Departure | Where |
+|---|---|---|
+| X1 | The direct-call routes live in `core-modules/src/direct.rs` (with `direct/tests.rs`), not `api.rs`; the route table snapshot names them. | C3, C4 |
+| X2 | Edge routes: `core.module-actions` is `/api/module-actions/**` (`GET`, `HEAD`, `API_ACCESS`); `core.module-action-calls` has `readMs` 125000 and `maxBodyBytes` 4194304. | C3, C4 |
+| X3 | The rate (C4 (2)) is keyed by the install the action key's module prefix names and is taken before the body check; with no install of that module no budget is taken (the call is the unknown action's `404`); the install's budget is taken only after the caller's passed. | C4, C7 |
+| X4 | A direct call's `visitId` is its `callId` (one call, one visit). | C2 |
+| X5 | A native install that is not deployed, and a process with no call client, answer `503 MODULE_UNAVAILABLE` before the call, unaudited (the call never reached a module). | C4 (8), C5 |
+| X6 | Every send that went out is audited; an audit write that fails is logged and the answer stands (the effect is the module's to record, C5's accepted window). | C5 |
+| X7 | The metric is `kn.module.action_calls{caller="direct", outcome}` (OpenTelemetry name; Prometheus `kn_module_action_calls_total`). | C5 |
+| X8 | C8's delegated refusals use a new core-metadata `WriteError::Denied {detail, meta}`, answered `403 FORBIDDEN` with `meta.reason`. | C8 |
+| X9 | `module-actions`' `timeoutMs` is clamped to 100–120000 as served. | C3 |
+| X10 | The own-permission rule (`directNeedsOwnPermission`) is checked twice: by the manifest check at fetch and seed, and against the package's `records/permissions.json` in the plan; a native direct action is listed in the consent like an http one. | C1 |
+| X11 | Adding `directActions` is a widening of kind `system` (C6); the delegated consent's approvals line is on every install with a delegated grant. | C6, C8 |
+| X12 | kn-mcp's tests of this slice live beside its code: the spec's `kn_mcp::catalog::tests::*` rows for C10, C14, C17 and R7 are `kn_mcp::automation::tests::*`, the `kn_mcp::tools::tests::*` rows for C12, C13, C15–C17 are `kn_mcp::automation_tools::tests::*`, and `a_lost_tool_is_32602` is `kn_mcp::transport::tests::a_lost_tool_is_32602`. | §6 |
+| X13 | `GET /api/module-actions` is read `page[size]=200` until more than `max-action-tools` are read; a failed module-actions read leaves the action tools out and keeps every other tool (a module-provided extra never takes the catalog down). | C10 |
+| X14 | `describe_flow` reads the trigger type's run input as `trigger-types.runState.properties.input` (`filter[key][eq]`); a failed read leaves `inputSchema` `null`. `version` is the flow resource's `meta.version` when served, else `null`. | C11 |
+| X15 | `run_flow`'s wait ends 1 s before the route's deadline, so the answer still goes out; a poll that fails mid-wait answers the run as last read. | C12 |
+| X16 | `list_approvals`' `collection` is a string, not an enum (any collection with approvals); with `assignedToMe`, `collection`/`id` filter the assignments by the same record path. Its `status` is one schema with `if`/`then`: the assignment statuses with `assignedToMe: true`, the request statuses otherwise. | C15 |
+| X17 | The acceptance suite upgrades the install to the newest version first (`ensureLatest`), as the config cases do, beside `fixtures.sh`'s upgrade (§9 N20). | §8 |
+| X18 | Slice 15 (kn-mcp 1.1.0) merged first and already delegates `MANAGE_WORKFLOWS` (with `VIEW_SETUP` and `CUSTOMIZE_APPLICATION`, spec p5/15 C1), so this slice's version is 1.2.0 and its manifest adds only `directActions: true`; the flow tools reuse slice 15's grant. Its migration is `0104_module_direct_actions.sql`. | C8 |
+

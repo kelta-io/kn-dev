@@ -496,6 +496,11 @@ impl Fetcher {
             file: manifest.package.path.clone(),
             problem,
         })?;
+        // Kn-dev spec p5/16 C1: a direct action's permission is one its own package declares.
+        let direct = manifest::direct_package_problems(&manifest.document, &package.permission_names());
+        if !direct.is_empty() {
+            return Err(FetchError::Manifest(direct));
+        }
         files.push(File {
             kind: Kind::Package,
             path: manifest.package.path.clone(),
