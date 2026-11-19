@@ -57,6 +57,7 @@ export const invite: CommandDefinition = {
   options: [TENANT_OPTION],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta users invite <email>', description: 'send a user an invitation' }],
   async run(ctx, args, options) {
     return delivery(ctx, 'user-invitations', await target(ctx, args[0] as string, options), 'invitation');
   },
@@ -70,6 +71,12 @@ export const resetPassword: CommandDefinition = {
   options: [TENANT_OPTION, { flags: '--yes', description: 'do not ask first' }],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta users reset-password <email> --yes',
+      description: "send a password reset and end the user's sessions",
+    },
+  ],
   async run(ctx, args, options) {
     await confirm(ctx, options.yes === true, `Reset the password of ${args[0]} and end their sessions?`);
     return delivery(ctx, 'admin-password-resets', await target(ctx, args[0] as string, options), 'password reset');
@@ -105,6 +112,12 @@ export const claimLink: CommandDefinition = {
   ],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta users claim-link <email> --out <file> --yes',
+      description: 'mint a claim link into a new private file',
+    },
+  ],
   async run(ctx, args, options) {
     await confirm(ctx, options.yes === true, `Mint a claim link for ${args[0]}?`);
     const t = await target(ctx, args[0] as string, options);
@@ -120,6 +133,7 @@ export const signIns: CommandDefinition = {
   options: LIST_OPTIONS,
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta users sign-ins <email> --max 20', description: "a user's latest sign-ins" }],
   async run(ctx, args, options) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const userId = await resolveUser(ctx, connection, args[0] as string, false);

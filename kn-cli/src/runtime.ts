@@ -17,6 +17,12 @@ export class KeychainUnavailable extends Error {
   override readonly name = 'KeychainUnavailable';
 }
 
+/** How a child run without a shell ended (`kelta mcp install`'s client command, kn-dev spec p5/22 C12). */
+export type ChildOutcome =
+  | { kind: 'exited'; code: number; stderr: string }
+  | { kind: 'not-found' }
+  | { kind: 'timeout' };
+
 export interface ProcessPort {
   /** Starts `command` with `args`, no shell, detached, ignoring its output. */
   spawnDetached(command: string, args: readonly string[], env: Readonly<Record<string, string>>): void;
@@ -32,8 +38,21 @@ export interface ProcessPort {
   platform: string;
   arch: string;
   homedir(): string;
+  /** The working directory (a project-scope client file, kn-dev spec p5/22 C12). */
+  cwd(): string;
   /** Calls `handler` on the next interrupt (`SIGINT`) instead of ending the process; returns the undo. */
   onInterrupt(handler: () => void): () => void;
+  /** Calls `handler` on the next `SIGINT` or `SIGTERM` (`kelta mcp serve`); returns the undo. */
+  onStop(handler: () => void): () => void;
+  /**
+   * Runs `command` with `args`, no shell, with exactly `env`, stdin closed, and waits for it at
+   * most `timeoutMs` (then kills it). Its stdout is discarded; its stderr is returned, bounded.
+   */
+  run(
+    command: string,
+    args: readonly string[],
+    options: { env: Readonly<Record<string, string>>; timeoutMs: number },
+  ): Promise<ChildOutcome>;
 }
 
 export interface Io {
@@ -44,6 +63,8 @@ export interface Io {
   readonly stderrIsTTY: boolean;
   /** All of standard input. */
   readStdin(): Promise<string>;
+  /** Standard input as it arrives, until it ends (`kelta mcp serve`). */
+  stdinChunks(): AsyncIterable<Uint8Array>;
   /** One line from standard input; on a terminal, without echo. */
   readSecretLine(prompt: string): Promise<string>;
   /** A yes/no question on the terminal (stdin and stderr are terminals). */

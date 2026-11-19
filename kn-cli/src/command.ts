@@ -20,6 +20,8 @@ export interface Context {
   verbose: Verbose;
   /** The global `--profile`. */
   profile: string | undefined;
+  /** Every command of the program, in order (`kelta manifest`, kn-dev spec p5/22 C1). */
+  commands: readonly CommandDefinition[];
 }
 
 export interface ArgumentDefinition {
@@ -44,6 +46,28 @@ export interface Result {
   exitCode?: ExitCode;
 }
 
+/**
+ * A runnable example (kn-dev spec p5/22 C2): one line starting with `kelta `, values a reader
+ * supplies written `<like-this>`. `manifest.test.ts` parses each with the real program.
+ */
+export interface Example {
+  command: string;
+  description: string;
+}
+
+/** One verb of a passthrough command (C3): its static arguments, options and examples. */
+export interface VerbDefinition {
+  /** `kelta config <type> list`. */
+  command: string;
+  verb: string;
+  summary: string;
+  arguments: readonly ArgumentDefinition[];
+  options: readonly OptionDefinition[];
+  examples: readonly Example[];
+  /** Where the tenant-specific flags are listed (`kelta config <type> schema`), or null. */
+  flagsFrom: string | null;
+}
+
 /** A handler printed its output itself (`api` prints the answer verbatim). */
 export const PRINTED: Result = { data: undefined, text: null };
 
@@ -63,6 +87,16 @@ export interface CommandDefinition {
    * ones excepted): `config`, whose verbs and flags come from the tenant (kn-dev spec p5/20 C11).
    */
   passthrough?: boolean;
+  /** Required and non-empty (C2): the manifest prints them and a test parses each. */
+  examples: readonly Example[];
+  /** A passthrough command's verbs (C3). */
+  verbs?: readonly VerbDefinition[];
+  /**
+   * Whether a parsed line would ask for consent (C19), without `--yes`; default `dangerous`. A
+   * passthrough command sees its raw arguments in `args`. `manifest.test.ts` runs it on every
+   * example, so an example that would ask carries `--yes`.
+   */
+  asks?(args: readonly string[], options: Readonly<Record<string, unknown>>): boolean;
   run(ctx: Context, args: readonly string[], options: Readonly<Record<string, unknown>>): Promise<Result>;
 }
 
@@ -116,4 +150,17 @@ export function intOption(
     throw new CliError('INVALID_ARGUMENTS', `${flag} is a whole number from ${min} to ${max}`);
   }
   return value;
+}
+
+/** The program's global options, as the manifest lists them (C1). */
+export const GLOBAL_OPTIONS = [
+  { flags: '--profile <name>', description: 'the profile to use (default: KN_PROFILE, else the default profile)' },
+  { flags: '--output <mode>', description: 'text or json' },
+  { flags: '--verbose', description: 'print request lines and headers on stderr (no token, cookie or issuer body)' },
+  { flags: '--version', description: 'print the version' },
+] as const;
+
+/** `kelta <group> <name>`. */
+export function commandName(definition: CommandDefinition): string {
+  return ['kelta', definition.group, definition.name].filter((part) => part !== null).join(' ');
 }

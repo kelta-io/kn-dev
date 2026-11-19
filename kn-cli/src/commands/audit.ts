@@ -46,6 +46,12 @@ export const auditEvents: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta audit events --category <category> --since 2026-11-01T00:00:00Z',
+      description: 'audit events since a date',
+    },
+  ],
   async run(ctx, _args, options) {
     const { since, until } = times(options);
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
@@ -70,6 +76,12 @@ export const auditConfig: CommandDefinition = {
   options: [{ flags: '--type <configType>', description: 'only this config type' }, ...TIME_OPTIONS, ...LIST_OPTIONS],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta audit config --type <config-type> --max 50',
+      description: 'the latest changes of one config type',
+    },
+  ],
   async run(ctx, _args, options) {
     const { since, until } = times(options);
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
@@ -101,6 +113,9 @@ export const auditPlatform: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    { command: 'kelta audit platform --tenant <tenant>', description: 'platform audit events about one tenant' },
+  ],
   async run(ctx, _args, options) {
     const { since, until } = times(options);
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);

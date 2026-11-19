@@ -36,6 +36,16 @@ export const login: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: false,
+  examples: [
+    {
+      command: 'kelta auth login --base-url https://<host>/<slug>',
+      description: 'sign in through the browser; the profile is named after the slug',
+    },
+    {
+      command: 'kelta auth login --base-url https://<host>/<slug> --with-token',
+      description: 'store a personal access token read from standard input',
+    },
+  ],
   async run(ctx, _args, options) {
     const { rt } = ctx;
     const timeoutSeconds = intOption(options, 'timeout', '--timeout', 10, 1800, 300);
@@ -85,6 +95,10 @@ export const logout: CommandDefinition = {
   options: [{ flags: '--revoke', description: 'for a token profile: also revoke the personal access token' }],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    { command: 'kelta auth logout', description: 'sign the active profile out and end its session' },
+    { command: 'kelta auth logout --revoke', description: 'also revoke the stored personal access token' },
+  ],
   async run(ctx, _args, options) {
     const { rt } = ctx;
     const config = loadConfig(rt);
@@ -122,6 +136,10 @@ export const status: CommandDefinition = {
   options: [{ flags: '--offline', description: 'do not ask the server who you are' }],
   dangerous: false,
   requiresSession: true,
+  examples: [
+    { command: 'kelta auth status', description: 'who the active profile is signed in as' },
+    { command: 'kelta auth status --offline --output json', description: 'what is stored, without a request' },
+  ],
   async run(ctx, _args, options) {
     const { rt } = ctx;
     const config = loadConfig(rt);

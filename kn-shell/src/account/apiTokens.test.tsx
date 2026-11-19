@@ -1,6 +1,14 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { type ApiRequest, apiError, jsonApi, list, renderWithShell } from '../testing/shell.tsx';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ALL_SEED_PERMISSIONS,
+  type ApiRequest,
+  apiError,
+  jsonApi,
+  list,
+  renderWithShell,
+  WORKSPACE,
+} from '../testing/shell.tsx';
 import { ApiTokens, expiryChoices, toApiToken } from './ApiTokens.tsx';
 
 const TOKEN = 'klt_Ab3xQ9z8Y7w6V5u4T3s2R1q0P9o8N7m6L5k4J3i2';
@@ -161,5 +169,80 @@ describe('shell.api-tokens', () => {
   it('reads a resource without its token', () => {
     const token = toApiToken(resource('t1', { token: TOKEN }) as never);
     expect(JSON.stringify(token)).not.toContain(TOKEN);
+  });
+
+  describe('use with an MCP client (kn-dev spec p5/22 C16, C17)', () => {
+    async function mint(system: Readonly<Record<string, boolean>>) {
+      const rendered = renderWithShell(<ApiTokens />, {
+        system,
+        api: {
+          'GET /api/me/tokens': () => list([]),
+          'POST /api/me/tokens': () => jsonApi(201, { data: resource('t9', { name: 'mcp', token: TOKEN }) }),
+        },
+      });
+      await screen.findByTestId('api-tokens-empty');
+      await rendered.user.click(screen.getByTestId('create-api-token-button'));
+      await rendered.user.type(await screen.findByTestId('api-token-name'), 'mcp');
+      await rendered.user.click(screen.getByTestId('create-api-token-submit'));
+      await screen.findByTestId('api-token-created-dialog');
+      return rendered;
+    }
+
+    it('the section shows only with KN_MCP__USE', async () => {
+      const { user } = await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: true });
+      const section = screen.getByTestId('api-token-use-with');
+      const select = within(section).getByTestId('api-token-use-with-client') as HTMLSelectElement;
+      const options = [...select.options].map((option) => option.value);
+      expect(options).toEqual(['claude-code', 'cursor', 'vscode']);
+      expect(select.value).toBe('claude-code');
+      const url = `${window.location.origin}/${WORKSPACE.slug}/modules/kn-mcp`;
+      for (const client of options) {
+        await user.selectOptions(select, client);
+        const text = screen.getByTestId('api-token-snippet').textContent ?? '';
+        expect(text, client).toContain(`"Bearer ${TOKEN}"`);
+        expect(text, client).toContain(JSON.stringify(url));
+      }
+      expect(section).toHaveTextContent('.vscode/mcp.json');
+      expect(section).toHaveTextContent('kelta mcp install vscode');
+      expect(section).toHaveTextContent('The client stores this token in its configuration file.');
+      await user.click(screen.getByTestId('copy-api-token-snippet'));
+      expect(JSON.parse(await navigator.clipboard.readText())).toEqual({
+        servers: { [`kn-${WORKSPACE.slug}`]: { type: 'http', url, headers: { Authorization: `Bearer ${TOKEN}` } } },
+      });
+    });
+
+    it('without KN_MCP__USE the dialog is as before', async () => {
+      await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: false });
+      expect(screen.getByTestId('api-token-value')).toHaveValue(TOKEN);
+      expect(screen.queryByTestId('api-token-use-with')).toBeNull();
+    });
+
+    it('closing the dialog discards the snippet', async () => {
+      const { user } = await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: true });
+      expect(screen.getByTestId('api-token-snippet')).toBeInTheDocument();
+      await user.click(screen.getByTestId('api-token-created-done'));
+      await waitFor(() => expect(screen.queryByTestId('api-token-snippet')).toBeNull());
+      expect(document.body.innerHTML).not.toContain(TOKEN);
+    });
+
+    it('no storage, cache or log holds the token', async () => {
+      const log = vi.spyOn(console, 'log');
+      const warn = vi.spyOn(console, 'warn');
+      const error = vi.spyOn(console, 'error');
+      const { user, storage, queryClient } = await mint({ ...ALL_SEED_PERMISSIONS, KN_MCP__USE: true });
+      await user.selectOptions(screen.getByTestId('api-token-use-with-client'), 'cursor');
+      await user.click(screen.getByTestId('copy-api-token-snippet'));
+      expect(storedEverywhere(storage)).not.toContain(TOKEN);
+      expect(
+        JSON.stringify(
+          queryClient
+            .getQueryCache()
+            .getAll()
+            .map((q) => q.state.data),
+        ),
+      ).not.toContain(TOKEN);
+      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+      for (const spy of [log, warn, error]) expect(JSON.stringify(spy.mock.calls)).not.toContain(TOKEN);
+    });
   });
 });

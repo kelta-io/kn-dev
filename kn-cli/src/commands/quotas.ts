@@ -33,6 +33,7 @@ export const listQuotas: CommandDefinition = {
   ],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta quotas list', description: "the tenant's quotas and their use" }],
   async run(ctx, _args, options) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const tenant = stringOption(options, 'tenant');
@@ -95,6 +96,12 @@ export const setQuota: CommandDefinition = {
   options: [TENANT_REQUIRED, { flags: '--yes', description: 'do not ask first' }],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta quotas set <key> <limit> --tenant <tenant> --yes',
+      description: "set a tenant's quota (platform admin)",
+    },
+  ],
   async run(ctx, args, options) {
     const [key, raw] = args as [string, string];
     const tenant = tenantOf(options);
@@ -128,6 +135,7 @@ export const clearQuota: CommandDefinition = {
   options: [TENANT_REQUIRED, { flags: '--yes', description: 'do not ask first' }],
   dangerous: true,
   requiresSession: true,
+  examples: [{ command: 'kelta quotas clear <key> --tenant <tenant> --yes', description: 'back to the default' }],
   async run(ctx, args, options) {
     const key = args[0] as string;
     const tenant = tenantOf(options);

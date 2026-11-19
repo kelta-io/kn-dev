@@ -12,6 +12,7 @@ export const version: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta version --output json', description: 'the version, commit and target' }],
   async run(ctx) {
     const { version: v, commit, target } = ctx.build;
     return { data: { version: v, commit, target }, text: `kelta ${v} (${commit}) ${target}` };

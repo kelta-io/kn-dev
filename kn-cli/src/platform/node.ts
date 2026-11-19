@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { homedir, hostname } from 'node:os';
 
-import type { Io, Keychain, ProcessPort, Runtime } from '../runtime.ts';
+import type { ChildOutcome, Io, Keychain, ProcessPort, Runtime } from '../runtime.ts';
 
 function processPort(): ProcessPort {
   return {
@@ -31,11 +31,50 @@ function processPort(): ProcessPort {
     platform: process.platform,
     arch: process.arch,
     homedir: () => homedir(),
+    cwd: () => process.cwd(),
     onInterrupt(handler) {
       process.once('SIGINT', handler);
       return () => {
         process.off('SIGINT', handler);
       };
+    },
+    onStop(handler) {
+      process.once('SIGINT', handler);
+      process.once('SIGTERM', handler);
+      return () => {
+        process.off('SIGINT', handler);
+        process.off('SIGTERM', handler);
+      };
+    },
+    run(command, args, options) {
+      return new Promise<ChildOutcome>((resolve) => {
+        const child = spawn(command, [...args], {
+          env: { ...options.env },
+          shell: false,
+          stdio: ['ignore', 'ignore', 'pipe'],
+        });
+        let stderr = '';
+        let settled = false;
+        const settle = (outcome: ChildOutcome): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(outcome);
+        };
+        const timer = setTimeout(() => {
+          child.kill('SIGKILL');
+          settle({ kind: 'timeout' });
+        }, options.timeoutMs);
+        child.stderr?.on('data', (chunk: Buffer) => {
+          if (stderr.length < 8192) stderr += chunk.toString('utf-8');
+        });
+        child.on('error', (error: NodeJS.ErrnoException) => {
+          settle(
+            error.code === 'ENOENT' ? { kind: 'not-found' } : { kind: 'exited', code: 127, stderr: error.message },
+          );
+        });
+        child.on('close', (code) => settle({ kind: 'exited', code: code ?? 1, stderr: stderr.slice(0, 8192) }));
+      });
     },
   };
 }
@@ -86,6 +125,9 @@ function io(): Io {
     stdoutIsTTY: process.stdout.isTTY === true,
     stderrIsTTY: process.stderr.isTTY === true,
     readStdin: readAll,
+    async *stdinChunks() {
+      for await (const chunk of process.stdin) yield new Uint8Array(chunk as Uint8Array);
+    },
     async readSecretLine(prompt) {
       if (process.stdin.isTTY === true) {
         process.stderr.write(prompt);

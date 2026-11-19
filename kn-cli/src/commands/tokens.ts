@@ -35,6 +35,7 @@ export const listTokens: CommandDefinition = {
   options: [USER_OPTION, ...LIST_OPTIONS],
   dangerous: false,
   requiresSession: true,
+  examples: [{ command: 'kelta tokens list', description: 'your personal access tokens' }],
   async run(ctx, _args, options) {
     const connection = resolveConnection(ctx.rt, ctx.verbose, ctx.profile);
     const path = await basePath(ctx, connection, stringOption(options, 'user'));
@@ -77,6 +78,17 @@ export const createToken: CommandDefinition = {
   ],
   dangerous: true,
   requiresSession: true,
+  examples: [
+    {
+      command: 'kelta tokens create --name <name> --expires-in 30',
+      description: 'mint a token for yourself; it is printed once',
+    },
+    {
+      command: 'kelta tokens create --name <name> --user <email> --yes',
+      description: 'mint a token that acts as another user',
+    },
+  ],
+  asks: (_args, options) => typeof options.user === 'string',
   async run(ctx, _args, options) {
     const name = stringOption(options, 'name');
     if (name === undefined || name.trim() === '') throw new CliError('INVALID_ARGUMENTS', '--name is required');
@@ -112,6 +124,7 @@ export const revokeToken: CommandDefinition = {
   options: [USER_OPTION, { flags: '--yes', description: 'do not ask first' }],
   dangerous: true,
   requiresSession: true,
+  examples: [{ command: 'kelta tokens revoke <token-id> --yes', description: 'revoke one of your tokens' }],
   async run(ctx, args, options) {
     const raw = args[0] as string;
     const id = segment(raw, 'token id');

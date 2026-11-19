@@ -12,6 +12,8 @@
 !kn-protocol/packages/protocol
 !kn-protocol/schemas
 !kn-protocol/generated/type-names.json
+# the MCP client catalog (kn-dev spec p5/22 C11), read through a symlink
+!kn-protocol/cli/mcp-clients.json
 **/node_modules
 **/dist
 **/coverage

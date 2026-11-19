@@ -216,6 +216,39 @@ kelta audit config --type collections
   user (by id).
 - `--since` and `--until` take RFC 3339 instants.
 
+## Agents, MCP clients and types
+
+```bash
+kelta manifest                       # every command as one JSON document, before signing in
+kelta manifest --group mcp
+kelta docs                           # the topics: agent, commands, mcp
+kelta docs agent                     # the CLI for an agent: sign-in, output, exit codes, consent
+kelta mcp install claude-code        # register kn-mcp with an MCP client (claude-code, claude-desktop, cursor, vscode, generic)
+kelta mcp install cursor --print     # print the entry instead of writing it
+kelta mcp serve                      # what the client runs: a stdio proxy to the tenant's kn-mcp
+kelta sdk types --out src/kn-types.ts
+kelta sdk types --out src/kn-types.ts --check
+```
+
+- `manifest` and `docs` need no session and send no request. Every command has examples; the
+  full reference is [`docs/commands.md`](docs/commands.md) (generated: `pnpm run gen:docs`).
+- `mcp install <client>` checks that kn-mcp answers (`--no-check` skips it), then writes an entry
+  that runs `kelta mcp serve --profile <profile>`: no token is ever written. A file client's JSON
+  file keeps its other keys; a different entry of the same name is replaced only after consent
+  (`--yes`). `claude-code` runs `claude mcp add-json` (with `--yes`, `remove` first). It needs a
+  profile: `KN_BASE_URL`+`KN_API_TOKEN` is refused (`PROFILE_REQUIRED`). The clients and their
+  files are platform data: kn-protocol `cli/mcp-clients.json`.
+- `mcp serve` forwards each JSON-RPC line on standard input to `<origin>/<slug>/modules/kn-mcp`
+  with the profile's session and writes each answer as one line; up to `--max-in-flight` (8)
+  requests at once, each within `--timeout` (130 s). A session that ends answers `SESSION_ENDED`,
+  then `AUTH_REQUIRED` until `kelta auth login` signs in again; the proxy keeps running.
+- `sdk types` writes the TypeScript types of the collections you can read (`@kn/sdk` codegen);
+  `--check` writes nothing and fails `TYPES_STALE` when the file differs; `--schemas <dir>`
+  reads `*.schema.json` files instead, with no session.
+- An API token made in the web app's API tokens page can also be used by a client that speaks
+  MCP over HTTP: with kn-mcp's permission, the created-token dialog shows that client's
+  configuration with the token.
+
 ## Output and exit codes
 
 `--output text|json` (default `text`). With `--output json`, or when stderr is not a
@@ -225,14 +258,17 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 |---|---|
 | 0 | Done |
 | 1 | The request or the machine failed (network, store, server, digest) |
-| 2 | Invalid arguments, or a confirmation was needed; an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
+| 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
-| 4 | No such profile, config item, record, flow, user or tenant (`CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`) |
+| 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`) |
 | 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
 
 Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a
 wait that timed out or was interrupted (`WAIT_TIMEOUT`, `WAIT_INTERRUPTED`), a next link off the
-tenant's API (`NEXT_LINK_REFUSED`) and the server's `403`.
+tenant's API (`NEXT_LINK_REFUSED`), the server's `403`, an MCP client's file that is not a JSON
+object or is a symlink (`CLIENT_CONFIG_INVALID`), a client command that is not installed or failed
+(`CLIENT_NOT_FOUND`, `CLIENT_COMMAND_FAILED`), a kn-mcp request past its deadline (`MCP_TIMEOUT`)
+and stale or failed types (`TYPES_STALE`, `TYPES_GENERATION_FAILED`).
 
 ## Where it keeps things
 

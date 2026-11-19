@@ -25,6 +25,8 @@ export interface SendOptions {
   headers?: Record<string, string>;
   body?: string;
   timeoutMs?: number;
+  /** Aborts the exchange early (a cancelled MCP request, kn-dev spec p5/22 C9): a `LostAnswer`. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -34,6 +36,9 @@ export interface SendOptions {
 export async function exchange(rt: Pick<Runtime, 'fetch'>, url: URL | string, options: SendOptions): Promise<Exchange> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const onAbort = (): void => controller.abort();
+  if (options.signal?.aborted === true) controller.abort();
+  options.signal?.addEventListener('abort', onAbort, { once: true });
   try {
     let response: Response;
     let body: Uint8Array;
@@ -59,6 +64,7 @@ export async function exchange(rt: Pick<Runtime, 'fetch'>, url: URL | string, op
     return { status: response.status, headers: response.headers, body, text: decoded };
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onAbort);
   }
 }
 

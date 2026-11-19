@@ -4,15 +4,18 @@ Shared rules: the root [`CLAUDE.md`](../CLAUDE.md) of kn-dev, the monorepo this 
 in (spec ops/monorepo). Read it first: git, CI and releases are there. This file adds what is
 specific to `kn-cli/`. Spec: kn-dev
 `specs/p5/19-kn-cli-foundation.md` (sign-in, profiles, the token store, `api`, the binaries and
-the image), `specs/p5/20-cli-config-commands.md` (`kelta config`) and
+the image), `specs/p5/20-cli-config-commands.md` (`kelta config`),
 `specs/p5/21-cli-records-flows-admin.md` (records, flow runs, users, tokens, quotas, tenants,
-audit). The user-facing guide is [`README.md`](README.md).
+audit) and `specs/p5/22-cli-agent-ergonomics.md` (`manifest`, `docs`, `mcp serve`, `mcp install`,
+`sdk types`). The user-facing guide is [`README.md`](README.md).
 
 **Security paths** (rule 10; the list is kn-dev's `.github/security-paths.yaml`): `src/auth/**` (sign-in, refresh, sign-out),
 `src/credentials/**` (the token store), `src/update/**` (self-update), `src/http/**` (the one
 HTTP client: no redirect, timeouts, redaction), `src/commands/api.ts` (it sends the session's
 token where a person asks), the commands that print a credential (`src/commands/tokens.ts`,
-`src/commands/users/`, `src/commands/tenants.ts`: kn-dev spec p5/21 C28, C23, C31), `docker/entrypoint.sh`, `nginx.conf`, `install.sh`, `Dockerfile`,
+`src/commands/users/`, `src/commands/tenants.ts`: kn-dev spec p5/21 C28, C23, C31), `src/commands/mcp/**` (the stdio
+proxy that sends the session to kn-mcp, the client-config writer and the catalog symlink; kn-dev
+spec p5/22), `docker/entrypoint.sh`, `nginx.conf`, `install.sh`, `Dockerfile`,
 `scripts/` (the binaries' build), `package.json` and the root `pnpm-lock.yaml`. A PR touching
 one names it in its body, needs Craig's review and never gets auto-merge. Adding or bumping a dependency touches a manifest: its own small PR.
 
@@ -22,8 +25,12 @@ one names it in its body, needs Craig's review and never gets auto-merge. Adding
 |---|---|
 | `src/main.ts` | The binary's entry: Node's machine APIs (`platform/node.ts`), Bun's keychain (`platform/bun.ts`), `buildInfo`, `runCli` |
 | `src/cli.ts` | The program: the global options (`--profile`, `--output`, `--verbose`, `--version`), one commander command per `CommandDefinition`, error rendering, the passive update check after a command |
-| `src/command.ts` | `CommandDefinition` (group, name, arguments, options, `dangerous`, `requiresSession`, `passthrough`, `run`), `Context`, `render`, `confirm` (`CONFIRMATION_REQUIRED` with no terminal and no `--yes`). Slice 22's command manifest is generated from these definitions |
+| `src/command.ts` | `CommandDefinition` (group, name, arguments, options, `dangerous`, `requiresSession`, `passthrough`, `examples` (required: `kelta …` lines with `<placeholders>`, `--yes` exactly where `asks` says the line would ask), `asks`, `verbs` for a passthrough command, `run`), `Context` (with `commands`, for `manifest`), `GLOBAL_OPTIONS`, `render`, `confirm` (`CONFIRMATION_REQUIRED` with no terminal and no `--yes`) |
 | `src/commands/` | `auth.ts` (`login`, `logout`, `status`), `profile.ts` (`list`, `show`, `use`, `rename`, `remove`), `api.ts`, `version.ts`, `update.ts` |
+| `src/commands/manifest.ts`, `docs.ts`, `describe.ts`, `reference.ts` | `kelta manifest` (kn-protocol `schemas/cli/command-manifest.v1.schema.json`, from the definitions, offline), `kelta docs` (`docs/*.md` as text imports), a commander command's static arguments and options (the passthrough verbs), and `docs/commands.md`'s renderer |
+| `src/commands/mcp/` | `serve.ts` (the stdio proxy: bounded lines, the first message alone, `--max-in-flight`, deadlines, cancels, answers to JSON-RPC lines), `install.ts` (a client's entry: the endpoint check, a JSON file through a temp file and a rename, or the client's command with no shell), `catalog.ts` and `mcp-clients.json` (a symlink to kn-protocol `cli/mcp-clients.json`), `protocol.ts` |
+| `src/commands/sdk.ts` | `kelta sdk types` (`@kn/sdk/codegen` through `http/sdk.ts`) |
+| `docs/` | `agent.md`, `mcp.md` and the generated `commands.md` (`pnpm run gen:docs`, `scripts/gen-docs.ts`; `docs.test.ts` fails when it is stale), compiled into the binary |
 | `src/commands/config/` | `kelta config` (kn-dev spec p5/20), a `passthrough` definition: `dispatch.ts` (the types read on every run, a commander command per verb), `types.ts`, `flags.ts` (flags generated from a type's schema), `items.ts` (every page, `links.next` kept under the tenant's API), `list.ts`, `get.ts` (`get`, `schema`), `apply.ts` (files, flag edits, `ITEM_CHANGED`, `KEY_MISMATCH`), `delete.ts`, `plan.ts` (plan, show, consent, apply through the items form), `output.ts`, `canonical.ts` |
 | `src/commands/records/` | `kelta records` (kn-dev spec p5/21 C9–C14), a `passthrough` definition: `index.ts` (a commander command per verb, the text columns), `definition.ts` (one definition read per run, nearest names), `coerce.ts` (`--set` by field type, attributes and relationships, secret fields), `filter.ts`, `help.ts` (fields in `create`/`update --help`, never a refresh) |
 | `src/commands/flowRuns/` | `kelta flow-runs` (C15–C19): `index.ts` (start, list, get, cancel, retry), `input.ts` (typed by `inputSchema`), `wait.ts` (`--wait`'s backoff, timeout and interrupt) |
@@ -31,14 +38,14 @@ one names it in its body, needs Craig's review and never gets auto-merge. Adding
 | `src/commands/shared/` | What every p5/21 command shares: `lists.ts` (C5–C7: `--all` along `links.next` kept under the tenant's API, `--max`, `--size`, the table), `request.ts` (one JSON:API call), `segments.ts` (C8), `refs.ts` (a tenant or user argument), `session.ts` (C4: a PAT cannot issue credentials), `input.ts`, `files.ts` (a new `0600` file) |
 | `src/errors.ts` | The exit codes, every `CliError` code with its exit, `ApiFailure`, the JSON:API error rendering on stderr |
 | `src/build.ts` | The build's identity (`--define KN_CLI_VERSION/COMMIT/TARGET`), the targets, `releaseVersion` (C28) |
-| `src/runtime.ts` | The ports every module takes: env, io, fetch, keychain, process (with `onInterrupt`), clock, random. Tests pass fakes (`src/testing/`) |
+| `src/runtime.ts` | The ports every module takes: env, io (with `stdinChunks`), fetch, keychain, process (with `onInterrupt`, `onStop`, `cwd` and `run`: a child with no shell and a deadline), clock, random. Tests pass fakes (`src/testing/`) |
 | `src/config/` | `baseUrl.ts` (`<origin>/<slug>` through `@kn/sdk`'s `parseBaseUrl`), `paths.ts` (the config directory), `store.ts` (`config.json`: profiles, no secret), `resolve.ts` (the active profile: `--profile` > `KN_PROFILE` > `KN_BASE_URL`+`KN_API_TOKEN` > default) |
 | `src/credentials/` | `stores.ts` (keychain or file, `auto`'s choice), `safeFs.ts` (0600/0700, owner, no symlink, exclusive temp + rename), `record.ts` (the secret record), `lock.ts` (the per-profile refresh lock, stale takeover) |
 | `src/auth/` | `issuer.ts` (`/cli/config.json`, discovery), `pkce.ts`, `loopback.ts` (the callback listener), `browser.ts`, `oauth.ts` (code exchange, refresh, revocation), `session.ts` (`Connection`: refresh before expiry and after a 401, C17's failure path), `login.ts`, `withToken.ts`, `logout.ts` |
-| `src/http/` | `fetch.ts` (`redirect: 'manual'`, a timeout on every call), `api.ts` (JSON:API requests through the session), `verbose.ts` (`--verbose` with the token redacted), `issuer.ts` (kn-identity's `user-invitations`, `admin-password-resets` and `claim-links` on the recorded issuer, or the discovered one for an environment connection; kn-dev spec p5/21 C3) |
+| `src/http/` | `fetch.ts` (`redirect: 'manual'`, a timeout on every call), `api.ts` (JSON:API requests through the session), `verbose.ts` (`--verbose` with the token redacted), `module.ts` (`sendModule`: kn-mcp's one fixed endpoint, kn-dev spec p5/22 C7), `sdk.ts` (`@kn/sdk`'s `ApiClient` over `sendApi`, reads only), `issuer.ts` (kn-identity's `user-invitations`, `admin-password-resets` and `claim-links` on the recorded issuer, or the discovered one for an environment connection; kn-dev spec p5/21 C3) |
 | `src/update/` | `manifest.ts` (the served manifest, its path rule), `selfUpdate.ts` (download, digest, `.new` + rename), `passive.ts` (once a day per origin, 750 ms, silent on failure) |
 | `src/profiles/binding.ts` | Which profile a sign-in writes (`PROFILE_TENANT_MISMATCH`) |
-| `src/testing/` | `fakes.ts` (`fakeRuntime`, `FakePlatform`: config, discovery, token with rotation and reuse detection, revocation, `/api/me`, PATs), `seed.ts` (`browserLogin` through the real loopback listener), `config.ts` (`FakeConfig`, the config routes on `FakePlatform.extra`; `configWorld`), `world.ts` (`FakeWorld`: the routes of the p5/21 commands, `world`, `envWorld`); not in coverage |
+| `src/testing/` | `fakes.ts` (`fakeRuntime`, `FakePlatform`: config, discovery, token with rotation and reuse detection, revocation, `/api/me`, PATs), `seed.ts` (`browserLogin` through the real loopback listener), `config.ts` (`FakeConfig`, the config routes on `FakePlatform.extra`; `configWorld`), `world.ts` (`FakeWorld`: the routes of the p5/21 commands, `world`, `envWorld`), `sdk.ts` (`sdkWorld`: `/api/collection-definitions` for `sdk types`), `argv.ts` (`parseLine`: an example parsed by the real program, nothing run); not in coverage |
 | `scripts/binaries.ts` | `bun build --compile` per target with the version, commit and target defined; writes `manifest.json`, `SHA256SUMS` and `releases/<version>/kelta-<target>` |
 | `scripts/smoke.sh` | The binary smoke: `version`, `auth status` with no profile, `api` with no session |
 | `scripts/check-darwin-signature.sh` | darwin-arm64's ad-hoc signature: the code directory's flags hold `ADHOC` and its page digests equal those `rcodesign compute-code-hashes` computes (`rcodesign verify` checks only CMS signatures and refuses an ad-hoc one) |

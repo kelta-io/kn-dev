@@ -83,4 +83,33 @@ describe('errors (spec p5/19 C20, R12)', () => {
     expect(exits).toEqual(expected);
     expect(new CliError('FLOW_RUN_FAILED', 'x', { runId: 'r1' }).toObject().meta).toEqual({ runId: 'r1', exitCode: 1 });
   });
+
+  it('the new codes and exits (kn-dev spec p5/22 C18)', () => {
+    const exits = Object.fromEntries(
+      (
+        [
+          'PROFILE_REQUIRED',
+          'CLIENT_CONFIG_INVALID',
+          'CLIENT_NOT_FOUND',
+          'CLIENT_COMMAND_FAILED',
+          'CLIENT_NOT_ON_THIS_OS',
+          'MCP_NOT_INSTALLED',
+          'MCP_TIMEOUT',
+          'TYPES_STALE',
+          'TYPES_GENERATION_FAILED',
+        ] as const
+      ).map((code) => [code, CLI_ERRORS[code].exit]),
+    );
+    expect(exits).toEqual({
+      PROFILE_REQUIRED: 2,
+      CLIENT_CONFIG_INVALID: 1,
+      CLIENT_NOT_FOUND: 1,
+      CLIENT_COMMAND_FAILED: 1,
+      CLIENT_NOT_ON_THIS_OS: 2,
+      MCP_NOT_INSTALLED: 4,
+      MCP_TIMEOUT: 1,
+      TYPES_STALE: 1,
+      TYPES_GENERATION_FAILED: 1,
+    });
+  });
 });

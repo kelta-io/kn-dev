@@ -1,7 +1,7 @@
 import type { JsonApiResource } from '@kn/sdk';
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { apiError, jsonApi, list, renderWithShell } from '../../../../src/testing/shell.tsx';
+import { ALL_SEED_PERMISSIONS, apiError, jsonApi, list, renderWithShell } from '../../../../src/testing/shell.tsx';
 import { renderBlock } from '../testing.tsx';
 import { userApiTokensAction } from './actions.ts';
 import { UserApiTokensDialog, UserTokensBlock } from './userApiTokens.tsx';
@@ -165,5 +165,26 @@ describe('core.users.api-tokens', () => {
     });
     await user.click(await screen.findByTestId('user-api-tokens-close'));
     expect(close).toHaveBeenCalled();
+  });
+
+  // kn-dev spec p5/22 C16: the admin's token is handed to its user, so no MCP snippet shows.
+  it('no snippet in the admin dialog', async () => {
+    const { user } = renderBlock(
+      UserTokensBlock,
+      { user: USER.id, expiryChoices: [30, 90] },
+      {
+        system: { ...ALL_SEED_PERMISSIONS, KN_MCP__USE: true },
+        api: {
+          [`GET ${BASE}`]: () => list([]),
+          [`POST ${BASE}`]: () => jsonApi(201, { data: resource('t2', 'deploy', { token: TOKEN }) }),
+        },
+      },
+    );
+    await user.click(await screen.findByTestId('create-user-api-token-button'));
+    await user.type(screen.getByTestId('user-api-token-name'), 'deploy');
+    await user.click(screen.getByTestId('create-user-api-token-submit'));
+    expect(await screen.findByTestId('user-api-token-value')).toHaveValue(TOKEN);
+    expect(screen.queryByTestId('api-token-use-with')).toBeNull();
+    expect(screen.queryByTestId('api-token-snippet')).toBeNull();
   });
 });

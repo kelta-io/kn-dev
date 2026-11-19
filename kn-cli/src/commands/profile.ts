@@ -20,6 +20,7 @@ export const list: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta profile list', description: 'every profile, the default marked' }],
   async run(ctx) {
     const config = loadConfig(ctx.rt);
     const rows = Object.entries(config.profiles)
@@ -47,6 +48,7 @@ export const show: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta profile show <profile>', description: "one profile's base URL, issuer and store" }],
   async run(ctx, args) {
     const config = loadConfig(ctx.rt);
     const name = args[0] ?? ctx.profile ?? config.defaultProfile;
@@ -73,6 +75,7 @@ export const use: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta profile use <profile>', description: 'make a profile the default' }],
   async run(ctx, args) {
     const name = args[0] as string;
     const config = loadConfig(ctx.rt);
@@ -94,6 +97,7 @@ export const rename: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta profile rename <profile> <new-name>', description: 'rename a profile' }],
   async run(ctx, args) {
     const [from, to] = args as [string, string];
     const config = loadConfig(ctx.rt);
@@ -116,6 +120,7 @@ export const remove: CommandDefinition = {
   options: [],
   dangerous: false,
   requiresSession: false,
+  examples: [{ command: 'kelta profile remove <profile>', description: 'remove a profile and its stored session' }],
   async run(ctx, args) {
     const name = args[0] as string;
     const config = loadConfig(ctx.rt);

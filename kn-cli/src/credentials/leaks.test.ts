@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { FakeConfig } from '../testing/config.ts';
-import { BASE, FakePlatform, type FakeRuntime, fakeRuntime } from '../testing/fakes.ts';
+import { BASE, FakePlatform, type FakeRuntime, fakeRuntime, json, pushableStdin, SLUG } from '../testing/fakes.ts';
 import { browserLogin, cli, recordFiles, storedRecord } from '../testing/seed.ts';
 
 /** Every file under the config directory except the store's records. */
@@ -149,5 +149,42 @@ describe('no secret outside the store (spec p5/19 C15)', () => {
     // the minted token was printed exactly once, on stdout
     expect(tokenOut.split(minted).length - 1).toBe(1);
     expect(readFileSync(recordFiles(rt)[0] as string, 'utf-8')).not.toContain(minted);
+  });
+
+  it('mcp serve (kn-dev spec p5/22 C10)', async () => {
+    const platform = new FakePlatform();
+    let calls = 0;
+    platform.extra = async (request) => {
+      if (new URL(request.url).pathname !== `/${SLUG}/modules/kn-mcp`) return new Response(null, { status: 599 });
+      calls += 1;
+      const message = JSON.parse(await request.text()) as { id: number };
+      // A refusal, a lost answer and an answer that echoes nothing secret.
+      if (calls === 2 || !platform.authorized(request)) return json({ errors: [{ status: '401' }] }, 401);
+      if (calls === 4) throw new TypeError('socket hang up');
+      return json({ jsonrpc: '2.0', id: message.id, result: {} });
+    };
+    const rt = fakeRuntime({ handler: platform.handler, env: { KN_CREDENTIAL_STORE: 'file' } });
+    expect(await browserLogin(rt)).toBe(0);
+    const first = storedRecord(rt);
+    const stdin = pushableStdin();
+    rt.stdinStream = stdin.stream;
+    const running = cli(rt, ['mcp', 'serve', '--verbose']);
+    for (let id = 0; id < 5; id += 1) stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' })}\n`);
+    stdin.end();
+    expect(await running).toBe(0);
+    for (const family of platform.families.values()) family.live = false;
+    const ended = pushableStdin();
+    rt.stdinStream = ended.stream;
+    const again = cli(rt, ['mcp', 'serve']);
+    ended.write('{"jsonrpc":"2.0","id":9,"method":"tools/list"}\n');
+    ended.end();
+    expect(await again).toBe(0);
+    const now = storedRecord(rt);
+    const seen = rt.captured.out + rt.captured.err + nonStoreFiles(rt);
+    expect(rt.captured.out).toContain('SESSION_ENDED');
+    for (const secret of [first?.accessToken, first?.refreshToken, now?.accessToken, now?.refreshToken]) {
+      if (secret === undefined) continue;
+      expect(seen.includes(secret), 'a token leaked').toBe(false);
+    }
   });
 });
