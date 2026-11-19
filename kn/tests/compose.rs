@@ -2092,12 +2092,18 @@ fn lgtm_and_the_otlp_endpoint_only_in_phase_5_test_overlays() {
         "exactly C2's dimensions"
     );
     assert!(
-        spans.get("dimension_mappings").is_none_or(|m| m.as_array().is_some_and(Vec::is_empty)),
+        spans
+            .get("dimension_mappings")
+            .is_none_or(|m| m.as_array().is_some_and(Vec::is_empty)),
         "no dimension mappings"
     );
     let intrinsic = spans["intrinsic_dimensions"].as_object().unwrap();
     for name in ["service", "span_name", "span_kind", "status_code", "status_message"] {
-        assert_eq!(intrinsic.get(name), Some(&serde_json::json!(false)), "intrinsic {name} off");
+        assert_eq!(
+            intrinsic.get(name),
+            Some(&serde_json::json!(false)),
+            "intrinsic {name} off"
+        );
     }
     assert_eq!(
         spans["filter_policies"],
