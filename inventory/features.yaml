@@ -5054,7 +5054,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
+  why: "hand-written MCP tool classes → eight generic config tools generated per request from the config types and the plan request schema (spec p5/15 C2–C4, D1); no aliases (README design call 8)"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5090,6 +5090,7 @@
     - "ci-script:ci/mcp-smoke.sh"
     - "ci-script:ci/mcp-replay.sh"
     - "ci-script:ci/mcp-replay-compare.sh"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     planned: slice p5/15
 
@@ -5098,7 +5099,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
+  why: "hand-written MCP tool classes → eight generic config tools generated per request from the config types and the plan request schema (spec p5/15 C2–C4, D1); no aliases (README design call 8)"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5120,6 +5121,7 @@
   docs: []
   tests:
     - "ci-script:ci/mcp-replay.sh"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     `create_layout` is deprecated and delegates to `apply_layout`; keep only as an alias.
     planned: slice p5/15
@@ -5129,7 +5131,7 @@
   area: mcp
   decision: change
   decisionSource: reviewed
-  why: "hand-written MCP tool classes → tools generated from metadata (`apply_<type>` per config type, per-collection CRUD); today's tool names kept as aliases"
+  why: "hand-written MCP tool classes → eight generic config tools generated per request from the config types and the plan request schema (spec p5/15 C2–C4, D1); no aliases (README design call 8)"
   target: { repo: kn-mcp, phase: 5 }
   status: complete
   owns:
@@ -5139,7 +5141,8 @@
     - "mcp-tool:admin:list_flows"
   usage: { requests30d: null, tenantsUsing: null, rowCount: null }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     planned: slice p5/15
 
@@ -5160,6 +5163,7 @@
   docs: []
   tests:
     - "ci-script:ci/mcp-replay.sh"
+    - "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts"
   notes: |
     Meta operations stay hand-written in kn-mcp (ROADMAP).
     planned: slice p5/15

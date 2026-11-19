@@ -199,13 +199,9 @@ export function expectToolError(result: ToolResult, status: number, code?: strin
 // The install (spec C1, C22; spec p4/03's API)
 // ---------------------------------------------------------------------------------------------
 
-/** kn-mcp's distribution version as the tenant lists it (`source: platform`). */
-export async function mcpVersionId(request: APIRequestContext, client: Client): Promise<string> {
-  const listed = await call(request, client, 'GET', `/api/module-versions?filter%5BmoduleId%5D=${MODULE_ID}`);
-  expect(listed.status, show(listed)).toBe(200);
-  const versions = resourcesOf(listed).filter((version) => version.attributes.moduleId === MODULE_ID);
-  expect(versions.length, show(listed)).toBeGreaterThan(0);
-  return versions[0].id;
+/** kn-mcp's distribution version as the tenant lists it (`source: platform`): the newest one. */
+export function mcpVersionId(request: APIRequestContext, client: Client): Promise<string> {
+  return latestVersionId(request, client);
 }
 
 /** kn-mcp's install in the tenant, or null. */
@@ -254,6 +250,58 @@ export async function ensureInstalled(request: APIRequestContext, client: Client
   return installId as string;
 }
 
+/** Compares two `x.y.z` versions numerically. */
+function compareVersions(a: string, b: string): number {
+  const parts = (version: string): number[] => version.split(/[.+-]/).slice(0, 3).map((part) => Number(part) || 0);
+  const [left, right] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i += 1) if (left[i] !== right[i]) return left[i] - right[i];
+  return 0;
+}
+
+/** The id of kn-mcp's newest listed version (by `version`). */
+export async function latestVersionId(request: APIRequestContext, client: Client): Promise<string> {
+  const listed = await call(request, client, 'GET', `/api/module-versions?filter%5BmoduleId%5D=${MODULE_ID}`);
+  expect(listed.status, show(listed)).toBe(200);
+  const versions = resourcesOf(listed).filter((version) => version.attributes.moduleId === MODULE_ID);
+  expect(versions.length, show(listed)).toBeGreaterThan(0);
+  versions.sort((a, b) => compareVersions(String(b.attributes.version), String(a.attributes.version)));
+  return versions[0].id;
+}
+
+/**
+ * Installs kn-mcp, or upgrades its install, to the newest listed version (spec p4/03 C2, C25: plan,
+ * then apply with the plan's digest, which is the consent); returns the install's id, enabled.
+ */
+export async function ensureLatest(request: APIRequestContext, client: Client): Promise<string> {
+  const installId = await ensureInstalled(request, client);
+  const target = await latestVersionId(request, client);
+  const read = await call(request, client, 'GET', `/api/tenant-modules/${installId}`);
+  expect(read.status, show(read)).toBe(200);
+  const linkage = resourceOf(read).relationships?.moduleVersion?.data;
+  if (isRecord(linkage) && linkage.id === target) return installId;
+  const body = (type: string, extra: Record<string, unknown>): unknown => ({
+    data: {
+      type,
+      attributes: { operation: 'upgrade', ...extra },
+      relationships: {
+        tenantModule: { data: { type: 'tenant-modules', id: installId } },
+        moduleVersion: { data: { type: 'module-versions', id: target } },
+      },
+    },
+  });
+  const plan = await call(request, client, 'POST', '/api/tenant-module-plans', body('tenant-module-plans', {}));
+  expect(plan.status, show(plan)).toBe(200);
+  const applied = await call(
+    request,
+    client,
+    'POST',
+    '/api/tenant-module-applies',
+    body('tenant-module-applies', { planDigest: resourceOf(plan).id, allowDestructive: false }),
+  );
+  expect([200, 201], show(applied)).toContain(applied.status);
+  return installId;
+}
+
 /** `PATCH /api/tenant-modules/{id}` `{enabled}`; asserts `200`. */
 export async function setEnabled(request: APIRequestContext, client: Client, installId: string, enabled: boolean): Promise<void> {
   const patched = await call(request, client, 'PATCH', `/api/tenant-modules/${installId}`, {
@@ -270,9 +318,10 @@ export async function settingsOf(request: APIRequestContext, client: Client, ins
   return isRecord(settings) ? settings : {};
 }
 
-/** The newest install consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3). */
-export async function installApply(request: APIRequestContext, client: Client): Promise<Record<string, unknown>> {
-  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}&filter%5Boperation%5D=install&sort=-createdAt&page%5Bsize%5D=1`);
+/** The newest consent record of kn-mcp (`tenant-module-applies`, spec p4/03 C3) of `operation` (default `install`; null is any). */
+export async function installApply(request: APIRequestContext, client: Client, operation: string | null = 'install'): Promise<Record<string, unknown>> {
+  const filter = operation === null ? '' : `&filter%5Boperation%5D=${operation}`;
+  const listed = await call(request, client, 'GET', `/api/tenant-module-applies?filter%5BmoduleId%5D=${MODULE_ID}${filter}&sort=-createdAt&page%5Bsize%5D=1`);
   expect(listed.status, show(listed)).toBe(200);
   const rows = resourcesOf(listed);
   expect(rows.length, show(listed)).toBe(1);

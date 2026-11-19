@@ -1379,7 +1379,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-agent.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 154,
+    "line": 159,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
@@ -1389,7 +1389,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-commands.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 151,
+    "line": 156,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.admin-commands",
@@ -1401,7 +1401,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli-config.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 153,
+    "line": 158,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1412,7 +1412,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/cli.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 148,
+    "line": 152,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.auth-profiles",
@@ -1423,7 +1423,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/config-items.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 152,
+    "line": 157,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.schema-commands",
@@ -1434,7 +1434,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp-automation.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 150,
+    "line": 154,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.user-automation-tools",
@@ -1443,9 +1443,22 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/platform-modules/tests/mcp-config.spec.ts",
+    "file": "acceptance/platform-modules/README.md",
+    "line": 155,
+    "suite": "acceptance/platform-modules",
+    "rows": [
+      "mcp.admin-flow-tools",
+      "mcp.admin-package-tools",
+      "mcp.admin-schema-tools",
+      "mcp.admin-ui-tools"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/platform-modules/tests/mcp.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 149,
+    "line": 153,
     "suite": "acceptance/platform-modules",
     "rows": [
       "mcp.resources",
@@ -1457,7 +1470,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/metrics.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 145,
+    "line": 149,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.endpoint-performance",
@@ -1471,7 +1484,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/observability.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 144,
+    "line": 148,
     "suite": "acceptance/platform-modules",
     "rows": [
       "observability.log-viewer",
@@ -1483,7 +1496,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/ses-feedback.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 147,
+    "line": 151,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.ses-feedback",
@@ -1494,7 +1507,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/suppression.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 146,
+    "line": 150,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.suppression-unsubscribe"
@@ -1504,7 +1517,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay-ui.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 157,
+    "line": 162,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -1514,7 +1527,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/tenant-relay.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 156,
+    "line": 161,
     "suite": "acceptance/platform-modules",
     "rows": [
       "notify.tenant-email-settings"
@@ -1524,7 +1537,7 @@
   {
     "id": "kn-dev:acceptance/platform-modules/tests/token-snippet.spec.ts",
     "file": "acceptance/platform-modules/README.md",
-    "line": 155,
+    "line": 160,
     "suite": "acceptance/platform-modules",
     "rows": [
       "cli.agent-ergonomics"
