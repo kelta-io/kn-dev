@@ -15,8 +15,9 @@
 # And `sns-fixture` (spec p5/13 Annex B) resolves to this machine, where the Playwright worker's SNS
 # fixture (acceptance/platform-modules/support/sns-fixture.ts) listens on 8444; the same bundle
 # holds its CA. kn-notify, inside `kn`, fetches the signing certificate and the subscription
-# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml)
-# carries the telemetry export and Keycloak, not these two, so its kn-notify has neither; the Phase 5 gate (slice 23) runs the fixture in the runner container.
+# confirmations there. The split stack's Phase 5 test overlay (compose.split.p5.test.yaml) runs the
+# relay stand-in too but does not resolve `sns-fixture`; the Phase 5 gate runs the fixture in the
+# runner container, which is `sns-fixture` on the stack's network (spec p5/23 C4).
 #
 # And the test IdP (compose/keycloak.yaml, spec p5/06), which `kn` (core's discovery job,
 # kn-identity's token and JWKS calls) reaches as `keycloak:8443` and trusts through the same bundle,

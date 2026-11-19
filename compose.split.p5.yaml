@@ -1,7 +1,41 @@
 # Phase 5 split additions (spec p5/19 C25), layered after compose.p5.yaml: the edge routes
 # `/cli/**` (`cli.files`) to kn-cli, and kn-cli's sign-in config names the split stack's issuer
 # base. A kn-edge before p5/19 refuses KN_CLI_URL (an unknown KN_* name), so it lives here.
+#
+# And the Phase 5 native modules by image (kn-dev spec p5/23 C5; specs p5/14 design call 18,
+# p5/17 C32): kn-mcp (KN_MCP_IMAGE) and kn-observability (KN_OBSERVABILITY_IMAGE), each with its
+# migrate one-shot, which registers its module version (`seed-mcp-module`, `seed-module`) after
+# kn-notify's, as `kn migrate` orders them. Each serves its module calls on SERVER_PORT 8080 under
+# /modules/<id> and its health on the probe listener 8081 (the images' Dockerfiles). Both kn-core
+# replicas call them there (`KN_NATIVE_MODULE_URLS`, the whole value: compose merges the
+# environment by key). Core reads the registry's distribution versions at startup only (spec
+# p4/07 D7), so it starts after both migrates; the bootstrap does too, as it does after kn-notify's
+# (compose.split.p4.yaml). Neither module opens its database in `serve`; kn-config's bootstrap
+# still reads the stack's values. kn-mcp calls the platform API with the caller's delegated token
+# at the edge (KN_MODULE_API_BASE, required in its split binary); kn-observability calls none.
 x-kn-phase: 5
+
+x-module-bootstrap: &module-bootstrap
+  DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+  DATABASE_PASSWORD: kn-dev
+  NATS_URL: nats://nats:4222
+  KN_INTERNAL_TOKEN: dev-internal-token-0123456789abcdef
+  KN_ASSERTION_PUBLIC_KEYS: |
+    -----BEGIN PUBLIC KEY-----
+    MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9YewDqnKjgjQWoWXIH5SRXQYU2xe
+    wHJDQIuFhvyulz+8UmI6RXsVTzVk8h7/hmZqGMd6D7qjf5vDnXQ3D/5+Tw==
+    -----END PUBLIC KEY-----
+  KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+  # Core's internal API: the settings layers, the tenant check and the module-call JWKS.
+  KN_CORE_INTERNAL_URL: http://kn-core:8080
+  KN_MODULE_ISSUER: http://app.localhost:${KN_DEV_HTTP_PORT:-8080}/api/modules
+
+x-module-health: &module-health
+  test: [CMD, wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/actuator/health/readiness]
+  interval: 2s
+  timeout: 3s
+  retries: 60
+
 services:
   kn-cli:
     environment:
@@ -9,3 +43,68 @@ services:
   kn-edge:
     environment:
       KN_CLI_URL: http://kn-cli:8080
+
+  kn-observability-migrate:
+    image: ${KN_OBSERVABILITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+    depends_on:
+      kn-notify-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+  kn-mcp-migrate:
+    image: ${KN_MCP_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [migrate]
+    environment:
+      DATABASE_URL: postgres://kn_app@postgres:5432/kelta_next
+      DATABASE_PASSWORD: kn-dev
+      NATS_URL: nats://nats:4222
+    depends_on:
+      kn-observability-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  kn-observability:
+    image: ${KN_OBSERVABILITY_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      <<: *module-bootstrap
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-observability-migrate:
+        condition: service_completed_successfully
+    healthcheck: *module-health
+    stop_grace_period: 35s
+  kn-mcp:
+    image: ${KN_MCP_IMAGE:?run `eval "$(python3 scripts/distribution.py env)"`}
+    command: [serve]
+    environment:
+      <<: *module-bootstrap
+      KN_MODULE_API_BASE: http://kn-edge:8080
+    depends_on:
+      kn-core:
+        condition: service_healthy
+      kn-mcp-migrate:
+        condition: service_completed_successfully
+    healthcheck: *module-health
+    stop_grace_period: 35s
+
+  kn-core:
+    environment:
+      # compose.split.p4.yaml's kn-notify and kn-identity, then kn-observability and kn-mcp.
+      KN_NATIVE_MODULE_URLS: kn-notify=http://kn-notify:8081/modules/kn-notify,kn-identity=http://kn-identity:8081/modules/kn-identity,kn-observability=http://kn-observability:8080/modules/kn-observability,kn-mcp=http://kn-mcp:8080/modules/kn-mcp
+    depends_on:
+      kn-observability-migrate:
+        condition: service_completed_successfully
+      kn-mcp-migrate:
+        condition: service_completed_successfully
+  kn-bootstrap:
+    depends_on:
+      kn-observability-migrate:
+        condition: service_completed_successfully
+      kn-mcp-migrate:
+        condition: service_completed_successfully

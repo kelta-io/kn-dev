@@ -1,8 +1,8 @@
 # P5.23 — The Phase 5 gate: the cumulative list, the Phase 5 stacks, OIDF, conformance and smoke probes, parity v5
 
 > **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's instruction of
-> 2026-11-17 ("approve everything and continue on the plan"); Q1–Q3 (§5) wait for his answer and
-> each has a recommendation. Not built.
+> 2026-11-17 ("approve everything and continue on the plan"); Craig answered Q1–Q3 (§5) on
+> 2026-11-19 with the recommendations. Building: §10 PR 1 (split wiring).
 > **Not a security slice as specced:** this PR touches `specs/` only. The build (§10) is planned to
 > change no path in [`.github/security-paths.yaml`](../../.github/security-paths.yaml). It reads
 > `kn-identity/conformance/` (pins, plan config, accepted warnings, expected skips) and
@@ -15,7 +15,7 @@
 > `acceptance/modules/`, `acceptance/identity/`, `scripts/gate.sh`, `scripts/distribution.py`,
 > the Phase 5 compose overlays and `compose/`, `distribution.yaml`, `reports/`,
 > `inventory/gen/parity.py`) · **Extractor session:** the p5/23 extractor session, 2026-11-19 ·
-> **Implementer session:** —
+> **Implementer session:** the p5/23 implementer session, from 2026-11-19
 > **Reference:** Kelta Next only: kn-dev `260643b5` (the runner of specs p2/39, p3/16 and p4/15 as
 > built, [`README.md`](README.md) → The gate, specs p5/01–p5/22). Today's Kelta has no gate, so
 > this spec reads nothing there.
@@ -177,16 +177,23 @@ Product and cost calls for Craig, each with a recommendation. Everything else is
   is a real diagnostic. Allow up to three diagnostic runs, then the pair. Each diagnostic is one
   run per topology, dispatched as `gate.sh run <topology> 1`, as for spec ops/monorepo Q5. The
   alternative is the push trigger as it is, which starts a run on every pin.
+  **Answer (Craig, 2026-11-19: "Yes, 3 then pair"):** up to three diagnostic runs, each one run
+  per topology (`gate.sh run <topology> 1`), then the pair. The orchestrator session starts and
+  counts every run; an implementer never dispatches `gate.yml` or pushes a `distribution.yaml`
+  change that would start one. A fourth diagnostic needs Craig's OK.
 - **Q2. Phase 4's open failures.** Run 44020797443 failed 27 cases on all-in-one and 30 on split.
   Five of them failed on one topology only. Each one is in this gate.
   *Recommendation:* fix them; exclude none. The first Phase 5 diagnostic triages them into
   `reports/phase5-gate-triage-<date>.md`, and each fix is its own PR before the last pin, as
   spec p4/15 D6 planned for Phase 3's. An exclusion stays possible case by case, with your OK, if
   a fix would need a product change.
+  **Answer (Craig, 2026-11-19):** fix every one; exclude none without Craig's OK.
 - **Q3. Closing without a pass again?** Phases 3 and 4 closed without a passing gate run. If
   Phase 5 does too, Phase 7 moves tenants with no gate passed since Phase 2.
   *Recommendation:* make this gate's pass a hard condition for the first Phase 7 tenant move.
   ROADMAP's Phase 7 line already makes the external review a hard condition.
+  **Answer (Craig, 2026-11-19):** yes, a passing Phase 5 gate is a hard condition for the first
+  Phase 7 tenant move.
 
 Design calls open to review:
 
@@ -269,9 +276,23 @@ pairs passing, merged into `reports/p5-gate.json`. Its tooling has these tests.
 
 ## 9. Build record
 
-Empty until the implementer builds. It records the budgets measured (C12), the OIDF count and
-any D2 finding (C8), the conformance targets' counts and topologies (C9), and the triage of
-Phase 4's failures (Q2).
+It records the budgets measured (C12), the OIDF count and any D2 finding (C8), the conformance
+targets' counts and topologies (C9), and the triage of Phase 4's failures (Q2).
+
+- **PR 1, split wiring (C5), 2026-11-19.** `compose.split.p5.yaml` runs `kn-observability` and
+  `kn-mcp` with their migrate one-shots, chained after `kn-notify-migrate` in `kn migrate`'s order;
+  `kn-core` and `kn-bootstrap` wait for both. Two corrections to the spec's sketch, from the
+  binaries: the split images serve module calls on `SERVER_PORT` 8080, not 8081, so
+  `KN_NATIVE_MODULE_URLS` names `http://kn-mcp:8080/modules/kn-mcp` and
+  `http://kn-observability:8080/modules/kn-observability`; and their probe listener 8081 serves
+  kn-service's `/actuator/health/{liveness,readiness}`, not kn-module's `/livez`, so C7's wait reads
+  `/actuator/health/liveness` there. Both binaries accept the compose environment (checked by
+  running each `serve` against it). No re-pin follows: `distribution.yaml` already pins both as
+  in-tree images (affects.toml), and `pin` keeps a compose-read in-tree image an image, not a
+  module (`test_distribution.py › test_pin_phase_5_takes_kn_mcp_and_kn_observability_from_the_split_overlay`).
+  `compose.split.p5.test.yaml` runs the relay stand-in, gives `kn-notify` the CA bundle and points
+  both new services' OTLP at `lgtm`; it resolves no `sns-fixture` (the gate's runner is that host,
+  C4). `fixtures.sh` step 9 no longer skips the kn-mcp install on split.
 
 ## 10. Still to do
 

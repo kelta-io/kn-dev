@@ -463,6 +463,15 @@ class PartsTest(unittest.TestCase):
         self.assertIn("kn-core", d.image_names(d.ROOT))
         self.assertIn("kn-cli", d.image_names(d.ROOT))
 
+    def test_pin_phase_5_takes_kn_mcp_and_kn_observability_from_the_split_overlay(self) -> None:
+        # Spec p5/23 C5: the split stack reads both image variables from phase 5, and both are
+        # in-tree images (affects.toml), so a phase 5 pin keeps them as images, never modules.
+        read = d.platform_service_names(d.ROOT, 5)
+        for name in ("kn-mcp", "kn-observability"):
+            self.assertIn(name, read)
+            self.assertNotIn(name, d.platform_service_names(d.ROOT, 4))
+            self.assertIn(name, d.image_names(d.ROOT))
+
     def test_cargo_deps_read_patches_and_skip_other_owners(self) -> None:
         text = BILLING_CARGO + '[patch.crates-io]\npingora = { git = "https://github.com/kelta-io/pingora", tag = "0.9.0-kn.4" }\nx = { git = "https://github.com/other/x", tag = "v1" }\n'
         deps = d.cargo_deps(text, "w")

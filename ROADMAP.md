@@ -981,6 +981,8 @@ only where the catalog cannot express it (and it then joins the catalog).
 exist, from the end of Phase 3 at the earliest)
 - **Before the first tenant with real users moves:** an external security review of identity and
   edge (OWASP ASVS L2), and ops readiness: runbooks, alerts, Grafana dashboards, backups.
+- **Before the first tenant moves:** a passing Phase 5 gate (both topology pairs, `reports/p5-gate.json`;
+  Craig, 2026-11-19, spec p5/23 Q3). Phases 3 and 4 closed without one.
 - `kn-migrate-from-kelta` works per tenant. It requires a tagged source version (it checks
   `flyway_schema_history`). It exports the tenant's metadata (packages) and data, converts them
   to Kelta Next's shapes, and imports them. Module collections import vertical data.
