@@ -1,14 +1,15 @@
 # P5.10 — Portal sign-in: invites and magic links (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). Q1 and Q2 are taken as recommended under that instruction (§5); Craig may
-> overturn either before the build starts. **Security slice**: the reviewer bot reviews this spec on
+> drafted 2026-11-17). Q1 and Q2 are taken as recommended under that instruction (§5). 🔵 Built, in
+> review (2026-11-18; one kn-dev PR, waiting on Craig's review; §10 records the build's departures).
+> **Security slice**: the reviewer bot reviews this spec on
 > its PR, and §9 answers each finding. Its code PRs touch security paths (all of `kn-identity/`;
 > kn-shell `src/auth/**` and `src/boot/**`; kn-core's `crates/core-authz/` for the view admission
 > of C16 and the sign-in data) and wait for Craig's review (CLAUDE.md rule 10).
 > **Repos:** kn-protocol, kn-core, kn-identity, kn-notify (two mail templates), kn-sdk-web (one
 > type), kn-shell, kn-dev (monorepo directories) · **Extractor session:** p5/10 extraction,
-> 2026-11-17 · **Implementer session:** —
+> 2026-11-17 · **Implementer session:** p5/10 build, 2026-11-18
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc.
 
@@ -137,7 +138,7 @@ post (the client address's permit, its `Retry-After`).
      `method-not-offered` (C11);
    - under the user's `UserLock` (09b), taken before the count so parallel posts cannot all pass
      it: the user's `MAGIC_LINK` links created in the last `identity.magic-link.window-seconds`
-     number `identity.magic-link.max-per-window` or more: reason `throttled` (new);
+     number `identity.magic-link.max-links` or more: reason `throttled` (new);
    - otherwise, still under that lock, a `MAGIC_LINK` link is minted (C3) and its mail
      intent committed in the same transaction (p2/17 R10), with the pending request's id and
      `sha256(binding)` in the link row (C7). `claim-link.created` records it.
@@ -278,7 +279,7 @@ kn-identity's (`identity` namespace, platform and tenant scopes unless noted, re
 | Key | Schema | Default |
 |---|---|---|
 | `identity.magic-link.ttl-seconds` | integer 300–3600 | 900 |
-| `identity.magic-link.max-per-window` | integer 1–20 | 3 |
+| `identity.magic-link.max-links` | integer 1–20 | 3 |
 | `identity.magic-link.window-seconds` | integer 60–3600 | 900 |
 | `identity.portal-invite.ttl-seconds` | integer 3600–1209600 | 604800 |
 | `identity.sign-in-link.retention-days` | integer 1–365 (platform) | 30 |
@@ -423,7 +424,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | R5, C13 | `portal › a portal user create at the portal seat limit is refused`; spec p2/06's `quota-enforcement.spec.ts` | black-box |
 | R6, C6 | `portal › the request answers the same page for every address`; `portal › a malformed email answers the invalid notice`; `kn_identity::it::portal::request_answers_after_the_floor_whatever_the_outcome` (known and unknown answers fall in one interval above the floor, not only both at or above it), `::no_reason_reaches_the_answer_or_a_log_line` | black-box; kn-identity |
 | R7, C5, C11 | `portal › only an eligible portal user gets a link`; `portal › a magic-link method does not serve internal users`; `kn_identity::it::portal::a_grant_holder_gets_no_link` | black-box; kn-identity |
-| R8, C3 | `kn_identity::it::portal::parallel_requests_mint_at_most_the_window` (N concurrent posts, at most `max-per-window` links) | kn-identity |
+| R8, C3 | `kn_identity::it::portal::parallel_requests_mint_at_most_the_window` (N concurrent posts, at most `max-links` links) | kn-identity |
 | R8 | `portal › a link works once`; `portal › an expired link is refused`; `portal › the fourth request in the window sends nothing`; `kn_identity::claim::tests::sign_in_links_store_only_the_hash` | black-box; kn-identity unit |
 | R9 | `portal › a used, expired or unknown link answers one page` | black-box |
 | R10, C7 | `portal › a link opened in the same browser continues the pending sign-in`; `portal › a link opened in another browser lands on the shell sign-in`; `kn_identity::it::portal::without_a_shell_base_the_redeem_answers_signed_in` | black-box; kn-identity |
@@ -466,7 +467,7 @@ kn-protocol (first, rule 9):
 kn-core: the served kind and user type (`crates/core-metadata/src/auth_methods.rs`), the
 manifest's `home`, the view admission and the route target check, the seeded `ui-routes`,
 `ui-views` and `ui-messages` rows, the users pages (C14). kn-identity: the page section, the three
-routes and their route-table snapshot, the purposes (`migrations/0010_sign_in_links.sql`: the
+routes and their route-table snapshot, the purposes (`migrations/0012_sign_in_links.sql`: the
 `purpose` checks of `claim_link` and `delivery_intent`, the template mapping), the delivery
 eligibility, the cleanup task. kn-shell: `src/auth/returnPath.ts` and the boot landing (security
 paths), the chrome's area. kn-sdk-web: `MenuArea`. kn-notify: the two templates.
@@ -502,3 +503,43 @@ changed:
 | 9. `authorize_url` is a path | Redeem step 6: every `Location` is absolute (issuer origin plus `authorize_url`). |
 | 10. Contract gaps: `magic-link-invalid`'s event, eligibility and grant holders, the redeem's admission | Terms (eligible), redeem steps 1 and the admission, the invite's grant-holder `409`, C17. |
 | 11. Rules with no test | Added: the malformed email case, the `VIEW_SETUP` preview case, the setup-block unit test, the signed-in page test. `/api/users` is dropped from the admin-route case (R11 is `/api/admin/**` only). |
+
+## 10. Build notes
+
+What the build settled that the spec left open, and where it departs:
+
+- **Migration `0012_sign_in_links.sql`**: `0010` was taken by p5/07's `linked_via` `jit` and
+  `0011` by p5/03's recovery links. It builds on `0011`: it widens `0011`'s named purpose,
+  revoke-reason, template and link checks, reuses its `pending_key` and `binding_hash` (a magic
+  link and a reset link resume a pending request alike), and adds the confirmation columns. It
+  drops `0003`'s unnamed automatic-invite check by definition and recreates it named.
+- **One open link per class** (p5/03 C6). "One open link per user" (C9, D2) means one open
+  credential-class link: a new sign-in link supersedes an open invite, reset or sign-in link, and
+  redeeming one revokes the other open credential-class links (redeem step 5). An open
+  `EMAIL_VERIFICATION` link stays open through both
+  (`kn_identity::it::portal::a_sign_in_link_leaves_the_verification_link_open`).
+- **`signin::by_email`** is p5/03's lookup, shared: one non-`SERVICE` user by normalized email in
+  any status.
+- **Versions**: kn-identity module 1.10.0 and kn-notify 2.7.0, after p5/03's 1.9.0 and 2.6.0.
+- **The landing's `form-action`** is `'self'` plus the shell's origin plus each usable client's
+  redirect-URI origin. Chromium applies `form-action` to every redirect of a form navigation, so
+  the redeem's `303` to a resumed client or to the shell needs its origin listed.
+- **The magic-link form** carries a hidden `authorize_url` beside `auth_request`, as the password
+  form does, so an expired pending request restarts at its authorize URL.
+- **A redeem without a matching landing cookie** answers the "Sign-in error" page with the
+  request-expired text (`sign-in.request-expired`), records `sign-in.failed` reason
+  `magic-link-invalid` (user `null`) and looks nothing up.
+- **Invites and other-browser opens always confirm first.** A portal invite was not asked for by a
+  sign-in page, so it has no pending request to resume: its first post always answers the
+  confirmation page (redeem step 4).
+- **Another user's session in the redeeming browser** is purged best effort in a transaction of
+  its own, under that user's lock, after the redeem commits; the new cookie replaces it either
+  way, and a failed purge leaves a record that expires.
+- **The overrun counter** `identity_magic_link_floor_overrun_total` has no label: kn-identity's
+  metric labels are closed sets, never an address or an outcome. The cleanup counts
+  `identity_sign_in_links_deleted_total`.
+- **Retention keeps a link that delivery work references**: the automatic invite's `delivery_work`
+  row (p2/17 R7) keeps its intent, whose foreign key restricts the delete. Such a portal invite
+  stays until its work row goes.
+- **The claim page refuses a sign-in link** (`MAGIC_LINK`, `PORTAL_INVITE`) as an expired link, so
+  a portal invite never sets a password.

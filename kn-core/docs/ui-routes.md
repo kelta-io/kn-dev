@@ -45,13 +45,15 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 | `core.app.home` | `/app/home` | `shell.app-home` |
 | `core.app.records`, `.record-new`, `.record`, `.record-edit` | `/app/o/:collection[/new \| /:id[/edit]]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` |
 | `core.app.search` | `/app/search` | `shell.search-results` (spec p2/32) |
+| `core.portal` | `/portal` | area `portal`, chrome `none`: redirect → `core.portal.home` (kn-dev spec p5/10 C15) |
+| `core.portal.home` | `/portal/home` | area `portal`, chrome `app`: the portal view `core.portal.home` (a `kn.page-header` with the app message `core.portal.home.heading`, "Welcome") |
 | `core.unauthorized` | `/unauthorized` | `shell.access-denied` |
 | `core.account.password` | `/account/password` | `shell.change-password` |
 | `core.setup` | `/setup` | `core.setup-hub` (`VIEW_SETUP`; the setup bundle's hub, spec p2/09a) |
 | `core.collections` (hub: `dataModel`), `.new`, `.detail`, `.edit` | `/collections[/new \| /:id[/edit]]` | `kn.record-list`, `core.collection-wizard`, `core.collection-detail`, `kn.record-form` (`CUSTOMIZE_APPLICATION`) |
 | `core.resources` (hub: `dataModel`), `.records`, `.record-new`, `.record`, `.record-edit` | `/resources[/:collection[/new \| /:id[/edit]]]` | `core.resource-browser`, then the record pages (`VIEW_SETUP`) |
 | `core.search-settings` (hub: `dataModel`) | `/setup/search` | `core.search-settings` (`CUSTOMIZE_APPLICATION`; spec p2/32) |
-| `core.users` (hub: `administration`), `.new`, `.detail` | `/users[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `kn.record-detail` (`MANAGE_USERS`, …) |
+| `core.users` (hub: `administration`), `.new`, `.new-portal`, `.detail` | `/users[/new \| /new-portal \| /:id]` | `kn.record-list` (with `userType` and a "New portal user" `kn.action-button`), `kn.record-form`, the record form with `fieldControls` `userType.value: PORTAL` and `profileId.filter.name: Portal User` (kn-dev spec p5/10 C14), `kn.record-detail` (`MANAGE_USERS`, …) |
 | `core.profiles` (hub: `administration`), `.new`, `.detail` | `/profiles[/new \| /:id]` | `kn.record-list`, `kn.record-form`, `core.profile-editor` (`MANAGE_USERS`, …; spec p2/04) |
 | `core.auth-methods` (hub: `administration`), `.new`, `.edit` | `/auth-methods[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/02 C13) |
 | `core.oidc-providers` (hub: `administration`), `.new`, `.edit` | `/oidc-providers[/new \| /:id]` | `kn.record-list`, `kn.config-editor` (`MANAGE_USERS`; spec p5/06) |
@@ -72,6 +74,11 @@ route, so the shell never loads the setup bundle for them. A JSON:API document (
   `attributes`) and `links.self` its record URL. `included` follows each relationship's order.
 - `401` without a session; `403` without `API_ACCESS` (the edge's `core.api` route checks it
   first). Read in one `TenantTx`; no paging (route rows are config).
+
+- `attributes.home` (kn-dev spec p5/10 C15, `ui_manifest::home`): the route the caller lands on
+  after sign-in, `core.app` for `INTERNAL`, `core.portal` for `PORTAL`, null when that row is not
+  among the caller's routes (disabled, missing, closed) and for any other type. A tenant retargets
+  `core.portal` like `core.app`.
 
 `core_api::ui_manifest` builds the document (unit tests: the filter, the order, the categories,
 the JSON:API shape); `core_authz::api` serves it (`authz_it::the_ui_manifest_lists_what_the_caller_may_open`).
@@ -140,6 +147,15 @@ A route target of kind `view` names a `ui-views` row by `ref`, or takes it from 
 with `{"$route": "<param>"}` in `params` (the seeded `core.app.views`, `/app/views/:view`).
 Setup-area targets take literal `params` only. The manifest drops a static view target the caller
 may not render, with its row, so a denied view's name and title never reach the browser.
+
+Views have an area too (`ui-views.area`: `app`, `setup` or `portal`; any other stored value reads
+as `setup`). Kn-dev spec p5/10 C16: a `portal` route's `view` target must name a `portal` view
+(`routeTargetUnavailable` at `target`), and a `portal` view holds no setup block
+(`VIEW_SETUP_CODE`, as an `app` view). View admission (`core_authz::views`): a `PORTAL` caller
+renders only `portal` views (any other answers `404`, as a denied view); an `INTERNAL` caller
+renders `app` views, `portal` views with `VIEW_SETUP` (the builder's preview) and `setup` views
+with setup access. Menu items' `areas` take `portal` too: the app chrome on a `portal` row shows the
+items whose `areas` holds `portal` or is absent.
 
 ## Menus (spec p2/22)
 

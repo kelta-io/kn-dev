@@ -859,7 +859,8 @@
         "kn-identity::unlock::it::unlocking_a_running_count_changes_nothing",
         "kn-identity::password::history::it::history_refusals_answer_429_at_the_limit_and_never_lock",
         "kn-identity::it::recovery::request_answers_after_the_floor_whatever_the_outcome",
-        "kn-identity::it::recovery::parallel_requests_mint_at_most_the_window"
+        "kn-identity::it::recovery::parallel_requests_mint_at_most_the_window",
+        "kn-identity::it::portal::request_answers_after_the_floor_whatever_the_outcome"
       ]
     },
     {
@@ -950,15 +951,25 @@
     },
     {
       "id": "V6.6.1",
-      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+      "notApplicable": "No PSTN mechanism: kn-identity sends no SMS or phone code. The only out-of-band sign-in is the emailed magic link (kn-dev spec p5/10)."
     },
     {
       "id": "V6.6.2",
-      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+      "tests": [
+        "kn-identity::it::portal::redemption_starts_a_new_session_and_ends_the_old",
+        "kn-identity::it::portal::without_a_shell_base_the_redeem_answers_signed_in",
+        "kn-identity::it::portal::a_new_link_supersedes_the_open_one",
+        "kn-identity::it::portal::the_landing_cookie_is_host_prefixed_strict_and_per_tenant"
+      ],
+      "note": "A magic link resumes only the pending request that asked for it, in the browser that asked (kn-dev spec p5/10 C7); any other browser confirms the account first, and a new link supersedes the open one."
     },
     {
       "id": "V6.6.3",
-      "planned": "Phase 5: out-of-band codes (SMS OTP, magic link). Phase 1 has none."
+      "tests": [
+        "kn-identity::it::portal::parallel_requests_mint_at_most_the_window",
+        "kn-identity::it::portal::request_answers_after_the_floor_whatever_the_outcome"
+      ],
+      "note": "Links are 256-bit random tokens, stored as SHA-256; requests are throttled per user under the user lock (identity.magic-link.max-links) and every request answers at the failure floor."
     },
     {
       "id": "V6.8.1",
@@ -1052,8 +1063,10 @@
       "id": "V7.2.4",
       "tests": [
         "kn-identity::it::full_flow_and_no_secret_reaches_tracing",
-        "kn-identity::session::tests::cookie_values"
+        "kn-identity::session::tests::cookie_values",
+        "kn-identity::it::portal::redemption_starts_a_new_session_and_ends_the_old"
       ],
+      "note": "A magic-link redemption also ends the browser's previous session (kn-dev spec p5/10 C10).",
       "planned": "Unscheduled (no slice owns it yet; Craig decides): a sign-in sets a new 256-bit id (no fixation), but a session the browser held before stays valid in KV until its TTL."
     },
     {

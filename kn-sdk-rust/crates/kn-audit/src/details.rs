@@ -112,6 +112,8 @@ details! {
         /// On a federated sign-in that provisioning wrote (kn-dev spec p5/07 C14): `created` or
         /// `updated`.
         #[serde(skip_serializing_if = "Option::is_none")] provisioned: Option<String>,
+        /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         forced_change: bool,
     }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
@@ -168,10 +170,16 @@ details! {
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
     }
     /// `claim-link.revoked`.
-    "claim-link.revoked" => ClaimLinkRevoked { reason: String }
+    "claim-link.revoked" => ClaimLinkRevoked {
+        reason: String,
+        /// The sign-in link's purpose (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
+    }
     /// `claim-link.redeem-failed`.
     "claim-link.redeem-failed" => ClaimLinkRedeemFailed {
         reason: String,
+        /// The link's purpose, when the link is known (kn-dev spec p5/10 C17).
+        #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         coalescing: Coalescing,
         #[serde(skip_serializing_if = "Option::is_none")] repeats: Option<u64>,
     }
@@ -541,6 +549,7 @@ mod tests {
             auth_method: Some("password".into()),
             provider: None,
             provisioned: None,
+            purpose: None,
             forced_change: false,
         };
         assert_eq!(

@@ -57,6 +57,11 @@ export const shellPaths = {
   },
   /** The SPA client's redirect URI path (spec p1/09a `origin-tenant-callback`). */
   callback: (slug: string): string => `${workspaceRoot(slug)}/auth/callback`,
+  /**
+   * The fallback after sign-in (kn-dev spec p5/10 C15): the router opens the manifest's `home`
+   * route there, or the not-found page when it is null.
+   */
+  home: (slug: string): string => `${workspaceRoot(slug)}/auth/home`,
   /** The app: the seeded `core.app` route sends it to the app home (R2). */
   app: (slug: string): string => `${workspaceRoot(slug)}/app`,
 } as const;

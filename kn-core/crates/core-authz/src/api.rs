@@ -879,6 +879,11 @@ async fn manifest(
     );
     // Spec p2/37 R13: the tenant's `config.managed-by-git` mode, for the shell's banner.
     extra.insert("managedByGit".into(), Value::String(managed_by_git));
+    // Kn-dev spec p5/10 C15: the route the caller lands on after sign-in, by its type.
+    extra.insert(
+        "home".into(),
+        ui_manifest::home(&route_rows, &caller.principal.user_type, held),
+    );
     let body = ui_manifest::with_attributes(body, extra);
     let mut response = document(StatusCode::OK, body);
     response

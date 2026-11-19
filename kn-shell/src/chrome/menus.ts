@@ -10,6 +10,14 @@ const LAST_RESORT: Readonly<Record<MenuRegion, UiMenuItems>> = {
   user: [{ key: 'sign-out', action: SIGN_OUT }],
 };
 
+/**
+ * The menu area of the app chrome on a row of `routeArea` (kn-dev spec p5/10): a `portal` row with
+ * chrome `app` shows the portal's items, any other row the app's.
+ */
+export function appChromeArea(routeArea: string | null | undefined): MenuArea {
+  return routeArea === 'portal' ? 'portal' : 'app';
+}
+
 /** The items shown in this area; a group with nothing left goes too. */
 export function inArea(items: UiMenuItems, area: MenuArea): UiMenuItems {
   return items.flatMap((item) => {

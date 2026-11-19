@@ -253,6 +253,17 @@ function RedirectPage({ row, to }: { readonly row: UiRouteRow; readonly to: stri
   return <Navigate replace to={path} />;
 }
 
+/**
+ * `auth/home`, the fallback after sign-in (kn-dev spec p5/10 C15): opens the manifest's `home`
+ * route in place of this history entry, or the not-found page when `home` is null or not in the
+ * caller's table.
+ */
+export function HomePage(): ReactNode {
+  const { home, routes } = useShell();
+  const path = home === null ? null : routes.path(home);
+  return path === null ? <NotFound /> : <Navigate replace to={path} />;
+}
+
 /** `external`: leaves the app in place of this history entry (spec p2/33 R14). */
 function ExternalPage({ row, url }: { readonly row: UiRouteRow; readonly url: string }): ReactNode {
   const { permissions, navigation } = useShell();
@@ -394,6 +405,7 @@ export function buildRoutes(table: RouteTable, options: BuildOptions): RouteObje
       children: [
         { id: '#login', path: 'login', element: options.shellPath },
         { id: '#callback', path: 'auth/callback', element: options.shellPath },
+        { id: '#home', path: 'auth/home', element: <HomePage /> },
         ...[...children].map(([chrome, routes]) => ({
           id: `#chrome-${chrome}`,
           element: layout(chrome),

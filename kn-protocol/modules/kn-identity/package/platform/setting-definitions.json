@@ -789,6 +789,94 @@
       "writePermission": "MANAGE_USERS"
     },
     {
+      "key": "identity.magic-link.ttl-seconds",
+      "label": "Magic-link lifetime",
+      "description": "How long a sign-in link a portal user asked for stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 300,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.magic-link.max-links",
+      "label": "Magic links per window",
+      "description": "The most sign-in links one user can ask for in one window; a request past it sends nothing.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 20
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.magic-link.window-seconds",
+      "label": "Magic-link window",
+      "description": "The window over which a user's requested sign-in links are counted.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.portal-invite.ttl-seconds",
+      "label": "Portal invite lifetime",
+      "description": "How long a portal user's invite link stays valid.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 1209600
+      },
+      "default": 604800,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS"
+    },
+    {
+      "key": "identity.sign-in-link.retention-days",
+      "label": "Spent sign-in link retention",
+      "description": "Days a redeemed, revoked or expired sign-in link (magic link or portal invite) is kept before the cleanup task deletes it.",
+      "category": "identity",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 365
+      },
+      "default": 30,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform"
+    },
+    {
       "key": "identity.password-reset.enabled",
       "label": "Self-service password reset",
       "description": "Show \"Forgot password?\" on the sign-in page and accept reset requests (kn-dev spec p5/03). Off: the link is absent, the page answers 404 and open reset links stop working.",

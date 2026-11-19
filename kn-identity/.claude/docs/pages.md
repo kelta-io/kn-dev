@@ -78,9 +78,9 @@ has the field. The marked spot is `audit::events::sign_in_succeeded`.
 - `tenant_name`
 - `brand`: `brand.html`, the logo or the tenant name
 
-The sign-in page shows one `section.method` per served kind (`password`, and `oidc` with a ready
-provider, kn-dev spec p5/06) whose
-`userTypes` holds `INTERNAL`. Sections are ordered by `position`, then `name`, with a
+The sign-in page shows one `section.method` per served method (`password`, `oidc` with a ready
+provider, kn-dev spec p5/06, and `magic-link`, kn-dev spec p5/10), whatever its `userTypes`: one
+page serves internal and portal users, and each post checks the type it offers (p5/10 C2). Sections are ordered by `position`, then `name`, with a
 `.method-divider` between two of them. The password section holds 09a's form byte for byte. With
 no section, `#no-method` shows. A section's label is taken from the first of these that exists:
 
@@ -94,6 +94,19 @@ An `oidc` section is a form posting to `I/federation/start` (`auth_request`, `au
 the page with `#federation-failed` naming that method (`SignInForm.federation_failed`). The CSP's
 `form-action` lists each oidc method's authorization endpoint origin (`form_origins`), since the
 start answers `303` there.
+
+A `magic-link` section is a form posting to `I/magic-link` (`auth_request`, `authorize_url`,
+`method`) with an email field `method-<name>-email` (320 characters at most) and one button,
+`method-<name>-submit`. A refused method or an unreadable answer renders the page with
+`#magic-link-failed`, a malformed address with `#magic-link-invalid`
+(`SignInForm.magic_link`). `templates/magic-link.html` (`Pages::magic_link_sent`,
+`magic_link_continue`, `magic_link_confirm`, `magic_link_expired`, `magic_link_signed_in`) holds the
+"Check your email" page (`#magic-link-sent`, the same for every address), the landing with its
+Continue form (`#magic-link-continue`; the script copies the fragment into `#token` and drops it
+from history), the other-browser confirmation (`#magic-link-confirm`, the masked address
+`p•••@domain`), the expired page (`#magic-link-expired`) and the signed-in page
+(`#magic-link-signed-in`). The landing's `form-action` is `'self'`, the shell's origin and each
+usable client's redirect-URI origin, since the redeem answers `303` to one of them.
 
 The federation confirmation page (`Pages::federation_confirm`, `templates/federation-confirm.html`,
 `ConfirmForm`) shows the user's masked email (`a***@domain`) and one password field, posts to

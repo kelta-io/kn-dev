@@ -185,6 +185,7 @@ export function Workspace({
       safeMode: loads.safeMode,
       safeModeAvailable: loads.safeModeAvailable,
       managedByGit: loads.managedByGit,
+      home: loads.home,
       moduleRoutes: loads.moduleRoutes,
       enterSafeMode: () => deps.navigation.assign(safeModeUrl(true)),
       exitSafeMode: () => {

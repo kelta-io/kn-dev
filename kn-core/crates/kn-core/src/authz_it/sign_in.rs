@@ -258,3 +258,42 @@ async fn a_profile_theme_is_not_used(pool: PgPoolOptions, connect: PgConnectOpti
     let (_, data) = h.internal(Method::GET, &path(h.b.uuid(), ""), Some(TOKEN), None).await;
     assert_eq!(data["theme"], Value::Null);
 }
+
+/// Kn-dev spec p5/10 (sign-in data v1.3): a `magic-link` method is sent like any method, in the
+/// tenant's order, with no member of its own; a disabled one is not sent.
+#[sqlx::test(migrations = false)]
+async fn a_magic_link_method_is_sent_like_any_method(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            "auth-methods",
+            json!({"name": "magic-link", "kind": "magic-link", "userTypes": ["PORTAL"], "position": 200,
+                "label": "Customers: email me a link"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    let (status, data) = h.internal(Method::GET, &path(h.a.uuid(), ""), Some(TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK, "{data}");
+    let methods = data["methods"].as_array().unwrap();
+    assert_eq!(
+        methods.iter().map(|m| m["name"].as_str().unwrap()).collect::<Vec<_>>(),
+        ["password", "magic-link"],
+        "{data}"
+    );
+    assert_eq!(
+        methods[1],
+        json!({"name": "magic-link", "kind": "magic-link", "label": "Customers: email me a link",
+            "position": 200, "userTypes": ["PORTAL"], "provider": null, "mfa": {"required": "never"},
+            "profiles": null})
+    );
+
+    let (status, body) = h
+        .patch(&h.a, h.a.admin, "auth-methods", &id, json!({"enabled": false}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (_, data) = h.internal(Method::GET, &path(h.a.uuid(), ""), Some(TOKEN), None).await;
+    assert_eq!(data["methods"].as_array().unwrap().len(), 1, "{data}");
+}

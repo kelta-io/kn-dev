@@ -29,6 +29,9 @@ POST /{slug}/auth/password/change
 OPTIONS /{slug}/auth/password/change
 GET /{slug}/claim
 POST /{slug}/claim
+POST /{slug}/magic-link
+GET /{slug}/magic-link/continue
+POST /{slug}/magic-link/redeem
 POST /{slug}/claim-links
 OPTIONS /{slug}/claim-links
 POST /{slug}/user-invitations

@@ -1749,7 +1749,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-core, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:worker:POST /api/admin/users/portal-invite"
   usage: { requests30d: 0, tenantsUsing: null, rowCount: null }
@@ -1764,6 +1764,7 @@
     - "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts"
   notes: |
     `user_type` INTERNAL/PORTAL (V167); seat cap via `maxPortalUsers` quota.
+    built: slice p5/10 (kn-core: the `core.users.new-portal` form, the `portal` view and menu area, the manifest's `home`; kn-identity: `POST I/user-invitations` and the automatic invite mail a PORTAL target a `PORTAL_INVITE` sign-in link to the magic-link landing; `claim-links` refuses PORTAL targets).
     planned: slice p5/10 (specs/p5/10-portal-sign-in.md, reviewed 2026-11-17): a portal user is the generic `POST /api/users` with `userType` PORTAL under `quota.max-portal-users`; the invite is `POST I/user-invitations` on a PORTAL target (a `PORTAL_INVITE` sign-in link); no portal-invite endpoint.
 
 - id: core.identity-data.connected-apps
@@ -4400,7 +4401,7 @@
   decisionSource: reviewed
   why: ""
   target: { repo: kn-identity, phase: 5 }
-  status: partial
+  status: complete
   owns:
     - "endpoint:auth:GET /portal/login"
     - "endpoint:auth:GET /portal/login/verify"
@@ -4418,6 +4419,7 @@
     - "kn-acc:ui/tests/auth/portal-login.spec.ts"
     - "kn-dev:acceptance/auth/tests/portal-sign-in.spec.ts"
   notes: |
+    built: slice p5/10 (kn-identity: `POST I/magic-link` at the failure floor with the per-window throttle under the user lock, the landing `GET I/magic-link/continue` and its `SameSite=Strict` cookie, `POST I/magic-link/redeem` with the other-browser confirmation, the hourly cleanup of spent sign-in links, migration 0011; kn-core: the `magic-link` kind of `auth-methods`, PORTAL only; kn-notify: `user.magic_link`, `user.portal_invite`).
     planned: slice p5/10 (specs/p5/10-portal-sign-in.md, reviewed 2026-11-17): a `magic-link` method kind of `auth-methods` (PORTAL only) on the one sign-in page; `POST I/magic-link` answers the same page for every address; the mailed link lands on a page and redeems only on Continue (`POST I/magic-link/redeem`), continuing the pending sign-in in the same browser.
 
 - id: identity.headless-portal-auth

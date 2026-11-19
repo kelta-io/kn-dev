@@ -7,6 +7,7 @@ use super::{
 };
 use crate::audit::Staged;
 use crate::audit::links::{self, Acting};
+use crate::core_client::sign_in::{PORTAL, SignInData};
 use crate::{
     core_client::security::{self, AutomaticPolicy},
     store::sql,
@@ -98,6 +99,13 @@ async fn run(
             Some(value) if value.generation != *trigger.generation() => {
                 Some((store::Decision::Superseded, store::Reason::GenerationChanged))
             }
+            // Kn-dev spec p5/10 → Portal invites: a portal user gets a portal invite when eligible;
+            // a grant holder never signs in by email link (C11).
+            Some(value) if value.row.user_type == PORTAL => (!value.row.tenant_active
+                || value.row.status != "ACTIVE"
+                || value.recipient().is_none()
+                || value.protected)
+                .then_some((store::Decision::SuppressedIneligible, store::Reason::TargetIneligible)),
             Some(value) if !value.active_internal() => {
                 Some((store::Decision::SuppressedIneligible, store::Reason::TargetIneligible))
             }
@@ -132,13 +140,27 @@ async fn run(
             if admitted.value() {
                 let meta = state.tenants.by_id(trigger.tenant()).ok_or(Unavailable)?;
                 let issuer = state.issuer.tenant_issuer(&meta.slug);
-                let ttl = state
-                    .settings
-                    .tenant(tenant)
-                    .await
-                    .map_err(|_| Unavailable)?
-                    .claim_link_ttl();
-                issuance = Some((issuer, ttl));
+                let values = state.settings.tenant(tenant).await.map_err(|_| Unavailable)?;
+                // A portal target needs the tenant's methods for the offer check (kn-dev spec
+                // p5/10), read here with no transaction open.
+                let portal = current.as_ref().is_some_and(|value| value.row.user_type == PORTAL);
+                let methods = if portal {
+                    Some(
+                        state
+                            .core
+                            .sign_in_data(trigger.tenant(), &[])
+                            .await
+                            .map_err(|_| Unavailable)?,
+                    )
+                } else {
+                    None
+                };
+                let ttl = if portal {
+                    values.portal_invite_ttl()
+                } else {
+                    values.claim_link_ttl()
+                };
+                issuance = Some((issuer, ttl, methods));
             }
             policy = Some(admitted);
             continue;
@@ -150,9 +172,12 @@ async fn run(
         policy
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Unavailable)?;
-        let has_credential = sql::has_credential(&mut tx, trigger.user())
-            .await
-            .map_err(|_| Unavailable)?;
+        let portal = current.row.user_type == PORTAL;
+        // A portal invite sets no password, so a credential does not matter (kn-dev spec p5/10).
+        let has_credential = !portal
+            && sql::has_credential(&mut tx, trigger.user())
+                .await
+                .map_err(|_| Unavailable)?;
         // Never revoke/supersede a newer explicit link, including a still-open expired link.
         let has_link: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM identity.claim_link WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL AND redeemed_at IS NULL)")
             .bind(trigger.tenant()).bind(trigger.user()).fetch_one(tx.conn()).await.map_err(|_| Unavailable)?;
@@ -160,6 +185,8 @@ async fn run(
             Some((store::Decision::Superseded, store::Reason::AlreadyClaimed))
         } else if !policy.value() {
             Some((store::Decision::SuppressedAutoDisabled, store::Reason::AutoDisabled))
+        } else if portal && !portal_offered(&mut tx, trigger.user(), issuance.as_ref()).await? {
+            Some((store::Decision::SuppressedIneligible, store::Reason::TargetIneligible))
         } else {
             None
         };
@@ -186,21 +213,24 @@ async fn run(
         if current.protected || work.protected {
             return Err(Unavailable);
         }
-        let (issuer, ttl) = issuance.as_ref().ok_or(Unavailable)?;
+        let (issuer, ttl, _) = issuance.as_ref().ok_or(Unavailable)?;
+        let purpose = if portal {
+            Purpose::PortalInvite
+        } else {
+            Purpose::FirstPassword
+        };
         let epoch = store::credential_epoch(&mut tx, &lock).await?;
         let token = crate::claim::new_token();
         let link = Uuid::now_v7();
         let intent = Uuid::now_v7();
         let expires_at = current.now + *ttl;
-        let identity = IntentIdentity::new(
-            trigger.tenant(),
-            intent,
-            trigger.user(),
-            Some(link),
-            Purpose::FirstPassword,
-        )
-        .map_err(|_| Unavailable)?;
-        let action = crate::claim::url(issuer, &token.token);
+        let identity = IntentIdentity::new(trigger.tenant(), intent, trigger.user(), Some(link), purpose)
+            .map_err(|_| Unavailable)?;
+        let action = if portal {
+            crate::magic_link::url(issuer, &token.token)
+        } else {
+            crate::claim::url(issuer, &token.token)
+        };
         let expires = expires_at.to_string();
         let mut variables = BTreeMap::from([("actionUrl", action.expose().as_str()), ("expiresAt", expires.as_str())]);
         if let Some(name) = current.row.first_name.as_deref().filter(|name| !name.trim().is_empty()) {
@@ -229,7 +259,7 @@ async fn run(
                     // authority inferred from an actor ID or an absent actor.
                     minted_by_platform_admin: current.protected || work.protected,
                 },
-                purpose: Purpose::FirstPassword,
+                purpose,
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: None,
@@ -274,7 +304,7 @@ async fn run(
             trigger.user(),
             link,
             expires_at,
-            Purpose::FirstPassword,
+            purpose,
         )
         .await
         .map_err(|_| Unavailable)?;
@@ -295,4 +325,25 @@ async fn run(
         crate::claim::audit("claim_link.minted", link, trigger.tenant(), trigger.user(), actor, None);
         return Ok(store::Decision::IntentCommitted);
     }
+}
+
+/// Whether a `magic-link` method of the tenant's sign-in data is offered to the portal user `user`,
+/// whose profile is read in `tx` (kn-dev spec p5/10 → Terms, offered).
+async fn portal_offered(
+    tx: &mut kn_db::TenantTx<'_>,
+    user: Uuid,
+    issuance: Option<&(String, std::time::Duration, Option<SignInData>)>,
+) -> Result<bool, Unavailable> {
+    let Some(data) = issuance.and_then(|issuance| issuance.2.as_ref()) else {
+        return Err(Unavailable);
+    };
+    let Some((found, _)) = core_identity_data::signin::by_id(tx, user)
+        .await
+        .map_err(|_| Unavailable)?
+    else {
+        return Ok(false);
+    };
+    Ok(data
+        .magic_link_offered(&found.user_type, found.profile_name.as_deref())
+        .is_some())
 }

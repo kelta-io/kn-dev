@@ -295,6 +295,31 @@ pub fn may_open(row: &Map<String, Value>, held: impl Fn(&str) -> bool) -> bool {
     needed.is_empty() || needed.into_iter().any(held)
 }
 
+/// The route an `INTERNAL` caller lands on (kn-dev spec p5/10 C15).
+pub const APP_HOME: &str = "core.app";
+
+/// The route a `PORTAL` caller lands on (kn-dev spec p5/10 C15).
+pub const PORTAL_HOME: &str = "core.portal";
+
+/// The manifest's `home` (kn-dev spec p5/10 C15, D5): the route name a caller of `user_type` lands
+/// on, [`APP_HOME`] or [`PORTAL_HOME`], when that row is among `routes` (the caller's visible rows),
+/// enabled and open to `held`; `null` otherwise, and for any other user type.
+pub fn home(routes: &[Map<String, Value>], user_type: &str, held: impl Fn(&str) -> bool) -> Value {
+    let name = match user_type {
+        "INTERNAL" => APP_HOME,
+        "PORTAL" => PORTAL_HOME,
+        _ => return Value::Null,
+    };
+    if routes
+        .iter()
+        .any(|row| text(row, "name") == name && enabled(row) && may_open(row, &held))
+    {
+        Value::String(name.to_owned())
+    } else {
+        Value::Null
+    }
+}
+
 fn enabled(row: &Map<String, Value>) -> bool {
     row.get("enabled").and_then(Value::as_bool).unwrap_or(true)
 }

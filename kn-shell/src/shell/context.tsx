@@ -53,6 +53,8 @@ export interface ShellValue {
   readonly safeModeAvailable: boolean;
   /** The tenant's `config.managed-by-git` (kn-dev spec p2/37 R18). */
   readonly managedByGit: ManagedByGit;
+  /** The route the caller lands on after sign-in (the manifest's `home`, kn-dev spec p5/10), or null. */
+  readonly home: string | null;
   /** The module routes the caller may call (the manifest's `moduleRoutes`, kn-dev spec p4/12 C34). */
   readonly moduleRoutes: readonly ModuleRouteRef[];
   /** Loads the current page in safe mode (boot posts the entry first). */

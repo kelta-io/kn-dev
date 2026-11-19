@@ -127,3 +127,34 @@ fn the_lockout_error_names_the_user_type() {
     assert_eq!(code, LOCKOUT);
     assert_eq!(meta["userType"], "INTERNAL");
 }
+
+/// kn-dev spec p5/10: `magic-link` serves `PORTAL` only (Q2), names no provider and serves only
+/// the MFA rule `never`.
+#[test]
+fn a_magic_link_method_serves_portal_only() {
+    let mut record = row(
+        json!({"name": "magic-link", "kind": "magic-link", "position": 100, "enabled": true,
+        "userTypes": ["PORTAL"], "mfa": {"required": "never"}}),
+    );
+    assert!(codes(&record).is_empty(), "{:?}", codes(&record));
+    record.insert("userTypes".into(), json!(["PORTAL", "INTERNAL"]));
+    assert_eq!(codes(&record), vec![("userTypes/1".to_owned(), NOT_SERVED.to_owned())]);
+    record.insert("userTypes".into(), json!(["PORTAL"]));
+    record.insert("provider".into(), json!("acc-none"));
+    assert_eq!(
+        codes(&record),
+        vec![("provider".to_owned(), PROVIDER_UNEXPECTED.to_owned())]
+    );
+    record.remove("provider");
+    record.insert("mfa".into(), json!({"required": "always"}));
+    assert_eq!(codes(&record), vec![("mfa/required".to_owned(), NOT_SERVED.to_owned())]);
+}
+
+/// kn-dev spec p5/10: a `magic-link` row neither satisfies nor trips the planned lockout guard,
+/// even with its `userTypes` left out (its default would read as `INTERNAL`).
+#[test]
+fn a_magic_link_row_never_counts_for_the_lockout_guard() {
+    let magic = row(json!({"name": "magic-link", "kind": "magic-link", "enabled": true}));
+    assert!(locks_out([&magic]));
+    assert!(!locks_out([&magic, &seeded()]));
+}

@@ -615,3 +615,90 @@ async fn a_profile_a_method_names_cannot_be_deleted(pool: PgPoolOptions, connect
     let (status, body) = h.delete(&h.a, h.a.admin, "profiles", &profile).await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 }
+
+/// Kn-dev spec p5/10: a `magic-link` method serves `PORTAL` only (`400 AUTH_METHOD_NOT_SERVED` at
+/// the `INTERNAL` member), names no provider, is at most one per tenant (`409
+/// AUTH_METHOD_DUPLICATE`), and is never a usable `INTERNAL` method: with the password method
+/// disabled beside it, the tenant is locked out.
+#[sqlx::test(migrations = false)]
+async fn a_magic_link_method_serves_portal_users_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            TYPE,
+            json!({"name": "magic-link", "kind": "magic-link", "userTypes": ["PORTAL"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let id = body["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        body["data"]["attributes"]["mfa"],
+        json!({"required": "never"}),
+        "{body}"
+    );
+
+    let (status, body) = h
+        .patch(&h.a, h.a.admin, TYPE, &id, json!({"userTypes": ["PORTAL", "INTERNAL"]}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_NOT_SERVED"),
+        "{body}"
+    );
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/userTypes/1"),
+        "{body}"
+    );
+
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            TYPE,
+            json!({"name": "second-link", "kind": "magic-link", "userTypes": ["PORTAL"]}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "AUTH_METHOD_DUPLICATE"),
+        "{body}"
+    );
+    assert_eq!(body["errors"][0]["meta"]["existing"], json!("magic-link"), "{body}");
+
+    let (status, body) = h
+        .post(
+            &h.a,
+            h.a.admin,
+            TYPE,
+            json!({"name": "third-link", "kind": "magic-link", "userTypes": ["PORTAL"], "provider": "acc-none"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["code"] == "AUTH_METHOD_PROVIDER_UNEXPECTED"
+                && e["source"]["pointer"] == "/data/attributes/provider"),
+        "{body}"
+    );
+
+    let (status, body) = h
+        .patch(&h.a, h.a.admin, TYPE, &id, json!({"mfa": {"required": "always"}}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_NOT_SERVED"),
+        "{body}"
+    );
+
+    let password = password_id(&h, &h.a).await;
+    let (status, body) = h
+        .patch(&h.a, h.a.admin, TYPE, &password, json!({"enabled": false}))
+        .await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LOCKOUT), "{body}");
+}

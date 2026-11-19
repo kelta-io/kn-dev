@@ -92,6 +92,9 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/auth/password/change", Credential::NoBearer),
     ("GET", "/{slug}/claim", Credential::NoBearer),
     ("POST", "/{slug}/claim", Credential::NoBearer),
+    ("POST", "/{slug}/magic-link", Credential::NoBearer),
+    ("GET", "/{slug}/magic-link/continue", Credential::NoBearer),
+    ("POST", "/{slug}/magic-link/redeem", Credential::NoBearer),
     ("POST", "/{slug}/claim-links", Credential::OidcAssertion),
     ("OPTIONS", "/{slug}/claim-links", Credential::NoBearer),
     ("POST", "/{slug}/user-invitations", Credential::OidcAssertion),
@@ -176,6 +179,9 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .options("/{slug}/auth/password/change", preflight::password_change)
         .get("/{slug}/claim", claim::page)
         .post("/{slug}/claim", claim::redeem)
+        .post("/{slug}/magic-link", crate::magic_link::request)
+        .get("/{slug}/magic-link/continue", crate::magic_link::landing)
+        .post("/{slug}/magic-link/redeem", crate::magic_link::redeem)
         .post_api("/{slug}/claim-links", &NO_QUERY, claim::mint_route)
         .options("/{slug}/claim-links", preflight::claim_links)
         .post_api("/{slug}/user-invitations", &NO_QUERY, crate::delivery::commands::invite)

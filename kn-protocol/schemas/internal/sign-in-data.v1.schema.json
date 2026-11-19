@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.kelta.io/kn-protocol/schemas/internal/sign-in-data.v1.schema.json",
-  "title": "Sign-in data v1.2 (GET /internal/identity/sign-in/{tenantId})",
-  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
+  "title": "Sign-in data v1.3 (GET /internal/identity/sign-in/{tenantId})",
+  "description": "What core answers kn-identity for one tenant page render (kn-dev spec p5/02 C7; v1.1, spec p5/06: each method's `profiles`, and an `oidc` method's `oidc` object; v1.2, spec p5/07: the `oidc` object's `provisioning`; v1.3, spec p5/10: the kind `magic-link`, sent like any method with no member of its own): the tenant's enabled sign-in methods, its tenant-scope theme and its identity copy. Read in one TenantTx of that tenant, Cache-Control no-store, never cached by kn-identity. The answer is at most 256 KiB.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -81,7 +81,7 @@
         "kind": {
           "type": "string",
           "maxLength": 63,
-          "description": "A served kind; a kn-identity that does not know it renders no section for it."
+          "description": "A served kind (password, oidc, magic-link: kn-dev spec p5/02, p5/06, p5/10); a kn-identity that does not know it renders no section for it."
         },
         "label": {
           "type": [
@@ -347,6 +347,20 @@
           "position": 100,
           "userTypes": [
             "INTERNAL"
+          ],
+          "profiles": null,
+          "provider": null,
+          "mfa": {
+            "required": "never"
+          }
+        },
+        {
+          "name": "magic-link",
+          "kind": "magic-link",
+          "label": "Customers: email me a link",
+          "position": 200,
+          "userTypes": [
+            "PORTAL"
           ],
           "profiles": null,
           "provider": null,

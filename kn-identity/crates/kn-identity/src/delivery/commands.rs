@@ -237,6 +237,10 @@ pub enum Failure {
     /// Administrative reset requires an existing credential.
     #[error("credential missing")]
     CredentialMissing,
+    /// A portal invite's target is a grant holder, or no `magic-link` method is offered to it
+    /// (kn-dev spec p5/10 → Portal invites).
+    #[error("no magic-link method is offered to the user")]
+    MagicLinkNotOffered,
     /// Bounded dependency/current-state verification failed; no issuance fallback.
     #[error("identity delivery unavailable")]
     Unavailable,
@@ -285,6 +289,11 @@ struct Plan<'a> {
     user: Uuid,
     issuer: String,
     ttl: std::time::Duration,
+    /// `identity.portal-invite.ttl-seconds` (kn-dev spec p5/10).
+    portal_ttl: std::time::Duration,
+    /// The tenant's sign-in data, read outside the locks: a portal invite needs a `magic-link`
+    /// method offered to its target, so a `PORTAL` target without it is unavailable.
+    sign_in: Option<crate::core_client::sign_in::SignInData>,
     limit: usize,
     context: &'a kn_nats::EventContext,
     /// `identity.email-verification.window-seconds` (only [`Command::Verify`] counts).
@@ -320,6 +329,12 @@ impl Plan<'_> {
         self.admission
             .bind_deadline(&mut tx, current.now, current.clock_started)
             .map_err(|_| Failure::Unavailable)?;
+        // kn-dev spec p5/10 → Portal invites: a `PORTAL` target gets a sign-in link, and a grant
+        // holder target none, whoever asks.
+        let portal = self.command == Command::Invite && current.row.user_type == crate::core_client::sign_in::PORTAL;
+        if portal && current.protected {
+            return Err(Failure::MagicLinkNotOffered);
+        }
         if !self.admission.permits_protection(current.protected) {
             return Err(Failure::Forbidden);
         }
@@ -344,6 +359,25 @@ impl Plan<'_> {
                 return Err(Failure::Throttled(retry));
             }
             recipient
+        } else if portal {
+            if !(current.row.tenant_active && current.row.status == "ACTIVE") {
+                return Err(Failure::Ineligible);
+            }
+            let Some(recipient) = current.recipient() else {
+                return Err(Failure::Ineligible);
+            };
+            let data = self.sign_in.as_ref().ok_or(Failure::Unavailable)?;
+            let found = core_identity_data::signin::by_id(&mut tx, self.user)
+                .await
+                .map_err(|_| Failure::Unavailable)?;
+            let offered = found.as_ref().is_some_and(|(row, _)| {
+                data.magic_link_offered(&row.user_type, row.profile_name.as_deref())
+                    .is_some()
+            });
+            if !offered {
+                return Err(Failure::MagicLinkNotOffered);
+            }
+            recipient
         } else {
             if !current.active_internal() {
                 return Err(Failure::Ineligible);
@@ -351,6 +385,7 @@ impl Plan<'_> {
             let Some(recipient) = current.recipient() else {
                 return Err(Failure::Ineligible);
             };
+            // A sign-in link sets no password, so only a first-password invite or a reset looks.
             let has = sql::has_credential(&mut tx, self.user)
                 .await
                 .map_err(|_| Failure::Unavailable)?;
@@ -360,6 +395,11 @@ impl Plan<'_> {
                 _ => {}
             }
             recipient
+        };
+        let purpose = if portal {
+            super::crypto::Purpose::PortalInvite
+        } else {
+            self.command.purpose()
         };
         let mut revocations = Revocations::new();
         let mut reset_audit = None;
@@ -394,11 +434,13 @@ impl Plan<'_> {
         let token = crate::claim::new_token();
         let link = Uuid::now_v7();
         let id = Uuid::now_v7();
-        let expires_at = current.now + self.ttl;
-        let identity = Identity::new(self.tenant, id, self.user, Some(link), self.command.purpose())
-            .map_err(|_| Failure::Unavailable)?;
+        let expires_at = current.now + if portal { self.portal_ttl } else { self.ttl };
+        let identity =
+            Identity::new(self.tenant, id, self.user, Some(link), purpose).map_err(|_| Failure::Unavailable)?;
         let action = if self.command == Command::Verify {
             crate::recovery::verify_url(&self.issuer, &token.token)
+        } else if portal {
+            crate::magic_link::url(&self.issuer, &token.token)
         } else {
             crate::claim::url(&self.issuer, &token.token)
         };
@@ -432,7 +474,7 @@ impl Plan<'_> {
                     created_by_user_id: Some(actor.1),
                     minted_by_platform_admin: self.admission.platform_admin(),
                 },
-                purpose: self.command.purpose(),
+                purpose,
                 generation: &current.generation,
                 credential_epoch: epoch,
                 resume: None,
@@ -471,7 +513,7 @@ impl Plan<'_> {
             self.user,
             link,
             expires_at,
-            self.command.purpose(),
+            purpose,
         )
         .await
         .map_err(|_| Failure::Unavailable)?;
@@ -526,15 +568,25 @@ pub async fn execute(
     let admission = state.core.security_admit(request, deadline).await?;
     let tenant_meta = state.tenants.by_id(tenant).ok_or(Failure::Unavailable)?;
     let tenant_id = kn_db::TenantId::from_uuid(tenant).map_err(|_| Failure::Unavailable)?;
-    let values = tokio::time::timeout_at(deadline, state.settings.tenant(tenant_id))
+    let tenant_values = tokio::time::timeout_at(deadline, state.settings.tenant(tenant_id))
         .await
         .map_err(|_| Failure::Unavailable)?
         .map_err(|_| Failure::Unavailable)?;
-    let recovery = values.recovery();
+    let recovery = tenant_values.recovery();
     let ttl = if command == Command::Verify {
         recovery.verify_ttl
     } else {
-        values.claim_link_ttl()
+        tenant_values.claim_link_ttl()
+    };
+    // A portal invite's offer check (kn-dev spec p5/10), read outside every lock; best effort, so
+    // an `INTERNAL` target never waits on it.
+    let sign_in = if command == Command::Invite {
+        tokio::time::timeout_at(deadline, state.core.sign_in_data(tenant, &[]))
+            .await
+            .ok()
+            .and_then(Result::ok)
+    } else {
+        None
     };
     let plan = Plan {
         state,
@@ -544,6 +596,8 @@ pub async fn execute(
         user: target.user,
         issuer: state.issuer.tenant_issuer(&tenant_meta.slug),
         ttl,
+        portal_ttl: tenant_values.portal_invite_ttl(),
+        sign_in,
         limit: controls.max_request_bytes,
         context,
         window: recovery.verify_window,
@@ -655,6 +709,11 @@ impl Failure {
                 "The user already has a credential",
             ),
             Self::CredentialMissing => (StatusCode::CONFLICT, "CREDENTIAL_MISSING", "The user has no credential"),
+            Self::MagicLinkNotOffered => (
+                StatusCode::CONFLICT,
+                "MAGIC_LINK_NOT_OFFERED",
+                "No magic-link method is offered to the user",
+            ),
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "SERVICE_UNAVAILABLE",

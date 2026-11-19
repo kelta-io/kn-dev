@@ -42,6 +42,8 @@ struct Instruments {
     app_revocations: Counter<u64>,
     reset_floor_overruns: Counter<u64>,
     stamp_failures: Counter<u64>,
+    magic_link_floor_overruns: Counter<u64>,
+    sign_in_links_deleted: Counter<u64>,
     _core_keys_age: ObservableGauge<f64>,
 }
 
@@ -60,6 +62,14 @@ fn instruments() -> &'static Instruments {
             stamp_failures: meter
                 .u64_counter("identity_email_verification_stamp_failed_total")
                 .with_description("Mailed-link redemptions whose email stamp failed (kn-dev spec p5/03 C9)")
+                .build(),
+            magic_link_floor_overruns: meter
+                .u64_counter("identity_magic_link_floor_overrun_total")
+                .with_description("Magic-link requests whose work ended after the failure floor (kn-dev spec p5/10)")
+                .build(),
+            sign_in_links_deleted: meter
+                .u64_counter("identity_sign_in_links_deleted_total")
+                .with_description("Spent sign-in links deleted after their retention (kn-dev spec p5/10)")
                 .build(),
             refresh: meter
                 .u64_counter("identity_refresh_total")
@@ -134,6 +144,18 @@ fn instruments() -> &'static Instruments {
                 .build(),
         }
     })
+}
+
+/// A magic-link request whose work ended after the failure floor (kn-dev spec p5/10 → The request,
+/// step 4): no label, so the count says nothing about the address or the outcome.
+pub fn magic_link_floor_overrun() {
+    tracing::warn!("a magic-link request ended after the failure floor");
+    instruments().magic_link_floor_overruns.add(1, &[]);
+}
+
+/// Spent sign-in links the cleanup deleted (kn-dev spec p5/10 → Sign-in links, Retention).
+pub fn sign_in_links_deleted(count: u64) {
+    instruments().sign_in_links_deleted.add(count, &[]);
 }
 
 /// One refresh-grant answer: `rotated`, `invalid_grant`, `reuse`, `invalid_client`,

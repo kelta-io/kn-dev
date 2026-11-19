@@ -136,6 +136,9 @@ const PROOF: &str = concat!(
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
        WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = $7) AS extra_held, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'VIEW_SETUP') AS view_setup, \
      v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
      (SELECT max(r.version_number) FROM record_version r WHERE r.tenant_id = t.id AND r.record_id = v.id) AS version, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
@@ -229,15 +232,35 @@ fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "VIEW_NOT_FOUND", "View not found")
 }
 
-/// The stored area, failing closed (spec p2/41).
+/// The stored area, failing closed (spec p2/41): any value but exactly `app` or `portal` (kn-dev
+/// spec p5/10) reads as setup.
 fn area_of(stored: &str) -> Area {
-    if stored == "app" { Area::App } else { Area::Setup }
+    match stored {
+        "app" => Area::App,
+        "portal" => Area::Portal,
+        _ => Area::Setup,
+    }
 }
 
 fn area_name(area: Area) -> &'static str {
     match area {
         Area::App => "app",
         Area::Setup => "setup",
+        Area::Portal => "portal",
+    }
+}
+
+/// Whether a view of `area` opens to a caller of `user_type` (spec p2/41, kn-dev spec p5/10 C16):
+/// a `PORTAL` caller renders `portal` views and nothing else; an `INTERNAL` caller renders `app`
+/// views, `portal` views with `VIEW_SETUP` (the builder's preview) and `setup` views with setup
+/// access; any other type renders `app` views only.
+fn opened(area: Area, user_type: Option<&str>, view_setup: bool, setup_access: bool) -> bool {
+    match (user_type, area) {
+        (Some("PORTAL"), area) => area == Area::Portal,
+        (_, Area::App) => true,
+        (Some("INTERNAL"), Area::Portal) => view_setup,
+        (Some("INTERNAL"), Area::Setup) => setup_access,
+        _ => false,
     }
 }
 
@@ -349,6 +372,9 @@ struct Proof {
     limit: i64,
     api_access: bool,
     extra_held: bool,
+    /// The caller's profile holds `VIEW_SETUP`: an `INTERNAL` caller previews a portal view only
+    /// with it (kn-dev spec p5/10 C16).
+    view_setup: bool,
     setup_access: bool,
     requests: Value,
     header: Option<Header>,
@@ -366,8 +392,12 @@ impl Proof {
             Some(MANAGE_TENANTS) => granted,
             Some(_) => header.permission_held,
         };
-        let opened =
-            area_of(&header.area) == Area::App || (self.user_type.as_deref() == Some("INTERNAL") && self.setup_access);
+        let opened = opened(
+            area_of(&header.area),
+            self.user_type.as_deref(),
+            self.view_setup,
+            self.setup_access,
+        );
         (permitted && opened).then_some(header)
     }
 }
@@ -418,6 +448,7 @@ async fn prove(
         limit: row.try_get("limit_generation").map_err(read)?,
         api_access: row.try_get("api_access").map_err(read)?,
         extra_held: row.try_get("extra_held").map_err(read)?,
+        view_setup: row.try_get("view_setup").map_err(read)?,
         setup_access: row.try_get("setup_access").map_err(read)?,
         requests: row.try_get("requests").map_err(read)?,
         header,
@@ -637,6 +668,7 @@ impl Views {
             limit: found.try_get("limit_generation").map_err(read)?,
             api_access: found.try_get("api_access").map_err(read)?,
             extra_held: false,
+            view_setup: false,
             setup_access,
             requests: found.try_get("requests").map_err(read)?,
             header: Some(Header {
@@ -1250,11 +1282,11 @@ pub(crate) fn subject(caller: &crate::caller::Caller, slug: String) -> Subject {
     }
 }
 
-/// The names of the tenant's views of area `setup`: any stored value but exactly `app` reads as
-/// setup, so a bad SQL value fails closed (spec p2/41). Names only: definitions stay out of a
-/// manifest read.
+/// The names of the tenant's views of area `setup`: any stored value but exactly `app` or `portal`
+/// reads as setup, so a bad SQL value fails closed (spec p2/41, kn-dev spec p5/10). Names only:
+/// definitions stay out of a manifest read.
 pub(crate) async fn setup_views(tx: &mut TenantTx<'_>) -> Result<Vec<String>, core_metadata::WriteError> {
-    sqlx::query_scalar("SELECT name FROM ui_view WHERE area IS DISTINCT FROM 'app'")
+    sqlx::query_scalar("SELECT name FROM ui_view WHERE area IS DISTINCT FROM 'app' AND area IS DISTINCT FROM 'portal'")
         .fetch_all(tx.conn())
         .await
         .map_err(core_metadata::WriteError::Database)
@@ -1436,8 +1468,35 @@ mod tests {
     #[test]
     fn any_stored_area_but_app_reads_as_setup() {
         assert_eq!(area_of("app"), Area::App);
-        for stored in ["setup", "APP", "", "other"] {
+        assert_eq!(area_of("portal"), Area::Portal);
+        for stored in ["setup", "APP", "PORTAL", "", "other"] {
             assert_eq!(area_of(stored), Area::Setup);
         }
+    }
+
+    /// Kn-dev spec p5/10 C16: a `PORTAL` caller renders `portal` views only; an `INTERNAL` caller
+    /// previews them only with `VIEW_SETUP`.
+    #[test]
+    fn a_portal_caller_renders_only_portal_views() {
+        for area in [Area::App, Area::Setup, Area::Portal] {
+            assert_eq!(
+                opened(area, Some("PORTAL"), true, true),
+                area == Area::Portal,
+                "{area:?}"
+            );
+            assert_eq!(
+                opened(area, Some("INTERNAL"), false, false),
+                area == Area::App,
+                "{area:?}"
+            );
+        }
+        assert!(opened(Area::Portal, Some("INTERNAL"), true, false));
+        assert!(
+            !opened(Area::Portal, Some("INTERNAL"), false, true),
+            "setup access is not VIEW_SETUP"
+        );
+        assert!(opened(Area::Setup, Some("INTERNAL"), false, true));
+        assert!(!opened(Area::Portal, Some("SERVICE"), true, true));
+        assert!(!opened(Area::Portal, None, true, true));
     }
 }

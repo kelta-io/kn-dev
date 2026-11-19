@@ -8436,11 +8436,18 @@
                         "x-kn-bindable": true
                       },
                       "type": "object"
+                    },
+                    "value": {
+                      "type": [
+                        "string",
+                        "number",
+                        "boolean"
+                      ]
                     }
                   },
                   "type": "object"
                 },
-                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`).",
+                "description": "Per field name: options of its control. `filter` narrows a reference's choices (field name to value, `eq`); `value` is the field's starting value on a create, in place of its default.",
                 "title": "Field controls",
                 "type": "object",
                 "x-kn-order": 3
@@ -8544,7 +8551,7 @@
             ],
             "root": "record-form"
           },
-          "version": "1.2.0"
+          "version": "1.3.0"
         },
         {
           "a11y": {
@@ -12705,7 +12712,8 @@
                 "enum": [
                   "password",
                   "direct-login",
-                  "federation"
+                  "federation",
+                  "magic-link"
                 ],
                 "type": "string"
               },
@@ -12720,6 +12728,14 @@
                 "enum": [
                   "created",
                   "updated"
+                ],
+                "type": "string"
+              },
+              "purpose": {
+                "description": "On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).",
+                "enum": [
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE"
                 ],
                 "type": "string"
               }
@@ -12876,7 +12892,9 @@
                   "provisioning-not-allowed",
                   "provisioning-conflict",
                   "profile-unmapped",
-                  "provisioning-refused"
+                  "provisioning-refused",
+                  "throttled",
+                  "magic-link-invalid"
                 ],
                 "type": "string"
               },
@@ -13781,6 +13799,16 @@
           "detailsSchema": {
             "additionalProperties": false,
             "properties": {
+              "purpose": {
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17).",
+                "enum": [
+                  "FIRST_PASSWORD",
+                  "ADMIN_RESET",
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE"
+                ],
+                "type": "string"
+              },
               "reason": {
                 "maxLength": 50,
                 "minLength": 1,
@@ -13850,6 +13878,16 @@
                   "windowEndsAt"
                 ],
                 "type": "object"
+              },
+              "purpose": {
+                "description": "The claim link's purpose (kn-dev spec p5/10 C17); absent when the link is unknown.",
+                "enum": [
+                  "FIRST_PASSWORD",
+                  "ADMIN_RESET",
+                  "MAGIC_LINK",
+                  "PORTAL_INVITE"
+                ],
+                "type": "string"
               },
               "reason": {
                 "enum": [
@@ -20798,6 +20836,33 @@
           "title": "Home"
         },
         {
+          "area": "portal",
+          "chrome": "none",
+          "enabled": true,
+          "name": "core.portal",
+          "path": "/portal",
+          "sortOrder": 0,
+          "target": {
+            "kind": "redirect",
+            "ref": "core.portal.home"
+          },
+          "title": "Home"
+        },
+        {
+          "area": "portal",
+          "chrome": "app",
+          "enabled": true,
+          "icon": "home",
+          "name": "core.portal.home",
+          "path": "/portal/home",
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "ref": "core.portal.home"
+          },
+          "title": "Home"
+        },
+        {
           "area": "app",
           "chrome": "app",
           "enabled": true,
@@ -21301,6 +21366,26 @@
             "ref": "core.users.new"
           },
           "title": "New user"
+        },
+        {
+          "area": "setup",
+          "chrome": "setup",
+          "enabled": true,
+          "name": "core.users.new-portal",
+          "path": "/users/new-portal",
+          "permissions": [
+            "MANAGE_USERS",
+            "MODIFY_ALL_DATA"
+          ],
+          "sortOrder": 0,
+          "target": {
+            "kind": "view",
+            "params": {
+              "slots": true
+            },
+            "ref": "core.users.new-portal"
+          },
+          "title": "New portal user"
         },
         {
           "area": "setup",
@@ -22562,10 +22647,11 @@
         },
         {
           "default": "app",
-          "description": "Who the view is for. Any stored value but exactly app reads as setup (spec p2/41).",
+          "description": "Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10).",
           "enum": [
             "app",
-            "setup"
+            "setup",
+            "portal"
           ],
           "name": "area",
           "required": true,
@@ -28243,6 +28329,12 @@
           "text": "Yes"
         },
         {
+          "area": "app",
+          "key": "core.portal.home.heading",
+          "locale": "en",
+          "text": "Welcome"
+        },
+        {
           "area": "setup",
           "key": "core.profiles.builtIn",
           "locale": "en",
@@ -31929,10 +32021,31 @@
               {
                 "componentVersion": "1.0.0",
                 "events": {},
+                "id": "new-portal-user",
+                "kind": "component",
+                "props": {
+                  "icon": "plus",
+                  "label": "New portal user",
+                  "route": "core.users.new-portal"
+                },
+                "slots": {},
+                "type": "kn.action-button"
+              },
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
                 "id": "record-list",
                 "kind": "component",
                 "props": {
                   "collection": "users",
+                  "columns": [
+                    "email",
+                    "firstName",
+                    "lastName",
+                    "userType",
+                    "status",
+                    "profileId"
+                  ],
                   "routes": {
                     "detail": "core.users.detail",
                     "list": "core.users",
@@ -31981,6 +32094,47 @@
           "description": "The new user screen.",
           "displayName": "New user",
           "name": "core.users.new",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "setup",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "record-form",
+                "kind": "component",
+                "props": {
+                  "collection": "users",
+                  "fieldControls": {
+                    "profileId": {
+                      "filter": {
+                        "name": "Portal User"
+                      }
+                    },
+                    "userType": {
+                      "value": "PORTAL"
+                    }
+                  },
+                  "routes": {
+                    "detail": "core.users.detail",
+                    "list": "core.users"
+                  }
+                },
+                "slots": {},
+                "type": "kn.record-form"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "The new portal user screen: a PORTAL user of the Portal User profile (kn-dev spec p5/10 C14).",
+          "displayName": "New portal user",
+          "name": "core.users.new-portal",
           "published": true
         },
         {
@@ -34413,6 +34567,35 @@
           "description": "One approval process: its form and history.",
           "displayName": "Approval process",
           "name": "core.approvals.detail",
+          "published": true
+        },
+        {
+          "active": true,
+          "area": "portal",
+          "definition": {
+            "actions": {},
+            "nodes": [
+              {
+                "componentVersion": "1.0.0",
+                "events": {},
+                "id": "header",
+                "kind": "component",
+                "props": {
+                  "title": {
+                    "$message": "core.portal.home.heading"
+                  }
+                },
+                "slots": {},
+                "type": "kn.page-header"
+              }
+            ],
+            "schemaVersion": 1,
+            "sources": {},
+            "state": {}
+          },
+          "description": "Where a PORTAL user lands after sign-in (kn-dev spec p5/10 C15). A tenant edits it or retargets core.portal.",
+          "displayName": "Portal home",
+          "name": "core.portal.home",
           "published": true
         },
         {
@@ -40047,10 +40230,11 @@
         },
         {
           "access": true,
-          "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable.",
+          "description": "What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable.",
           "enum": [
             "password",
-            "oidc"
+            "oidc",
+            "magic-link"
           ],
           "name": "kind",
           "required": true,

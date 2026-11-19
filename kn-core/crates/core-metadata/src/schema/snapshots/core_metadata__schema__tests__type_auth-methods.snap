@@ -104,10 +104,11 @@ expression: to_canonical_pretty(schema)
       "x-kn-order": 4
     },
     "kind": {
-      "description": "What the method is. Only kinds kn-identity serves can be saved. Immutable.",
+      "description": "What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable.",
       "enum": [
         "password",
-        "oidc"
+        "oidc",
+        "magic-link"
       ],
       "title": "kind",
       "type": "string",

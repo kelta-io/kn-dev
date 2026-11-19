@@ -412,7 +412,7 @@ mod tests {
         )
         .unwrap()
     }
-    const IDENTITY: [&str; 7] = [
+    const IDENTITY: [&str; 9] = [
         "user.invite",
         "user.password_reset",
         "user.password_changed",
@@ -420,6 +420,8 @@ mod tests {
         "user.account_unlocked",
         "user.password_recovery",
         "user.email_verification",
+        "user.magic_link",
+        "user.portal_invite",
     ];
     #[test]
     fn tenant_brand_is_in_the_context() {
@@ -465,6 +467,8 @@ mod tests {
                     | "user.password_reset"
                     | "user.password_recovery"
                     | "user.email_verification"
+                    | "user.magic_link"
+                    | "user.portal_invite"
             );
             assert_eq!(html.contains("background-color:#1a2b3c"), button, "{key}");
             let plain = identity_mail(key, &Brand::default());
@@ -563,6 +567,83 @@ mod tests {
             for line in lines {
                 assert!(html.contains(line) && text.contains(line), "{key}: {line}");
             }
+        }
+    }
+
+    /// The portal's sign-in mails (kn-dev spec p5/10 C19) render the brand, the link and its
+    /// expiry, and their subjects name the tenant but never carry the token.
+    #[test]
+    fn portal_templates_render_the_brand() {
+        let seeds: Value =
+            serde_json::from_str(crate::package::file("records/message-templates.json")).unwrap();
+        let recipient = Secret::new("ada@example.com".to_owned());
+        let brand = Brand::checked(Some("https://cdn.example.com/logo.png"), Some("#1a2b3c"));
+        let variables = json!({
+            "firstName": "Ada",
+            "actionUrl": "https://acme.example.com/portal/sign-in#token-0123456789",
+            "expiresAt": "2030-01-01T00:15:00Z",
+        });
+        for (key, subject) in [
+            ("user.magic_link", "Your sign-in link for Acme & Co"),
+            ("user.portal_invite", "You have been invited to Acme & Co"),
+        ] {
+            let row = seeds["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["key"] == key)
+                .unwrap();
+            assert!(
+                !row["subject"].as_str().unwrap().contains("actionUrl"),
+                "{key}"
+            );
+            assert_eq!(
+                row["variables"]["properties"]["actionUrl"]["x-kn-secret"], true,
+                "{key}"
+            );
+            let rendered = render(
+                Sources {
+                    subject: row["subject"].as_str().unwrap(),
+                    html: row["html"].as_str().unwrap(),
+                    text: row["text"].as_str(),
+                },
+                Context {
+                    tenant_name: "Acme & Co",
+                    tenant_slug: "acme",
+                    tenant_brand: &brand,
+                    recipient: &recipient,
+                    variables: &variables,
+                },
+                limits(),
+            )
+            .unwrap();
+            assert_eq!(rendered.subject.expose(), subject, "{key}");
+            assert!(!rendered.subject.expose().contains("token"), "{key}");
+            let html = rendered.html.expose();
+            assert!(
+                html.contains(
+                    r#"<img src="https:&#x2f;&#x2f;cdn.example.com&#x2f;logo.png" alt="Acme &amp; Co" height="48">"#
+                ),
+                "{key}"
+            );
+            assert!(html.contains("background-color:#1a2b3c"), "{key}");
+            assert!(html.contains("Acme &amp; Co"), "{key}");
+            assert!(
+                html.contains(
+                    "https:&#x2f;&#x2f;acme.example.com&#x2f;portal&#x2f;sign-in#token-0123456789"
+                ),
+                "{key}"
+            );
+            assert!(html.contains("2030-01-01T00:15:00Z"), "{key}");
+            assert!(html.contains("Hi Ada,"), "{key}");
+            let text = rendered.text.unwrap();
+            let text = text.expose();
+            assert!(text.contains("Acme & Co"), "{key}");
+            assert!(
+                text.contains("https://acme.example.com/portal/sign-in#token-0123456789"),
+                "{key}"
+            );
+            assert!(text.contains("2030-01-01T00:15:00Z"), "{key}");
         }
     }
     #[test]

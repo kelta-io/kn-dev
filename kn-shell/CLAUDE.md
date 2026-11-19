@@ -186,6 +186,17 @@ a view or a `SLOT_COMPONENTS` key: anything else shows `slot-unknown`, and each 
 (`slot-failed`). Views stay in `shell.view`'s lazy chunk. An open shell picks up an assignment
 change through the manifest watcher (below).
 
+## The home and the portal area (kn-dev spec p5/10)
+
+Boot reads the manifest's `home` (`src/boot/loads.ts`, a route name or null) into
+`ShellValue.home`. After sign-in with no return path, the callback lands on
+`shellPaths.home(slug)` = `/{slug}/auth/home` (`src/auth/returnPath.ts`); the route `#home` there
+(`HomePage` in `src/router/build.tsx`) replaces itself with the home route's path, or shows
+not-found when the manifest names none. Kn-core picks the home by user type (`core.app` for
+`INTERNAL`, `core.portal` for `PORTAL`), so a portal user never lands on an app route. On a row
+of area `portal`, `AppChrome` shows the items whose `areas` holds `portal` (`appChromeArea` in
+`src/chrome/menus.ts`); `MenuArea` (`@kn/shell-api`) takes `portal`.
+
 ## Runtime routes (Phase 2 slice 33)
 
 Routes are rows the shell re-reads while it runs. `src/router/manifest.ts` is the watcher, one per

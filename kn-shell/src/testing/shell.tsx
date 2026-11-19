@@ -367,6 +367,8 @@ export interface ShellOptions {
   readonly safeModeAvailable?: boolean;
   /** The manifest's `managedByGit`. */
   readonly managedByGit?: 'off' | 'warn' | 'block';
+  /** The manifest's `home`. */
+  readonly home?: string | null;
   /** The manifest's `moduleRoutes`. */
   readonly moduleRoutes?: readonly ModuleRouteRef[];
   /** The manifest's `messagesVersion`. */
@@ -455,6 +457,7 @@ export function testShell(options: ShellOptions = {}) {
     safeMode: options.safeMode ?? false,
     safeModeAvailable: options.safeModeAvailable ?? false,
     managedByGit: options.managedByGit ?? 'off',
+    home: options.home === undefined ? 'core.app' : options.home,
     moduleRoutes: options.moduleRoutes ?? [],
     enterSafeMode: vi.fn(),
     exitSafeMode: vi.fn(),

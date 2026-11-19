@@ -239,6 +239,16 @@ pub const VERIFY_MAX: &str = "identity.email-verification.max-requests";
 pub const VERIFY_WINDOW: &str = "identity.email-verification.window-seconds";
 /// `identity.bootstrap.claim-link-ttl-minutes`.
 pub const BOOTSTRAP_LINK_TTL: &str = "identity.bootstrap.claim-link-ttl-minutes";
+/// `identity.magic-link.ttl-seconds` (kn-dev spec p5/10 → Settings).
+pub const MAGIC_LINK_TTL: &str = "identity.magic-link.ttl-seconds";
+/// `identity.magic-link.max-links`.
+pub const MAGIC_LINK_MAX_PER_WINDOW: &str = "identity.magic-link.max-links";
+/// `identity.magic-link.window-seconds`.
+pub const MAGIC_LINK_WINDOW: &str = "identity.magic-link.window-seconds";
+/// `identity.portal-invite.ttl-seconds`.
+pub const PORTAL_INVITE_TTL: &str = "identity.portal-invite.ttl-seconds";
+/// `identity.sign-in-link.retention-days` (platform).
+pub const SIGN_IN_LINK_RETENTION: &str = "identity.sign-in-link.retention-days";
 /// `identity.core-call.timeout-ms`.
 pub const CORE_TIMEOUT: &str = "identity.core-call.timeout-ms";
 /// `identity.audit.coalesce-seconds`.
@@ -696,6 +706,31 @@ impl Values {
             verify_max_per_window: self.get_u64(VERIFY_MAX),
             verify_window: secs(VERIFY_WINDOW),
         }
+    }
+
+    /// `identity.magic-link.ttl-seconds`.
+    pub fn magic_link_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(MAGIC_LINK_TTL))
+    }
+
+    /// `identity.magic-link.max-links`.
+    pub fn magic_link_max_per_window(&self) -> i64 {
+        i64::try_from(self.get_u64(MAGIC_LINK_MAX_PER_WINDOW)).unwrap_or(i64::MAX)
+    }
+
+    /// `identity.magic-link.window-seconds`.
+    pub fn magic_link_window(&self) -> Duration {
+        Duration::from_secs(self.get_u64(MAGIC_LINK_WINDOW))
+    }
+
+    /// `identity.portal-invite.ttl-seconds`.
+    pub fn portal_invite_ttl(&self) -> Duration {
+        Duration::from_secs(self.get_u64(PORTAL_INVITE_TTL))
+    }
+
+    /// `identity.sign-in-link.retention-days`.
+    pub fn sign_in_link_retention(&self) -> Duration {
+        Duration::from_secs(self.get_u64(SIGN_IN_LINK_RETENTION) * 86_400)
     }
 
     /// `identity.bootstrap.claim-link-ttl-minutes`.

@@ -317,3 +317,26 @@ fn a_category_keeps_a_label_and_a_group() {
     let codes: Vec<String> = category_errors(&blank).iter().map(|e| e.pointer()).collect();
     assert_eq!(codes, ["/data/attributes/displayName", "/data/attributes/group"]);
 }
+
+/// Kn-dev spec p5/10 C16: a portal route's view target names a portal view.
+#[test]
+fn a_portal_route_targets_a_portal_view() {
+    let mut portal = view_route("tenant.p", "/portal/p");
+    portal.insert("area".into(), json!("portal"));
+    assert_eq!(codes(&portal, &[]), [TARGET_UNAVAILABLE], "an app view");
+    let (component, permissions, setup_keys) = (page(), BTreeSet::new(), BTreeSet::new());
+    let grade = core_grade();
+    let mut portal_view = view();
+    portal_view.insert("area".into(), json!("portal"));
+    let facts = Facts {
+        recorded: false,
+        module: None,
+        others: &[],
+        component: Some(&component),
+        view: Some(&portal_view),
+        setup_keys: &setup_keys,
+        permissions: &permissions,
+        setup_grade: &grade,
+    };
+    assert!(row_errors(None, &portal, &target_of(&portal), &facts).is_empty());
+}

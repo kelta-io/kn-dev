@@ -15,6 +15,8 @@
 {% if failed %}<div class="alert-error" role="alert">{{ t["sign-in.failed"] }}</div>{% endif %}
 {% if federation_failed %}<div class="alert-error" id="federation-failed" role="alert">{{ federation_failed }}</div>{% endif %}
 {% if password_reset %}<div class="alert-info" id="password-reset-notice" role="status">{{ t["sign-in.password-reset"] }}</div>{% endif %}
+{% if magic_link_failed %}<div class="alert-error" id="magic-link-failed" role="alert">{{ t["magic-link.failed"] }}</div>{% endif %}
+{% if magic_link_invalid %}<div class="alert-error" id="magic-link-invalid" role="alert">{{ t["magic-link.invalid"] }}</div>{% endif %}
 {% if federation_pending %}<div class="alert-info" id="federation-pending" role="status">{{ t["sign-in.federation-pending"] }}</div>{% endif %}
 {% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">
@@ -33,6 +35,14 @@
 <input type="hidden" name="authorize_url" value="{{ authorize_url }}">
 <input type="hidden" name="method" value="{{ m.name }}">
 <button type="submit" id="method-{{ m.name }}-submit" class="btn-secondary">{{ m.label }}</button>
+</form>
+{% elif m.kind == "magic-link" %}<form method="post" action="{{ magic_link_action }}">
+<input type="hidden" name="auth_request" value="{{ auth_request }}">
+<input type="hidden" name="authorize_url" value="{{ authorize_url }}">
+<input type="hidden" name="method" value="{{ m.name }}">
+<label for="method-{{ m.name }}-email">{{ t["magic-link.email"] }}</label>
+<input type="email" id="method-{{ m.name }}-email" name="email" autocomplete="email" required maxlength="320">
+<button type="submit" id="method-{{ m.name }}-submit" class="btn-secondary">{{ t["magic-link.submit"] }}</button>
 </form>
 {% endif %}</section>
 {% else %}<div class="alert-info" id="no-method" role="status">{{ t["sign-in.no-method"] }}</div>

@@ -39,9 +39,18 @@ import { useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
 
-/** Per field, options for its control (Phase 1: a reference's `filter`; spec p1/11, finding 20). */
+/**
+ * Per field, options for its control: a reference's `filter` (spec p1/11, finding 20) and `value`,
+ * the field's starting value on a create in place of its default (kn-dev spec p5/10 C14).
+ */
 export type FieldControlOptions = Readonly<
-  Record<string, { readonly filter?: Readonly<Record<string, string>> | undefined }>
+  Record<
+    string,
+    {
+      readonly filter?: Readonly<Record<string, string>> | undefined;
+      readonly value?: string | number | boolean | undefined;
+    }
+  >
 >;
 
 /** What a view host may do with a form (spec p2/29 `submitForm`, p2/41 drafts). Code only. */
@@ -168,7 +177,9 @@ function RecordFormBody({
         field.name,
         toControlValue(
           rendererOf(field),
-          current === null ? field.default : fieldValue(current.record, field.name),
+          current === null
+            ? (fieldControls[field.name]?.value ?? field.default)
+            : fieldValue(current.record, field.name),
           companionValues(field, companionsOf(field), current?.record.attributes),
         ),
       ]),

@@ -341,6 +341,12 @@ the transaction that creates it. The hook `auth-method-rules` (`core_metadata::a
 - `400 AUTH_METHOD_NOT_SERVED` at `userTypes/<i>` or `mfa/required` for a value this release
   does not serve (user types `INTERNAL` and `PORTAL`, MFA rule `never` today); `400 AUTH_METHOD_PROVIDER_UNEXPECTED` for a
   `provider` on a kind that names none;
+- serves the kinds `password` (`INTERNAL`, `PORTAL`), `oidc` (`INTERNAL` only, a provider
+  required; spec p5/06) and `magic-link` (kn-dev spec p5/10: `PORTAL` only, so `INTERNAL` is
+  `AUTH_METHOD_NOT_SERVED` at its index; no provider; at most one row, by the duplicate rule
+  below). No `magic-link` row is seeded: a tenant with a portal adds `{name: "magic-link", kind:
+  "magic-link", userTypes: ["PORTAL"]}`. A `magic-link` row is never a usable `INTERNAL` method,
+  so it neither satisfies nor trips the lockout guard (`locks_out` skips it);
 - `409 AUTH_METHOD_DUPLICATE` (`meta.existing`) for a second row of one kind and provider;
 - sorts `mfa.profiles` on write.
 
@@ -355,7 +361,8 @@ plan judges its planned end state (`core_config::plan`): it marks every `auth-me
 deferred constraint trigger is the database's backstop.
 
 kn-identity reads the enabled rows through `GET /internal/identity/sign-in/{tenantId}`
-(`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data). A tenant with no row at all
+(`core_authz::internal::sign_in`; `docs/ui-routes.md` → Sign-in data); a `magic-link` row is sent
+like any method (sign-in data v1.3). A tenant with no row at all
 answers `seeded: false` and logs `ERROR` `auth-methods.unseeded`.
 
 ## OIDC providers (p5/06)

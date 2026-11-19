@@ -565,7 +565,7 @@ Immutable: `name`.
 | `active` | `BOOLEAN` | `active` | required, default `true` | False hides the view without unpublishing it. |
 | `published` | `BOOLEAN` | `published` | required, default `false` | False keeps it a draft: only validation runs, and render answers 404. |
 | `requiredPermission` | `STRING` | `required_permission` | ≤ 100 chars, pattern `^[A-Z][A-Z0-9_]*$` | A system permission the caller must hold; absent means API access alone. A permission entry it names cannot be deleted. |
-| `area` | `STRING` | `area` | required, default `"app"`, one of app, setup | Who the view is for. Any stored value but exactly app reads as setup (spec p2/41). |
+| `area` | `STRING` | `area` | required, default `"app"`, one of app, setup, portal | Who the view is for. Any stored value but exactly app or portal reads as setup (spec p2/41). A PORTAL caller renders portal views only; an INTERNAL caller previews them with VIEW_SETUP (kn-dev spec p5/10). |
 | `definition` | `JSON` | `definition` | required | The view: kn-protocol ui/view.v1. A hook validates it, so a diagnostic names the exact JSON pointer. |
 
 ## `ui-menus`
@@ -1344,7 +1344,7 @@ Immutable: `name`, `kind`.
 | `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
 | `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
 | `name` | `STRING` | `name` | required, ≤ 63 chars, pattern `^[a-z][a-z0-9-]*$` | The natural key: the page's anchor (method-<name>) and the audit entries' authMethod. Immutable. |
-| `kind` | `STRING` | `kind` | required, one of password, oidc | What the method is. Only kinds kn-identity serves can be saved. Immutable. |
+| `kind` | `STRING` | `kind` | required, one of password, oidc, magic-link | What the method is. Only kinds kn-identity serves can be saved: password, oidc (INTERNAL only) and magic-link (PORTAL only, no provider, at most one row; kn-dev spec p5/10). Immutable. |
 | `label` | `STRING` | `label` | ≤ 100 chars | The method's visible name on the sign-in page, plain text. Null: the kind's packaged copy (module.kn-identity.sign-in.method.<kind>). A ui-messages row label.auth-methods.<name>.label translates it. |
 | `position` | `INTEGER` | `position` | required, default `100` | The page lists methods by position, then name. |
 | `enabled` | `BOOLEAN` | `enabled` | required, default `true` | A disabled method keeps its place and settings but is not offered, and its post is refused. |

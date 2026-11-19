@@ -72,6 +72,9 @@ pub struct Extra {
     /// `PROVISIONING_CONDITION`'s failed claim pointer, never its value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub claim: Option<String>,
+    /// `claim-link.redeem-failed`: the known link's purpose (kn-dev spec p5/10 C17).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
 }
 
 impl Extra {
@@ -541,6 +544,7 @@ fn phase(
                 .actor(Actor::anonymous())
                 .details(&ClaimLinkRedeemFailed {
                     reason: reason.to_owned(),
+                    purpose: extra.purpose.clone(),
                     coalescing,
                     repeats,
                 }))

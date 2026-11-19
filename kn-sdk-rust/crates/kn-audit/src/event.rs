@@ -834,6 +834,7 @@ mod tests {
             auth_method: None,
             provider: None,
             provisioned: None,
+            purpose: None,
             forced_change: false,
         };
         // The catalog's enum refuses this at the writer; the builder has no catalog schema.

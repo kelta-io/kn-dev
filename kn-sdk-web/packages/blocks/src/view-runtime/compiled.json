@@ -415,6 +415,13 @@
                   "x-kn-bindable": true
                 },
                 "type": "object"
+              },
+              "value": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
               }
             },
             "type": "object"
@@ -461,7 +468,7 @@
         "name": "sections"
       }
     ],
-    "version": "1.2.0"
+    "version": "1.3.0"
   },
   {
     "bundle": null,

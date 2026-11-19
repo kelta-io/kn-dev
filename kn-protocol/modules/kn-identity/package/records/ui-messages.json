@@ -188,6 +188,90 @@
       "text": "Link Your Account — Kelta Platform"
     },
     {
+      "key": "module.kn-identity.magic-link.confirm.body",
+      "locale": "en",
+      "area": "identity",
+      "text": "This link signs you in to this account in this browser. Continue only if it is yours."
+    },
+    {
+      "key": "module.kn-identity.magic-link.confirm.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue as {email}"
+    },
+    {
+      "key": "module.kn-identity.magic-link.continue.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign in to {tenant}"
+    },
+    {
+      "key": "module.kn-identity.magic-link.continue.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Continue"
+    },
+    {
+      "key": "module.kn-identity.magic-link.email",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email"
+    },
+    {
+      "key": "module.kn-identity.magic-link.expired",
+      "locale": "en",
+      "area": "identity",
+      "text": "This sign-in link is invalid, expired or was already used."
+    },
+    {
+      "key": "module.kn-identity.magic-link.expired.again",
+      "locale": "en",
+      "area": "identity",
+      "text": "Request a new link"
+    },
+    {
+      "key": "module.kn-identity.magic-link.failed",
+      "locale": "en",
+      "area": "identity",
+      "text": "Sign-in by email link is not available. Use another method."
+    },
+    {
+      "key": "module.kn-identity.magic-link.invalid",
+      "locale": "en",
+      "area": "identity",
+      "text": "Enter an email address."
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.back",
+      "locale": "en",
+      "area": "identity",
+      "text": "Back to sign in"
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.body",
+      "locale": "en",
+      "area": "identity",
+      "text": "If {email} belongs to an account that can sign in by email, a sign-in link is on its way. It works once and expires in {minutes} minutes."
+    },
+    {
+      "key": "module.kn-identity.magic-link.sent.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Check your email"
+    },
+    {
+      "key": "module.kn-identity.magic-link.signed-in",
+      "locale": "en",
+      "area": "identity",
+      "text": "You are signed in. You can close this page."
+    },
+    {
+      "key": "module.kn-identity.magic-link.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email me a sign-in link"
+    },
+    {
       "key": "module.kn-identity.password.needs-digit",
       "locale": "en",
       "area": "identity",
@@ -342,6 +426,12 @@
       "locale": "en",
       "area": "identity",
       "text": "Sign In"
+    },
+    {
+      "key": "module.kn-identity.sign-in.method.magic-link",
+      "locale": "en",
+      "area": "identity",
+      "text": "Email me a sign-in link"
     },
     {
       "key": "module.kn-identity.sign-in.method.oidc",

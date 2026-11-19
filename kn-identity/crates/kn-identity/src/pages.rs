@@ -17,7 +17,7 @@ use base64::engine::general_purpose::STANDARD;
 use minijinja::{Environment, Value, context};
 use serde::Serialize;
 
-use crate::core_client::sign_in::{INTERNAL, SignInData, SignInMethod};
+use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::util::sha256;
 use copy::{Key, Message, Texts};
 use theme::Look;
@@ -33,9 +33,10 @@ const BRAND: &str = include_str!("../templates/brand.html");
 const FEDERATION_CONFIRM: &str = include_str!("../templates/federation-confirm.html");
 const FORGOT: &str = include_str!("../templates/forgot.html");
 const VERIFY_EMAIL: &str = include_str!("../templates/verify-email.html");
+const MAGIC_LINK: &str = include_str!("../templates/magic-link.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 9] = [
+const TEMPLATES: [(&str, &str); 10] = [
     ("forgot.html", FORGOT),
     ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
@@ -45,6 +46,7 @@ const TEMPLATES: [(&str, &str); 9] = [
     ("sign-out.html", SIGN_OUT),
     ("brand.html", BRAND),
     ("federation-confirm.html", FEDERATION_CONFIRM),
+    ("magic-link.html", MAGIC_LINK),
 ];
 
 /// The sign-in error page's title.
@@ -113,6 +115,33 @@ pub const FEDERATION_FAILED: Key = Key("module.kn-identity.sign-in.federation-fa
 /// The confirmation page's text, `{email}` the user's masked email (C12).
 pub const FEDERATION_CONFIRM_TEXT: Key = Key("module.kn-identity.federation.confirm.text");
 
+/// "Check your email" (kn-dev spec p5/10 → The request, step 4).
+pub const MAGIC_LINK_SENT_HEADING: Key = Key("module.kn-identity.magic-link.sent.heading");
+/// The sent page's text: `{email}` as typed, `{minutes}` the link's TTL.
+pub const MAGIC_LINK_SENT_BODY: Key = Key("module.kn-identity.magic-link.sent.body");
+/// The landing's heading, "Sign in to {tenant}".
+pub const MAGIC_LINK_CONTINUE_HEADING: Key = Key("module.kn-identity.magic-link.continue.heading");
+/// The other-browser confirmation's heading, `{email}` masked (redeem step 4).
+pub const MAGIC_LINK_CONFIRM_HEADING: Key = Key("module.kn-identity.magic-link.confirm.heading");
+/// The other-browser confirmation's text.
+pub const MAGIC_LINK_CONFIRM_BODY: Key = Key("module.kn-identity.magic-link.confirm.body");
+/// The refused redeem's text (redeem step 2).
+pub const MAGIC_LINK_EXPIRED: Key = Key("module.kn-identity.magic-link.expired");
+/// "You are signed in" (redeem step 6, no shell base).
+pub const MAGIC_LINK_SIGNED_IN: Key = Key("module.kn-identity.magic-link.signed-in");
+
+/// A notice of the sign-in page's magic-link section (kn-dev spec p5/10 → The request).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MagicLinkNotice {
+    /// None.
+    #[default]
+    None,
+    /// `#magic-link-failed`: the method is not enabled (step 2).
+    Failed,
+    /// `#magic-link-invalid`: the address is malformed (step 3).
+    Invalid,
+}
+
 /// Which `form-action` a page sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormAction {
@@ -165,6 +194,10 @@ pub struct SignInForm<'a> {
     /// After a federated sign-in that ended on a `PENDING_ACTIVATION` user: `#federation-pending`
     /// (kn-dev spec p5/07 C9).
     pub federation_pending: bool,
+    /// `<path of I>/magic-link`: a `magic-link` section's form (kn-dev spec p5/10).
+    pub magic_link_action: &'a str,
+    /// A magic-link notice after a refused request (kn-dev spec p5/10).
+    pub magic_link: MagicLinkNotice,
     /// `#forgot-password`'s `I/forgot-password?auth_request=<id>`, or `""` when
     /// `identity.password-reset.enabled` is false (kn-dev spec p5/03).
     pub forgot_url: &'a str,
@@ -235,11 +268,11 @@ struct Section {
 }
 
 /// The origins the sign-in page's forms may navigate to (Chromium applies `form-action` to every
-/// redirect of a form navigation, finding 15): the client's, and each offered `oidc` method's
+/// redirect of a form navigation, finding 15): the client's, and each shown `oidc` method's
 /// authorization endpoint (the start answers `303` there).
 fn form_origins(methods: &[SignInMethod], redirect_origin: &str) -> String {
     let mut origins = vec![redirect_origin.to_owned()];
-    for m in methods.iter().filter(|m| m.is_served() && m.signs_in(INTERNAL)) {
+    for m in methods.iter().filter(|m| m.is_served()) {
         if let Some(oidc) = &m.oidc {
             let origin = crate::oidc::signin::origin_of(&oidc.authorization_endpoint);
             if !origin.is_empty() && origin != "null" && !origins.contains(&origin) {
@@ -371,14 +404,13 @@ impl Pages {
         response
     }
 
-    /// The sections of `methods` the sign-in page shows: the served kinds whose `userTypes` holds
-    /// `INTERNAL`, by `position`, then `name`. A label row (`label.auth-methods.<name>.label`)
-    /// translates the label; a row without one shows the kind's packaged copy.
+    /// The sections of `methods` the sign-in page shows: every enabled method of a served kind,
+    /// whatever its `userTypes` (kn-dev spec p5/10 D1: nobody is identified before sign-in, and
+    /// each method checks the user it finds), by `position`, then `name`. A label row
+    /// (`label.auth-methods.<name>.label`) translates the label; a row without one shows the
+    /// kind's packaged copy.
     fn sections(&self, methods: &[SignInMethod]) -> Vec<Section> {
-        let mut shown: Vec<&SignInMethod> = methods
-            .iter()
-            .filter(|m| m.is_served() && m.signs_in(INTERNAL))
-            .collect();
+        let mut shown: Vec<&SignInMethod> = methods.iter().filter(|m| m.is_served()).collect();
         shown.sort_by(|a, b| a.position.cmp(&b.position).then_with(|| a.name.cmp(&b.name)));
         shown
             .into_iter()
@@ -433,6 +465,9 @@ impl Pages {
                 federation_pending => form.federation_pending,
                 forgot_url => (!form.forgot_url.is_empty()).then_some(form.forgot_url),
                 password_reset => form.password_reset,
+                magic_link_action => form.magic_link_action,
+                magic_link_failed => form.magic_link == MagicLinkNotice::Failed,
+                magic_link_invalid => form.magic_link == MagicLinkNotice::Invalid,
             },
         );
         self.page(
@@ -719,6 +754,118 @@ impl Pages {
             },
         );
         self.page(notice.status, html, false, &FormAction::None)
+    }
+
+    /// "Check your email" (`200`; kn-dev spec p5/10 → The request, step 4): the address as typed
+    /// (autoescaped), the TTL in minutes and a link back to the sign-in page. One answer for every
+    /// address.
+    pub fn magic_link_sent(&self, email: &str, minutes: u64, back: Option<&str>) -> Response {
+        let text = self.texts.message(&Message::with(
+            MAGIC_LINK_SENT_BODY,
+            vec![("email", email.to_owned()), ("minutes", minutes.to_string())],
+        ));
+        let html = self.render(
+            "magic-link.html",
+            context! {
+                style => self.style,
+                mode => "sent",
+                heading => self.text(MAGIC_LINK_SENT_HEADING),
+                text,
+                link => back,
+            },
+        );
+        self.page(StatusCode::OK, html, false, &FormAction::None)
+    }
+
+    /// The landing (`200`; kn-dev spec p5/10 → `GET I/magic-link/continue`): one form posting the
+    /// token, which the page's one hashed script copies from the fragment, and `csrf`. Its
+    /// `form-action` is `'self'` and `redirect_origins` (space-separated), where the redeem may
+    /// redirect: the shell and the clients a resumed request ends at.
+    pub fn magic_link_continue(&self, action: &str, csrf: &str, redirect_origins: &str) -> Response {
+        let html = self.render(
+            "magic-link.html",
+            context! {
+                style => self.style,
+                script => self.script,
+                mode => "continue",
+                heading => self.text(MAGIC_LINK_CONTINUE_HEADING),
+                action,
+                token => "",
+                csrf,
+            },
+        );
+        let form_action = if redirect_origins.is_empty() {
+            FormAction::SelfOnly
+        } else {
+            FormAction::SelfAnd(redirect_origins.to_owned())
+        };
+        self.page(StatusCode::OK, html, true, &form_action)
+    }
+
+    /// "Continue as {masked email}" (`200`; redeem step 4): the landing's form again, with the
+    /// token and the one-time `confirm`. Its `form-action` is `'self'` and `redirect_origin`, where
+    /// the confirmed post may redirect (the issuer's own origin, or the shell's).
+    pub fn magic_link_confirm(
+        &self,
+        action: &str,
+        token: &str,
+        csrf: &str,
+        confirm: &str,
+        masked: &str,
+        redirect_origin: Option<&str>,
+    ) -> Response {
+        let heading = self.texts.message(&Message::with(
+            MAGIC_LINK_CONFIRM_HEADING,
+            vec![("email", masked.to_owned())],
+        ));
+        let html = self.render(
+            "magic-link.html",
+            context! {
+                style => self.style,
+                mode => "confirm",
+                heading,
+                text => self.text(MAGIC_LINK_CONFIRM_BODY),
+                action,
+                token,
+                csrf,
+                confirm,
+            },
+        );
+        let form_action = match redirect_origin {
+            Some(origin) => FormAction::SelfAnd(origin.to_owned()),
+            None => FormAction::SelfOnly,
+        };
+        self.page(StatusCode::OK, html, false, &form_action)
+    }
+
+    /// The refused redeem (`400`, `#magic-link-expired`; redeem step 2): the same bytes for every
+    /// case, with a link to the tenant's shell sign-in when a base is set.
+    pub fn magic_link_expired(&self, sign_in: Option<&str>) -> Response {
+        let html = self.render(
+            "magic-link.html",
+            context! {
+                style => self.style,
+                mode => "expired",
+                heading => self.text(LINK_EXPIRED),
+                text => self.text(MAGIC_LINK_EXPIRED),
+                link => sign_in,
+            },
+        );
+        self.page(StatusCode::BAD_REQUEST, html, false, &FormAction::None)
+    }
+
+    /// "You are signed in" (`200`, `#magic-link-signed-in`; redeem step 6 with no shell base).
+    pub fn magic_link_signed_in(&self) -> Response {
+        let html = self.render(
+            "magic-link.html",
+            context! {
+                style => self.style,
+                mode => "signed-in",
+                heading => self.text(MAGIC_LINK_CONTINUE_HEADING),
+                text => self.text(MAGIC_LINK_SIGNED_IN),
+            },
+        );
+        self.page(StatusCode::OK, html, false, &FormAction::None)
     }
 
     /// The claim success page (`200`), with a link to sign in when the UI base URL is set.
@@ -1530,8 +1677,9 @@ mod tests {
         }
     }
 
-    /// C10: the served kinds for `INTERNAL`, by `position`, then `name`; a divider between two
-    /// sections; a label row, then the row's label, then the kind's copy.
+    /// C10: the served kinds, by `position`, then `name`, whatever their user types (kn-dev spec
+    /// p5/10 C2); a divider between two sections; a label row, then the row's label, then the
+    /// kind's copy.
     #[tokio::test]
     async fn sections_follow_position_then_name() {
         let mut labelled = method("zeta", "password", 10, &["INTERNAL"]);
@@ -1550,16 +1698,19 @@ mod tests {
         );
         let pages = Pages::new().for_data("Acme", &d);
         let names: Vec<String> = pages.sections(&methods).into_iter().map(|s| s.name).collect();
-        assert_eq!(names, ["zeta", "alpha", "password"]);
+        assert_eq!(names, ["portal-only", "zeta", "alpha", "password"]);
         let labels: Vec<String> = pages.sections(&methods).into_iter().map(|s| s.label).collect();
-        assert_eq!(labels, ["Row label", "Translated", "Email and password"]);
+        assert_eq!(
+            labels,
+            ["Email and password", "Row label", "Translated", "Email and password"]
+        );
         let html = body(pages.sign_in(&methods, &SignInForm::default(), ORIGIN)).await;
         let at = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}: {html}"));
         assert!(at(r#"id="method-zeta""#) < at(r#"id="method-alpha""#));
         assert!(at(r#"id="method-alpha""#) < at(r#"id="method-password""#));
-        assert_eq!(html.matches(r#"class="method-divider""#).count(), 2, "{html}");
-        assert!(at(r#"id="method-zeta""#) < at(r#"class="method-divider""#));
-        assert!(!html.contains("method-sso") && !html.contains("method-portal-only"));
+        assert_eq!(html.matches(r#"class="method-divider""#).count(), 3, "{html}");
+        assert!(at(r#"id="method-portal-only""#) < at(r#"id="method-zeta""#));
+        assert!(!html.contains("method-sso"));
         assert!(!html.contains(r#"id="no-method""#));
         // One section: no divider, and today's form byte for byte.
         let one = body(pages.sign_in(&[SignInMethod::seeded_password()], &SignInForm::default(), ORIGIN)).await;
@@ -1575,11 +1726,7 @@ mod tests {
     #[tokio::test]
     async fn no_section_shows_the_no_method_notice() {
         let pages = Pages::new().for_tenant("Acme");
-        for methods in [
-            vec![],
-            vec![method("sso", "oidc", 0, &["INTERNAL"])],
-            vec![method("portal", "password", 0, &["PORTAL"])],
-        ] {
+        for methods in [vec![], vec![method("sso", "oidc", 0, &["INTERNAL"])]] {
             let html = body(pages.sign_in(&methods, &SignInForm::default(), ORIGIN)).await;
             assert!(
                 html.contains(concat!(
@@ -1590,6 +1737,31 @@ mod tests {
             );
             assert!(!html.contains("<form") && !html.contains(r#"id="password""#), "{html}");
         }
+    }
+
+    /// Kn-dev spec p5/10 C2: one page shows every enabled method an internal or a portal user
+    /// signs in with, in order: the password form and the magic-link form, each in its section.
+    #[tokio::test]
+    async fn every_enabled_method_has_a_section() {
+        let pages = Pages::new().for_tenant("Acme");
+        let methods = vec![
+            method("password", "password", 100, &["INTERNAL"]),
+            method("email-link", "magic-link", 200, &["PORTAL"]),
+        ];
+        let form = SignInForm {
+            magic_link_action: "/acme/magic-link",
+            auth_request: "req",
+            ..SignInForm::default()
+        };
+        let html = body(pages.sign_in(&methods, &form, ORIGIN)).await;
+        let at = |needle: &str| html.find(needle).unwrap_or_else(|| panic!("{needle}: {html}"));
+        assert!(at(r#"id="method-password""#) < at(r#"id="method-email-link""#));
+        assert!(html.contains(r#"data-method-kind="magic-link""#), "{html}");
+        assert!(html.contains(r#"action="&#x2f;acme&#x2f;magic-link""#), "{html}");
+        assert!(html.contains(r#"id="method-email-link-email""#), "{html}");
+        assert!(html.contains(r#"id="method-email-link-submit""#), "{html}");
+        assert!(html.contains(r#"name="method" value="email-link""#), "{html}");
+        assert_eq!(html.matches(r#"class="method-divider""#).count(), 1, "{html}");
     }
 
     /// C9, V3.2.1 (finding 19): tenant copy, labels and the tenant name are plain text, escaped

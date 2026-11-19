@@ -858,6 +858,7 @@
     {"key":"core.platformCredentials.title","locale":"en","area":"setup","text":"Platform credentials"},
     {"key":"core.platformCredentials.type","locale":"en","area":"setup","text":"Type"},
     {"key":"core.platformCredentials.yes","locale":"en","area":"setup","text":"Yes"},
+    {"key":"core.portal.home.heading","locale":"en","area":"app","text":"Welcome"},
     {"key":"core.profiles.builtIn","locale":"en","area":"setup","text":"Built in"},
     {"key":"core.profiles.builtInSystem","locale":"en","area":"setup","text":"A built-in profile’s system permissions are fixed. Copy the profile to change them."},
     {"key":"core.profiles.chooseCollection","locale":"en","area":"setup","text":"Choose a collection"},

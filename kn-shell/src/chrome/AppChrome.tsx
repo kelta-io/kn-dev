@@ -6,10 +6,12 @@ import { useApi } from '@kn/sdk/react';
 import { Button, Icon, Menu, useT } from '@kn/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { CommandPalette } from '../palette/CommandPalette.tsx';
+import { useCurrentRow } from '../router/navigation.ts';
 import { useShell } from '../shell/context.tsx';
 import { ChromeSlots } from '../slots/slots.tsx';
 import { removeOwnSetting, writeOwnSetting } from '../theme/settings.ts';
 import { MenuItems, useRegionItems } from './MenuItems.tsx';
+import { appChromeArea } from './menus.ts';
 import { Brand, Main, SkipLinks } from './parts.tsx';
 import { UserMenu } from './UserMenu.tsx';
 
@@ -23,7 +25,9 @@ export function AppChrome(): ReactNode {
   const [chosen, setChosen] = useState(typeof stored === 'string' ? stored : null);
   const rows = useMemo(() => menus.filter((row) => row.region === 'app'), [menus]);
   const active = rows.find((row) => row.name === chosen) ?? rows[0];
-  const items = useRegionItems('app', 'app', active?.name);
+  // Kn-dev spec p5/10: on a `portal` row the chrome shows the portal's items.
+  const area = appChromeArea(useCurrentRow()?.area);
+  const items = useRegionItems('app', area, active?.name);
   // A choice made in this page replaces the stored value: it is never removed as stale.
   const choiceMade = useRef(false);
   useEffect(() => {
@@ -65,11 +69,11 @@ export function AppChrome(): ReactNode {
           />
         ) : null}
         <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="min-w-0 flex-1">
-          <MenuItems items={items} area="app" layout="bar" />
+          <MenuItems items={items} area={area} layout="bar" />
         </nav>
         <CommandPalette items={items} />
         <ChromeSlots slot="shell.header" area="app" />
-        <UserMenu area="app" />
+        <UserMenu area={area} />
       </header>
       <Main />
       <ChromeSlots slot="shell.overlay" area="app" />

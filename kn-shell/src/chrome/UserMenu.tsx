@@ -5,6 +5,7 @@
 // applies at once and is written as the caller's own value (kn-dev spec p2/23 → Shell, R2, R7).
 
 import { useApi } from '@kn/sdk/react';
+import type { MenuArea } from '@kn/shell-api/setup';
 import {
   Avatar,
   Button,
@@ -47,7 +48,7 @@ function useApiTokensEntry(): boolean {
   return routed && (selfService || held.data === true);
 }
 
-export function UserMenu({ area }: { readonly area: 'app' | 'setup' }): ReactNode {
+export function UserMenu({ area }: { readonly area: MenuArea }): ReactNode {
   const t = useT();
   const shell = useShell();
   const navigation = useShellNavigation();
