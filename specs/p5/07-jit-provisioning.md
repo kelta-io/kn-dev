@@ -1,7 +1,7 @@
 # P5.07 — JIT provisioning (security)
 
 > **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> drafted 2026-11-17). 🔵 Built, in review (2026-11-17; one kn-dev PR, waiting on Craig's review; §10
+> drafted 2026-11-17). ✅ Built (2026-11-18; [#651](https://github.com/kelta-io/kn-dev/pull/651); §10
 > records the build's departures). **Security slice**: the reviewer bot reviews this spec on its PR, and §9
 > answers each finding. Its code PRs touch security paths (all of `kn-identity/`; kn-core's
 > `crates/core-metadata/src/oidc_providers.rs` and `oidc_providers/`, `crates/kn-core/src/federation.rs`

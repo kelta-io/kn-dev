@@ -1,7 +1,6 @@
 # P5.21 — kn-cli records, flow runs and admin commands
 
-> **Status:** 🔵 Building (2026-11-18): kn-cli's commands and their unit tests are in the
-> implementer's PR. Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
+> **Status:** ✅ Built (2026-11-18; [#654](https://github.com/kelta-io/kn-dev/pull/654)). Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
 > drafted 2026-11-17). Not a security slice (README → Decisions Q5), but its code PR
 > touches kn-cli security paths (CLAUDE.md rule 10, kn-cli `CLAUDE.md`): `src/http/**` (C3's
 > issuer client and C5's link rule) and the commands that print a credential (C23, C28, C31: `src/commands/users/`, `tokens.ts`,
