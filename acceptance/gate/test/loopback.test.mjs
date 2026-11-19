@@ -63,7 +63,8 @@ describe("loopback", () => {
     // closed without an answer: an empty end, or a reset when the request was still unread
     const answer = await exchange(server.address().port, "hi").catch((error) => error.code);
     assert.ok(answer === "" || answer === "ECONNRESET", `got ${answer}`);
-    assert.match(lines.join("\n"), /ECONNREFUSED/);
+    // a busy runner may have no local port left for the connect: EADDRNOTAVAIL is also a refusal
+    assert.match(lines.join("\n"), /ECONNREFUSED|EADDRNOTAVAIL/);
   });
 
   test("the command prints its ready line and refuses a bad target", async () => {
