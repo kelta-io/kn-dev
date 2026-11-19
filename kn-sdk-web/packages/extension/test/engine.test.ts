@@ -21,7 +21,7 @@ describe('the pinned engine', { timeout: 120_000 }, () => {
   });
 
   it('refuses a file with another digest', () => {
-    expect(() => engineBytes(engineFile('SOURCE.md'))).toThrow(/not the pinned ea8a2578/);
+    expect(() => engineBytes(engineFile('SOURCE.md'))).toThrow(/not the pinned 2e637785/);
     expect(engineBytes().length).toBeGreaterThan(1 << 20);
   });
 

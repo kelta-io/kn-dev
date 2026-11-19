@@ -307,7 +307,7 @@ fn engine_config_snapshot() {
     assert_eq!(
         settings,
         [
-            "wasmtime=50.0.1",
+            "wasmtime=50.0.2",
             "component-model=on",
             "async=on",
             "consume-fuel=on",
