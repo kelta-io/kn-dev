@@ -3957,9 +3957,10 @@
   tests:
     - "kn-acc:api/tests/endpoints/auth-pages.spec.ts › Endpoints: kelta-auth session pages › GET /oauth2/consent"
     - "kn-acc:identity/tests/connected-apps.spec.ts › Authorization code for a connected app › *"
+    - "kn-dev:acceptance/auth/tests/consent.spec.ts"
   notes: |
     planned: identity/ — OAuth consent screen for a connected app grant
-    planned: slice p5/09
+    planned: slice p5/09 (spec specs/p5/09-consent.md)
     Craig 2026-11-14: built in Phase 5 (spec p5 → Decisions, Q3).
 
 - id: identity.refresh-rotation

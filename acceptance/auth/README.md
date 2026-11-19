@@ -27,7 +27,11 @@ So do p5/05's (24, `tests/mfa.spec.ts`: the per-profile MFA rule, TOTP enrolment
 codes, the challenge, replay and the lock, direct login's `mfa_required`, the admin's status and
 reset through `I/mfa-factors`, and their audit; added 2026-11-18, from its reviewed spec). The p5/05
 cases change only a scratch profile's rule, never the admin's, and reset with a freshly signed-in
-admin.
+admin. So do p5/09's (25, `tests/consent.spec.ts`: the app's `requireConsent`, the consent screen
+in the code flow, approve and deny, asking again when scopes widen, `prompt=none` and
+`prompt=consent`, the token endpoint's re-check, the user's `I/app-consents` list and withdrawal,
+and their audit; added 2026-11-18, from its reviewed spec). `support/issuer.ts`'s `authorize`
+approves a consent screen by default, so the p5/08 code-flow cases pass once apps ask.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
@@ -45,7 +49,7 @@ run-secret inventory `support/run-secrets.ts`.
 | Variable | Meaning |
 |---|---|
 | `OIDC_ISSUER` | tenant A's issuer, `<issuer base>/<slug>` |
-| `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public code-flow client of tenant A (the SPA client) |
+| `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public code-flow client of tenant A (the SPA client); p5/09's `a platform client never asks` skips without them |
 | `API_BASE_URL`, `API_TOKEN` | tenant A's API base and its admin's access token (`MANAGE_USERS`; p5/02 also `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and the audit log's read) |
 | `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | optional: the platform admin, for the cases that need another tenant (p5/02's logo case uses `PLATFORM_TOKEN` on tenant A's API base for the platform setting `edge.image-origins`) |
 | `ALLOW_MUTATION=1` | the cases create users and change tenant A's settings, and put the settings back |
@@ -120,6 +124,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/password-recovery.spec.ts` | Playwright `request` spec (p5/03) | R1–R9, R11–R13, C2–C13, C15 |
 | `support/mfa.ts` | p5/05: TOTP from the enrolment page's seed (RFC 6238), the challenge, enrolment and codes pages, the scratch-profile rule, `I/mfa-factors`, direct login | — |
 | `tests/mfa.spec.ts` | Playwright `request` spec (p5/05) | R1, R2, R4–R9, R11, R14–R17, C2–C4, C6–C17 |
+| `support/consent.ts` | p5/09: consent apps, the code flow with a consent decision, redemption and refresh for a public app, `I/app-consents`, the consent page's scopes | — |
+| `tests/consent.spec.ts` | Playwright `request` spec (p5/09) | R1–R7, C1–C9, C11–C13 |
 
 ## Inventory rows
 
@@ -139,6 +145,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/portal-sign-in.spec.ts` | `core.identity-data.portal-users`, `identity.magic-link-login` |
 | `tests/password-recovery.spec.ts` | `identity.forgot-password`, `identity.email-verification` |
 | `tests/mfa.spec.ts` | `identity.mfa`, `identity.mfa-admin` |
+| `tests/consent.spec.ts` | `identity.consent` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
