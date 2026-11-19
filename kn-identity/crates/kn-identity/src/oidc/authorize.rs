@@ -340,6 +340,7 @@ pub async fn issue_code(
         public_sid: session.public_sid,
         // The session's own `acr`: a federated session has none (kn-dev spec p5/06).
         acr: session.acr.clone().filter(|_| grant.acr_requested),
+        amr: session.amr.clone(),
         session_key,
         state: CodeState::Issued,
         grant_id: None,

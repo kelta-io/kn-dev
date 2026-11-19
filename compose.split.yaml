@@ -64,6 +64,9 @@ x-trust-the-edge: &trust-the-edge
 
 x-encryption-key: &encryption-key
   KELTA_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+  # The ring's retired keys (blank: none). Core's field keys and kn-identity's TOTP seeds open
+  # under them and are rewrapped (kn-dev specs p2/21, p5/05 C5).
+  KELTA_ENCRYPTION_KEY_PREVIOUS: ${KELTA_ENCRYPTION_KEY_PREVIOUS:-}
 
 # Identity's dev hash key: kn-identity checks client secrets and tokens with it, and
 # `kn identity-client-secret`, in a one-off container of `kn-bootstrap`, hashes with it.

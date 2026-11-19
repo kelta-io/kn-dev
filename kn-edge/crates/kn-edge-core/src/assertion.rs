@@ -513,6 +513,32 @@ mod tests {
         assert!(body.get("cexp").is_none() && body.get("cjti").is_none());
     }
 
+    /// Kn-dev spec p5/05 C11: a `credential-issuance` route's assertion carries an access token's
+    /// `cexp` and `cjti` (the service reads the token's grant), a PAT's none.
+    #[tokio::test]
+    async fn credential_issuance_route_adds_cjti() {
+        let builder = testing::EdgeBuilder::new();
+        let edge = builder.build_loaded().await;
+        let exp = jiff::Timestamp::now().as_second() + 300;
+        let jti = Uuid::now_v7().to_string();
+        let token = builder.token_with(|c| {
+            c["exp"] = json!(exp);
+            c["jti"] = json!(jti);
+        });
+        let head = testing::head(
+            "POST",
+            "/acme/api/me/tokens",
+            &[("authorization", &format!("Bearer {token}"))],
+        );
+        let Decision::Forward(plan) = edge.decide(&head, Phase::Ready).await else {
+            panic!("not forwarded");
+        };
+        let (_, body) = decode(plan.assertion().unwrap());
+        assert_eq!(body["cexp"], exp);
+        assert_eq!(body["cjti"], jti.as_str());
+        assert!(body.get("cpid").is_none());
+    }
+
     #[tokio::test]
     async fn htm_and_htu_match_the_forwarded_request() {
         let builder = testing::EdgeBuilder::new().issuer("https://app.example.test/auth");

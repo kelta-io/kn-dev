@@ -831,6 +831,8 @@ pub struct NewGrant<'a> {
     pub auth_time: Timestamp,
     /// `password` when asked.
     pub acr: Option<&'a str>,
+    /// The session's `amr` (kn-dev spec p5/05 C18): a refresh issues it again.
+    pub amr: &'a [String],
     /// The access token's `jti`.
     pub access_jti: Uuid,
     /// The access token's expiry.
@@ -880,10 +882,10 @@ pub async fn insert_grant(
         .map_or(grant.access_expires_at, |r| r.expires_at.max(grant.access_expires_at));
     let result = sqlx::query(
         "INSERT INTO identity.grant (id, tenant_id, user_id, client_id, session_sid, code_hash, scope, \
-         auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type) \
+         auth_time, acr, expires_at, refresh_expires_at, updated_at, grant_type, amr) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, to_timestamp($8::double precision / 1000000), $9, \
          to_timestamp($10::double precision / 1000000), to_timestamp($11::double precision / 1000000), now(), \
-         CASE WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END)",
+         CASE WHEN $6::bytea IS NULL THEN 'password' ELSE 'authorization_code' END, $12)",
     )
     .bind(grant.id)
     .bind(tenant)
@@ -896,6 +898,7 @@ pub async fn insert_grant(
     .bind(grant.acr)
     .bind(micros_f64(grant_expires))
     .bind(grant.refresh.as_ref().map(|r| micros_f64(r.family_expires_at)))
+    .bind(grant.amr)
     .execute(tx.conn())
     .await;
     match result {
@@ -976,6 +979,8 @@ pub struct GrantRow {
     pub auth_time: Timestamp,
     /// The `acr`, when asked.
     pub acr: Option<String>,
+    /// The session's `amr` (kn-dev spec p5/05 C18).
+    pub amr: Vec<String>,
     /// The family's absolute end.
     pub refresh_expires_at: Option<Timestamp>,
     /// When it was revoked, if it was.
@@ -993,6 +998,7 @@ fn grant_row(row: &sqlx::postgres::PgRow) -> Result<GrantRow, sqlx::Error> {
         scope: row.try_get("scope")?,
         auth_time: ts(row.try_get("auth_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
         acr: row.try_get("acr")?,
+        amr: row.try_get("amr")?,
         refresh_expires_at: ts(row.try_get("family_expires_us")?),
         revoked_at: ts(row.try_get("revoked_us")?),
         created_at: ts(row.try_get("created_us")?).unwrap_or(Timestamp::UNIX_EPOCH),
@@ -1014,7 +1020,7 @@ pub async fn refresh_token(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Re
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1039,7 +1045,7 @@ pub async fn refresh_token_for_update(
     const SQL: &str = "SELECT t.id AS token_id, t.generation, \
          (extract(epoch FROM t.rotated_at) * 1000000)::bigint AS rotated_us, \
          (extract(epoch FROM t.refresh_expires_at) * 1000000)::bigint AS token_expires_us, \
-         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+         g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \
@@ -1116,7 +1122,7 @@ pub async fn rotate(tx: &mut TenantTx<'_>, lock: &UserLock, next: &NextGeneratio
 
 /// The grant of an access token's `jti`, revoked or not (the revocation endpoint).
 pub async fn grant_of_jti(tx: &mut TenantTx<'_>, jti: Uuid) -> Result<Option<GrantRow>, sqlx::Error> {
-    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, \
+    const SQL: &str = "SELECT g.id AS grant_id, g.user_id, g.client_id, g.session_sid, g.scope, g.acr, g.amr, \
          (extract(epoch FROM g.auth_time) * 1000000)::bigint AS auth_us, \
          (extract(epoch FROM g.refresh_expires_at) * 1000000)::bigint AS family_expires_us, \
          (extract(epoch FROM g.revoked_at) * 1000000)::bigint AS revoked_us, \

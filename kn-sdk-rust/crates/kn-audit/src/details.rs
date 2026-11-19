@@ -115,6 +115,11 @@ details! {
         /// On `method` `magic-link`: the redeemed sign-in link's purpose (kn-dev spec p5/10 C17).
         #[serde(skip_serializing_if = "Option::is_none")] purpose: Option<String>,
         forced_change: bool,
+        /// The second factor of the sign-in (kn-dev spec p5/05 C15): `totp`, `recovery-code`,
+        /// `enrolled` or `idp`; absent when the rule asked for none.
+        #[serde(skip_serializing_if = "Option::is_none")] second_factor: Option<String>,
+        /// With `second_factor` `recovery-code`: the user's unused codes left.
+        #[serde(skip_serializing_if = "Option::is_none")] recovery_codes_left: Option<u32>,
     }
     /// `sign-in.failed`; `coalescing` and `repeats` except on `wrong-password`.
     "sign-in.failed" => SignInFailed {
@@ -136,6 +141,14 @@ details! {
     }
     /// `account.locked`.
     "account.locked" => AccountLocked { failed_attempts: u32, locked_until: String }
+    /// `mfa.enrolled` (kn-dev spec p5/05 C15): the factor's kind, the recovery codes made, the
+    /// `auth-methods` row whose rule asked for it.
+    "mfa.enrolled" => MfaEnrolled { kind: String, recovery_codes: u32, auth_method: String }
+    /// `mfa.locked` (kn-dev spec p5/05 C7, C15): the failures that locked it, the locks in a row,
+    /// the end (RFC 3339), and whether the lock notice was staged.
+    "mfa.locked" => MfaLocked { failed_attempts: u32, lock_count: u32, locked_until: String, notice_staged: bool }
+    /// `mfa.reset` (kn-dev spec p5/05 C11, C15): the user's live sessions it ended.
+    "mfa.reset" => MfaReset { sessions_ended: u32 }
     /// `account.unlocked` (kn-dev spec p5/04 C10, C14): whether the account was locked.
     "account.unlocked" => AccountUnlocked {
         was_locked: bool,
@@ -551,6 +564,8 @@ mod tests {
             provisioned: None,
             purpose: None,
             forced_change: false,
+            second_factor: None,
+            recovery_codes_left: None,
         };
         assert_eq!(
             serde_json::to_string(&with).unwrap(),

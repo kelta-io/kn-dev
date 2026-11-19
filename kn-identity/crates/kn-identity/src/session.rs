@@ -194,6 +194,10 @@ pub struct Session {
     /// unlink ends exactly these sessions (spec p5/06 C14).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub federated_identity: Option<Uuid>,
+    /// The session's `amr` (kn-dev spec p5/05 C18): the method and the second factor the sign-in
+    /// completed with; the ID token carries it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amr: Vec<String>,
 }
 
 impl Expires for Session {
@@ -216,6 +220,7 @@ impl Session {
             expires_at: auth_time + max_age,
             auth_method: None,
             federated_identity: None,
+            amr: Vec::new(),
         }
     }
 
@@ -241,6 +246,7 @@ impl Session {
             expires_at: now + max_age,
             auth_method: Some(method.to_owned()),
             federated_identity: Some(identity),
+            amr: Vec::new(),
         }
     }
 

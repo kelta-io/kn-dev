@@ -21,6 +21,7 @@ use crate::audit::events;
 use crate::audit::outcome::{self, Failure, Purpose, Reason};
 use crate::core_client::sign_in::{SignInData, SignInMethod};
 use crate::core_client::{CoreError, LoginMatch};
+use crate::mfa::{Decision, SecondFactorDone};
 use crate::pages::copy::Key;
 use crate::pages::read::{request_locales, sign_in_data, tenant_pages, ui_locales_of};
 use crate::pages::{SignInForm, restart_location};
@@ -42,7 +43,11 @@ pub enum Checked<'a> {
     /// The password matched a credential flagged `force_change` (spec p1/09b → Forced change at
     /// sign-in) or expired (kn-dev spec p5/04 C7, the `bool`): no session, no code and no token
     /// until the user changes it. Not a failure.
-    MustChange(Box<LoginMatch>, i64, bool),
+    MustChange(Box<LoginMatch>, i64, bool, Option<Box<SecondFactorDone>>),
+    /// The password matched and the user's MFA step is a challenge or an enrolment (kn-dev spec
+    /// p5/05 C6): nothing written, no `sign-in.succeeded`; direct login wrote `sign-in.failed`
+    /// `mfa-required` (C9). Wins over a flagged or expired credential (C6 → Order).
+    Step(Box<LoginMatch>, StepDue),
     /// Any failure: unknown login, no credential, locked, wrong password. Answered at the floor,
     /// after its outcome write committed.
     Failed,
@@ -55,6 +60,17 @@ pub enum Checked<'a> {
     /// lookup, no hash, nothing counted; `sign-in.failed` `method-not-offered` recorded at the
     /// floor. The form re-renders the page; direct login answers its failure.
     NotOffered,
+}
+
+/// The MFA step a password sign-in stopped at (kn-dev spec p5/05 C6).
+#[derive(Clone, Copy, Debug)]
+pub struct StepDue {
+    /// The user's factor (a challenge), or `None` (an enrolment).
+    pub factor: Option<Uuid>,
+    /// The credential epoch read under the user lock.
+    pub credential_epoch: i64,
+    /// A forced (`false`) or expired (`true`) password change still due after the step.
+    pub then_change: Option<bool>,
 }
 
 /// A sign-in's proof (spec p1/09b, review finding 7): the open transaction that took the user
@@ -72,6 +88,9 @@ pub struct Proven<'a> {
     pub db_now: Timestamp,
     /// The `sign-in.succeeded` it wrote: the commit goes through [`Staged::commit`].
     pub audit: Staged,
+    /// The MFA step is behind the sign-in (kn-dev spec p5/05 C6): `None` on a federated link's
+    /// confirmation, whose caller decides the step with the oidc method.
+    pub done: Option<SecondFactorDone>,
 }
 
 /// A credential whose password matched.
@@ -318,6 +337,57 @@ pub async fn check_password<'a>(
     // that confirmed a link with the password signs in with the IdP, not the password.
     let expired =
         how.federation.is_none() && crate::password::expiry::expired(current.password_set_at, values.max_age(), db_now);
+    // kn-dev spec p5/05 C4, C6: the MFA step, before the forced or expired change (C6 → Order).
+    // A federated confirmation decides it with the oidc method (`federation::flow`).
+    let done = if how.federation.is_none() {
+        match crate::mfa::decide(&mut tx, &lock, password_method, found.profile_name.as_deref(), None).await {
+            Ok(Decision::Done(done)) => Some(done),
+            Ok(Decision::Step(factor)) => {
+                let Ok(epoch) = crate::delivery::store::credential_epoch(&mut tx, &lock).await else {
+                    return Checked::Unavailable;
+                };
+                let due = StepDue {
+                    factor,
+                    credential_epoch: epoch,
+                    then_change: (current.force_change || expired).then_some(expired),
+                };
+                if how.method != DIRECT_LOGIN {
+                    // Nothing of the sign-in is written at the step: the completion resets and
+                    // records (C6). The commit keeps only the credential epoch's first row, when
+                    // this read created it, so the epoch the ticket holds is the one the
+                    // completion reads.
+                    if tx.commit().await.is_err() {
+                        return Checked::Unavailable;
+                    }
+                    return Checked::Step(Box::new(found), due);
+                }
+                // C9: not a failure for lockout, no reset of the count; `mfa-required` recorded.
+                let mut audit = Staged::new();
+                let event = events::mfa_failed(
+                    "mfa-required",
+                    found.user_id,
+                    Some(how.client_id),
+                    &password_method.name,
+                );
+                let Ok(event) = attempt.stamp(event).build() else {
+                    return Checked::Unavailable;
+                };
+                match audit.enqueue(&state.audit, &mut tx, event).await {
+                    Ok(()) => {}
+                    Err(kn_audit::AuditError::MemberLimited { retry_after }) => return Checked::Limited(retry_after),
+                    Err(_) => return Checked::Unavailable,
+                }
+                return match audit.commit(&state.audit, tx).await {
+                    Ok(()) => Checked::Step(Box::new(found), due),
+                    Err(_) => Checked::Unavailable,
+                };
+            }
+            Err(_) => return Checked::Unavailable,
+        }
+    } else {
+        None
+    };
+    let second = done.as_ref().map(events::second_of).unwrap_or((None, None));
     // An expired password is neither a failure nor a reset of the count (C8).
     let written = async {
         if !expired {
@@ -353,25 +423,18 @@ pub async fn check_password<'a>(
             Err(kn_audit::AuditError::MemberLimited { retry_after }) => return Checked::Limited(retry_after),
             Err(_) => return Checked::Unavailable,
         }
-    } else if !current.force_change || how.method != DIRECT_LOGIN {
-        let event = match how.federation {
-            Some(federation) => events::sign_in_succeeded(
-                found.user_id,
-                how.client_id,
-                FEDERATION,
-                &federation.auth_method,
-                Some(&federation.provider),
-                current.force_change,
-            ),
-            None => events::sign_in_succeeded(
-                found.user_id,
-                how.client_id,
-                how.method,
-                &password_method.name,
-                None,
-                current.force_change,
-            ),
-        };
+    } else if how.federation.is_none() && (!current.force_change || how.method != DIRECT_LOGIN) {
+        // A federated confirmation's `sign-in.succeeded` is written by its completion, after the
+        // MFA step (kn-dev spec p5/05 C15).
+        let event = events::sign_in_succeeded(
+            found.user_id,
+            how.client_id,
+            how.method,
+            &password_method.name,
+            None,
+            current.force_change,
+            second,
+        );
         let Ok(event) = attempt.stamp(event).build() else {
             return Checked::Unavailable;
         };
@@ -386,7 +449,7 @@ pub async fn check_password<'a>(
             return Checked::Unavailable;
         };
         return match audit.commit(&state.audit, tx).await {
-            Ok(()) => Checked::MustChange(Box::new(found), epoch, expired),
+            Ok(()) => Checked::MustChange(Box::new(found), epoch, expired, done.map(Box::new)),
             Err(_) => Checked::Unavailable,
         };
     }
@@ -397,6 +460,7 @@ pub async fn check_password<'a>(
             lock,
             db_now,
             audit,
+            done,
         }),
     )
 }
@@ -529,6 +593,7 @@ pub async fn page(
         password_reset: pending.password_reset,
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
+        changed: false,
     };
     let mut response = state.pages.for_data(&ctx.tenant.name, &data).sign_in(
         &data.methods,
@@ -654,18 +719,20 @@ async fn submit_attempt(
             password_reset: false,
             magic_link_action: &magic_link_action,
             magic_link: crate::pages::MagicLinkNotice::None,
+            changed: false,
         };
         pages.sign_in(&data.methods, &form, &origin_of(&pending.value.grant.redirect_uri))
     };
-    let (found, proven, credential_epoch) = match checked {
+    let (found, proven, credential_epoch, step) = match checked {
         Checked::Unavailable => return pages.unavailable(),
         Checked::Limited(retry_after) => {
             return attempt::limited(pages.unavailable(), retry_after);
         }
         Checked::Failed => return render(true),
         Checked::NotOffered => return render(false),
-        Checked::MustChange(found, epoch, expired) => (found, None, (epoch, expired)),
-        Checked::Ok(found, proven) => (found, Some(proven), (0, false)),
+        Checked::MustChange(found, epoch, expired, done) => (found, done.map(Err), (epoch, expired), None),
+        Checked::Ok(found, proven) => (found, Some(Ok(proven)), (0, false), None),
+        Checked::Step(found, due) => (found, None, (0, false), Some(due)),
     };
     let (credential_epoch, expired) = credential_epoch;
     // Taken under the user lock when the password proved a sign-in; a restart or a failure
@@ -679,15 +746,46 @@ async fn submit_attempt(
         Err(KvError::Conflict) => return restart_sign_in(&state, &ctx, &headers, &spec, &authorize_url).await,
         Err(_) => return pages.unavailable(),
     }
+    if let (Some(password_method), Some(due)) = (data.password_method(), step) {
+        // kn-dev spec p5/05 C6: the pending request moves into the MFA ticket.
+        let cookie = cookie.as_deref().unwrap_or_default();
+        let step = crate::mfa::flow::Begin {
+            found: &found,
+            method: password_method,
+            factor: due.factor,
+            credential_epoch: Some(due.credential_epoch),
+            then_change: due.then_change,
+            federation: None,
+        };
+        return crate::mfa::flow::start(
+            &state,
+            &ctx,
+            &values,
+            &tenant_values,
+            step,
+            pending.value,
+            cookie,
+            &pages,
+        )
+        .await;
+    }
+    let Some(proven) = proven else {
+        return pages.unavailable();
+    };
     match proven {
-        Some(proven) => {
+        Ok(proven) => {
             let Proven {
                 tx,
                 lock,
                 db_now,
                 audit,
+                done,
             } = *proven;
-            let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &tx, &lock, db_now).await else {
+            let Some(done) = done else {
+                return pages.unavailable();
+            };
+            let Ok(started) = start_session(&state, &ctx, &tenant_values, &found, &done, &tx, &lock, db_now).await
+            else {
                 return pages.unavailable();
             };
             if audit.commit(&state.audit, tx).await.is_err() {
@@ -705,7 +803,7 @@ async fn submit_attempt(
             )
             .await
         }
-        None => {
+        Err(done) => {
             let cookie = cookie.as_deref().unwrap_or_default();
             crate::password::forced::start(
                 &state,
@@ -716,6 +814,7 @@ async fn submit_attempt(
                 cookie,
                 credential_epoch,
                 expired.then(|| how_method_name(&data)),
+                &done,
                 &pages,
             )
             .await
@@ -734,30 +833,38 @@ pub(crate) struct StartedSession {
 /// `session::create` before the commit, so a password change or a sweep, which purges under the
 /// same lock, cannot miss it. `db_now` is the transaction's clock (the session's `createdAt`).
 /// A commit that then fails leaves a session no cookie names; its TTL removes it.
+///
+/// `done` is the proof that the user's MFA step is behind the sign-in (kn-dev spec p5/05 C6): only
+/// the step's decision or its completion builds one. The session records its `amr` (C18).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn start_session(
     state: &Identity,
     ctx: &TenantCtx,
     tenant_values: &Values,
     found: &LoginMatch,
+    done: &SecondFactorDone,
     tx: &TenantTx<'_>,
     lock: &UserLock,
     db_now: Timestamp,
 ) -> Result<StartedSession, session::LockedWriteError> {
     let now = state.clock.now();
     let new_session = Session::new(now, db_now, found.user_type.clone(), tenant_values.session_max_age());
-    start_session_with(state, ctx, tenant_values, found.user_id, new_session, tx, lock).await
+    start_session_with(state, ctx, tenant_values, found.user_id, new_session, done, tx, lock).await
 }
 
 /// [`start_session`] of a session already built (a federated one, kn-dev spec p5/06 → Success).
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn start_session_with(
     state: &Identity,
     ctx: &TenantCtx,
     tenant_values: &Values,
     user: Uuid,
-    new_session: Session,
+    mut new_session: Session,
+    done: &SecondFactorDone,
     tx: &TenantTx<'_>,
     lock: &UserLock,
 ) -> Result<StartedSession, session::LockedWriteError> {
+    new_session.amr = done.amr().to_vec();
     let now = state.clock.now();
     let id = random_token();
     let key = session::session_key(ctx.id(), user, &id);

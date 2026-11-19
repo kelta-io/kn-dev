@@ -7,6 +7,7 @@ import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
+import { ACCEPT_AMR, REQUIRED } from './core/mfaRule.tsx';
 import { SETUP_MESSAGES } from './i18n.ts';
 
 const SRC = join(process.cwd(), 'mfe', 'setup', 'src');
@@ -32,6 +33,8 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.flows.type.': STATE_TYPES,
   'core.flows.name.': ['grammar', 'taken'],
   'core.flows.stepLogging.': STEP_LOGGING,
+  'core.mfaRule.': REQUIRED,
+  'core.mfaRule.amr.': ACCEPT_AMR,
 };
 
 describe('setup messages', () => {

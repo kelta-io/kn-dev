@@ -1505,6 +1505,82 @@
         },
         {
           "a11y": {
+            "keyboard": [
+              {
+                "action": "Move through the choice.",
+                "keys": "Arrow keys"
+              },
+              {
+                "action": "Toggles a profile or a provider factor.",
+                "keys": "Space"
+              }
+            ],
+            "notes": "A fieldset with a legend; the server's refusal shows below it as an alert.",
+            "pattern": "form"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "setup",
+          "codeExport": null,
+          "description": "Edits a sign-in method's mfa rule: never, always or only for chosen profiles, and on an oidc method the identity provider's second factors to accept. Placed in a record form or named by a config editor's fieldEditors.",
+          "displayName": "MFA rule",
+          "events": [],
+          "icon": "key",
+          "key": "core.auth-methods.mfa-rule",
+          "placements": [
+            "view"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "field": {
+                "default": "mfa",
+                "description": "The JSON field that holds the rule.",
+                "title": "Field",
+                "type": "string",
+                "x-kn-order": 0
+              }
+            },
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "No second factor.",
+                "id": "mfa-rule-never"
+              },
+              {
+                "description": "A second factor for every user of the method.",
+                "id": "mfa-rule-always"
+              },
+              {
+                "description": "Only for the chosen profiles.",
+                "id": "mfa-rule-profiles"
+              },
+              {
+                "description": "The tenant's profiles by name, each a checkbox.",
+                "id": "mfa-rule-profile-list"
+              },
+              {
+                "description": "The profiles could not be read; Retry reads them again.",
+                "id": "mfa-rule-profiles-error"
+              },
+              {
+                "description": "On an oidc method: the provider's second factors to accept.",
+                "id": "mfa-rule-accept-amr"
+              },
+              {
+                "description": "Outside a record form, or the field is not on the collection.",
+                "id": "mfa-rule-unknown"
+              }
+            ],
+            "root": "mfa-rule"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
             "keyboard": [],
             "notes": "No surface of its own: kn.wizard shows its outcome.",
             "pattern": "none"
@@ -1997,6 +2073,86 @@
               }
             ],
             "root": "user-invite-dialog"
+          },
+          "version": "1.0.0"
+        },
+        {
+          "a11y": {
+            "keyboard": [
+              {
+                "action": "Closes the dialog.",
+                "keys": "Escape"
+              }
+            ],
+            "notes": "Returns focus to the record action menu; outcomes are live statuses.",
+            "pattern": "dialog"
+          },
+          "authorPermission": "MANAGE_USERS",
+          "bundle": "setup",
+          "category": "actions",
+          "codeExport": null,
+          "description": "Shows a user's second factor (set up on, last used, recovery codes left, a lockout) and resets it after confirmation; the issuer may ask for a fresh sign-in first.",
+          "displayName": "Two-factor authentication",
+          "events": [],
+          "icon": "key",
+          "key": "core.users.mfa",
+          "placements": [
+            "record-action"
+          ],
+          "propsSchema": {
+            "additionalProperties": false,
+            "properties": {},
+            "type": "object"
+          },
+          "slots": [],
+          "testIds": {
+            "parts": [
+              {
+                "description": "Shown while the factor is read.",
+                "id": "user-mfa-loading"
+              },
+              {
+                "description": "The factor could not be read.",
+                "id": "user-mfa-read-error"
+              },
+              {
+                "description": "Not set up, or the enrolled factor: set up on, last used, codes left, locked until.",
+                "id": "user-mfa-status"
+              },
+              {
+                "description": "Asks, then confirms one explicit reset; disabled while pending.",
+                "id": "user-mfa-reset"
+              },
+              {
+                "description": "What a reset does, shown before the confirm.",
+                "id": "user-mfa-effect"
+              },
+              {
+                "description": "Closes, or cancels the confirm, without another command.",
+                "id": "user-mfa-close"
+              },
+              {
+                "description": "The reset outcome, a live status.",
+                "id": "user-mfa-outcome"
+              },
+              {
+                "description": "The issuer asks for a fresh sign-in before a reset.",
+                "id": "user-mfa-reauthenticate"
+              },
+              {
+                "description": "Signs in again and comes back to the record.",
+                "id": "user-mfa-sign-in"
+              },
+              {
+                "description": "After a reset: also sends an admin password reset; disabled while pending.",
+                "id": "user-mfa-reset-password"
+              },
+              {
+                "description": "The password reset was queued; never proof of delivery.",
+                "id": "user-mfa-password-queued"
+              }
+            ],
+            "root": "user-mfa-dialog"
           },
           "version": "1.0.0"
         },
@@ -3700,6 +3856,21 @@
                 "x-kn-bindable": true,
                 "x-kn-order": 0
               },
+              "fieldEditors": {
+                "additionalProperties": {
+                  "type": "string",
+                  "x-kn-ref": {
+                    "by": "key",
+                    "onDelete": "restrict",
+                    "scope": "tenant",
+                    "type": "components"
+                  }
+                },
+                "description": "Per field, the component that edits it in place of its generic control, such as a sign-in method's MFA rule.",
+                "title": "Field editors",
+                "type": "object",
+                "x-kn-order": 8
+              },
               "id": {
                 "description": "The item's id; empty lists the type.",
                 "title": "Item",
@@ -3770,7 +3941,7 @@
             "parts": [],
             "root": null
           },
-          "version": "1.1.0"
+          "version": "1.2.0"
         },
         {
           "a11y": {
@@ -12738,6 +12909,21 @@
                   "PORTAL_INVITE"
                 ],
                 "type": "string"
+              },
+              "recoveryCodesLeft": {
+                "description": "With secondFactor recovery-code: the unused codes left.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "secondFactor": {
+                "description": "The second factor of the sign-in (kn-dev spec p5/05 C15); absent when the rule asked for none.",
+                "enum": [
+                  "totp",
+                  "recovery-code",
+                  "enrolled",
+                  "idp"
+                ],
+                "type": "string"
               }
             },
             "required": [
@@ -12894,7 +13080,14 @@
                   "profile-unmapped",
                   "provisioning-refused",
                   "throttled",
-                  "magic-link-invalid"
+                  "magic-link-invalid",
+                  "mfa-wrong-code",
+                  "mfa-replayed",
+                  "mfa-locked",
+                  "mfa-recovery-wrong",
+                  "mfa-recovery-none",
+                  "mfa-enrol-wrong",
+                  "mfa-required"
                 ],
                 "type": "string"
               },
@@ -13134,6 +13327,488 @@
           "since": "p2/11",
           "stream": "KN_AUDIT",
           "subject": "kn.audit.<tenantId>.account.locked",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "A user set up an authenticator app at sign-in.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "authMethod": {
+                "description": "The auth-methods row whose rule asked for the enrolment.",
+                "maxLength": 63,
+                "pattern": "^[a-z][a-z0-9-]*$",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "totp"
+                ],
+                "type": "string"
+              },
+              "recoveryCodes": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "recoveryCodes",
+              "authMethod"
+            ],
+            "type": "object"
+          },
+          "displayName": "Two-factor authentication set up",
+          "lane": "ordinary",
+          "name": "mfa.enrolled",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p5/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.mfa.enrolled"
+        },
+        {
+          "audit": true,
+          "category": "sign-in",
+          "description": "Too many wrong second-factor codes locked the factor; the password must change at the next sign-in.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "failedAttempts": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "lockCount": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "lockedUntil": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "noticeStaged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "failedAttempts",
+              "lockCount",
+              "lockedUntil",
+              "noticeStaged"
+            ],
+            "type": "object"
+          },
+          "displayName": "Two-factor authentication locked",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "failedAttempts": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "lockCount": {
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "lockedUntil": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "noticeStaged": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "failedAttempts",
+                  "lockCount",
+                  "lockedUntil",
+                  "noticeStaged"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "mfa.locked",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.mfa.locked",
+          "triggerable": true
+        },
+        {
+          "audit": true,
+          "category": "user",
+          "description": "An administrator or an operator removed a user's second factor and ended the user's sessions.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "sessionsEnded": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "sessionsEnded"
+            ],
+            "type": "object"
+          },
+          "displayName": "Two-factor authentication reset",
+          "inputSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "actor": {
+                "additionalProperties": false,
+                "properties": {
+                  "login": {
+                    "description": "Only on `sign-in.failed` and `password-reset.refused` (kn-dev spec p5/03): the login or address as submitted, control characters replaced by U+FFFD; null on an aggregate window.",
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "tenantId": {
+                    "description": "Set only for a platform admin on a platform event.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "description": "`user`: a user of the event's tenant (`userId` set). `platform-admin`: on a tenant event no ids; on a platform event `userId` and `tenantId` set. `operator`: `kn bootstrap`. `system`: the platform's own work. `anonymous`: nobody signed in.",
+                    "enum": [
+                      "user",
+                      "platform-admin",
+                      "operator",
+                      "system",
+                      "anonymous"
+                    ]
+                  },
+                  "userId": {
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "via": {
+                    "additionalProperties": false,
+                    "description": "kn-dev spec p5/01 C18: on an event a request with `amr` `delegated` caused, the module install the `user` actor acted through; else null or absent.",
+                    "properties": {
+                      "type": {
+                        "const": "module"
+                      },
+                      "userId": {
+                        "description": "The install's service principal (the delegated token's `act.sub`).",
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "userId"
+                    ],
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "userId",
+                  "tenantId",
+                  "login"
+                ],
+                "type": "object"
+              },
+              "client": {
+                "additionalProperties": false,
+                "description": "Null for work with no request (`kn bootstrap`, a sweep). A later `edge.geo` adds `geo` here.",
+                "properties": {
+                  "ip": {
+                    "description": "The edge's resolved client address (one value).",
+                    "maxLength": 45,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "userAgent": {
+                    "description": "At most 512 bytes, cut at a character boundary; null on a closed window event.",
+                    "maxLength": 512,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ip",
+                  "userAgent"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "details": {
+                "additionalProperties": false,
+                "properties": {
+                  "sessionsEnded": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "sessionsEnded"
+                ],
+                "type": "object"
+              },
+              "target": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 320,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": {
+                    "enum": [
+                      "pat",
+                      "claim-link",
+                      "oauth-client",
+                      "grant",
+                      "route",
+                      "tenant",
+                      "user",
+                      "credential",
+                      "platform-credential",
+                      "config-git-push",
+                      "module-version",
+                      "tenant-module"
+                    ]
+                  }
+                },
+                "required": [
+                  "type",
+                  "id",
+                  "name"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "user": {
+                "description": "The account the event is about (spec p2/11 → Terms), or null when unknown.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "actor",
+              "user",
+              "target",
+              "client",
+              "details"
+            ],
+            "type": "object"
+          },
+          "lane": "ordinary",
+          "name": "mfa.reset",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-identity"
+          ],
+          "readPermission": "MANAGE_USERS",
+          "scope": "tenant",
+          "severity": "warning",
+          "since": "p5/05",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.mfa.reset",
           "triggerable": true
         },
         {
@@ -27862,6 +28537,285 @@
         },
         {
           "area": "setup",
+          "key": "core.mfa.action",
+          "locale": "en",
+          "text": "Two-factor authentication"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.alsoResetPassword",
+          "locale": "en",
+          "text": "Also reset the password"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.cancel",
+          "locale": "en",
+          "text": "Cancel"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.close",
+          "locale": "en",
+          "text": "Close"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.codesLeft",
+          "locale": "en",
+          "text": {
+            "one": "{count} recovery code left",
+            "other": "{count} recovery codes left"
+          }
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.done",
+          "locale": "en",
+          "text": "Two-factor authentication was reset."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.enrolledAt",
+          "locale": "en",
+          "text": "Set up on {date}"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.failed",
+          "locale": "en",
+          "text": "Reset refused"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.lastUsedAt",
+          "locale": "en",
+          "text": "Last used {date}"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.loading",
+          "locale": "en",
+          "text": "Reading the status…"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.lockedUntil",
+          "locale": "en",
+          "text": "Locked until {date}"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.notSetUp",
+          "locale": "en",
+          "text": "Two-factor authentication is not set up."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.notUsed",
+          "locale": "en",
+          "text": "Not used yet"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.passwordFailed",
+          "locale": "en",
+          "text": "The password reset was not confirmed"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.passwordPending",
+          "locale": "en",
+          "text": "Submitting request…"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.passwordQueued",
+          "locale": "en",
+          "text": "Password reset queued. Email delivery is not yet confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.pending",
+          "locale": "en",
+          "text": "Resetting…"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.readFailed",
+          "locale": "en",
+          "text": "The status could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.reauthenticate",
+          "locale": "en",
+          "text": "Sign in again to reset two-factor authentication."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.reset",
+          "locale": "en",
+          "text": "Reset"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.resetConfirm",
+          "locale": "en",
+          "text": "Confirm reset"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.resetEffect",
+          "locale": "en",
+          "text": "The user's authenticator and recovery codes stop working and every session of the user ends. If their sign-in method requires two-factor authentication, they set it up again at the next sign-in."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.signIn",
+          "locale": "en",
+          "text": "Sign in"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.title",
+          "locale": "en",
+          "text": "Two-factor authentication"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfa.unconfirmed",
+          "locale": "en",
+          "text": "The reset could not be confirmed."
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.acceptAmr",
+          "locale": "en",
+          "text": "Accept the identity provider's two-factor authentication when it reports"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.always",
+          "locale": "en",
+          "text": "Always"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.face",
+          "locale": "en",
+          "text": "Face recognition (face)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.fpt",
+          "locale": "en",
+          "text": "Fingerprint (fpt)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.hwk",
+          "locale": "en",
+          "text": "Hardware key (hwk)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.iris",
+          "locale": "en",
+          "text": "Iris scan (iris)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.mca",
+          "locale": "en",
+          "text": "Several channels (mca)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.mfa",
+          "locale": "en",
+          "text": "Any multi-factor authentication (mfa)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.otp",
+          "locale": "en",
+          "text": "One-time password (otp)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.retina",
+          "locale": "en",
+          "text": "Retina scan (retina)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.sc",
+          "locale": "en",
+          "text": "Smart card (sc)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.sms",
+          "locale": "en",
+          "text": "Text message (sms)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.swk",
+          "locale": "en",
+          "text": "Software key (swk)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.tel",
+          "locale": "en",
+          "text": "Phone call (tel)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.amr.vbm",
+          "locale": "en",
+          "text": "Voice (vbm)"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.label",
+          "locale": "en",
+          "text": "Two-factor authentication"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.never",
+          "locale": "en",
+          "text": "Never"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.profiles",
+          "locale": "en",
+          "text": "Only for these profiles"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.profilesFailed",
+          "locale": "en",
+          "text": "The profiles could not be read"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.profilesLabel",
+          "locale": "en",
+          "text": "Profiles"
+        },
+        {
+          "area": "setup",
+          "key": "core.mfaRule.profilesLoading",
+          "locale": "en",
+          "text": "Reading the profiles…"
+        },
+        {
+          "area": "setup",
           "key": "core.packages.actor",
           "locale": "en",
           "text": "By"
@@ -32153,6 +33107,7 @@
                     "core.users.invite",
                     "core.users.reset-password",
                     "core.users.unlock",
+                    "core.users.mfa",
                     "core.users.api-tokens"
                   ],
                   "collection": "users",
@@ -32652,12 +33607,15 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.2.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
                 "props": {
                   "configType": "auth-methods",
+                  "fieldEditors": {
+                    "mfa": "core.auth-methods.mfa-rule"
+                  },
                   "listRoute": "core.auth-methods",
                   "mode": "new",
                   "newRoute": "core.auth-methods.new",
@@ -32683,12 +33641,15 @@
             "actions": {},
             "nodes": [
               {
-                "componentVersion": "1.0.0",
+                "componentVersion": "1.2.0",
                 "events": {},
                 "id": "editor",
                 "kind": "component",
                 "props": {
                   "configType": "auth-methods",
+                  "fieldEditors": {
+                    "mfa": "core.auth-methods.mfa-rule"
+                  },
                   "id": {
                     "$route": "id"
                   },

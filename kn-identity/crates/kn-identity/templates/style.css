@@ -17,3 +17,4 @@ input:focus-visible,button:focus-visible{outline:2px solid var(--kn-ring,#2563eb
 .method-divider{margin:1.5rem 0;text-align:center;color:var(--kn-muted-fg,#52606d)}
 a{color:var(--kn-primary,#2563eb)}
 ul.errors{margin:0;padding-left:1.2rem}
+.mfa-qr{text-align:center;margin:1rem 0}#mfa-secret{word-break:break-all}#mfa-recovery summary{margin-top:1rem;cursor:pointer}#recovery-codes code{font-size:1.1rem}a.btn-secondary{display:block;box-sizing:border-box;text-align:center;text-decoration:none}

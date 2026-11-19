@@ -184,6 +184,9 @@ pub struct LinkRequest {
     pub auth_time: Timestamp,
     /// Its end: a re-render keeps the first one's.
     pub expires_at: Timestamp,
+    /// The ID token's `amr` (kn-dev spec p5/05 C3): the confirmation's MFA step reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amr: Option<Vec<String>>,
 }
 
 impl Expires for LinkRequest {

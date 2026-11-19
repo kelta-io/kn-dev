@@ -1866,6 +1866,131 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "identity.mfa.totp.skew-steps",
+      "label": "TOTP clock skew",
+      "description": "30-second steps accepted either side of now for an authenticator code. Platform only: a wider window helps guessing.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 1
+      },
+      "default": 1,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.max-failures",
+      "label": "Second-factor failures before a lock",
+      "description": "Wrong second-factor codes in a row that lock the factor. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 10
+      },
+      "default": 5,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-seconds",
+      "label": "First second-factor lock",
+      "description": "Seconds the first lock lasts; each lock in a row doubles it, up to the longest lock. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 300,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-max-seconds",
+      "label": "Longest second-factor lock",
+      "description": "The longest lock, seconds; at least a day, so guessing stays bounded. Platform only.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 86400,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform"
+      ],
+      "exposure": "platform",
+      "protected": true
+    },
+    {
+      "key": "identity.mfa.lock-notice-interval-seconds",
+      "label": "Second-factor lock mail interval",
+      "description": "At most one lock mail per user in this many seconds.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 3600,
+        "maximum": 604800
+      },
+      "default": 86400,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.mfa.recovery-codes",
+      "label": "Recovery codes",
+      "description": "Recovery codes made at an enrolment; each signs in once.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 5,
+        "maximum": 20
+      },
+      "default": 10,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
+    },
+    {
+      "key": "identity.mfa.reset-max-auth-age-seconds",
+      "label": "Sign-in age for a second-factor reset",
+      "description": "How recently an administrator must have signed in to reset a user's second factor.",
+      "category": "mfa",
+      "schema": {
+        "type": "integer",
+        "minimum": 60,
+        "maximum": 3600
+      },
+      "default": 900,
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "MANAGE_USERS",
+      "guard": true
     }
   ]
 }

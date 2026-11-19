@@ -112,6 +112,21 @@ The federation confirmation page (`Pages::federation_confirm`, `templates/federa
 `ConfirmForm`) shows the user's masked email (`a***@domain`) and one password field, posts to
 `I/federation/confirm` with the hidden `link_request`, and shows an alert after a wrong password. `.claude/docs/federation.md` has the flow.
 
+The MFA pages (kn-dev spec p5/05, `.claude/docs/mfa.md`) post the hidden `mfa_request`:
+
+- the challenge page: a TOTP field posting to `I/mfa/challenge`, and a `<details>` toggle with
+  the recovery-code form posting to `I/mfa/recovery`;
+- the enrolment page: the seed in groups, the `otpauth://` URI and an inline SVG QR code
+  (`mfa::qr`), whose issuer is the label's prefix and comes from the tenant's display name. One
+  code field posts to `I/mfa/enrol`;
+- the codes page: the recovery codes shown once, a `data:` download link and the continue
+  button (`I/mfa/continue`).
+
+Each page has a cancel form (`POST I/mfa/cancel`, `303` to the sign-in form). Every MFA page and
+redirect is `Cache-Control: no-store`, and the pages send the usual CSP and security headers
+(`mfa::it::every_mfa_page_is_no_store`, `mfa_pages_send_the_csp`). The CSP's `img-src` takes no
+`data:` for the QR code: it is inline SVG.
+
 ## Theme
 
 `theme::Look::of` re-checks every token value as `^#[0-9a-f]{6}$`. One bad value drops the whole

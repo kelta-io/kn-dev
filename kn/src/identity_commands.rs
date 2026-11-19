@@ -1,5 +1,6 @@
-//! kn-identity's one-shot commands in `kn` (spec p1/09a → Bootstrap, Clients): `kn bootstrap` and
-//! `kn identity-client-secret`.
+//! kn-identity's one-shot commands in `kn` (spec p1/09a → Bootstrap, Clients; kn-dev spec p5/05
+//! C5, C11): `kn bootstrap`, `kn identity-client-secret`, `kn identity-mfa-rewrap` and
+//! `kn identity-mfa-reset`.
 //!
 //! Security path (rule 10; `.github/CODEOWNERS`). This file only parses the arguments, with
 //! kn-identity-admin's own clap types, and calls kn-identity-admin's runners: the config, the
@@ -14,6 +15,7 @@ use std::process::ExitCode;
 use clap::Subcommand;
 use kn_identity_admin::bootstrap::BootstrapArgs;
 use kn_identity_admin::clients::ClientSecretArgs;
+use kn_identity_admin::mfa::{MfaResetArgs, MfaRewrapArgs};
 
 /// A kn-identity command of `kn`.
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -24,6 +26,12 @@ pub enum IdentityCommand {
     Bootstrap(BootstrapArgs),
     /// Set a confidential OAuth client's secret; the secret goes only to the new file --out.
     IdentityClientSecret(ClientSecretArgs),
+    /// Rewrap every TOTP seed a previous KELTA_ENCRYPTION_KEY sealed under the current key; prints
+    /// the counts and exits 1 while any seed is unreadable (keep the previous key until it is 0).
+    IdentityMfaRewrap(MfaRewrapArgs),
+    /// Break-glass: remove a user's second factor and end their sessions, audited with actor
+    /// `operator` (for a tenant whose admins cannot sign in). Needs the serve environment.
+    IdentityMfaReset(MfaResetArgs),
 }
 
 impl IdentityCommand {
@@ -38,6 +46,15 @@ impl IdentityCommand {
             ),
             Self::IdentityClientSecret(args) => {
                 kn_identity_admin::clients::main_with(args, crate::BUILD, crate::MIGRATE_COMMAND, crate::DECLARED_VARS)
+            }
+            Self::IdentityMfaRewrap(args) => kn_identity_admin::mfa::rewrap_main_with(
+                args,
+                crate::BUILD,
+                crate::MIGRATE_COMMAND,
+                crate::DECLARED_VARS,
+            ),
+            Self::IdentityMfaReset(args) => {
+                kn_identity_admin::mfa::reset_main_with(args, crate::BUILD, "kn", crate::DECLARED_VARS)
             }
         }
     }
@@ -92,5 +109,31 @@ mod tests {
         );
         let e = Cli::try_parse_from(["kn", "identity-client-secret", "reporting"]).unwrap_err();
         assert_eq!(e.exit_code(), 2, "the secret is never printed: --out is required");
+    }
+
+    /// Kn-dev spec p5/05 C5, C11: the two MFA runners parse as kn-identity-admin's.
+    #[test]
+    fn identity_mfa_runners_parse() {
+        assert_eq!(
+            parse(&["kn", "identity-mfa-rewrap"]),
+            Command::Identity(IdentityCommand::IdentityMfaRewrap(MfaRewrapArgs {}))
+        );
+        let user = uuid::Uuid::nil();
+        assert_eq!(
+            parse(&[
+                "kn",
+                "identity-mfa-reset",
+                "--tenant",
+                "acme",
+                "--user",
+                &user.to_string()
+            ]),
+            Command::Identity(IdentityCommand::IdentityMfaReset(MfaResetArgs {
+                tenant: "acme".to_owned(),
+                user,
+            }))
+        );
+        let e = Cli::try_parse_from(["kn", "identity-mfa-reset", "--tenant", "acme"]).unwrap_err();
+        assert_eq!(e.exit_code(), 2, "a reset names the user");
     }
 }

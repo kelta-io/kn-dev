@@ -3034,6 +3034,36 @@
     {
       "server": "{issuer}",
       "method": "GET",
+      "path": "/{slug}/mfa-factors",
+      "operationId": "listMfaFactors",
+      "caller": "member",
+      "body": false,
+      "families": [
+        "filter"
+      ],
+      "familyParameters": [
+        "filter[user]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/identity/mfa-factors.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "DELETE",
+      "path": "/{slug}/mfa-factors/{id}",
+      "operationId": "resetMfaFactor",
+      "caller": "member",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 204,
+      "file": "openapi/identity/mfa-factors.yaml"
+    },
+    {
+      "server": "{issuer}",
+      "method": "GET",
       "path": "/{slug}/user-delivery-work/{operationId}",
       "operationId": "getUserDeliveryWork",
       "caller": "admin",

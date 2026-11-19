@@ -67,6 +67,36 @@ pub struct Recovery {
     pub verify_window: Duration,
 }
 
+/// `identity.mfa.*` (kn-dev spec p5/05 C10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mfa {
+    /// `identity.mfa.totp.skew-steps`.
+    pub skew_steps: i64,
+    /// `identity.mfa.max-failures`.
+    pub max_failures: i32,
+    /// `identity.mfa.lock-seconds`.
+    pub lock_seconds: i64,
+    /// `identity.mfa.lock-max-seconds`.
+    pub lock_max_seconds: i64,
+    /// `identity.mfa.lock-notice-interval-seconds`.
+    pub lock_notice_interval_seconds: i64,
+    /// `identity.mfa.recovery-codes`.
+    pub recovery_codes: usize,
+    /// `identity.mfa.reset-max-auth-age-seconds`.
+    pub reset_max_auth_age_seconds: i64,
+}
+
+impl Mfa {
+    /// The length of the `lock_count`-th lock in a row (C7): `lock-seconds × 2^(n−1)`, at most
+    /// `lock-max-seconds`.
+    pub fn lock_length(&self, lock_count: i32) -> i64 {
+        let doublings = u32::try_from(lock_count.saturating_sub(1).max(0)).unwrap_or(0).min(40);
+        self.lock_seconds
+            .saturating_mul(1_i64 << doublings)
+            .min(self.lock_max_seconds)
+    }
+}
+
 /// The federation's live knobs (kn-dev spec p5/06 → Settings).
 #[derive(Clone, Copy, Debug)]
 pub struct Federation {
@@ -656,6 +686,21 @@ impl Values {
     /// `identity.sign-in.min-failure-ms`.
     pub fn min_failure(&self) -> Duration {
         self.millis(MIN_FAILURE)
+    }
+
+    /// `identity.mfa.*` (kn-dev spec p5/05 C10), read live per step. The guessing limits are
+    /// platform scope only, so a tenant's values are the platform's.
+    pub fn mfa(&self) -> Mfa {
+        let secs = |key| i64::try_from(self.get_u64(key)).unwrap_or(i64::MAX);
+        Mfa {
+            skew_steps: i64::try_from(self.get_u64("identity.mfa.totp.skew-steps").min(1)).unwrap_or(1),
+            max_failures: i32::try_from(self.get_u64("identity.mfa.max-failures")).unwrap_or(5),
+            lock_seconds: secs("identity.mfa.lock-seconds"),
+            lock_max_seconds: secs("identity.mfa.lock-max-seconds"),
+            lock_notice_interval_seconds: secs("identity.mfa.lock-notice-interval-seconds"),
+            recovery_codes: usize::try_from(self.get_u64("identity.mfa.recovery-codes")).unwrap_or(10),
+            reset_max_auth_age_seconds: secs("identity.mfa.reset-max-auth-age-seconds"),
+        }
     }
 
     /// `identity.federation.*` (kn-dev spec p5/06 → Settings), read live per step.

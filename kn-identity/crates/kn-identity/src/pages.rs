@@ -34,9 +34,12 @@ const FEDERATION_CONFIRM: &str = include_str!("../templates/federation-confirm.h
 const FORGOT: &str = include_str!("../templates/forgot.html");
 const VERIFY_EMAIL: &str = include_str!("../templates/verify-email.html");
 const MAGIC_LINK: &str = include_str!("../templates/magic-link.html");
+const MFA_CHALLENGE: &str = include_str!("../templates/mfa-challenge.html");
+const MFA_ENROL: &str = include_str!("../templates/mfa-enrol.html");
+const MFA_CODES: &str = include_str!("../templates/mfa-codes.html");
 
 /// The templates, by name.
-const TEMPLATES: [(&str, &str); 10] = [
+const TEMPLATES: [(&str, &str); 13] = [
     ("forgot.html", FORGOT),
     ("verify-email.html", VERIFY_EMAIL),
     ("signin.html", SIGNIN),
@@ -47,6 +50,9 @@ const TEMPLATES: [(&str, &str); 10] = [
     ("brand.html", BRAND),
     ("federation-confirm.html", FEDERATION_CONFIRM),
     ("magic-link.html", MAGIC_LINK),
+    ("mfa-challenge.html", MFA_CHALLENGE),
+    ("mfa-enrol.html", MFA_ENROL),
+    ("mfa-codes.html", MFA_CODES),
 ];
 
 /// The sign-in error page's title.
@@ -114,6 +120,16 @@ pub const OIDC_LABEL: Key = Key("module.kn-identity.sign-in.method.oidc");
 pub const FEDERATION_FAILED: Key = Key("module.kn-identity.sign-in.federation-failed");
 /// The confirmation page's text, `{email}` the user's masked email (C12).
 pub const FEDERATION_CONFIRM_TEXT: Key = Key("module.kn-identity.federation.confirm.text");
+/// The challenge's and the enrolment's wrong-code text (kn-dev spec p5/05 C7, C8).
+pub const MFA_WRONG_CODE: Key = Key("module.kn-identity.mfa.wrong-code");
+/// The challenge's lock text (C7).
+pub const MFA_LOCKED: Key = Key("module.kn-identity.mfa.locked");
+/// A wrong recovery code (C7).
+pub const MFA_RECOVERY_WRONG: Key = Key("module.kn-identity.mfa.recovery-wrong");
+/// No recovery code left (C7).
+pub const MFA_RECOVERY_NONE: Key = Key("module.kn-identity.mfa.recovery-none");
+/// The "Sign-in error" text after too many wrong enrolment codes (C8).
+pub const MFA_ENROL_TOO_MANY: Key = Key("module.kn-identity.mfa.enrol-too-many");
 
 /// "Check your email" (kn-dev spec p5/10 → The request, step 4).
 pub const MAGIC_LINK_SENT_HEADING: Key = Key("module.kn-identity.magic-link.sent.heading");
@@ -203,6 +219,9 @@ pub struct SignInForm<'a> {
     pub forgot_url: &'a str,
     /// `#password-reset-notice`: this request resumes after a reset (kn-dev spec p5/03 C5).
     pub password_reset: bool,
+    /// After an MFA step whose completion found the account changed (kn-dev spec p5/05 C6):
+    /// "Your account changed meanwhile. Sign in again."
+    pub changed: bool,
 }
 
 /// The forgot-password page's values (kn-dev spec p5/03 → The request).
@@ -218,6 +237,21 @@ pub struct ForgotForm<'a> {
     pub invalid: bool,
     /// The back link: the sign-in page of the pending request, or the shell's sign-in.
     pub back: Option<&'a str>,
+}
+
+/// An MFA page's form values (kn-dev spec p5/05 C7, C8).
+#[derive(Debug, Default)]
+pub struct MfaForm<'a> {
+    /// The form's own action: `I/mfa/challenge`, `I/mfa/enrol` or `I/mfa/continue`.
+    pub action: &'a str,
+    /// `I/mfa/recovery` (the challenge only).
+    pub recovery_action: &'a str,
+    /// `I/mfa/cancel`.
+    pub cancel_action: &'a str,
+    /// The ticket (`mfa_request`).
+    pub mfa_request: &'a str,
+    /// The failure text, if any.
+    pub error: Option<Key>,
 }
 
 /// The link confirmation's values (kn-dev spec p5/06 C12).
@@ -468,6 +502,7 @@ impl Pages {
                 magic_link_action => form.magic_link_action,
                 magic_link_failed => form.magic_link == MagicLinkNotice::Failed,
                 magic_link_invalid => form.magic_link == MagicLinkNotice::Invalid,
+                changed => form.changed,
             },
         );
         self.page(
@@ -524,6 +559,90 @@ impl Pages {
                 authorize_url => form.authorize_url,
                 error,
                 expired => form.expired,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(redirect_origin.to_owned()),
+        )
+    }
+
+    /// The MFA challenge (`200`; kn-dev spec p5/05 C7): the TOTP form (unless the seed cannot be
+    /// read, `totp: false`), the recovery form behind a `<details>` toggle, the Cancel form. Like
+    /// the change form, its `form-action` is `'self'` and the client's origin.
+    pub fn mfa_challenge(
+        &self,
+        form: &MfaForm<'_>,
+        totp: bool,
+        recovery_open: bool,
+        redirect_origin: &str,
+    ) -> Response {
+        let html = self.render(
+            "mfa-challenge.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                recovery_action => form.recovery_action,
+                cancel_action => form.cancel_action,
+                mfa_request => form.mfa_request,
+                error => form.error.map(|key| self.text(key)),
+                totp,
+                recovery_open,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(redirect_origin.to_owned()),
+        )
+    }
+
+    /// The enrolment page (`200`; C8): the inline SVG QR code of `uri`, the seed's base32 text in
+    /// `#mfa-secret`, the URI in `#mfa-uri`'s `href`, the code form and the Cancel form.
+    pub fn mfa_enrol(&self, form: &MfaForm<'_>, secret: &str, uri: &str, redirect_origin: &str) -> Response {
+        let qr = crate::mfa::qr::svg(uri).unwrap_or_default();
+        let html = self.render(
+            "mfa-enrol.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                cancel_action => form.cancel_action,
+                mfa_request => form.mfa_request,
+                error => form.error.map(|key| self.text(key)),
+                qr => Value::from_safe_string(qr),
+                secret,
+                uri,
+            },
+        );
+        self.page(
+            StatusCode::OK,
+            html,
+            false,
+            &FormAction::SelfAnd(redirect_origin.to_owned()),
+        )
+    }
+
+    /// The recovery codes page (`200`; C8): the codes in `<ol id="recovery-codes">`, a "Download
+    /// codes" link whose `data:` URI the server builds (no script), the continue form and the
+    /// Cancel form.
+    pub fn mfa_codes(&self, form: &MfaForm<'_>, codes: &[String], redirect_origin: &str) -> Response {
+        let text = codes.join("\n");
+        let download = format!(
+            "data:text/plain;charset=utf-8,{}",
+            percent_encoding::utf8_percent_encode(&format!("{text}\n"), percent_encoding::NON_ALPHANUMERIC)
+        );
+        let html = self.render(
+            "mfa-codes.html",
+            context! {
+                style => self.style,
+                action => form.action,
+                cancel_action => form.cancel_action,
+                mfa_request => form.mfa_request,
+                codes,
+                download,
             },
         );
         self.page(

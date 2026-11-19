@@ -198,6 +198,7 @@ async fn bearer_checks_match_userinfo(pool: PgPoolOptions, connect: PgConnectOpt
                 nonce: None,
                 sid: None,
                 acr: None,
+                amr: &[],
                 issued_at: Timestamp::now(),
             },
         )

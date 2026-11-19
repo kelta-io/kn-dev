@@ -143,6 +143,36 @@ describe('the issuer client', () => {
     expect(JSON.parse(calls[2]?.body ?? '{}').data.attributes).toEqual({});
   });
 
+  it('the MFA commands carry Authorization only on the mfa-factors paths (kn-dev spec p5/05 C11)', async () => {
+    const ID = '0190a8f2-7b3c-7d4e-8f5a-6b7c8d9e0f1a';
+    for (const url of [`${ISSUER}/mfa-factors?filter%5Buser%5D=${ID}`, `${ISSUER}/mfa-factors/${ID}`]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(true);
+    }
+    for (const url of [
+      `${ISSUER}/mfa-factors?filter%5BconnectedApp%5D=app-1`,
+      `${ISSUER}/connected-app-secrets?filter%5Buser%5D=${ID}`,
+      `${ISSUER}/mfa-factors/${ID}?x=1`,
+      `${ISSUER}/mfa-factors/${ID}/extra`,
+      `${ISSUER}/mfa-factorsx`,
+      `https://evil.example.com/${SLUG}/mfa-factors`,
+    ]) {
+      expect(mayCarryBearer(url, CONFIG, SLUG), url).toBe(false);
+    }
+    const { fetch, calls } = fakeFetch({
+      [`${ISSUER}/mfa-factors`]: () => json(200, { data: [] }),
+      [`${ISSUER}/mfa-factors/f1`]: () => new Response(null, { status: 204 }),
+    });
+    const client = createIssuerClient(CONFIG, SLUG, { fetch, timeoutMs: () => 1_000, accessToken: () => 'tok' });
+    await expect(client.listMfaFactors(ID)).resolves.toMatchObject({ status: 200 });
+    await expect(client.resetMfaFactor('f1')).resolves.toMatchObject({ status: 204 });
+    expect(calls.map((c) => [c.method, c.url.replace(ISSUER, '')])).toEqual([
+      ['GET', `/mfa-factors?filter%5Buser%5D=${ID}`],
+      ['DELETE', '/mfa-factors/f1'],
+    ]);
+    expect(calls.map((c) => c.headers.get('Authorization'))).toEqual(['Bearer tok', 'Bearer tok']);
+    expect(calls.map((c) => c.credentials)).toEqual(['omit', 'omit']);
+  });
+
   it('credentials are included only on the token and revocation endpoints', async () => {
     const now = Date.now();
     const { fetch, calls } = fakeFetch({

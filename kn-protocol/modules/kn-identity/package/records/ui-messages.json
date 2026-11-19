@@ -272,6 +272,150 @@
       "text": "Email me a sign-in link"
     },
     {
+      "key": "module.kn-identity.mfa.cancel",
+      "locale": "en",
+      "area": "identity",
+      "text": "Cancel"
+    },
+    {
+      "key": "module.kn-identity.mfa.challenge.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.challenge.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Enter the 6-digit code from your authenticator app."
+    },
+    {
+      "key": "module.kn-identity.mfa.changed-meanwhile",
+      "locale": "en",
+      "area": "identity",
+      "text": "Your account changed meanwhile. Sign in again."
+    },
+    {
+      "key": "module.kn-identity.mfa.code",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verification code"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.continue",
+      "locale": "en",
+      "area": "identity",
+      "text": "I have saved my codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.download",
+      "locale": "en",
+      "area": "identity",
+      "text": "Download codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Save your recovery codes"
+    },
+    {
+      "key": "module.kn-identity.mfa.codes.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Each code signs you in once if you lose your authenticator. They will not be shown again."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol-too-many",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many failed attempts. Sign in again."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.heading",
+      "locale": "en",
+      "area": "identity",
+      "text": "Set up two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.secret",
+      "locale": "en",
+      "area": "identity",
+      "text": "Or enter this key in the app:"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify and enable"
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.text",
+      "locale": "en",
+      "area": "identity",
+      "text": "Scan the QR code with your authenticator app, then enter the 6-digit code it shows."
+    },
+    {
+      "key": "module.kn-identity.mfa.enrol.uri",
+      "locale": "en",
+      "area": "identity",
+      "text": "Open in an authenticator app"
+    },
+    {
+      "key": "module.kn-identity.mfa.locked",
+      "locale": "en",
+      "area": "identity",
+      "text": "Too many failed attempts. Please try again later."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery-none",
+      "locale": "en",
+      "area": "identity",
+      "text": "No recovery codes are left. Ask an administrator to reset two-factor authentication."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery-wrong",
+      "locale": "en",
+      "area": "identity",
+      "text": "Invalid recovery code."
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.label",
+      "locale": "en",
+      "area": "identity",
+      "text": "Recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.submit",
+      "locale": "en",
+      "area": "identity",
+      "text": "Use recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.recovery.toggle",
+      "locale": "en",
+      "area": "identity",
+      "text": "Use a recovery code"
+    },
+    {
+      "key": "module.kn-identity.mfa.title",
+      "locale": "en",
+      "area": "identity",
+      "text": "Two-factor authentication"
+    },
+    {
+      "key": "module.kn-identity.mfa.verify",
+      "locale": "en",
+      "area": "identity",
+      "text": "Verify"
+    },
+    {
+      "key": "module.kn-identity.mfa.wrong-code",
+      "locale": "en",
+      "area": "identity",
+      "text": "Invalid verification code. Please try again."
+    },
+    {
       "key": "module.kn-identity.password.needs-digit",
       "locale": "en",
       "area": "identity",

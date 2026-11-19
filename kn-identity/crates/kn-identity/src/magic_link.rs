@@ -335,6 +335,7 @@ fn render_sign_in(
         magic_link: notice,
         forgot_url: forgot,
         password_reset: pending.password_reset,
+        changed: false,
     };
     pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
 }
@@ -628,6 +629,8 @@ enum Redeemed {
     Ineligible(Reason),
     /// Another browser: the confirmation page, with the one-time `confirm`.
     Confirm(String),
+    /// The user has a second factor, which this landing cannot ask for (kn-dev spec p5/05 C1).
+    MfaRequired,
     /// A session started: where to go.
     SignedIn {
         /// The absolute `Location`, or none for the "You are signed in" page.
@@ -796,6 +799,28 @@ async fn redeem_attempt(
                 pages.unavailable()
             }
         }
+        Ok(Redeemed::MfaRequired) => {
+            let outcome = Outcome::SignIn {
+                login: link.login.clone(),
+                user: Some(link.user_id),
+                client_id: None,
+                auth_method: None,
+                federation: None,
+            };
+            if settle(
+                &attempt,
+                decided,
+                outcome,
+                Failure::Other(Reason::MfaRequired),
+                &tenant_values,
+            )
+            .await
+            {
+                expired(&pages)
+            } else {
+                pages.unavailable()
+            }
+        }
         Ok(Redeemed::Ineligible(reason)) => {
             let outcome = Outcome::SignIn {
                 login: link.login.clone(),
@@ -953,6 +978,16 @@ impl Redemption<'_> {
             else {
                 return Err(Unavailable);
             };
+            // kn-dev spec p5/05 C1: the second factor follows a magic link too. A `magic-link` row
+            // serves only the rule `never`, so only an enrolled user has a step; this landing has no
+            // page for it yet, so it fails closed: nothing is redeemed or started (spec §10).
+            let done = match crate::mfa::decide(&mut tx, &lock, method, row.profile_name.as_deref(), None).await? {
+                crate::mfa::Decision::Done(done) => done,
+                crate::mfa::Decision::Step(_) => {
+                    tx.rollback().await?;
+                    return Ok(Redeemed::MfaRequired);
+                }
+            };
             // Step 4: another browser confirms the account first (login CSRF, C8).
             let confirmed = !self.confirm.is_empty()
                 && columns.confirm_hash.as_ref().map(|h| *h.expose()) == Some(sha256(self.confirm.as_bytes()))
@@ -997,6 +1032,7 @@ impl Redemption<'_> {
                 self.values,
                 user,
                 new_session,
+                &done,
                 &tx,
                 &lock,
             )

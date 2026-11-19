@@ -112,6 +112,9 @@ pub struct Code {
     pub public_sid: Uuid,
     /// `acr` when asked.
     pub acr: Option<String>,
+    /// The session's `amr` (kn-dev spec p5/05 C18).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amr: Vec<String>,
     /// The session key it was issued from (spec 09b X5).
     pub session_key: String,
     /// Issued or redeemed.
@@ -158,7 +161,7 @@ pub fn discovery_document(issuer: &str) -> Value {
         "code_challenge_methods_supported": ["S256"],
         "scopes_supported": ["openid", "profile", "email", "api"],
         "claims_supported": [
-            "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "azp", "at_hash", "sid",
+            "iss", "sub", "aud", "exp", "iat", "auth_time", "nonce", "acr", "amr", "azp", "at_hash", "sid",
             "email", "email_verified", "name", "given_name", "family_name", "preferred_username",
             "updated_at", "tenant_id", "profile_id", "profile_name", "user_type"
         ],

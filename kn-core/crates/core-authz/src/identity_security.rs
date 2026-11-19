@@ -40,6 +40,8 @@ enum Action {
     /// Mail a verification link (kn-dev spec p5/03 C11): the caller for itself, or p2/17 R1's
     /// admission for another user of the caller's tenant; another tenant never.
     EmailVerification,
+    /// Reset a user's second factor (kn-dev spec p5/05 C11): the same admission, on a user.
+    MfaReset,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]

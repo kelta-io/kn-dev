@@ -45,6 +45,11 @@ kept on the pending request and forwarded to the provider, whose `auth_time` mus
 A failed read answers `503`, as the post and direct login do. The form shows one section per
 offered method. Details are in `pages.md`.
 
+A method that succeeds goes through the MFA step before any session starts (kn-dev spec p5/05,
+`.claude/docs/mfa.md`): the step is nothing, a challenge or an enrolment, and the session starts
+only at the step's completion. Direct login answers `mfa_required` whenever the step is not
+nothing.
+
 ## Token endpoint
 
 `grant_type=authorization_code`, and `refresh_token` for a client with `refreshTokens`
@@ -70,7 +75,9 @@ RS256 compact JWS. The access token has `typ: at+jwt`, `aud` `I/api` (client `ap
 token has the ID-token claims (`iss`, `sub`, `aud`, `azp`, `auth_time`, `at_hash`, `iat`,
 `exp`, `jti`, `nonce` and `sid` when there are any, `acr` when `acr_values` asks for
 `password`) and the client's `idTokenClaims`, nothing else: the scope's claims are userinfo's
-(C12; claim decisions, Craig 2026-11-01). The `claims` request parameter is not supported
+(C12; claim decisions, Craig 2026-11-01). After a second factor the ID token also carries `amr` (spec p5/05 C18): `otp` and `mfa`
+after a TOTP code or an enrolment, `mfa` after a recovery code, the IdP's accepted values and
+`mfa` after a federated sign-in that satisfied the rule. The access token's `amr` is unchanged. The `claims` request parameter is not supported
 (`claims_parameter_supported: false`): authorize checks that it is a JSON object (else
 `invalid_request`) and ignores it. Userinfo verifies the bearer (`typ`, `alg`, `kid`, signature,
 issuer, expiry, the grant still live in Postgres) and reads the user by email from core. It does

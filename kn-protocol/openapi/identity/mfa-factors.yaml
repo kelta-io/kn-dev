@@ -1,0 +1,211 @@
+openapi: 3.1.0
+info:
+  title: Kelta Next MFA factors
+  version: 1.0.0
+  description: 'kn-identity''s second-factor routes on the issuer base (kn-dev spec p5/05 C11). A
+
+    user has at most one factor (`totp`), made only by enrolment at sign-in, so no route creates
+
+    one. A caller reads their own factor; with `MANAGE_USERS` (read from core''s principal) any
+
+    user''s of the issuer''s tenant. A session or a PAT may read; a delegated token, a connected
+
+    app''s token or a service token is `403`. Only a user''s code-flow access token with
+
+    `MANAGE_USERS` and a recent sign-in (`identity.mfa.reset-max-auth-age-seconds`) resets one,
+
+    never the caller''s own with a token alone: an admin may reset their own, which the audit
+
+    shows. No answer holds the seed, its key id, the last time step or a recovery code. Every
+
+    answer is `Cache-Control: no-store`. Documents are `schemas/jsonapi/document.schema.json`;
+
+    codes are in `errors.yaml`.
+
+    '
+paths:
+  /{slug}/mfa-factors:
+    get:
+      operationId: listMfaFactors
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: 'The user''s factor, a list of 0 or 1 resources. A user of another tenant, or an
+
+        unknown id, is an empty list for a caller who may read other users.
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - name: filter[user]
+        in: query
+        required: true
+        description: The user's id. The caller's own, or any user's with `MANAGE_USERS`.
+        schema:
+          type: string
+          format: uuid
+      security:
+      - bearer: []
+      responses:
+        '200':
+          description: The factor, if the user has one.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      maxItems: 1
+                      items:
+                        $ref: '#/components/schemas/MfaFactorResource'
+        '400':
+          $ref: '#/components/responses/Error'
+          description: '`INVALID_PARAMETER`: `filter[user]` is missing or not a uuid, or an unknown filter.'
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: a delegated, connected app or service token, or another user''s factor
+            and the caller has no `MANAGE_USERS`.'
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core or the database is unavailable.
+  /{slug}/mfa-factors/{id}:
+    delete:
+      operationId: resetMfaFactor
+      x-kn-jsonapi: true
+      x-kn-caller: member
+      description: 'The reset (kn-dev spec p5/05 R15). In one transaction under the user''s lock: the
+
+        factor and its recovery codes go, the user''s grants are revoked and their sessions end (with
+
+        the edge''s revocation markers, reason `mfa-reset`), the `user.mfa_reset` notice is staged and
+
+        `mfa.reset` is audited. The password is unchanged. An open MFA ticket of the user fails.
+
+        '
+      parameters:
+      - $ref: '#/components/parameters/slug'
+      - $ref: '#/components/parameters/id'
+      security:
+      - bearer: []
+      responses:
+        '204':
+          description: Reset.
+        '401':
+          $ref: '#/components/responses/Error'
+          description: No authenticated caller.
+        '403':
+          $ref: '#/components/responses/Error'
+          description: '`FORBIDDEN`: anything but a user''s code-flow access token (a PAT, a service,
+            principal, delegated or connected app token), before the factor is looked up; no
+            `MANAGE_USERS` (the caller''s own factor included); or a platform-admin grant holder''s
+            factor and the caller is not an effective platform admin. `REAUTHENTICATION_REQUIRED`:
+            the caller''s session signed in longer ago than `identity.mfa.reset-max-auth-age-seconds`,
+            `meta.maxAuthAge` the seconds.'
+        '404':
+          $ref: '#/components/responses/Error'
+          description: No such factor in the caller's tenant.
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: '#/components/responses/Error'
+          description: Core is unreachable or over `identity.core-call.timeout-ms`, or the database is unavailable.
+components:
+  parameters:
+    slug:
+      name: slug
+      in: path
+      required: true
+      schema:
+        type: string
+    id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error:
+      description: The JSON:API error document (codes in `errors.yaml`).
+      content:
+        application/vnd.api+json:
+          schema:
+            $ref: ../../schemas/jsonapi/document.schema.json#/$defs/errorDocument
+  schemas:
+    MfaFactorResource:
+      type: object
+      required:
+      - type
+      - id
+      - attributes
+      - relationships
+      properties:
+        type:
+          const: mfa-factors
+        id:
+          type: string
+          format: uuid
+        attributes:
+          type: object
+          additionalProperties: false
+          required:
+          - kind
+          - enrolledAt
+          - lastUsedAt
+          - recoveryCodesLeft
+          - lockedUntil
+          properties:
+            kind:
+              const: totp
+            enrolledAt:
+              type: string
+              format: date-time
+              description: When the enrolment committed.
+            lastUsedAt:
+              type:
+              - string
+              - 'null'
+              format: date-time
+              description: The last accepted code or recovery code; null when never used.
+            recoveryCodesLeft:
+              type: integer
+              minimum: 0
+              description: The unused recovery codes.
+            lockedUntil:
+              type:
+              - string
+              - 'null'
+              format: date-time
+              description: While too many wrong codes lock the step, its end; else null.
+        relationships:
+          type: object
+          required:
+          - user
+          properties:
+            user:
+              type: object
+              required:
+              - data
+              properties:
+                data:
+                  type: object
+                  required:
+                  - type
+                  - id
+                  properties:
+                    type:
+                      const: users
+                    id:
+                      type: string
+                      format: uuid

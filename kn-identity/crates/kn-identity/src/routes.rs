@@ -40,6 +40,8 @@ pub const JSON_API_PATHS: &[&str] = &[
     "/{slug}/connected-app-grants/{id}",
     "/{slug}/federated-identities",
     "/{slug}/federated-identities/{id}",
+    "/{slug}/mfa-factors",
+    "/{slug}/mfa-factors/{id}",
 ];
 
 /// How a public route learns who calls it (kn-dev spec p5/01 C12). Every route is listed in
@@ -141,6 +143,15 @@ pub const CREDENTIALS: &[(&str, &str, Credential)] = &[
     ("OPTIONS", "/{slug}/federated-identities", Credential::NoBearer),
     ("DELETE", "/{slug}/federated-identities/{id}", Credential::UserAssertion),
     ("OPTIONS", "/{slug}/federated-identities/{id}", Credential::NoBearer),
+    ("POST", "/{slug}/mfa/challenge", Credential::NoBearer),
+    ("POST", "/{slug}/mfa/recovery", Credential::NoBearer),
+    ("POST", "/{slug}/mfa/enrol", Credential::NoBearer),
+    ("POST", "/{slug}/mfa/continue", Credential::NoBearer),
+    ("POST", "/{slug}/mfa/cancel", Credential::NoBearer),
+    ("GET", "/{slug}/mfa-factors", Credential::UserAssertion),
+    ("OPTIONS", "/{slug}/mfa-factors", Credential::NoBearer),
+    ("DELETE", "/{slug}/mfa-factors/{id}", Credential::OidcAssertion),
+    ("OPTIONS", "/{slug}/mfa-factors/{id}", Credential::NoBearer),
 ];
 
 /// The JSON:API routes that take no query parameter.
@@ -259,6 +270,15 @@ fn table(routes: Routes<AppState>) -> Routes<AppState> {
         .options("/{slug}/federated-identities", preflight::federated_identities)
         .delete_api("/{slug}/federated-identities/{id}", &NO_QUERY, federation::api::delete)
         .options("/{slug}/federated-identities/{id}", preflight::federated_identity_item)
+        .post("/{slug}/mfa/challenge", crate::mfa::flow::challenge)
+        .post("/{slug}/mfa/recovery", crate::mfa::flow::recovery_post)
+        .post("/{slug}/mfa/enrol", crate::mfa::flow::enrol)
+        .post("/{slug}/mfa/continue", crate::mfa::flow::continue_post)
+        .post("/{slug}/mfa/cancel", crate::mfa::flow::cancel)
+        .get_api("/{slug}/mfa-factors", &IDENTITIES_QUERY, crate::mfa::api::list)
+        .options("/{slug}/mfa-factors", preflight::mfa_factors)
+        .delete_api("/{slug}/mfa-factors/{id}", &NO_QUERY, crate::mfa::api::delete)
+        .options("/{slug}/mfa-factors/{id}", preflight::federated_identity_item)
         .method_not_allowed_fallback(method_not_allowed)
 }
 
@@ -348,11 +368,12 @@ mod tests {
         for path in super::JSON_API_PATHS {
             assert!(
                 table.iter().any(|e| e.method
-                    == (if *path == "/{slug}/federated-identities/{id}" {
+                    == (if *path == "/{slug}/federated-identities/{id}" || *path == "/{slug}/mfa-factors/{id}" {
                         "DELETE"
                     } else if *path == "/{slug}/user-delivery-work/{operationId}"
                         || path.starts_with("/{slug}/connected-app-grants")
                         || *path == "/{slug}/federated-identities"
+                        || *path == "/{slug}/mfa-factors"
                         || path.ends_with("/{id}")
                     {
                         "GET"
@@ -449,6 +470,7 @@ mod tests {
                 nonce: None,
                 sid: None,
                 acr: None,
+                amr: &[],
                 issued_at: now,
             },
         )

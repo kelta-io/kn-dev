@@ -66,3 +66,12 @@ GET /{slug}/federated-identities
 OPTIONS /{slug}/federated-identities
 DELETE /{slug}/federated-identities/{id}
 OPTIONS /{slug}/federated-identities/{id}
+POST /{slug}/mfa/challenge
+POST /{slug}/mfa/recovery
+POST /{slug}/mfa/enrol
+POST /{slug}/mfa/continue
+POST /{slug}/mfa/cancel
+GET /{slug}/mfa-factors
+OPTIONS /{slug}/mfa-factors
+DELETE /{slug}/mfa-factors/{id}
+OPTIONS /{slug}/mfa-factors/{id}

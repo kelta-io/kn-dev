@@ -1,11 +1,12 @@
 # P5.05 — MFA: TOTP, recovery codes and admin reset
 
-> **Status:** 🟡 Spec reviewed (Craig, 2026-11-17: "approve everything and continue on the plan";
-> Phase 5 terms, README → Status). Security slice (README → Security slices): it gets the reviewer
+> **Status:** 🔵 Built, in review (2026-11-18; §10 records the build's departures). Spec reviewed
+> (Craig, 2026-11-17: "approve everything and continue on the plan"; Phase 5 terms, README →
+> Status). Security slice (README → Security slices): it gets the reviewer
 > bot on this spec, and its code PRs touch kn-identity and kn-core (rule 10), need Craig's review
 > and never auto-merge (Phase 5 Decisions, Q5).
 > **Repos:** kn-identity, kn-core, kn-protocol, kn-shell, kn-dev (one monorepo) · **Extractor
-> session:** this PR · **Implementer session:** —
+> session:** [#664](https://github.com/kelta-io/kn-dev/pull/664) · **Implementer session:** [#668](https://github.com/kelta-io/kn-dev/pull/668)
 > **Reference:** `kelta-io/kelta` at `2a24658cc26eb65b38fe1402272005c6bada4a5e` — trust the code at
 > that SHA over any doc. `A/` is `kelta-auth/src/main/java/io/kelta/auth/`, `AT/` is
 > `kelta-auth/src/main/resources/templates/`, `W/` is `kelta-worker/src/main/java/io/kelta/worker/`,
@@ -35,8 +36,8 @@ linkless notices through delivery intents (spec p2/17), and the audit queue. Thi
 - the users' "Two-factor authentication" record action and the rule editor on the sign-in method
   page (C13, C14);
 - three notices and the audit entries (C12, C15);
-- the ID token's `amr` (C18), and two operator runners, `kn identity mfa-rewrap` and
-  `kn identity mfa-reset` (C5, C11).
+- the ID token's `amr` (C18), and two operator runners, `kn identity-mfa-rewrap` and
+  `kn identity-mfa-reset` (C5, C11).
 
 The cases are in `acceptance/auth/tests/mfa.spec.ts`, tagged `forSlice('p5/05')`. No gate lists
 that suite before slice p5/23.
@@ -122,7 +123,8 @@ code and shape `IN_USE` already has (spec p2/31 R19). Natural keys have no renam
 so deletion is the only way a name goes. The check is judged against the end state, in the same
 commit stage as the lockout guard (spec p5/02 step 6): a config apply that removes the name from
 the rule and deletes the profile in one transaction passes, and a config plan that would leave the
-reference shows it as `blocked`.
+reference is refused with the same `409 IN_USE` (the plan endpoint checks references for every
+type, spec p2/31 R19).
 
 ### C3. `acceptAmr`
 
@@ -215,13 +217,13 @@ service environment, and `kn`'s config (which reads it already for core, `kn/src
 kn-identity opens a seed whose `key_id` is the previous key's with that key, and rewraps it:
 
 - lazily, in the same transaction as a successful challenge;
-- on demand, with the one-shot runner `kn identity mfa-rewrap` (kn-identity-admin, embedded in `kn`
+- on demand, with the one-shot runner `kn identity-mfa-rewrap` (kn-identity-admin, embedded in `kn`
   through `kn/src/identity_commands.rs` like `identity-client-secret`; `DATABASE_*` and the ring
   only): every tenant, one `TenantTx` each, each factor under its user lock; it prints the counts
   (rewrapped, already current, unreadable) and exits `0`, `1` when any is unreadable, `78` on bad
   config.
 
-An operator retires the previous key after `kn identity mfa-rewrap` reports nothing left to
+An operator retires the previous key after `kn identity-mfa-rewrap` reports nothing left to
 rewrap. A seed that opens under neither key
 makes its factor unusable: the challenge then accepts only a recovery code, and kn-identity logs
 `ERROR` `mfa.seed_unreadable` (tenant and factor ids) once per factor per hour.
@@ -493,9 +495,11 @@ across the tenant. The record action's dialog (C13) answers `REAUTHENTICATION_RE
 the admin in again (`prompt=login`) and retrying.
 
 **Break-glass** (review finding 7). When a tenant's only admin has lost the factor and every code,
-no one in the tenant can call the route. An operator runs `kn identity mfa-reset --tenant <slug>
---user <id>` (kn-identity-admin, embedded in `kn` like `kn identity mfa-rewrap`; `DATABASE_*`,
-`NATS_*` for the revocation markers, exit `0`, `1` no such factor, `2` usage, `78` config). It does
+no one in the tenant can call the route. An operator runs `kn identity-mfa-reset --tenant <slug>
+--user <id>` (kn-identity-admin, embedded in `kn` like `kn identity-mfa-rewrap`; kn-identity's serve
+environment, `KN_CORE_URL` included: it reads core's observation of the user and stages the
+revocation markers and the audit entry on kn-identity's outboxes; exit `0`, `1` no such factor,
+`2` usage, `78` config). It does
 the same transaction as a `DELETE`, writes `mfa.reset` with actor `operator`, and prints the counts,
 never a secret.
 
@@ -515,8 +519,9 @@ requires MFA has. The `user.mfa_enrolled` notice is how the real user learns of 
 ### C12. Notices
 
 Three linkless notices through spec p2/17's delivery intents, each a purpose of
-`delivery::crypto::Purpose` and a seeded `message-templates` row of core's package, with the
-variables `firstName?`, `tenantName`, `changedAt`:
+`delivery::crypto::Purpose` and a seeded `message-templates` row of kn-notify's package (beside
+`user.account_unlocked`, kn-notify 2.6.0), with the variables `firstName?` and `changedAt`; the
+tenant's name is the render context's `tenant.name`, as in every identity notice:
 
 | Purpose | Template | Staged when |
 |---|---|---|
@@ -659,41 +664,41 @@ extractor's recommendation, which the spec follows.
 ## 6. Test map
 
 Black-box cases are `acceptance/auth/tests/mfa.spec.ts › …`; internal ones are kn-identity
-(`it::mfa::…`, `mfa::…`) or kn-core unit tests.
+(`mfa::it::…`, `mfa::…`) or kn-core unit tests.
 
 | Rule | Test |
 |---|---|
 | R1, C4 | `› an enrolled user is challenged even when the rule is never`; `› a valid code finishes the sign-in` |
-| R2, C2, C4 | `it::mfa::always_makes_every_user_without_a_factor_enrol` (internal: `always` changes every user of the shared tenant) |
+| R2, C2, C4 | `mfa::it::always_makes_every_user_without_a_factor_enrol` (internal: `always` changes every user of the shared tenant) |
 | R2, C4 | `› profiles asks only the named profiles`; `mfa::rule::tests::every_branch` (null profile, enrolled with a matching `acceptAmr`, not enrolled with one, always, profiles) |
 | R3, C10 | `mfa::totp::tests::rfc6238_vectors` (the RFC's SHA-1 vectors); `mfa::totp::tests::skew_is_the_setting` |
-| R4, C8, C16 | `› enrolment shows the seed, the otpauth URI and an inline QR code` (issuer = label prefix, `no-store`); `› a wrong enrolment code keeps the seed`; `it::pages::mfa_pages_send_the_csp` |
-| C8 | `it::mfa::enrol_failures_take_the_ticket` |
+| R4, C8, C16 | `› enrolment shows the seed, the otpauth URI and an inline QR code` (issuer = label prefix, `no-store`); `› a wrong enrolment code keeps the seed`; `mfa::it::mfa_pages_send_the_csp` |
+| C8 | `mfa::it::enrol_failures_take_the_ticket` |
 | R5, C7 | `› a code is accepted once` (the wrong code's text, reason `mfa-replayed`); `mfa::totp::tests::an_older_step_after_a_newer_one_is_replayed`; `mfa::totp::tests::the_greatest_unspent_step_is_accepted` |
 | R6, C17 | `› enrolment shows the recovery codes once and continue finishes the sign-in` |
 | R7 | `› a recovery code signs in once`; `mfa::recovery::tests::normalization` |
-| C7 | `it::mfa::a_recovery_code_with_none_left_is_not_counted` |
-| R8, C7, C12 | `› failures lock the second factor` (the lock text, `lockCount`, reason `mfa-locked`); `it::mfa::a_lock_that_ran_out_counts_from_one`; `it::mfa::locks_in_a_row_double_up_to_the_cap`; `it::mfa::a_success_resets_the_lock_count`; `it::mfa::the_lock_flags_the_password`; `it::mfa::the_lock_notice_is_rate_limited` |
+| C7 | `mfa::it::a_recovery_code_with_none_left_is_not_counted` |
+| R8, C7, C12 | `› failures lock the second factor` (the lock text, `lockCount`, reason `mfa-locked`); `mfa::it::a_lock_that_ran_out_counts_from_one`; `mfa::it::locks_in_a_row_double_up_to_the_cap`; `mfa::it::a_success_resets_the_lock_count`; `mfa::it::the_lock_flags_the_password`; `mfa::it::the_lock_notice_is_rate_limited` |
 | R9, C6 | `› cancel takes the ticket and goes back to the sign-in form` |
-| R10 | `it::mfa::completion_writes_a_new_session` |
-| R11, C9 | `› direct login of an enrolled user answers mfa_required`; `› direct login of a user who must enrol answers mfa_required`; `it::direct::mfa_required_wins_over_credentials_expired` |
-| R12, C5 | `it::mfa::the_seed_is_sealed_and_bound` (a row copied to another user does not open); `it::mfa::recovery_codes_are_only_hmacs`; `it::mfa::a_previous_key_seed_opens_and_is_rewrapped`; `kn::tests::identity_reads_the_previous_key` (`78` on a bad value) |
-| C5 | `kn-identity-admin` `it::mfa_rewrap_counts_and_exit_codes` |
-| R13, C12 | `it::mfa::enrolment_and_reset_stage_their_notices` |
-| R14, C11 | `› an admin reads a user's status` (`400` on a non-UUID); `› a member reads only their own status` (a PAT may read); `it::mfa::delegated_app_and_service_tokens_cannot_read` |
+| R10 | `mfa::it::completion_writes_a_new_session` |
+| R11, C9 | `› direct login of an enrolled user answers mfa_required`; `› direct login of a user who must enrol answers mfa_required`; `mfa::it::mfa_required_wins_over_credentials_expired` |
+| R12, C5 | `mfa::it::the_seed_is_sealed_and_bound` (a row copied to another user does not open); `mfa::it::recovery_codes_are_only_hmacs`; `mfa::it::a_previous_key_seed_opens_and_is_rewrapped`; `kn` `serve::tests::identity_reads_the_previous_key` (`78` on a bad value) |
+| C5 | `mfa::it::the_rewrap_counts_each_factor`; `kn-identity-admin` `mfa::tests::mfa_rewrap_counts_and_exit_codes`, `mfa::tests::mfa_rewrap_config_names_the_variable` |
+| R13, C12 | `mfa::it::enrolment_and_reset_stage_their_notices` |
+| R14, C11 | `› an admin reads a user's status` (`400` on a non-UUID); `› a member reads only their own status` (a PAT may read); `mfa::it::delegated_app_and_service_tokens_cannot_read` |
 | R15, C11, C12 | `› a reset removes the factor and ends the user's sessions` |
-| C11 | `› a reset needs MANAGE_USERS and refuses a PAT`; `› a reset of an unknown factor answers 404`; `it::mfa::a_grant_holders_factor_needs_a_platform_admin`; `it::mfa::a_reset_fails_an_open_ticket`; `it::mfa::a_stale_session_needs_reauthentication`; `kn-identity-admin` `it::mfa_reset_writes_an_operator_entry` |
+| C11 | `› a reset needs MANAGE_USERS and refuses a PAT`; `› a reset of an unknown factor answers 404`; `mfa::it::a_grant_holders_factor_needs_a_platform_admin`; `mfa::it::a_reset_fails_an_open_ticket`; `mfa::it::a_stale_session_needs_reauthentication`; `mfa::it::an_operator_reset_writes_an_operator_entry`; `kn-identity-admin` `mfa::tests::mfa_reset_needs_a_tenant_and_a_user_id` |
 | R16, C2 | `› an unknown profile in the rule is refused`; `› a profile a rule names cannot be deleted` |
-| C3 | `› acceptAmr is refused on a password method`; kn-protocol schema test `auth_method_mfa_refuses_single_factor_amr`; `it::federation::accepted_amr_skips_the_enrolment`; `it::federation::amr_not_listed_enrols`; `it::federation::an_enrolled_user_is_challenged_whatever_the_amr` |
+| C3 | `› acceptAmr is refused on a password method`; kn-protocol schema test `auth_method_mfa_refuses_single_factor_amr`; `it::federation::mfa::accepted_amr_skips_the_enrolment`; `it::federation::mfa::amr_not_listed_enrols`; `it::federation::mfa::an_enrolled_user_is_challenged_whatever_the_amr` |
 | R17, C15 | `› the audit log has the enrolment, the step and the reset` |
-| C1, C6 (invariant) | `it::federation::an_enrolled_users_federated_sign_in_is_challenged`; `it::federation::a_pending_link_is_written_only_at_completion`; `it::magic_link::the_step_follows_a_magic_link` (when p5/10 is built); the type guard is checked by compilation (`SecondFactorDone`) |
-| C6 | `› a ticket from another browser is refused`; `it::mfa::a_password_change_meanwhile_restarts`; `it::mfa::the_ticket_is_taken_once`; `it::mfa::a_continuation_after_a_reset_restarts`; `it::mfa::a_method_disabled_meanwhile_restarts`; `it::federation::an_unlinked_identity_meanwhile_restarts` |
-| C6 (order) | `it::mfa::the_forced_change_follows_the_factor` (a flagged credential with a factor: no change form before the code) |
+| C1, C6 (invariant) | `it::federation::mfa::an_enrolled_users_federated_sign_in_is_challenged`; `it::federation::mfa::a_pending_link_is_written_only_at_completion`; `it::portal::the_step_follows_a_magic_link`; the type guard is checked by compilation (`SecondFactorDone`) |
+| C6 | `› a ticket from another browser is refused`; `mfa::it::a_password_change_meanwhile_restarts`; `mfa::it::the_ticket_is_taken_once`; `mfa::it::a_continuation_after_a_reset_restarts`; `mfa::it::a_method_disabled_meanwhile_restarts`; `it::federation::mfa::an_unlinked_identity_meanwhile_restarts` |
+| C6 (order) | `mfa::it::the_forced_change_follows_the_factor` (a flagged credential with a factor: no change form before the code) |
 | C10 | `› the MFA settings have their defaults and bounds` (the guessing limits are platform scope only) |
 | C13, C14 | `› the record action and the rule editor are seeded` |
-| C16 | `it::full_flow_and_no_secret_reaches_tracing`; `it::secrets::new_route_bodies_are_not_logged`; `store::tests::passwords_and_ticket_have_no_serialize`; `it::pages::every_mfa_page_is_no_store` |
+| C16 | `it::full_flow_and_no_secret_reaches_tracing`; `mfa::it::mfa_route_bodies_are_not_logged`; `store::tests::passwords_and_ticket_have_no_serialize`; `mfa::it::every_mfa_page_is_no_store` |
 | C18 | `oidc::claims::tests::id_token_amr_per_second_factor`; `oidc::claims::tests::access_token_amr_is_unchanged` |
-| C2 (commit stage) | kn-core `core_metadata::auth_methods::tests::a_profile_delete_with_the_rule_change_in_one_apply_passes` |
+| C2 (commit stage) | kn-core `authz_it::auth_methods::a_profile_delete_with_the_rule_change_in_one_apply_passes` (a DB test on a real tenant: the plan that deletes the profile alone answers `409 IN_USE`; with the rule change in the same plan it applies) |
 
 ## 7. Contracts touched
 
@@ -713,7 +718,7 @@ kn-protocol:
 - the internal sign-in data and `auth-method-mfa.v1`: `acceptAmr`'s enum of second-factor values.
 
 kn-dev: `kn`'s config declares `KELTA_ENCRYPTION_KEY_PREVIOUS` for kn-identity too (C5), and the
-split stack passes it to `kn-identity`; `kn identity mfa-rewrap` and `kn identity mfa-reset`.
+split stack passes it to `kn-identity`; `kn identity-mfa-rewrap` and `kn identity-mfa-reset`.
 
 kn-core metadata: `components.json` (`core.users.mfa`, `core.auth-methods.mfa-rule`), `ui-views.json`
 (`core.users.detail`, `core.auth-methods.new`, `.edit`), `ui-messages.json`, the three
@@ -726,8 +731,8 @@ kn-core metadata: `components.json` (`core.users.mfa`, `core.auth-methods.mfa-ru
   `pages.md` (the three pages), `oidc.md` (the step after the form), `federation.md` (C3),
   `docs/asvs.json`: V6.3.3, V6.4.4, V6.5.1–V6.5.5 from `planned` to tests, V6.3.3 with Q2's note.
 - kn-core `docs/runbooks/field-keys.md`: kn-identity's seeds ride the same ring, and
-  `kn identity mfa-rewrap` before the previous key is retired (C5).
-- kn-dev `.claude/docs/kn-binary.md`: the two `kn identity mfa-*` runners; `.claude/docs/stacks.md`:
+  `kn identity-mfa-rewrap` before the previous key is retired (C5).
+- kn-dev `.claude/docs/kn-binary.md`: the two `kn identity-mfa-*` runners; `.claude/docs/stacks.md`:
   the split stack's new variable.
 - The specs of slices 03 (password recovery: a reset link that signs the user in goes through the
   step) and 11 (headless magic link: answers `mfa_required` when the step is not nothing), when they
@@ -751,8 +756,8 @@ answers each.
 | 3 | A tenant admin could widen the guessing limits; a fixed lock allows steady guessing | Accepted. The guessing limits are platform scope only and tighter (C10); locks in a row double up to `identity.mfa.lock-max-seconds`, and C10 states the bound. |
 | 4 | A lock shows the password is known, but nothing makes the user change it; a reset keeps the password | Accepted in part. A lock flags the password `force_change` (C7). A reset keeps the password by design (a lost phone), and the dialog offers spec p2/17's reset as a second step; the residual enrolment race is stated (C11), and every notice says what to do. |
 | 5 | A stolen admin token could strip every factor in the tenant | Accepted. A reset needs a sign-in within `identity.mfa.reset-max-auth-age-seconds`, else `403 REAUTHENTICATION_REQUIRED`; the dialog signs in again (C11, C13). The cases use a freshly signed-in admin. |
-| 6 | kn-identity does not read `KELTA_ENCRYPTION_KEY_PREVIOUS`; lazy rewrap alone never finishes | Accepted. kn-identity declares the variable (`78` on a bad value), the stacks pass it, and `kn identity mfa-rewrap` rewraps every seed (C5). |
-| 7 | A tenant whose only admin lost the factor has no way back | Accepted. `kn identity mfa-reset`, an audited operator runner (C11 → Break-glass; C15 actor `operator`). |
+| 6 | kn-identity does not read `KELTA_ENCRYPTION_KEY_PREVIOUS`; lazy rewrap alone never finishes | Accepted. kn-identity declares the variable (`78` on a bad value), the stacks pass it, and `kn identity-mfa-rewrap` rewraps every seed (C5). |
+| 7 | A tenant whose only admin lost the factor has no way back | Accepted. `kn identity-mfa-reset`, an audited operator runner (C11 → Break-glass; C15 actor `operator`). |
 | 8 | Nothing stops a later sign-in path from starting a session without the step | Accepted. C6 states the invariant and a type guard (`SecondFactorDone`); a path with no page answers `mfa_required`; §8 names slices 03 and 11. |
 | 9 | The components lookup used `filter[name]`; components are keyed by `key` | Fixed in the case. |
 | 10 | `acceptAmr` accepted single-factor values such as `pwd` | Accepted. The enum holds only second-factor values (C3); `acr` is not read, and C3 says why. |
@@ -771,3 +776,41 @@ answers each.
 | 23 | The QR case checked only that the issuer is not a brand, and not the CSP | Accepted in part. The case checks the issuer is the label's prefix; the CSP is an internal pages test. |
 | 24 | The other-browser case had no anonymous cookie of its own; the bounds case could leave values | Fixed. The other browser fails a sign-in first; the bounds case writes only refused values and checks the platform-only keys. |
 | 25 | Black-box coverage of the lock and replay reasons was thin | Accepted in part. The cases check the lock text, `lockCount`, and the `mfa-locked` and `mfa-replayed` reasons; the lock escalation, notices and password flag are internal tests (§6). |
+
+## 10. Build notes
+
+What the build settled that the spec left open, or did differently:
+
+- **Runner names.** The runners are `kn identity-mfa-rewrap` and `kn identity-mfa-reset`, one word
+  each like `kn identity-client-secret`: `kn`'s commands are flat. The work is in kn-identity
+  (`mfa::ops`, tested with its harness); kn-identity-admin only reads the config and prints.
+- **The reset runner needs the serve environment.** It builds kn-identity's state
+  (`kn_identity::operator_state`): the settings, the tenant registry, core's observation of the
+  user (`KN_CORE_URL`) and both outboxes. Markers and the audit entry go through the outbox, never
+  straight to NATS, so a crash after the commit loses nothing (rule 8).
+- **Storage.** Migration `0013_mfa.sql` (after p5/03's `0011_recovery_links.sql` and p5/10's
+  `0012_sign_in_links.sql`) adds `mfa_factor.lock_notice_at` (C7's notice interval)
+  and gives `mfa_recovery_code` its own `id` and `created_at`, as the schema conventions require.
+  The delivery purposes are `MfaEnrolled = 10`, `MfaReset = 11` and `MfaLocked = 12`; tags 6 and 7
+  are p5/10's sign-in links, 8 and 9 p5/03's `PasswordReset` and `EmailVerification`.
+- **The magic-link landing** (spec p5/10). It reaches C4 after its eligibility checks. A
+  `magic-link` row still serves only `never` (core's `served_mfa`), so only an enrolled user has a step there. The landing has
+  no page for the step yet, so it fails closed: the same refusal page as any refused redeem, no
+  session, the link left open, and `sign-in.failed` `mfa-required`
+  (`it::portal::the_step_follows_a_magic_link`). Serving the challenge after a magic link (an MFA
+  ticket without a pending authorization request) is a follow-up.
+- **Notices.** The three templates take `firstName` (optional) and `changedAt`; `user.mfa_locked`
+  also `lockedUntil`. None takes the tenant's name.
+- **The reset route.** `DELETE I/mfa-factors/{id}` is tagged `credential-issuance`, so the edge
+  checks `cjti` on it; core's action is `MFA_RESET`.
+- **Pages.** The recovery-code form is a `<details>` toggle on the challenge page (no script); the
+  codes page's download is a `data:` link.
+- **Locks.** `mfa-locked` is written when a code is refused because the factor is locked, as well
+  as when the lock is set.
+- **The step's transaction.** A password sign-in whose step is due commits only the credential
+  epoch's first row, so the completion's epoch check finds it; nothing else is written before the
+  completion. An expired password skips `password.expired` at the step: the change follows the
+  factor (C6 → Order).
+- **Not done here.** kn-identity has no user-erasure path yet, so nothing deletes a factor
+  except a reset; the slice that adds erasure deletes the user's factor with the user's grants.
+

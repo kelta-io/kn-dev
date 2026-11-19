@@ -250,6 +250,7 @@ mod tests {
                 nonce: None,
                 sid: None,
                 acr: None,
+                amr: &[],
                 issued_at: Timestamp::now(),
             },
         );

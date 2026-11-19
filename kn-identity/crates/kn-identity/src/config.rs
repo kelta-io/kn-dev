@@ -46,6 +46,11 @@ pub const BOOTSTRAP_ADMIN_PASSWORD: &str = "KELTA_BOOTSTRAP_ADMIN_PASSWORD";
 /// and the JWKS fetch (kn-dev spec p5/06 C8): kn-egress's declaration, the one kn-core and
 /// kn-notify read.
 pub const EXTRA_CA_FILE: &str = kn_egress::EXTRA_CA_VAR.name;
+/// The retired encryption keys a sealed TOTP seed may still name (kn-dev spec p5/05 C5): core's
+/// field-key variable, read the same way (comma-separated, each Base64 of 32 bytes, at most 4).
+pub const ENCRYPTION_KEY_PREVIOUS: &str = "KELTA_ENCRYPTION_KEY_PREVIOUS";
+/// The most entries of [`ENCRYPTION_KEY_PREVIOUS`] (core's limit).
+pub const MAX_PREVIOUS_KEYS: usize = 4;
 
 /// Every variable this crate reads, `serve`'s and `kn bootstrap`'s, as data (spec p1/09a §9 item
 /// 1). `required` and `default` describe `serve` in the split topology; the format says where
@@ -126,6 +131,13 @@ pub const VARS: ServiceVars = ServiceVars {
             format: "text, read once by kn bootstrap; unset = a claim link instead",
         },
         kn_egress::EXTRA_CA_VAR,
+        VarSpec {
+            name: ENCRYPTION_KEY_PREVIOUS,
+            required: false,
+            default: None,
+            secret: true,
+            format: "comma-separated Base64 of 32 bytes each, at most 4; the keys a TOTP seed may still be sealed with",
+        },
     ],
 };
 
@@ -241,6 +253,8 @@ pub struct IdentityConfig {
     /// The federation client's TLS trust (spec p5/06 C8): the webpki roots plus
     /// `KN_TLS_EXTRA_CA_FILE`, read once here.
     pub egress_roots: Arc<kn_egress::Roots>,
+    /// `KELTA_ENCRYPTION_KEY_PREVIOUS`, decoded (kn-dev spec p5/05 C5).
+    pub previous_keys: Vec<Secret<[u8; 32]>>,
 }
 
 impl std::fmt::Debug for IdentityConfig {
@@ -300,6 +314,58 @@ pub fn parse_hash_key(value: &str) -> Result<Vec<u8>, String> {
         return Err(format!("must decode to at least {HASH_KEY_MIN_BYTES} bytes"));
     }
     Ok(bytes)
+}
+
+/// Decodes `KELTA_ENCRYPTION_KEY_PREVIOUS`: blank is none; else comma-separated entries, each
+/// Base64 of 32 bytes, at most [`MAX_PREVIOUS_KEYS`]. A problem names the entry, never a value.
+pub fn parse_previous_keys(value: &str) -> Result<Vec<Secret<[u8; 32]>>, String> {
+    if value.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let entries: Vec<&str> = value.split(',').collect();
+    if entries.len() > MAX_PREVIOUS_KEYS {
+        return Err(format!("holds more than {MAX_PREVIOUS_KEYS} keys"));
+    }
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            base64::engine::general_purpose::STANDARD
+                .decode(entry.trim())
+                .ok()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .map(Secret::new)
+                .ok_or_else(|| format!("entry {} is not Base64 of 32 bytes", index + 1))
+        })
+        .collect()
+}
+
+/// Reads `KELTA_ENCRYPTION_KEY_PREVIOUS` alone (`kn identity-mfa-rewrap`).
+pub fn previous_keys_from(vars: &BTreeMap<String, String>) -> Result<Vec<Secret<[u8; 32]>>, ConfigErrors> {
+    parse_previous_keys(raw(vars, ENCRYPTION_KEY_PREVIOUS).unwrap_or_default()).map_err(|problem| {
+        ConfigErrors(vec![ConfigError {
+            variable: ENCRYPTION_KEY_PREVIOUS.to_owned(),
+            problem,
+        }])
+    })
+}
+
+/// Reads `KELTA_ENCRYPTION_KEY` alone (`kn identity-mfa-rewrap`): Base64 of 32 bytes, as
+/// `kn_config::Bootstrap` reads it. A problem never shows the value.
+pub fn encryption_key_from(vars: &BTreeMap<String, String>) -> Result<Secret<[u8; 32]>, ConfigErrors> {
+    const NAME: &str = "KELTA_ENCRYPTION_KEY";
+    let problem = match raw(vars, NAME) {
+        None => "is required".to_owned(),
+        Some(value) if value.contains(',') => "must be Base64 of 32 bytes".to_owned(),
+        Some(value) => match parse_previous_keys(value) {
+            Ok(mut keys) if keys.len() == 1 => return Ok(keys.remove(0)),
+            _ => "must be Base64 of 32 bytes".to_owned(),
+        },
+    };
+    Err(ConfigErrors(vec![ConfigError {
+        variable: NAME.to_owned(),
+        problem,
+    }]))
 }
 
 /// Reads `KN_IDENTITY_HASH_KEY` alone (`kn identity-client-secret`).
@@ -438,6 +504,13 @@ impl IdentityConfig {
                 None
             }
         };
+        let previous_keys = match parse_previous_keys(raw(vars, ENCRYPTION_KEY_PREVIOUS).unwrap_or_default()) {
+            Ok(keys) => keys,
+            Err(problem) => {
+                error(&mut errors, ENCRYPTION_KEY_PREVIOUS, problem);
+                Vec::new()
+            }
+        };
         match (
             issuer,
             keys,
@@ -463,6 +536,7 @@ impl IdentityConfig {
                 internal_port,
                 direct_login_allowed,
                 egress_roots: Arc::new(egress_roots),
+                previous_keys,
             }),
             _ => Err(ConfigErrors(errors)),
         }
@@ -635,6 +709,23 @@ mod tests {
     /// Spec p1/09a §9 item 1: the declaration passes kn-config's checks, lists every name this
     /// crate reads once, and marks exactly the secrets.
     #[test]
+    fn a_bad_previous_key_names_the_variable_never_the_value() {
+        let mut vars = full_env();
+        vars.insert(ENCRYPTION_KEY_PREVIOUS.to_owned(), "not-base64!".to_owned());
+        let errors = IdentityConfig::from_vars(&vars, Topology::Split, 8080, None).unwrap_err();
+        assert_eq!(errors.0.len(), 1);
+        assert_eq!(errors.0[0].variable, ENCRYPTION_KEY_PREVIOUS);
+        assert!(!errors.0[0].problem.contains("not-base64"));
+        vars.insert(
+            ENCRYPTION_KEY_PREVIOUS.to_owned(),
+            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=, AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=".to_owned(),
+        );
+        let config = IdentityConfig::from_vars(&vars, Topology::Split, 8080, None).unwrap();
+        assert_eq!(config.previous_keys.len(), 2);
+        assert!(!format!("{config:?}").contains("AAEC"));
+    }
+
+    #[test]
     fn the_declaration_lists_every_variable() {
         assert_eq!(kn_config::check_declared(&[VARS]), Vec::<String>::new());
         let names: Vec<&str> = VARS.vars.iter().map(|v| v.name).collect();
@@ -652,10 +743,14 @@ mod tests {
                 BOOTSTRAP_ADMIN_EMAIL,
                 BOOTSTRAP_ADMIN_PASSWORD,
                 EXTRA_CA_FILE,
+                ENCRYPTION_KEY_PREVIOUS,
             ]
         );
         let secrets: Vec<&str> = VARS.vars.iter().filter(|v| v.secret).map(|v| v.name).collect();
-        assert_eq!(secrets, [JWK_SET, HASH_KEY, BOOTSTRAP_ADMIN_PASSWORD]);
+        assert_eq!(
+            secrets,
+            [JWK_SET, HASH_KEY, BOOTSTRAP_ADMIN_PASSWORD, ENCRYPTION_KEY_PREVIOUS]
+        );
         let required: Vec<&str> = VARS.vars.iter().filter(|v| v.required).map(|v| v.name).collect();
         assert_eq!(required, [ISSUER_URI, JWK_SET, HASH_KEY, CORE_URL, INTERNAL_PORT]);
         // Each required name is refused when missing, as the declaration says.

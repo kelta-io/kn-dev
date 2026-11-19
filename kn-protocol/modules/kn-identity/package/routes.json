@@ -218,6 +218,41 @@
       "auth": "required",
       "cors": "upstream",
       "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.mfa-factors",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/mfa-factors",
+      "methods": [
+        "GET",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity"
+    },
+    {
+      "id": "identity.mfa-factor",
+      "base": "issuer",
+      "tenant": true,
+      "path": "/mfa-factors/*",
+      "methods": [
+        "DELETE",
+        "OPTIONS"
+      ],
+      "target": {
+        "service": "kn-identity"
+      },
+      "auth": "required",
+      "cors": "upstream",
+      "responseHeaders": "identity",
+      "tags": [
+        "credential-issuance"
+      ]
     }
   ]
 }

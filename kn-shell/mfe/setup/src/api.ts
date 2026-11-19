@@ -5,6 +5,9 @@
 // literal anywhere else in `mfe/setup/src`.
 export const COLLECTIONS = 'collections';
 export const PROFILES = 'profiles';
+// `auth-method-mfa.v1`'s `required` values (kn-dev spec p5/05 C14): protocol, like a type. The last
+// one is also the member that lists the profiles.
+export const MFA_REQUIRED = ['never', 'always', 'profiles'] as const;
 export const COMPONENTS = 'components';
 // A module's installs (kn-dev spec p4/03 C1): the catalog page names a module component's version.
 export const TENANT_MODULES = 'tenant-modules';

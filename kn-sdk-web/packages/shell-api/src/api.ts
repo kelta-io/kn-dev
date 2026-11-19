@@ -118,6 +118,15 @@ export interface Issuer {
   ): Promise<IssuerAnswer>;
   /** Revokes an app grant (spec p5/08 C21); `204`. */
   revokeConnectedAppGrant(grantId: string): Promise<IssuerAnswer>;
+  /** A user's second factor, a list of 0 or 1 `mfa-factors` (kn-dev spec p5/05 C11); never a seed. */
+  listMfaFactors(userId: string): Promise<IssuerAnswer>;
+  /** Resets a user's second factor (kn-dev spec p5/05 C11): `204`, or `403 REAUTHENTICATION_REQUIRED`. */
+  resetMfaFactor(factorId: string): Promise<IssuerAnswer>;
+  /**
+   * Signs the caller in again with `prompt=login` and comes back to the current page (kn-dev spec
+   * p5/05 C13: the step-up a reset asks for). The page is left; nothing is returned.
+   */
+  reauthenticate(): void;
 }
 
 export interface ChromeSlotsProps {

@@ -1,6 +1,7 @@
 // The setup views' blocks (specs p2/35, p2/33, p2/19): one entry, so the setup bundle loads them as one
 // lazy chunk on those routes only (p2/35 R22). Spec p2/41 turns the setup pages into blocks too: a
 // setup screen is a view of blocks.
+import { MfaRuleBlock } from '../core/mfaRule.tsx';
 import { UserTokensBlock } from '../core/userApiTokens.tsx';
 import { Canvas } from './builder/Canvas.tsx';
 import { Diagnostics } from './builder/Diagnostics.tsx';
@@ -55,6 +56,8 @@ export const recordPageStartBlock = defineBlock('kn.record-page-start', RecordPa
 export const setupTabsBlock = defineBlock('kn.setup-tabs', SetupTabs);
 export const routeFormBlock = defineBlock('kn.route-form', RouteForm);
 export const configEditorBlock = defineBlock('kn.config-editor', ConfigEditor);
+// Kn-dev spec p5/05 C14: a sign-in method's `mfa` rule, in a record form's view or a config editor's `fieldEditors`.
+export const mfaRuleBlock = defineBlock('core.auth-methods.mfa-rule', MfaRuleBlock);
 export const configAuditBlock = defineBlock('kn.config-audit', SetupAudit);
 export const configDictionaryBlock = defineBlock('kn.config-dictionary', ConfigDictionary);
 export const settingsBlock = defineBlock('kn.settings', SettingsEditor);

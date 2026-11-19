@@ -22,6 +22,7 @@ pub mod internal;
 pub mod keys;
 pub mod magic_link;
 pub mod metrics;
+pub mod mfa;
 pub mod migrate;
 pub mod oidc;
 pub mod pages;
@@ -80,19 +81,23 @@ pub const BUILD: BuildInfo = BuildInfo {
     version: env!("CARGO_PKG_VERSION"),
 };
 
-/// Builds the identity service. `binary` names the NATS connection; `migrate_command` is what a
-/// schema or bucket that is behind tells the operator to run.
-///
-/// In the split topology the internal route runs on its own listener
-/// (`KN_IDENTITY_INTERNAL_PORT`). In the all-in-one binary it joins the process's listener, next
-/// to core's `/internal/**` routes, and a set port also starts the separate listener.
-pub fn service(
-    bootstrap: &Bootstrap,
-    identity: &IdentityConfig,
-    topology: Topology,
-    binary: &'static str,
-    migrate_command: &'static str,
-) -> Result<Service, BoxError> {
+/// The parts [`service`] runs and [`operator_state`] uses: the state and what serving it needs.
+struct Wired {
+    state: Arc<Identity>,
+    db: Db,
+    nats: Nats,
+    settings: IdentitySettings,
+    tenants: Tenants,
+    core_keys: Arc<core_keys::CoreKeys>,
+    job_calls: Arc<retention::JobCalls>,
+    nats_kv: Arc<NatsKv>,
+    trace_keys: AssertionKeys,
+    outbox: kn_outbox::Outbox,
+    audit: kn_audit::AuditQueue,
+}
+
+/// Connects and builds the state: nothing is started, read or served yet.
+fn wire(bootstrap: &Bootstrap, identity: &IdentityConfig, binary: &'static str) -> Result<Wired, BoxError> {
     let db = Db::connect(&bootstrap.database, DbOptions::default())?;
     let nats = Nats::connect(&bootstrap.nats, binary, NatsOptions::default())?;
     let layers = Arc::new(HttpLayers::new(
@@ -146,6 +151,7 @@ pub fn service(
         core_keys: core_keys.clone(),
         job_calls: job_calls.clone(),
         delivery_key: delivery::crypto::Key::derive(&bootstrap.encryption_key)?,
+        seed_keys: mfa::seal::SeedKeys::new(&bootstrap.encryption_key, &identity.previous_keys)?,
         notify: delivery::notify::Client::of_identity(
             identity.core_url.clone(),
             bootstrap.internal_token.clone(),
@@ -167,6 +173,65 @@ pub fn service(
         sign_in_log: crate::pages::read::Throttle::default(),
         federation: Arc::new(federation::Client::new(&identity.egress_roots)?),
     });
+    Ok(Wired {
+        state,
+        db,
+        nats,
+        settings,
+        tenants,
+        core_keys,
+        job_calls,
+        nats_kv,
+        trace_keys,
+        outbox,
+        audit,
+    })
+}
+
+/// The state of a one-shot operator command (kn-dev spec p5/05 C11 → Break-glass,
+/// `kn identity-mfa-reset`): the serve environment's connections, the settings and the tenant
+/// registry loaded from core, nothing served. The caller closes the database and drains NATS.
+///
+/// # Errors
+///
+/// A connection, the settings or the registry.
+pub async fn operator_state(
+    bootstrap: &Bootstrap,
+    identity: &IdentityConfig,
+    binary: &'static str,
+) -> Result<(Arc<Identity>, Db, Nats), BoxError> {
+    let wired = wire(bootstrap, identity, binary)?;
+    wired.settings.settings().load().await?;
+    wired.tenants.load().await?;
+    Ok((wired.state, wired.db, wired.nats))
+}
+
+/// Builds the identity service. `binary` names the NATS connection; `migrate_command` is what a
+/// schema or bucket that is behind tells the operator to run.
+///
+/// In the split topology the internal route runs on its own listener
+/// (`KN_IDENTITY_INTERNAL_PORT`). In the all-in-one binary it joins the process's listener, next
+/// to core's `/internal/**` routes, and a set port also starts the separate listener.
+pub fn service(
+    bootstrap: &Bootstrap,
+    identity: &IdentityConfig,
+    topology: Topology,
+    binary: &'static str,
+    migrate_command: &'static str,
+) -> Result<Service, BoxError> {
+    let Wired {
+        state,
+        db,
+        nats,
+        settings,
+        tenants,
+        core_keys,
+        job_calls,
+        nats_kv,
+        trace_keys,
+        outbox,
+        audit,
+    } = wire(bootstrap, identity, binary)?;
     let attempts = state.attempts.clone();
     let mut routes = routes::routes(state.clone());
     if topology == Topology::AllInOne {

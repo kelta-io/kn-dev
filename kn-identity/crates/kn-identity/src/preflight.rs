@@ -168,7 +168,16 @@ preflight_route!(
     }
 );
 
-/// `OPTIONS I/federated-identities/{id}` (kn-dev spec p5/06 C14): a delete.
+preflight_route!(
+    /// `OPTIONS /{slug}/mfa-factors` (kn-dev spec p5/05 C11).
+    mfa_factors => Preflight {
+        methods: "GET",
+        credentials: false,
+    }
+);
+
+/// `OPTIONS I/federated-identities/{id}` (kn-dev spec p5/06 C14) and `I/mfa-factors/{id}` (kn-dev
+/// spec p5/05 C11): a delete.
 pub async fn federated_identity_item(
     State(state): State<AppState>,
     Path((slug, _id)): Path<(String, String)>,

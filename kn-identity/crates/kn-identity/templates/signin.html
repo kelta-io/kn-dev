@@ -17,6 +17,7 @@
 {% if password_reset %}<div class="alert-info" id="password-reset-notice" role="status">{{ t["sign-in.password-reset"] }}</div>{% endif %}
 {% if magic_link_failed %}<div class="alert-error" id="magic-link-failed" role="alert">{{ t["magic-link.failed"] }}</div>{% endif %}
 {% if magic_link_invalid %}<div class="alert-error" id="magic-link-invalid" role="alert">{{ t["magic-link.invalid"] }}</div>{% endif %}
+{% if changed %}<div class="alert-error" id="account-changed" role="alert">{{ t["mfa.changed-meanwhile"] }}</div>{% endif %}
 {% if federation_pending %}<div class="alert-info" id="federation-pending" role="status">{{ t["sign-in.federation-pending"] }}</div>{% endif %}
 {% for m in methods %}{% if not loop.first %}<div class="method-divider" role="separator">{{ t["sign-in.divider"] }}</div>
 {% endif %}<section class="method" id="method-{{ m.name }}" data-method-kind="{{ m.kind }}" aria-label="{{ m.label }}">

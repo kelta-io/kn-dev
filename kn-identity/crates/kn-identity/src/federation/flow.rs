@@ -111,6 +111,7 @@ fn failed_page(
         password_reset: false,
         magic_link_action: &magic_link_action,
         magic_link: crate::pages::MagicLinkNotice::None,
+        changed: false,
     };
     pages.sign_in(&data.methods, &form, &origin_of(&pending.grant.redirect_uri))
 }
@@ -641,6 +642,8 @@ async fn callback_attempt(
         Err(refused) => return taken.refuse_with(refused, base).await,
     };
     let auth_time = link::auth_time(verified.auth_time, now);
+    // kn-dev spec p5/05 C3: the verified ID token's `amr`, when it is an array of strings.
+    let idp_amr = amr_of(&verified.claims);
     let (user, plan, provisioned) = match resolved {
         Resolved::Linked {
             link,
@@ -667,6 +670,7 @@ async fn callback_attempt(
                 &verified.subject,
                 user,
                 auth_time,
+                idp_amr,
                 cookie.as_deref(),
             )
             .await;
@@ -681,14 +685,17 @@ async fn callback_attempt(
         auth_time,
         auth_request: &fed.auth_request,
         provisioned,
+        idp_amr: idp_amr.as_deref(),
     };
     match sign_in(
         &state,
         &attempt,
         &ctx,
+        &headers,
         &tenant_values,
         &spec,
         pending,
+        method,
         &user,
         &plan,
         &who,
@@ -712,6 +719,18 @@ struct Who<'a> {
     auth_request: &'a str,
     /// `sign-in.succeeded`'s `provisioned` (kn-dev spec p5/07): `created` or `updated`.
     provisioned: Option<&'static str>,
+    /// The ID token's `amr` (kn-dev spec p5/05 C3).
+    idp_amr: Option<&'a [String]>,
+}
+
+/// The `amr` claim of a verified ID token: `None` unless it is an array of strings.
+fn amr_of(claims: &serde_json::Map<String, serde_json::Value>) -> Option<Vec<String>> {
+    claims
+        .get("amr")?
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// Kn-dev spec p5/07 → Create, steps 2 and 3: the `jit` link of the user core answered, written
@@ -744,9 +763,11 @@ async fn sign_in(
     state: &Identity,
     attempt: &Attempt,
     ctx: &TenantCtx,
+    headers: &HeaderMap,
     tenant_values: &Values,
     spec: &CookieSpec,
     pending: &Read<Pending>,
+    method: &SignInMethod,
     user: &LoginMatch,
     plan: &Plan,
     who: &Who<'_>,
@@ -762,9 +783,11 @@ async fn sign_in(
         state,
         attempt,
         ctx,
+        headers,
         tenant_values,
         spec,
         pending,
+        method,
         user,
         plan,
         who,
@@ -774,22 +797,25 @@ async fn sign_in(
             lock,
             db_now: jiff::Timestamp::UNIX_EPOCH,
             audit: std::mem::take(&mut staged),
+            done: None,
         },
     )
     .await
 }
 
-/// The part of [`sign_in`] a confirmation shares: under `proven`'s lock, the link, the session,
-/// `sign-in.succeeded` (unless the password check staged it), the pending request taken, the
-/// commit, then 09a's end.
+/// The part of [`sign_in`] a confirmation shares: under `proven`'s lock, the MFA step (kn-dev spec
+/// p5/05 C4, C6), then the link, the session, `sign-in.succeeded`, the pending request taken, the
+/// commit, then 09a's end. A step due writes nothing: the link waits in the MFA ticket.
 #[allow(clippy::too_many_arguments)]
 async fn complete(
     state: &Identity,
     attempt: &Attempt,
     ctx: &TenantCtx,
+    headers: &HeaderMap,
     tenant_values: &Values,
     spec: &CookieSpec,
     pending: &Read<Pending>,
+    method: &SignInMethod,
     user: &LoginMatch,
     plan: &Plan,
     who: &Who<'_>,
@@ -799,10 +825,63 @@ async fn complete(
     let Proven {
         mut tx,
         lock,
-        audit: mut staged,
+        audit: staged,
         ..
     } = proven;
-    let staged_by_password = !staged.is_empty();
+    let decision = crate::mfa::decide(&mut tx, &lock, method, user.profile_name.as_deref(), who.idp_amr)
+        .await
+        .map_err(|_| Stop::Unavailable)?;
+    let done = match decision {
+        crate::mfa::Decision::Done(done) => done,
+        crate::mfa::Decision::Step(factor) => {
+            drop(staged);
+            drop(tx);
+            match state
+                .kv
+                .take(Bucket::Pending, &pending_key(who.auth_request), pending.revision)
+                .await
+            {
+                Ok(()) => {}
+                Err(KvError::Conflict) => return Err(Stop::Refused(reasons::STATE_INVALID, Some(user.user_id))),
+                Err(_) => return Err(Stop::Unavailable),
+            }
+            let (link, via) = match plan {
+                Plan::Existing(id) => (Some(*id), None),
+                Plan::New(via) => (None, Some((*via).to_owned())),
+            };
+            let federated = crate::mfa::ticket::Federated {
+                provider: who.provider.to_owned(),
+                issuer: who.issuer.to_owned(),
+                subject: who.subject.expose().clone(),
+                auth_time: who.auth_time,
+                provisioned: who.provisioned.map(str::to_owned),
+                link,
+                via,
+            };
+            let begin = crate::mfa::flow::Begin {
+                found: user,
+                method,
+                factor,
+                credential_epoch: None,
+                then_change: None,
+                federation: Some(federated),
+            };
+            let cookie = session::read_cookie(headers, &spec.name).unwrap_or_default();
+            let values = state.settings.platform();
+            return Ok(crate::mfa::flow::start(
+                state,
+                ctx,
+                &values,
+                tenant_values,
+                begin,
+                pending.value.clone(),
+                &cookie,
+                pages,
+            )
+            .await);
+        }
+    };
+    let mut staged = staged;
     let link_id = link::write(
         state,
         attempt,
@@ -817,22 +896,21 @@ async fn complete(
     )
     .await?;
     let db_now = sql::now(&mut tx).await.map_err(|_| Stop::Unavailable)?;
-    if !staged_by_password {
-        let event = attempt
-            .stamp(events::federated_sign_in_succeeded(
-                user.user_id,
-                &pending.value.grant.client_id,
-                who.method,
-                who.provider,
-                who.provisioned,
-            ))
-            .build()
-            .map_err(|_| Stop::Unavailable)?;
-        staged
-            .enqueue(&state.audit, &mut tx, event)
-            .await
-            .map_err(|_| Stop::Unavailable)?;
-    }
+    let event = attempt
+        .stamp(events::federated_sign_in_succeeded(
+            user.user_id,
+            &pending.value.grant.client_id,
+            who.method,
+            who.provider,
+            who.provisioned,
+            events::second_of(&done),
+        ))
+        .build()
+        .map_err(|_| Stop::Unavailable)?;
+    staged
+        .enqueue(&state.audit, &mut tx, event)
+        .await
+        .map_err(|_| Stop::Unavailable)?;
     let now = state.clock.now();
     let new_session = Session::federated(
         now,
@@ -843,7 +921,7 @@ async fn complete(
         who.method,
         link_id,
     );
-    let started = signin::start_session_with(state, ctx, tenant_values, user.user_id, new_session, &tx, &lock)
+    let started = signin::start_session_with(state, ctx, tenant_values, user.user_id, new_session, &done, &tx, &lock)
         .await
         .map_err(|_| Stop::Unavailable)?;
     match state
@@ -886,6 +964,7 @@ async fn confirm_page(
     subject: &Secret<String>,
     user: LoginMatch,
     auth_time: jiff::Timestamp,
+    amr: Option<Vec<String>>,
     cookie: Option<&str>,
 ) -> Response {
     let (state, ctx) = (taken.state, taken.ctx);
@@ -922,6 +1001,7 @@ async fn confirm_page(
         binding: fed.binding.clone(),
         auth_time,
         expires_at: now + ttl,
+        amr,
     };
     let pages = state.pages.for_data(&ctx.tenant.name, data);
     match link_page(state, ctx, &pages, &request, false, cookie, &pending.value).await {
@@ -1127,7 +1207,8 @@ async fn confirm_attempt(
     let (found, proven) = match checked {
         Checked::Unavailable => return taken.done(pages.unavailable()),
         Checked::Limited(retry_after) => return taken.done(attempt::limited(pages.unavailable(), retry_after)),
-        Checked::NotOffered | Checked::MustChange(..) => {
+        // A confirmation decides its MFA step in `complete` (never `Step` here).
+        Checked::NotOffered | Checked::MustChange(..) | Checked::Step(..) => {
             crate::metrics::federated_sign_in(reasons::NOT_OFFERED);
             return taken.done(failed_page(
                 &ctx,
@@ -1183,6 +1264,7 @@ async fn confirm_attempt(
         auth_time: request.auth_time,
         auth_request: &request.auth_request,
         provisioned: None,
+        idp_amr: request.amr.as_deref(),
     };
     // Step 5.
     let plan = Plan::new_by_password();
@@ -1190,9 +1272,11 @@ async fn confirm_attempt(
         &state,
         &attempt,
         &ctx,
+        &headers,
         &tenant_values,
         &spec,
         pending,
+        method,
         &found,
         &plan,
         &who,

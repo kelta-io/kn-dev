@@ -32,6 +32,9 @@ use crate::web::{AppState, Identity};
 
 /// The internal token of every test.
 pub(crate) const INTERNAL_TOKEN: &str = "test-internal-token-0123456789abcdef";
+/// The previous encryption key of the test ring: a seed sealed with it opens and is rewrapped
+/// (kn-dev spec p5/05 C5).
+pub(crate) const PREVIOUS_KEY: [u8; 32] = [8; 32];
 
 type SubjectPause = (Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
 
@@ -1178,6 +1181,7 @@ pub(crate) async fn harness_with_notify(
         core_keys: crate::core_keys::cache(core.clone()),
         job_calls: crate::retention::JobCalls::new(core.clone()),
         delivery_key: crate::delivery::crypto::Key::derive(&Secret::new([9; 32])).unwrap(),
+        seed_keys: crate::mfa::seal::SeedKeys::new(&Secret::new([9; 32]), &[Secret::new(PREVIOUS_KEY)]).unwrap(),
         notify: notify.unwrap_or_else(|| {
             crate::delivery::notify::Client::of_identity(
                 url::Url::parse("http://127.0.0.1:1").unwrap(),

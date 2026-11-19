@@ -62,7 +62,14 @@ export { RecordConflictDialog, type RecordConflictDialogProps } from './RecordCo
 export { RecordControl, type RecordControlProps } from './RecordControl.tsx';
 export { RecordDetail, type RecordDetailProps } from './RecordDetail.tsx';
 export { RecordField, type RecordFieldProps } from './RecordField.tsx';
-export { type FieldControlOptions, RecordForm, type RecordFormControls, type RecordFormProps } from './RecordForm.tsx';
+export {
+  type FieldControlOptions,
+  type FieldEditor,
+  type FieldEditorProps,
+  RecordForm,
+  type RecordFormControls,
+  type RecordFormProps,
+} from './RecordForm.tsx';
 export { RecordHeader, type RecordHeaderProps } from './RecordHeader.tsx';
 export {
   type FilterOption,
@@ -74,10 +81,12 @@ export {
 export { RecordSection, type RecordSectionProps } from './RecordSection.tsx';
 export { RelatedList, type RelatedListProps } from './RelatedList.tsx';
 export {
+  type RecordFormContextValue,
   RecordPageProvider,
   type RecordPageProviderProps,
   type RecordSlotAction,
   type RecordSlotTab,
+  useRecordForm,
 } from './record-page.tsx';
 export { defaultRecordView } from './record-view.ts';
 export { SearchBox, type SearchBoxProps } from './SearchBox.tsx';

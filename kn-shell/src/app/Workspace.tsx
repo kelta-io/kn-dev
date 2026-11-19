@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { createIssuerClient } from '../auth/issuerClient.ts';
+import { reauthenticate } from '../auth/login.ts';
 import { signOut } from '../auth/logout.ts';
 import type { PageNavigation } from '../auth/navigation.ts';
 import { peekSession, sessionEmail } from '../auth/storage.ts';
@@ -194,6 +195,7 @@ export function Workspace({
       },
       now: deps.now,
       signOut: () => void signOut(config, slug, deps),
+      reauthenticate: () => void reauthenticate(config, slug, `${deps.location.pathname}${deps.location.search}`, deps),
       modules: {
         loader: modules.loader,
         isolated: modules.isolated,

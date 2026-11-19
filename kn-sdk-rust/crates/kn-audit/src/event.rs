@@ -836,6 +836,8 @@ mod tests {
             provisioned: None,
             purpose: None,
             forced_change: false,
+            second_factor: None,
+            recovery_codes_left: None,
         };
         // The catalog's enum refuses this at the writer; the builder has no catalog schema.
         let event = AuditEvent::builder("sign-in.succeeded")

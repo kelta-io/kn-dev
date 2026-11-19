@@ -222,6 +222,19 @@ environment with kn-identity's declared names only (kn-identity v0.4.3), so they
 edge's `KN_EDGE_*` and `KN_SHELL_URL` (`78`): run them without the edge's values (the dev stack's
 `kn-bootstrap` service), not in `kn serve`'s container.
 
+`kn identity-mfa-rewrap` and `kn identity-mfa-reset --tenant <slug> --user <id>` are kn-identity's
+TOTP runners (spec p5/05 C5, C11 → Break-glass), parsed in `kn/src/identity_commands.rs` like the
+two above (`identity_mfa_runners_parse`). The rewrap reads `DATABASE_*`, `KELTA_ENCRYPTION_KEY` and
+`KELTA_ENCRYPTION_KEY_PREVIOUS` only, rewraps every seed a previous key sealed (one `TenantTx` per
+tenant, each factor under its user lock) and prints `rewrapped= current= unreadable=`; it exits
+`1` when a seed is unreadable. Run it before retiring a previous key (kn-core
+`docs/runbooks/field-keys.md`). The reset is the break-glass for a tenant whose only admin lost
+the factor: it needs kn-identity's serve environment, `KN_CORE_URL` included, does the same
+transaction as `DELETE I/mfa-factors/{id}`, writes `mfa.reset` with actor `operator` and prints the
+sessions it ended (exit `1`: the user has no factor). Neither prints a seed or a code. `kn serve`
+passes `KELTA_ENCRYPTION_KEY_PREVIOUS` to kn-identity as it does to core
+(`serve::tests::identity_reads_the_previous_key`).
+
 `kn`'s tests run on `postgres: true` databases (`kn_db::testing::TestDatabase`) and a NATS server
 in Docker (`kn_nats::testing::NatsServer`), like kn-core's. Test builds compile kn-identity's
 password hashing (`argon2`, `bcrypt`, …) at `opt-level = 3`, as kn-identity's workspace does.

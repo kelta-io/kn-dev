@@ -15,7 +15,7 @@ const MARKER_CONFIRM: &str = "marker-logout-request-0808";
 
 /// A capture of every tracing field from here on (see `full_flow_and_no_secret_reaches_tracing`
 /// for the second dispatcher).
-fn capture() -> (Captured, tracing::subscriber::DefaultGuard, tracing::Dispatch) {
+pub(crate) fn capture() -> (Captured, tracing::subscriber::DefaultGuard, tracing::Dispatch) {
     let captured = Captured::default();
     let subscriber = tracing_subscriber::registry().with(
         captured
@@ -27,7 +27,7 @@ fn capture() -> (Captured, tracing::subscriber::DefaultGuard, tracing::Dispatch)
     (captured, guard, second)
 }
 
-fn assert_clean(captured: &Captured, secrets: &[String]) {
+pub(crate) fn assert_clean(captured: &Captured, secrets: &[String]) {
     let lines = captured.0.lock().unwrap().clone();
     assert!(lines.len() > 5, "the capture saw the requests: {}", lines.len());
     // Every secret here is a long random or marker value; a short cookie value such as the

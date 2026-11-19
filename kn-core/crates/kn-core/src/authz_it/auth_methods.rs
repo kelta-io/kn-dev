@@ -702,3 +702,157 @@ async fn a_magic_link_method_serves_portal_users_only(pool: PgPoolOptions, conne
         .await;
     assert_eq!((status, code(&body)), (StatusCode::CONFLICT, LOCKOUT), "{body}");
 }
+
+/// Kn-dev spec p5/05 C2 rule 4a: with `required: profiles`, each name in `mfa.profiles` is a
+/// profile of the tenant, else `400 AUTH_METHOD_PROFILE_UNKNOWN` at its item with `meta.profile`.
+/// A known list is sorted on write.
+#[sqlx::test(migrations = false)]
+async fn an_unknown_mfa_profile_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let password = password_id(&h, &h.a).await;
+    // Sent in sorted order: the set is sorted before it is checked, so the pointer indexes it.
+    let mfa = json!({"mfa": {"required": "profiles", "profiles": ["Nobody", "System Administrator"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_PROFILE_UNKNOWN"),
+        "{body}"
+    );
+    let error = &body["errors"][0];
+    assert_eq!(
+        error["source"]["pointer"],
+        json!("/data/attributes/mfa/profiles/0"),
+        "{body}"
+    );
+    assert_eq!(error["meta"]["profile"], json!("Nobody"), "{body}");
+    // Tenant B's profile does not count for tenant A.
+    let (status, body) = h.post(&h.b, h.b.admin, "profiles", json!({"name": "Only In B"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mfa = json!({"mfa": {"required": "profiles", "profiles": ["Only In B"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_PROFILE_UNKNOWN"),
+        "{body}"
+    );
+
+    let (status, body) = h.post(&h.a, h.a.admin, "profiles", json!({"name": "Auditors"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let mfa = json!({"mfa": {"required": "profiles", "profiles": ["System Administrator", "Auditors"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["attributes"]["mfa"],
+        json!({"required": "profiles", "profiles": ["Auditors", "System Administrator"]}),
+        "sorted on write: {body}"
+    );
+}
+
+/// Kn-dev spec p5/05 C2 rule 4b, C3: `acceptAmr` is served only on an `oidc` method: on the
+/// `password` method it is `400 AUTH_METHOD_NOT_SERVED` at `/data/attributes/mfa/acceptAmr`.
+/// A single-factor value is refused by the schema.
+#[sqlx::test(migrations = false)]
+async fn accept_amr_is_refused_on_a_password_method(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let password = password_id(&h, &h.a).await;
+    let mfa = json!({"mfa": {"required": "always", "acceptAmr": ["otp"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "AUTH_METHOD_NOT_SERVED"),
+        "{body}"
+    );
+    assert_eq!(
+        body["errors"][0]["source"]["pointer"],
+        json!("/data/attributes/mfa/acceptAmr"),
+        "{body}"
+    );
+    let mfa = json!({"mfa": {"required": "always", "acceptAmr": ["pwd"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["errors"][0]["source"]["pointer"]
+            .as_str()
+            .is_some_and(|pointer| pointer.starts_with("/data/attributes/mfa")),
+        "{body}"
+    );
+    assert_eq!(
+        row(&h, &h.a, "password").await["attributes"]["mfa"],
+        json!({"required": "never"})
+    );
+}
+
+/// Kn-dev spec p5/05 C2: a profile a method's MFA rule names cannot be deleted: `409 IN_USE`
+/// naming the method; once the rule no longer names it, the delete passes.
+#[sqlx::test(migrations = false)]
+async fn a_profile_an_mfa_rule_names_cannot_be_deleted(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.post(&h.a, h.a.admin, "profiles", json!({"name": "Staff"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let profile = resource_id(&body);
+    let password = password_id(&h, &h.a).await;
+    let mfa = json!({"mfa": {"required": "profiles", "profiles": ["Staff"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.delete(&h.a, h.a.admin, "profiles", &profile).await;
+    assert_eq!((status, code(&body)), (StatusCode::CONFLICT, "IN_USE"), "{body}");
+    let dependant = &body["errors"][0]["meta"]["dependants"][0];
+    assert_eq!(
+        (&dependant["type"], &dependant["key"]),
+        (&json!("auth-methods"), &json!("password")),
+        "{body}"
+    );
+    let mfa = json!({"mfa": {"required": "never"}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = h.delete(&h.a, h.a.admin, "profiles", &profile).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+}
+
+/// Kn-dev spec p5/05 C2 (commit stage): a config plan that deletes a profile the MFA rule names
+/// is refused alone (`409 IN_USE` naming the method), and passes when the same plan also takes
+/// the profile out of the rule: the plan is judged on its end state.
+#[sqlx::test(migrations = false)]
+async fn a_profile_delete_with_the_rule_change_in_one_apply_passes(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (status, body) = h.post(&h.a, h.a.admin, "profiles", json!({"name": "Staff"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let password = password_id(&h, &h.a).await;
+    let mfa = json!({"mfa": {"required": "profiles", "profiles": ["Staff"]}});
+    let (status, body) = h.patch(&h.a, h.a.admin, TYPE, &password, mfa).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let method = item_path(TYPE, "password");
+    let staff = item_path("profiles", "Staff");
+
+    let mut alone = h.tree(&h.a).await.authored();
+    alone.remove(&staff);
+    let (status, refused) = h.plan(&h.a, h.a.admin, &alone, json!({})).await;
+    assert_eq!((status, code(&refused)), (StatusCode::CONFLICT, "IN_USE"), "{refused}");
+    let meta = &refused["errors"][0]["meta"];
+    assert_eq!(meta["item"], json!({"type": "profiles", "key": "Staff"}), "{refused}");
+    assert_eq!(
+        meta["dependants"],
+        json!([{"type": "auth-methods", "key": "password"}]),
+        "{refused}"
+    );
+
+    let mut both = h.tree(&h.a).await.authored();
+    both.remove(&staff);
+    both.edit(&method, |item| item["mfa"] = json!({"required": "never"}));
+    let (status, plan) = h.plan(&h.a, h.a.admin, &both, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{plan}");
+    let steps = plan["data"]["attributes"]["steps"].as_array().unwrap();
+    assert!(steps.iter().all(|s| s["blocked"] != json!(true)), "{plan}");
+    let (status, applied) = h
+        .apply(&h.a, h.a.admin, &both, &plan, json!({"allowDestructive": true}))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{applied}");
+    assert_eq!(
+        row(&h, &h.a, "password").await["attributes"]["mfa"],
+        json!({"required": "never"})
+    );
+    let path = format!("{}?filter[name]=Staff", api_path(&h.a, "profiles"));
+    let (status, body) = h.get(&path, &h.a, h.a.admin).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"], json!([]), "{body}");
+}

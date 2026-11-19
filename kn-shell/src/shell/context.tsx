@@ -63,6 +63,8 @@ export interface ShellValue {
   readonly exitSafeMode: () => void;
   readonly now: () => number;
   readonly signOut: () => void;
+  /** A step-up: signs in again with `prompt=login` and comes back to this page (kn-dev spec p5/05 C13). */
+  readonly reauthenticate: () => void;
   /**
    * The module bundles of the tenant's manifest (kn-dev spec p4/08 C9, C10): the loader, a manifest
    * re-read and a page reload for a node's Retry. Absent: no module code resolves (tests, safe mode).

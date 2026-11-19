@@ -2,7 +2,9 @@
 # CONTRACT (ROADMAP Guiding rule 1): relying parties, the CLI and the SPA depend on it; a change
 # needs Craig. Marked "Not external contract" below: the refresh cookie of a client with
 # `refreshTokenCookie`, the forced-change form post `/{slug}/change-password` and the sign-out
-# confirmation's form post `/{slug}/connect/logout/confirm`.
+# confirmation's form post `/{slug}/connect/logout/confirm` and the MFA pages' form posts
+# `/{slug}/mfa/{challenge,recovery,enrol,continue,cancel}` (kn-dev spec p5/05). The ID token's `amr`
+# (p5/05 C18) is external contract.
 #
 # Each tenant has its own issuer `I = {KELTA_AUTH_ISSUER_URI}/{slug}`. The paths below are
 # relative to the issuer base: the edge strips the base's path and kn-identity serves
@@ -502,6 +504,129 @@ paths:
         '200': { description: "The form again with one failure message (HTML, `no-store`, CSP with `form-action 'self'` and the origin of the ticket's `redirect_uri`)." }
         '400': { description: 'The "Sign-in error" page: a browser the ticket is not bound to, or a restart URL that fails the check.' }
         '503': { description: "Unavailable (hashing queue full, with `Retry-After: 1`; KV, the database or core down)." }
+  /{slug}/mfa/challenge:
+    post:
+      operationId: mfaChallenge
+      description: |
+        Not external contract (kn-dev spec p5/05 C6, C7). The challenge page's form: the sign-in post
+        (`I/login`, or a federated callback) answers it, bound to a single-use MFA ticket
+        (`mfa_request`) and the browser's cookie, when the method's rule (C4) and an enrolled factor
+        ask for a second factor. An unknown, expired, other-tenant or taken ticket, or a cookie that is
+        not its binding, is the "Sign-in error" page (`400`), nothing checked or counted. A locked
+        factor answers the page with the lock text, not counted. A wrong or replayed code counts and
+        answers the page again (or the lock text at `identity.mfa.max-failures`). A correct code
+        completes the sign-in after the C6 re-checks. The body is never logged.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [mfa_request, code]
+              properties:
+                mfa_request: { type: string, description: "The MFA ticket. A secret: never logged." }
+                code: { type: string, description: "The 6-digit TOTP code. A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "Signed in: to `redirect_uri` with `code`, `state` and `iss`, setting the tenant's session cookie; or the forced change form's flow when the ticket says `then: change`." }
+        '200': { description: "The page again with one message, the sign-in form after a change meanwhile, or the forced change form (HTML, `no-store`)." }
+        '400': { description: 'The "Sign-in error" page: a ticket that is unknown, expired, taken or of another tenant, or a browser it is not bound to.' }
+        '503': { description: "Unavailable (KV, the database or core down)." }
+  /{slug}/mfa/recovery:
+    post:
+      operationId: mfaRecovery
+      description: |
+        Not external contract (kn-dev spec p5/05 C7). As `I/mfa/challenge` with a recovery code in
+        place of the TOTP code: normalized (Crockford), 10 characters, used once. The body is never
+        logged.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [mfa_request, recovery_code]
+              properties:
+                mfa_request: { type: string, description: "The MFA ticket. A secret: never logged." }
+                recovery_code: { type: string, description: "A recovery code. A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "As `I/mfa/challenge`." }
+        '200': { description: "As `I/mfa/challenge`." }
+        '400': { description: "As `I/mfa/challenge`." }
+        '503': { description: "As `I/mfa/challenge`." }
+  /{slug}/mfa/enrol:
+    post:
+      operationId: mfaEnrol
+      description: |
+        Not external contract (kn-dev spec p5/05 C8). The enrolment page's form, for a user the rule
+        requires and who has no factor: the code checked against the ticket's seed. A wrong code
+        answers the page again (the same seed), and `identity.mfa.max-failures` of them take the
+        ticket ("Sign-in error" page). A correct code stores the factor and its recovery codes,
+        stages `user.mfa_enrolled`, audits `mfa.enrolled` and answers the recovery codes page, with
+        a form to `I/mfa/continue`. The body is never logged.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [mfa_request, code]
+              properties:
+                mfa_request: { type: string, description: "The MFA ticket. A secret: never logged." }
+                code: { type: string, description: "The 6-digit TOTP code. A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '200': { description: "The recovery codes page, or the enrolment page again with one message (HTML, `no-store`)." }
+        '400': { description: 'The "Sign-in error" page, as `I/mfa/challenge`, or "Too many failed attempts. Sign in again."' }
+        '503': { description: "Unavailable (KV, the database or core down)." }
+  /{slug}/mfa/continue:
+    post:
+      operationId: mfaContinue
+      description: |
+        Not external contract (kn-dev spec p5/05 C8). The recovery codes page's form: completes the
+        sign-in after an enrolment (C6), `secondFactor: enrolled`. Its ticket holds no secret.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [mfa_request]
+              properties:
+                mfa_request: { type: string, description: "The continuation ticket. A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "As `I/mfa/challenge`." }
+        '200': { description: "The sign-in form after a change meanwhile, or the forced change form (HTML, `no-store`)." }
+        '400': { description: "As `I/mfa/challenge`." }
+        '503': { description: "As `I/mfa/challenge`." }
+  /{slug}/mfa/cancel:
+    post:
+      operationId: mfaCancel
+      description: |
+        Not external contract (kn-dev spec p5/05 C6). Every MFA page's Cancel button: takes the
+        ticket (after the binding check) and answers `303` to the ticket's authorization request,
+        which shows the sign-in form. A later code on the same ticket is refused.
+      parameters: [{ $ref: '#/components/parameters/slug' }]
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [mfa_request]
+              properties:
+                mfa_request: { type: string, description: "The MFA or continuation ticket. A secret: never logged." }
+      responses:
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '303': { description: "To the ticket's authorization request (`I/oauth2/authorize?…`)." }
+        '400': { description: "As `I/mfa/challenge`." }
+        '503': { description: "Unavailable (KV or the database down)." }
   /{slug}/userinfo:
     get:
       operationId: userinfo
@@ -660,7 +785,7 @@ components:
           revocation_endpoint_auth_methods_supported: [client_secret_basic, client_secret_post, none]
           code_challenge_methods_supported: [S256]
           scopes_supported: [openid, profile, email, api]
-          claims_supported: [iss, sub, aud, exp, iat, auth_time, nonce, acr, azp, at_hash, sid, email, email_verified, name, given_name, family_name, preferred_username, updated_at, tenant_id, profile_id, profile_name, user_type]
+          claims_supported: [iss, sub, aud, exp, iat, auth_time, nonce, acr, amr, azp, at_hash, sid, email, email_verified, name, given_name, family_name, preferred_username, updated_at, tenant_id, profile_id, profile_name, user_type]
           acr_values_supported: [password]
           claims_parameter_supported: false
           request_parameter_supported: false
@@ -751,6 +876,17 @@ components:
         at_hash: { type: string }
         sid: { type: string, format: uuid, description: "The session's public id; absent for direct login." }
         acr: { const: password, description: "Only when `acr_values` asked for `password`." }
+        amr:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: string, enum: [pwd, otp, mfa, face, fpt, hwk, iris, mca, retina, sc, sms, swk, tel, vbm] }
+          description: |
+            RFC 8176 values of the session (kn-dev spec p5/05 C18), in this order, without duplicates:
+            `pwd` for a password sign-in (nothing for `oidc` or a magic link); then `otp` and `mfa`
+            for a TOTP code or an enrolment, `mfa` for a recovery code, or for a provider's second
+            factor the provider's values that matched the method's `acceptAmr`, and `mfa`. Absent when
+            empty. A refresh keeps the session's value. The access token's `amr` is unchanged.
         iat: { type: integer }
         exp: { type: integer }
         jti: { type: string, format: uuid }

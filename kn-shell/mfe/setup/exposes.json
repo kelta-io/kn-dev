@@ -29,6 +29,11 @@
     "entry": "src/core/actions.ts",
     "export": "userUnlockAction"
   },
+  "core.users.mfa": {
+    "kind": "action",
+    "entry": "src/core/actions.ts",
+    "export": "userMfaAction"
+  },
   "core.connected-apps.secrets": {
     "kind": "action",
     "entry": "src/core/actions.ts",
@@ -88,6 +93,11 @@
     "kind": "block",
     "entry": "src/blocks/index.ts",
     "export": "configEditorBlock"
+  },
+  "core.auth-methods.mfa-rule": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "mfaRuleBlock"
   },
   "kn.config-audit": {
     "kind": "block",

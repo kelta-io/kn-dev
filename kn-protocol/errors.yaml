@@ -302,7 +302,7 @@ codes:
     title: Conflict
     detail: "<type> '<key>' is used by <type> '<key>', …; change or delete them first"
     since: p2/05
-    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed."
+    description: "A delete of a config item that other config items still use (kn-dev spec p2/08 G2; spec p2/05 D8): an item outside the delete's cascade set has a `restrict` reference into it. Nothing is deleted, and `?confirmDestructive=true` does not override it. The detail names at most five dependants, then `and <n> more`; `meta.dependants` lists the first 50 as `{type, key, path}` sorted by (type, key, path), `path` the JSON pointer of the reference in the dependant's item form, and `meta.dependantCount` counts all of them. Examples: a collection a field of another collection looks up, a tenant field type that fields have (`fields.fieldType`), a field a collection's `uniqueConstraints` names. Also a rename of an item that by-key references name (G4): `<type> '<key>' is used by <type> '<key>', … by key; change them first`, with the same meta. (kn-dev spec p3/14 C3) Also a `credentials` write, while an active webhook flow names the credential in `trigger.config.secret`, that deactivates it, clears its secret (`secret: null`) or changes its `properties.flow`, with the same meta naming the flows; replacing the secret is allowed. (kn-dev spec p5/05 C2) Also a `profiles` delete while an `auth-methods` row names the profile in `profiles` or `mfa.profiles`: `meta.dependants` names the methods as `{type: \"auth-methods\", key: <name>, path}`; judged on the end state of the transaction, so a config apply that removes the name from the rule and deletes the profile passes, and a config plan that would leave the reference shows the step `blocked`."
   - code: COLUMN_NAME_CONFLICT
     status: 400
     title: Validation Error
@@ -359,6 +359,12 @@ codes:
     detail: "Insufficient permissions: <permission> required"
     since: p1/10
     description: "The route check refused the caller (`Insufficient permissions: <permission> required`, or `Access denied` for a forbid or an evaluation diagnostic), or a disallowed CORS origin (`Invalid CORS request`) (spec p1/10 Route check, CORS). On a record route, core's permission hook refuses a caller who holds none of the collection's `readPermission` or `writePermission` (`Insufficient permissions for <action> on <collection>`, `<action>` one of `read`, `create`, `edit`, `delete`), before the body is read; an access hook or a body permission stage may refuse with its own detail (spec p1/08 Q9, C34). (spec p2/01) The route policy `pat-no-credential-issuance` refuses a route tagged `credential-issuance` (a token or claim-link mint) to a caller signed in with a PAT, detail `Access denied`. kn-core's token routes: `Personal access tokens are turned off` (`pat.self-service-enabled` false, self-service mint), `Insufficient permissions: MANAGE_USERS required` (the admin token routes), `Platform admins are managed by platform admins` (a grant holder's tokens, by anyone but a platform admin) and `Service principals cannot hold personal access tokens`. (spec p2/04) A built-in profile (`isSystem`) refuses a rename, a description change, a delete and any change to its system grants through the API: `Profile '<name>' is built in: its name, description and system permissions cannot be changed`, or `Profile '<name>' is built in and cannot be deleted`. (kn-dev spec p2/24) Field security, on every record route: a query naming a hidden field in `filter`, `sort`, `groupBy`, a measure or `include` answers one error per offending parameter with `source.parameter` and no value; a write sending a restricted field answers one error per sent path with `source.pointer` (`/data/attributes/<f>` or `/data/relationships/<f>`), sorted, detail `Insufficient permissions for <action> on <collection>`, whatever the value sent, and nothing commits. A required field without a default the caller may not write refuses a create with no pointer. A write a hook would answer from a hidden field refuses with no pointer. `If-Match` from a caller who cannot read `updatedAt` answers with `source.header` `If-Match`. A caller without collection READ gets this same refusal for any sent name outside its writable set, unknown names included. (kn-dev spec p2/25) A delete that cannot cascade whole answers `Insufficient permissions for delete on <root collection>`, naming no child, no id and no count."
+  - code: REAUTHENTICATION_REQUIRED
+    status: 403
+    title: Forbidden
+    detail: "Sign in again to do this"
+    since: p5/05
+    description: "kn-identity's `DELETE I/mfa-factors/{id}` (the MFA reset, kn-dev spec p5/05 C11) by a caller whose session signed in longer ago than `identity.mfa.reset-max-auth-age-seconds` (the session's `auth_time`, read through the token's grant). `meta.maxAuthAge` is that setting, in seconds. A client signs the caller in again (`prompt=login`) and retries."
   - code: NOT_FOUND
     status: 404
     title: Not Found
@@ -593,7 +599,7 @@ codes:
     title: Bad Request
     detail: "No sign-in method serves this value in this release"
     since: p5/02
-    description: "An `auth-methods` write whose `userTypes` holds a user type no release serves (`source.pointer` `/data/attributes/userTypes/<i>`), or whose `mfa.required` is a rule no release serves (`/data/attributes/mfa/required`), kn-dev spec p5/02 C2. p5/02 serves `INTERNAL` and `never`; later slices widen the set."
+    description: "An `auth-methods` write whose `userTypes` holds a user type no release serves (`source.pointer` `/data/attributes/userTypes/<i>`), or whose `mfa.required` is a rule no release serves (`/data/attributes/mfa/required`), kn-dev spec p5/02 C2. p5/02 serves `INTERNAL` and `never`; later slices widen the set (p5/05 serves `always` and `profiles`). (kn-dev spec p5/05 C3) Also `mfa.acceptAmr` on a method whose kind is not `oidc` (`/data/attributes/mfa/acceptAmr`)."
   - code: MAGIC_LINK_NOT_OFFERED
     status: 409
     title: Conflict
@@ -629,7 +635,7 @@ codes:
     title: Bad Request
     detail: "No profile has this name"
     since: p5/06
-    description: "An `auth-methods` write whose `profiles` names a profile the tenant does not have, kn-dev spec p5/06 C15. `source.pointer` is `/data/attributes/profiles/<i>`."
+    description: "An `auth-methods` write whose `profiles` names a profile the tenant does not have, kn-dev spec p5/06 C15. `source.pointer` is `/data/attributes/profiles/<i>`. (kn-dev spec p5/05 C2) Also an `auth-methods` write whose `mfa.profiles` (with `mfa.required` `profiles`) names one: `source.pointer` is `/data/attributes/mfa/profiles/<i>` and `meta.profile` is the name."
   - code: OIDC_PROVIDER_ISSUER_INVALID
     status: 400
     title: Bad Request
@@ -1682,6 +1688,12 @@ meta:
   - key: dependantCount
     since: p2/08
     description: The number of those items (`IN_USE`).
+  - key: profile
+    since: p5/05
+    description: "The profile name an `auth-methods` rule names that the tenant does not have (`AUTH_METHOD_PROFILE_UNKNOWN` at `/data/attributes/mfa/profiles/<i>`, kn-dev spec p5/05 C2)."
+  - key: maxAuthAge
+    since: p5/05
+    description: "The most seconds since the caller's sign-in a step-up route accepts (`REAUTHENTICATION_REQUIRED`, kn-dev spec p5/05 C11)."
   - key: setting
     since: p1/04
     description: The setting key a settings error is about, or the setting that holds the limit of a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error.

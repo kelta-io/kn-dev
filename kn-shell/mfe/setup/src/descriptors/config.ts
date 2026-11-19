@@ -25,7 +25,7 @@ const TABLE_A11Y: ComponentDescriptor['a11y'] = {
 /** `kn.config-editor`: the list, form and history of any config type (spec p2/19 R1–R6, R12). */
 export const configEditorDescriptor: ComponentDescriptor = {
   ...COMMON,
-  version: '1.1.0',
+  version: '1.2.0',
   key: 'kn.config-editor',
   icon: 'settings',
   displayName: 'Config editor',
@@ -76,6 +76,17 @@ export const configEditorDescriptor: ComponentDescriptor = {
         items: { type: 'string' },
         uniqueItems: true,
         'x-kn-order': 7,
+      },
+      fieldEditors: {
+        type: 'object',
+        title: 'Field editors',
+        description:
+          "Per field, the component that edits it in place of its generic control, such as a sign-in method's MFA rule.",
+        additionalProperties: {
+          type: 'string',
+          'x-kn-ref': { type: COMPONENTS, by: 'key', scope: 'tenant', onDelete: 'restrict' },
+        },
+        'x-kn-order': 8,
       },
     },
     required: ['configType', 'listRoute', 'recordRoute'],

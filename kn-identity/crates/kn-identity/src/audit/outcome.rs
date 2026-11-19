@@ -44,6 +44,8 @@ pub enum Reason {
     Throttled,
     /// A magic-link redeem whose landing cookie does not match its `csrf` (kn-dev spec p5/10).
     MagicLinkInvalid,
+    /// A magic link of a user with a second factor (kn-dev spec p5/05 C1).
+    MfaRequired,
 }
 
 impl Reason {
@@ -58,6 +60,7 @@ impl Reason {
             Self::MethodNotOffered => "method-not-offered",
             Self::Throttled => "throttled",
             Self::MagicLinkInvalid => "magic-link-invalid",
+            Self::MfaRequired => "mfa-required",
         }
     }
 }

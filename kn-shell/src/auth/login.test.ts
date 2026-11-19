@@ -11,7 +11,14 @@ import {
   SLUG,
 } from '../testing/fakes.ts';
 import { justLoggedOutKey, loginAttemptsKey, returnToKey, transactionKey } from './keys.ts';
-import { loginErrorMessageKey, loginMode, rememberReturnPath, type SignInDeps, startSignIn } from './login.ts';
+import {
+  loginErrorMessageKey,
+  loginMode,
+  reauthenticate,
+  rememberReturnPath,
+  type SignInDeps,
+  startSignIn,
+} from './login.ts';
 import { readTransaction } from './transaction.ts';
 
 function deps(routes = discoveryRoute(), now = 1_000_000) {
@@ -78,6 +85,15 @@ describe('the login page and the authorization request', () => {
     sessionStorage.setItem(justLoggedOutKey(SLUG), 'true');
     await startSignIn(CONFIG, SLUG, 'manual', d);
     expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.get('prompt')).toBe('login');
+  });
+
+  it('a step-up asks for prompt=login and comes back to the page (kn-dev spec p5/05 C13)', async () => {
+    const { deps: d, navigation, sessionStorage } = deps();
+    await expect(reauthenticate(CONFIG, SLUG, `/${SLUG}/setup/users/u1?tab=2`, d)).resolves.toEqual({
+      kind: 'redirected',
+    });
+    expect(new URL(navigation.moves[0]?.[1] ?? '').searchParams.get('prompt')).toBe('login');
+    expect(readTransaction(sessionStorage, SLUG)?.returnTo).toBe(`/${SLUG}/setup/users/u1?tab=2`);
   });
 
   it('the transaction names its slug and issuer', async () => {
