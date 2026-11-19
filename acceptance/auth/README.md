@@ -19,14 +19,17 @@ refusal; added 2026-11-17) and p5/07 (26, `tests/jit-provisioning.spec.ts`: the 
 `PENDING_ACTIVATION`, reapply at each sign-in and their audit; added 2026-11-17) and p5/10 (34,
 `tests/portal-sign-in.spec.ts`: portal users through the users API, the portal invite, the
 `magic-link` method on the one sign-in page, the request, the landing and the redemption of a mailed
-link, and the portal home; added 2026-11-17, from its reviewed spec) typecheck and list.
+link, and the portal home; added 2026-11-17, from its reviewed spec) and p5/03 (33,
+`tests/password-recovery.spec.ts`: the "Forgot password?" link and request, the mailed reset link on
+the claim page, what a reset ends, the verification command, its mailed link and landing, and the
+user's `emailVerifiedAt`; added 2026-11-18, from its reviewed spec) typecheck and list.
 p5/02 is building (2026-11-15: code PRs open, nothing released or pinned), and so is p5/01 (2026-11-16:
 its code is on `feature/p5-01-delegated-tokens`, one monorepo PR); no case of this suite
 had run against a stack before p5/06. p5/06's 51 cases ran on a local all-in-one Phase 5 test stack (2026-11-17): 50 passed, and `a grant holder never signs in by federation` skipped (no `GRANT_HOLDER_EMAIL`; kn-identity's `it::federation::a_grant_given_after_the_link_refuses_the_link` covers the rule).
 
 This suite has its own helpers (`support/auth.ts` for p5/04; `support/sign-in.ts` for p5/02; `support/api.ts`,
 `support/delegation.ts` and `support/test.ts` for p5/01; `support/issuer.ts` and
-`support/connected-apps.ts` for p5/08; `support/portal.ts` for p5/10). It never imports another suite's
+`support/connected-apps.ts` for p5/08; `support/portal.ts` for p5/10; `support/recovery.ts` for p5/03). It never imports another suite's
 Playwright helpers: they import `@playwright/test` from that suite's `node_modules`, and a second
 copy of it fails at load time. p5/01 imports only framework-free files of `acceptance/modules`: the
 module fixture `support/module-fixture.mjs` (a worker fixture in `support/test.ts`) and the
@@ -44,7 +47,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `KN_PHASE`, `KN_SLICES` | which slices the stack has built (`KN_PHASE=5 KN_SLICES=p5/04`) |
 | `SETTLE_MS` | optional: how long a settings change takes to reach every replica (default 2000) |
 | `AUTH_INSECURE_TLS=1` | optional: accept the stack's self-signed certificate |
-| `MEMBER_TOKEN` | optional (p5/01, p5/08): a Standard User's access token (no `MANAGE_CONNECTED_APPS`); `the delegated token reaches only what the caller may do` and `a member without MANAGE_CONNECTED_APPS cannot create an app` skip without it |
+| `MEMBER_TOKEN` | optional (p5/01, p5/08, p5/03): a Standard User's access token (no `MANAGE_CONNECTED_APPS`, no `MANAGE_USERS`); `the delegated token reaches only what the caller may do`, `a member without MANAGE_CONNECTED_APPS cannot create an app` and `only the user or a manager may ask` skip without it |
 | `OIDC_USERNAME`, `OIDC_PASSWORD` | p5/08: tenant A's admin, for the code-flow cases (`API_TOKEN` is that admin's session token, holding `MANAGE_CONNECTED_APPS`) |
 | `DELEGATE_TOKEN` | optional (p5/08): a session token of a tenant A user who holds `MANAGE_CONNECTED_APPS` and no grant on the cases' scratch collections (the grant-bound cases) |
 | `TENANT_B_ISSUER`, `TENANT_B_TOKEN` | optional (p5/08): tenant B's issuer and its admin's session token (the cross-tenant cases) |
@@ -58,7 +61,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | p5/06: Keycloak's master-realm admin (the test overlay's local-only literals); every p5/06 case skips without them |
 | `GRANT_HOLDER_EMAIL` | optional (p5/06): the email of a tenant A user with a platform-admin grant and a password; the grant-holder link case skips without it |
 | `PLATFORM_TOKEN` | optional (p5/07): the seat-limit case sets tenant A's protected `quota.max-users` through `…/admin/tenants/{id}/setting-values` and skips without it |
-| `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10): every portal case reads the mailed sign-in link from it and fails without it |
+| `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10, p5/03): every portal case reads the mailed sign-in link from it, and every p5/03 case its mailed reset or verification link, and fails without it |
 | `PLATFORM_TOKEN` | optional (p5/10): the portal seat-limit case sets tenant A's protected `quota.max-portal-users` and skips without it |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
@@ -108,6 +111,8 @@ publish Keycloak elsewhere (`KN_DEV_KEYCLOAK_PORT=8445`, `KEYCLOAK_URL=https://l
 | `tests/jit-provisioning.spec.ts` | Playwright `request` spec (p5/07) | R1–R6, R9, C1–C3, C5, C7–C14 |
 | `support/portal.ts` | p5/10: the mailed sign-in links (Mailpit), the `magic-link` method, portal users, the invite command, the portal seat limit, the request, the landing and the redemption, the manifest's home | — |
 | `tests/portal-sign-in.spec.ts` | Playwright `request` spec (p5/10) | R1–R13, C1, C2, C4–C9, C11–C13, C15–C17 |
+| `support/recovery.ts` | p5/03: the mailed reset and verification links (Mailpit), the forgot-password request, the claim page's reset, the verification landing and command, `emailVerifiedAt`, userinfo | — |
+| `tests/password-recovery.spec.ts` | Playwright `request` spec (p5/03) | R1–R9, R11–R13, C2–C13, C15 |
 
 ## Inventory rows
 
@@ -125,6 +130,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/oidc-federation.spec.ts` | `identity.oidc-federation` |
 | `tests/jit-provisioning.spec.ts` | `identity.jit-provisioning` |
 | `tests/portal-sign-in.spec.ts` | `core.identity-data.portal-users`, `identity.magic-link-login` |
+| `tests/password-recovery.spec.ts` | `identity.forgot-password`, `identity.email-verification` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which
