@@ -318,6 +318,9 @@ jobs:
     if: needs.changes.outputs.rust_tests == 'true'
     runs-on: kelta-large
     timeout-minutes: 50
+    outputs:
+      archive: ${{ steps.store.outputs.archive }}
+      sha256: ${{ steps.store.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v7
         timeout-minutes: 5
@@ -338,7 +341,36 @@ jobs:
           # shellcheck disable=SC2086
           cargo nextest archive --locked $PACKAGES --archive-file "$RUNNER_TEMP/nextest.tar.zst"
           du -h "$RUNNER_TEMP/nextest.tar.zst" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The archive (~1.5 GB) goes to the CI bucket on the runners' own network: a dozen shards
+      # pulling it from the artifact store at once saturate the homelab's internet link (~4 min
+      # a shard). Keys are dated and kept 3 days, so "Re-run failed jobs" still finds it; each
+      # build sweeps older ones. No bucket (a fork, Dependabot) or a failed upload: the artifact.
+      - name: Archive to the CI bucket
+        id: store
+        timeout-minutes: 10
+        env:
+          CI_BLOB_ENDPOINT: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+          CI_BLOB_KEY_ID: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          file="$RUNNER_TEMP/nextest.tar.zst"
+          sum=$(sha256sum "$file" | cut -d' ' -f1)
+          echo "sha256=$sum" >> "$GITHUB_OUTPUT"
+          if [ -z "$CI_BLOB_KEY_ID" ] || [ -z "$CI_BLOB_SECRET" ] || [ -z "$CI_BLOB_ENDPOINT" ]; then
+            echo "No CI bucket: the shards take the archive from the artifact store."
+            exit 0
+          fi
+          key="nextest/$(date -u +%F)/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${sum:0:16}.tar.zst"
+          if .github/scripts/ci-blob.sh put "$key" "$file"; then
+            echo "archive=$key" >> "$GITHUB_OUTPUT"
+            echo "Archive in the CI bucket: \`$key\`" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::CI bucket upload failed: the shards take the archive from the artifact store."
+          fi
+          .github/scripts/ci-blob.sh sweep nextest/ 3 || echo "::warning::Sweeping old archives failed."
       - uses: actions/upload-artifact@v7
+        if: steps.store.outputs.archive == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
@@ -403,7 +435,21 @@ jobs:
           sccache-key-id: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
           sccache-secret: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
           sccache-endpoint: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+      - name: Test archive (CI bucket)
+        if: needs.rust-build.outputs.archive != ''
+        timeout-minutes: 10
+        env:
+          CI_BLOB_ENDPOINT: ${{ vars.KN_CI_SCCACHE_ENDPOINT }}
+          CI_BLOB_KEY_ID: ${{ secrets.KN_SCCACHE_ACCESS_KEY_ID }}
+          CI_BLOB_SECRET: ${{ secrets.KN_SCCACHE_SECRET_ACCESS_KEY }}
+          ARCHIVE: ${{ needs.rust-build.outputs.archive }}
+          SHA256: ${{ needs.rust-build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          .github/scripts/ci-blob.sh get "$ARCHIVE" "$RUNNER_TEMP/nextest.tar.zst"
+          echo "$SHA256  $RUNNER_TEMP/nextest.tar.zst" | sha256sum --check --strict -
       - uses: actions/download-artifact@v7
+        if: needs.rust-build.outputs.archive == ''
         timeout-minutes: 10
         with:
           name: nextest-archive
