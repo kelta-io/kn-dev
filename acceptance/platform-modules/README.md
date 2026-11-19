@@ -7,7 +7,7 @@ the CLI's API-level cases. Kelta Next only. Every case is declared with `forSlic
 until the stack under test has built that slice.
 
 **Status (2026-11-17):** new with spec p5/17; slice p5/17 is built (its LGTM backends are in both
-Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/19's and p5/20's cases
+Phase 5 test overlays, `compose/lgtm.yaml`); slices p5/12's, p5/13's, p5/14's, p5/18's, p5/19's and p5/20's cases
 were written with their specs. Slice p5/12 is built: its relay stand-in is in the all-in-one Phase 5
 test stack (`compose/mailpit-relay.yaml`) and `../gate/env.sh kn-platform-modules` gives its cases
 their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11-18): kn-mcp is composed into `kn`, and `../gate/fixtures.sh` installs it on tenant A from `KN_PHASE=5` (on a split stack only once its image is pinned); its cases have not run in a gate. The suite is in no gate list: slice p5/23 adds it to
@@ -16,6 +16,7 @@ their variables; its cases have not run in a gate. Slice p5/14 is built (2026-11
 | File | Spec |
 |---|---|
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
+| `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
 | `tests/tenant-relay-ui.spec.ts` | p5/12: the relay page and its test send, in a browser (2 cases) |
 | `tests/suppression.spec.ts` | [p5/13](../../specs/p5/13-suppression-unsubscribe-feedback.md) §6: the suppression list, the `SUPPRESSED` status and RFC 8058 one-click unsubscribe (16 cases) |
@@ -43,7 +44,7 @@ documents:
   its test-only login, and optionally `RELAY_HOST`, `RELAY_PORT`, `RELAY_BLOCKED_HOST` and
   `MAIL_TIMEOUT_MS`. A case fails without a required variable, never skips.
 
-The observability cases (spec p5/17) also read, as
+The observability cases (spec p5/17) and the metrics cases (spec p5/18, [`support/metrics.ts`](support/metrics.ts): they wait up to 150 s for span metrics, and set `observability.metrics.query-url` in the backend case) also read, as
 [`support/observability.ts`](support/observability.ts) documents:
 
 - `TENANT_B_BASE_URL` and `TENANT_B_TOKEN` (a second tenant's admin): the cross-tenant cases skip
@@ -126,6 +127,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 | Test | Inventory rows |
 |---|---|
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
+| `tests/metrics.spec.ts` | `observability.metrics-api`, `observability.overview`, `observability.endpoint-performance`, `observability.error-dashboard`, `observability.settings` |
 | `tests/suppression.spec.ts` | `notify.suppression-unsubscribe` |
 | `tests/ses-feedback.spec.ts` | `notify.ses-feedback`, `notify.suppression-unsubscribe` |
 | `tests/cli.spec.ts` | `cli.auth-profiles`, `cli.distribution` |

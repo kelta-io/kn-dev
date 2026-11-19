@@ -131,7 +131,7 @@ test.describe('P5.17 request log', forSlice('p5/17'), () => {
 
   test('an unknown parameter is refused', async ({ request }) => {
     const unknown = await listRequests(request, admin, { 'filter[tenant]': 'x' });
-    expectParameterError(unknown, 400, 'INVALID_QUERY_PARAMETER', 'filter[tenant]');
+    expectParameterError(unknown, 400, 'INVALID_QUERY', 'filter[tenant]');
     const sort = await listRequests(request, admin, { sort: 'startedAt' });
     expect(sort.status, show(sort)).toBe(400);
   });
