@@ -99,7 +99,7 @@ All of it green twice in a row on **both** topologies, from fresh volumes, on on
 | 20 | kn-cli configuration commands: `kelta config <type> list`, `get`, `schema`, `apply` and `delete`, generated from the config-type list and schemas at run time. Every write is a plan and an apply through the engine's new items form (one-item trees the server places, and merge deletes), which slice 15 reuses. Whole trees stay `kn config` (spec D1: one tree client, no `kelta metadata`). | kn-cli, kn-core, kn-protocol, kn-dev | `cli.schema-commands`, `cli.ui-commands`, `cli.metadata-commands` | 19 | [✅ Built](20-cli-config-commands.md) ([#652](https://github.com/kelta-io/kn-dev/pull/652)) |
 | 21 | kn-cli records, flows and admin commands: records (from collection schemas), flow runs, users and invites, tokens, quotas, tenants (platform admin) and audit, all as API calls. | kn-cli, kn-dev | `cli.record-commands`, `cli.flow-commands`, `cli.admin-commands` | 19 | [✅ Built](21-cli-records-flows-admin.md) ([#654](https://github.com/kelta-io/kn-dev/pull/654)) |
 | 22 | kn-cli agent ergonomics. A command manifest with examples, and `docs`. `mcp install` writes a client's config for the tenant's kn-mcp. `mcp serve` is a stdio proxy to kn-mcp. `sdk types` runs `@kn/sdk/codegen` with the CLI's session (spec p2/10). The created-token dialog's "use with" snippet (spec p2/01). | kn-cli, kn-shell, kn-protocol, kn-dev | `cli.agent-ergonomics` | 14, 20 | [✅ Built](22-cli-agent-ergonomics.md) ([#678](https://github.com/kelta-io/kn-dev/pull/678)) |
-| 23 | Gate run: `acceptance/gate/p5.yaml`, the Phase 1–5 suites on both topologies, twice in a row. Parity report v5. kn-mcp, kn-observability, Keycloak and the telemetry backends in the gate stacks. The OIDF plans, `kn-conformance` and the CLI and MCP smoke probes. | kn-dev | — | all | ⚪ not specced |
+| 23 | Gate run: `acceptance/gate/p5.yaml`, the Phase 1–5 suites on both topologies, twice in a row. Parity report v5. kn-mcp, kn-observability, Keycloak and the telemetry backends in the gate stacks. The OIDF plans, `kn-conformance` and the CLI and MCP smoke probes. | kn-dev | — | all | [🟡 Spec drafted](23-gate-run.md) (2026-11-19; Q1–Q3 for Craig) |
 
 **Security slices:** 01–11. They touch rule 10 paths: kn-identity, kn-edge, kn-core's authz and
 module-host paths, and kn-shell `src/auth/**`. Each spec gets the reviewer bot before Craig's
@@ -308,19 +308,22 @@ is new:
 - **Later-phase cases by rule** (Craig, 2026-11-02): a case tagged `forSlice('p6/…')` or later is
   out of the Phase 5 gate.
 - **The stacks**: Phase 5 overlays (`compose.p5.yaml`, `compose.p5.test.yaml`,
-  `compose.split.p5.yaml`, `compose.split.p5.test.yaml`, `compose.p5.gate.yaml`, each
-  `x-kn-phase: 5`) add the following, each by digest in `distribution.yaml`:
+  `compose.split.p5.yaml`, `compose.split.p5.test.yaml`, and the gate overlays
+  `compose.p5.gate.yaml` and `compose.split.p5.gate.yaml`, each `x-kn-phase: 5`; spec p5/23 C5,
+  C6) add the following, each by digest in `distribution.yaml`:
   - kn-mcp and kn-observability (in `kn` for all-in-one, their own images for split);
   - Keycloak, as the test IdP;
   - the LGTM image, as the telemetry backends.
   The distribution also pins the kn-cli build.
 - **Probes**, as gate entries with their own timeouts:
   - the OIDF plans against the stack's issuer, through the runner's loopback: Basic OP with
-    PKCE, Config OP, RP-Initiated Logout; formal certification is Q4;
+    PKCE, Config OP, RP-Initiated Logout (`acceptance/identity/oidf.sh`, spec p5/23 C8); formal
+    certification is Q4;
   - `kn-conformance` against kn-mcp and kn-observability;
-  - a kn-cli smoke: the pinned binary signs in, then runs a command of each kind;
+  - a kn-cli smoke: the pinned binary signs in, then runs a command of each kind
+    (`acceptance/platform-modules/cli-smoke.sh`, spec p5/23 C10);
   - an MCP smoke: an MCP client lists the tools and calls one, then a delegated call is refused
-    after the user is suspended.
+    after the user is suspended (`acceptance/platform-modules/mcp-smoke.sh`, spec p5/23 C11).
 - **Exit**: both topologies pass twice in a row on one `distribution.yaml` hash and one kn-dev
   commit. Then:
   - commit `reports/p5-gate.json` and `reports/p5-parity.md`;
