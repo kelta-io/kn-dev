@@ -5,7 +5,7 @@
  * auth-methods: 588de2ae9eab1cc329f81bcf6c1a6cae5ae46b9c5306e8683c9a85056a4d72e4
  * collections: 9f0ae366caa47618026c93a846e7da8c12c051f2b99775618b8dccb46a59e318
  * components: 82e17d339f287ce3ab8b24116eeb7f05d0ec8104195e43351cbcb46addb1d1bf
- * connected-apps: 11f34cb267313e564349e0611063e26d7fde1ebf26cc7d0e9e956d721eb2ceb2
+ * connected-apps: 97e221d47bbd9e729cb516c533a6c81a25f2f5c2ba91db60ecafdffe57084c62
  * credential-types: 5b95d0444e3191e8f57383de5b5d92def514ab17e7e17fbad3005df840236ad3
  * credentials: f38f943acda601ba5ef82d952b057adb0bc18905c35fa26925b9ff0daf1abfd5
  * event-types: 4f47745f946829454b0da32e8778f606ad7f500ecdd5a6dec58050bc4e544fe5
@@ -1003,12 +1003,6 @@ export interface ConnectedAppsAttributes {
    */
   readonly accessTokenTtlSeconds: number | null;
   /**
-   * requireConsent
-   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
-   * @default true
-   */
-  readonly requireConsent: boolean | null;
-  /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
    * @default true
@@ -1020,6 +1014,30 @@ export interface ConnectedAppsAttributes {
    * @default {}
    */
   readonly permissions: NonNullable<JsonValue> | null;
+  /**
+   * signInLinks
+   * The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.
+   * @default false
+   */
+  readonly signInLinks: boolean | null;
+  /**
+   * selfSignup
+   * Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.
+   * @default false
+   */
+  readonly selfSignup: boolean | null;
+  /**
+   * signupProfile
+   * The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.
+   * @maxLength 100
+   */
+  readonly signupProfile: string | null;
+  /**
+   * initiateLoginUri
+   * OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.
+   * @maxLength 2000
+   */
+  readonly initiateLoginUri: string | null;
   /**
    * clientId
    * The OAuth client_id: kca_ and 26 Crockford base32 characters, set by core at create. Per environment: never in the config tree.
@@ -1097,12 +1115,6 @@ export interface ConnectedAppsCreate {
    */
     readonly accessTokenTtlSeconds?: number | null;
   /**
-   * requireConsent
-   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
-   * @default true
-   */
-    readonly requireConsent?: boolean | null;
-  /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
    * @default true
@@ -1114,6 +1126,30 @@ export interface ConnectedAppsCreate {
    * @default {}
    */
     readonly permissions?: NonNullable<JsonValue> | null;
+  /**
+   * signInLinks
+   * The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly signInLinks?: boolean | null;
+  /**
+   * selfSignup
+   * Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.
+   * @default false
+   */
+    readonly selfSignup?: boolean | null;
+  /**
+   * signupProfile
+   * The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.
+   * @maxLength 100
+   */
+    readonly signupProfile?: string | null;
+  /**
+   * initiateLoginUri
+   * OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.
+   * @maxLength 2000
+   */
+    readonly initiateLoginUri?: string | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
@@ -1164,12 +1200,6 @@ export interface ConnectedAppsUpdate {
    */
     readonly accessTokenTtlSeconds?: number | null;
   /**
-   * requireConsent
-   * The code flow asks each user to approve the app's scopes before its first code, and again for a wider scope (kn-dev spec p5/09). Turning it off needs a signed-in session.
-   * @default true
-   */
-    readonly requireConsent?: boolean | null;
-  /**
    * active
    * An inactive app is unknown to kn-identity: its tokens and refresh families end, and its principal is suspended. Activating it again revives no token.
    * @default true
@@ -1181,6 +1211,30 @@ export interface ConnectedAppsUpdate {
    * @default {}
    */
     readonly permissions?: NonNullable<JsonValue> | null;
+  /**
+   * signInLinks
+   * The app's frontend asks kn-identity to mail a sign-in link (kn-dev spec p5/11): needs authorization_code and an https or literal-loopback redirect URI. Turning it on needs a signed-in session.
+   * @default false
+   */
+    readonly signInLinks?: boolean | null;
+  /**
+   * selfSignup
+   * Visitors may sign up through the app: a PORTAL user is created pending and activated when its mailed link is redeemed. Needs signInLinks.
+   * @default false
+   */
+    readonly selfSignup?: boolean | null;
+  /**
+   * signupProfile
+   * The profile a signup user gets, by name: not a service profile and holding no setup-grade permission. Set only with selfSignup; null is the built-in Portal User.
+   * @maxLength 100
+   */
+    readonly signupProfile?: string | null;
+  /**
+   * initiateLoginUri
+   * OIDC third-party initiated login: where an invite lands to start the app's own code flow. https (or http on 127.0.0.1 or [::1]), no fragment or userinfo, the origin of one of the redirect URIs.
+   * @maxLength 2000
+   */
+    readonly initiateLoginUri?: string | null;
   };
   readonly relationships?: Readonly<Record<string, never>>;
 }
