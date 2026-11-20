@@ -488,6 +488,8 @@ pub enum Refused {
         link: Uuid,
         /// Its user.
         user: Uuid,
+        /// Its purpose.
+        purpose: String,
     },
 }
 
@@ -502,12 +504,18 @@ pub async fn settle_redeem(attempt: &Attempt, decided: Decided, refused: Refused
             let scope = task.scope().ok_or(Unwritten)?;
             let mut tx = state.db.begin_tenant(&scope).await?;
             tx.bound_security_deadline(deadline).map_err(|_| Unwritten)?;
-            let (reason, link, user) = match &refused {
-                Refused::Malformed => ("unknown", None, None),
-                Refused::Policy { link, user } => ("policy", Some(*link), Some(*user)),
+            // Kn-dev spec p5/10 C17: a known link's entry carries its purpose.
+            let (reason, link, user, purpose) = match &refused {
+                Refused::Malformed => ("unknown", None, None, None),
+                Refused::Policy { link, user, purpose } => ("policy", Some(*link), Some(*user), Some(purpose.clone())),
                 Refused::Token(hash) => match sql::failed_link(&mut tx, hash).await? {
-                    Some(failed) => (failed.reason, Some(failed.id), Some(failed.user_id)),
-                    None => ("unknown", None, None),
+                    Some(failed) => (
+                        failed.reason,
+                        Some(failed.id),
+                        Some(failed.user_id),
+                        Some(failed.purpose),
+                    ),
+                    None => ("unknown", None, None, None),
                 },
             };
             let observation = Observation {
@@ -517,7 +525,10 @@ pub async fn settle_redeem(attempt: &Attempt, decided: Decided, refused: Refused
                 user,
                 target: link.map(events::claim_link),
                 ip: task.client_ip(),
-                extra: Extra::default(),
+                extra: Extra {
+                    purpose,
+                    ..Extra::default()
+                },
             };
             let mut staged = Staged::new();
             coalesce::observe(&task, &decided, &mut tx, &mut staged, &observation, &values).await?;

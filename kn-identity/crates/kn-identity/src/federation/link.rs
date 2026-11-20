@@ -86,8 +86,10 @@ pub enum Resolved {
     Provisioned(Provisioned),
     /// An unlinked identity the rule `verified-email` links at once.
     Link {
-        /// The user.
+        /// The user (after a reapply, the answered user).
         user: LoginMatch,
+        /// `updated` when a reapply wrote (kn-dev spec p5/07 → `sign-in.succeeded`).
+        provisioned: Option<&'static str>,
     },
     /// An unlinked identity the rule `confirm-password` links after the user's password.
     Confirm {
@@ -216,6 +218,20 @@ pub async fn resolve(
     if provider.link_rule != RULE_VERIFIED_EMAIL && provider.link_rule != RULE_CONFIRM_PASSWORD {
         return Err(Stop::Refused(reasons::LINK_NOT_ALLOWED, Some(found.user_id)).into());
     }
+    if provider.link_rule == RULE_VERIFIED_EMAIL {
+        // Kn-dev spec p5/07 C8, D4: the sign-in that links by verified email is a sign-in through
+        // the provider, so it reapplies like a linked one (only `confirm-password`'s first link
+        // does not).
+        let principal = check_user(state, ctx, found.user_id).await?;
+        let user = LoginMatch {
+            profile_id: principal.profile_id,
+            profile_name: principal.profile_name.clone(),
+            user_type: principal.user_type.clone(),
+            ..found
+        };
+        let (user, provisioned) = reapply_and_offer(state, ctx, method, provider, claimed, user).await?;
+        return Ok(Resolved::Link { user, provisioned });
+    }
     let principal = admit_user(state, ctx, method, found.user_id).await?;
     let user = LoginMatch {
         profile_id: principal.profile_id,
@@ -223,15 +239,10 @@ pub async fn resolve(
         user_type: principal.user_type.clone(),
         ..found
     };
-    if provider.link_rule == RULE_VERIFIED_EMAIL {
-        Ok(Resolved::Link { user })
-    } else {
-        Ok(Resolved::Confirm { user })
-    }
+    Ok(Resolved::Confirm { user })
 }
 
-/// A linked identity: the user check, the reapply when the provider has `reapply: true` (kn-dev
-/// spec p5/07 → Reapply), then the offer check on the answered user.
+/// A linked identity: the user check, then [`reapply_and_offer`].
 async fn linked(
     state: &Identity,
     ctx: &TenantCtx,
@@ -242,7 +253,26 @@ async fn linked(
     user: Uuid,
 ) -> Result<Resolved, Refused> {
     let principal = check_user(state, ctx, user).await?;
-    let mut found = match_of(&principal);
+    let (found, provisioned) = reapply_and_offer(state, ctx, method, provider, claimed, match_of(&principal)).await?;
+    Ok(Resolved::Linked {
+        link,
+        user: found,
+        provisioned,
+    })
+}
+
+/// The reapply when the provider has `reapply: true` (kn-dev spec p5/07 → Reapply), on a user who
+/// passed the user check, then the offer check on the answered user: the user and `updated` when
+/// the reapply wrote.
+async fn reapply_and_offer(
+    state: &Identity,
+    ctx: &TenantCtx,
+    method: &SignInMethod,
+    provider: &OidcProvider,
+    claimed: &Claimed<'_>,
+    mut found: LoginMatch,
+) -> Result<(LoginMatch, Option<&'static str>), Refused> {
+    let user = found.user_id;
     let mut provisioned = None;
     if let Some(provisioning) = provider.provisioning.as_ref().filter(|p| p.reapply) {
         let answer = provision::call(
@@ -270,11 +300,7 @@ async fn linked(
     if !method.offers(&found.user_type, found.profile_name.as_deref()) {
         return Err(Stop::Refused(reasons::NOT_OFFERED, Some(user)).into());
     }
-    Ok(Resolved::Linked {
-        link,
-        user: found,
-        provisioned,
-    })
+    Ok((found, provisioned))
 }
 
 /// How the transaction uses the identity.

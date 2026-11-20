@@ -581,7 +581,7 @@ pub async fn revoke_link(tx: &mut TenantTx<'_>, link: Uuid, reason: &str) -> Res
 
 /// A link a redeem cannot use, with why: `open_link` answers nothing for these, as for an unknown
 /// token, so `claim-link.redeem-failed` asks here (spec p2/11 → One answer for every failure).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct FailedLink {
     /// The link.
     pub id: Uuid,
@@ -589,6 +589,8 @@ pub struct FailedLink {
     pub user_id: Uuid,
     /// `redeemed`, `revoked` or `expired`.
     pub reason: &'static str,
+    /// Its purpose, for the entry's `purpose` (kn-dev spec p5/10 C17).
+    pub purpose: String,
 }
 
 /// The link of `hash` in any state, `None` for an unknown token. A link still open was refused
@@ -596,7 +598,7 @@ pub struct FailedLink {
 pub async fn failed_link(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Result<Option<FailedLink>, sqlx::Error> {
     let tenant = tx.tenant().as_uuid();
     let row = sqlx::query(
-        "SELECT id, user_id, redeemed_at IS NOT NULL, revoked_at IS NOT NULL FROM identity.claim_link \
+        "SELECT id, user_id, redeemed_at IS NOT NULL, revoked_at IS NOT NULL, purpose FROM identity.claim_link \
          WHERE tenant_id = $1 AND token_hash = $2",
     )
     .bind(tenant)
@@ -613,6 +615,7 @@ pub async fn failed_link(tx: &mut TenantTx<'_>, hash: &Secret<[u8; 32]>) -> Resu
                 (_, true) => "revoked",
                 _ => "expired",
             },
+            purpose: row.try_get(4)?,
         })
     })
     .transpose()
