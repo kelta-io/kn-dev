@@ -55,12 +55,17 @@ const STORAGE_ATTRIBUTES: [&str; 6] = [
 pub struct FieldTypeRules;
 
 impl FieldTypeRules {
-    /// Binds the validator and the delete guard to `field-types`.
+    /// Binds the validator to `field-types`.
     pub fn bind(builder: HooksBuilder) -> HooksBuilder {
-        let rules = Arc::new(Self);
-        builder
-            .validator(FIELD_TYPES, NAME, rules.clone())
-            .delete_guard(FIELD_TYPES, NAME, rules)
+        builder.validator(FIELD_TYPES, NAME, Arc::new(Self))
+    }
+
+    /// Binds the delete guard to `field-types`. Bind it before the reference guards
+    /// ([`crate::guards::references::ReferenceGuard::bind_delete_guards`]): a packaged entry is
+    /// read-only, so its delete answers `403` even while a field uses it, never `409 IN_USE`
+    /// (spec p2/05).
+    pub fn bind_delete_guard(builder: HooksBuilder) -> HooksBuilder {
+        builder.delete_guard(FIELD_TYPES, NAME, Arc::new(Self))
     }
 }
 

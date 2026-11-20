@@ -212,6 +212,103 @@ async fn tenant_matcher_holds_against_the_real_backends() {
     );
 }
 
+/// One entry span of `tenant` whose `kn.route` is `route`, or absent.
+fn routed_span(tenant: &str, span: &str, route: Option<&str>) -> Value {
+    let now = jiff::Timestamp::now().as_nanosecond();
+    let mut attributes = vec![
+        attr("kn.entry", json!(true)),
+        attr(kn_telemetry::tenant::ATTRIBUTE, json!(tenant)),
+        attr("url.path", json!("/acme/x")),
+        attr("http.request.method", json!("GET")),
+        attr("http.response.status_code", json!(404)),
+    ];
+    if let Some(route) = route {
+        attributes.push(attr("kn.route", json!(route)));
+    }
+    json!({"resourceSpans": [{
+        "resource": {"attributes": [attr("service.name", json!("kn-edge"))]},
+        "scopeSpans": [{"spans": [{
+            "traceId": hex(32), "spanId": span, "name": "edge.request", "kind": 2,
+            "startTimeUnixNano": (now - 5_000_000).to_string(), "endTimeUnixNano": now.to_string(),
+            "attributes": attributes,
+        }]}],
+    }]})
+}
+
+/// Kn-dev Phase 5 gate diagnostic 1, P10: the request search itself leaves the module's own
+/// calls out (`kn.route = nil || kn.route !~ …`), and keeps an entry span with no route, as the
+/// real Tempo reads the query; `filter[route]` naming an own route lists it.
+#[tokio::test]
+#[ignore = "needs docker and the grafana/otel-lgtm image; nightly"]
+async fn own_calls_are_left_out_by_the_search() {
+    let started = Instant::now();
+    let id = docker(&[
+        "run",
+        "-d",
+        "-p",
+        "127.0.0.1::3200",
+        "-p",
+        "127.0.0.1::4318",
+        IMAGE,
+    ]);
+    let container = Container(id);
+    let (tempo, otlp) = (port(&container.0, 3200), port(&container.0, 4318));
+    let http = reqwest::Client::new();
+    let tenant = Uuid::now_v7();
+    // Two ids from one UUIDv7: two `hex(16)` calls in one millisecond share their prefix.
+    let id = hex(32);
+    let (bare, own) = (format!("{}1", &id[..15]), format!("{}2", &id[..15]));
+    for (span, route) in [
+        (&bare, None),
+        (&own, Some("module.kn-observability.requests")),
+    ] {
+        let body = routed_span(&tenant.hyphenated().to_string(), span, route);
+        loop {
+            assert!(
+                started.elapsed() < DEADLINE,
+                "the OTLP receiver never accepted"
+            );
+            let sent = http
+                .post(format!("{otlp}/v1/traces"))
+                .json(&body)
+                .send()
+                .await;
+            if sent.is_ok_and(|r| r.status().is_success()) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+    let backends = backends(&[(TRACES_URL, json!(tempo))]).await;
+    let scope = TenantScope::for_tests(tenant);
+    let mut own_filter = request_filter();
+    own_filter.route = Some("module.kn-observability.requests".to_owned());
+    loop {
+        assert!(
+            started.elapsed() < DEADLINE,
+            "the spans never became queryable"
+        );
+        let listed = backends
+            .requests(&scope, &request_filter(), &page(10))
+            .await
+            .unwrap_or_else(|error| panic!("Tempo refused the search: {error}"));
+        let named = backends
+            .requests(&scope, &own_filter, &page(10))
+            .await
+            .unwrap();
+        if listed.rows.iter().any(|r| r.span_id == bare)
+            && named.rows.iter().any(|r| r.span_id == own)
+        {
+            assert!(
+                listed.rows.iter().all(|r| r.span_id != own),
+                "own call left out"
+            );
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    }
+}
+
 /// `compose/lgtm/tempo.yaml`: the span metrics generator config the test stacks mount.
 fn tempo_config() -> String {
     let path =

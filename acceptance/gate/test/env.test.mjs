@@ -7,7 +7,7 @@ import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, wri
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
 import { promisify } from "node:util";
-import { GATE_DIR, loadList } from "../lib/list.mjs";
+import { GATE_DIR, loadList, REPO_ROOT } from "../lib/list.mjs";
 import { FIXTURES, tempDir } from "./helpers.mjs";
 
 const run = promisify(execFile);
@@ -574,6 +574,24 @@ describe("env.sh", () => {
     assert.equal(vars.MODULE_ISSUER, `${ORIGIN}/api/modules`);
     for (const name of ["PGHOST", "PGPORT", "PGDATABASE", "ADMIN_USER", "ADMIN_PASSWORD"]) assert.ok(vars[name], name);
     for (const name of ["API_TOKEN", "PLATFORM_TOKEN", "GATE_A_PASSWORD"]) assert.equal(name in vars, false, name);
+  });
+
+  test("kn-oidf: the twin's https issuer for tenant A, the services it copies and the front's CA, by topology (spec p5/23 C8, D2)", async () => {
+    const oidf = { OIDF_CLIENT_1_ID: "kn-gate-oidf-1", OIDF_CLIENT_1_SECRET: "oidf-secret-1", OIDF_CLIENT_2_ID: "kn-gate-oidf-2", OIDF_CLIENT_2_SECRET: "oidf-secret-2" };
+    const splitFile = fixturesFile(tempDir("kn-gate-env-"), FIXTURE_VALUES(oidf));
+    const aioFile = fixturesFile(tempDir("kn-gate-env-"), FIXTURE_VALUES({ ...oidf, TOPOLOGY: "all-in-one", ORIGIN: "http://localhost:8080", ISSUER_BASE: "http://localhost:8080/auth" }));
+    const ca = readFileSync(path.join(REPO_ROOT, "compose", "oidf", "certs", "ca.test-only.pem"), "utf8").trim();
+    const s = await envOf(splitFile, ["kn-oidf", "oidf.sh"]);
+    assert.equal(s.code, 0, s.stderr);
+    assert.equal(s.vars.OIDF_ISSUER, "https://op.conformance.test/gate-a");
+    assert.equal(s.vars.OIDF_OP_SERVICES, "kn-identity kn-edge");
+    assert.equal(s.vars.OIDF_OP_CA, ca, "the committed CA, off the gate");
+    assert.equal(s.vars.OIDF_CLIENT_1_ID, "kn-gate-oidf-1");
+    const a = await envOf(aioFile, ["kn-oidf", "oidf.sh"], { KN_GATE_OIDF_CA: "gate-ca-content" });
+    assert.equal(a.code, 0, a.stderr);
+    assert.equal(a.vars.OIDF_ISSUER, "https://op.conformance.test/auth/gate-a");
+    assert.equal(a.vars.OIDF_OP_SERVICES, "kn");
+    assert.equal(a.vars.OIDF_OP_CA, "gate-ca-content", "gate.sh's content first");
   });
 
   test("kn-ui: tenant A's admin, member and user without API_ACCESS, no token", async () => {

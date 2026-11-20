@@ -63,6 +63,7 @@ import {
   wizardStepDescriptor,
 } from './pages.ts';
 import { routeFormDescriptor, setupTabsDescriptor } from './routes.ts';
+import { sandboxesDescriptor } from './sandboxes.ts';
 import { usersApiTokensDescriptor } from './users-api-tokens.ts';
 import { usersInviteDescriptor } from './users-invite.ts';
 import { usersMfaDescriptor } from './users-mfa.ts';
@@ -127,6 +128,8 @@ export const DESCRIPTORS: readonly ComponentDescriptor[] = [
   // Spec p3/15: the git page.
   configGitDescriptor,
   emailTestSendDescriptor,
+  // Spec p6/03: the sandboxes page.
+  sandboxesDescriptor,
   // Spec p3/13: the flow designer.
   flowDesignerDescriptor,
   flowRunDescriptor,

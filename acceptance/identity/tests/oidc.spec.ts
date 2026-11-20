@@ -15,6 +15,7 @@
 import { expect, test } from '@playwright/test';
 import {
   API_SLICES,
+  KN_PHASE,
   Browser,
   UUID_PATTERN,
   WAITS,
@@ -96,9 +97,12 @@ test.describe('discovery and keys', () => {
     expect(document.userinfo_endpoint).toBe(`${env.issuer}/userinfo`);
     expect(document.id_token_signing_alg_values_supported).toEqual(['RS256']);
     expect(document.subject_types_supported).toEqual(['public']);
-    expect(document.scopes_supported).toEqual(['openid', 'profile', 'email']);
+    // Spec p5/08 C11 adds the `api` scope and the client_credentials grant from Phase 5.
+    const withConnectedApps = KN_PHASE >= 5;
+    expect(document.scopes_supported).toEqual(withConnectedApps ? ['openid', 'profile', 'email', 'api'] : ['openid', 'profile', 'email']);
     // C9
-    expect(document.grant_types_supported).toEqual(with09b ? ['authorization_code', 'refresh_token'] : ['authorization_code']);
+    const grants = with09b ? ['authorization_code', 'refresh_token'] : ['authorization_code'];
+    expect(document.grant_types_supported).toEqual(withConnectedApps ? [...grants, 'client_credentials'] : grants);
     expect(document.response_types_supported).toEqual(['code']);
     expect(document.response_modes_supported).toEqual(['query']);
     expect(document.code_challenge_methods_supported).toEqual(['S256']);

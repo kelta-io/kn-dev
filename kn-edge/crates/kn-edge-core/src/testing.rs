@@ -341,6 +341,11 @@ pub fn route_feed(version: i64) -> Value {
             "path": "/claim-links", "methods": ["POST", "OPTIONS"], "target": {"service": "kn-identity"},
             "auth": "required", "cors": "upstream", "responseHeaders": "identity",
             "tags": ["credential-issuance"]}),
+        // kn-dev spec p5/03 C11: an assertion route of kn-identity besides the public `/**`.
+        json!({"id": "identity.email-verifications", "owner": "kn-identity", "base": "issuer",
+            "tenant": true, "path": "/email-verifications", "methods": ["POST", "OPTIONS"],
+            "target": {"service": "kn-identity"}, "auth": "required", "cors": "upstream",
+            "responseHeaders": "identity"}),
         json!({"id": "shell.root", "owner": "kn-shell", "base": "root", "tenant": false, "path": "/",
             "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
             "responseHeaders": "shell"}),
@@ -666,6 +671,11 @@ impl FakeCore {
     }
 
     pub fn add_tenant(&self, slug: &str, status: &str) -> Uuid {
+        self.add_tenant_under(slug, status, None)
+    }
+
+    /// A tenant with `parent` as its parent (kn-dev spec p6/03: a sandbox).
+    pub fn add_tenant_under(&self, slug: &str, status: &str, parent: Option<Uuid>) -> Uuid {
         let id = Uuid::now_v7();
         self.state().tenants.insert(
             id,
@@ -674,6 +684,7 @@ impl FakeCore {
                 slug: slug.to_owned(),
                 status: status.to_owned(),
                 status_changed_at: Timestamp::UNIX_EPOCH,
+                parent_tenant_id: parent,
             },
         );
         id

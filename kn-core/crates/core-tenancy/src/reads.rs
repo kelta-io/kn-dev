@@ -22,6 +22,7 @@ pub fn tenant_doc(tenant: &Tenant) -> Value {
         "status": tenant.status.as_str(),
         "edition": tenant.edition,
         "statusChangedAt": tenant.status_changed_at.to_string(),
+        "parentTenantId": tenant.parent_tenant_id().map(|id| id.as_uuid()),
     })
 }
 

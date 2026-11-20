@@ -240,6 +240,11 @@ async fn list_drops_rows_without_the_tenant() {
         )),
         "{q}"
     );
+    // P10: the search itself leaves the module's own calls out, and keeps a span with no route.
+    assert!(
+        q.contains(r#"(span.kn.route = nil || span.kn.route !~ "module\\.kn-observability\\..*")"#),
+        "{q}"
+    );
     let received = &stub.received()[0];
     assert_eq!(received.param("spss"), Some("1"));
     assert_eq!(received.param("most_recent"), Some("true"));
@@ -249,6 +254,14 @@ async fn list_drops_rows_without_the_tenant() {
     own.route = Some("module.kn-observability.requests".to_owned());
     let listed = backends.requests(&scope, &own, &page(10)).await.unwrap();
     assert!(listed.rows.iter().any(|r| r.span_id == "0000000000000004"));
+    let q = stub
+        .received()
+        .last()
+        .unwrap()
+        .param("q")
+        .unwrap()
+        .to_owned();
+    assert!(!q.contains("span.kn.route = nil"), "{q}");
 
     // A page of one has a next cursor; the next page starts after it.
     let first = backends

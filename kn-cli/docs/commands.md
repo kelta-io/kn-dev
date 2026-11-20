@@ -1144,6 +1144,132 @@ It needs a session.
   kelta audit platform --tenant <tenant>
   ```
 
+## kelta sandbox
+
+Sandboxes: child tenants holding a copy of the tenant's configuration.
+
+### kelta sandbox list
+
+List the tenant's sandboxes, newest first.
+
+```text
+kelta sandbox list [options]
+```
+
+It needs a session.
+
+| Option | Description |
+|---|---|
+| `--status <status>` | only this status (PROVISIONING, ACTIVE, FAILED, ARCHIVING, ARCHIVED) |
+| `--all` | read every page (links.next), up to --max rows |
+| `--max <n>` | stop --all after n rows (default 10000, at most 100000) |
+| `--size <n>` | the page size (page[size]); the server clamps it |
+
+- the tenant's sandboxes:
+
+  ```bash
+  kelta sandbox list
+  ```
+
+- the sandboxes whose last step failed:
+
+  ```bash
+  kelta sandbox list --status FAILED
+  ```
+
+### kelta sandbox show
+
+Show one sandbox by name: its slug, status and last failure.
+
+```text
+kelta sandbox show <name>
+```
+
+It needs a session.
+
+- a sandbox's row:
+
+  ```bash
+  kelta sandbox show <name>
+  ```
+
+### kelta sandbox create
+
+Create a sandbox: a child tenant with a copy of this tenant's configuration (a session only).
+
+```text
+kelta sandbox create <name> [options]
+```
+
+It needs a session.
+
+| Option | Description |
+|---|---|
+| `--description <text>` | a description (at most 500 characters) |
+| `--empty` | copy no configuration: the sandbox holds only the core package |
+| `--wait` | wait until it is ACTIVE; a failed sandbox exits 1 |
+| `--timeout <seconds>` | how long --wait waits (default 900, at most 3600) |
+
+- create a sandbox and wait until it is ACTIVE:
+
+  ```bash
+  kelta sandbox create <name> --wait
+  ```
+
+- a sandbox with only the core package:
+
+  ```bash
+  kelta sandbox create <name> --empty --description <text>
+  ```
+
+### kelta sandbox refresh
+
+Copy this tenant's configuration onto a sandbox again: plan, show, then apply (the owner).
+
+```text
+kelta sandbox refresh <name> [options]
+```
+
+It needs a session; may ask for consent (`--yes`).
+
+| Option | Description |
+|---|---|
+| `--plan-only` | print the plan and stop |
+| `--allow-destructive` | apply a plan that deletes or replaces the sandbox's own changes |
+| `--yes` | do not ask first |
+
+- what a refresh would change:
+
+  ```bash
+  kelta sandbox refresh <name> --plan-only
+  ```
+
+- refresh, replacing the sandbox's own changes:
+
+  ```bash
+  kelta sandbox refresh <name> --allow-destructive --yes
+  ```
+
+### kelta sandbox archive
+
+Archive a sandbox: its tenant is decommissioned and its slug stays taken (a session only).
+
+```text
+kelta sandbox archive <name> [options]
+```
+
+It needs a session; may ask for consent (`--yes`).
+
+| Option | Description |
+|---|---|
+| `--yes` | do not ask first |
+
+- archive a sandbox:
+
+  ```bash
+  kelta sandbox archive <name> --yes
+  ```
+
 ## kelta mcp
 
 Connect an MCP client to the tenant's kn-mcp.

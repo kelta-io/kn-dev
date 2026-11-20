@@ -47,6 +47,8 @@ pub fn platform_resources() -> Vec<PlatformResource> {
                 defaulted("guard", "BOOLEAN", json!(false)),
                 // Spec p3/15 C2: the values stay in their environment.
                 defaulted("local", "BOOLEAN", json!(false)),
+                // Spec p6/03 C4: a sandbox's tenant value follows its parent's.
+                defaulted("sandboxInherit", "BOOLEAN", json!(false)),
                 defaulted("secret", "BOOLEAN", json!(false)),
                 defaulted("restartRequired", "BOOLEAN", json!(false)),
                 // Spec p2/06: how a quota's usage is counted; absent on every other setting.

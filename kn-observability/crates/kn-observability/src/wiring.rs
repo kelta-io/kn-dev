@@ -35,6 +35,21 @@ pub const REQUESTS_PATH: &str = "/modules/kn-observability/routes/requests";
 pub const REQUEST_PATH: &str = "/modules/kn-observability/routes/requests/{trace}";
 /// `GET /logs`.
 pub const LOGS_PATH: &str = "/modules/kn-observability/routes/logs";
+/// `GET /metrics/summary` (spec p5/17 C8).
+pub const METRICS_SUMMARY_PATH: &str = "/modules/kn-observability/routes/metrics/summary";
+/// `GET /metrics/series`.
+pub const METRICS_SERIES_PATH: &str = "/modules/kn-observability/routes/metrics/series";
+/// `GET /metrics/endpoints`.
+pub const METRICS_ENDPOINTS_PATH: &str = "/modules/kn-observability/routes/metrics/endpoints";
+/// Every route of the module's package (`module-routes.json`), as the listener mounts it.
+pub const ROUTE_PATHS: [&str; 6] = [
+    REQUESTS_PATH,
+    REQUEST_PATH,
+    LOGS_PATH,
+    METRICS_SUMMARY_PATH,
+    METRICS_SERIES_PATH,
+    METRICS_ENDPOINTS_PATH,
+];
 /// The module protocol's health call (spec p4/04 C30).
 pub const HEALTH_PATH: &str = "/modules/kn-observability/health";
 /// The `ConfigChanged` collection of core's module-call signing keys.
@@ -69,10 +84,11 @@ impl Slot {
 /// [`BASE_PATH`]. A call before the module is built builds it first ([`build_module`]: the
 /// issuer may be a setting set after startup); `503` while it cannot be built.
 pub fn routes(parts: Arc<ModuleParts>) -> Routes {
-    Routes::new()
-        .get(REQUESTS_PATH, forward)
-        .get(REQUEST_PATH, forward)
-        .get(LOGS_PATH, forward)
+    // Every package route, so core's forward of a declared route never meets the listener's
+    // `404` (kn-dev Phase 5 gate diagnostic 1, P9).
+    ROUTE_PATHS
+        .into_iter()
+        .fold(Routes::new(), |routes, path| routes.get(path, forward))
         .get(HEALTH_PATH, forward)
         .with_state(parts)
 }

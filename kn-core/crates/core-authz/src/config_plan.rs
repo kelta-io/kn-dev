@@ -94,8 +94,8 @@ const ACTOR: &str = "SELECT u.status, u.user_type, u.profile_id, a.revision, t.s
      WHERE u.tenant_id = $1 AND u.id = $2";
 const INSERT_APPLY: &str = "INSERT INTO config_apply (id, tenant_id, environment, mode, tree_digest, plan_digest, \
      base_digest, outcome, error_code, counts, destructive_count, self_lockout, actor_id, approver_id, request_id, \
-     started_at, finished_at, bundle_name, bundle_version, actor_via_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, \
-     $10, $11, $12, $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18, $19)";
+     started_at, finished_at, bundle_name, bundle_version, actor_via_id, origin) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, \
+     $9, $10, $11, $12, $13, $14, $15, $16::timestamptz, clock_timestamp(), $17, $18, $19, $20)";
 const READ_ONE: &str = "SELECT id, environment, mode, tree_digest, plan_digest, base_digest, outcome, error_code, \
      counts, destructive_count, self_lockout, actor_id, approver_id, request_id, bundle_name, bundle_version, actor_via_id, \
      to_json(started_at) #>> '{}' AS started_at, to_json(finished_at) #>> '{}' AS finished_at FROM config_apply \
@@ -173,6 +173,18 @@ struct TreeRequest {
     touches_administrators: bool,
     /// A bundle's manifest and seed records (kn-dev spec p2/36 R6).
     bundle: Option<Bundle>,
+    /// A sandbox copy (kn-dev spec p6/03): server-set, never from a body.
+    sandbox: Option<SandboxCopy>,
+}
+
+/// What makes a plan a sandbox copy (kn-dev spec p6/03 → Create step 4, Refresh): its scope (C10,
+/// C18), the owner's sandbox email the rebinding names (C11), and for a create's copy its provision
+/// run (N3, C12).
+#[derive(Clone, Debug)]
+pub(crate) struct SandboxCopy {
+    pub(crate) scope: core_config::scope::Scope,
+    pub(crate) owner_email: String,
+    pub(crate) create_run: Option<Uuid>,
 }
 
 impl TreeRequest {
@@ -270,6 +282,7 @@ fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
             allow_destructive: attributes.allow_destructive.unwrap_or(false),
             touches_administrators: attributes.touches_administrators.unwrap_or(false),
             bundle: None,
+            sandbox: None,
         });
     }
     let Some(files) = attributes.files else {
@@ -301,6 +314,7 @@ fn parse(bytes: &[u8], kind: &str) -> Result<TreeRequest, ApiError> {
         allow_destructive: attributes.allow_destructive.unwrap_or(false),
         touches_administrators: attributes.touches_administrators.unwrap_or(false),
         bundle,
+        sandbox: None,
     })
 }
 
@@ -369,6 +383,11 @@ impl From<PlanError> for ApiError {
                 let listed: Vec<Value> = cycles.iter().map(nodes_json).collect();
                 problem("REFERENCE_CYCLE", detail).with_meta(meta(&[("cycles", Value::Array(listed))]))
             }
+            PlanError::ExcludedInCascade { node, dependants } => conflict("EXCLUDED_ITEM_IN_CASCADE", detail)
+                .with_meta(meta(&[
+                    ("node", node_json(&node)),
+                    ("dependants", nodes_json(&dependants)),
+                ])),
             PlanError::InUse { node, dependants } => conflict("IN_USE", detail).with_meta(meta(&[
                 ("item", node_json(&node)),
                 ("dependants", nodes_json(&dependants)),
@@ -720,7 +739,33 @@ struct Computed {
     snapshot: Snapshot,
     desired: Desired,
     installed: Option<Installed>,
+    /// A sandbox copy's rebound values (kn-dev spec p6/03 C11).
+    rebound: Vec<core_config::copy::Rebound>,
 }
+
+/// The sandbox's `ACTIVE` users' emails, lower-cased (kn-dev spec p6/03 C11).
+const ACTIVE_EMAILS: &str = "SELECT lower(email) FROM platform_user WHERE tenant_id = $1 AND status = 'ACTIVE'";
+
+/// Kn-dev spec p6/03 C12: the sandbox holds nothing but its package: no `config-applies` row and no
+/// version of a config item written by anything but a platform writer.
+const PRISTINE: &str = "SELECT NOT EXISTS (SELECT 1 FROM config_apply WHERE tenant_id = $1 AND outcome = 'applied') \
+     AND NOT EXISTS (SELECT 1 FROM record_version v JOIN collection c ON c.tenant_id = v.tenant_id \
+     AND c.id = v.collection_id WHERE v.tenant_id = $1 AND v.change_source <> 'SYSTEM' AND c.name = ANY($2))";
+
+/// Kn-dev spec p6/03 N3: the committed copy of a create's provision run.
+const COPIED: &str =
+    "SELECT id FROM config_apply WHERE tenant_id = $1 AND request_id = $2 AND outcome = 'applied' LIMIT 1";
+
+/// `sandbox-refresh-plans`.
+pub(crate) const SANDBOX_REFRESH_PLANS: &str = "sandbox-refresh-plans";
+/// `sandbox-refreshes`.
+pub(crate) const SANDBOX_REFRESHES: &str = "sandbox-refreshes";
+/// The sandbox tenant is not `ACTIVE` under the guard (S5).
+pub(crate) const SANDBOX_ARCHIVED: &str = "SANDBOX_ARCHIVED";
+/// The sandbox changed before its create's copy (C12).
+pub(crate) const SANDBOX_CHANGED_BEFORE_COPY: &str = "SANDBOX_CHANGED_BEFORE_COPY";
+/// `config_apply.origin` of a sandbox copy.
+const SANDBOX_OWNER_ORIGIN: &str = "sandbox-owner";
 
 /// R16 of p2/37: under `block`, a bundle is refused like any other config write outside a tree.
 async fn check_not_managed(state: &AuthzState, tx: &TenantTx<'_>) -> Result<(), ApiError> {
@@ -856,7 +901,10 @@ async fn compute_plan(
     .await?;
     let mut desired = match &request.source {
         Source::Files(received) => {
-            tree::hydrate(received, &request.environment, request.mode, types, frozen, &snapshot)?
+            // Kn-dev spec p6/03 C18: a sandbox copy's sealed tree excludes types, yet its plan is
+            // a scoped full one (`Scope::narrow` below sets the mode).
+            let mode = if request.sandbox.is_some() { None } else { request.mode };
+            tree::hydrate(received, &request.environment, mode, types, frozen, &snapshot)?
         }
         Source::Items {
             items: entries,
@@ -882,8 +930,19 @@ async fn compute_plan(
         // R5: whatever the sealed selection derives, a bundle merges.
         desired.mode = Mode::Merge;
     }
-    let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let tenant = tx.tenant().as_uuid();
+    let mut rebound = Vec::new();
+    if let Some(copy) = &request.sandbox {
+        // Kn-dev spec p6/03 C18: a scoped full plan; C11: the principals rebound to the owner.
+        copy.scope.narrow(&mut desired);
+        let present: Vec<String> = sqlx::query_scalar(ACTIVE_EMAILS)
+            .bind(tenant)
+            .fetch_all(tx.conn())
+            .await?;
+        let present = present.into_iter().collect();
+        rebound = core_config::copy::rebind(&mut desired, types, frozen, &snapshot, &present, &copy.owner_email);
+    }
+    let catalog = fields::tenant_catalog(state.pipeline.registry(), &mut Tx::Tenant(tx)).await?;
     let rows: Vec<(String, String, String)> = sqlx::query_as(INSTALLS).bind(tenant).fetch_all(tx.conn()).await?;
     let installed = match &request.bundle {
         Some(bundle) => Some(read_installed(state, tx, types, &snapshot, &desired, bundle, &rows).await?),
@@ -904,12 +963,14 @@ async fn compute_plan(
         installs,
         max_steps: frozen.limit(MAX_STEPS)?,
         bundle: installed.as_ref(),
+        scope: request.sandbox.as_ref().map(|copy| &copy.scope),
     })?;
     Ok(Computed {
         plan,
         snapshot,
         desired,
         installed,
+        rebound,
     })
 }
 
@@ -1071,14 +1132,20 @@ pub(crate) async fn plan(
 ) -> Result<Response, ApiError> {
     let caller = state.auth.signed_in(&head).await?;
     let request = parse(&bytes, CONFIG_PLANS)?;
+    let body = plan_with(&state, &caller, &request).await?;
+    Ok(no_store(document(StatusCode::OK, body)))
+}
+
+/// A plan of `request` for `caller`, in its own read transaction: what `POST …/plans` answers.
+async fn plan_with(state: &AuthzState, caller: &Caller, request: &TreeRequest) -> Result<Value, ApiError> {
     let (authority, _) = state
         .export
         .as_ref()
         .ok_or_else(|| ApiError::busy(&"the export snapshot is unavailable"))?;
-    let (lock_budget, budget) = bounds(&state)?;
+    let (lock_budget, budget) = bounds(state)?;
     let deadline = tokio::time::Instant::now() + budget;
     let scope = caller.tenant.scope();
-    let types = state.config_types.get(&state);
+    let types = state.config_types.get(state);
     let mut prepared = authority
         .begin_budgeted(&scope, lock_budget, deadline)
         .await
@@ -1088,7 +1155,7 @@ pub(crate) async fn plan(
     let frozen: Frozen = plan_facts(&mut prepared, tenant, user).await?;
     prepared.security_metadata_shared().await.map_err(lock_error)?;
     let mut tx = prepared.narrow().await?;
-    let done = planned(&state, &mut tx, &caller, &frozen, &types, &request).await;
+    let done = planned(state, &mut tx, caller, &frozen, &types, request).await;
     let body = match done {
         Ok(body) => body,
         Err(error) => {
@@ -1097,7 +1164,201 @@ pub(crate) async fn plan(
         }
     };
     tx.commit().await?;
-    Ok(no_store(document(StatusCode::OK, body)))
+    Ok(body)
+}
+
+// ---- Sandbox copies (kn-dev spec p6/03) ----------------------------------------------------
+
+/// The copy request of a sandbox: the parent's exported `files`, the owner's scope, planned `full`
+/// onto the sandbox (C18).
+fn sandbox_request(
+    files: Vec<TreeFile>,
+    copy: SandboxCopy,
+    plan_digest: Option<String>,
+    touches_administrators: bool,
+    allow_destructive: bool,
+) -> Result<TreeRequest, ApiError> {
+    Ok(TreeRequest {
+        source: Source::Files(tree::receive(files).map_err(ApiError::from)?),
+        environment: "default".to_owned(),
+        mode: Some(Mode::Full),
+        plan_digest,
+        allow_destructive,
+        touches_administrators,
+        bundle: None,
+        sandbox: Some(copy),
+    })
+}
+
+/// Refresh step 2's plan (kn-dev spec p6/03): `owner` is the owner evidence's caller in the
+/// sandbox. Writes nothing. The document is spec p2/31's with type `sandbox-refresh-plans`, plus
+/// `rebound`, `excludedTypes` and `excludedSettings`.
+pub(crate) async fn sandbox_plan(
+    state: &AuthzState,
+    owner: &Caller,
+    files: Vec<TreeFile>,
+    copy: SandboxCopy,
+) -> Result<Value, ApiError> {
+    let request = sandbox_request(files, copy, None, false, false)?;
+    plan_with(state, owner, &request).await
+}
+
+/// What a sandbox copy's apply did.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum SandboxApplied {
+    /// The plan was empty: nothing written.
+    NoChanges,
+    /// The sandbox's `config-applies` row of the committed copy.
+    Applied(Uuid),
+}
+
+/// A sandbox copy's apply (kn-dev spec p6/03 → Create step 4, Refresh step 3) as `owner`, through
+/// spec p2/31's admission and apply: the owner's pinned sandbox grants decide, every item goes
+/// through the write pipeline, and the `config-applies` row says `origin: sandbox-owner`. A
+/// create's copy (`copy.create_run`) skips the digest, consents only on a pristine sandbox (C12),
+/// and is found again by its run id (N3). The sandbox tenant must be `ACTIVE` under the guard (S5).
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn sandbox_apply(
+    state: &AuthzState,
+    owner: &Caller,
+    files: Vec<TreeFile>,
+    copy: SandboxCopy,
+    plan_digest: Option<String>,
+    touches_administrators: bool,
+    allow_destructive: bool,
+    request_id: String,
+) -> Result<SandboxApplied, ApiError> {
+    let create = copy.create_run.is_some();
+    let request = sandbox_request(
+        files,
+        copy,
+        plan_digest,
+        touches_administrators || create,
+        allow_destructive || create,
+    )?;
+    let (lock_budget, budget) = bounds(state)?;
+    // A full plan may touch the administrators (R30): a refresh says so from its plan, a create's
+    // copy always takes the lock.
+    let touches = request.touches_administrators;
+    let budget = if touches {
+        let admin = state
+            .settings
+            .platform()
+            .get::<u64>(ADMIN_DEADLINE)
+            .map_err(|e| ApiError::busy(&e))?;
+        budget.min(Duration::from_secs(admin))
+    } else {
+        budget
+    };
+    let deadline = tokio::time::Instant::now() + budget;
+    let scope = owner.tenant.scope();
+    let types = state.config_types.get(state);
+    let admission = admit(
+        state,
+        owner,
+        &types,
+        types.names().map(str::to_owned),
+        (lock_budget, deadline),
+        touches,
+        |principal| principal.has(VIEW_SETUP) && principal.has(CUSTOMIZE_APPLICATION),
+        APPLY_REQUIRED,
+    )
+    .await
+    // S5: the admission reads the tenant's status under the guard; a sandbox that is not
+    // `ACTIVE` there was archived.
+    .map_err(|error| {
+        if error.status() == StatusCode::UNAUTHORIZED {
+            conflict(SANDBOX_ARCHIVED, "The sandbox is archived")
+        } else {
+            error
+        }
+    })?;
+    let Admission {
+        mut tx,
+        frozen,
+        platform_admins,
+        definitions,
+        principal,
+        evidence,
+        admissions,
+    } = admission;
+    let tenant = tx.tenant().as_uuid();
+    if create {
+        let copied: Option<Uuid> = sqlx::query_scalar(COPIED)
+            .bind(tenant)
+            .bind(&request_id)
+            .fetch_optional(tx.conn())
+            .await?;
+        if let Some(id) = copied {
+            tx.rollback().await?;
+            return Ok(SandboxApplied::Applied(id));
+        }
+    }
+    let admitted = Admitted {
+        platform_admins,
+        admissions,
+        state,
+        caller: owner,
+        frozen: &frozen,
+        types: &types,
+        request: &request,
+        principal,
+        evidence,
+        definitions,
+        request_id: Some(request_id.clone()),
+    };
+    let mut started = Started {
+        apply_id: Uuid::now_v7(),
+        started: jiff::Timestamp::now(),
+        plan: None,
+        self_lockout: false,
+        approver: None,
+        installed: None,
+    };
+    match apply_in(&admitted, &mut tx, &mut started).await {
+        Ok(None) => {
+            tx.rollback().await?;
+            Ok(SandboxApplied::NoChanges)
+        }
+        Ok(Some(pending)) => {
+            let receipts = state
+                .pipeline
+                .emitter()
+                .outbox()
+                .commit(tx, pending)
+                .await
+                .map_err(|e| past_deadline(ApiError::internal(&e), deadline))?;
+            state.echo(&receipts).await;
+            Ok(SandboxApplied::Applied(started.apply_id))
+        }
+        Err(error) => {
+            let error = past_deadline(error, deadline);
+            tx.rollback().await?;
+            record_failure(
+                state,
+                &scope,
+                &started,
+                &request,
+                (owner.principal.user_id, None),
+                Some(&request_id),
+                &error,
+            )
+            .await;
+            Err(error)
+        }
+    }
+}
+
+/// The sandbox's `config-applies` resource of a sandbox copy, typed `sandbox-refreshes`.
+pub(crate) async fn sandbox_apply_resource(
+    state: &AuthzState,
+    scope: &kn_db::TenantScope,
+    id: Uuid,
+    links: &LinkBuilder,
+) -> Result<Value, ApiError> {
+    let mut resource = read_one(state, scope, id, links).await?;
+    resource["type"] = json!(SANDBOX_REFRESHES);
+    Ok(resource)
 }
 
 pub(crate) async fn plan_facts(
@@ -1126,11 +1387,21 @@ async fn planned(
         snapshot,
         desired,
         installed,
+        rebound,
     } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     annotate_counts(tx, &mut plan).await?;
     let for_this = for_caller(&plan, &snapshot, types, &principal, &inputs, frozen);
-    Ok(plan_document(&plan, &for_this, installed.as_ref()))
+    let mut document = plan_document(&plan, &for_this, installed.as_ref());
+    if let Some(copy) = &request.sandbox {
+        // Kn-dev spec p6/03 → Refresh step 3.
+        document["data"]["type"] = json!(SANDBOX_REFRESH_PLANS);
+        let attributes = &mut document["data"]["attributes"];
+        attributes["rebound"] = json!(rebound);
+        attributes["excludedTypes"] = json!(copy.scope.excluded_types);
+        attributes["excludedSettings"] = json!(copy.scope.excluded_settings);
+    }
+    Ok(document)
 }
 
 // ---- Apply --------------------------------------------------------------------------------
@@ -1337,6 +1608,7 @@ async fn record(
         .bind(request.bundle.as_ref().map(|b| b.manifest.name.as_str()))
         .bind(request.bundle.as_ref().map(|b| b.manifest.version.as_str()))
         .bind(via)
+        .bind(request.sandbox.as_ref().map(|_| SANDBOX_OWNER_ORIGIN))
         .execute(tx.conn())
         .await?;
     Ok(())
@@ -1361,11 +1633,16 @@ async fn apply_in(
         snapshot,
         desired,
         installed,
+        ..
     } = compute_plan(state, tx, frozen, types, request).await?;
     check_visibility(&inputs, types, &snapshot, &desired, Some(&plan))?;
     started.installed = installed;
-    if request.plan_digest.as_deref() != Some(plan.digest.as_str())
-        || request.touches_administrators != plan.touches_administrators
+    // Kn-dev spec p6/03 → Create step 4: a create's copy plans and applies in one transaction; no
+    // one saw a plan, so there is no digest to compare (C12 decides its consent).
+    let create_copy = request.sandbox.as_ref().is_some_and(|copy| copy.create_run.is_some());
+    if !create_copy
+        && (request.plan_digest.as_deref() != Some(plan.digest.as_str())
+            || request.touches_administrators != plan.touches_administrators)
     {
         return Err(
             conflict("PLAN_STALE", "The tenant changed since the plan was made; plan again")
@@ -1402,6 +1679,22 @@ async fn apply_in(
         desired_or_stored(&plan, &snapshot, &step.node)
             .is_some_and(|r| core_metadata::config::PlatformRows::guard_setting(frozen, &step.node.kind, &r))
     });
+    if create_copy && for_this.destructive(&plan) {
+        // Kn-dev spec p6/03 C12: the create consents on its own authority only to a pristine sandbox,
+        // decided here, under the tenant guard.
+        let names: Vec<String> = types.names().map(str::to_owned).collect();
+        let pristine: bool = sqlx::query_scalar(PRISTINE)
+            .bind(tx.tenant().as_uuid())
+            .bind(&names)
+            .fetch_one(tx.conn())
+            .await?;
+        if !pristine {
+            return Err(conflict(
+                SANDBOX_CHANGED_BEFORE_COPY,
+                "The sandbox changed before its copy; refresh it to see the plan",
+            ));
+        }
+    }
     let approval = consent(tx, admitted, &plan, &snapshot, &desired, guards, &for_this).await?;
     started.approver = approval.map(|(_, approver)| approver);
     let ids = snapshot.items.values().map(|item| (item.node.clone(), item.id));

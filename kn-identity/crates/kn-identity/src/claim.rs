@@ -548,6 +548,7 @@ async fn redeem_attempt(
             let refused = Refused::Policy {
                 link: link.id,
                 user: link.user_id,
+                purpose: link.purpose.clone(),
             };
             if settle_redeem(&attempt, decided, refused, &values).await {
                 pages.claim(StatusCode::BAD_REQUEST, &action, &token, &errors)
@@ -559,6 +560,7 @@ async fn redeem_attempt(
             let refused = Refused::Policy {
                 link: link.id,
                 user: link.user_id,
+                purpose: link.purpose.clone(),
             };
             if settle_redeem(&attempt, decided, refused, &values).await {
                 let errors = [crate::pages::TOO_MANY_ATTEMPTS.into()];

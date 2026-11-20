@@ -25,6 +25,16 @@ export interface PlanSeed {
   readonly record: number;
 }
 
+/** One change to who may see or do what (spec p2/31 `AccessEntry`). */
+export interface AccessChange {
+  readonly change: string;
+  readonly type: string;
+  readonly key: string;
+  /** Removes a hiding or restricting row: someone gains access. */
+  readonly widens: boolean;
+  readonly attributes: readonly string[];
+}
+
 /** A bundle plan, read for the page. */
 export interface PackagePlan {
   readonly digest: string;
@@ -43,6 +53,8 @@ export interface PackagePlan {
   readonly blocked: readonly string[];
   /** Items this caller may not write. */
   readonly unwritable: readonly string[];
+  /** The access changes the plan makes. */
+  readonly access: readonly AccessChange[];
   readonly bundle: {
     readonly name: string;
     readonly version: string;
@@ -86,6 +98,17 @@ export function readPlan(attributes: unknown): PackagePlan | null {
     steps: steps.filter((step) => !step.destructive && !CONFLICTS.has(step.action)),
     blocked: list('blocked'),
     unwritable: list('unwritable'),
+    access: (Array.isArray(attributes.access) ? attributes.access : []).filter(isObject).map(
+      (entry): AccessChange => ({
+        change: text(entry.change),
+        type: text(entry.type),
+        key: text(entry.key),
+        widens: entry.widens === true,
+        attributes: (Array.isArray(entry.attributes) ? entry.attributes : []).filter(
+          (name): name is string => typeof name === 'string',
+        ),
+      }),
+    ),
     bundle:
       bundle === null
         ? null

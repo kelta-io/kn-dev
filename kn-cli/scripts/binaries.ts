@@ -5,27 +5,30 @@
  *   <out>/SHA256SUMS                         `<sha256>  kelta-<target>`, one line per target
  *   <out>/releases/<version>/kelta-<target>  the single-file binaries
  *
- * The version is the commit's `v<semver>` tag (it must equal package.json's version), else
- * `0.0.0-dev+<commit>`; `builtAt` is the commit's time, so a rebuild of a commit names the same
- * build. Run with the pinned Bun: `bun scripts/binaries.ts --out dist/cli [--host | --target <t>…]`.
+ * With `--release` (the image's build) the version is the commit's own, `0.<YYYYMMDD>.<HHMMSS>` of
+ * its committer time (`releaseVersion`); without it, `0.0.0-dev+<commit>`. `builtAt` is the
+ * commit's time, so a rebuild of a commit names the same build. Run with the pinned Bun:
+ * `bun scripts/binaries.ts --out dist/cli [--release] [--host | --target <t>…]`.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { releaseVersion, TARGETS, type Target, targetOf } from '../src/build.ts';
+import { devVersion, releaseVersion, TARGETS, type Target, targetOf } from '../src/build.ts';
 
 function git(...args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf-8' }).trim();
 }
 
-function parseArgs(argv: string[]): { out: string; targets: Target[] } {
+function parseArgs(argv: string[]): { out: string; release: boolean; targets: Target[] } {
   let out = 'dist/cli';
+  let release = false;
   const targets: Target[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === '--out') out = argv[++i] ?? out;
+    else if (arg === '--release') release = true;
     else if (arg === '--host') {
       const host = targetOf(process.platform, process.arch);
       if (!(TARGETS as readonly string[]).includes(host)) throw new Error(`no target for this host: ${host}`);
@@ -36,20 +39,19 @@ function parseArgs(argv: string[]): { out: string; targets: Target[] } {
       targets.push(target as Target);
     } else throw new Error(`unknown argument: ${arg}`);
   }
-  return { out, targets: targets.length === 0 ? [...TARGETS] : targets };
+  return { out, release, targets: targets.length === 0 ? [...TARGETS] : targets };
 }
 
-const { out, targets } = parseArgs(process.argv.slice(2));
+const { out, release, targets } = parseArgs(process.argv.slice(2));
 // Bun builds the Linux targets for the host's libc; the served binaries are glibc ones.
 const report = (process.report?.getReport() ?? {}) as { header?: { glibcVersionRuntime?: string } };
 if (process.platform === 'linux' && report.header?.glibcVersionRuntime === undefined) {
   throw new Error('build the binaries on a glibc host: on musl, Bun builds musl binaries');
 }
 const commit = git('rev-parse', 'HEAD');
-const tags = git('tag', '--points-at', 'HEAD').split('\n').filter(Boolean);
-const packageVersion = (JSON.parse(readFileSync('package.json', 'utf-8')) as { version: string }).version;
-const version = releaseVersion({ tags, commit, packageVersion });
-const builtAt = new Date(git('show', '-s', '--format=%cI', 'HEAD')).toISOString().replace(/\.\d{3}Z$/, 'Z');
+const committedAt = git('show', '-s', '--format=%cI', 'HEAD');
+const version = release ? releaseVersion({ commit, committedAt }) : devVersion(commit);
+const builtAt = new Date(committedAt).toISOString().replace(/\.\d{3}Z$/, 'Z');
 
 rmSync(out, { recursive: true, force: true });
 const releaseDir = path.join(out, 'releases', version);

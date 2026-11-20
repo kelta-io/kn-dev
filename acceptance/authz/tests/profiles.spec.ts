@@ -32,8 +32,12 @@ import {
 import { forSlice } from '../support/slices';
 
 
-/** Grants a module's package adds to the built-in profiles (kn-notify, spec p2/07, p5/12). */
-const MODULE_GRANTS = ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY'];
+/**
+ * Grants a module's package adds to the built-in profiles: kn-notify's (spec p2/07, p5/12),
+ * kn-mcp's `KN_MCP__USE` (spec p5/14 C7) and kn-observability's `KN_OBSERVABILITY__READ`
+ * (spec p5/17 C24).
+ */
+const MODULE_GRANTS = ['SEND_EMAIL', 'VIEW_EMAIL_LOG', 'MANAGE_EMAIL_RELAY', 'KN_MCP__USE', 'KN_OBSERVABILITY__READ'];
 
 test.describe('profiles', forSlice('p2/04'), () => {
   test('a profile admin creates, renames and deletes a custom profile', async ({ request }) => {
@@ -73,8 +77,8 @@ test.describe('profiles', forSlice('p2/04'), () => {
     for (const [name, granted] of Object.entries(BUILT_IN)) {
       const id = await profileId(request, name);
       const rows = await list(request, admin, 'profile-system-permissions', { profileId: id });
-      // Core's own grants; a module package adds its grants to System Administrator (kn-notify:
-      // SEND_EMAIL, VIEW_EMAIL_LOG; spec p2/07; MANAGE_EMAIL_RELAY, spec p5/12), which these tests do not list.
+      // Core's own grants; a module package adds its grants (MODULE_GRANTS) to built-in
+      // profiles, which these tests do not list.
       const core = rows.map((r) => String(r.attributes.permissionName)).filter((p) => !MODULE_GRANTS.includes(p));
       expect(core.sort(), name).toEqual([...granted].sort());
       for (const row of rows) {

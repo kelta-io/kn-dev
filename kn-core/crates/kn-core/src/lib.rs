@@ -684,6 +684,15 @@ pub(crate) fn service_observed(wiring: Wiring, migrate_command: &'static str) ->
                 (core_modules::installs::NOTICE_KIND, Arc::new(module_notices)),
                 (core_modules::health::PROBE_KIND, Arc::new(module_probes)),
                 (federation::DISCOVERY_KIND, federation.handler()),
+                // Kn-dev spec p6/03: the sandbox runs.
+                (
+                    core_authz::sandboxes::PROVISION_KIND,
+                    Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
+                ),
+                (
+                    core_authz::sandboxes::ARCHIVE_KIND,
+                    Arc::new(core_authz::sandboxes::SandboxRuns::new(authz_state.clone())),
+                ),
             ],
         },
     );

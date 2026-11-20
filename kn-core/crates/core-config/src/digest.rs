@@ -7,6 +7,8 @@ use sha2::{Digest as _, Sha256};
 
 const PLAN_DOMAIN: &[u8] = b"kn-config-plan\0v1\0";
 const BASE_DOMAIN: &[u8] = b"kn-config-base\0v1\0";
+/// A scoped plan's domain (kn-dev spec p6/03 C18): its object adds `scope`.
+const SCOPED_PLAN_DOMAIN: &[u8] = b"kn-config-plan\0v2\0";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -22,6 +24,11 @@ fn framed(domain: &[u8], value: &Value) -> String {
 /// The digest of a plan object.
 pub fn plan(value: &Value) -> String {
     framed(PLAN_DOMAIN, value)
+}
+
+/// The digest of a scoped plan object (kn-dev spec p6/03 C18).
+pub fn scoped_plan(value: &Value) -> String {
+    framed(SCOPED_PLAN_DOMAIN, value)
 }
 
 /// The digest of a base object.
@@ -54,6 +61,14 @@ mod tests {
         let vectors: Value = serde_json::from_str(VECTORS).unwrap();
         for vector in vectors["plan"].as_array().unwrap() {
             assert_eq!(super::plan(&vector["input"]), vector["digest"], "{}", vector["name"]);
+        }
+        for vector in vectors["scopedPlan"].as_array().unwrap() {
+            assert_eq!(
+                super::scoped_plan(&vector["input"]),
+                vector["digest"],
+                "{}",
+                vector["name"]
+            );
         }
         for vector in vectors["base"].as_array().unwrap() {
             assert_eq!(super::base(&vector["input"]), vector["digest"], "{}", vector["name"]);

@@ -15,7 +15,7 @@
 import type { APIRequestContext, FrameLocator, Page } from '@playwright/test';
 
 import { admin, call, isRecord, need, platformAdmin, resourceOf, show, tenantB, uniqueName, until, type ApiResult, type Client, type Resource } from '../support/api';
-import { browserConfigured, recordCspViolations, recordRequests, signIn, test, uiPath, viewPath } from '../support/browser';
+import { browserConfigured, recordCspViolations, recordResponses, signIn, test, uiPath, viewPath } from '../support/browser';
 import { blockersOf, dropVersionQuietly, patchEnabled, planAndApply, planOf, section, storeVersion, uninstallQuietly, type Finding } from '../support/installs';
 import {
   ISOLATED_DISCLOSURE,
@@ -190,7 +190,9 @@ async function sessionSecrets(page: Page): Promise<{ readonly subs: string[]; re
       if (typeof field !== 'string' || field.length < 20) continue;
       secrets.push(field);
       const parts = field.split('.');
-      if (parts.length !== 3) continue;
+      // Only a JWT (its header starts `eyJ`, base64url of `{"`): a host name such as an issuer's
+      // can have three dot-separated parts too.
+      if (parts.length !== 3 || !field.startsWith('eyJ')) continue;
       const claims: unknown = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
       if (isRecord(claims) && typeof claims.sub === 'string') subs.push(claims.sub);
     }
@@ -548,20 +550,26 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     const otherDigest = sha.replace(/^./, sha.startsWith('0') ? '1' : '0');
     // Raw paths: `new URL` would collapse `..` before it is sent (spec Annex A compares bytes).
     const raw = (file: string): { origin: string; path: string } => ({ origin: frames.origin, path: `/${slug}/module-ui/${module.id}/${sha}/${file}` });
+    // Core's misses: `%2f` stays inside one segment (spec p1/10 Matching 6), so the edge forwards it.
     const misses = [
       url(slug, otherDigest, asset),
       url(slug, sha, 'assets/other.js'),
       url(slug, sha, 'frames/acc-other.widget.html'),
-      raw('assets/../ui-manifest.json'),
-      raw('assets/%2e%2e/ui-manifest.json'),
       raw('assets%2f..%2fui-manifest.json'),
-      raw(asset.replace('assets/', 'assets/%2e/')),
     ];
     for (const target of misses) {
       const label = typeof target === 'string' ? target : target.path;
       const answer = await hostFetch(admin, target);
       expect(answer.status, label).toBe(404);
       expect(answer.headers['cache-control'], label).toBe('no-store');
+    }
+    // Dot segments, raw or percent-encoded, never reach core: the edge's path hygiene answers
+    // `400 INVALID_PATH` (spec p1/10 Matching 6).
+    const unclean = [raw('assets/../ui-manifest.json'), raw('assets/%2e%2e/ui-manifest.json'), raw(asset.replace('assets/', 'assets/%2e/'))];
+    for (const target of unclean) {
+      const answer = await hostFetch(admin, target);
+      expect(answer.status, target.path).toBe(400);
+      expect(answer.body, target.path).toContain('INVALID_PATH');
     }
     if (tenantB !== null) {
       expect((await hostFetch(admin, url(slugOf(tenantB), sha, asset))).status, "tenant B's path to tenant A's files").toBe(404);
@@ -683,7 +691,9 @@ test.describe('P4.14 isolated module UI', forSlice('p4/14'), () => {
     expect(control.status, 'the control fetch outside the frame').toBe(200);
     expect(control.headers['access-control-allow-origin']).toBe('*');
 
-    const urls = recordRequests(page);
+    // Requests that got a response: a load the frame's CSP blocks emits a `request` event and
+    // fails without one (spec C6, T6: the CSP closes the network).
+    const urls = recordResponses(page);
     await openFrame(page, request, module.key, 'network', { target });
     const result = await shown(frameOf(page), 'acc-isolated-result');
     expect(result.fetch).toBe('TypeError');

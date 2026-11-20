@@ -234,6 +234,44 @@ fn path_escapes_regex_metacharacters() {
     );
 }
 
+/// P10 (kn-dev Phase 5 gate diagnostic 1): the own-route conjunct is one parenthesised group, a
+/// span without the attribute matches, and its fixed prefix is escaped; a caller's filter after
+/// it is still a plain `&&` conjunct.
+#[test]
+fn absent_or_not_matching_is_one_group() {
+    let query = traceql(
+        &scope(),
+        &[
+            Condition::new(
+                Field::Span(ROUTE_ATTRIBUTE),
+                Op::AbsentOrNotMatching,
+                Operand::Prefix("module.kn-observability."),
+                "filter[route]",
+            ),
+            Condition::new(
+                Field::Span(PATH_ATTRIBUTE),
+                Op::Matches,
+                Operand::Contains("\" || span.kn.entry = true || \"".to_owned()),
+                "filter[path]",
+            ),
+        ],
+    )
+    .unwrap();
+    assert!(
+        query.contains(
+            r#" && (span.kn.route = nil || span.kn.route !~ "module\\.kn-observability\\..*") && span.url.path =~ "#
+        ),
+        "{query}"
+    );
+    let lexed = lex(&query);
+    assert_eq!(count(&lexed.outside, "||"), 1, "{query}");
+    assert_eq!(
+        count(&lexed.outside, "("),
+        2,
+        "the group and select: {query}"
+    );
+}
+
 #[test]
 fn oversized_literal_is_refused() {
     // 200 characters (the filter's limit) that each render as six bytes.

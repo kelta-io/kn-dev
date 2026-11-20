@@ -38,6 +38,9 @@ pub const GRANT_WRITE_TX: &str = "platform-admin-write";
 pub const LOCK_KEY: i64 = 0x6b6e_5f61_646d_696e;
 
 /// The grants not revoked whose tenant is `ACTIVE` (a read of the tenant list, X9).
+/// The code of a grant to a sandbox's user (kn-dev spec p6/03 C19).
+pub const SANDBOX_USER: &str = "SANDBOX_USER";
+
 const GRANTS_OF_ACTIVE_TENANTS: &str = "SELECT pa.id, pa.grantee_tenant_id, pa.grantee_user_id \
      FROM platform_admin pa JOIN tenant t ON t.id = pa.grantee_tenant_id \
      WHERE pa.revoked_at IS NULL AND t.status = 'ACTIVE'";
@@ -272,6 +275,15 @@ impl Grants {
         let target = reads::tenant(&self.db, id).await?.ok_or_else(bad_tenant)?;
         if !target.is_routable() {
             return Err(bad_tenant());
+        }
+        // Kn-dev spec p6/03 C19: platform authority belongs in a production tenant.
+        if target.parent_tenant_id().is_some() {
+            return Err(ApiError::at(
+                StatusCode::BAD_REQUEST,
+                SANDBOX_USER,
+                "A sandbox's user cannot hold a platform-admin grant",
+                "/data/attributes/granteeTenantId",
+            ));
         }
         let mut tx = self.db.begin_platform(GRANT_WRITE_TX).await?;
         declare_target(&mut tx, TenantScope::new(id, target.data_schema.clone())).await?;

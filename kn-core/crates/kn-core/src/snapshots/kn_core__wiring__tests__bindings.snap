@@ -54,8 +54,8 @@ event-types delete-guard reference-guard
 field-types validator tenant-field-types
 field-types validator reference-guard
 field-types effect field-type-search
-field-types delete-guard reference-guard
 field-types delete-guard tenant-field-types
+field-types delete-guard reference-guard
 fields pre-lock collection-first
 fields access ddl-lock-first
 fields normalize user-definitions

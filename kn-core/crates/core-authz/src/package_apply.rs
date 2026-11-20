@@ -578,6 +578,7 @@ async fn compute_in(
                 installs,
                 max_steps: frozen.limit(MAX_STEPS)?,
                 bundle: Some(&installed),
+                scope: None,
             })
         }
         Err(error) => Err(error),

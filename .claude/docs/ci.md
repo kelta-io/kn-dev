@@ -49,8 +49,10 @@ pull request, every push to `main`, `merge_group` and `workflow_dispatch`.
   image whose inputs are affected, with the repo root as context, labels it
   `org.opencontainers.image.source`/`.revision` and pushes `ghcr.io/kelta-io/<image>:<commit>`;
   `Re-tag unchanged images` gives every other image the new `:<commit>` from the previous main
-  commit (`docker buildx imagetools create`), so every main commit has a complete set. Only these
-  jobs get `packages: write`.
+  commit (`docker buildx imagetools create`), so every main commit has a complete set. Main runs
+  are not serialized, so it first waits up to 70 minutes for the previous commit's tag (that run
+  may still be building or re-tagging); only then is a missing tag an error. Only these jobs get
+  `packages: write`.
 - **Pass markers** (spec D7.6): a Rust shard, `Rust lint`, `TypeScript` or `Browser` that passes
   uploads an artifact `ci-pass-<key>` (`.github/actions/pass-marker`, 30 days), where the key
   hashes the unit's inputs (`affected.py --markers`). A push to `main` skips a unit whose marker a

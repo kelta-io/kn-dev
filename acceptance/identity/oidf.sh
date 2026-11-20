@@ -9,12 +9,23 @@
 # accepted-warnings.json and summarize.py as they are; it fills plan-config.json's placeholders and
 # puts the two apps' client ids where it names conformance-1 and conformance-2.
 #
-# The suite (compose/oidf.yaml, profile `oidf`: server, nginx, mongo at pins.env's digests) runs in
-# the gate runner container's network namespace, so it reaches the issuer at its own URL through
-# acceptance/gate/loopback.mjs. The probe starts it, checks that each container runs pins.env's
-# image by digest, waits for the suite's API and the issuer's discovery, runs each plan with the
-# suite's own runner (scripts/run-test-plan.py at pins.env's SUITE_COMMIT, baked into the runner
-# image), and judges each plan with summarize.py. It removes the suite's containers on exit.
+# The issuer is https (spec D2): the suite refuses an http issuer with FAILUREs (RFC 8414), and
+# kn-identity's issuer is its bootstrap KELTA_AUTH_ISSUER_URI. So the probe first starts a twin of
+# the stack's edge and identity, `compose run` of the stack's own services (OIDF_OP_SERVICES: `kn`
+# all-in-one, `kn-identity kn-edge` split) with the same database, NATS, keys and tenants and only
+# the issuer base changed to OIDF_ISSUER's (https://op.conformance.test[/auth]); the edge twin is
+# <runner>-oidf-op, the identity twin on split <runner>-oidf-identity. They run the stack's pinned
+# images, the ones gate.sh's digest check saw, and live only while the plans run.
+#
+# The suite (compose/oidf.yaml, profile `oidf`: server, nginx, mongo at pins.env's digests) and
+# oidf-front, the twin's TLS front on op.conformance.test:443 (the suite's pinned nginx with a
+# test-only leaf), run in the gate runner container's network namespace. The probe starts them,
+# checks that each container runs pins.env's image by digest, waits for the suite's API and for the
+# issuer's discovery through the front, checking the front's certificate against OIDF_OP_CA and that
+# discovery names OIDF_ISSUER, runs each plan with the suite's own runner
+# (scripts/run-test-plan.py at pins.env's SUITE_COMMIT, baked into the runner image), and judges
+# each plan with summarize.py. It removes the suite's containers and the twins on exit, and keeps
+# the twins' logs in OIDF_OUT.
 #
 # Output, one line per module of each plan (<plan> is basic, logout or config):
 #   PASS <plan> › <module>                      summarize passes it: PASSED, REVIEW, or a WARNING
@@ -39,7 +50,13 @@
 #
 # Environment:
 #   COMPOSE                the stack's compose command (env.sh: the gate's), required
-#   OIDF_ISSUER            tenant A's issuer, as the stack's tokens name it, required
+#   OIDF_ISSUER            tenant A's issuer at the twin (https://op.conformance.test[/auth]/<slug>),
+#                          required; the twin's issuer base is this without its last segment
+#   OIDF_OP_SERVICES       the stack services the twin copies: one (all-in-one: kn) or two, identity
+#                          then edge (split: kn-identity kn-edge), required
+#   KN_GATE_RUNNER_CONTAINER  the gate runner's name (gate.sh): the twins' name prefix, required
+#   OIDF_OP_CA             the front's test-only CA, PEM content (gate.sh: KN_GATE_OIDF_CA), required
+#                          when OIDF_ISSUER is https
 #   OIDF_USERNAME          the test user (tenant A's admin) and OIDF_PASSWORD its password, required
 #   OIDF_CLIENT_1_ID, OIDF_CLIENT_1_SECRET, OIDF_CLIENT_2_ID, OIDF_CLIENT_2_SECRET
 #                          the suite's two static clients: confidential clients of tenant A with the
@@ -65,9 +82,10 @@ SUITE_MTLS="${OIDF_SUITE_MTLS_URL:-https://suite.conformance.test:8444}"
 RUNNER="${OIDF_RUNNER:-/opt/kn-oidf/python/bin/python /opt/kn-oidf/suite/scripts/run-test-plan.py}"
 PLAN_TIMEOUT="${OIDF_PLAN_TIMEOUT:-1500}"
 READY_TIMEOUT="${OIDF_READY_TIMEOUT:-180}"
-SERVICES=(oidf-mongo oidf-server oidf-nginx)
+SERVICES=(oidf-mongo oidf-server oidf-nginx oidf-front)
 # The pins.env variable each service runs.
-declare -A PIN=([oidf-mongo]=MONGO_IMAGE [oidf-server]=SUITE_SERVER_IMAGE [oidf-nginx]=SUITE_NGINX_IMAGE)
+declare -A PIN=([oidf-mongo]=MONGO_IMAGE [oidf-server]=SUITE_SERVER_IMAGE [oidf-nginx]=SUITE_NGINX_IMAGE
+  [oidf-front]=SUITE_NGINX_IMAGE)
 KINDS=(basic logout config)
 declare -A PLAN=(
   [basic]='oidcc-basic-certification-test-plan[server_metadata=discovery][client_registration=static_client]'
@@ -77,7 +95,7 @@ declare -A PLAN=(
 
 usage() { printf 'oidf: %s\n' "$1" >&2; exit 2; }
 : "${COMPOSE:?set COMPOSE: the compose command of the stack}"
-for name in OIDF_ISSUER OIDF_USERNAME OIDF_PASSWORD OIDF_CLIENT_1_ID OIDF_CLIENT_1_SECRET OIDF_CLIENT_2_ID OIDF_CLIENT_2_SECRET; do
+for name in OIDF_ISSUER OIDF_OP_SERVICES KN_GATE_RUNNER_CONTAINER OIDF_USERNAME OIDF_PASSWORD OIDF_CLIENT_1_ID OIDF_CLIENT_1_SECRET OIDF_CLIENT_2_ID OIDF_CLIENT_2_SECRET; do
   [[ -n "${!name:-}" ]] || usage "set $name"
 done
 for file in pins.env plan-config.json expected-skips.json accepted-warnings.json summarize.py; do
@@ -86,6 +104,14 @@ done
 read -r -a compose <<<"$COMPOSE"
 read -r -a runner <<<"$RUNNER"
 ISSUER="${OIDF_ISSUER%/}"
+# The twin's issuer base: the tenant issuer without its slug.
+ISSUER_BASE="${ISSUER%/*}"
+read -r -a op_services <<<"$OIDF_OP_SERVICES"
+((${#op_services[@]} == 1 || ${#op_services[@]} == 2)) || usage "OIDF_OP_SERVICES names one service or two"
+[[ "$ISSUER" != https://* || -n "${OIDF_OP_CA:-}" ]] || usage "set OIDF_OP_CA: the https issuer's front is checked against it"
+OP="$KN_GATE_RUNNER_CONTAINER-oidf-op"
+OP_IDENTITY="$KN_GATE_RUNNER_CONTAINER-oidf-identity"
+twins=()
 
 failed=0
 fail() { printf 'FAIL   %s\n' "$1"; failed=1; }
@@ -108,6 +134,12 @@ cleanup() {
   if ((started)); then
     "${compose[@]}" --profile oidf rm -f -s -v "${SERVICES[@]}" >/dev/null 2>&1 || true
   fi
+  local twin
+  for twin in "${twins[@]}"; do
+    docker logs --tail 2000 "$twin" >"$work/$twin.log" 2>&1 || true
+    keep "$work/$twin.log"
+    docker rm -f -v "$twin" >/dev/null 2>&1 || true
+  done
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -145,7 +177,33 @@ wait_for() {
   done
 }
 
-# --- The suite -----------------------------------------------------------------------------------
+# --- The twin: the stack's edge and identity with the https issuer base -------------------------
+# twin <name> <service> [-e …]: one `compose run` of the stack's service, no dependency started and
+# no alias (the stack's own names keep their containers); only the issuer base and the given values
+# change.
+twin() {
+  local name="$1" service="$2"
+  shift 2
+  twins+=("$name")
+  "${compose[@]}" run -d --no-deps --name "$name" -e "KELTA_AUTH_ISSUER_URI=$ISSUER_BASE" "$@" "$service" \
+    >>"$work/twin.log" 2>&1
+}
+edge_env=(-e KN_EDGE_PUBLIC_SCHEME=https)
+if ((${#op_services[@]} == 2)); then
+  if ! twin "$OP_IDENTITY" "${op_services[0]}"; then
+    fail "suite › oidf-identity: $(tail -n 1 "$work/twin.log" | cut -c1-200)"
+    keep "$work/twin.log"
+    exit 1
+  fi
+  edge_env+=(-e "KN_IDENTITY_URL=http://$OP_IDENTITY:8080" -e "KN_IDENTITY_INTERNAL_URL=http://$OP_IDENTITY:8081")
+fi
+if ! twin "$OP" "${op_services[-1]}" "${edge_env[@]}"; then
+  fail "suite › oidf-op: $(tail -n 1 "$work/twin.log" | cut -c1-200)"
+  keep "$work/twin.log"
+  exit 1
+fi
+
+# --- The suite and the front ---------------------------------------------------------------------
 started=1
 if ! "${compose[@]}" --profile oidf up -d --no-deps --wait --wait-timeout "$READY_TIMEOUT" "${SERVICES[@]}" \
     >"$work/up.log" 2>&1; then
@@ -185,8 +243,20 @@ if ! wait_for "$READY_TIMEOUT" "$SUITE/api/runner/available" -k; then
   fail "suite › oidf-server: $SUITE/api/runner/available did not answer in ${READY_TIMEOUT}s"
   exit 1
 fi
-if ! wait_for "$READY_TIMEOUT" "$ISSUER/.well-known/openid-configuration"; then
+# The issuer, through the front: its certificate checked against the front's CA, and discovery
+# naming this issuer (and so every endpoint on it).
+trust=()
+if [[ -n "${OIDF_OP_CA:-}" ]]; then
+  printf '%s\n' "$OIDF_OP_CA" >"$work/op-ca.pem"
+  trust=(--cacert "$work/op-ca.pem")
+fi
+if ! wait_for "$READY_TIMEOUT" "$ISSUER/.well-known/openid-configuration" "${trust[@]}"; then
   fail "suite › the issuer: $ISSUER/.well-known/openid-configuration did not answer in ${READY_TIMEOUT}s"
+  exit 1
+fi
+named="$(curl -sf --max-time 5 "${trust[@]}" "$ISSUER/.well-known/openid-configuration" | jq -r '.issuer // empty' 2>/dev/null)"
+if [[ "$named" != "$ISSUER" ]]; then
+  fail "suite › the issuer: discovery names ${named:-no issuer}, not $ISSUER"
   exit 1
 fi
 

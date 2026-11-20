@@ -1,0 +1,156 @@
+{
+  "name": "sandboxes",
+  "displayName": "Sandboxes",
+  "description": "The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.",
+  "table": "sandbox",
+  "fieldGrants": false,
+  "immutableFields": [
+    "name",
+    "copyConfig"
+  ],
+  "readOnly": true,
+  "kind": "log",
+  "displayField": "name",
+  "readPermission": [
+    "MANAGE_SANDBOXES"
+  ],
+  "fields": [
+    {
+      "name": "name",
+      "type": "STRING",
+      "required": true,
+      "validation": {
+        "minLength": 2,
+        "maxLength": 61,
+        "pattern": "^[a-z][a-z0-9-]*[a-z0-9]$"
+      },
+      "description": "The slug suffix: lower-case letters, digits and single hyphens (C3). Unique in the tenant across every status (R7). Immutable."
+    },
+    {
+      "name": "description",
+      "type": "STRING",
+      "validation": {
+        "maxLength": 500
+      },
+      "description": "Free text; the only attribute PATCH changes."
+    },
+    {
+      "name": "slug",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 63
+      },
+      "description": "<parent slug>--<name>: the sandbox tenant's slug."
+    },
+    {
+      "name": "sandboxTenantId",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "description": "The sandbox tenant, set at create before the tenant exists."
+    },
+    {
+      "name": "copyConfig",
+      "type": "BOOLEAN",
+      "required": true,
+      "default": true,
+      "description": "False: the sandbox holds only the core package until a refresh (C9)."
+    },
+    {
+      "name": "status",
+      "type": "STRING",
+      "required": true,
+      "systemMaintained": true,
+      "enum": [
+        "PROVISIONING",
+        "ACTIVE",
+        "FAILED",
+        "ARCHIVING",
+        "ARCHIVED"
+      ],
+      "description": "PROVISIONING, ACTIVE, FAILED, ARCHIVING or ARCHIVED."
+    },
+    {
+      "name": "failure",
+      "type": "JSON",
+      "systemMaintained": true,
+      "description": "{code, detail} of the last failed step; no config content, value, email or token (R12). Cleared by the next success."
+    },
+    {
+      "name": "requestedBy",
+      "type": "LOOKUP",
+      "column": "requested_by_id",
+      "required": true,
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "The owner's user in this tenant, who created the sandbox."
+    },
+    {
+      "name": "adminUserId",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "description": "The owner's user in the sandbox, set when provisioning commits."
+    },
+    {
+      "name": "lastAppliedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the last copy committed in the sandbox."
+    },
+    {
+      "name": "lastApplyId",
+      "type": "STRING",
+      "systemMaintained": true,
+      "validation": {
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "description": "The sandbox's config-applies id of the last copy that committed."
+    },
+    {
+      "name": "archivedAt",
+      "type": "DATETIME",
+      "systemMaintained": true,
+      "description": "When the archive committed."
+    },
+    {
+      "name": "archivedBy",
+      "type": "LOOKUP",
+      "column": "archived_by_id",
+      "systemMaintained": true,
+      "reference": {
+        "collection": "users"
+      },
+      "description": "Who archived it."
+    },
+    {
+      "name": "runToken",
+      "type": "STRING",
+      "systemMaintained": true,
+      "serverOnly": true,
+      "validation": {
+        "maxLength": 64
+      },
+      "description": "The token the run the last route enqueued presents (B5). Never served."
+    },
+    {
+      "name": "initiator",
+      "type": "JSON",
+      "systemMaintained": true,
+      "serverOnly": true,
+      "description": "The create request's verified OIDC initiator (spec p2/17), kept for the provision run. Never served."
+    }
+  ]
+}

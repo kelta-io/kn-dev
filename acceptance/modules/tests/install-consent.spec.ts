@@ -613,7 +613,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
   });
 
   test('a module permission outside its rules, a package flow and a package grant row are blockers', async ({ request, moduleFixture }) => {
-    // spec C7: the module's name prefix, no data actions, and the `moduleWrite` allowlist
+    // spec C7: the module's name prefix, no data actions, and the `moduleWrite` allowlist. Spec
+    // p5/14 C7: a package grant row may name only a permission the same package declares, so a
+    // grant of a core permission (`API_ACCESS`) is refused.
     const id = moduleId();
     const withData = permissionName(id);
     const unprefixed = `ACC_P403_${suffix()}`;
@@ -622,7 +624,7 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
       packageFiles: [
         records('permissions', [permissionRow(withData, { dataActions: ['read'] }), permissionRow(unprefixed)]),
         records('flows', [{ name: uniqueName('acc_p403_flow'), displayName: 'A packaged flow' }]),
-        records('profile-system-permissions', [{ profileId: 'System Administrator', permissionName: withData }]),
+        records('profile-system-permissions', [{ profileId: 'System Administrator', permissionName: 'API_ACCESS' }]),
       ],
     });
     const plan = await planOf(request, admin, { operation: 'install', versionId: served.versionId });
@@ -630,7 +632,9 @@ test.describe('P4.03 install, consent, upgrade, uninstall', forSlice('p4/03'), (
     expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: withData } });
     expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', { meta: { file: 'records/permissions.json', key: unprefixed } });
     expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: 'records/flows.json' } });
-    expectFinding(blockers, 'PACKAGE_TYPE_NOT_ALLOWED', { meta: { file: 'records/profile-system-permissions.json' } });
+    expectFinding(blockers, 'MODULE_PERMISSION_NOT_ALLOWED', {
+      meta: { type: 'profile-system-permissions', file: 'records/profile-system-permissions.json' },
+    });
   });
 
   test('a row another package owns is a conflict', async ({ request, moduleFixture }) => {

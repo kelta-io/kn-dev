@@ -198,7 +198,7 @@ pub fn hydrate(
 
 /// The walk of `content`: an `x-kn-schema-from` source is a tree item, then a target item, then
 /// a platform row.
-fn walk(
+pub(crate) fn walk(
     types: &ConfigTypes,
     platform: &dyn PlatformRows,
     snapshot: &Snapshot,
@@ -501,7 +501,7 @@ fn attribute_of(pointer: &str) -> &str {
     pointer.trim_start_matches('/').split('/').next().unwrap_or_default()
 }
 
-fn pointer_value<'v>(content: &'v Map<String, Value>, pointer: &str) -> Option<&'v Value> {
+pub(crate) fn pointer_value<'v>(content: &'v Map<String, Value>, pointer: &str) -> Option<&'v Value> {
     let (head, rest) = match pointer.trim_start_matches('/').split_once('/') {
         Some((head, rest)) => (head, format!("/{rest}")),
         None => (pointer.trim_start_matches('/'), String::new()),

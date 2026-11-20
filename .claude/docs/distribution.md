@@ -59,7 +59,8 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   - a module's tag does not peel to its commit, its image to its digest, or it builds against
     kn-sdk-rust other than by a released mirror tag;
   - a compose file's literal image differs from `infrastructure`, or it reads an image variable
-    `env` does not export;
+    `env` does not export; a service of `SHARED_IMAGES` (`oidf-front`, the TLS front of spec p5/23
+    D2) has no entry of its own and must run its owner's image (`oidf-nginx`);
   - the Playwright image differs from `@playwright/test` in a suite of `acceptance/`;
   - the conformance probe's copy of kn-notify's manifest differs in version from
     `kn-protocol/modules/kn-notify/`;
