@@ -16,6 +16,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 
 | File | Spec |
 |---|---|
+| `tests/files.spec.ts` | p6/04 draft: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (28 cases) |
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
 | `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
@@ -168,6 +169,7 @@ reads this table as `kn-dev:acceptance/platform-modules/<test>`.
 
 | Test | Inventory rows |
 |---|---|
+| `tests/files.spec.ts` | `files.attachments` |
 | `tests/observability.spec.ts` | `observability.request-log`, `observability.log-viewer`, `observability.platform-telemetry` |
 | `tests/metrics.spec.ts` | `observability.metrics-api`, `observability.overview`, `observability.endpoint-performance`, `observability.error-dashboard`, `observability.settings` |
 | `tests/suppression.spec.ts` | `notify.suppression-unsubscribe` |
