@@ -10,7 +10,8 @@ rows: their rows are `later` drafts (→ Where the other modules live). This pla
 to slices too, and each of those slices waits for Q1.
 
 **Status (2026-11-19):** ⚪ Slice list approved by Craig (2026-11-19). Q2–Q4 are decided as
-recommended (→ Decisions); Q1 is open. Specs are being written for wave 1 (01, 02, 03). Legend of the Spec
+recommended, and Q1 is decided (→ Decisions). Phase 6 builds 01–07 and 10. 08 and 09 stay
+`later`. Specs 01–03 are written. Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 **Scope.** Today's tenant-module jobs, each with the simplest design that does the job:
@@ -329,4 +330,18 @@ this plan.
     runs, then the pair; ask before more.
   - Q4: slice 02 sends email only. Push and SMS join later, as kn-notify slices.
 
-Q1 (which tenants move first and which modules they use) waits for Craig.
+- **Q1 is decided** (Craig, 2026-11-19): three tenants move to Kelta Next and no others. Their
+  use in today's prod decides each module. The counts below are for those three tenants
+  together, as of 2026-11-19:
+  - **Alerting (01, 02): built.** 1 tenant: 1 watch, 194 targets, 347 alerts.
+  - **Sandboxes (03): built.** 1 tenant with an active sandbox.
+  - **Support (04–07): built, attachments (04) with it.** 2 tenants: 3 mailboxes, and 21
+    inbound mails in the last 30 days.
+  - **API call (10): built.** 1 tenant: 7 active flows with an API-call step, and 77 runs in
+    30 days. It has no API spec rows, so slice 10's spec import ranks below its call step, and
+    the call step is built first.
+  - **Campaigns (08): stays `later`.** 1 draft campaign, never sent.
+  - **Bulk jobs (09): stays `later`.** None.
+
+  The rows of 01–07 and 10 become `port`, `target.phase: 6`, each in its slice spec's PR. The
+  rows of 08 and 09 stay `later`.
