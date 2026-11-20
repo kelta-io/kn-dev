@@ -14,7 +14,8 @@
 //!   is answered and never written again.
 //! - `GET /api/collection-definitions/{name}` (Schema endpoint contract, R23): the same
 //!   resource for any signed-in caller (metadata reads need no permission), `included` only
-//!   with `include`; `404` `COLLECTION_NOT_FOUND` when no active collection has that name.
+//!   with `include`, each type's sparse fieldset (`fields[collection-definitions]`,
+//!   `fields[collections]`, `fields[fields]`; spec p2/40 rule 2); `404` `COLLECTION_NOT_FOUND` when no active collection has that name.
 //! - `GET /api/collection-definitions` (spec p2/10 K5): every active collection's resource,
 //!   sorted by name (`sort` `name` or `-name`), paged (default 100, at most 1000),
 //!   `filter[name]` (`[eq]`, `[in]`), `fields[collection-definitions]`, `include`.
@@ -414,6 +415,9 @@ async fn definition_once(
     params: QueryParams,
 ) -> Result<Response, ApiError> {
     let (with_collection, with_fields) = includes(&params)?;
+    // Spec p2/40 rule 2 (kn-dev spec p5/21 C9 reads one definition with a sparse fieldset).
+    let wanted = definition_fields(&params)?;
+    let other_fields = included_fields(&params);
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
@@ -507,14 +511,43 @@ async fn definition_once(
     let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
     let collection_id = collection.as_ref().map(id_of).unwrap_or_default();
     let data = definition_resource(schema, &collection_id, &field_ids, &links)?;
-    let mut document_ = Document::resource(data);
+    let data = match &wanted {
+        Some(names) => sparse(data, names),
+        None => data,
+    };
+    let mut included = Vec::new();
     if with_collection {
-        document_ = document_.include(collection);
+        included.extend(collection);
     }
     if with_fields {
-        document_ = document_.include(field_resources);
+        included.extend(field_resources);
     }
+    let document_ = Document::resource(data).include(sparse_included(included, &other_fields));
     Ok(document(StatusCode::OK, document_.to_value()))
+}
+
+/// Every `fields[<type>]` but `collection-definitions`'s own: the included types' fieldsets.
+fn included_fields(params: &QueryParams) -> Vec<(String, BTreeSet<String>)> {
+    params
+        .fields()
+        .into_iter()
+        .filter(|(kind, _)| *kind != RESOURCE_TYPE)
+        .map(|(kind, set)| (kind.to_owned(), set.into_iter().map(str::to_owned).collect()))
+        .collect()
+}
+
+/// `included` with each resource limited to its type's fieldset, if one is named.
+fn sparse_included(included: Vec<Value>, fieldsets: &[(String, BTreeSet<String>)]) -> Vec<Value> {
+    included
+        .into_iter()
+        .map(|r| {
+            let kind = r.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
+            match fieldsets.iter().find(|(k, _)| *k == kind) {
+                Some((_, names)) => sparse(r, names),
+                None => r,
+            }
+        })
+        .collect()
 }
 
 /// The definitions list's default and largest page size (spec p2/10 K5): the generator reads
@@ -691,12 +724,7 @@ async fn definitions_once(
     let number = list_page_number(&params)?;
     let (size, requested) = list_page_size(&params)?;
     let wanted = definition_fields(&params)?;
-    let other_fields: Vec<(String, BTreeSet<String>)> = params
-        .fields()
-        .into_iter()
-        .filter(|(kind, _)| *kind != RESOURCE_TYPE)
-        .map(|(kind, set)| (kind.to_owned(), set.into_iter().map(str::to_owned).collect()))
-        .collect();
+    let other_fields = included_fields(&params);
     let caller = state.auth.signed_in(&head).await?;
     let state = state.for_caller(&caller)?;
     let registry = state.pipeline.registry();
@@ -767,13 +795,7 @@ async fn definitions_once(
             included.extend(field_resources);
         }
     }
-    let included = included.into_iter().map(|r| {
-        let kind = r.get("type").and_then(Value::as_str).unwrap_or_default().to_owned();
-        match other_fields.iter().find(|(k, _)| *k == kind) {
-            Some((_, names)) => sparse(r, names),
-            None => r,
-        }
-    });
+    let included = sparse_included(included, &other_fields);
     let path = links.path(&[RESOURCE_TYPE]);
     let page_links = LinkBuilder::page_links(&path, params.pairs(), number, size, pages);
     let document_ = Document::collection(data)

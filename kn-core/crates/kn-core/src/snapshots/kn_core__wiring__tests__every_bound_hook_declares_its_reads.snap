@@ -1,5 +1,5 @@
 ---
-source: kn-core/crates/kn-core/src/wiring.rs
+source: crates/kn-core/src/wiring.rs
 expression: "lines.join(\"\\n\")"
 ---
 tenants on AnyUpdate: tenants.edition
@@ -18,6 +18,8 @@ users on AnyUpdate: profiles.name
 users on AnyUpdate: users.profileId
 users on AnyUpdate: users.status
 users on AnyUpdate: users.userType
+users on Delete: profiles.name
+users on Delete: users.profileId
 users on Delete: users.userType
 profiles on write description: profiles.description
 profiles on write description: profiles.isSystem
@@ -36,8 +38,6 @@ profiles on AnyUpdate: profiles.servicePrincipal
 profiles on Delete: auth-methods.mfa
 profiles on Delete: auth-methods.name
 profiles on Delete: auth-methods.profiles
-profiles on Delete: connected-apps.name
-profiles on Delete: connected-apps.signupProfile
 profiles on Delete: oidc-providers.name
 profiles on Delete: oidc-providers.provisioning
 profiles on Delete: profile-field-permissions.profileId
@@ -395,10 +395,6 @@ profile-system-permissions on write permissionName: permissions.setupGrade
 profile-system-permissions on write permissionName: profile-system-permissions.permissionName
 profile-system-permissions on write permissionName: profile-system-permissions.profileId
 profile-system-permissions on write permissionName: profiles.name
-profile-system-permissions on write profileId: connected-apps.active
-profile-system-permissions on write profileId: connected-apps.name
-profile-system-permissions on write profileId: connected-apps.selfSignup
-profile-system-permissions on write profileId: connected-apps.signupProfile
 profile-system-permissions on write profileId: profile-system-permissions.permissionName
 profile-system-permissions on write profileId: profile-system-permissions.profileId
 profile-system-permissions on write profileId: profiles.isSystem

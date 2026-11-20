@@ -19,7 +19,10 @@
 //! - **A signup profile stays harmless** (kn-dev spec p5/11 → The connected app): [`SignupProfiles`]
 //!   answers `409 PROFILE_IN_USE` to a profile delete a connected app's `signupProfile` names, and
 //!   `409 PROFILE_USED_BY_SIGNUP` to a system grant of a setup-grade permission on a profile an
-//!   active `selfSignup` app signs users up with (`meta.connectedApp`, the app's name).
+//!   active `selfSignup` app signs users up with (`meta.connectedApp`, the app's name, only for a
+//!   caller that reads `connected-apps`). Both are invariant checks, not caller reads: a
+//!   `MANAGE_USERS` caller without `MANAGE_CONNECTED_APPS` writes grants (spec p2/24 C8) and is
+//!   told only that an app uses the profile.
 
 use std::sync::Arc;
 
@@ -481,11 +484,37 @@ const SIGNUP_APP_OF_GRANT: &str = "SELECT a.name FROM connected_app a JOIN profi
      AND EXISTS (SELECT 1 FROM permission m WHERE m.tenant_id = $1 AND m.name = $3 AND m.setup_grade) \
      ORDER BY a.name LIMIT 1";
 
-fn in_use(code: &'static str, detail: String, app: String) -> WriteError {
-    WriteError::Conflict {
-        code,
-        detail,
-        meta: serde_json::Map::from_iter([("connectedApp".to_owned(), Value::String(app))]),
+/// The permission that reads `connected-apps` (kn-dev spec p5/08 C1).
+const MANAGE_CONNECTED_APPS: &str = "MANAGE_CONNECTED_APPS";
+
+/// A signup guard's `409`: `named` (the detail naming the app) and `meta.connectedApp` when the
+/// caller may read `connected-apps`, else `anonymous` and no meta. The guards look the app up as
+/// an invariant check (the platform's own lookup, like a reference guard's), so they declare no
+/// read of `connected-apps` and never disclose its name to a caller that cannot read it.
+async fn in_use(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+    code: &'static str,
+    app: String,
+    named: String,
+    anonymous: String,
+) -> WriteError {
+    let reads_apps = match crate::author::held(context, tx).await {
+        Ok(held) => held.is_none_or(|held| held.contains(MANAGE_CONNECTED_APPS)),
+        Err(error) => return error,
+    };
+    if reads_apps {
+        WriteError::Conflict {
+            code,
+            detail: named,
+            meta: serde_json::Map::from_iter([("connectedApp".to_owned(), Value::String(app))]),
+        }
+    } else {
+        WriteError::Conflict {
+            code,
+            detail: anonymous,
+            meta: serde_json::Map::new(),
+        }
     }
 }
 
@@ -499,7 +528,7 @@ pub struct SignupProfiles;
 impl ValidatorHook for SignupProfiles {
     fn validate<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         _before: Option<&'a Record>,
         after: &'a Record,
@@ -515,11 +544,14 @@ impl ValidatorHook for SignupProfiles {
                 .bind(permission);
             let app = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
             match app {
-                Some(app) => Err(in_use(
-                    PROFILE_USED_BY_SIGNUP,
-                    format!("The connected app '{app}' signs users up with this profile: it cannot hold {permission}"),
-                    app,
-                )),
+                Some(app) => {
+                    let named = format!(
+                        "The connected app '{app}' signs users up with this profile: it cannot hold {permission}"
+                    );
+                    let anonymous =
+                        format!("A connected app signs users up with this profile: it cannot hold {permission}");
+                    Err(in_use(&context, tx, PROFILE_USED_BY_SIGNUP, app, named, anonymous).await)
+                }
                 None => Ok(Vec::new()),
             }
         }
@@ -533,11 +565,7 @@ impl ValidatorHook for SignupProfiles {
             "permissions",
             &["name", "setupGrade"],
         ));
-        reads.extend(StoredRead::each(
-            &Trigger::Field("profileId".into()),
-            "connected-apps",
-            &["active", "selfSignup", "signupProfile", "name"],
-        ));
+        // The app lookup is an invariant check, not a caller read (see [`in_use`]).
         reads
     }
 }
@@ -545,7 +573,7 @@ impl ValidatorHook for SignupProfiles {
 impl DeleteGuard for SignupProfiles {
     fn check<'a>(
         &'a self,
-        _context: HookContext<'a>,
+        context: HookContext<'a>,
         tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
@@ -560,11 +588,11 @@ impl DeleteGuard for SignupProfiles {
                 .bind(name);
             let app = on_conn!(tx, |conn| query.fetch_optional(conn).await).map_err(WriteError::Database)?;
             match app {
-                Some(app) => Err(in_use(
-                    PROFILE_IN_USE,
-                    format!("The connected app '{app}' signs users up with this profile"),
-                    app,
-                )),
+                Some(app) => {
+                    let named = format!("The connected app '{app}' signs users up with this profile");
+                    let anonymous = "A connected app signs users up with this profile".to_owned();
+                    Err(in_use(&context, tx, PROFILE_IN_USE, app, named, anonymous).await)
+                }
                 None => Ok(()),
             }
         }
@@ -572,13 +600,8 @@ impl DeleteGuard for SignupProfiles {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        let mut reads = StoredRead::each(&Trigger::Delete, PROFILES, &["name"]);
-        reads.extend(StoredRead::each(
-            &Trigger::Delete,
-            "connected-apps",
-            &["signupProfile", "name"],
-        ));
-        reads
+        // The app lookup is an invariant check, not a caller read (see [`in_use`]).
+        StoredRead::each(&Trigger::Delete, PROFILES, &["name"])
     }
 }
 

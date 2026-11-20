@@ -926,10 +926,12 @@
       "caller": "platform",
       "body": false,
       "families": [
+        "fields",
         "filter",
         "page"
       ],
       "familyParameters": [
+        "fields[{type}]",
         "filter[parentTenantId][eq]",
         "filter[slug][eq]",
         "filter[status][eq]",
@@ -1386,9 +1388,11 @@
       "caller": "admin",
       "body": false,
       "families": [
+        "fields",
         "include"
       ],
       "familyParameters": [
+        "fields[{type}]",
         "include"
       ],
       "parameters": [],
