@@ -33,7 +33,9 @@
 #
 # The images are distribution.yaml's `infrastructure.oidf-*`, by digest; scripts/distribution.py
 # check refuses them when they differ from pins.env's SUITE_SERVER_IMAGE, SUITE_NGINX_IMAGE and
-# MONGO_IMAGE. Bump pins.env, these four image lines and distribution.yaml together.
+# MONGO_IMAGE; oidf-front has no entry of its own and must run oidf-nginx's image
+# (scripts/distribution.py SHARED_IMAGES). Bump pins.env, these four image lines and
+# distribution.yaml together.
 x-kn-phase: 5
 
 x-runner: &runner "container:${KN_GATE_RUNNER_CONTAINER:?scripts/gate.sh sets the gate runner container's name}"

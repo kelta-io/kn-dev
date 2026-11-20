@@ -435,6 +435,12 @@ def _compose_phase(root: Path, file: str) -> int:
     return doc.get("x-kn-phase", 1)
 
 
+# Compose services that run another infrastructure entry's image and have no entry of their own:
+# each is checked against its owner's image instead. compose/oidf.yaml's TLS front is the suite's
+# pinned nginx with its own config (spec p5/23 D2).
+SHARED_IMAGES = {"oidf-front": "oidf-nginx"}
+
+
 def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], list[str]]:
     """The literal images of services that build nothing, by service name, and conflicts. A file of
     a later phase overrides an earlier phase's image, as it does when compose merges the stack."""
@@ -453,6 +459,9 @@ def compose_infrastructure(root: Path, phase: int = 1) -> tuple[dict[str, str], 
                 continue
             images[name] = image
             origins[name] = minimum
+    for name, owner in SHARED_IMAGES.items():
+        if name in images and images.pop(name) != images.get(owner):
+            problems.append(f"{name} runs another image than {owner}, whose image it shares: run {images.get(owner) or 'that one'}")
     return images, problems
 
 
