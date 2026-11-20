@@ -94,9 +94,11 @@ when the node has none), and darwin-arm64's signature. On a push to main its `Im
 the image as `ghcr.io/kelta-io/kn-cli:<commit>`.
 
 kn-cli has no tags or releases of its own. The platform release (kn-dev `release.yml`) pins the
-image by digest in `distribution.yaml`, with the binaries' files. The binary's version comes from a
-`v<semver>` tag on the commit (`releaseVersion`). A build from a commit without one is
-`0.0.0-dev+<commit>` and `kelta update` refuses to replace it.
+image by digest in `distribution.yaml`, with the binaries' files. The image's build runs
+`binaries.ts --release`, so every image is a release build: its version is the commit's own,
+`0.<YYYYMMDD>.<HHMMSS>` of the committer time in UTC (`releaseVersion`, C28). Any other build
+(`pnpm run binaries`, `pnpm run build`, CI's `CLI binaries` job) is `0.0.0-dev+<commit>`, and
+`kelta update` refuses to replace it.
 
 ## Run against a local stack
 
