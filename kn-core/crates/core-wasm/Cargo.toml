@@ -25,7 +25,7 @@ serde_json.workspace = true
 # The sandbox. No default features: no on-disk code cache, no parallel compilation, no threads,
 # GC, stack switching or component-model async (spec p4/11 → The sandbox). `call-hook` counts
 # host calls. A wasmtime security release is a pin bump the same week (docs/runbooks/wasm.md).
-wasmtime = { version = "=50.0.2", default-features = false, features = [
+wasmtime = { version = "=50.0.3", default-features = false, features = [
     "async",
     "backtrace",
     "call-hook",
@@ -37,8 +37,8 @@ wasmtime = { version = "=50.0.2", default-features = false, features = [
     "std",
 ] }
 # WASI 0.2, linked one allowed interface at a time (never `add_to_linker_*`).
-wasmtime-wasi = { version = "=50.0.2", default-features = false, features = ["p2"] }
-wasmtime-wasi-io = { version = "=50.0.2", default-features = false }
+wasmtime-wasi = { version = "=50.0.3", default-features = false, features = ["p2"] }
+wasmtime-wasi-io = { version = "=50.0.3", default-features = false }
 # `check`: validation and the world's types, without compiling.
 wasmparser = { version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"] }
 
