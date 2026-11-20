@@ -2,8 +2,10 @@
 //! (kn-dev spec p5/17 C14, p5/18 C4). **Security path** (rule 10).
 //!
 //! - **TraceQL:** one span selector whose first two conjuncts are always `kn.entry` and the
-//!   scope's tenant; every filter is a further `&&` conjunct of a typed comparison. The only
-//!   pipeline stage is `select(...)` of fixed attribute names.
+//!   scope's tenant; every filter is a further `&&` conjunct of a typed comparison. The one `||`
+//!   is [`Op::AbsentOrNotMatching`]'s, inside its own parentheses, and its operand is a
+//!   [`Operand::Prefix`], a `&'static str`, so no caller text reaches it. The only pipeline stage
+//!   is `select(...)` of fixed attribute names.
 //! - **LogQL:** the operator's stream selector (a guarded platform setting), then the scope's
 //!   tenant as the first pipeline stage and `kn.visible` as the second; filters follow.
 //! - **PromQL:** every vector selector is `<metric>{<tenant label>="<tenant>", kn_entry="true",
@@ -87,6 +89,8 @@ pub enum Operand {
     Text(String),
     /// A substring match of a caller string: `.*<escaped>.*`, quoted.
     Contains(String),
+    /// A prefix match of a fixed string: `<escaped>.*`, quoted.
+    Prefix(&'static str),
     /// An integer, rendered from the parsed number.
     Int(i64),
     /// A boolean.
@@ -106,6 +110,9 @@ pub enum Op {
     Lt,
     /// `=~`.
     Matches,
+    /// Absent, or `!~`: `(<field> = nil || <field> !~ <value>)`. A span without the attribute
+    /// matches, which a bare `!~` would leave out.
+    AbsentOrNotMatching,
 }
 
 impl Op {
@@ -115,6 +122,7 @@ impl Op {
             Self::Ge => ">=",
             Self::Lt => "<",
             Self::Matches => "=~",
+            Self::AbsentOrNotMatching => "!~",
         }
     }
 }
@@ -159,6 +167,7 @@ fn operand(value: &Operand, parameter: &'static str) -> Result<String, QueryErro
     let rendered = match value {
         Operand::Text(text) => quote(text),
         Operand::Contains(text) => quote(&format!(".*{}.*", regex_escape(text))),
+        Operand::Prefix(text) => quote(&format!("{}.*", regex_escape(text))),
         Operand::Int(n) => n.to_string(),
         Operand::Bool(b) => b.to_string(),
         Operand::Micros(us) => format!("{us}us"),
@@ -207,11 +216,11 @@ pub fn traceql(scope: &TenantScope, conditions: &[Condition]) -> Result<String, 
             Field::TraceId => "trace:id".to_owned(),
             Field::Duration => "duration".to_owned(),
         };
-        conjuncts.push(format!(
-            "{field} {} {}",
-            condition.op.as_str(),
-            operand(&condition.value, condition.parameter)?
-        ));
+        let value = operand(&condition.value, condition.parameter)?;
+        conjuncts.push(match condition.op {
+            Op::AbsentOrNotMatching => format!("({field} = nil || {field} !~ {value})"),
+            op => format!("{field} {} {value}", op.as_str()),
+        });
     }
     let select: Vec<String> = request_attributes()
         .iter()
