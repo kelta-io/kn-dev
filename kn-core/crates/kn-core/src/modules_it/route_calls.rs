@@ -31,8 +31,13 @@ async fn a_slow_body_is_408(pool: PgPoolOptions, connect: PgConnectOptions) {
 }
 
 #[sqlx::test(migrations = false)]
-async fn a_service_principal_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
+async fn an_install_principal_is_refused(pool: PgPoolOptions, connect: PgConnectOptions) {
     cases::a_service_principal_is_refused(pool, connect).await;
+}
+
+#[sqlx::test(migrations = false)]
+async fn an_app_principal_is_checked_for_the_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    cases::an_app_principal_is_checked_for_the_permission(pool, connect).await;
 }
 
 #[sqlx::test(migrations = false)]

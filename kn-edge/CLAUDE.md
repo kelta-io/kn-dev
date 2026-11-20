@@ -304,7 +304,10 @@ kn-dev spec p4/06 C8–C12; [`docs/routes.md`](docs/routes.md) → Module routes
   `TenantPolicies::module_routes` never waits and never calls core: do not route an anonymous
   request through `settled` or `confirm_behind`.
 - The derived route is then the route of every later step. `is_module_route` (owner
-  `module:<id>`) refuses `amr` `service`. `Kind::Sse` refuses a PAT and signs `cexp`/`cjti`, as
+  `module:<id>`) refuses a module's principal token (`AccessToken::is_module_principal`: `amr`
+  `service` with `client_id` `kn-module-host`, reason `service-module-route`); a connected app's
+  machine token (`service`, its own `client_id`) passes like any caller (kn-dev spec p6/02 C6,
+  `pipeline::tests::a_machine_token_reaches_a_module_route`). `Kind::Sse` refuses a PAT and signs `cexp`/`cjti`, as
   `Kind::Ws` does. `pat_claim` treats the handler's match as a route that authenticates a PAT.
   `errors::is_api_target` takes a second segment `modules`; `ApiCalls` skips `public` derived
   routes; `ForwardPlan.route_id` and the metrics label are `metrics::MODULE_ROUTE_LABEL`.

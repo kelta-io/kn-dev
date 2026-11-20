@@ -543,7 +543,8 @@ in consumers change with the pin.
   settings, `{}` without the member; never the body's). The `testing` stand-in: a route call
   carries `ui` (`{api base}/{slug}`; `CallOptions.route_ui`, `omit_route_ui`) and
   `CallOptions.settings` as `route.settings`; the record API's `filter[field]` and
-  `filter[field][eq]` also match a to-one relationship's id (any other operator is
+  `filter[field][op]` also match a to-one relationship's id (`op` one of `eq`, `neq`, `in`,
+  `isnull`, `gt`, `gte`, `lt`, `lte`, added for kn-dev spec p6/02's fan-out; any other operator is
   `400 INVALID_QUERY`), an update merges `relationships`, and `TestPlatform::set_unique(collection,
   field)` makes a second holder `409 UNIQUE_VIOLATION`.
 - **`kn-conformance`**: the fixture scheme `stripe-v1` (C26: `t=<now>,v1=<hex HMAC-SHA256 of
@@ -619,3 +620,13 @@ kn-dev spec p5/14 C3, C18. Struct literals of `kn_jose::call::RouteClaim` in con
   `AllowedHeaders` changes its struct literals in consumers.
 - **`kn-conformance`**: `Version::tier`; `run --native <id>` on a `tier: tenant` manifest signs
   route calls as installed native calls and checks that one without a token is `401` (M10).
+
+## P6/02 conditional updates
+
+kn-dev spec p6/02 C21. First released in 0.42.0 (0.41.0 was cut before it). `kn-module`'s `ClientError` gains `Stale` (`409
+STALE_WRITE`), so an exhaustive match on it in a consumer changes with the pin (kn-mcp maps it back
+to an API error). `PlatformClient::update_if_match(collection, id, etag, document)` sends `If-Match`;
+`kn_module::etag_of(resource)` reads `meta.etag`, else derives kn-dev spec p1/08 R29's tag from
+`attributes.updatedAt` (a list resource carries no `meta.etag`); `ClientError::status()`. Tests:
+`client::tests::{update_if_match_sends_the_header, stale_write_is_client_error_stale,
+etag_of_reads_meta_or_derives_from_updated_at}`.
