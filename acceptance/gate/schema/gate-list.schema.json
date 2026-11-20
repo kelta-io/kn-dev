@@ -54,6 +54,10 @@
         "fixtures": { "$ref": "#/$defs/seconds" },
         "probe": { "$ref": "#/$defs/seconds" },
         "verdict": { "$ref": "#/$defs/seconds" },
+        "scan": {
+          "description": "Seconds for the run's secret scan (scan-secrets.sh). Optional: without it the scan gets `verdict`.",
+          "$ref": "#/$defs/seconds"
+        },
         "teardown": { "$ref": "#/$defs/seconds" },
         "report": { "$ref": "#/$defs/seconds" }
       }

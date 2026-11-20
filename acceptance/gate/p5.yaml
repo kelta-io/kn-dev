@@ -134,5 +134,6 @@ timeouts:                              # seconds, except run
   fixtures: 1200                       # C7's users and waits
   probe: 2400                          # the OIDF plans (C8); the smokes finish in minutes
   verdict: 120
+  scan: 900                            # the secret scan: all-in-one's outgrew verdict's 120 s (run 44630620541)
   teardown: 300
   report: 900

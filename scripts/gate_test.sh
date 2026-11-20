@@ -203,6 +203,8 @@ first_line() { grep -nF -- "$1" <<<"$LOG" | head -n 1 | cut -d: -f1; }
 fixtures_first() { (($(first_line acceptance/gate/fixtures.sh) < $(first_line "playwright test"))); }
 check "the fixtures run before the first suite" fixtures_first
 check "the verdict and the secret scan run" bash -c 'grep -q "verdict.mjs verdict --list acceptance/gate/p1.yaml --run-dir /out" <<<"$0" && grep -q "scan-secrets.sh /out" <<<"$0"' "$LOG"
+# p1.yaml has no `scan` timeout: the scan gets `verdict`'s (gate.sh scan_limit).
+check "  the scan runs under the list's verdict timeout when it has no scan timeout" bash -c 'grep -q "exec .*timeout -k 30 120 acceptance/gate/scan-secrets.sh /out" <<<"$0"' "$LOG"
 json_ok() { jq -e "$2" "$1" >/dev/null; }
 check "meta.json names the run" json_ok "$T/out/split/run-1/meta.json" '.topology == "split" and .run == 1 and (.workflow.runId | startswith("local-"))'
 knDev="$(git -C "$ROOT" rev-parse HEAD)"

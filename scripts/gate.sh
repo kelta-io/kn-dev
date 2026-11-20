@@ -139,6 +139,13 @@ limit() {
   printf '%s' "${LIMITS[$1]}"
 }
 
+# The secret scan's limit: the list's optional `scan`, else `verdict`. It reads every file the run
+# wrote against every secret of the run, which outgrew `verdict`'s 120 s at phase 5 (gate run
+# 44630620541: all-in-one's scan was killed at 120 s, split's took 115 s).
+scan_limit() {
+  if [[ -n "${LIMITS[scan]:-}" ]]; then printf '%s' "${LIMITS[scan]}"; else limit verdict; fi
+}
+
 # --- images --------------------------------------------------------------------------------------
 
 # Exports one KN_*_IMAGE per service of distribution.yaml (scripts/distribution.py env), unless a
@@ -562,7 +569,7 @@ cmd_run() {
   # A fixture failure leaves no fixtures file, only the inventory of what the fixtures minted
   # (`$SECRETS.minted`): the scan reads that, so the failure's log can leave (gate run 43640217369).
   if timeout -k 30 "$(limit verdict)" docker exec "$RUNNER" sh -c 'test -f "$1" || test -f "$1.minted"' - "$SECRETS"; then
-    in_runner "$(limit verdict)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
+    in_runner "$(scan_limit)" -e "KN_GATE_SECRETS=$SECRETS" -- acceptance/gate/scan-secrets.sh "$RUN_OUT" \
       >"$stage/scan.txt" 2>&1 || scan=$?
   else
     printf 'secret-scan: private fixture inventory is missing; output is incomplete\n' >"$stage/scan.txt"

@@ -78,7 +78,8 @@ scripts/gate.sh merge <gate.json> <verdict.json|gate.json>…
   failed before writing their file it searches for what they registered, `$SECRETS.minted`, so
   the failure's log leaves), the copy out,
   and `down -v` whatever happened. Every command runs under `timeout -k 30` with the list's
-  `timeouts:` or the suite's own. A set `KN_SLICES` refuses to run.
+  `timeouts:` or the suite's own. The secret scan takes the optional `scan` (`p5.yaml`: 900 s),
+  else `verdict`. A set `KN_SLICES` refuses to run.
 - **Reports**: each suite's Playwright JSON report and its `line` output, not the HTML report:
   the HTML report and traces are compressed, so the secret scan could not see a token in them.
 - **Evidence binding** (p2/39): merged topology pairs share a phase, distribution hash, exact
