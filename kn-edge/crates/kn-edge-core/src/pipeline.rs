@@ -3068,6 +3068,20 @@ mod tests {
         // Any other OPTIONS there needs a credential.
         let other = testing::head("OPTIONS", "/acme/claim-links", &[("host", "auth.example.test")]);
         assert_eq!(reply_status(&edge, &other).await, 401);
+        // kn-dev spec p5/03 C11: the verification command is an assertion route, not the public
+        // `identity.tenant` one, so the edge authenticates it and never forwards it bare.
+        let mut headers = preflight.to_vec();
+        headers.push(("host", "auth.example.test"));
+        let forwarded = plan(
+            edge.decide(
+                &testing::head("OPTIONS", "/acme/email-verifications", &headers),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(forwarded.route_id, "identity.email-verifications");
+        let bare = testing::head("POST", "/acme/email-verifications", &[("host", "auth.example.test")]);
+        assert_eq!(reply_status(&edge, &bare).await, 401);
         // An allowed cross-origin request carries the CORS headers, errors included.
         let head = testing::head("GET", "/acme/api/users", &[("origin", "https://spa.example.test")]);
         let reply = reply(edge.decide(&head, Phase::Ready).await);

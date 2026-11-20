@@ -427,6 +427,58 @@ mod tests {
         }
     }
 
+    /// Every route that takes the edge's `Kn-Assertion` has a package route with auth `required`
+    /// for its method (and its preflight's `OPTIONS`). Without one the edge forwards the call
+    /// through the public `identity.tenant` route with no assertion, and the route answers `401`
+    /// to every caller (kn-dev spec p5/03 C11's `email-verifications` did).
+    #[test]
+    fn assertion_routes_have_a_package_route() {
+        use super::{CREDENTIALS, Credential};
+
+        let package: serde_json::Value =
+            serde_json::from_str(include_str!("../package/routes.json")).expect("the package routes parse");
+        let routes = package["routes"].as_array().expect("routes");
+        let edge_path = |path: &str| -> String {
+            let rest = path
+                .strip_prefix("/{slug}")
+                .expect("every public route is under the slug");
+            rest.split('/')
+                .map(|segment| if segment.starts_with('{') { "*" } else { segment })
+                .collect::<Vec<_>>()
+                .join("/")
+        };
+        let covered = |method: &str, path: &str| {
+            routes.iter().any(|r| {
+                r["base"] == "issuer"
+                    && r["tenant"] == true
+                    && r["auth"] == "required"
+                    && r["target"]["service"] == "kn-identity"
+                    && r["path"] == path
+                    && r["methods"]
+                        .as_array()
+                        .is_some_and(|methods| methods.iter().any(|m| m == method))
+            })
+        };
+        let mut missing = Vec::new();
+        for (method, path, credential) in CREDENTIALS {
+            if !matches!(credential, Credential::OidcAssertion | Credential::UserAssertion) {
+                continue;
+            }
+            let edge = edge_path(path);
+            if !covered(method, &edge) {
+                missing.push(format!("{method} {path}"));
+            }
+            let preflight = CREDENTIALS.iter().any(|(m, p, _)| *m == "OPTIONS" && p == path);
+            if preflight && !covered("OPTIONS", &edge) {
+                missing.push(format!("OPTIONS {path}"));
+            }
+        }
+        assert!(
+            missing.is_empty(),
+            "assertion routes without a package route: {missing:?}"
+        );
+    }
+
     /// kn-dev spec p5/01 C12: every public route says which credential it takes, and no route that
     /// takes a bearer token or a signed-in caller admits a `delegated` one (nor a `service` one).
     /// The bearer routes take only an `internal` token (a positive control passes the bearer check

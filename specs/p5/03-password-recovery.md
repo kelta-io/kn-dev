@@ -508,7 +508,10 @@ kn-protocol (first, rule 9):
 kn-core: the field, its trigger (a migration), the internal route and its route-table snapshot, the
 principal, the `federated-users` create's stamp, the user detail view's action and its copy.
 kn-identity: the link in the password section; the routes `I/forgot-password`, `I/verify-email`,
-`I/email-verifications` (and its preflight) and their snapshot; the purposes
+`I/email-verifications` (and its preflight) and their snapshot, and its package route
+`identity.email-verifications` (`POST`, `OPTIONS`, auth `required`, kn-protocol
+`modules/kn-identity/package/routes.json`, module 1.14.0), without which the edge forwards it
+through the public `identity.tenant` route with no assertion; the purposes
 (`migrations/<next>_recovery_links.sql`: the `purpose` checks of `claim_link` and
 `delivery_intent`, the open-link index by class); the redemption branch for `PASSWORD_RESET`; the
 stamp after every mailed link's redemption; userinfo; the cleanup task's purposes. kn-shell: the
