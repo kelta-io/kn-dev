@@ -68,7 +68,9 @@ export async function send(request: APIRequestContext, client: Client, body: str
   const response = await request.fetch(endpoint(options.endpointOf ?? client), {
     method: options.method ?? 'POST',
     headers,
-    data: body,
+    // A Buffer goes as is: Playwright JSON-encodes a string `data` that does not parse under a
+    // JSON content type, which would turn a malformed or empty body into a valid JSON string.
+    data: body === undefined ? undefined : Buffer.from(body, 'utf8'),
     failOnStatusCode: false,
     maxRedirects: 0,
   });

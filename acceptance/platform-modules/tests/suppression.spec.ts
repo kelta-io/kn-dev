@@ -2,7 +2,7 @@
 // Kelta Next only; every case skips until the stack has built p5/13 (support/slices.ts).
 import { expect, test } from '@playwright/test';
 
-import { admin, call, need, member, raw, resourcesOf, show, tenantB, type Client } from '../support/api';
+import { admin, call, expectError, need, member, raw, resourcesOf, show, tenantB, type Client } from '../support/api';
 import {
   addSuppression,
   clearSuppressions,
@@ -210,22 +210,20 @@ test.describe('P5.13 suppression and one-click unsubscribe', forSlice('p5/13'), 
     await waitForMail(request, to);
   });
 
-  test('one record per address: a second create of the same address is 400 VALIDATION_FAILED', async ({ request }) => {
+  test('one record per address: a second create of the same address is a 400 unique field error', async ({ request }) => {
     const to = freshRecipient();
     expect((await addSuppression(request, admin, to)).status).toBe(201);
     const second = await addSuppression(request, admin, to);
-    expect(second.status, show(second)).toBe(400);
-    expect(JSON.stringify(second.body)).toContain('VALIDATION_FAILED');
+    expectError(second, 400, 'unique', '/data/attributes/address');
     expect(await suppressionsOf(request, admin, to)).toHaveLength(1);
     await clearSuppressions(request, admin, to);
   });
 
-  test('an address with an upper-case letter is refused 400 VALIDATION_FAILED, so one address is one record', async ({ request }) => {
+  test('an address with an upper-case letter is a 400 pattern field error, so one address is one record', async ({ request }) => {
     const to = freshRecipient();
     const [local, domain] = to.split('@');
     const answer = await addSuppression(request, admin, `${local}@${domain.toUpperCase()}`);
-    expect(answer.status, show(answer)).toBe(400);
-    expect(JSON.stringify(answer.body)).toContain('VALIDATION_FAILED');
+    expectError(answer, 400, 'pattern', '/data/attributes/address');
     expect(await suppressionsOf(request, admin, to)).toEqual([]);
   });
 
