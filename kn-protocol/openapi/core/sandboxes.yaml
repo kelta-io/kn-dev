@@ -1,0 +1,353 @@
+# Sandboxes (kn-dev spec p6/03 §1 → Routes). Resources are `schemas/config/sandbox.v1.schema.json`;
+# codes are in `errors.yaml`.
+openapi: 3.1.0
+info:
+  title: Kelta Next sandboxes
+  version: 1.0.0
+  description: |-
+    A sandbox is a child tenant (`parentTenantId`) whose configuration is the parent's exported tree, planned and applied as the owner's own sandbox user (kn-dev spec p6/03). It holds no records, users or secrets of the parent. The admin who creates it is its owner: they are invited to it as its first admin and set a password there. Only the owner refreshes it; any holder of `MANAGE_SANDBOXES` lists and archives. Archive decommissions the sandbox tenant and keeps its slug taken.
+
+    Every route needs a current, active, internal caller of a routable tenant who holds `MANAGE_SANDBOXES` (`403 FORBIDDEN` before any lookup; anonymous is `401`). Every `POST`, `PATCH` and `DELETE` also needs a signed-in session (`amr` `oidc`): a personal access token, a delegated, service or app token is `403 SANDBOX_NEEDS_SESSION`. Every answer is `Cache-Control: no-store`. The rows are also served read-only by the generic record routes at `/api/sandboxes`.
+servers:
+- url: /{tenantSlug}
+  variables:
+    tenantSlug:
+      default: acme
+security:
+- bearer: []
+paths:
+  /api/admin/sandboxes:
+    get:
+      operationId: listSandboxes
+      x-kn-caller: admin
+      summary: The tenant's sandboxes, newest first.
+      parameters:
+      - name: filter[status][eq]
+        in: query
+        required: false
+        schema:
+          $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/status
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
+      - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
+      responses:
+        '200':
+          description: A page of sandboxes.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: ../../schemas/config/sandbox.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    post:
+      operationId: createSandbox
+      x-kn-caller: admin
+      summary: Create a sandbox of the caller's tenant (a session only).
+      description: 'In order: admission and the session rule; the caller''s tenant is not a sandbox (`409 SANDBOX_OF_SANDBOX`); the name''s pattern and length (`400` at `/data/attributes/name`); the slug `<parent slug>--<name>` against the reserved slugs (`400 reserved`); a name any row of the tenant holds (`409 unique` with `meta.conflicting` `{id, name, status}`) and a slug any tenant holds (`409 unique`); `quota.max-sandboxes` (`409 QUOTA_EXCEEDED`). One transaction writes the `PROVISIONING` row and enqueues its provision; the answer is at once. The provision creates the tenant, invites the caller as its first admin and, unless `copyConfig` is false, copies the tree; the row then becomes `ACTIVE`, or `FAILED` with `failure`. No password is in any answer.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/create
+      responses:
+        '201':
+          description: The row, `PROVISIONING`.
+          headers:
+            Location:
+              $ref: ../common/jsonapi.yaml#/components/headers/Location
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/sandbox.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/sandboxes/{id}:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    get:
+      operationId: getSandbox
+      x-kn-caller: admin
+      summary: One sandbox; another tenant's is `404`.
+      responses:
+        '200':
+          description: The row.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/sandbox.v1.schema.json
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateSandbox
+      x-kn-caller: admin
+      summary: Change a sandbox's description (a session only).
+      description: Any attribute but `description` is `400 immutable` at its pointer.
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/update
+      responses:
+        '200':
+          description: The row.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/sandbox.v1.schema.json
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+    delete:
+      operationId: deleteSandbox
+      x-kn-caller: admin
+      summary: "Not allowed: a sandbox is archived, never deleted (C13)."
+      responses:
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '405':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+  /api/admin/sandboxes/{id}/refresh-plans:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      operationId: planSandboxRefresh
+      x-kn-caller: admin
+      x-kn-no-location: a plan is not stored
+      summary: The plan of a refresh (the owner, a session only); writes nothing.
+      description: 'The owner only (`403 SANDBOX_OWNER_REQUIRED`). The parent''s tree is exported with the caller''s authority (`403 EXPORT_INCOMPLETE_VISIBILITY`), the exclusions are left out, principal emails are rebound, and spec p2/31''s scoped `full` plan is made in the sandbox as the owner''s sandbox user (`403 SANDBOX_OWNER_INACTIVE`). `409 SANDBOX_BUSY`, `SANDBOX_ARCHIVED` or `SANDBOX_NOT_PROVISIONED` by the row''s status.'
+      requestBody:
+        required: false
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/action
+      responses:
+        '200':
+          description: The plan.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/refreshPlanDocument
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/sandboxes/{id}/refreshes:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      operationId: refreshSandbox
+      x-kn-caller: admin
+      x-kn-no-location: the answer is the sandbox's apply log row, read in the sandbox
+      summary: Apply a refresh whose plan the owner saw (the owner, a session only).
+      description: 'As spec p2/31 R29: `planDigest`, `touchesAdministrators` and `allowDestructive`. The digest binds the parent''s tree, the exclusions and the sandbox''s state: any change since the plan is `409 PLAN_STALE` with `meta.currentPlanDigest`. Destructive steps (the sandbox''s own changes the parent lacks) need `allowDestructive` (`409 DESTRUCTIVE_NOT_ALLOWED`). A sandbox archived meanwhile is `409 SANDBOX_ARCHIVED` and nothing is written.'
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/refresh
+      responses:
+        '200':
+          description: The sandbox's apply log row, type `sandbox-refreshes`, or `data` null and `meta.outcome` `no-changes`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/refreshDocument
+        '400':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '422':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '500':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+  /api/admin/sandboxes/{id}/archives:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    post:
+      operationId: archiveSandbox
+      x-kn-caller: admin
+      x-kn-no-location: an archive is the row's status change
+      summary: Archive a sandbox (any MANAGE_SANDBOXES holder, a session only).
+      description: 'The row must be `ACTIVE` or `FAILED` (`409 SANDBOX_BUSY` while `PROVISIONING` or `ARCHIVING`, `409 SANDBOX_ARCHIVED` when archived). The row becomes `ARCHIVING` and its archive run is enqueued: it decommissions the sandbox tenant (its slug stays taken) and the row becomes `ARCHIVED`.'
+      requestBody:
+        required: false
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: ../../schemas/config/sandbox.v1.schema.json#/$defs/action
+      responses:
+        '202':
+          description: The row, `ARCHIVING`.
+          headers:
+            Cache-Control:
+              schema:
+                const: no-store
+          content:
+            application/vnd.api+json:
+              schema:
+                allOf:
+                - $ref: ../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument
+                - type: object
+                  properties:
+                    data:
+                      $ref: ../../schemas/config/sandbox.v1.schema.json
+        '401':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '403':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '404':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '406':
+          $ref: ../common/jsonapi.yaml#/components/responses/NotAcceptable
+        '409':
+          $ref: ../common/jsonapi.yaml#/components/responses/Error
+        '415':
+          $ref: ../common/jsonapi.yaml#/components/responses/UnsupportedMediaType
+        '503':
+          $ref: ../common/jsonapi.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer

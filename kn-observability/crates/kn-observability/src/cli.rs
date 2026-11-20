@@ -179,12 +179,10 @@ mod tests {
                 .iter()
                 .map(|route| route.path)
                 .collect();
-            for path in [
-                crate::wiring::REQUESTS_PATH,
-                crate::wiring::REQUEST_PATH,
-                crate::wiring::LOGS_PATH,
-                crate::wiring::HEALTH_PATH,
-            ] {
+            for path in crate::wiring::ROUTE_PATHS
+                .into_iter()
+                .chain([crate::wiring::HEALTH_PATH])
+            {
                 assert!(paths.contains(&path), "{path}: {paths:?}");
             }
         }

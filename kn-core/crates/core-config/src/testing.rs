@@ -196,7 +196,23 @@ impl World {
         mode: Mode,
         platform: &dyn PlatformRows,
     ) -> Result<Plan, PlanError> {
-        self.plan_full(items, mode, platform, None, std::collections::BTreeSet::new())
+        self.plan_full(items, mode, platform, None, std::collections::BTreeSet::new(), None)
+    }
+
+    /// A sandbox copy's scoped plan (kn-dev spec p6/03 C18).
+    pub(crate) fn plan_scoped(
+        &self,
+        items: BTreeMap<NodeId, Map<String, Value>>,
+        scope: &crate::scope::Scope,
+    ) -> Result<Plan, PlanError> {
+        self.plan_full(
+            items,
+            Mode::Full,
+            &NoPlatformRows,
+            None,
+            std::collections::BTreeSet::new(),
+            Some(scope),
+        )
     }
 
     /// A merge plan with named deletes (kn-dev spec p5/20 C3).
@@ -205,7 +221,7 @@ impl World {
         items: BTreeMap<NodeId, Map<String, Value>>,
         deletes: std::collections::BTreeSet<NodeId>,
     ) -> Result<Plan, PlanError> {
-        self.plan_full(items, Mode::Merge, &NoPlatformRows, None, deletes)
+        self.plan_full(items, Mode::Merge, &NoPlatformRows, None, deletes, None)
     }
 
     /// A bundle plan: always `merge` (spec p2/31 R2).
@@ -220,6 +236,7 @@ impl World {
             &NoPlatformRows,
             Some(installed),
             std::collections::BTreeSet::new(),
+            None,
         )
     }
 
@@ -230,6 +247,7 @@ impl World {
         platform: &dyn PlatformRows,
         bundle: Option<&Installed>,
         deletes: std::collections::BTreeSet<NodeId>,
+        scope: Option<&crate::scope::Scope>,
     ) -> Result<Plan, PlanError> {
         let desired = Desired {
             items,
@@ -252,6 +270,7 @@ impl World {
             installs: Vec::new(),
             max_steps: self.max_steps,
             bundle,
+            scope,
         })
     }
 }

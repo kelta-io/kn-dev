@@ -917,6 +917,17 @@
   },
   {
     "events": [],
+    "key": "kn.sandboxes",
+    "props": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    },
+    "slots": [],
+    "version": "1.0.0"
+  },
+  {
+    "events": [],
     "key": "kn.search-settings",
     "props": {
       "additionalProperties": false,

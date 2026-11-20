@@ -319,6 +319,9 @@ fn property(collection: &Collection, field: &Field, order: usize, embedded: &mut
     if spec.environment {
         p.insert("x-kn-env".into(), json!(true));
     }
+    if spec.principal_email {
+        p.insert("x-kn-principal-email".into(), json!(true));
+    }
     if let Some(widget) = &spec.widget {
         p.insert("x-kn-widget".into(), json!(widget));
     }
@@ -534,6 +537,9 @@ pub enum Annotation {
         /// The property's `format` (`hostname`, `uri`), if any.
         format: Option<String>,
     },
+    /// The string is a user's email (`x-kn-principal-email`, kn-dev spec p6/03 C11): a sandbox's
+    /// copy rebinds it when it names no active user of the sandbox.
+    PrincipalEmail,
 }
 
 /// One annotation and the JSON pointer of the value it applies to.
@@ -672,6 +678,12 @@ impl Walker<'_> {
             self.found.push(Found {
                 path: path.to_owned(),
                 annotation: Annotation::Env,
+            });
+        }
+        if map.get("x-kn-principal-email") == Some(&Value::Bool(true)) && value.is_string() {
+            self.found.push(Found {
+                path: path.to_owned(),
+                annotation: Annotation::PrincipalEmail,
             });
         }
         // A string, or an authored tree's placeholder for one (spec p2/31 R5): an actual null

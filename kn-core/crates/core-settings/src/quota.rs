@@ -820,6 +820,7 @@ mod tests {
                 "quota.max-collections",
                 "quota.max-fields-per-collection",
                 "quota.max-portal-users",
+                "quota.max-sandboxes",
                 "quota.max-users",
                 "quota.module-installs",
                 "quota.module-versions",

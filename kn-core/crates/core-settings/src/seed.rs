@@ -418,6 +418,16 @@ mod tests {
         ("quota.max-collections", r#"200"#, "P T N", "admin", true),
         ("quota.max-fields-per-collection", r#"500"#, "P T N", "admin", true),
         ("quota.api-calls-per-day", r#"null"#, "P T N", "admin", true),
+        // Kn-dev spec p6/03 C8, C10.
+        ("quota.max-sandboxes", r#"3"#, "P T N", "admin", true),
+        ("sandboxes.excluded-types", r#"["auth-methods"]"#, "P N", "admin", false),
+        (
+            "sandboxes.excluded-settings",
+            r#"["config.managed-by-git"]"#,
+            "P N",
+            "admin",
+            false,
+        ),
         // Spec p2/34 R24.
         ("quota.ui-routes", r#"500"#, "P T N", "admin", true),
         ("quota.ui-slot-assignments", r#"1000"#, "P T N", "admin", true),

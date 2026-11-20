@@ -1,29 +1,41 @@
 # The OpenID Foundation conformance suite in the Phase 5 gate stacks (kn-dev spec p5/23 C8, D2):
-# its server, nginx and mongo, at kn-identity/conformance/pins.env's digests. Only the Phase 5 gate
-# overlays include this file (compose.p5.gate.yaml, compose.split.p5.gate.yaml), and only
-# acceptance/identity/oidf.sh starts these services, with `--profile oidf up`, after the runner
-# container is up. `up` never starts them: they join the runner's network namespace, which does
-# not exist before the stack is up.
+# its server, nginx and mongo, at kn-identity/conformance/pins.env's digests, and the TLS front of
+# the https issuer the suite tests. Only the Phase 5 gate overlays include this file
+# (compose.p5.gate.yaml, compose.split.p5.gate.yaml), and only acceptance/identity/oidf.sh starts
+# these services, with `--profile oidf up`, after the runner container is up. `up` never starts
+# them: they join the runner's network namespace, which does not exist before the stack is up.
 # TEST ONLY: no dev, test or install stack includes this file.
 #
 # Every service shares the gate runner container's network namespace
 # (`network_mode: container:<runner>`; scripts/gate.sh exports the runner's name as
-# KN_GATE_RUNNER_CONTAINER and passes it to the runner). So the suite reaches tenant A's issuer
-# through acceptance/gate/loopback.mjs at the issuer's own URL (http://localhost:8080/<slug>
-# all-in-one, http://auth.app.localhost:8080/<slug> split), the URL its tokens name and every
-# suite sees. They also share the runner's /etc/hosts: gate.sh adds
+# KN_GATE_RUNNER_CONTAINER and passes it to the runner). They also share the runner's /etc/hosts:
+# gate.sh adds
 #   suite.conformance.test -> 127.0.0.1   the suite's own origin (BASE_URL), which its browser
 #                                         follows back to after a sign-in, as in the nightly
 #   server -> 127.0.0.2                   the name the suite's nginx proxies to (its built-in
 #                                         nginx.conf: http://server:8080)
+#   op.conformance.test -> 127.0.0.3      the https issuer's host: oidf-front
 # The suite server listens on 127.0.0.2:8080 (server.address), because loopback.mjs holds
 # 127.0.0.1:8080 in the same namespace; mongo listens on 127.0.0.1:27017, nginx on 8443 (TLS) and
 # 8444 (mTLS) with the image's own self-signed certificate. No port is published, and nothing here
 # is reachable from the stack's network but through the runner.
 #
+# The https issuer (spec D2): the suite refuses an http issuer (RFC 8414; CheckDiscEndpointIssuerIsValidUrl
+# and CheckDiscEndpointAllEndpointsAreHttps are FAILUREs), and kn-identity's issuer is its bootstrap
+# KELTA_AUTH_ISSUER_URI, never a forwarded header. So oidf.sh starts, for the plans only, a twin of
+# the stack's own edge and identity (`compose run` of the stack's pinned `kn` service on
+# all-in-one, of `kn-identity` and `kn-edge` on split; same database, NATS, keys and tenants)
+# whose issuer base is https://op.conformance.test (with the stack's path: /auth all-in-one).
+# oidf-front terminates TLS for it on 127.0.0.3:443 with the test-only leaf of
+# compose/oidf/gen-certs.sh (by content: KN_GATE_OIDF_CERT, KN_GATE_OIDF_KEY) and proxies to the
+# twin's edge, `${KN_GATE_RUNNER_CONTAINER}-oidf-op:8080` on the stack's network. Its image is the
+# suite's pinned nginx, with this file's nginx.conf.
+#
 # The images are distribution.yaml's `infrastructure.oidf-*`, by digest; scripts/distribution.py
 # check refuses them when they differ from pins.env's SUITE_SERVER_IMAGE, SUITE_NGINX_IMAGE and
-# MONGO_IMAGE. Bump pins.env, these three lines and distribution.yaml together.
+# MONGO_IMAGE; oidf-front has no entry of its own and must run oidf-nginx's image
+# (scripts/distribution.py SHARED_IMAGES). Bump pins.env, these four image lines and
+# distribution.yaml together.
 x-kn-phase: 5
 
 x-runner: &runner "container:${KN_GATE_RUNNER_CONTAINER:?scripts/gate.sh sets the gate runner container's name}"
@@ -65,3 +77,52 @@ services:
       oidf-server:
         condition: service_started
     restart: "no"
+
+  oidf-front:
+    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
+    profiles: [oidf]
+    network_mode: *runner
+    configs:
+      - source: oidf-front-conf
+        target: /etc/nginx/nginx.conf
+      - source: oidf-front-cert
+        target: /etc/kn-oidf/op.pem
+      - source: oidf-front-key
+        target: /etc/kn-oidf/op-key.pem
+    restart: "no"
+
+configs:
+  # TEST ONLY: the front's leaf and key (compose/oidf/certs/, by content from scripts/gate.sh).
+  oidf-front-cert:
+    content: ${KN_GATE_OIDF_CERT:?scripts/gate.sh passes the front's test-only leaf}
+  oidf-front-key:
+    content: ${KN_GATE_OIDF_KEY:?scripts/gate.sh passes the front's test-only key}
+  # TLS on the issuer's host only; every request goes to the twin's edge with its Host. The twin
+  # is resolved per request (Docker's DNS), so the front starts whether or not it is up yet.
+  oidf-front-conf:
+    content: |
+      worker_processes 1;
+      events { worker_connections 256; }
+      http {
+        access_log /dev/stdout;
+        error_log /dev/stderr;
+        resolver 127.0.0.11 ipv6=off valid=5s;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+        server {
+          listen 127.0.0.3:443 ssl;
+          server_name op.conformance.test;
+          ssl_protocols TLSv1.2 TLSv1.3;
+          ssl_certificate /etc/kn-oidf/op.pem;
+          ssl_certificate_key /etc/kn-oidf/op-key.pem;
+          client_max_body_size 1m;
+          large_client_header_buffers 4 32k;
+          location / {
+            set $$op http://${KN_GATE_RUNNER_CONTAINER}-oidf-op:8080;
+            proxy_pass $$op;
+            proxy_http_version 1.1;
+            proxy_set_header Host $$host;
+            proxy_set_header Connection "";
+          }
+        }
+      }

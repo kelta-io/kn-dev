@@ -36,6 +36,19 @@ pub struct Tenant {
     pub data_schema: SchemaName,
     /// When `status` last changed, on the database's clock (spec p1/09b X17).
     pub status_changed_at: jiff::Timestamp,
+    /// A sandbox's parent and the parent's status when this row was read (kn-dev spec p6/03 C5);
+    /// `None` for every other tenant. A parent's status change emits a `ConfigChanged` per sandbox,
+    /// so the row is read again with it.
+    pub parent: Option<ParentTenant>,
+}
+
+/// A sandbox's parent as the registry read it (kn-dev spec p6/03 C5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParentTenant {
+    /// The parent tenant.
+    pub id: TenantId,
+    /// Its status; `None` when the row was not found.
+    pub status: Option<TenantStatus>,
 }
 
 impl Tenant {
@@ -44,9 +57,27 @@ impl Tenant {
         TenantScope::new(self.id, self.data_schema.clone())
     }
 
-    /// Whether it answers requests (only `ACTIVE`, [`TenantStatus::is_routable`]).
+    /// Whether it answers requests: `ACTIVE`, and for a sandbox its parent `ACTIVE` too
+    /// ([`kn_service::tenancy::routable`], kn-dev spec p6/03 C5).
     pub fn is_routable(&self) -> bool {
-        self.status.is_routable()
+        kn_service::tenancy::routable(self.status, self.parent_link())
+    }
+
+    /// The parent as [`kn_service::tenancy::routable`] reads it.
+    pub fn parent_link(&self) -> kn_service::tenancy::Parent {
+        use kn_service::tenancy::Parent;
+        match self.parent {
+            None => Parent::None,
+            Some(ParentTenant {
+                status: Some(status), ..
+            }) => Parent::Present(status),
+            Some(ParentTenant { status: None, .. }) => Parent::Missing,
+        }
+    }
+
+    /// The parent's id, for a sandbox.
+    pub fn parent_tenant_id(&self) -> Option<TenantId> {
+        self.parent.map(|parent| parent.id)
     }
 }
 
@@ -70,16 +101,19 @@ pub enum TenantReadError {
 }
 
 /// Every tenant row, in [`row`]'s column order.
-const READ_ALL: &str = "SELECT id, slug, name, edition, status, data_schema, \
-     (extract(epoch FROM status_changed_at) * 1000000)::bigint FROM tenant ORDER BY slug";
+const READ_ALL: &str = "SELECT t.id, t.slug, t.name, t.edition, t.status, t.data_schema, \
+     (extract(epoch FROM t.status_changed_at) * 1000000)::bigint, t.parent_tenant_id, p.status \
+     FROM tenant t LEFT JOIN tenant p ON p.id = t.parent_tenant_id ORDER BY t.slug";
 
 /// One tenant row, in [`row`]'s column order.
-const READ_ONE: &str = "SELECT id, slug, name, edition, status, data_schema, \
-     (extract(epoch FROM status_changed_at) * 1000000)::bigint FROM tenant WHERE id = $1";
+const READ_ONE: &str = "SELECT t.id, t.slug, t.name, t.edition, t.status, t.data_schema, \
+     (extract(epoch FROM t.status_changed_at) * 1000000)::bigint, t.parent_tenant_id, p.status \
+     FROM tenant t LEFT JOIN tenant p ON p.id = t.parent_tenant_id WHERE t.id = $1";
 
 /// One tenant row by slug, in [`row`]'s column order.
-const READ_BY_SLUG: &str = "SELECT id, slug, name, edition, status, data_schema, \
-     (extract(epoch FROM status_changed_at) * 1000000)::bigint FROM tenant WHERE slug = $1";
+const READ_BY_SLUG: &str = "SELECT t.id, t.slug, t.name, t.edition, t.status, t.data_schema, \
+     (extract(epoch FROM t.status_changed_at) * 1000000)::bigint, t.parent_tenant_id, p.status \
+     FROM tenant t LEFT JOIN tenant p ON p.id = t.parent_tenant_id WHERE t.slug = $1";
 
 /// The tenant row with `slug`, if there is one.
 pub async fn read_by_slug(tx: &mut PlatformTx<'_>, slug: &str) -> Result<Option<Tenant>, TenantReadError> {
@@ -91,11 +125,21 @@ pub async fn read_by_slug(tx: &mut PlatformTx<'_>, slug: &str) -> Result<Option<
 }
 
 /// One `tenant` row as [`READ_ALL`] selects it.
-pub(crate) type Row = (Uuid, String, String, String, String, String, i64);
+pub(crate) type Row = (
+    Uuid,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<Uuid>,
+    Option<String>,
+);
 
 /// A [`Row`] as a [`Tenant`].
 pub(crate) fn row(row: Row) -> Result<Tenant, TenantReadError> {
-    let (id, slug, name, edition, status, data_schema, changed) = row;
+    let (id, slug, name, edition, status, data_schema, changed, parent_id, parent_status) = row;
     let problem = |problem: String| TenantReadError::Row { id, problem };
     Ok(Tenant {
         id: TenantId::from_uuid(id).map_err(|e| problem(e.to_string()))?,
@@ -107,6 +151,18 @@ pub(crate) fn row(row: Row) -> Result<Tenant, TenantReadError> {
             .map_err(|e: kn_service::UnknownTenantStatus| problem(e.to_string()))?,
         data_schema: SchemaName::parse(&data_schema).map_err(|e| problem(e.to_string()))?,
         status_changed_at: jiff::Timestamp::from_microsecond(changed).map_err(|e| problem(e.to_string()))?,
+        parent: parent_id
+            .map(|parent| -> Result<ParentTenant, TenantReadError> {
+                Ok(ParentTenant {
+                    id: TenantId::from_uuid(parent).map_err(|e| problem(e.to_string()))?,
+                    status: parent_status
+                        .as_deref()
+                        .map(str::parse)
+                        .transpose()
+                        .map_err(|e: kn_service::UnknownTenantStatus| problem(e.to_string()))?,
+                })
+            })
+            .transpose()?,
     })
 }
 

@@ -2410,6 +2410,31 @@
       }
     },
     {
+      "name": "core.sandboxes",
+      "displayName": "Sandboxes",
+      "description": "The tenant's sandboxes (kn-dev spec p6/03): the list with each one's status and failure, New sandbox, Refresh for the owner (the plan before the apply) and Archive.",
+      "active": true,
+      "published": true,
+      "area": "setup",
+      "definition": {
+        "schemaVersion": 1,
+        "state": {},
+        "sources": {},
+        "actions": {},
+        "nodes": [
+          {
+            "kind": "component",
+            "id": "sandboxes",
+            "type": "kn.sandboxes",
+            "componentVersion": "1.0.0",
+            "props": {},
+            "slots": {},
+            "events": {}
+          }
+        ]
+      }
+    },
+    {
       "name": "core.profiles.detail",
       "displayName": "Profile",
       "description": "A profile's header and its system, object and field permissions.",

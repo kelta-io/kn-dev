@@ -567,6 +567,9 @@ fn no_raw_profile_read_for_delegated() {
         // side is the caller's own profile, read without the intersection, and its delegation
         // side is the delegation profile's permissions or `delegatedDirectActions`.
         "core-authz/src/delegated.rs",
+        // Kn-dev spec p6/03 C7: every sandbox write refuses a delegated caller first
+        // (`sandboxes::session`); the provision run reads its requester, a stored user.
+        "core-authz/src/sandboxes.rs",
     ];
     let found = crate::field_access::scans::users_of(&[
         "principal::read(",

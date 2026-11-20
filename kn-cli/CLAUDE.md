@@ -7,7 +7,7 @@ specific to `kn-cli/`. Spec: kn-dev
 the image), `specs/p5/20-cli-config-commands.md` (`kelta config`),
 `specs/p5/21-cli-records-flows-admin.md` (records, flow runs, users, tokens, quotas, tenants,
 audit), `specs/p5/22-cli-agent-ergonomics.md` (`manifest`, `docs`, `mcp serve`, `mcp install`,
-`sdk types`) and `specs/p5/15-mcp-config-tools.md` C14 (`kelta approve`). The user-facing guide
+`sdk types`) and `specs/p5/15-mcp-config-tools.md` C14 (`kelta approve`) and `specs/p6/03-sandboxes.md` (`kelta sandbox`). The user-facing guide
 is [`README.md`](README.md).
 
 **Security paths** (rule 10; the list is kn-dev's `.github/security-paths.yaml`): `src/auth/**` (sign-in, refresh, sign-out),
@@ -37,6 +37,7 @@ one names it in its body, needs Craig's review and never gets auto-merge. Adding
 | `src/commands/records/` | `kelta records` (kn-dev spec p5/21 C9–C14), a `passthrough` definition: `index.ts` (a commander command per verb, the text columns), `definition.ts` (one definition read per run, nearest names), `coerce.ts` (`--set` by field type, attributes and relationships, secret fields), `filter.ts`, `help.ts` (fields in `create`/`update --help`, never a refresh) |
 | `src/commands/flowRuns/` | `kelta flow-runs` (C15–C19): `index.ts` (start, list, get, cancel, retry), `input.ts` (typed by `inputSchema`), `wait.ts` (`--wait`'s backoff, timeout and interrupt) |
 | `src/commands/users/`, `tokens.ts`, `quotas.ts`, `tenants.ts`, `audit.ts` | The admin commands (C20–C32); `users/` calls the issuer through `http/issuer.ts` |
+| `src/commands/sandbox.ts` | `kelta sandbox` (`list`, `show`, `create`, `refresh`, `archive`) (kn-dev spec p6/03 → The setup page and the CLI): a sandbox found by name in the list, `create --wait` (`SANDBOX_FAILED`, `WAIT_TIMEOUT`), `refresh` (plan through `refresh-plans`, printed with `config/output.ts` plus `rebound` and the exclusions, applied with the digest only after consent; `409 PLAN_STALE` plans again, prints it, `REFRESH_PLAN_STALE`), `archive` |
 | `src/commands/shared/` | What every p5/21 command shares: `lists.ts` (C5–C7: `--all` along `links.next` kept under the tenant's API, `--max`, `--size`, the table), `request.ts` (one JSON:API call), `segments.ts` (C8), `refs.ts` (a tenant or user argument), `session.ts` (C4: a PAT cannot issue credentials), `input.ts`, `files.ts` (a new `0600` file) |
 | `src/errors.ts` | The exit codes, every `CliError` code with its exit, `ApiFailure`, the JSON:API error rendering on stderr |
 | `src/build.ts` | The build's identity (`--define KN_CLI_VERSION/COMMIT/TARGET`), the targets, `releaseVersion` (C28) |

@@ -2397,6 +2397,40 @@
             true
           ]
         }
+      },
+      "sandboxInherit": true
+    },
+    {
+      "key": "quota.max-sandboxes",
+      "label": "Sandboxes",
+      "description": "Sandboxes the tenant keeps that are not archived: provisioning, active, failed or archiving (kn-dev spec p6/03 C8). Each is a tenant with its own storage. Empty (null) is no limit.",
+      "category": "quota",
+      "schema": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      },
+      "default": 3,
+      "allowedScopes": [
+        "platform",
+        "tier",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "protected": true,
+      "quota": {
+        "counter": "count",
+        "collection": "sandboxes",
+        "where": {
+          "status": [
+            "PROVISIONING",
+            "ACTIVE",
+            "FAILED",
+            "ARCHIVING"
+          ]
+        }
       }
     },
     {
@@ -2503,7 +2537,8 @@
           ]
         },
         "per": "collectionId"
-      }
+      },
+      "sandboxInherit": true
     },
     {
       "key": "quota.api-calls-per-day",
@@ -5993,6 +6028,55 @@
         "platform"
       ],
       "exposure": "platform"
+    },
+    {
+      "key": "sandboxes.excluded-types",
+      "label": "Types a sandbox copy leaves out",
+      "description": "Kn-dev spec p6/03 C10: config type names a sandbox's copy leaves out, with their dependants. A refresh never compares them, so the sandbox's own items of these types are never deleted. auth-methods by default: a sandbox holds no secrets, so a federated sign-in could not work there.",
+      "category": "config",
+      "schema": {
+        "type": "array",
+        "maxItems": 100,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        }
+      },
+      "default": [
+        "auth-methods"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
+    },
+    {
+      "key": "sandboxes.excluded-settings",
+      "label": "Settings a sandbox copy leaves out",
+      "description": "Kn-dev spec p6/03 C10: setting keys whose tenant values a sandbox's copy leaves out. A refresh never compares them. config.managed-by-git by default: a sandbox is where the UI is used freely.",
+      "category": "config",
+      "schema": {
+        "type": "array",
+        "maxItems": 200,
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$",
+          "maxLength": 200
+        }
+      },
+      "default": [
+        "config.managed-by-git"
+      ],
+      "allowedScopes": [
+        "platform",
+        "tenant"
+      ],
+      "exposure": "admin",
+      "writePermission": "CUSTOMIZE_APPLICATION"
     }
   ]
 }

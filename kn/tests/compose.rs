@@ -2510,7 +2510,51 @@ fn only_the_phase_five_gate_overlays_run_the_openid_conformance_suite() {
     let oidf = load(OIDF_FILE);
     assert_eq!(oidf["x-kn-phase"], serde_json::json!(5));
     let names = services(&oidf);
-    assert_eq!(names, ["oidf-mongo", "oidf-nginx", "oidf-server"]);
+    assert_eq!(names, ["oidf-front", "oidf-mongo", "oidf-nginx", "oidf-server"]);
+    // Spec D2: the front is the suite's own pinned nginx, terminating TLS for the https issuer's
+    // host on the runner's 127.0.0.3:443 with the test-only leaf passed by content, and proxying
+    // only to the probe's twin of the edge (`<runner>-oidf-op`, oidf.sh), on the stack's network.
+    let front = &oidf["services"]["oidf-front"];
+    assert_eq!(
+        front["image"], oidf["services"]["oidf-nginx"]["image"],
+        "the front is the suite's nginx"
+    );
+    assert_eq!(
+        front["configs"],
+        serde_json::json!([
+            { "source": "oidf-front-conf", "target": "/etc/nginx/nginx.conf" },
+            { "source": "oidf-front-cert", "target": "/etc/kn-oidf/op.pem" },
+            { "source": "oidf-front-key", "target": "/etc/kn-oidf/op-key.pem" },
+        ])
+    );
+    for (config, variable) in [
+        ("oidf-front-cert", "KN_GATE_OIDF_CERT"),
+        ("oidf-front-key", "KN_GATE_OIDF_KEY"),
+    ] {
+        let content = oidf["configs"][config]["content"].as_str().unwrap_or_default();
+        assert!(
+            content.starts_with(&format!("${{{variable}:?")),
+            "{config} comes by content from {variable}"
+        );
+    }
+    let conf = oidf["configs"]["oidf-front-conf"]["content"].as_str().unwrap();
+    for line in [
+        "listen 127.0.0.3:443 ssl;",
+        "server_name op.conformance.test;",
+        "set $$op http://${KN_GATE_RUNNER_CONTAINER}-oidf-op:8080;",
+        "proxy_pass $$op;",
+    ] {
+        assert!(conf.contains(line), "the front's nginx.conf has {line}");
+    }
+    assert_eq!(
+        conf.matches("proxy_pass").count(),
+        1,
+        "the front proxies to the twin only"
+    );
+    assert_eq!(
+        oidf["configs"].as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["oidf-front-cert", "oidf-front-key", "oidf-front-conf"]
+    );
     for name in &names {
         let service = &oidf["services"][name.as_str()];
         assert_eq!(service["profiles"], serde_json::json!(["oidf"]), "{name}");

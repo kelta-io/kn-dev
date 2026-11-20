@@ -445,6 +445,10 @@ pub const CORE_FILES: &[(&str, &str)] = &[
         include_str!("../../../metadata/system/collections/config-git-pushes.json"),
     ),
     (
+        "collections/sandboxes.json",
+        include_str!("../../../metadata/system/collections/sandboxes.json"),
+    ),
+    (
         "collections/approval-processes.json",
         include_str!("../../../metadata/system/collections/approval-processes.json"),
     ),

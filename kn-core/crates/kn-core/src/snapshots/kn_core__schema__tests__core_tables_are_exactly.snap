@@ -106,6 +106,7 @@ rate_tenant_head
 rate_tenant_realm
 rate_tenant_receipt
 record_version
+sandbox
 scheduled_job
 search_coverage
 search_reindex

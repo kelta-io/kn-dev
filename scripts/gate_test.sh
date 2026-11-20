@@ -493,7 +493,7 @@ check "phase four all-in-one: its test overlay comes before its gate overlay" \
 check "  the runner receives the bundle by content" same_bundle run
 check "  phase four gives the runner no sns-fixture alias" lacks "network-alias sns-fixture"
 check "  nor the Phase 5 addresses and content variables" bash -c \
-  '! grep -qE "KEYCLOAK_URL|RELAY_MAILPIT_URL|KN_GATE_KEYCLOAK_|KN_GATE_LGTM_TEMPO|KN_GATE_RELAY_|KN_GATE_CLI_PINNED_FILES" "$0"' "$LOG"
+  '! grep -qE "KEYCLOAK_URL|RELAY_MAILPIT_URL|KN_GATE_KEYCLOAK_|KN_GATE_LGTM_TEMPO|KN_GATE_RELAY_|KN_GATE_CLI_PINNED_FILES|KN_GATE_OIDF_|op.conformance.test" "$0"' "$LOG"
 
 # Phase 5 (spec p5/23 C4, C6): the runner is also `sns-fixture` on the stack's network, reaches
 # Keycloak and the relay stand-in's Mailpit there, and the Phase 5 stand-ins' committed test-only
@@ -503,7 +503,9 @@ for file in compose.p5.yaml compose.p5.test.yaml compose.p5.gate.yaml compose.sp
 done
 for file in compose/keycloak/certs/keycloak.test-only.pem compose/keycloak/certs/keycloak-key.test-only.pem \
     compose/lgtm/tempo.yaml compose/mailpit-relay/certs/mailpit-relay.test-only.pem \
-    compose/mailpit-relay/certs/mailpit-relay-key.test-only.pem compose/mailpit-relay/auth.test-only.txt; do
+    compose/mailpit-relay/certs/mailpit-relay-key.test-only.pem compose/mailpit-relay/auth.test-only.txt \
+    compose/oidf/certs/op.conformance.test.test-only.pem compose/oidf/certs/op.conformance.test-key.test-only.pem \
+    compose/oidf/certs/ca.test-only.pem; do
   mkdir -p "$phase_root/${file%/*}"
   cp "$ROOT/$file" "$phase_root/$file"
 done
@@ -531,9 +533,12 @@ check "  the runner is module-fixture and sns-fixture on the stack's network" \
   has "--network stub_default --network-alias module-fixture --add-host module-ui.localhost:127.0.0.1 --network-alias sns-fixture"
 check "  the runner reaches Keycloak on the stack's network" has "-e KEYCLOAK_URL=https://keycloak:8443"
 check "  and the relay stand-in's Mailpit" has "-e RELAY_MAILPIT_URL=http://mailpit-relay:8025"
-for variable in KN_GATE_KEYCLOAK_CERT KN_GATE_KEYCLOAK_KEY KN_GATE_LGTM_TEMPO KN_GATE_RELAY_CERT KN_GATE_RELAY_KEY KN_GATE_RELAY_AUTH KN_GATE_CLI_PINNED_FILES; do
+for variable in KN_GATE_KEYCLOAK_CERT KN_GATE_KEYCLOAK_KEY KN_GATE_LGTM_TEMPO KN_GATE_RELAY_CERT KN_GATE_RELAY_KEY KN_GATE_RELAY_AUTH KN_GATE_CLI_PINNED_FILES \
+    KN_GATE_OIDF_CERT KN_GATE_OIDF_KEY KN_GATE_OIDF_CA; do
   check "  $variable reaches the runner by content" has "-e $variable"
 done
+check "  the OIDF probe's https issuer host is its TLS front in the runner's namespace" \
+  has "--add-host suite.conformance.test:127.0.0.1 --add-host server:127.0.0.2 --add-host op.conformance.test:127.0.0.3"
 check "  the relay login's content reaches compose" bash -c \
   '[[ "$(cat "$0/compose/mailpit-relay/auth.test-only.txt")" == "$(cat "$1")" ]]' "$ROOT" "$T/log.relay-auth-up"
 check "  the pinned CLI files reach the runner" bash -c \

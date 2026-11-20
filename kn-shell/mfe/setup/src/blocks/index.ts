@@ -45,6 +45,7 @@ import { CollectionReview } from './pages/wizard/CollectionReview.tsx';
 import { Wizard, WizardStep } from './pages/wizard/Wizard.tsx';
 import { RouteForm } from './routes/RouteForm.tsx';
 import { SetupTabs } from './routes/SetupTabs.tsx';
+import { Sandboxes } from './sandboxes/Sandboxes.tsx';
 
 export const viewBuilderBlock = defineBlock('kn.view-builder', ViewBuilder);
 export const builderPaletteBlock = defineBlock('kn.builder-palette', Palette);
@@ -90,6 +91,9 @@ export const credentialEditorBlock = defineBlock('kn.credential-editor', Credent
 
 // Spec p3/15: the git page.
 export const configGitBlock = defineBlock('kn.config-git', ConfigGit);
+
+// Spec p6/03: the sandboxes page.
+export const sandboxesBlock = defineBlock('kn.sandboxes', Sandboxes);
 
 // Spec p5/12: kn-notify's relay page.
 export const emailTestSendBlock = defineBlock('kn.email-test-send', EmailTestSend);

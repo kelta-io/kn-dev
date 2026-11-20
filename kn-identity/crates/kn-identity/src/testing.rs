@@ -411,8 +411,17 @@ impl StubCore {
                 name: format!("Tenant {slug}"),
                 status: "ACTIVE".to_owned(),
                 status_changed_at: Timestamp::now() - jiff::SignedDuration::from_hours(1),
+                parent_tenant_id: None,
+                parent_status: None,
             },
         );
+    }
+
+    /// Makes `id` a sandbox of `parent` (kn-dev spec p6/03).
+    pub(crate) fn set_parent(&self, id: Uuid, parent: Uuid) {
+        if let Some(t) = self.tenants.lock().unwrap().get_mut(&id) {
+            t.parent_tenant_id = Some(parent);
+        }
     }
 
     /// Sets a tenant's status (and its `statusChangedAt` to now).

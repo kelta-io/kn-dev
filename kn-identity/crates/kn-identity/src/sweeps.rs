@@ -565,6 +565,19 @@ pub async fn on_tenant_event(
             Err(CoreError::NotFound) => None,
             Err(CoreError::Unavailable(e)) => return Err(e),
         };
+        // Kn-dev spec p6/03 C5: a sandbox ends with its parent. Core sends one derived change per
+        // sandbox when the parent's status changes, and this reads the parent fresh.
+        let doc = match doc {
+            Some(doc) => match doc.parent_tenant_id {
+                None => Some(doc),
+                Some(parent) => match state.core.tenant(parent).await {
+                    Ok(parent) => Some(doc.with_parent(Some(&parent))),
+                    Err(CoreError::NotFound) => Some(doc.with_parent(None)),
+                    Err(CoreError::Unavailable(e)) => return Err(e),
+                },
+            },
+            None => None,
+        };
         tenant_rule(state, tenant, doc.as_ref(), progress).await
     }
     .await;

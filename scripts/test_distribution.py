@@ -383,6 +383,13 @@ class OidfPinsTest(Base):
         (self.repo.root / d.OIDF_PINS).unlink()
         self.assertProblem(f"{d.OIDF_PINS}: missing")
 
+    def test_the_front_shares_the_suites_nginx(self) -> None:
+        front = "  oidf-front:\n    image: {}\n    profiles: [oidf]\n"
+        self.repo.add({"compose/oidf.yaml": oidf_compose(OIDF) + front.format(OIDF["SUITE_NGINX_IMAGE"])})
+        self.assertEqual(self.problems(), [])
+        self.repo.add({"compose/oidf.yaml": oidf_compose(OIDF) + front.format("nginx:1@sha256:444")})
+        self.assertProblem("oidf-front runs another image than oidf-nginx")
+
     def test_a_phase_4_file_runs_no_oidf_image(self) -> None:
         self.data["phase"], self.data["name"] = 4, "phase-4"
         for svc in d.OIDF_IMAGES:

@@ -235,7 +235,10 @@ pub fn inputs(
                     pointer: found.path,
                     extension,
                 }),
-                Annotation::Ref { .. } | Annotation::SchemaFrom(_) | Annotation::SecretBinding { .. } => {}
+                Annotation::Ref { .. }
+                | Annotation::SchemaFrom(_)
+                | Annotation::SecretBinding { .. }
+                | Annotation::PrincipalEmail => {}
             }
         }
         items.push(ItemInput {
