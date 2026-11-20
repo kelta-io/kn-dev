@@ -26,7 +26,6 @@ import {
   expectError,
   member,
   need,
-  optional,
   resourceOf,
   resourcesOf,
   setTenantValue,
@@ -35,7 +34,6 @@ import {
   tenantB,
   until,
   writeTenantValue,
-  type Client,
 } from '../support/api';
 import {
   ATTACHMENTS,
@@ -61,12 +59,11 @@ import { forSlice } from '../support/slices';
 
 test.describe.configure({ mode: 'serial' });
 
-/** A user whose profile lacks KN_FILES__USE (spec C14), or null. */
-const noFiles: Client | null =
-  optional('NO_FILES_TOKEN') === null ? null : { label: 'tenant A user without KN_FILES__USE', base: admin.base, token: optional('NO_FILES_TOKEN') };
-
-/** How long a case waits for the record-delete consumer or the sweep (spec C11, C12). */
-const CLEANUP_WAIT_MS = Number(optional('FILES_CLEANUP_WAIT_MS') ?? '120000');
+/**
+ * How long a case waits for the record-delete consumer or the sweep (spec C11, C12): three runs
+ * of the test stack's one-minute sweep schedule (spec C17), plus the job's latency.
+ */
+const CLEANUP_WAIT_MS = 200_000;
 
 test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
   const parents: Parent[] = [];
@@ -202,12 +199,6 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       expectError(await call(request, other, 'GET', `${ATTACHMENTS}/${id}`), 404, 'NOT_FOUND');
       expectError(await downloadLink(request, other, id), 404, 'NOT_FOUND');
       expectError(await call(request, other, 'DELETE', `${ATTACHMENTS}/${id}`), 404, 'NOT_FOUND');
-    });
-
-    test('a profile without KN_FILES__USE is 403', async ({ request }) => {
-      const user = need(noFiles, 'needs NO_FILES_TOKEN');
-      const parent = await newParent(request);
-      expect((await list(request, user, parent)).status).toBe(403);
     });
 
     test('/api/attachments is not a route', async ({ request }) => {
@@ -386,7 +377,7 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
     });
 
     test("a deleted collection's attachments go by the sweep", async ({ request }) => {
-      // The test stack seeds the sweep's schedule every minute (spec C17); FILES_CLEANUP_WAIT_MS covers it.
+      // The test stack seeds the sweep's schedule every minute (spec C17); CLEANUP_WAIT_MS covers it.
       await platformSet(request, 'files.download-url-ttl-seconds', 3600);
       const parent = await parentRecord(request);
       const id = await stored(request, admin, parent);

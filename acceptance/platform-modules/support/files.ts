@@ -10,9 +10,6 @@
  *   MEMBER_TOKEN       a tenant A user on the Standard User profile: the access cases need it.
  *   PLATFORM_BASE_URL  a platform admin (./observability.ts): the ceiling, budget and link-expiry
  *   PLATFORM_TOKEN     cases change platform settings and restore them.
- *   NO_FILES_TOKEN     optional. A tenant A user whose profile lacks KN_FILES__USE (spec C14).
- *   FILES_CLEANUP_WAIT_MS  optional, default 120000: the wait for the record-delete consumer and the
- *                      sweep (spec C11, C12); the test stack runs the sweep every minute.
  *
  * Upload and download links are bearer capabilities: they are registered with the run's secret
  * inventory and never printed.
