@@ -302,8 +302,8 @@ listener address; `kn serve` supplies them. No install and no consent for tenant
 - **Q1. Who may delete an attachment?** Today only the user who uploaded it (`AUC:335-347`), so
   an admin cannot remove a file a leaver attached, and a module's files cannot be removed by any
   user. *Recommendation:* anyone who may edit the parent record (the same check as attaching), with
-  `files.attachment.deleted` in the audit log naming who. **Open for Craig.** The spec and its
-  cases are written to the recommendation.
+  `files.attachment.deleted` in the audit log naming who. **Decided as recommended** (Craig, 2026-11-19:
+  "Yes, as recommended"). The spec and its cases are written to it.
 
 Every other call above is a design call.
 

@@ -174,7 +174,9 @@ body and an API key or bearer token, 5 of them to a plain `http` host inside the
 
 ## 5. Open questions
 
-For Craig. Each with the extractor's recommendation.
+Q1 and Q2 are decided as recommended (Craig, 2026-11-19: "Yes, as recommended").
+`external-data.api-specs` stays `later`. Hosts are approved by the tenant admin through
+`MANAGE_EGRESS`.
 
 - **Q1. OpenAPI import: `later`?** No tenant due to move has an API spec, and no flow step in prod
   names one. *Recommendation:* yes. `external-data.api-specs` stays `later`. This slice's `apis`
