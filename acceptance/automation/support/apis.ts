@@ -6,9 +6,9 @@
  *   API_STAND_IN_URL   the stand-in's admin API (plain HTTP), e.g. http://127.0.0.1:8027. The
  *                      cases that read what was sent skip without it.
  *   API_STAND_IN_HOST  the echo API's host as the stack reaches it (default `api-stand-in`). The
- *                      platform's `net.egress.allowed-hosts` lists `<host>:443` in the test overlays.
+ *                      platform's `apis.call.private-hosts` lists `<host>:443` in the test overlays.
  *   API_STAND_IN_PRIVATE_HOST  the same stand-in under a name that resolves to a private address and
- *                      is not in `net.egress.allowed-hosts` (default `api-stand-in-private`).
+ *                      is in no allowed-host list (default `api-stand-in-private`).
  *   ADMIN_PAT          optional. A PAT of tenant A's admin, for the PAT-consent case (C15).
  */
 import { expect, type APIRequestContext } from '@playwright/test';
@@ -204,19 +204,20 @@ export async function toolRow(request: APIRequestContext, client: Client, key: s
 // Flows that call an api tool.
 // ---------------------------------------------------------------------------------------------
 
-/** A one-task definition: the tool's result at `$.result`, with an optional catch to `Caught`. */
+/**
+ * A one-task definition: the tool's result at `$.result`. A `Caught` pass state is added only when
+ * `task` has a `catch`, since an unreachable state fails the flow's validation (spec p3/02).
+ */
 export function callDefinition(
   tool: string,
   parameters: Record<string, unknown>,
   task: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  return {
-    startAt: 'Call',
-    states: {
-      Call: { type: 'task', tool, parameters, resultPath: '$.result', end: true, ...task },
-      Caught: { type: 'pass', end: true },
-    },
+  const states: Record<string, unknown> = {
+    Call: { type: 'task', tool, parameters, resultPath: '$.result', end: true, ...task },
   };
+  if (task.catch !== undefined) states.Caught = { type: 'pass', end: true };
+  return { startAt: 'Call', states };
 }
 
 /** A map over `$.input.items`, calling `tool` once per item with `path.id` from `$.item.id`. */

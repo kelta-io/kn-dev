@@ -55,7 +55,7 @@ import {
 } from '../support/apis';
 import { createFlow, deleteFlow, errorNameOf, finishedRun, launched, outputOf, postFlow, runSteps } from '../support/flows';
 import { forSlice } from '../support/slices';
-import { canary, createCredential, deleteCredential, expectNoLeak, rawOf } from '../support/vault';
+import { canary, createCredential, deleteCredential, expectNoLeak, postCredential, rawOf } from '../support/vault';
 
 const STAND_IN = 'API_STAND_IN_URL (the echo API stand-in, spec p6/10 C20)';
 
@@ -197,6 +197,25 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
         const refused = await postApi(request, admin, { operations: [operation] });
         expectError(refused, 400, 'headerNotAllowed');
       }
+    });
+
+    test('a path template with a dot segment is refused', async ({ request }) => {
+      await approveEchoHost(request, admin);
+      for (const path of ['/a/../{id}', '/a/%2e%2E/{id}', '/a/./{id}', '/a//{id}', '/a/%2f/{id}']) {
+        const refused = await postApi(request, admin, { operations: [echoGet('dots', { path })] });
+        expectError(refused, 400, 'pathNotAllowed');
+      }
+    });
+
+    test('a secret shorter than 8 bytes is refused', async ({ request }) => {
+      await approveEchoHost(request, admin);
+      const refused = await postCredential(request, admin, {
+        credentialType: BEARER_TOKEN,
+        properties: { baseUrl: ECHO_BASE },
+        secret: { token: 'short' },
+      });
+      expect(refused.status, show(refused)).toBe(400);
+      expect(rawOf(refused).includes('short')).toBe(false);
     });
 
     test('a member can neither read nor write APIs', async ({ request }) => {
@@ -343,6 +362,24 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
       expect(errorNameOf(run)).toBe('States.ParametersInvalid');
       expect(await sentWith(request, sent)).toHaveLength(0);
     });
+
+    test('a Host header from state fails ParametersInvalid and sends nothing', async ({ request }) => {
+      test.skip(!hasStandIn, STAND_IN);
+      const api = await echoApi(request, made, [echoGet()]);
+      const sent = tag();
+      const { run } = await runOnce(
+        request,
+        made,
+        callDefinition(toolKey(String(api.attributes.name), 'get-item'), {
+          path: { id: '1' },
+          'headers.$': '$.input.headers',
+        }),
+        { headers: { Host: 'elsewhere.example.com', 'X-Acc-Tag': sent } },
+      );
+      expect(run.attributes.status).toBe('FAILED');
+      expect(errorNameOf(run)).toBe('States.ParametersInvalid');
+      expect(await sentWith(request, sent)).toHaveLength(0);
+    });
   });
 
   test.describe('credentials', () => {
@@ -429,6 +466,31 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
       expectNoLeak(stepsRaw, token);
     });
 
+    test('an escaped or encoded echo of the secret is redacted', async ({ request }) => {
+      test.skip(!hasStandIn, STAND_IN);
+      // `/`, `+` and `"` differ in their JSON-escaped, percent-encoded and base64 forms (C12).
+      const key = `${canary()}/+"`;
+      const tool = await withCredential(request, API_KEY, { in: 'query', name: 'api_key' }, { value: key });
+      // `echoQuery` makes the echo API answer the raw query string as well as the parsed one.
+      const { run, stepsRaw } = await runOnce(
+        request,
+        made,
+        callDefinition(tool, { path: { id: '1' }, query: { echoQuery: true } }),
+        {},
+      );
+      expect(run.attributes.status).toBe('SUCCEEDED');
+      const raw = JSON.stringify(run.attributes) + rawOf(stepsRaw);
+      const forms = [
+        key,
+        JSON.stringify(key).slice(1, -1),
+        encodeURIComponent(key),
+        new URLSearchParams({ k: key }).toString().slice(2),
+        Buffer.from(key, 'utf8').toString('base64'),
+      ];
+      for (const form of forms) expect(raw.includes(form), `a form of the key leaked: ${forms.indexOf(form)}`).toBe(false);
+      expect(raw).toContain('[REDACTED]');
+    });
+
     test('an inactive credential is CredentialUnavailable and nothing is sent', async ({ request }) => {
       test.skip(!hasStandIn, STAND_IN);
       const tool = await withCredential(request, BEARER_TOKEN, {}, { token: canary() });
@@ -512,7 +574,7 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
       expect(await sentWith(request, sent)).toHaveLength(1);
     });
 
-    test("a POST's retries carry the same Idempotency-Key", async ({ request }) => {
+    test('a POST retried after a 503 carries a new Idempotency-Key per attempt', async ({ request }) => {
       test.skip(!hasStandIn, STAND_IN);
       const api = await echoApi(request, made, [echoPost()]);
       const sent = tag();
@@ -527,8 +589,10 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
         {},
       );
       const requests = await sentWith(request, sent);
+      // A 503 is a definite answer: each retry takes a key of its own (C9), so an API that stores
+      // answers by key does not replay the failure.
       expect(requests).toHaveLength(3);
-      expect(new Set(requests.map((r) => r.headers['idempotency-key'])).size).toBe(1);
+      expect(new Set(requests.map((r) => r.headers['idempotency-key'])).size).toBe(3);
     });
 
     test('a 429 is Api.RateLimited', async ({ request }) => {
@@ -576,7 +640,6 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
     test("a slow answer times out at the task's timeout", async ({ request }) => {
       test.skip(!hasStandIn, STAND_IN);
       const tool = await getTool(request, { retry: [] });
-      const started = Date.now();
       const { run } = await runOnce(
         request,
         made,
@@ -584,13 +647,15 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
         {},
       );
       expect(errorNameOf(run)).toBe('States.Timeout');
-      expect(Date.now() - started).toBeLessThan(9000);
+      // Measured from the run's own times, not the test's clock (queueing does not count).
+      const ran = Date.parse(String(run.attributes.finishedAt)) - Date.parse(String(run.attributes.startedAt));
+      expect(ran).toBeLessThan(9000);
     });
 
     test('an approved host that resolves to a private address is DestinationBlocked', async ({ request }) => {
       test.skip(!hasStandIn, STAND_IN);
-      // A second name of the stand-in that the stack resolves to its private address and does not
-      // list in the platform's net.egress.allowed-hosts: the tenant's approval cannot open it.
+      // A second name of the stand-in that the stack resolves to its private address and lists in
+      // no allowed-host list: the tenant's approval cannot open it.
       const approved = await postEgressHost(request, admin, { host: PRIVATE_HOST });
       expect(approved.status, show(approved)).toBe(201);
       made.hosts.push(resourceOf(approved).id);
@@ -631,10 +696,36 @@ test.describe('P6.10 API calls', forSlice('p6/10'), () => {
       expect(resourcesOf(listed).some((row) => String(row.attributes.key).includes(String(api.attributes.name)))).toBe(false);
       expect(rawOf(listed).includes(ECHO_BASE)).toBe(false);
     });
+
+    test("another tenant's credential is a reference error", async ({ request }) => {
+      const other = need(tenantB, 'TENANT_B_BASE_URL and TENANT_B_TOKEN');
+      await approveEchoHost(request, admin);
+      const theirs = await createCredential(request, other, {
+        credentialType: BEARER_TOKEN,
+        properties: { baseUrl: ECHO_BASE },
+        secret: { token: canary() },
+      });
+      try {
+        const refused = await postApi(request, admin, { credential: theirs.attributes.name });
+        expectError(refused, 400, 'reference', '/data/attributes/credential');
+      } finally {
+        await deleteCredential(request, other, theirs.id);
+      }
+    });
   });
 
-  test('a flow naming an unknown api tool is refused', async ({ request }) => {
+  test('the APIs page is a seeded view for MANAGE_WORKFLOWS', async ({ request }) => {
+    const rows = await call(request, admin, 'GET', '/api/ui-views?filter[name][eq]=core.apis');
+    expect(rows.status, show(rows)).toBe(200);
+    expect(resourcesOf(rows)).toHaveLength(1);
+    const rendered = await call(request, admin, 'GET', '/api/ui-views/core.apis/render');
+    expect(rendered.status, show(rendered)).toBe(200);
+    const asMember = need(member, 'MEMBER_TOKEN');
+    expectError(await call(request, asMember, 'GET', '/api/ui-views/core.apis/render'), 404, 'VIEW_NOT_FOUND');
+  });
+
+  test('a flow naming an unknown api tool is refused with FLOW_TOOL_UNKNOWN', async ({ request }) => {
     const refused = await postFlow(request, admin, { definition: callDefinition('api.no-such.op', {}) });
-    expect(refused.status, show(refused)).toBe(422);
+    expectError(refused, 422, 'FLOW_TOOL_UNKNOWN', '/data/attributes/definition/states/Call/tool');
   });
 });
