@@ -179,7 +179,9 @@ Every API route, every answer:
 4. **Resources.** `type`, `id` (strings), `attributes`, `relationships`, `links`, `meta`. No
    attribute or relationship named `type` or `id`; no name both an attribute and a relationship;
    no object inside an attribute value with a `links` or `relationships` member (D7). Every
-   resource has `links.self`. Its `links` may hold other members (`history`, say): each is a
+   resource has `links.self`, except the UI manifest's `ui-module-bundles` (spec p4/08) and
+   `ui-isolated-modules` (spec p4/14): each is a view of an install, not an addressable record,
+   so it has no `links`. Its `links` may hold other members (`history`, say): each is a
    legal member name whose value is a string link under rule 5.
 5. **Links** (→ Links): strings, path-absolute references with the tenant slug
    (`/{slug}/api/…`), percent-encoded.
