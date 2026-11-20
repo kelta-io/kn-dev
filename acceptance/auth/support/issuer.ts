@@ -320,7 +320,8 @@ export async function userinfoStatus(request: APIRequestContext, issuer: string,
 /** Mints a PAT with `token` at `POST /api/me/tokens`; answers the result (the PAT is registered). */
 export async function mintPat(request: APIRequestContext, token: string): Promise<Result> {
   const result = await api(request, token, 'POST', '/api/me/tokens', {
-    data: { type: 'personal-access-tokens', attributes: { name: uniqueName('acc-p508') } },
+    // expiresAt is required (spec p2/01 rule 3: missing is `nullable`); one day is enough for a case.
+    data: { type: 'personal-access-tokens', attributes: { name: uniqueName('acc-p508'), expiresAt: new Date(Date.now() + 86_400_000).toISOString() } },
   });
   const data = result.body.data;
   if (isRecord(data) && isRecord(data.attributes) && typeof data.attributes.token === 'string') {
