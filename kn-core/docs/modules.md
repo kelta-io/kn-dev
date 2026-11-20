@@ -477,8 +477,13 @@ document may lag a disable by its reload, and disable is the kill switch.
 
 **The checks** (`ModuleRoutes::admit`), in this order; nothing is called before the last passes:
 
-1. The assertion verifies (the record gate). `amr` `service` is `403 FORBIDDEN`: a module never
-   calls another module's routes with its principal token.
+1. The assertion verifies (the record gate). A delegated assertion is `403 FORBIDDEN`. An `amr`
+   `service` assertion whose `sub` is the principal of one of the tenant's installs is
+   `403 FORBIDDEN`, read in (4)'s transaction (`installs::store::by_principal`): a module never
+   calls another module's routes with its principal token. A connected app's principal (also
+   `service`, kn-dev spec p5/08) passes and is checked like any caller in (5) (kn-dev spec p6/02
+   C6; DB tests `modules_it::route_calls::{an_install_principal_is_refused,
+   an_app_principal_is_checked_for_the_permission}`).
 2. A rest holding `%2F` or `%5C` (either case) is `400 INVALID_PATH`.
 3. The replica's and the tenant's in-flight caps (`503 MODULE_BUSY`, `Retry-After: 1`), held to the
    call's end.

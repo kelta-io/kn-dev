@@ -73,6 +73,13 @@ impl From<ClientError> for ApiError {
             ClientError::TooLarge => Self::TooLarge,
             ClientError::Transport(_) | ClientError::Request(_) => Self::Unavailable,
             ClientError::Answer(_) | ClientError::Link => Self::Answer,
+            // kn-mcp sends no `If-Match` through the SDK; the platform's answer, as it was.
+            ClientError::Stale => Self::Api {
+                status: StatusCode::CONFLICT,
+                errors: vec![
+                    serde_json::json!({"status": "409", "code": kn_module::client::STALE_WRITE}),
+                ],
+            },
         }
     }
 }

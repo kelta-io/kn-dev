@@ -155,7 +155,10 @@ p5/14 C18), counted from when the call arrived; `call.platform()` never waits pa
 ## Calling the platform (C24)
 
 `call.platform()` is a `PlatformClient` bound to the call's tenant and token: `list`, `get`,
-`create`, `update`, `delete` records (JSON:API), `read_credential` / `read_credential_as`,
+`create`, `update`, `delete` records (JSON:API), `update_if_match` (a conditional `PATCH` with
+`If-Match`; `409 STALE_WRITE` is `ClientError::Stale`, so read again and recompute; `etag_of` gives
+a resource's tag: its `meta.etag`, else the record API's `ETag` rule over `attributes.updatedAt`,
+kn-dev spec p6/02 C21), `read_credential` / `read_credential_as`,
 `publish_event`, `port_call`, and for a task `complete_task`, `fail_task`, `heartbeat_task`. The
 token is valid for this call only and is never stored or logged. `None` when the call carries no
 token (health, `ws`, `disabled`, `uninstalled`, a native module's own call). An installed native

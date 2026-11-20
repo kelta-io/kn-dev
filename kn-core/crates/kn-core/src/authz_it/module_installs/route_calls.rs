@@ -518,10 +518,11 @@ pub(crate) async fn checks_run_in_order_before_any_call(pool: PgPoolOptions, con
         p.f.h
             .user(&p.f.h.b, "member@tenant-b.example.com", "Standard User")
             .await;
-    let mut service = Call::new(Method::GET, "/plans", Some(admin));
+    let principal = p.f.row(p.install).await.unwrap().principal;
+    let mut service = Call::new(Method::GET, "/plans", Some(principal));
     service.amr = "service";
     let cases = vec![
-        // (1) before (2): a service principal is refused even on a path that is also invalid.
+        // (1): the install's own principal is refused (kn-dev spec p6/02 C6).
         (service, StatusCode::FORBIDDEN, "FORBIDDEN"),
         (
             Call::new(Method::GET, "/orders/a%2Fb", Some(admin)),
@@ -672,6 +673,38 @@ pub(crate) async fn a_service_principal_is_refused(pool: PgPoolOptions, connect:
         assert_eq!((status, code.as_str()), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
     }
     assert!(p.calls().is_empty());
+}
+
+/// Kn-dev spec p6/02 C6: a connected app's principal (`amr` `service`, not an install's) is not
+/// refused at (1): it is checked like any caller, `API_ACCESS` and the route's permission from
+/// the app's grants.
+pub(crate) async fn an_app_principal_is_checked_for_the_permission(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let p = Proxy::new(pool, connect).await;
+    let h = &p.f.h;
+    let app = json!({
+        "name": "poller",
+        "clientType": "confidential",
+        "grantTypes": ["client_credentials"],
+        "scopes": ["api"],
+        "permissions": {"system": []},
+    });
+    let (status, body) = h.post(&h.b, p.admin(), "connected-apps", app).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let principal: Uuid = body["data"]["attributes"]["principalId"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    // `/plans` needs `API_ACCESS`, which every app principal holds.
+    let mut allowed = Call::new(Method::GET, "/plans", Some(principal));
+    allowed.amr = "service";
+    assert_eq!(p.send(allowed).await.status(), StatusCode::OK);
+    // `/admin` needs `MANAGE_USERS`, which this app was not given.
+    let mut refused = Call::new(Method::GET, "/admin", Some(principal));
+    refused.amr = "service";
+    let (status, code, body) = p.refused(refused).await;
+    assert_eq!((status, code.as_str()), (StatusCode::FORBIDDEN, "FORBIDDEN"), "{body}");
+    assert_eq!(p.calls().len(), 1, "only the permitted call reached the module");
 }
 
 pub(crate) async fn a_disable_committed_after_the_edge_matched_is_404(pool: PgPoolOptions, connect: PgConnectOptions) {

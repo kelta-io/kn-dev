@@ -1904,9 +1904,11 @@ impl Edge {
             // spec p4/02 C18).
             return Err(refused("service-ws", EdgeError::AccessDenied));
         }
-        if auth_method == AuthMethod::Service && is_module_route(route) {
+        if token.is_module_principal() && is_module_route(route) {
             // A module reaches another module only through consented ports, never through its
-            // routes with its own principal token (kn-dev spec p4/06 C10).
+            // routes with its own principal token (kn-dev spec p4/06 C10). A connected app's
+            // machine token is `service` too, and is checked like any caller (kn-dev spec p6/02
+            // C6): its grants are exactly what an admin gave the app.
             return Err(refused("service-module-route", EdgeError::AccessDenied));
         }
         // Spec 09b X19: a token issued before the tenant's status changed.
@@ -3772,6 +3774,36 @@ mod tests {
         // The same token on an ordinary API route is forwarded.
         let api = testing::head("GET", "/acme/api/users", &[("authorization", &bearer)]);
         plan(edge.decide(&api, Phase::Ready).await);
+    }
+
+    /// kn-dev spec p6/02 C6: a connected app's machine token (`auth_method` `service`, its own
+    /// `client_id`) reaches a module route like any caller, signed `amr` `service`.
+    #[tokio::test]
+    async fn a_machine_token_reaches_a_module_route() {
+        let builder = EdgeBuilder::new();
+        builder.core.set_principal_type(builder.user, "SERVICE");
+        let edge = with_modules(&builder).await;
+        let bearer = format!(
+            "Bearer {}",
+            builder.token_with(|claims| {
+                claims["auth_method"] = json!("service");
+                claims["client_id"] = json!("kca_01jz0000000000000000000000");
+                claims["user_type"] = json!("SERVICE");
+                claims["scope"] = json!(["api"]);
+            })
+        );
+        let forwarded = plan(
+            edge.decide(
+                &testing::head("GET", "/acme/modules/acc-x/plans", &[("authorization", &bearer)]),
+                Phase::Ready,
+            )
+            .await,
+        );
+        assert_eq!(assertion_claims(&forwarded)["amr"], "service");
+        // Still never the realtime socket nor a module socket.
+        let mut socket = ws_head(&[("authorization", bearer.as_str())]);
+        socket.target = b"/acme/modules/acc-x/live".to_vec();
+        assert_eq!(reply_status(&edge, &socket).await, 403);
     }
 
     /// kn-dev spec p4/06 C10: a `public` derived route reads no credential and forwards none;

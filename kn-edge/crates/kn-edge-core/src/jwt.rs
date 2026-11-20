@@ -200,6 +200,21 @@ pub struct AccessToken {
     pub auth_method: AuthMethod,
     /// `act` and `source`, exactly on a `delegated` token (kn-dev spec p5/01 C14).
     pub delegation: Option<Delegation>,
+    /// `client_id`, when the token names one: [`MODULE_HOST_CLIENT`] on a module's principal
+    /// token (kn-dev spec p4/02 C21), a connected app's id on its machine token (spec p5/08 C12).
+    pub client_id: Option<String>,
+}
+
+/// The reserved `client_id` of a module's principal token (kn-dev spec p4/02 C21).
+pub const MODULE_HOST_CLIENT: &str = "kn-module-host";
+
+impl AccessToken {
+    /// A module's own principal token: `auth_method` `service` issued to [`MODULE_HOST_CLIENT`]
+    /// (kn-dev spec p6/02 C6). A connected app's machine token is `service` too, with its own
+    /// `client_id`.
+    pub fn is_module_principal(&self) -> bool {
+        self.auth_method == AuthMethod::Service && self.client_id.as_deref() == Some(MODULE_HOST_CLIENT)
+    }
 }
 
 /// What a delegated token adds (kn-dev spec p5/01 C9, C14): who acts for `sub`, and the
@@ -430,6 +445,7 @@ pub async fn verify(
         expires_at: exp,
         auth_method,
         delegation,
+        client_id: claims.get("client_id").and_then(Value::as_str).map(str::to_owned),
     })
 }
 
