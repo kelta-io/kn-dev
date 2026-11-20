@@ -1,8 +1,9 @@
 /**
  * The build's identity (spec p5/19 R14, C28). A release binary is compiled with
  * `--define KN_CLI_VERSION="<semver>" --define KN_CLI_COMMIT="<sha>" --define KN_CLI_TARGET="<target>"`
- * (scripts/binaries.ts). A build from an untagged commit is `0.0.0-dev+<commit>` and is not a
- * release; source runs (tests, `bun src/main.ts`) are `0.0.0-dev+unknown`.
+ * (`scripts/binaries.ts --release`, which the image's build runs); its version is the commit's own
+ * (`releaseVersion`). Any other build is `0.0.0-dev+<commit>` and is not a release; source runs
+ * (tests, `bun src/main.ts`) are `0.0.0-dev+unknown`.
  */
 
 declare const KN_CLI_VERSION: string | undefined;
@@ -19,7 +20,7 @@ export interface BuildInfo {
   version: string;
   commit: string;
   target: string;
-  /** A compiled release: a plain semantic version from a `v*` tag. */
+  /** A compiled release: a plain semantic version (`releaseVersion`) and a full commit. */
   release: boolean;
 }
 
@@ -41,19 +42,24 @@ export function buildInfo(runtime: { platform: string; arch: string }): BuildInf
 }
 
 /**
- * The version of a build (C28): the one `v<semver>` tag on the commit, which must equal the
- * package version; else `0.0.0-dev+<commit>`.
+ * The version of a release build (C28): `0.<YYYYMMDD>.<HHMMSS>` of the commit's committer time in
+ * UTC, each part a plain number (`2026-11-19T09:05:07Z` is `0.20261119.90507`). It comes from the
+ * commit alone: every build of a commit names the same version, a later main commit a higher one,
+ * and a shallow checkout is enough. kn-cli has no tags of its own (the platform version names a
+ * release, spec ops/monorepo); the manifest's `commit` names the exact build.
  */
-export function releaseVersion(input: { tags: readonly string[]; commit: string; packageVersion: string }): string {
+export function releaseVersion(input: { commit: string; committedAt: string }): string {
   if (!COMMIT.test(input.commit)) throw new Error(`not a full commit: ${input.commit}`);
-  const versions = input.tags
-    .map((tag) => /^v(.+)$/.exec(tag)?.[1])
-    .filter((v): v is string => v !== undefined && SEMVER.test(v));
-  if (versions.length > 1) throw new Error(`several release tags on ${input.commit}: ${versions.join(', ')}`);
-  const [version] = versions;
-  if (version === undefined) return `0.0.0-dev+${input.commit}`;
-  if (version !== input.packageVersion) {
-    throw new Error(`tag v${version} differs from package.json's version ${input.packageVersion}`);
-  }
+  const at = new Date(input.committedAt);
+  if (Number.isNaN(at.getTime())) throw new Error(`not a commit time: ${input.committedAt}`);
+  const day = at.getUTCFullYear() * 10_000 + (at.getUTCMonth() + 1) * 100 + at.getUTCDate();
+  const time = at.getUTCHours() * 10_000 + at.getUTCMinutes() * 100 + at.getUTCSeconds();
+  const version = `0.${day}.${time}`;
+  if (!SEMVER.test(version)) throw new Error(`not a release version: ${version}`);
   return version;
+}
+
+/** The version of a build that is not a release (C28). */
+export function devVersion(commit: string): string {
+  return `0.0.0-dev+${commit}`;
 }
