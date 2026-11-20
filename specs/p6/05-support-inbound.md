@@ -3,8 +3,8 @@
 > **Status:** ⚪ Draft, 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
 > its Q1 the same day: two of the tenants due to move use support mailboxes, so support (04–07) is
 > built (`README.md` → Decisions). **Security slice**: the reviewer bot reviews this spec on its PR
-> before Craig does, and §9 answers each finding. §5 holds one product question, Q1, with a
-> recommendation; the spec is written to it.
+> before Craig does, and §9 answers each finding. §5's one product question, Q1, is decided as
+> recommended (Craig, 2026-11-19); the spec is written to it.
 > **Security paths:** one new kn-dev entry, kn-sdk-rust's SNS crate `kn-sns` (C17, the verifier
 > moved out of kn-notify, README design call 5), and kn-notify's use of it (C18; kn-notify is listed
 > whole). kn-files' sniffer and default allow-list gain `message/rfc822` (C14; `kn-files/` is listed
@@ -229,8 +229,8 @@ picklist values; they rename or retype none of these.
   *Recommendation:* no per-mailbox teams now. Who reads support mail is a profile grant on the
   module's collections; slice 06's permissions say who acts on a thread and who manages. When a
   tenant needs two teams on two mailboxes, a generic core slice adds membership-scoped row access
-  (the seam of `core.authz.record-shares`, spec p2/14), and kn-support uses it. **Open for Craig.**
-  The spec is written to the recommendation.
+  (the seam of `core.authz.record-shares`, spec p2/14), and kn-support uses it. **Decided as recommended**
+  (Craig, 2026-11-19: "Yes, as recommended"). The spec is written to it.
 
 Every other call above is a design call.
 
