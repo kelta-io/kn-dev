@@ -107,7 +107,12 @@ async function createCollection(request: APIRequestContext): Promise<{ id: strin
 
 async function addField(request: APIRequestContext, collectionId: string, field: string): Promise<void> {
   const added = await call(request, admin, 'POST', '/api/fields', {
-    data: { type: 'fields', attributes: { collectionId, name: field, displayName: field, fieldType: 'STRING' } },
+    // A reference is a relationship (spec p2/40 rule 4).
+    data: {
+      type: 'fields',
+      attributes: { name: field, displayName: field, fieldType: 'STRING' },
+      relationships: { collectionId: { data: { type: 'collections', id: collectionId } } },
+    },
   });
   expect(added.status, show(added)).toBe(201);
 }

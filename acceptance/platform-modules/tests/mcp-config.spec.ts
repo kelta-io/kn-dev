@@ -49,12 +49,17 @@ function picklist(name: string, extra: Record<string, unknown> = {}): Entry {
   return { configType: 'global-picklists', content: { name, values: [{ value: 'low' }, { value: 'high' }], ...extra } };
 }
 
-/** The `enum` at `path` (property names, `items` for an array's items) of `tool`'s input schema, or []. */
-function enumAt(tools: readonly Tool[], name: string, path: readonly string[]): string[] {
+/**
+ * The `enum` at `pointer` of `tool`'s input schema, or []. `pointer` is the JSON Pointer's segments
+ * with every schema keyword spelled out (`['properties', 'items', 'items', 'properties', 'configType']`
+ * is `/properties/items/items/properties/configType`), so a property named `items` is never read as
+ * the `items` keyword.
+ */
+function enumAt(tools: readonly Tool[], name: string, pointer: readonly string[]): string[] {
   let node: unknown = tools.find((tool) => tool.name === name)?.inputSchema;
-  for (const step of path) {
+  for (const segment of pointer) {
     if (!isRecord(node)) return [];
-    node = step === 'items' ? node.items : isRecord(node.properties) ? node.properties[step] : undefined;
+    node = node[segment];
   }
   return isRecord(node) && Array.isArray(node.enum) ? node.enum.map(String) : [];
 }
@@ -153,9 +158,9 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
     const names = tools.map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(CONFIG_TOOLS));
     for (const type of ['collections', 'fields', 'global-picklists', 'validation-rules', 'ui-views', 'list-views', 'ui-menus', 'flows']) {
-      expect(enumAt(tools, 'describe_config_type', ['type']), type).toContain(type);
-      expect(enumAt(tools, 'plan_config', ['items', 'items', 'configType']), type).toContain(type);
-      expect(enumAt(tools, 'plan_config', ['deletes', 'items', 'type']), type).toContain(type);
+      expect(enumAt(tools, 'describe_config_type', ['properties', 'type']), type).toContain(type);
+      expect(enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']), type).toContain(type);
+      expect(enumAt(tools, 'plan_config', ['properties', 'deletes', 'items', 'properties', 'type']), type).toContain(type);
     }
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
     expect(byName.get('plan_config')?.annotations?.readOnlyHint).toBe(true);
@@ -176,8 +181,8 @@ test.describe('P5.15 kn-mcp configuration tools', forSlice('p5/15'), () => {
   test('a type the caller cannot write is in no write enum, and one it cannot read is in no read enum', async ({ request }) => {
     const rows = typeRows(await callTool(request, admin, 'list_config_types', {}));
     const tools = await toolsOf(request, admin);
-    const writeEnum = enumAt(tools, 'plan_config', ['items', 'items', 'configType']);
-    const readEnum = enumAt(tools, 'list_config_items', ['type']);
+    const writeEnum = enumAt(tools, 'plan_config', ['properties', 'items', 'items', 'properties', 'configType']);
+    const readEnum = enumAt(tools, 'list_config_items', ['properties', 'type']);
     expect(writeEnum.length, 'the write enum is not empty').toBeGreaterThan(0);
     for (const row of rows) {
       const name = String(row.id);
