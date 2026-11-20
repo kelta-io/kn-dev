@@ -33,7 +33,8 @@
 #
 # The images are distribution.yaml's `infrastructure.oidf-*`, by digest; scripts/distribution.py
 # check refuses them when they differ from pins.env's SUITE_SERVER_IMAGE, SUITE_NGINX_IMAGE and
-# MONGO_IMAGE. Bump pins.env, these four image lines and distribution.yaml together.
+# MONGO_IMAGE. Bump pins.env, these three image lines and distribution.yaml together; oidf-front
+# runs oidf-nginx's image by `extends`.
 x-kn-phase: 5
 
 x-runner: &runner "container:${KN_GATE_RUNNER_CONTAINER:?scripts/gate.sh sets the gate runner container's name}"
@@ -76,10 +77,12 @@ services:
         condition: service_started
     restart: "no"
 
+  # The suite's nginx (oidf-nginx's image, profile and namespace, by `extends`: one image line
+  # and one distribution.yaml entry for both) with the front's own config. oidf.sh starts it with
+  # --no-deps, so the inherited depends_on changes nothing.
   oidf-front:
-    image: registry.gitlab.com/openid/conformance-suite/nginx:release-v5.3.4@sha256:9a7850826fcc8690cd43373528f50e9551ba33bf8e4a40b67b13267b0aca3675
-    profiles: [oidf]
-    network_mode: *runner
+    extends:
+      service: oidf-nginx
     configs:
       - source: oidf-front-conf
         target: /etc/nginx/nginx.conf
