@@ -11,7 +11,7 @@ import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { formWith, uniqueEmail, type Browser, type Form, type Page } from './auth';
 import { methodForm, openSignIn, type Authorization } from './federation';
 import {
-  admin, api, attrs, createRow, dropRow, env, isRecord, optional, patchRow, rowBy, rows, show, writeTenantSetting, type Client, type Json,
+  admin, api, attrs, createRow, dropRow, env, isRecord, optional, platformBase, patchRow, rowBy, rows, show, writeTenantSetting, type Client, type Json,
   type Reply, type Undo,
 } from './sign-in';
 import { decodeEntities } from './entities';
@@ -164,7 +164,7 @@ export async function quotaLimit(request: APIRequestContext, key: string, value:
   const data = isRecord(me.body.data) ? me.body.data : {};
   const relationships = isRecord(data.relationships) ? data.relationships : {};
   const tenant = isRecord(relationships.tenant) && isRecord(relationships.tenant.data) ? relationships.tenant.data : {};
-  const operator: Client = { base: env.apiBase, token };
+  const operator: Client = { base: platformBase(), token };
   const path = `/api/admin/tenants/${encodeURIComponent(String(tenant.id))}/setting-values`;
   const listed = rows(await api(request, 'GET', `${path}?filter[key]=${encodeURIComponent(key)}`, undefined, operator));
   const before = listed.find((row) => attrs(row).key === key && attrs(row).scope === 'tenant');

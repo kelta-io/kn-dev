@@ -136,7 +136,7 @@ export async function seatLimit(request: APIRequestContext, value: number): Prom
   const token = optional('PLATFORM_TOKEN');
   if (token === null) return null;
   const tenantId = await tenantIdOf(request);
-  const operator: Client = { base: (optional('API_BASE_URL') ?? '').replace(/\/+$/, ''), token };
+  const operator: Client = { base: (optional('PLATFORM_BASE_URL') ?? optional('API_BASE_URL') ?? '').replace(/\/+$/, ''), token };
   const path = `/api/admin/tenants/${encodeURIComponent(tenantId)}/setting-values`;
   const listed = rows(await api(request, 'GET', `${path}?filter[key]=quota.max-users`, undefined, operator));
   const before = listed.find((row) => attrs(row).key === 'quota.max-users' && attrs(row).scope === 'tenant');

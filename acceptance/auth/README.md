@@ -58,7 +58,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `OIDC_ISSUER` | tenant A's issuer, `<issuer base>/<slug>` |
 | `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | a public code-flow client of tenant A (the SPA client); p5/09's `a platform client never asks` skips without them |
 | `API_BASE_URL`, `API_TOKEN` | tenant A's API base and its admin's access token (`MANAGE_USERS`; p5/02 also `CUSTOMIZE_APPLICATION`, `VIEW_SETUP` and the audit log's read) |
-| `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | optional: the platform admin, for the cases that need another tenant (p5/02's logo case uses `PLATFORM_TOKEN` on tenant A's API base for the platform setting `edge.image-origins`) |
+| `PLATFORM_BASE_URL`, `PLATFORM_TOKEN` | optional: the platform admin, for the cases that need another tenant (the platform setting `edge.image-origins`, the seat and portal quotas; every platform call goes to `PLATFORM_BASE_URL`, else tenant A's API base on a stack whose platform admin is tenant A's) |
 | `ALLOW_MUTATION=1` | the cases create users and change tenant A's settings, and put the settings back |
 | `KN_PHASE`, `KN_SLICES` | which slices the stack has built (`KN_PHASE=5 KN_SLICES=p5/04`) |
 | `SETTLE_MS` | optional: how long a settings change takes to reach every replica (default 2000) |
