@@ -1767,7 +1767,9 @@ async fn capability_reads_are_audited_once_per_window_with_repeats(pool: PgPoolO
         let (status, _, body) = smtp_read(&h).await;
         assert_eq!(status, StatusCode::OK, "{body}");
     }
-    let rows = platform_audited(&h, &id, 2).await;
+    // Created, secret set, and the window's first read: wait for all three, or a slow runner
+    // reads the rows before the read's audit entry lands.
+    let rows = platform_audited(&h, &id, 3).await;
     let reads: Vec<&Value> = rows
         .iter()
         .filter(|(t, _)| t == "platform-credential.read")
@@ -1783,7 +1785,8 @@ async fn capability_reads_are_audited_once_per_window_with_repeats(pool: PgPoolO
         .await;
     let (status, _, body) = smtp_read(&h).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let rows = platform_audited(&h, &id, 4).await;
+    // The three above, the closed window and the new window's first read.
+    let rows = platform_audited(&h, &id, 5).await;
     let reads: Vec<&Value> = rows
         .iter()
         .filter(|(t, _)| t == "platform-credential.read")
