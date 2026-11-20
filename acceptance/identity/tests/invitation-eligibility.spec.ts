@@ -30,6 +30,13 @@ test.describe('P2.17 invitation and reset eligibility', forSlice('p2/17'), () =>
           try {
             if (target === 'inactive') expect((await setUserStatus(request, api, user.id, 'INACTIVE')).status).toBe(200);
             const answer = await command(request, api, name, user.id);
+            if (target === 'portal' && name === 'user-invitations') {
+              // spec p5/10 Portal invites: an ACTIVE PORTAL target is eligible for an invite; with
+              // no magic-link method offered to it (none is, here) it answers 409.
+              expect(answer.status, 'a portal invite needs a magic-link method').toBe(409);
+              expect(answer.errors.map(error => error.code)).toContain('MAGIC_LINK_NOT_OFFERED');
+              return;
+            }
             expect(answer.status, 'ineligible identity is not a queued invite/reset or missing-credential conflict').toBe(400);
             expect(answer.errors.some(error => isRecord(error.source) && error.source.pointer === '/data/attributes/userId'),
               'eligibility error identifies target input').toBe(true);
