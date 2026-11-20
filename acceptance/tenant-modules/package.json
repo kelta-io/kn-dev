@@ -1,0 +1,16 @@
+{
+  "name": "kn-dev-acceptance-tenant-modules",
+  "private": true,
+  "description": "The acceptance/tenant-modules/ suite: black-box specs for Kelta Next's Phase 6 tenant modules (kn-alerting), each run against the real module beside the stack. Kelta Next only.",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "list": "playwright test --list",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.5",
+    "typescript": "^5.9.3"
+  }
+}

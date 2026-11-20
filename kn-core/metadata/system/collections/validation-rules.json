@@ -8,6 +8,7 @@
     "name"
   ],
   "naturalKeySeparator": ":",
+  "moduleWrite": "user",
   "displayField": "name",
   "immutableFields": [
     "collectionId"

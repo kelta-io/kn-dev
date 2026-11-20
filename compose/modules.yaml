@@ -32,8 +32,17 @@
 #                    CONFORMANCE_STUB_URL. Its image is distroless (no shell, no wget), so it has no
 #                    healthcheck: acceptance/gate/fixtures.sh waits for its `/livez` (spec p4/15 C8).
 #
+# Profile `tenant-modules`, the Phase 6 tenant modules (acceptance/tenant-modules; spec p6/01 C15):
+#
+#   kn-alerting      Built from its repo's git context, as kn-billing is (the same GH_TOKEN), at
+#                    KN_DEV_ALERTING_REF (default its latest tag). Healthy once kn-module's probe
+#                    listener answers `/livez`. Its own address is
+#                    http://localhost:${KN_DEV_ALERTING_PORT:-8093}: the cases read it as
+#                    KN_ALERTING_URL, the upstream of the module fixture's proxy. No gate overlay
+#                    runs it yet (spec p6/11 adds the Phase 6 gate overlays).
+#
 # How the stack reaches a module service: through the module fixture's proxy (spec p4/10 C35), at
-# /kn-billing and /conformance-stub, so core trusts no new CA, name or egress entry.
+# /kn-billing, /kn-alerting and /conformance-stub, so core trusts no new CA, name or egress entry.
 # KN_MODULE_BASE_URL is that proxied base.
 #
 # How a module service reaches the stack: it verifies calls against the platform's module issuer,
@@ -65,6 +74,9 @@ x-kn-phase: 4
 
 x-billing-build: &billing-build
   context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.2.1}
+  secrets: [github_token, GIT_AUTH_TOKEN]
+x-alerting-build: &alerting-build
+  context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.1.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
   context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}
@@ -109,6 +121,27 @@ services:
     depends_on:
       stripe-mock:
         condition: service_started
+
+  kn-alerting:
+    image: kelta-next/kn-alerting:dev
+    profiles: [tenant-modules]
+    build: *alerting-build
+    environment:
+      KN_MODULE_BASE_URL: https://module-fixture:8443/kn-alerting
+      KN_MODULE_ISSUER: ${KN_DEV_MODULES_PLATFORM_ORIGIN:-http://localhost:${KN_DEV_HTTP_PORT:-8080}}/api/modules
+      KN_MODULE_JWKS_URL: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}/api/modules/.well-known/jwks.json
+      KN_MODULE_API_BASE: ${KN_DEV_MODULES_EDGE_URL:-http://kn:8080}
+      KN_ALERTING_STATE_DIR: /var/lib/kn-alerting
+    volumes:
+      - kn-alerting-state:/var/lib/kn-alerting
+    ports:
+      - 127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}:8080
+    healthcheck:
+      # As kn-billing's: kn-module's probe listener, `/livez` (spec p4/10 C8).
+      test: [CMD, /usr/bin/wget, -q, -T, "2", -O, /dev/null, http://127.0.0.1:8081/livez]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   kn-module-stub:
     image: kelta-next/kn-module-stub:dev
@@ -164,6 +197,7 @@ services:
 volumes:
   # kn-module's install stores (spec p4/10 C21, p4/12 C22).
   kn-billing-state:
+  kn-alerting-state:
   kn-module-stub-state:
   kn-module-stub-conformance-state:
   kn-billing-conformance-state:

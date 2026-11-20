@@ -37239,6 +37239,7 @@
       "immutableFields": [
         "collectionId"
       ],
+      "moduleWrite": "user",
       "name": "validation-rules",
       "naturalKey": [
         "collectionId",

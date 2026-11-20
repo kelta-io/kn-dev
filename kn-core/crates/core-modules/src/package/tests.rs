@@ -366,3 +366,39 @@ fn native_write_is_core_only() {
         assert!(problem.detail().contains("nativeWrite"), "{}", problem.detail());
     }
 }
+
+/// Kn-dev spec p6/01 C9: `validation-rules` is written as the consenting admin, so a package's
+/// rule is a package row like a view.
+#[test]
+fn validation_rules_have_module_write() {
+    use core_model::ModuleWrite;
+    let types = core_types();
+    assert_eq!(
+        types.collection("validation-rules").unwrap().spec.module_write,
+        Some(ModuleWrite::User)
+    );
+    let files = vec![crate::package::TreeFile {
+        path: "records/validation-rules.json".to_owned(),
+        content: json!({"collection": "validation-rules", "records": [{
+            "collectionId": "acc_plans_items",
+            "name": "dates-in-order",
+            "errorConditionFormula": "dateEnd < dateStart",
+            "errorMessage": "The end is before the start",
+        }]})
+        .to_string(),
+    }];
+    let items = crate::plan::items(&files, "acc-plans", &types);
+    assert!(items.blockers.is_empty(), "{:?}", items.blockers);
+    let keys: Vec<(String, String)> = items
+        .items
+        .keys()
+        .map(|node| (node.kind.clone(), node.key.clone()))
+        .collect();
+    assert_eq!(
+        keys,
+        [(
+            "validation-rules".to_owned(),
+            "acc_plans_items:dates-in-order".to_owned()
+        )]
+    );
+}

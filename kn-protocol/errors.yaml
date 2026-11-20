@@ -2075,6 +2075,11 @@ findings:
     detail: "Template '<key>' is not in the module's namespace"
     since: p4/07
     description: "A packaged `message-templates` row whose `key` does not start with the module id, `-` written `_`, and a dot (`acc_example.welcome` for `acc-example`; kn-dev spec p4/07 C29). `meta.file` and `meta.key`."
+  - code: MODULE_COLLECTION_NOT_OWN
+    kinds: [blocker]
+    detail: "Validation rule '<key>' names <collection>, which this package does not create"
+    since: p6/01
+    description: "A packaged `validation-rules` row whose `collectionId` is not a collection the same package creates (kn-dev spec p6/01 C9): a module never adds a rule to core's, another module's or the tenant's collection. `meta.type`, `meta.key`, `meta.file` and `meta.collection`."
   - code: ADOPTED
     kinds: [warning]
     detail: "The module adopts the tenant's '<type>' '<key>'"

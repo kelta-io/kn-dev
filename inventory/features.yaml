@@ -5895,8 +5895,9 @@
     - ".claude/docs/specs/_archive/consumer-alerting/3-watch-model.md"
   tests:
     - "harness:WatchModelScenarioTest#*"
+    - "kn-dev:acceptance/tenant-modules/kn-alerting/watches.spec.ts"
   notes: |
-    planned: slice p6/01
+    built: slice p6/01 (kn-alerting v0.1.0 committed, repo not yet created; kn-core packaged validation rules; acceptance/tenant-modules written, not yet run).
     spec: specs/p6/01-alerting-watches.md
 
 - id: alerting.member-watches
@@ -5926,9 +5927,10 @@
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: watches › GET /api/watches/{id}/alerts"
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: watches › PATCH /api/watches/{id}"
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: watches › POST /api/watches"
+    - "kn-dev:acceptance/tenant-modules/kn-alerting/watches.spec.ts"
   notes: |
     Foreign id → 404. Security — not auto-merged.
-    planned: slice p6/01
+    built: slice p6/01 (kn-alerting v0.1.0 committed, repo not yet created; kn-core packaged validation rules; acceptance/tenant-modules written, not yet run).
     spec: specs/p6/01-alerting-watches.md
 
 - id: alerting.availability-matcher
