@@ -31,7 +31,7 @@ suites:                                # in run order
   - { id: kn-metadata-contract, dir: acceptance/metadata-contract, cases: 69, timeout: 1800 }
   - { id: kn-authz,    dir: acceptance/authz,    cases: 167, timeout: 1800 }
   - { id: kn-authz-runtime, dir: acceptance/authz, config: playwright.runtime.config.ts, cases: 1, timeout: 1200 }
-  - { id: kn-config,   dir: acceptance/config,   cases: 93, timeout: 2400 }
+  - { id: kn-config,   dir: acceptance/config,   cases: 121, timeout: 2400 }
   - { id: kn-ui,       dir: acceptance/ui,       cases: 182, timeout: 3300 }   # its globalTimeout is 50 min
   - { id: kn-ui-runtime, dir: acceptance/ui-runtime, grepInvert: "P2\\.41 admin as views", cases: 146, timeout: 3300 }
   # Admin as views (p2/41) mutates and resets the shared setup rows: a pass of its own, after the

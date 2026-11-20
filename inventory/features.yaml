@@ -6552,9 +6552,15 @@
     - "kn-acc:api/tests/endpoints/config-environments.spec.ts › Endpoint index: environments › POST /api/environments"
     - "kn-acc:api/tests/endpoints/config-environments.spec.ts › Endpoint index: environments › POST /api/environments/{envId}/archive"
     - "kn-acc:api/tests/endpoints/config-environments.spec.ts › Endpoint index: environments › POST /api/environments/{envId}/refresh"
+    - "kn-dev:acceptance/auth/tests/sandbox-admin.spec.ts"
+    - "kn-dev:acceptance/config/tests/sandboxes.spec.ts"
   notes: |
     finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security — not auto-merged.
     planned: slice p6/03
+    spec: specs/p6/03-sandboxes.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): a sandbox is a child tenant (parentTenantId)
+    whose config is the parent's exported tree applied by plan/apply as the caller's own sandbox user; no records, users or secrets;
+    the requester is invited (no one-time password); refresh is a shown plan; archive decommissions and keeps the slug; routes
+    /api/admin/sandboxes, MANAGE_SANDBOXES in the core package, quota.max-sandboxes, sandboxes.excluded-types.
 
 - id: environments.snapshots-diff
   name: "Environment snapshots, diff and test"
