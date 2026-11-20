@@ -492,7 +492,8 @@ impl Stack {
     /// Runs `sql` as the database owner (RLS off): a test's way to move time.
     pub(crate) async fn admin(&self, sql: &str) {
         let mut admin = self.tdb.admin().await;
-        sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()))
+        sqlx::QueryBuilder::<sqlx::Postgres>::new(sql)
+            .build()
             .execute(&mut admin)
             .await
             .unwrap();

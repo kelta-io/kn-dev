@@ -141,9 +141,15 @@ pub struct NewAttachment<'a> {
     pub created_by: Creator,
 }
 
-const COLUMNS: &str = "id, tenant_id, collection, record, name, size, declared_type, sha256, content_type, status, \
+/// The served columns, as a macro so each statement is one `&'static str` (`concat!`): no SQL
+/// text is built at run time.
+macro_rules! columns {
+    () => {
+        "id, tenant_id, collection, record, name, size, declared_type, sha256, content_type, status, \
     created_by_type, created_by_id, floor(extract(epoch FROM created_at) * 1000000)::bigint AS created_us, \
-    floor(extract(epoch FROM stored_at) * 1000000)::bigint AS stored_us, etag";
+    floor(extract(epoch FROM stored_at) * 1000000)::bigint AS stored_us, etag"
+    };
+}
 
 fn micros(value: Option<i64>) -> Option<Timestamp> {
     value.and_then(|us| Timestamp::from_microsecond(us).ok())
@@ -244,10 +250,11 @@ pub async fn insert(
 ) -> Result<Attachment, sqlx::Error> {
     let id = tenant(tx);
     let (kind, creator) = new.created_by.parts();
-    let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let inserted = sqlx::query(concat!(
         "INSERT INTO files.attachment (id, tenant_id, collection, record, name, size, declared_type, sha256, \
-         created_by_type, created_by_id) VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING {COLUMNS}"
-    )))
+         created_by_type, created_by_id) VALUES ($2, $1, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
+        columns!()
+    ))
     .bind(id)
     .bind(new.id)
     .bind(new.collection)
@@ -272,9 +279,11 @@ pub async fn get(
     attachment: Uuid,
 ) -> Result<Option<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let found = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM files.attachment WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING'"
-    )))
+    let found = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM files.attachment WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING'"
+    ))
     .bind(id)
     .bind(attachment)
     .fetch_optional(tx.conn())
@@ -291,9 +300,11 @@ pub async fn get_for_update(
     attachment: Uuid,
 ) -> Result<Option<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let found = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM files.attachment WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING' FOR UPDATE"
-    )))
+    let found = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM files.attachment WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING' FOR UPDATE"
+    ))
     .bind(id)
     .bind(attachment)
     .fetch_optional(tx.conn())
@@ -313,12 +324,14 @@ pub async fn list(
     limit: u32,
 ) -> Result<Vec<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM files.attachment a WHERE tenant_id = $1 AND collection = $2 AND record = $3 \
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM files.attachment a WHERE tenant_id = $1 AND collection = $2 AND record = $3 \
          AND status = 'STORED' AND ($4::uuid IS NULL OR (a.created_at, a.id) < \
          (SELECT b.created_at, b.id FROM files.attachment b WHERE b.tenant_id = $1 AND b.id = $4)) \
          ORDER BY created_at DESC, id DESC LIMIT $5"
-    )))
+    ))
     .bind(id)
     .bind(collection)
     .bind(record)
@@ -340,10 +353,11 @@ pub async fn mark_stored(
     etag: &str,
 ) -> Result<Option<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let updated = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'STORED', content_type = $3, etag = $4, stored_at = now() \
-         WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' RETURNING {COLUMNS}"
-    )))
+         WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' RETURNING ",
+        columns!()
+    ))
     .bind(id)
     .bind(attachment)
     .bind(content_type)
@@ -363,10 +377,11 @@ pub async fn mark_deleting(
     reason: Reason,
 ) -> Result<Option<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let updated = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'DELETING', deleting_at = now(), delete_reason = $3 \
-         WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING' RETURNING {COLUMNS}"
-    )))
+         WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETING' RETURNING ",
+        columns!()
+    ))
     .bind(id)
     .bind(attachment)
     .bind(reason.as_str())
@@ -386,10 +401,11 @@ pub async fn mark_parent_deleting(
     reason: Reason,
 ) -> Result<Vec<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let rows = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'DELETING', deleting_at = now(), delete_reason = $4 \
-         WHERE tenant_id = $1 AND collection = $2 AND record = $3 AND status <> 'DELETING' RETURNING {COLUMNS}"
-    )))
+         WHERE tenant_id = $1 AND collection = $2 AND record = $3 AND status <> 'DELETING' RETURNING ",
+        columns!()
+    ))
     .bind(id)
     .bind(collection)
     .bind(record)
@@ -494,12 +510,13 @@ pub async fn expire_pending(
     limit: u32,
 ) -> Result<Vec<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+    let rows = sqlx::query(concat!(
         "UPDATE files.attachment SET status = 'DELETING', deleting_at = now(), delete_reason = 'expired' \
          WHERE tenant_id = $1 AND id IN (SELECT id FROM files.attachment WHERE tenant_id = $1 AND status = 'PENDING' \
          AND created_at + make_interval(secs => $2) + interval '15 minutes' < now() ORDER BY created_at LIMIT $3 \
-         FOR UPDATE SKIP LOCKED) RETURNING {COLUMNS}"
-    )))
+         FOR UPDATE SKIP LOCKED) RETURNING ",
+        columns!()
+    ))
     .bind(id)
     .bind(f64::from(upload_ttl_seconds))
     .bind(i64::from(limit))
@@ -514,10 +531,12 @@ pub async fn expire_pending(
 /// A database error.
 pub async fn to_compare(tx: &mut TenantTx<'_>, limit: u32) -> Result<Vec<Attachment>, sqlx::Error> {
     let id = tenant(tx);
-    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT {COLUMNS} FROM files.attachment WHERE tenant_id = $1 AND status = 'STORED' \
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        columns!(),
+        " FROM files.attachment WHERE tenant_id = $1 AND status = 'STORED' \
          ORDER BY compared_at NULLS FIRST, id LIMIT $2"
-    )))
+    ))
     .bind(id)
     .bind(i64::from(limit))
     .fetch_all(tx.conn())
