@@ -1,6 +1,6 @@
 # P6.03 — Sandboxes (security)
 
-> **Status:** ⚪ Draft, 2026-11-19, for Craig's review. Craig approved the Phase 6 slice list on
+> **Status:** ⚪ Draft, 2026-11-19. Craig decided §5 Q1–Q3 on 2026-11-19, as recommended. Craig approved the Phase 6 slice list on
 > 2026-11-19, with Q2–Q4 as recommended (`README.md` → Decisions). Q1 there (which tenants move
 > first) is open; sandboxes are wave 1. **Security slice**: the reviewer bot reviewed this spec on
 > kelta-io/kn-dev#694, and §9 answers each finding. Its code PRs create a tenant and its first
@@ -459,29 +459,28 @@ an email or a token.
 | IP allow-list inheritance | `edge.ip-allowlist` is `later` in Kelta Next. When it is built as a tenant setting it travels in the copy, or is flagged `sandboxInherit`. | inventory `edge.ip-allowlist` |
 | `kn promote …` | Git (→ The setup page and the CLI). | spec p5 → Rows moved out |
 
-## 5. Open questions
+## 5. Decisions
 
-Product calls only. Every other call above is a design call.
+Product calls only; every other call above is a design call. Craig decided all three on
+2026-11-19 ("Yes, as recommended").
 
-- **Q1. Does copied automation run in a sandbox?** The copy holds the parent's flows (scheduled,
-  record and event triggers), scheduled jobs and their egress allow-list. They run there as the
-  sandbox's users (C11) on the sandbox's own records only, and every call that needs a credential
-  fails until a sandbox admin sets its secret. An unauthenticated outbound call, such as an HTTP
-  step to an open endpoint, would still be sent. Today a clone copied flows as they were and did
-  not copy scheduled jobs. *Recommendation:* copy them as they are, as today. A sandbox is for
-  trying the parent's real configuration, and a sandbox admin turns off there what should not
-  run. The alternative is a copy that sets every flow and scheduled job inactive, which a sandbox
-  admin then turns on one by one.
-- **Q2. The default number of sandboxes per tier** (C8). *Recommendation:* FREE 0, PROFESSIONAL 3,
+- **Q1. Does copied automation run in a sandbox?** **Decided: copied as it is.** The copy holds
+  the parent's flows (scheduled, record and event triggers), scheduled jobs and their egress
+  allow-list. They run there as the sandbox's users (C11) on the sandbox's own records only, and
+  every call that needs a credential fails until a sandbox admin sets its secret. An
+  unauthenticated outbound call, such as an HTTP step to an open endpoint, is still sent. A sandbox
+  admin turns off there what should not run. Today a clone copied flows as they were and did not
+  copy scheduled jobs. Not taken: a copy that sets every flow and scheduled job inactive.
+- **Q2. The default number of sandboxes per tier** (C8). **Decided:** FREE 0, PROFESSIONAL 3,
   ENTERPRISE 10, UNLIMITED no limit, default 3. Prod has 19 sandbox rows in 3 tenants, 15 of them
   decommissioned, so no tenant has more than 3 active. A platform admin raises one tenant's value
   through its protected setting.
-- **Q3. Who may refresh a sandbox?** Today any `MANAGE_SANDBOXES` holder could re-clone any of the
-  tenant's sandboxes. Here a refresh writes in the sandbox as one sandbox user, so it must be the
-  owner, the admin who created it (C6). *Recommendation:* the owner only; any admin may still list
-  and archive. A team that shares a sandbox refreshes it through its owner, or each admin creates
-  their own. If teams need it later, a "transfer owner" action is a small follow-up, made by the
-  new owner signed in to both tenants.
+- **Q3. Who may refresh a sandbox?** **Decided: the owner only** (C6), the admin who created it;
+  any `MANAGE_SANDBOXES` holder lists and archives. Today any holder could re-clone any of the
+  tenant's sandboxes; here a refresh writes in the sandbox as one sandbox user, so it must be the
+  owner. A team that shares a sandbox refreshes it through its owner, or each admin creates their
+  own. A "transfer owner" action, made by the new owner signed in to both tenants, is a later
+  follow-up if teams need it.
 
 ## 6. Test map
 
