@@ -4,7 +4,7 @@
     "acceptance/api": 32,
     "acceptance/auth": 13,
     "acceptance/authz": 15,
-    "acceptance/automation": 15,
+    "acceptance/automation": 16,
     "acceptance/config": 7,
     "acceptance/edge": 12,
     "acceptance/identity": 16,

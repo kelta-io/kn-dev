@@ -2233,6 +2233,7 @@
   notes: |
     finding: zero e2e coverage of HTTP callout (ROADMAP gap list); every remote call needs an enforced timeout in Kelta Next.
     planned: platform/ — HTTP callout and outbound message against WireMock
+    merged: spec p6/10 C19 does the HTTP callout as a one-operation API; drop when p6/10 is built.
 
 - id: core.flows.publish-event
   name: "Publish-event action (external event topics)"
@@ -6787,6 +6788,7 @@
   notes: |
     planned: api/ — API spec import, validate and browse operations
     planned: slice p6/10
+    p6/10 recommends it stay later (its §5 Q1): no tenant due to move has a spec; an import would convert an OpenAPI document into an `apis` item.
 
 - id: external-data.materialize
   name: "Materialize collections from OpenAPI operations"
@@ -6809,20 +6811,21 @@
 - id: external-data.call-api
   name: "Call-API flow action (idempotent)"
   area: external-data
-  decision: later
-  decisionSource: draft
-  why: "12 active steps in 2 tenants"
-  target: { repo: kn-external-data, phase: null }
+  decision: port
+  decisionSource: reviewed
+  why: "18 active steps in 2 tenants; a tenant due to move runs 12 (Craig, Phase 6 Q1, 2026-11-19)"
+  target: { repo: kn-core, phase: 6 }
   status: partial
   owns:
     - "flow-handler:CALL_API"
     - "table:api_call_idempotency"
   usage: { requests30d: null, tenantsUsing: 1, rowCount: 531 }
   docs: []
-  tests: []
+  tests:
+    - "kn-dev:acceptance/automation/tests/api-operations.spec.ts"
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
-    planned: slice p6/10
+    spec: specs/p6/10-api-operations.md (apis, egress-hosts, the api-operation tool; no replay cache, C9).
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
