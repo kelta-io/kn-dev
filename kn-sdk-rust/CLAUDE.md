@@ -543,7 +543,8 @@ in consumers change with the pin.
   settings, `{}` without the member; never the body's). The `testing` stand-in: a route call
   carries `ui` (`{api base}/{slug}`; `CallOptions.route_ui`, `omit_route_ui`) and
   `CallOptions.settings` as `route.settings`; the record API's `filter[field]` and
-  `filter[field][eq]` also match a to-one relationship's id (any other operator is
+  `filter[field][op]` also match a to-one relationship's id (`op` one of `eq`, `neq`, `in`,
+  `isnull`, `gt`, `gte`, `lt`, `lte`, added for kn-dev spec p6/02's fan-out; any other operator is
   `400 INVALID_QUERY`), an update merges `relationships`, and `TestPlatform::set_unique(collection,
   field)` makes a second holder `409 UNIQUE_VIOLATION`.
 - **`kn-conformance`**: the fixture scheme `stripe-v1` (C26: `t=<now>,v1=<hex HMAC-SHA256 of
