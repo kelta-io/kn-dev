@@ -458,6 +458,48 @@ pub fn items(files: &[TreeFile], module_id: &str, types: &ConfigTypes) -> Items 
     out
 }
 
+/// The config type of a validation rule (spec p2/26).
+pub const VALIDATION_RULES: &str = "validation-rules";
+
+/// The blocker of a packaged validation rule on a collection the package does not create.
+pub const COLLECTION_NOT_OWN: &str = "MODULE_COLLECTION_NOT_OWN";
+
+/// Kn-dev spec p6/01 C9: a packaged validation rule (`moduleWrite: user`) names a collection the
+/// same package creates (a row of its `records/collections.json`). A rule on a tenant collection,
+/// a system collection or another module's collection would let a module refuse writes to data it
+/// does not own, so it is the blocker [`COLLECTION_NOT_OWN`] with `meta.type`, `meta.key`,
+/// `meta.file` and `meta.collection`.
+pub fn packaged_rules(items: &Items) -> Vec<Finding> {
+    let own: BTreeSet<&str> = items
+        .items
+        .keys()
+        .filter(|node| node.kind == installs::COLLECTIONS)
+        .map(|node| node.key.as_str())
+        .collect();
+    items
+        .items
+        .iter()
+        .filter(|(node, _)| node.kind == VALIDATION_RULES)
+        .filter_map(|(node, row)| {
+            let collection = row.get("collectionId").and_then(Value::as_str).unwrap_or_default();
+            if own.contains(collection) {
+                return None;
+            }
+            let file = items.files.get(node).cloned().unwrap_or_default();
+            Some(
+                Finding::new(
+                    COLLECTION_NOT_OWN,
+                    format!(
+                        "Validation rule {} names {collection}, which this package does not create",
+                        node.key
+                    ),
+                )
+                .with_meta(json!({"type": node.kind, "key": node.key, "file": file, "collection": collection})),
+            )
+        })
+        .collect()
+}
+
 /// C8: a package row whose provenance is another package's is never adopted or written.
 pub fn conflicts(items: &Items, snapshot: &Snapshot, key: &str) -> Vec<Finding> {
     let mut found = Vec::new();

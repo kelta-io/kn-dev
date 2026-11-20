@@ -1,6 +1,10 @@
 # P6.01 — kn-alerting: the repo, the watch model and member watches
 
-> **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
+> **Status:** 🔵 Building 2026-11-19: kn-alerting `v0.1.0` is committed but not pushed, since
+> `kelta-io/kn-alerting` does not exist yet (C11 needs Craig: the `kelta-agents` App cannot create a
+> repo, ruleset or secret). The kn-dev PR carries C9, the suite, the compose service and the
+> docs; see "As built" below §6.
+> 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
 > 2026-11-19: he approved the Phase 6 slice list, and Q2–Q4 as recommended ("Yes, as
 > recommended", `specs/p6/README.md` → Decisions). Q1 (which tenants move first) is open;
 > alerting is wave 1, which the README builds first in any tenant order. §5 holds no product
@@ -264,6 +268,41 @@ fixed here.
 | C9 | `core_modules::plan::tests::packaged_rule_names_an_own_collection` (own collection passes; a tenant collection, a system collection and another module's collection are refused at the row's pointer) |
 | C9 | `core_modules::package::tests::validation_rules_have_module_write` |
 | C9 | DB test `authz_it::module_installs::a_packaged_validation_rule_refuses_and_uninstalls` (applied as the admin; refuses the bad write with `422`; removed at uninstall; a tenant deactivation survives an upgrade) |
+
+### As built (2026-11-19)
+
+- **C9.** The blocker is `MODULE_COLLECTION_NOT_OWN` (`fields` had no code to reuse), in
+  kn-protocol `errors.yaml` `findings` and kn-core `docs/errors.md`. Like the other packaged-row
+  blockers (`MODULE_TEMPLATE_KEY_NOT_OWN`), it has no manifest `pointer`: it names the row by
+  `meta.type`, `meta.key` and `meta.file`, plus `meta.collection`. It is `plan::packaged_rules`,
+  run beside the template check in `installs::api`. A rule on another collection also meets the
+  engine's `REFERENCE_UNRESOLVED` for its formula's fields; the confinement blocker is reported
+  besides it.
+- **C3.** Core's field validation has no size limit for a `JSON` value and no minimum item count
+  for a `MULTI_PICKLIST`, and `required` refuses only `null`. So `metadata`'s 16 KiB limit and
+  `channels`' "at least one value" are not enforced by the platform. Slice 02's dispatcher treats
+  an empty `channels` as no delivery (kn-alerting `.claude/docs/data-model.md`).
+- **C2–C6.** No `displayFieldId`: kn-billing's package sets none either, and the record pages show
+  the id.
+- **C10.** `kn.setup-tabs` takes at most 4 tabs, so the setup page has 4: Targets, Watches,
+  Activity (alerts, deliveries and slots, one list each) and Watch caps. `kn.record-form` shows the
+  collection's fields and cannot leave one out, so the new-watch form shows `member`, which the
+  platform stamps when it is left empty. Portal copy uses the message area `app`: `ui-messages`
+  has no `portal` area.
+- **C12.** `Config` holds `ModuleConfig` and `KN_ALERTING_STATE_DIR` (the SDK's file install
+  store, as kn-billing's). The package sits in `crates/kn-alerting/module/package/records/`, as
+  kn-billing's. CODEOWNERS lists `/.github/` only; kn-alerting's CLAUDE.md names its security
+  paths (none besides `/.github/` in this slice).
+- **C14.** kn-alerting's `deny.toml` ignores `RUSTSEC-2026-0543` (chrono, through Cedar in the
+  dev-dependency `kn-conformance`), as kn-dev's does.
+- **C15.** kn-alerting's port is `${KN_DEV_ALERTING_PORT:-8093}`: `kn-module-stub` holds 8092.
+  The service is in its own compose profile `tenant-modules`, so no Phase 4 gate overlay starts
+  it. Its default ref is `v0.1.0`, the first tag.
+- **§6.** The suite (`acceptance/tenant-modules/`, 27 cases) is written but has not run against a
+  stack: kn-alerting has no pushed image until its repo exists. Both C9 cases use test packages
+  that the module fixture serves, because an upgrade needs a second version. The kn-core DB test
+  `authz_it::module_installs::validation_rules::a_packaged_validation_rule_refuses_and_uninstalls`
+  passes.
 
 ## 7. Contracts touched
 

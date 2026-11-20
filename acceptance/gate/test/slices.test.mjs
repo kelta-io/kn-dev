@@ -15,7 +15,7 @@ const RE_EXPORT = `// The one source is acceptance/support/slices.ts; acceptance
 export { forSlice, sliceBuilt } from '../../support/slices';
 `;
 /** The suites that tag cases for a slice; each re-exports acceptance/support/slices.ts. */
-const KN_SUITES = ["acceptance/api", "acceptance/auth", "acceptance/authz", "acceptance/automation", "acceptance/config", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/modules", "acceptance/platform", "acceptance/platform-modules", "acceptance/ui", "acceptance/ui-runtime"];
+const KN_SUITES = ["acceptance/api", "acceptance/auth", "acceptance/authz", "acceptance/automation", "acceptance/config", "acceptance/edge", "acceptance/identity", "acceptance/metadata-contract", "acceptance/modules", "acceptance/platform", "acceptance/platform-modules", "acceptance/tenant-modules", "acceptance/ui", "acceptance/ui-runtime"];
 
 /** forSlice(slice) and sliceBuilt(slice) of the one source, in a Node process with `env` only. */
 function call(slice, env) {

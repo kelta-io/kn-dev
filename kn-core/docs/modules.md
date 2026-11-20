@@ -213,6 +213,12 @@ are later parts of the slice.
   `meta.file`). `message-templates` is core's collection with `moduleWrite: user` (C28, C29): the
   rows are written as the consenting admin with provenance, so the tenant may edit them and an
   upgrade keeps the edits.
+- **Packaged validation rules** (`plan::packaged_rules`, kn-dev spec p6/01 C9): `validation-rules`
+  is `moduleWrite: user`, so a package may ship rules, written as the consenting admin like its
+  collections. Each rule's `collectionId` names a collection the same package creates, else the
+  blocker `MODULE_COLLECTION_NOT_OWN` (`meta.type`, `meta.key`, `meta.file`, `meta.collection`): a
+  module never adds a rule to core's or another module's or the tenant's collection. Uninstall
+  removes the rules with their collections.
 
 ## Invocation (kn-dev spec p4/04)
 

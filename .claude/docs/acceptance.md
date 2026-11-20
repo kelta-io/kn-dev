@@ -7,14 +7,16 @@ trust the code and fix this file in the same PR.
 
 The black-box tests of Kelta Next (spec `specs/ops/acceptance-in-kn-dev.md`): one folder per
 suite (`api`, `auth`, `authz`, `automation`, `config`, `edge`, `identity`, `metadata-contract`, `modules`, `platform`, `platform-modules`,
-`ui`, `ui-runtime`), each its own
+`tenant-modules`, `ui`, `ui-runtime`), each its own
 Playwright package (`package.json`, lockfile, `playwright.config.ts`, `README.md` with the env it
 reads and its `## Inventory rows` table), plus `gate/` (the gate list, fixtures, verdict and
 runner image; its `README.md` is the gate's manual). Every case runs on Kelta Next only; there is
 no `@contract` tag and no reference stack (Guiding rule 1). A case of a later phase's slice
 declares it with `forSlice('p2/05')` from its suite's `support/slices.ts`. The Phase 5 suites
 `auth` and `platform-modules` are gate suites from `acceptance/gate/p5.yaml` (spec p5/23); no
-earlier gate list names them.
+earlier gate list names them. `tenant-modules` (Phase 6, one folder per tenant module:
+`kn-alerting/`) runs each module's cases against the real module beside the stack; no gate list
+names it until spec p6/11.
 
 - A slice's black-box tests land in the slice's PR (or one right before it), with the suite
   README's inventory table and the gate list's `cases:` count: `node acceptance/gate/verdict.mjs

@@ -813,6 +813,11 @@ async fn assemble(
                 contributors::jobs::plan(&module_id, &t.manifest, &items),
                 // Kn-dev spec p4/07 C29: a packaged template is in the module's namespace.
                 contributors::templates::plan(&module_id, &items),
+                // Kn-dev spec p6/01 C9: a packaged validation rule is on the package's own collection.
+                contributors::Planned {
+                    blockers: plan::packaged_rules(&items),
+                    ..contributors::Planned::default()
+                },
                 ui_plan,
             ] {
                 contributed.blockers.extend(planned.blockers);

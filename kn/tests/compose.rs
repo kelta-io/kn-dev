@@ -130,6 +130,8 @@ const CONFORMANCE_MODULES: [(&str, &str); 2] = [
     ("kn-module-stub-conformance", "KN_MODULE_STUB_IMAGE"),
 ];
 const KIT: (&str, &str) = ("kn-conformance", "KN_CONFORMANCE_IMAGE");
+/// Spec p6/01 C15: kn-alerting, profile `tenant-modules`, and its loopback port.
+const ALERTING: (&str, &str) = ("kn-alerting", "127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}:8080");
 const KIT_ISSUER: &str = "http://kn-conformance:9000/api/modules";
 /// Spec p4/15 C6: kn-notify's conformance replica and what it alone runs on, in the split gate
 /// overlay only; the variable that points it at the kit's keys; its own database and NATS.
@@ -1839,13 +1841,17 @@ fn only_the_phase_four_test_overlays_add_the_module_fixture() {
             );
         } else if name == MODULES_FILE {
             // An installed module's base URL is the fixture's proxied prefix (spec p4/12 C25,
-            // p4/15 C4): a name it is called by, never a host entry or a CA it trusts.
+            // p4/15 C4, p6/01 C15): a name it is called by, never a host entry or a CA it trusts.
             assert_eq!(
                 named,
                 [
                     (
                         "services.kn-billing.environment.KN_MODULE_BASE_URL".to_owned(),
                         "https://module-fixture:8443/kn-billing".to_owned()
+                    ),
+                    (
+                        "services.kn-alerting.environment.KN_MODULE_BASE_URL".to_owned(),
+                        "https://module-fixture:8443/kn-alerting".to_owned()
                     ),
                     (
                         "services.kn-module-stub.environment.KN_MODULE_BASE_URL".to_owned(),
@@ -1968,6 +1974,7 @@ fn only_the_p4_test_overlays_run_the_module_services() {
     assert_eq!(
         services(&modules),
         [
+            "kn-alerting",
             "kn-billing",
             "kn-billing-conformance",
             "kn-conformance",
@@ -2067,6 +2074,25 @@ fn only_the_p4_test_overlays_run_the_module_services() {
         }
     }
     assert_eq!(profiles(KIT.0), serde_json::json!(["kit"]), "{MODULES_FILE}: the kit");
+    // Spec p6/01 C15: the Phase 6 tenant modules start only in their own profile, so no Phase 4
+    // gate overlay (which runs the `modules` services by digest) starts one; each publishes its
+    // own port on loopback.
+    assert_eq!(
+        profiles(ALERTING.0),
+        serde_json::json!(["tenant-modules"]),
+        "{MODULES_FILE}: {}",
+        ALERTING.0
+    );
+    assert_eq!(
+        modules["services"][ALERTING.0]["ports"],
+        serde_json::json!([ALERTING.1]),
+        "{MODULES_FILE}: kn-alerting's own port is on loopback"
+    );
+    assert_eq!(
+        env(&modules, ALERTING.0, "KN_MODULE_BASE_URL"),
+        "https://module-fixture:8443/kn-alerting",
+        "{MODULES_FILE}: the stack reaches kn-alerting through the fixture's proxy"
+    );
     assert!(
         modules["services"][KIT.0].get("ports").is_none(),
         "{MODULES_FILE}: the kit publishes a port"

@@ -1855,6 +1855,17 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/tenant-modules/kn-alerting/watches.spec.ts",
+    "file": "acceptance/tenant-modules/README.md",
+    "line": 57,
+    "suite": "acceptance/tenant-modules",
+    "rows": [
+      "alerting.member-watches",
+      "alerting.watch-model"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/ui-runtime/tests/admin-as-views.spec.ts",
     "file": "acceptance/ui-runtime/README.md",
     "line": 112,

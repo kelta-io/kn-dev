@@ -295,7 +295,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
       has no healthcheck: `acceptance/gate/fixtures.sh` waits for its `/livez` (spec p4/15 C8).
 
     The stack reaches each through the module fixture's proxy (`KN_MODULE_BASE_URL`
-    `https://module-fixture:8443/kn-billing` and `/conformance-stub`, spec p4/10 C35), so core
+    `https://module-fixture:8443/kn-billing`, `/kn-alerting` and `/conformance-stub`, spec p4/10 C35), so core
     trusts nothing new. Each verifies calls against the issuer
     `{platform.public-base-url}/api/modules` and reads the JWKS and the API at the edge on the
     stack's network: the defaults are the all-in-one stack's (`http://localhost:8080`,
@@ -303,6 +303,13 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     `KN_DEV_MODULES_PLATFORM_ORIGIN=http://app.localhost:8080` and
     `KN_DEV_MODULES_EDGE_URL=http://kn-edge:8080` before `up` (compose variables, never read by a
     kn binary).
+  - profile `tenant-modules`, the Phase 6 tenant modules (`--profile tenant-modules`; spec p6/01
+    C15):
+    - `kn-alerting`, built from its repo's git context (`KN_DEV_ALERTING_REF`, default `v0.1.0`)
+      with `GH_TOKEN`, as kn-billing is; healthy once `/livez` answers on 8081; install store on
+      the volume `kn-alerting-state`; its own port `127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}` (the
+      stub has 8092), which the cases read as `KN_ALERTING_URL`. The stack reaches it at the
+      fixture's `/kn-alerting`. No gate overlay runs it until spec p6/11.
   - profile `conformance`, the conformance probe's modules: `kn-module-stub-conformance` and
     `kn-billing-conformance`, each trusting the kit's issuer `http://kn-conformance:9000/api/modules`
     and naming no service of the stack (kn-billing's Stripe base is `https://stripe.invalid`). The

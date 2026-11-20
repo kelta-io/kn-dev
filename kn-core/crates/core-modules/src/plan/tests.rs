@@ -1445,3 +1445,45 @@ fn delegated_consent_discloses_approvals() {
     assert_eq!(acting_only["disclosure"], grants::APPROVALS_DISCLOSURE);
     assert!(grants::delegated_consent(&json!({}), false, &catalog, &owned).is_none());
 }
+
+/// Kn-dev spec p6/01 C9: a packaged rule on the package's own collection passes; one on a tenant
+/// collection, a system collection or another module's collection is `MODULE_COLLECTION_NOT_OWN`
+/// with the row's type, key, file and collection.
+#[test]
+fn packaged_rule_names_an_own_collection() {
+    let mut items = Items::default();
+    let mut add = |kind: &str, key: &str, row: Value| {
+        let node = NodeId::new(kind, key);
+        items.files.insert(node.clone(), format!("records/{kind}.json"));
+        items.items.insert(node, row.as_object().cloned().unwrap());
+    };
+    add(
+        installs::COLLECTIONS,
+        "acc_plans_items",
+        json!({"name": "acc_plans_items"}),
+    );
+    for collection in ["acc_plans_items", "invoices", "users", "acc_other_items"] {
+        add(
+            VALIDATION_RULES,
+            &format!("{collection}:dates-in-order"),
+            json!({"collectionId": collection, "name": "dates-in-order"}),
+        );
+    }
+    let found = packaged_rules(&items);
+    let refused: Vec<&str> = found
+        .iter()
+        .map(|finding| {
+            assert_eq!(finding.code, COLLECTION_NOT_OWN);
+            assert_eq!(finding.pointer, None);
+            let meta = finding.meta.as_ref().unwrap();
+            assert_eq!(meta["type"], VALIDATION_RULES);
+            assert_eq!(meta["file"], "records/validation-rules.json");
+            assert_eq!(
+                meta["key"],
+                format!("{}:dates-in-order", meta["collection"].as_str().unwrap())
+            );
+            meta["collection"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(refused, ["acc_other_items", "invoices", "users"]);
+}

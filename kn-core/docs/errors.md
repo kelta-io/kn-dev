@@ -322,7 +322,9 @@ Plan blockers and warnings, and `lastError`'s notice codes (`MODULE_NOTICE_REFUS
 Kn-dev spec p4/07 adds the plan blockers `MODULE_PORT_IN_USE` (`meta.dependants`: a provider's
 uninstall or upgrade while an enabled install requires its port, C5) and
 `MODULE_TEMPLATE_KEY_NOT_OWN` (`meta.type`, `meta.key`, `meta.file`: a packaged template outside the
-module's namespace, C29), and the manifest constraints `portNamespace` and `portSelf`
+module's namespace, C29), kn-dev spec p6/01 adds `MODULE_COLLECTION_NOT_OWN` (`meta.type`,
+`meta.key`, `meta.file`, `meta.collection`: a packaged validation rule on a collection the package
+does not create, C9), and the manifest constraints `portNamespace` and `portSelf`
 (`422 INVALID_MANIFEST`, C1). `PORT_UNAVAILABLE` (spec p4/03 C12) keeps its code; `PORT_CONFLICT`
 is never built (C4).
 
