@@ -170,7 +170,7 @@ esac`);
       stub("docker", `[[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(path.join(dir, "seeded"))}`);
       stub("compose", `case "$1" in
   up) exit ${up} ;;
-  config) echo '{"services": {"kn-notify-conformance": {"environment": {"KN_INTERNAL_TOKEN": "replica-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}' ;;
+  config) if [[ ",\${COMPOSE_PROFILES:-}," == *,kit,* && ",\${COMPOSE_PROFILES:-}," == *,conformance,* ]]; then echo '{"services": {"kn-notify-conformance": {"environment": {"KN_INTERNAL_TOKEN": "replica-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}'; else echo '{"services": {}}'; fi ;;
 esac`);
       return {
         PATH: `${bin}:${process.env.PATH}`,
@@ -246,7 +246,7 @@ esac`);
 [[ "$1" != cp ]] || cp -r "$2" ${JSON.stringify(dir)}/seeded-"$(cat ${JSON.stringify(path.join(dir, "volume"))})"`);
       stub("compose", `case "$1" in
   up) exit ${up} ;;
-  config) echo '{"services": {"kn-mcp-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-observability-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}' ;;
+  config) if [[ ",\${COMPOSE_PROFILES:-}," == *,kit,* && ",\${COMPOSE_PROFILES:-}," == *,conformance,* ]]; then echo '{"services": {"kn-mcp-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-observability-conformance": {"environment": {"KN_INTERNAL_TOKEN": "twin-token"}}, "kn-conformance": {"image": "kit@sha256:00"}}}'; else echo '{"services": {}}'; fi ;;
 esac`);
       return { PATH: `${bin}:${process.env.PATH}`, COMPOSE: path.join(bin, "compose"), TENANT_ID: TENANT, TENANT_SLUG: "gate-a", log };
     }
