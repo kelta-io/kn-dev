@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -25,7 +25,7 @@ const STUB = `#!/usr/bin/env bash
 cmd="$1 $2"
 case "$1" in docs) cmd=docs ;; config) cmd="config $2 $3" ;; records) cmd="records $2 $3" ;; esac
 printf 'cli %s\\n' "$cmd" >> "$STUB_ORDER"
-printf '%s|%s|%s|%s\\n' "$cmd" "$HOME" "$KN_CREDENTIAL_STORE" "\${KN_API_TOKEN:-}\${KN_CONFIG_DIR:-}" >> "$STUB_ENV"
+printf '%s|%s|%s|%s|%s\\n' "$cmd" "$HOME" "$KN_CREDENTIAL_STORE" "\${KN_API_TOKEN:-}\${KN_CONFIG_DIR:-}" "$0" >> "$STUB_ENV"
 [[ " $* " == *" --output json "* ]] || { echo '{"errors":[{"code":"NO_JSON_FLAG"}]}' >&2; exit 2; }
 if [[ "$cmd" == "\${STUB_FAIL:-}" ]]; then echo '{"errors":[{"code":"FORBIDDEN","status":"403","detail":"secret detail"}]}' >&2; exit 1; fi
 if [[ "$cmd" == "\${STUB_TEXT:-}" ]]; then echo 'not json'; exit 0; fi
@@ -84,6 +84,7 @@ async function probe({ pin = PIN, env = {} } = {}) {
     `import { appendFileSync, readFileSync } from "node:fs";\nconst v = readFileSync(0, "utf8");\nappendFileSync(${JSON.stringify(path.join(dir, "secrets"))}, v + "\\n");\nappendFileSync(${JSON.stringify(order)}, "register\\n");\n`,
   );
   writeFileSync(path.join(dir, "secrets"), "");
+  mkdirSync(path.join(dir, "bin-root"));
   const vars = {
     PATH: process.env.PATH,
     API_BASE_URL: `${origin}/acme`,
@@ -91,6 +92,7 @@ async function probe({ pin = PIN, env = {} } = {}) {
     KN_CLI_PINNED_FILES: JSON.stringify({ "darwin-arm64": { sha256: "0".repeat(64), size: 1 }, "linux-x64": pin }),
     REGISTER_SECRET: register,
     WORK_ROOT: dir,
+    BIN_ROOT: path.join(dir, "bin-root"),
     CLI_TIMEOUT: "20",
     // The caller's KN_* values must not reach the binary.
     KN_API_TOKEN: "caller-token",
@@ -143,13 +145,15 @@ describe("cli-smoke.sh", () => {
     assert.match(result.stdout, /^PASS {3}cli-smoke › download kelta-linux-x64 \(sha256 and size as pinned\)$/m);
   });
 
-  test("the binary runs with the file store, its own HOME under WORK_ROOT, and no caller KN_* value", async () => {
+  test("the binary runs from BIN_ROOT with the file store, its own HOME under WORK_ROOT, and no caller KN_* value", async () => {
     const result = await probe();
     assert.equal(result.code, 0, result.stdout + result.stderr);
     assert.equal(result.env.length, 7);
     for (const line of result.env) {
-      const [, home, store, leaked] = line.split("|");
+      const [, home, store, leaked, binary] = line.split("|");
       assert.ok(home.startsWith(path.join(result.dir, "kn-cli-smoke.")), home);
+      // Not under WORK_ROOT: the gate's secrets tmpfs is noexec (gate run 44630620541).
+      assert.ok(binary.startsWith(path.join(result.dir, "bin-root", "kn-cli-smoke-bin.")), binary);
       assert.equal(store, "file");
       assert.equal(leaked, "");
     }
