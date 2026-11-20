@@ -107,7 +107,10 @@ kn-dev root; every command takes `--file` (default `distribution.yaml`).
   and `version`). Dispatch it twice with the same inputs:
   1. while main's SDK is at another version, it opens the PR that bumps it
      (`scripts/sdk_version.py bump`) and stops;
-  2. once that PR is merged, it releases main. Rust: `cargo semver-checks` against the last
+  2. once that PR is merged, it releases main. Rust: first it waits (up to 60 minutes) until
+     ci.yml's main run has pushed the commit's `kn-conformance` and `kn-module-stub` `:<commit>`,
+     before anything is tagged, so a dispatch right after a merge does not stop half released;
+     then `cargo semver-checks` against the last
      `sdk-rust/v*` tag, the mirror export with its tests (`scripts/monorepo/export.sh`), kn-dev tag
      `sdk-rust/v<version>`, the mirror commit and tag `v<version>` on `kelta-io/kn-sdk-rust`, and
      `:<version>` on the `kn-conformance` and `kn-module-stub` images. Web: the release check, the
