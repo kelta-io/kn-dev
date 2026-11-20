@@ -15,6 +15,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse, type PlaywrightWorkerArgs } from '@playwright/test';
 import { credentialRequest, credentialText } from '../../support/credential-results';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
+import { decodeEntities } from './entities';
 
 export function optional(name: string): string | null {
   const value = process.env[name];
@@ -357,16 +358,6 @@ export interface Form {
   readonly hidden: Record<string, string>;
 }
 
-function decodeEntities(value: string): string {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&#0*39;|&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&#x2F;|&#47;/gi, '/')
-    .replace(/&#x3D;|&#61;/gi, '=')
-    .replace(/&amp;/g, '&');
-}
 
 function attr(tag: string, name: string): string | null {
   const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));

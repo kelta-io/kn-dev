@@ -11,6 +11,7 @@ import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { formWith, type Browser, type Form, type Page } from './auth';
 import { openSignIn, type Authorization } from './federation';
 import { admin, api, attrs, env, isRecord, optional, show, type Client, type Json, type Reply } from './sign-in';
+import { decodeEntities } from './entities';
 
 export const ENABLED = 'identity.password-reset.enabled';
 export const RESET_MAX = 'identity.password-reset.max-requests';
@@ -56,7 +57,7 @@ export interface LinkMail {
 function linksTo(body: string, issuer: string, page: LinkPage): string[] {
   return [...new Set([...body.matchAll(/https?:\/\/[^\s<>"']+/g)].map((m) => m[0]).filter((candidate) => {
     try {
-      const url = new URL(candidate.replace(/&amp;/g, '&'));
+      const url = new URL(decodeEntities(candidate));
       return `${url.origin}${url.pathname}` === `${issuer}/${page}` && url.search === '' && /^#[A-Za-z0-9_-]{43}$/.test(url.hash);
     } catch { return false; }
   }))];
@@ -99,7 +100,7 @@ export function hrefOf(page: Page, id: string): string | null {
   for (const match of page.text.matchAll(/<a\b([^>]*)>/gi)) {
     if (!new RegExp(`\\bid="${id}"`).test(match[1])) continue;
     const href = match[1].match(/\bhref="([^"]*)"/);
-    return href === null ? null : new URL(href[1].replace(/&amp;/g, '&'), page.url).toString();
+    return href === null ? null : new URL(decodeEntities(href[1]), page.url).toString();
   }
   return null;
 }

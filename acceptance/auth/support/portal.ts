@@ -14,6 +14,7 @@ import {
   admin, api, attrs, createRow, dropRow, env, isRecord, optional, patchRow, rowBy, rows, show, writeTenantSetting, type Client, type Json,
   type Reply, type Undo,
 } from './sign-in';
+import { decodeEntities } from './entities';
 
 export const METHOD = 'magic-link';
 
@@ -53,7 +54,7 @@ export interface SignInMail {
 function signInLinks(body: string, issuer: string): string[] {
   return [...new Set([...body.matchAll(/https?:\/\/[^\s<>"']+/g)].map((m) => m[0]).filter((candidate) => {
     try {
-      const url = new URL(candidate.replace(/&amp;/g, '&'));
+      const url = new URL(decodeEntities(candidate));
       return `${url.origin}${url.pathname}` === `${issuer}/magic-link/continue` && url.search === '' && /^#[A-Za-z0-9_-]{43}$/.test(url.hash);
     } catch { return false; }
   }))];

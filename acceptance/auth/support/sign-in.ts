@@ -21,6 +21,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { decodeEntities } from './entities';
 
 export type Json = Record<string, unknown>;
 
@@ -353,7 +354,7 @@ export function sections(page: Page): Section[] {
 }
 
 export function decode(value: string): string {
-  return value.replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  return decodeEntities(value);
 }
 
 export function heading(page: Page): string {

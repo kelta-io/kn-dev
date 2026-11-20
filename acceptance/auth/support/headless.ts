@@ -17,6 +17,7 @@ import {
 } from './issuer';
 import { mailIds } from './portal';
 import { optional } from './sign-in';
+import { decodeEntities } from './entities';
 
 /** A redirect URI no server answers: the cases read the code from the mailed link itself. */
 export const REDIRECT = 'http://127.0.0.1:53683/p511/callback';
@@ -199,7 +200,7 @@ function codeLinks(body: string, redirect: string): URL[] {
   const found = new Map<string, URL>();
   for (const match of body.matchAll(/https?:\/\/[^\s<>"']+/g)) {
     try {
-      const url = new URL(match[0].replace(/&amp;/g, '&'));
+      const url = new URL(decodeEntities(match[0]));
       if (`${url.origin}${url.pathname}` === redirect && LINK_CODE.test(fragmentOf(url).get('code') ?? '')) found.set(url.href, url);
     } catch { /* not a URL */ }
   }
