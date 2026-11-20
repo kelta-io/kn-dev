@@ -466,8 +466,18 @@ case "$suite" in
     # the plans' user, and the suite's two static clients (fixtures.sh step 4).
     [[ -n "${GATE_OIDF_CLIENT_1_SECRET:-}" && -n "${GATE_OIDF_CLIENT_2_SECRET:-}" ]] \
       || die "kn-oidf needs the OpenID conformance clients (fixtures.sh with KN_PHASE=5)"
+    # The suite needs an https issuer (spec D2): the probe's twin of the stack's edge and identity
+    # serves tenant A at https://op.conformance.test plus the stack's issuer path (/auth
+    # all-in-one), behind compose/oidf.yaml's TLS front, whose test-only CA the probe checks with.
     export COMPOSE="$GATE_COMPOSE" REGISTER_SECRET="$HERE/register-secret.mjs"
-    export OIDF_ISSUER="$GATE_A_ISSUER" OIDF_USERNAME="$GATE_A_USERNAME" OIDF_PASSWORD="$GATE_A_PASSWORD"
+    oidf_path="${GATE_ISSUER_BASE#*://}"
+    if [[ "$oidf_path" == */* ]]; then oidf_path="/${oidf_path#*/}"; else oidf_path=""; fi
+    export OIDF_ISSUER="https://op.conformance.test$oidf_path/$GATE_TENANT_A"
+    if [[ "$GATE_TOPOLOGY" == split ]]; then export OIDF_OP_SERVICES="kn-identity kn-edge"; else export OIDF_OP_SERVICES=kn; fi
+    OIDF_OP_CA="${KN_GATE_OIDF_CA:-$(cat "$HERE/../../compose/oidf/certs/ca.test-only.pem" 2>/dev/null)}"
+    [[ -n "$OIDF_OP_CA" ]] || die "kn-oidf needs the TLS front's CA (KN_GATE_OIDF_CA, gate.sh)"
+    export OIDF_OP_CA
+    export OIDF_USERNAME="$GATE_A_USERNAME" OIDF_PASSWORD="$GATE_A_PASSWORD"
     export OIDF_CLIENT_1_ID="$GATE_OIDF_CLIENT_1_ID" OIDF_CLIENT_1_SECRET="$GATE_OIDF_CLIENT_1_SECRET"
     export OIDF_CLIENT_2_ID="$GATE_OIDF_CLIENT_2_ID" OIDF_CLIENT_2_SECRET="$GATE_OIDF_CLIENT_2_SECRET" ;;
   kn-mcp-smoke)

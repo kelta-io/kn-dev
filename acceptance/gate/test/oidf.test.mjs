@@ -2,7 +2,8 @@
 // server plays the suite's API (/api/runner/available, /api/plan, /api/info, /api/log) and the
 // issuer's discovery; OIDF_RUNNER names a script that "creates" one plan per call, as the suite's
 // run-test-plan.py does, and records its arguments; COMPOSE and `docker` are stubs that start
-// nothing and answer the containers' images. The judge is kn-identity's own summarize.py, with
+// nothing and answer the containers' images; `compose run` (the twin of the stack's edge and
+// identity, spec D2) is recorded. The judge is kn-identity's own summarize.py, with
 // kn-identity/conformance's plan-config.json, expected-skips.json and accepted-warnings.json, as
 // the probe takes them in the gate.
 import assert from "node:assert/strict";
@@ -29,7 +30,8 @@ const pins = Object.fromEntries(
       return [line.slice(0, at), line.slice(at + 1).replace(/^"(.*)"$/, "$1")];
     }),
 );
-const PIN = { "oidf-mongo": "MONGO_IMAGE", "oidf-server": "SUITE_SERVER_IMAGE", "oidf-nginx": "SUITE_NGINX_IMAGE" };
+const PIN = { "oidf-mongo": "MONGO_IMAGE", "oidf-server": "SUITE_SERVER_IMAGE", "oidf-nginx": "SUITE_NGINX_IMAGE", "oidf-front": "SUITE_NGINX_IMAGE" };
+const RUNNER_CONTAINER = "kn-gate-p5-split-runner";
 const SKIPS = JSON.parse(readFileSync(path.join(CONF, "expected-skips.json"), "utf8")).map((s) => s["test-name"]);
 
 const CLIENTS = { id1: "kca_0123456789abcdefghjkmnpqrs", secret1: "kcs_oidf-client-one-secret-value-aaaaaaaaaaaaaaaa", id2: "kca_23456789abcdefghjkmnpqrstv", secret2: "kcs_oidf-client-two-secret-value-bbbbbbbbbbbbbbbb" };
@@ -57,7 +59,8 @@ function passingPlans() {
 }
 
 /** The stubbed suite and issuer: answers `plans` (kind → modules) by plan id `<kind>1`. */
-async function suite(plans) {
+async function suite(plans, { named } = {}) {
+  let origin;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://stub");
     const send = (body, status = 200) => {
@@ -65,7 +68,7 @@ async function suite(plans) {
       res.end(JSON.stringify(body));
     };
     const [, api, what, id] = url.pathname.split("/");
-    if (url.pathname === "/tenant-a/.well-known/openid-configuration") return send({ issuer: "stub" });
+    if (url.pathname === "/tenant-a/.well-known/openid-configuration") return send({ issuer: named ?? `${origin}/tenant-a` });
     if (api !== "api") return send({ error: "no" }, 404);
     if (what === "runner" && id === "available") return send([]);
     if (what === "plan") {
@@ -85,11 +88,12 @@ async function suite(plans) {
     return send({ error: "no" }, 404);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  return { server, origin: `http://127.0.0.1:${server.address().port}` };
+  origin = `http://127.0.0.1:${server.address().port}`;
+  return { server, origin };
 }
 
 /** The stubs: compose, docker, the suite's runner and REGISTER_SECRET, in `dir`. */
-function stubs(dir, { images = {}, noStart = "", upFails = false } = {}) {
+function stubs(dir, { images = {}, noStart = "", upFails = false, runFails = false } = {}) {
   const bin = path.join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   const containers = {};
@@ -109,6 +113,7 @@ function stubs(dir, { images = {}, noStart = "", upFails = false } = {}) {
 printf '%s\\n' "$*" >> "${dir}/compose.argv"
 case " $* " in
   *" up "*) ${upFails ? 'echo "no such container: kn-gate-runner" >&2; exit 1' : "exit 0"} ;;
+  *" run "*) ${runFails ? 'echo "no such service: kn-identity" >&2; exit 1' : "exit 0"} ;;
   *" ps "*) echo "cid-\${@: -1}" ;;
 esac
 exit 0
@@ -118,7 +123,12 @@ exit 0
     path.join(bin, "docker"),
     `#!/usr/bin/env bash
 c="${dir}/containers.json"
-if [[ "$1" == inspect ]]; then
+printf '%s\\n' "$*" >> "${dir}/docker.argv"
+if [[ "$1" == logs ]]; then
+  echo "twin log of $4"
+elif [[ "$1" == rm ]]; then
+  exit 0
+elif [[ "$1" == inspect ]]; then
   jq --arg id "$2" '[.[$id] | {Config: {Image: .ref}, Image: .image}]' "$c"
 elif [[ "$1 $2" == "image inspect" ]]; then
   jq --arg img "$3" '[.[] | select(.image == $img) | {RepoDigests: .repoDigests}] | .[:1]' "$c"
@@ -153,7 +163,7 @@ exit 0
 async function probe(plans = passingPlans(), options = {}) {
   const dir = tempDir("kn-oidf-");
   const { bin, register, runner, compose } = stubs(dir, options);
-  const { server, origin } = await suite(plans);
+  const { server, origin } = await suite(plans, options);
   try {
     const { stdout, stderr, code } = await run("bash", [PROBE], {
       env: {
@@ -164,6 +174,8 @@ async function probe(plans = passingPlans(), options = {}) {
         OIDF_SUITE_URL: origin,
         OIDF_SUITE_MTLS_URL: origin,
         OIDF_ISSUER: `${origin}/tenant-a`,
+        OIDF_OP_SERVICES: options.opServices ?? "kn-identity kn-edge",
+        KN_GATE_RUNNER_CONTAINER: RUNNER_CONTAINER,
         OIDF_USERNAME: ADMIN.username,
         OIDF_PASSWORD: ADMIN.password,
         OIDF_CLIENT_1_ID: CLIENTS.id1,
@@ -183,6 +195,13 @@ async function probe(plans = passingPlans(), options = {}) {
   } finally {
     server.close();
   }
+}
+
+/** probe(), with the stub's origin (the twin's issuer base). */
+async function probeWithOrigin(plans = passingPlans(), options = {}) {
+  const result = await probe(plans, options);
+  const config = JSON.parse(readFileSync(path.join(result.dir, "plan.json"), "utf8"));
+  return { ...result, origin: config.server.discoveryUrl.replace(/\/tenant-a\/\.well-known\/openid-configuration$/, "") };
 }
 
 const lines = (stdout, word) => stdout.split("\n").filter((line) => line.startsWith(word));
@@ -227,8 +246,62 @@ describe("oidf.sh", () => {
     assert.ok(!JSON.stringify(config).includes("@".repeat(1) + "CLIENT"), "no placeholder is left");
     assert.equal(config.browser[0].tasks[0].commands[0][3], ADMIN.username);
     const compose = readFileSync(path.join(dir, "compose.argv"), "utf8");
-    assert.match(compose, /^-p kn-gate-split --profile oidf up -d --no-deps --wait --wait-timeout 5 oidf-mongo oidf-server oidf-nginx$/m);
-    assert.match(compose, /^-p kn-gate-split --profile oidf rm -f -s -v oidf-mongo oidf-server oidf-nginx$/m, "the suite is removed on exit");
+    assert.match(compose, /^-p kn-gate-split --profile oidf up -d --no-deps --wait --wait-timeout 5 oidf-mongo oidf-server oidf-nginx oidf-front$/m);
+    assert.match(compose, /^-p kn-gate-split --profile oidf rm -f -s -v oidf-mongo oidf-server oidf-nginx oidf-front$/m, "the suite is removed on exit");
+  });
+
+  test("split: the twin is the stack's kn-identity and kn-edge with the https issuer base, removed on exit (spec D2)", async () => {
+    const { dir, origin } = await probeWithOrigin();
+    const compose = readFileSync(path.join(dir, "compose.argv"), "utf8").trim().split("\n");
+    const runs = compose.filter((line) => line.includes(" run "));
+    const id = `${RUNNER_CONTAINER}-oidf-identity`;
+    const op = `${RUNNER_CONTAINER}-oidf-op`;
+    assert.deepEqual(runs, [
+      `-p kn-gate-split run -d --no-deps --name ${id} -e KELTA_AUTH_ISSUER_URI=${origin} kn-identity`,
+      `-p kn-gate-split run -d --no-deps --name ${op} -e KELTA_AUTH_ISSUER_URI=${origin} -e KN_EDGE_PUBLIC_SCHEME=https -e KN_IDENTITY_URL=http://${id}:8080 -e KN_IDENTITY_INTERNAL_URL=http://${id}:8081 kn-edge`,
+    ]);
+    assert.ok(compose.indexOf(runs[1]) < compose.findIndex((line) => line.includes(" up ")), "the twin starts before the suite");
+    assert.ok(!runs.some((line) => line.includes("--use-aliases")), "the twin takes none of the stack's names");
+    const docker = readFileSync(path.join(dir, "docker.argv"), "utf8");
+    for (const name of [id, op]) {
+      assert.match(docker, new RegExp(`^rm -f -v ${name}$`, "m"), `${name} is removed on exit`);
+      assert.ok(readdirSync(path.join(dir, "out")).includes(`${name}.log`), `${name}'s log is kept`);
+    }
+  });
+
+  test("all-in-one: the twin is one kn with the https issuer base", async () => {
+    const { dir, origin } = await probeWithOrigin(passingPlans(), { opServices: "kn" });
+    const runs = readFileSync(path.join(dir, "compose.argv"), "utf8").split("\n").filter((line) => line.includes(" run "));
+    assert.deepEqual(runs, [
+      `-p kn-gate-split run -d --no-deps --name ${RUNNER_CONTAINER}-oidf-op -e KELTA_AUTH_ISSUER_URI=${origin} -e KN_EDGE_PUBLIC_SCHEME=https kn`,
+    ]);
+  });
+
+  test("a twin that does not start prints FAIL and the suite never starts", async () => {
+    const { dir, stdout, code } = await probe(passingPlans(), { runFails: true });
+    assert.equal(code, 1);
+    assert.match(stdout, /^FAIL {3}suite › oidf-identity: no such service: kn-identity$/m);
+    assert.ok(!readFileSync(path.join(dir, "compose.argv"), "utf8").includes(" up "), "the suite never starts");
+  });
+
+  test("a discovery that names another issuer prints FAIL and no plan runs", async () => {
+    const { dir, stdout, code } = await probe(passingPlans(), { named: "http://localhost:8080/auth/tenant-a" });
+    assert.equal(code, 1);
+    assert.match(stdout, /^FAIL {3}suite › the issuer: discovery names http:\/\/localhost:8080\/auth\/tenant-a, not http:\/\/127\.0\.0\.1:\d+\/tenant-a$/m);
+    assert.ok(!existsSync(path.join(dir, "runner.argv")), "no plan ran");
+  });
+
+  test("an https issuer needs the front's CA", async () => {
+    const result = await run("bash", [PROBE], {
+      env: {
+        PATH: process.env.PATH, COMPOSE: "compose", OIDF_ISSUER: "https://op.conformance.test/auth/tenant-a",
+        OIDF_OP_SERVICES: "kn", KN_GATE_RUNNER_CONTAINER: RUNNER_CONTAINER, OIDF_USERNAME: ADMIN.username,
+        OIDF_PASSWORD: ADMIN.password, OIDF_CLIENT_1_ID: CLIENTS.id1, OIDF_CLIENT_1_SECRET: CLIENTS.secret1,
+        OIDF_CLIENT_2_ID: CLIENTS.id2, OIDF_CLIENT_2_SECRET: CLIENTS.secret2,
+      },
+    }).then((r) => ({ ...r, code: 0 }), (error) => ({ stderr: error.stderr ?? "", code: error.code }));
+    assert.equal(result.code, 2);
+    assert.match(result.stderr, /set OIDF_OP_CA/);
   });
 
   test("the kept summaries and logs hold no secret", async () => {
@@ -287,7 +360,7 @@ describe("oidf.sh", () => {
 });
 
 describe("the OIDF suite's pins (spec p5/23 C8)", () => {
-  test("compose/oidf.yaml runs pins.env's images in the runner's network namespace, only in profile oidf", () => {
+  test("compose/oidf.yaml runs pins.env's images (the front: the suite's nginx) in the runner's network namespace, only in profile oidf", () => {
     const doc = YAML.parse(readFileSync(path.join(REPO_ROOT, "compose", "oidf.yaml"), "utf8"), { merge: true });
     assert.equal(doc["x-kn-phase"], 5);
     assert.deepEqual(Object.keys(doc.services).sort(), Object.keys(PIN).sort());

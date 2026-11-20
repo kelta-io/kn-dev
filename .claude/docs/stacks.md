@@ -443,6 +443,15 @@ they share the gate runner's network namespace and `/etc/hosts`, so they reach t
 through `loopback.mjs`. Only the Phase 5 gate overlays include it, and only
 `acceptance/identity/oidf.sh` starts it (`up` cannot: the runner does not exist yet)
 (`kn/tests/compose.rs › only_the_phase_five_gate_overlays_run_the_openid_conformance_suite`).
+The suite needs an https issuer (spec p5/23 D2), and kn-identity's issuer is its bootstrap value, so
+the plans run against a twin: `oidf.sh` starts `compose run -d --no-deps` of the stack's own `kn`
+(all-in-one) or `kn-identity` and `kn-edge` (split), named `<runner>-oidf-op` (the edge) and
+`<runner>-oidf-identity`, with the issuer base `https://op.conformance.test` plus the stack's issuer
+path and the edge's public scheme `https`, and removes them on exit. `oidf-front`, the suite's pinned
+nginx with this file's `nginx.conf`, terminates TLS for `op.conformance.test` on the runner's
+`127.0.0.3:443` (gate.sh's host entry) with the test-only leaf of `compose/oidf/gen-certs.sh`, by
+content from `KN_GATE_OIDF_CERT` and `KN_GATE_OIDF_KEY`, and proxies to the edge twin. The CA
+(`KN_GATE_OIDF_CA`) is in no CA bundle: only `oidf.sh` checks the front with it.
 
 Spec p5/23 C6 → the Phase 5 gate overlays: `compose.p5.gate.yaml` (all-in-one) and
 `compose.split.p5.gate.yaml` (split, layered in place of the shared one by `distribution.py
