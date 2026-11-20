@@ -2984,9 +2984,9 @@ async fn me_reports_the_access_model(pool: PgPoolOptions, connect: PgConnectOpti
             "fields": {"collectionId": "READ_ONLY", "name": "READ_ONLY", "picklist": "READ_ONLY"},
             "job-types": {"key": "READ_ONLY"},
             "permissions": {"name": "READ_ONLY"},
-            // Kn-dev spec p5/11: `signup-profiles` reads a profile's grants by `profileId` to keep
-            // a signup profile below setup grade.
-            "profile-system-permissions": {"profileId": "READ_ONLY"},
+            // No `profile-system-permissions` entry: the signup guard's app lookup is an
+            // invariant check, not a caller read (kn-dev spec p5/11; Phase 5 gate diagnostic 1,
+            // P6), so a grant's `profileId` stays writable to a user admin.
             "profiles": {"name": "READ_ONLY"},
             "trigger-types": {"key": "READ_ONLY"},
             "ui-setup-categories": {"name": "READ_ONLY"},
