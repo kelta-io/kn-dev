@@ -812,10 +812,12 @@
       "caller": "platform",
       "body": false,
       "families": [
+        "fields",
         "filter",
         "page"
       ],
       "familyParameters": [
+        "fields[{type}]",
         "filter[slug][eq]",
         "filter[status][eq]",
         "page[number]",
@@ -1271,9 +1273,11 @@
       "caller": "admin",
       "body": false,
       "families": [
+        "fields",
         "include"
       ],
       "familyParameters": [
+        "fields[{type}]",
         "include"
       ],
       "parameters": [],
