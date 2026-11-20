@@ -973,7 +973,7 @@ against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
   kn-cli ships for Linux and macOS without code signing.
 
 **Phase 6 — Tenant modules (parallel)**: ~~telehealth~~ (`kn-telehealth` is not planned, 2026-11-19), alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
-planned, 2026-11-17), SCIM, environments, data-ops, external data. Default to declarative views; a custom component
+planned, 2026-11-17), SCIM (waits for a tenant that uses it, 2026-11-19), environments, data-ops, external data. Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
 - Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–11, their
