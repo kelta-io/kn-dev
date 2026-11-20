@@ -635,6 +635,16 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/automation/tests/api-operations.spec.ts",
+    "file": "acceptance/automation/README.md",
+    "line": 152,
+    "suite": "acceptance/automation",
+    "rows": [
+      "external-data.call-api"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/automation/tests/approvals-ui.spec.ts",
     "file": "acceptance/automation/README.md",
     "line": 148,
