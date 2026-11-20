@@ -5890,6 +5890,7 @@
     - "harness:WatchModelScenarioTest#*"
   notes: |
     planned: slice p6/01
+    spec: specs/p6/01-alerting-watches.md
 
 - id: alerting.member-watches
   name: "Member watch API (self-scoped)"
@@ -5921,6 +5922,7 @@
   notes: |
     Foreign id → 404. Security — not auto-merged.
     planned: slice p6/01
+    spec: specs/p6/01-alerting-watches.md
 
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
