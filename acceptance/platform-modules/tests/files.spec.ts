@@ -8,7 +8,11 @@
  * Every case makes its own collection and record and removes them. Platform settings a case
  * changes are restored after it. Links are bearer capabilities and are never printed.
  *
- * Status (2026-11-19): written with the spec, not yet run.
+ * The file changes platform settings (the ceiling, the budget, link lifetimes): run it alone
+ * (`--workers=1`, no other suite in parallel).
+ *
+ * Status (2026-11-19): written with the spec and revised after the reviewer bot (spec §9); not yet
+ * run.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -206,6 +210,11 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       expect((await list(request, user, parent)).status).toBe(403);
     });
 
+    test('/api/attachments is not a route', async ({ request }) => {
+      const old = await call(request, admin, 'GET', '/api/attachments');
+      expect(old.status, show(old)).toBe(404);
+    });
+
     test('anonymous is 401', async ({ request }) => {
       const parent = await newParent(request);
       expect((await list(request, anonymous, parent)).status).toBe(401);
@@ -282,10 +291,20 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
     });
 
     test('the allow-list never takes html, svg or */*', async ({ request }) => {
-      for (const value of [['text/html'], ['image/svg+xml'], ['*/*'], ['image/png', 'application/javascript']]) {
+      const cases: [string[], number][] = [[['text/html'], 0], [['image/svg+xml'], 0], [['*/*'], 0], [['image/png', 'application/javascript'], 1]];
+      for (const [value, index] of cases) {
         const result = await writeTenantValue(request, admin, 'files.allowed-types', value);
-        expect(result.status, show(result)).toBe(422);
+        expectError(result, 422, 'FILES_TYPE_NEVER_ALLOWED', `/data/attributes/value/${index}`);
       }
+    });
+
+    test('a wildcard that covers a never-allowed type is refused', async ({ request }) => {
+      for (const wildcard of ['text/*', 'image/*', 'application/*', 'application/octet-stream']) {
+        const result = await writeTenantValue(request, admin, 'files.allowed-types', [wildcard]);
+        expectError(result, 422, 'FILES_TYPE_NEVER_ALLOWED', '/data/attributes/value/0');
+      }
+      const video = await writeTenantValue(request, admin, 'files.allowed-types', ['video/*', 'image/png']);
+      expect([200, 201], show(video)).toContain(video.status);
     });
   });
 
@@ -304,14 +323,16 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       const disposition = response.headers()['content-disposition'] ?? '';
       expect(disposition.startsWith('attachment;')).toBe(true);
       expect(disposition).toContain("filename*=UTF-8''r%C3%A9sum%C3%A9%20%22final%22.png");
+      expect(disposition).toContain('filename="r_sum_ _final_.png"');
       expect(disposition).not.toMatch(/filename="[^"]*"[^;]*"/);
     });
 
-    test("the link is on the store's origin, not the platform's", async ({ request }) => {
+    test("the link is on the store's site, not the platform's", async ({ request }) => {
       const parent = await newParent(request);
       const id = await stored(request, admin, parent);
       const link = new URL(linkOf(await downloadLink(request, admin, id)));
-      expect(link.host).not.toBe(new URL(admin.base).host);
+      const site = (host: string): string => host.split('.').slice(-2).join('.');
+      expect(site(link.hostname)).not.toBe(site(new URL(admin.base).hostname));
     });
 
     test('a link expires', async ({ request }) => {

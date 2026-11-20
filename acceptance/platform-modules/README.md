@@ -16,7 +16,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 
 | File | Spec |
 |---|---|
-| `tests/files.spec.ts` | p6/04 draft: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (27 cases) |
+| `tests/files.spec.ts` | p6/04 draft: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (29 cases) |
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
 | `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
