@@ -6042,10 +6042,10 @@
 - id: support.mailbox-admin
   name: "Support mailboxes: admin, access grants, secret rotation"
   area: support
-  decision: later
-  decisionSource: draft
+  decision: port
+  decisionSource: reviewed
   why: "2 tenants, 8 mailboxes"
-  target: { repo: kn-support, phase: null }
+  target: { repo: kn-support, phase: 6 }
   status: partial
   owns:
     - "system-collection:mailboxes"
@@ -6080,15 +6080,20 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/access/{accessId}"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
     planned: slice p6/05
+    spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-support, a new out-of-tree tenant module
+    repo on kn-module; mailboxes are a tenant-edited package collection (key, address, provider, limits); member access is profile grants plus
+    KN_SUPPORT__MANAGE (per-mailbox teams wait, spec Q1); the HMAC and reply-token keys are vault credentials with two slots (current,
+    previous until a time). Security — not auto-merged.
 
 - id: support.inbound-ingest
   name: "Inbound mail ingest (SES / HMAC webhook, sanitizer)"
   area: support
-  decision: later
-  decisionSource: draft
+  decision: port
+  decisionSource: reviewed
   why: "2 tenants, 46 inbound events; contract only if Craig counts inbound mail as an SES webhook"
-  target: { repo: kn-support, phase: null }
+  target: { repo: kn-support, phase: 6 }
   status: partial
   owns:
     - "endpoint:worker:POST /api/webhooks/mail/{mailboxKey}"
@@ -6102,7 +6107,13 @@
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
     finding: no AV scanning of inbound attachments.
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
     planned: slice p6/05
+    spec: specs/p6/05-support-inbound.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-support, a new out-of-tree tenant module
+    repo on kn-module; one public module route per install, the mailbox key in the path; SES through SNS checked by kn-sns (the verifier
+    moved out of kn-notify) with a per-mailbox topic pin and the mail read from S3; a generic HMAC sender; a ledger claimed before parse,
+    Message-ID dedupe, mail-parser, an html5ever allow-list sanitizer, thread resolution by reply token, headers, then subject; raw copy
+    and attachments to kn-files; a redrive job. Security — not auto-merged.
 
 - id: support.console
   name: "Support console: threads, replies, assignment"
