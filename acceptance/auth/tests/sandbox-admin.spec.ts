@@ -7,14 +7,15 @@
  *
  * The sandbox's issuer is OIDC_ISSUER with the parent's slug replaced by the sandbox's, and its
  * redirect URI is OIDC_REDIRECT_URI with the same replacement: the code-flow client is seeded in
- * every tenant by the core package. Every case archives its sandbox.
+ * every tenant by the core package. Every case archives its sandbox. A lost or expired invitation
+ * is replaced by "Forgot password?" on the sandbox's sign-in page (spec p5/03), not by a route.
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { expect, test, type APIRequestContext, type PlaywrightWorkerArgs } from '@playwright/test';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { Browser, formWith, newPassword, type Form, type Page } from '../support/auth';
-import { mailIds, needsMailpit, nextLinkMail, setPassword } from '../support/recovery';
-import { admin, api, attrs, codes, env, isRecord, rows, show, type Client, type Json } from '../support/sign-in';
+import { hasId, mailIds, needsMailpit, nextLinkMail, requestReset, setPassword } from '../support/recovery';
+import { admin, api, attrs, codes, env, isRecord, passwordMethod, patchRow, rows, show, type Client, type Json } from '../support/sign-in';
 import { forSlice } from '../support/slices';
 
 test.describe.configure({ mode: 'serial' });
@@ -236,26 +237,32 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
       const after = await api(request, 'GET', '/api/me', undefined, client);
       expect(after.status, show(after)).not.toBe(200);
     });
-  });
 
-  test.describe('invitation', () => {
-    test('invite again sends a new link', async ({ request }) => {
+    test('a lost invitation is recovered by forgot password', async ({ playwright, request }) => {
       const email = await ownEmail(request);
       const box = await sandbox(request);
       made.push(box.id);
-      const first = await nextLinkMail(email, [], 'claim', forSandbox(env.issuer, box.slug));
+      const issuer = forSandbox(env.issuer, box.slug);
+      await nextLinkMail(email, [], 'claim', issuer);
+      const browser = await open(playwright);
       const before = await mailIds(email);
-      const again = await api(request, 'POST', `${SANDBOXES}/${box.id}/invitations`, { data: { type: 'sandbox-invitations', attributes: {} } });
-      expect(again.status, show(again)).toBe(202);
-      const second = await nextLinkMail(email, before, 'claim', forSandbox(env.issuer, box.slug));
-      expect(second.link).not.toBe(first.link);
+      const asked = await requestReset(browser, email, issuer);
+      expect(asked.answer.status).toBe(200);
+      expect(hasId(asked.answer, 'password-reset-sent'), 'the "Check your email" page').toBe(true);
+      const mail = await nextLinkMail(email, before, 'claim', issuer);
+      const password = newPassword();
+      expect((await setPassword(browser, mail.link, password)).status).toBe(200);
+      const token = await signInToSandbox(browser, box.slug, email, password);
+      expect(await ownEmail(request, { base: forSandbox(env.apiBase, box.slug), token })).toBe(email);
     });
 
-    test('invite again after the password is refused', async ({ playwright, request }) => {
-      const { box } = await signedIn(playwright, request);
-      const again = await api(request, 'POST', `${SANDBOXES}/${box.id}/invitations`, { data: { type: 'sandbox-invitations', attributes: {} } });
-      expect(again.status, show(again)).toBe(409);
-      expect(codes(again)).toContain('CREDENTIAL_EXISTS');
+    test("the parent's sandbox row is not found from the sandbox", async ({ playwright, request }) => {
+      const { client, box } = await signedIn(playwright, request);
+      const read = await api(request, 'GET', `${SANDBOXES}/${box.id}`, undefined, client);
+      expect(read.status, show(read)).toBe(404);
+      const listed = await api(request, 'GET', SANDBOXES, undefined, client);
+      expect(listed.status, show(listed)).toBe(200);
+      expect(rows(listed).map((r) => r.id)).not.toContain(box.id);
     });
   });
 
@@ -276,6 +283,50 @@ test.describe('P6.03 sandbox admin', forSlice('p6/03'), () => {
       });
       expect(stale.status, show(stale)).toBe(409);
       expect(codes(stale)).toContain('PLAN_STALE');
+    });
+
+    test('an excluded type is neither copied nor deleted', async ({ playwright, request }) => {
+      const { client, box } = await signedIn(playwright, request, true);
+      const method = await passwordMethod(request, client);
+      const label = `Sandbox sign-in ${Date.now().toString(36)}`;
+      const changed = await patchRow(request, 'auth-methods', String(method.id), { label }, client);
+      expect(changed.status, show(changed)).toBe(200);
+      const plan = await api(request, 'POST', `${SANDBOXES}/${box.id}/refresh-plans`, { data: { type: 'sandbox-refresh-plans', attributes: {} } });
+      expect(plan.status, show(plan)).toBe(200);
+      const planned = isRecord(plan.body.data) ? attrs(plan.body.data) : {};
+      expect(planned.excludedTypes).toContain('auth-methods');
+      const steps = Array.isArray(planned.steps) ? planned.steps.filter(isRecord) : [];
+      expect(steps.filter((s) => s.type === 'auth-methods'), "the sandbox's own sign-in method is out of the plan").toEqual([]);
+      const applied = await api(request, 'POST', `${SANDBOXES}/${box.id}/refreshes`, {
+        data: {
+          type: 'sandbox-refreshes',
+          attributes: { planDigest: planned.digest, touchesAdministrators: planned.touchesAdministrators === true, allowDestructive: true },
+        },
+      });
+      expect(applied.status, show(applied)).toBe(200);
+      expect(attrs(await passwordMethod(request, client)).label).toBe(label);
+    });
+
+    test("a git-managed parent's mode is not copied", async ({ playwright, request }) => {
+      const KEY = 'config.managed-by-git';
+      const values = '/api/admin/setting-values';
+      const set = await api(request, 'POST', values, { data: { type: 'setting-values', attributes: { key: KEY, scope: 'tenant', value: 'warn' } } });
+      test.skip(set.status !== 201, `the parent's mode could not be set: ${show(set)}`);
+      const valueId = String(isRecord(set.body.data) ? set.body.data.id : '');
+      try {
+        const { client, box } = await signedIn(playwright, request, true);
+        const plan = await api(request, 'POST', `${SANDBOXES}/${box.id}/refresh-plans`, { data: { type: 'sandbox-refresh-plans', attributes: {} } });
+        expect(plan.status, show(plan)).toBe(200);
+        expect((isRecord(plan.body.data) ? attrs(plan.body.data) : {}).excludedSettings).toContain(KEY);
+        const local = await api(request, 'GET', `${values}?filter[key]=${encodeURIComponent(KEY)}`, undefined, client);
+        expect(local.status, show(local)).toBe(200);
+        expect(rows(local).filter((r) => attrs(r).scope === 'tenant'), 'the sandbox has no tenant value of the mode').toEqual([]);
+        const name = `acc_sbx_${Date.now().toString(36)}`;
+        const direct = await api(request, 'POST', '/api/collections', { data: { type: 'collections', attributes: { name, displayName: name } } }, client);
+        expect(direct.status, show(direct)).toBe(201);
+      } finally {
+        await api(request, 'DELETE', `${values}/${valueId}`);
+      }
     });
   });
 });

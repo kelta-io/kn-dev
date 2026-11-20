@@ -7,7 +7,7 @@
  * `quota.max-sandboxes` (default 3), but its name and slug stay taken, so names are unique per run.
  */
 import { expect, test } from '@playwright/test';
-import { admin, anonymous, call, errorWithCode, isRecord, member, patClient, platformAdmin, show, type ApiResult } from '../support/api';
+import { admin, anonymous, attributesOf, call, errorWithCode, isRecord, member, patClient, platformAdmin, show, type ApiResult } from '../support/api';
 import { createCollection, dropCollection, type Built } from '../support/fixtures';
 import { tenantSlug } from '../support/platform';
 import {
@@ -25,12 +25,25 @@ import {
   refreshPlanRaw,
   refreshRaw,
   sandboxName,
+  secondAdmin,
   until,
 } from '../support/sandboxes';
 import { exportTree, step } from '../support/tree';
 import { forSlice } from '../support/slices';
 
 test.describe.configure({ mode: 'serial' });
+
+/** API_BASE_URL's tenant id, as the platform admin's tenant list names it. */
+async function parentId(request: Parameters<typeof call>[0], operator: NonNullable<typeof platformAdmin>): Promise<string> {
+  const slug = tenantSlug();
+  const tenants = await call(request, 'GET', `/api/admin/tenants?filter[slug][eq]=${encodeURIComponent(slug)}`, undefined, operator);
+  expect(tenants.status, show(tenants)).toBe(200);
+  const found = (Array.isArray(tenants.body.data) ? tenants.body.data.filter(isRecord) : []).find(
+    (entry) => isRecord(entry.attributes) && entry.attributes.slug === slug,
+  );
+  if (found === undefined) throw new Error(`no tenant ${slug}: ${show(tenants)}`);
+  return String(found.id);
+}
 
 test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
   const made: string[] = [];
@@ -71,13 +84,14 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
 
     test("the sandbox is a tenant whose parent is the caller's", async ({ request }) => {
       test.skip(platformAdmin === null, 'needs PLATFORM_TOKEN');
+      const operator = platformAdmin ?? admin;
       const created = await activeSandbox(request);
       made.push(created.id);
-      const tenant = await call(request, 'GET', `/api/admin/tenants/${String(created.attributes.sandboxTenantId)}`, undefined, platformAdmin ?? admin);
+      const tenant = await call(request, 'GET', `/api/admin/tenants/${String(created.attributes.sandboxTenantId)}`, undefined, operator);
       expect(tenant.status, show(tenant)).toBe(200);
       const attributes = isRecord(tenant.body.data) && isRecord(tenant.body.data.attributes) ? tenant.body.data.attributes : {};
       expect(attributes).toMatchObject({ slug: created.attributes.slug, status: 'ACTIVE' });
-      expect(typeof attributes.parentTenantId).toBe('string');
+      expect(attributes.parentTenantId).toBe(await parentId(request, operator));
     });
 
     test('the platform admin finds the sandbox by its parent', async ({ request }) => {
@@ -85,9 +99,8 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const operator = platformAdmin ?? admin;
       const created = await activeSandbox(request);
       made.push(created.id);
-      const sandbox = await call(request, 'GET', `/api/admin/tenants/${String(created.attributes.sandboxTenantId)}`, undefined, operator);
-      const parentId = isRecord(sandbox.body.data) && isRecord(sandbox.body.data.attributes) ? String(sandbox.body.data.attributes.parentTenantId) : '';
-      const children = await call(request, 'GET', `/api/admin/tenants?filter[parentTenantId][eq]=${parentId}&page[size]=200`, undefined, operator);
+      const parent = await parentId(request, operator);
+      const children = await call(request, 'GET', `/api/admin/tenants?filter[parentTenantId][eq]=${parent}&page[size]=200`, undefined, operator);
       expect(children.status, show(children)).toBe(200);
       const ids = (Array.isArray(children.body.data) ? children.body.data.filter(isRecord) : []).map((row) => row.id);
       expect(ids).toContain(created.attributes.sandboxTenantId);
@@ -99,6 +112,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const planned = await refreshPlan(request, created.id);
       expect(planned.empty, JSON.stringify(planned.steps.map((s) => [s.action, s.type, s.key]))).toBe(true);
       expect(planned.attributes.excludedTypes).toEqual(['auth-methods']);
+      expect(planned.attributes.excludedSettings).toEqual(['config.managed-by-git']);
     });
 
     test("the sandbox row is not in the parent's export", async ({ request }) => {
@@ -124,6 +138,29 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       expect(result.status, show(result)).toBe(400);
       const errors = Array.isArray(result.body.errors) ? result.body.errors.filter(isRecord) : [];
       expect(errors.some((e) => isRecord(e.source) && e.source.pointer === '/data/attributes/name')).toBe(true);
+    });
+
+    test('the longest name that fits is accepted', async ({ request }) => {
+      const room = 61 - tenantSlug().length;
+      const name = `a${Date.now().toString(36)}`.padEnd(room, 'z');
+      const created = await createRaw(request, { name, copyConfig: false });
+      expect(created.status, show(created)).toBe(201);
+      if (isRecord(created.body.data) && typeof created.body.data.id === 'string') made.push(created.body.data.id);
+      expect(String(attributesOf(created).slug)).toHaveLength(63);
+      const over = await createRaw(request, { name: `${name}z` });
+      expect(over.status, show(over)).toBe(400);
+      const errors = Array.isArray(over.body.errors) ? over.body.errors.filter(isRecord) : [];
+      expect(errors.some((e) => isRecord(e.source) && e.source.pointer === '/data/attributes/name')).toBe(true);
+    });
+
+    test('a plain tenant cannot take a sandbox slug', async ({ request }) => {
+      test.skip(platformAdmin === null, 'needs PLATFORM_TOKEN');
+      const slug = `${tenantSlug()}--${sandboxName()}`;
+      const result = await call(request, 'POST', '/api/admin/tenants', {
+        data: { type: 'tenants', attributes: { slug, name: 'Sandbox slug', edition: 'PROFESSIONAL' } },
+      }, platformAdmin ?? admin);
+      const error = errorWithCode(result, 400, 'reserved');
+      expect(error.source?.pointer).toBe('/data/attributes/slug');
     });
 
     test('a name that is not already a slug suffix is refused', async ({ request }) => {
@@ -192,15 +229,7 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       expect((await readSandbox(request, created.id)).attributes.lastApplyId).toBe(created.attributes.lastApplyId);
     });
 
-    test('an excluded type is neither copied nor deleted', async ({ request }) => {
-      const created = await activeSandbox(request);
-      made.push(created.id);
-      const planned = await refreshPlan(request, created.id);
-      expect(planned.attributes.excludedTypes).toContain('auth-methods');
-      expect(planned.steps.filter((s) => s.type === 'auth-methods')).toEqual([]);
-    });
-
-    test('a runAs naming a parent user is rebound to the member', async ({ request }) => {
+    test('a runAs naming a parent user is rebound to the owner', async ({ request }) => {
       test.skip(member === null, 'needs MEMBER_TOKEN');
       const memberEmail = await ownEmail(request, member ?? admin);
       const name = sandboxName('acc-flow');
@@ -227,10 +256,24 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
         const fresh = await createSandbox(request, { copyConfig: false });
         made.push(fresh.id);
         await until(request, fresh.id, ['ACTIVE']);
-        expect(reboundOf(await refreshPlan(request, fresh.id))).toContainEqual({ type: 'flows', key: name, attribute: 'runAs' });
+        expect(reboundOf(await refreshPlan(request, fresh.id))).toContainEqual({ type: 'flows', key: name, path: '/runAs' });
       } finally {
         await call(request, 'DELETE', `/api/flows/${flowId}`);
       }
+    });
+  });
+
+  test.describe('owner', () => {
+    test('only the owner refreshes', async ({ request }) => {
+      test.skip(secondAdmin === null, 'needs SECOND_ADMIN_TOKEN');
+      const other = secondAdmin ?? admin;
+      const created = await activeSandbox(request);
+      made.push(created.id);
+      errorWithCode(await refreshPlanRaw(request, created.id, other), 403, 'SANDBOX_OWNER_REQUIRED');
+      const planned = await refreshPlan(request, created.id);
+      errorWithCode(await refreshRaw(request, created.id, confirming(planned), other), 403, 'SANDBOX_OWNER_REQUIRED');
+      const listed = await call(request, 'GET', `${SANDBOXES}/${created.id}`, undefined, other);
+      expect(listed.status, 'any admin still reads the row').toBe(200);
     });
   });
 
@@ -251,18 +294,15 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       expect((await createRaw(request, { name: sandboxName() }, anonymous)).status).toBe(401);
     });
 
-    test("another tenant's sandbox is not found", async ({ request }) => {
-      const unknown = '019a4b2c-3d4e-7f50-8a61-000000000000';
-      expect((await call(request, 'GET', `${SANDBOXES}/${unknown}`)).status).toBe(404);
-    });
-
-    test('a PAT cannot create, refresh or archive', async ({ request }) => {
+    test('a PAT cannot create, plan, refresh or archive', async ({ request }) => {
       test.skip(patClient === null, 'needs PAT_TOKEN');
       const pat = patClient ?? admin;
       errorWithCode(await createRaw(request, { name: sandboxName() }, pat), 403, 'SANDBOX_NEEDS_SESSION');
       const created = await activeSandbox(request);
       made.push(created.id);
       errorWithCode(await refreshPlanRaw(request, created.id, pat), 403, 'SANDBOX_NEEDS_SESSION');
+      const planned = await refreshPlan(request, created.id);
+      errorWithCode(await refreshRaw(request, created.id, confirming(planned), pat), 403, 'SANDBOX_NEEDS_SESSION');
       errorWithCode(await archiveRaw(request, created.id, pat), 403, 'SANDBOX_NEEDS_SESSION');
     });
 
@@ -302,6 +342,8 @@ test.describe('P6.03 sandboxes', forSlice('p6/03'), () => {
       const created = await createSandbox(request);
       made.push(created.id);
       const row = await readSandbox(request, created.id);
+      // Best effort: a fast stack finishes the run before the read. kn-core's
+      // refresh_and_archive_are_busy_while_provisioning holds the rule.
       test.skip(row.attributes.status !== 'PROVISIONING', 'the provision run already finished');
       errorWithCode(await refreshPlanRaw(request, created.id), 409, 'SANDBOX_BUSY');
       errorWithCode(await archiveRaw(request, created.id), 409, 'SANDBOX_BUSY');

@@ -6,7 +6,7 @@ Playwright `request` specs for kn-dev slices p2/31, p2/36, p2/37 and p6/03:
 [`specs/p2/37-git-workflow.md`](../../specs/p2/37-git-workflow.md) and
 [`specs/p6/03-sandboxes.md`](../../specs/p6/03-sandboxes.md). Kelta Next only.
 
-p6/03's 27 cases (`tests/sandboxes.spec.ts`, `forSlice('p6/03')`) are drafts from its spec, which
+p6/03's 28 cases (`tests/sandboxes.spec.ts`, `forSlice('p6/03')`) are drafts from its spec, which
 awaits Craig's review: they typecheck and list, and have never run against a stack. They create
 sandboxes of `API_BASE_URL`'s tenant and archive each one; an archived sandbox's name stays taken,
 so every name is unique per run. The invitation and the sandbox admin's sign-in are
@@ -29,6 +29,7 @@ specs' §6 name them.
 | `API_BASE_URL` | every case | base URL up to, not including, `/api`: `<edge>/<tenant slug>` |
 | `API_TOKEN` | every case | a signed-in access token of a System Administrator of that tenant, not a PAT |
 | `PAT_TOKEN` | the PAT case | a PAT of that administrator; the case skips without it |
+| `SECOND_ADMIN_TOKEN` | the sandbox owner case | a signed-in access token of a second System Administrator of that tenant; the case skips without it |
 | `MEMBER_TOKEN` | the permission cases | a Standard User of that tenant; they skip without it |
 | `EMPTY_BASE_URL`, `EMPTY_TOKEN` | the round trip, the sample | a second tenant holding only what provisioning gave it, and its System Administrator |
 | `PLATFORM_TOKEN` | the break-glass cases | a platform admin; without it a `block` case leaves the tenant at `block` |
@@ -54,7 +55,7 @@ compares every config item, so no other case may write config while one runs.
 | `tests/packages-page.spec.ts` | `/setup/packages` in a browser: the plan apart, the destructive tick, stale and blocked applies, the seed checkbox, a seed failure in history, export | p2/36 |
 | `tests/git-workflow.spec.ts` | `kn config pull`, an applied head, drift | p2/37 |
 | `tests/managed-by-git.spec.ts` | the setting's modes, its exemptions, break-glass, the state singleton | p2/37 |
-| `tests/sandboxes.spec.ts` | sandboxes: create, refresh plans and refreshes, archive, admission, the session rule, the quota | p6/03 |
+| `tests/sandboxes.spec.ts` | sandboxes: create, refresh plans and refreshes, the owner rule, archive, admission, the session rule, the quota | p6/03 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
 | `support/platform.ts` | the platform admin of the break-glass cases, on its own base URL | — |
 | `support/tree.ts` | export, plan, apply, and edits of a file set | — |

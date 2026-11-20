@@ -9,6 +9,10 @@ import { planOf, type Plan } from './tree';
 
 export const SANDBOXES = '/api/admin/sandboxes';
 
+/** A second tenant admin of API_BASE_URL's tenant, who holds MANAGE_SANDBOXES but owns no sandbox: SECOND_ADMIN_TOKEN. */
+const secondToken = (process.env.SECOND_ADMIN_TOKEN ?? '').trim();
+export const secondAdmin: Client | null = secondToken === '' ? null : { label: 'second tenant admin', base: admin.base, token: secondToken };
+
 /** How long a provision or an archive run may take on a test stack (the job type's timeout is 900 s). */
 export const SETTLE_MS = 180_000;
 
@@ -83,7 +87,7 @@ export function refreshPlanRaw(request: APIRequestContext, id: string, client: C
   return call(request, 'POST', `${SANDBOXES}/${id}/refresh-plans`, { data: { type: 'sandbox-refresh-plans', attributes: {} } }, client);
 }
 
-/** The plan of a refresh, with spec p2/31's attributes and the sandbox's own (`rebound`, `excludedTypes`). */
+/** The plan of a refresh, with spec p2/31's attributes and the sandbox's own (`rebound`, `excludedTypes`, `excludedSettings`). */
 export async function refreshPlan(request: APIRequestContext, id: string, client: Client = admin): Promise<Plan> {
   return planOf(await refreshPlanRaw(request, id, client));
 }
@@ -121,12 +125,12 @@ export async function archive(request: APIRequestContext, id: string): Promise<v
 }
 
 /** The `rebound` entries of a refresh plan. */
-export function reboundOf(planned: Plan): { type: string; key: string; attribute: string }[] {
+export function reboundOf(planned: Plan): { type: string; key: string; path: string }[] {
   const rebound = planned.attributes.rebound;
   return (Array.isArray(rebound) ? rebound.filter(isRecord) : []).map((entry) => ({
     type: String(entry.type),
     key: String(entry.key),
-    attribute: String(entry.attribute),
+    path: String(entry.path),
   }));
 }
 

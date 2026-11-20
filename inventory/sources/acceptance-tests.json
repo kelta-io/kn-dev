@@ -791,7 +791,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/apply.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 76,
+    "line": 77,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -802,7 +802,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/bundles.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 79,
+    "line": 80,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages",
@@ -813,7 +813,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/cli.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 78,
+    "line": 79,
     "suite": "acceptance/config",
     "rows": [
       "cli.metadata-commands",
@@ -824,7 +824,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/packages-page.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 80,
+    "line": 81,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -834,7 +834,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/plan.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 75,
+    "line": 76,
     "suite": "acceptance/config",
     "rows": [
       "core.storage.schema-migrations",
@@ -845,7 +845,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/round-trip.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 77,
+    "line": 78,
     "suite": "acceptance/config",
     "rows": [
       "core.tenancy.packages"
@@ -855,7 +855,7 @@
   {
     "id": "kn-dev:acceptance/config/tests/sandboxes.spec.ts",
     "file": "acceptance/config/README.md",
-    "line": 81,
+    "line": 82,
     "suite": "acceptance/config",
     "rows": [
       "environments.sandboxes"
