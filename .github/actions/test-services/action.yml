@@ -20,6 +20,33 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Sweep stale test stacks on this node
+      if: inputs.postgres == 'true' || inputs.nats == 'true'
+      shell: bash
+      run: |
+        set -uo pipefail
+        # A job that dies without its cleanup step leaves its network (and PgBouncer, which has
+        # no leak guard) on the node's daemon. The daemon's default address pools hold about 31
+        # bridge networks; past that every `docker network create` fails ("all predefined
+        # address pools have been fully subnetted") and test services do not start. No job runs
+        # 3 h (the longest timeout is 80 min) and no gate run 6 h, so older ones are leaks.
+        now=$(date +%s)
+        for net in $(docker network ls --format '{{.Name}}'); do
+          case "$net" in
+            *-shared-v1) continue ;;
+            kn-gate-*) limit=21600 ;;
+            kn-ci-*|kn-nats-test-*) limit=10800 ;;
+            *) continue ;;
+          esac
+          created=$(docker network inspect -f '{{.Created}}' "$net" 2>/dev/null | cut -c1-19 | tr T ' ') || continue
+          [ -n "$created" ] || continue
+          [ $(( now - $(date -d "$created" +%s) )) -ge "$limit" ] || continue
+          for c in $(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$net" 2>/dev/null); do
+            docker rm -f "$c" > /dev/null 2>&1 || true
+          done
+          docker network rm "$net" > /dev/null 2>&1 && echo "Removed stale $net (created $created)."
+        done
+        echo "Networks on this node: $(docker network ls -q | wc -l)."
     - id: postgres
       name: Start PostgreSQL and PgBouncer
       if: inputs.postgres == 'true'
