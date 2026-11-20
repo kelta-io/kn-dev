@@ -69,7 +69,8 @@ async function createCollection(request: APIRequestContext): Promise<Collection>
   const id = resourceOf(made).id;
   for (const [field, fieldType] of [['title', 'STRING'], ['amount', 'INTEGER'], ['done', 'BOOLEAN']] as const) {
     const added = await call(request, admin, 'POST', '/api/fields', {
-      data: { type: 'fields', attributes: { collectionId: id, name: field, displayName: field, fieldType } },
+      // A reference is a relationship (spec p2/40 rule 4).
+      data: { type: 'fields', attributes: { name: field, displayName: field, fieldType }, relationships: { collectionId: { data: { type: 'collections', id } } } },
     });
     expect(added.status, show(added)).toBe(201);
   }

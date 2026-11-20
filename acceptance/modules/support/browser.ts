@@ -143,6 +143,17 @@ export function recordRequests(page: Page): string[] {
   return urls;
 }
 
+/**
+ * Every request URL from now on that reached the network: one that got a response. Chromium emits
+ * a `request` event for a load its CSP then blocks (it fails with no response), so a check that
+ * nothing left the page counts responses, not requests.
+ */
+export function recordResponses(page: Page): string[] {
+  const urls: string[] = [];
+  page.on('response', (response) => urls.push(response.url()));
+  return urls;
+}
+
 /** Every Content-Security-Policy violation the page reports from now on (`securitypolicyviolation`). */
 export async function recordCspViolations(page: Page): Promise<() => Promise<string[]>> {
   await page.addInitScript(() => {

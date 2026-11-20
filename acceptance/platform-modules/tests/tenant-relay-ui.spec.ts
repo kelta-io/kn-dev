@@ -37,7 +37,8 @@ test.describe('P5.12 tenant mail relay page', forSlice('p5/12'), () => {
     const to = freshRecipient();
     await recipient.fill(to);
     await page.getByRole('button', { name: /send/i }).click();
-    const result = page.getByRole('status');
+    // The block's own live region: the shell's route and boot announcers are status regions too.
+    const result = page.getByTestId('email-test-send-status');
     await expect(result).toContainText(/sent/i, { timeout: 45_000 });
     await expect(result).toContainText(/platform/i);
     await waitForMail(request, 'platform', to);

@@ -6,9 +6,10 @@
 # KN_CLI_CLIENT_ID (default kelta-cli), then starts nginx on :8080.
 #
 # The build context is the repository root (kn-dev spec ops/monorepo D10) and keeps .git: the
-# version is the commit's v* tag (C28), and builtAt its time. @kn/sdk is the workspace's own
-# (`workspace:*`), so nothing private is fetched and no secret or SSH agent reaches the build.
-# `kn-cli/Dockerfile.dockerignore` admits only the image's inputs.
+# image serves a release build (`binaries.ts --release`), whose version is the commit's own,
+# `0.<YYYYMMDD>.<HHMMSS>` of its committer time (C28), and builtAt that time. @kn/sdk is the
+# workspace's own (`workspace:*`), so nothing private is fetched and no secret or SSH agent
+# reaches the build. `kn-cli/Dockerfile.dockerignore` admits only the image's inputs.
 #   docker build -f kn-cli/Dockerfile -t kn-cli .
 
 FROM node:24.22.2-trixie-slim@sha256:0820eaa85e07d0490446dd01d14707e17e6108a36988cf374899cd057eb3812d AS manifests
@@ -37,7 +38,7 @@ COPY . .
 # file's mode; kn-shell spec p1/12 §9).
 RUN git config --global --add safe.directory /src \
     && cd kn-cli \
-    && pnpm exec bun scripts/binaries.ts --out /out/usr/share/nginx/html/cli \
+    && pnpm exec bun scripts/binaries.ts --release --out /out/usr/share/nginx/html/cli \
     && version=$(node -p 'require("/out/usr/share/nginx/html/cli/manifest.json").version') \
     && case $(uname -m) in x86_64) host=linux-x64 ;; aarch64) host=linux-arm64 ;; esac \
     && sh scripts/smoke.sh "/out/usr/share/nginx/html/cli/releases/$version/kelta-$host" "$host" \

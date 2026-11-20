@@ -56,7 +56,8 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
     expect(result.status, show(result)).toBe(200);
     const byKey = new Map(resourcesOf(result).map((entry) => [entry.attributes.key, entry.attributes]));
     expect(byKey.get(GITHUB_TOKEN), show(result)).toMatchObject({ scopes: ['tenant'], testable: true });
-    expect(byKey.get(SMTP_LOGIN), show(result)).toMatchObject({ scopes: ['platform'], testable: true });
+    // spec p5/12 C2: a tenant names its own SMTP login, so the type serves both scopes.
+    expect(byKey.get(SMTP_LOGIN), show(result)).toMatchObject({ scopes: ['tenant', 'platform'], testable: true });
     for (const key of [GITHUB_TOKEN, SMTP_LOGIN]) {
       expect(typeof byKey.get(key)?.propertiesSchema).toBe('object');
       expect(typeof byKey.get(key)?.secretSchema).toBe('object');
@@ -136,9 +137,19 @@ test.describe('P3.05 credentials vault', forSlice('p3/05'), () => {
   });
 
   test('a platform-only type is refused in a tenant', async ({ request }) => {
+    // spec C8. `smtp-login` is no longer platform-only (spec p5/12 C2), so the case takes a type
+    // the catalog lists with the scope `platform` alone (at Phase 5, kn-observability's backend
+    // credential, spec p5/17).
+    const catalog = await call(request, admin, 'GET', '/api/credential-types');
+    expect(catalog.status, show(catalog)).toBe(200);
+    const platformOnly = resourcesOf(catalog).find((entry) => {
+      const scopes = entry.attributes.scopes;
+      return Array.isArray(scopes) && scopes.length === 1 && scopes[0] === 'platform';
+    });
+    test.skip(platformOnly === undefined, 'the catalog lists no platform-only credential type');
     const result = await postCredential(request, admin, {
-      credentialType: SMTP_LOGIN,
-      properties: { host: 'smtp.example.com', username: 'x' },
+      credentialType: String(platformOnly?.attributes.key),
+      properties: {},
     });
     expectError(result, 400, 'credentialTypeNotAllowed', '/data/attributes/credentialType');
   });

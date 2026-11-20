@@ -155,7 +155,9 @@ test.describe('P2.33 routes and navigation', forSlice('p2/33'), () => {
 
   test('a portal caller gets only portal rows', async ({ request }) => {
     const view = await makeView(request, owned);
-    const portal = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name), { area: 'portal' }));
+    // Spec p5/10 C16: a portal route shows a portal view.
+    const portalView = await makeView(request, owned, definition(), { area: 'portal' });
+    const portal = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(portalView.name), { area: 'portal' }));
     const app = await makeRoute(request, owned, routeRow(`/${segment()}`, viewTarget(view.name)));
     const seen = await manifest(request, required('PORTAL_TOKEN'));
     expect(routeNames(seen)).toContain(portal.name);

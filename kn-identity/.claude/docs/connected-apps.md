@@ -139,7 +139,8 @@ Operations:
   its consents and revokes its grants (`client-inactive`). Turning `requireConsent` on for an app
   that had it off makes each grant's next refresh need a consent, so users are asked.
 - **Turn consent off** (a first-party app): only a signed-in admin (`CONNECTED_APP_NEEDS_SESSION`
-  for a PAT, spec p5/09 C2).
+  for a PAT, spec p5/09 C2). A portal app (`signInLinks` with the code flow) asks none whatever
+  its `requireConsent` (spec p5/09 D10): its client maps to `consent: false`.
 
 ## Settings
 

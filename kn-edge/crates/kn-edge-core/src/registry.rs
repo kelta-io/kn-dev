@@ -746,6 +746,7 @@ mod tests {
             "edge.internal Root tenant=false /internal/** * -> NotFound Public api",
             "edge.robots Root tenant=false /robots.txt GET,HEAD -> Robots Public api",
             "identity.claim-links Issuer tenant=true /claim-links POST,OPTIONS -> kn-identity Required identity",
+            "identity.email-verifications Issuer tenant=true /email-verifications POST,OPTIONS -> kn-identity Required identity",
             "identity.tenant Issuer tenant=true /** * -> kn-identity Public identity",
             "realtime.socket Root tenant=true /ws/realtime GET -> kn-core Required api",
             "shell.assets Root tenant=false /ui/shell/** GET,HEAD -> kn-shell Public shell",

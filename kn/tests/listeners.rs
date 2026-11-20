@@ -65,9 +65,11 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
         ("KN_EDGE_ASSERTION_SIGNING_KEY", signing_key.as_str()),
     ])
     .unwrap();
+    // The drain must outlast the probes below on a loaded runner: once it ends, the listeners
+    // close and a probe waiting in a backlog is reset.
     let mut process = Process::new(kn::BUILD).timings(Timings {
-        drain_delay: Duration::from_millis(400),
-        shutdown_deadline: Duration::from_secs(5),
+        drain_delay: Duration::from_secs(5),
+        shutdown_deadline: Duration::from_secs(15),
         ..Timings::default()
     });
     let listeners = kn::Listeners {
@@ -102,8 +104,16 @@ async fn every_listener_reports_process_readiness(pool: PgPoolOptions, connect: 
     }
 
     signals.send();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(readiness(&addresses).await, [503, 503, 503]);
+    // Draining: every listener reports not ready until the drain ends.
+    let mut codes = readiness(&addresses).await;
+    for _ in 0..100 {
+        if codes == [503, 503, 503] {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        codes = readiness(&addresses).await;
+    }
+    assert_eq!(codes, [503, 503, 503]);
 
     assert_eq!(running.await.unwrap(), Exit::Clean);
 }

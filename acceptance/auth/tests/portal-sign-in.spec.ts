@@ -131,7 +131,8 @@ test.describe('P5.10 portal sign-in', forSlice('p5/10'), () => {
       const id = String(isRecord(internal.body.data) ? internal.body.data.id : '');
       undo.add(() => setStatus(request, id, 'INACTIVE').then(() => undefined));
       const reused = await postUser(request, email);
-      expect(reused.status, show(reused)).toBe(409);
+      // R4: a taken email is a taken unique value (p1/03 R15)
+      expectRefused(reused, 400, 'unique', '/data/attributes/email');
       expect(attrs((await userByEmail(request, email)) as Json).userType).toBe('INTERNAL');
     });
 

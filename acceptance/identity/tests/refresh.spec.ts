@@ -13,6 +13,7 @@ import { credentialRequest } from '../../support/credential-results';
 import { expect, test } from '@playwright/test';
 import {
   API_SLICES,
+  KN_PHASE,
   Browser,
   SETTLE_MS,
   WAITS,
@@ -73,7 +74,10 @@ function scopeOf(accessToken: string): string[] {
 test('discovery advertises exactly the 09b additions', async ({ request }) => {
   const { document } = await getDiscovery(request);
   // X9: refresh and revocation, with the public-client method; nothing that is not served
-  expect(document.grant_types_supported).toEqual(['authorization_code', 'refresh_token']);
+  // Spec p5/08 C11 adds client_credentials from Phase 5.
+  expect(document.grant_types_supported).toEqual(
+    KN_PHASE >= 5 ? ['authorization_code', 'refresh_token', 'client_credentials'] : ['authorization_code', 'refresh_token'],
+  );
   expect(document.revocation_endpoint_auth_methods_supported).toEqual(['client_secret_basic', 'client_secret_post', 'none']);
   // R1: the paths under the issuer; the SPA reads end_session_endpoint from discovery
   expect(document.revocation_endpoint).toBe(`${env.issuer}/oauth2/revoke`);
