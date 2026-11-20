@@ -88,11 +88,20 @@ export function customizer(): Client {
   return { base: env.apiBase, token };
 }
 
-/** The platform admin, on the tenant's API base; skips the case without PLATFORM_TOKEN. */
+/** The platform admin, on its own base; skips the case without PLATFORM_TOKEN. */
 export function platform(): Client {
   const token = optional('PLATFORM_TOKEN');
   test.skip(token === null, 'PLATFORM_TOKEN is not set');
-  return { base: env.apiBase, token };
+  return { base: platformBase(), token };
+}
+
+/**
+ * The platform admin's API base: PLATFORM_BASE_URL, else tenant A's (a stack whose platform admin
+ * is tenant A's). In the gate the platform admin is a user of the platform tenant, whose token
+ * tenant A's base refuses (`iss`, gate run 44630620541).
+ */
+export function platformBase(): string {
+  return (optional('PLATFORM_BASE_URL') ?? env.apiBase).replace(/\/+$/, '');
 }
 
 export interface Reply {
