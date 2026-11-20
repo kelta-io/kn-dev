@@ -360,7 +360,7 @@ one of today's tables.
 | `kn-observability` | platform | 2.4k / monitoring pages | monitoring pages (52 e2e cases), request log, metrics API, per-tenant OTLP export |
 | `kn-webhooks` | platform | 0.6k (Svix glue today) | native outbound webhooks: Standard Webhooks signatures, JetStream retries + dead letter (shared engine with module events), endpoint + delivery-log portal as views; replaces Svix |
 | `kn-billing` | tenant | 2.3k (→ Rust in 9f) | plans, subscriptions, passes, entitlements port, Stripe webhook, quota hook |
-| `kn-telehealth` | tenant | 4.4k / 2.8k | chat, scheduling, LiveKit video, archival + retention; catalog components chat-panel, appointment-scheduler, video-visit; console pages as views. Owns everything telehealth: the LiveKit client and webhook, the chat realtime channel, the `video-minutes` quota, the `VIDEO_*` audit types and its tables. Core has none of it (Guiding rule 9) |
+| `kn-telehealth` (**not planned**, Craig 2026-11-19) | tenant | 4.4k / 2.8k | chat, scheduling, LiveKit video, archival + retention; catalog components chat-panel, appointment-scheduler, video-visit; console pages as views. Owns everything telehealth: the LiveKit client and webhook, the chat realtime channel, the `video-minutes` quota, the `VIDEO_*` audit types and its tables. Core has none of it (Guiding rule 9) |
 | `kn-alerting` | tenant | 3.7k | watch targets, watches, availability matcher (ingest), alert dispatch via `notify.send`, wins, SEO pages, portal signup |
 | `kn-support` | tenant | 7.0k / 1.8k | mailboxes, inbound ingest (SES/HMAC), sanitizer, SLA sweep, replies, templates, auto-reply policy |
 | `kn-campaigns` | tenant | 1.6k / 0.7k | mass email via `notify.send`, throttle, governor |
@@ -972,13 +972,13 @@ against the new stack. `kn-files`, `kn-webhooks` and SAML are `later` (Craig,
   built, without SMS OTP; no formal OIDF certification; security PRs follow rule 10 as written;
   kn-cli ships for Linux and macOS without code signing.
 
-**Phase 6 — Tenant modules (parallel)**: telehealth, alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
+**Phase 6 — Tenant modules (parallel)**: ~~telehealth~~ (`kn-telehealth` is not planned, 2026-11-19), alerting, support, campaigns, ~~analytics~~ (`kn-analytics` is not
 planned, 2026-11-17), SCIM, environments, data-ops, external data. Default to declarative views; a custom component
 only where the catalog cannot express it (and it then joins the catalog).
 - Gate: each module's slice tests, its inbound webhook cases included. A module is built when a tenant that is due to move uses it.
-- Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–15, their
+- Slices: [`specs/p6/README.md`](specs/p6/README.md) (draft, 2026-11-19): slices 01–11, their
   order and design calls. Sandboxes, bulk jobs and API operations are core features, not modules;
-  telehealth, alerting, support and campaigns are out-of-tree module repos. Q1–Q4 wait for Craig:
+  alerting, support and campaigns are out-of-tree module repos. Q1–Q4 wait for Craig:
   which tenants move first and which modules they use, SCIM, the per-module gate, alert channels.
 
 **Phase 7 — Tenant migration, one tenant at a time** (it starts once a tenant's used features

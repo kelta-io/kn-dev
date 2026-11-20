@@ -1459,8 +1459,7 @@
     - "harness:RecordShareWideningScenarioTest#*"
     - "kn-acc:api/tests/harness/record-share.spec.ts"
     - "kn-acc:authz/tests/record-shares.spec.ts"
-  notes: |
-    planned: slice p6/01
+  notes: ""
 
 - id: core.authz.delegated-admin
   name: "Delegated administration scopes"
@@ -4801,7 +4800,7 @@
     finding: zero e2e coverage of files — the e2e stack has no object store (ROADMAP gap list).
     planned: platform/ — files on Garage: presigned upload, finalize, delete
     Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
-    planned: slice p6/08
+    planned: slice p6/04
 
 - id: files.notes
   name: "Record notes"
@@ -5656,10 +5655,10 @@
 - id: telehealth.chat
   name: "Chat conversations, messages, queues (staff console + portal)"
   area: telehealth
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-telehealth, phase: 6 }
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:chat-conversations"
@@ -5709,15 +5708,14 @@
     - "kn-acc:ui/tests/end-user/chat-console.spec.ts"
   notes: |
     Module collections adopt the existing chat tables at cutover. NATS/WS events carry ids only, never the body.
-    planned: slice p6/02
 
 - id: telehealth.scheduling
   name: "Appointment scheduling and visit links"
   area: telehealth
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-telehealth, phase: 6 }
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:telehealth-appointments"
@@ -5746,16 +5744,15 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › POST /api/telehealth/appointments/{id}/cancel"
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › POST /api/telehealth/appointments/{id}/complete"
     - "kn-acc:ui/tests/end-user/scheduling.spec.ts"
-  notes: |
-    planned: slice p6/03
+  notes: ""
 
 - id: telehealth.provider-availability
   name: "Provider availability rules (self-service)"
   area: telehealth
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-telehealth, phase: 6 }
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:telehealth-availability"
@@ -5770,16 +5767,15 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › GET /api/telehealth/availability/me"
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › PUT /api/telehealth/availability/me"
     - "kn-acc:ui/tests/end-user/provider-availability.spec.ts"
-  notes: |
-    planned: slice p6/03
+  notes: ""
 
 - id: telehealth.reminders
   name: "Appointment reminder sweep"
   area: telehealth
-  decision: change
+  decision: drop
   decisionSource: reviewed
-  why: "`@Scheduled` sweep with a `kelta.*` property → a `job-types` entry + `scheduled-jobs` row (visible, pausable; dry-run is a setting)"
-  target: { repo: kn-telehealth, phase: 6 }
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "scheduled-job:worker:AppointmentReminderSweep.sweep"
@@ -5789,15 +5785,14 @@
   tests: []
   notes: |
     finding: reminder offset is not configurable per tenant.
-    planned: slice p6/03
 
 - id: telehealth.video
   name: "Video visits (LiveKit tokens, webhooks, consent, visit page)"
   area: telehealth
-  decision: port
+  decision: drop
   decisionSource: reviewed
-  why: ""
-  target: { repo: kn-telehealth, phase: 6 }
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:video-sessions"
@@ -5830,15 +5825,14 @@
     - "kn-acc:api/tests/endpoints/modules-telehealth-chat.spec.ts › Endpoints: /api/telehealth (scheduling) › POST /api/telehealth/appointments/{id}/video-token"
   notes: |
     TURN-TLS is the patient-network release gate; recording egress not started. Acceptance needs LiveKit dev.
-    planned: slice p6/04
 
 - id: telehealth.archival
   name: "Encounter archival, legal hold and retention purge"
   area: telehealth
-  decision: later
-  decisionSource: draft
-  why: "0 rows and 0 requests"
-  target: { repo: kn-telehealth, phase: null }
+  decision: drop
+  decisionSource: reviewed
+  why: "Craig 2026-11-19: \"lets skip telehealth\". kn-telehealth is not planned (spec p6 → Rows moved out)."
+  target: { repo: null, phase: null }
   status: partial
   owns:
     - "system-collection:telehealth-archives"
@@ -5895,7 +5889,7 @@
   tests:
     - "harness:WatchModelScenarioTest#*"
   notes: |
-    planned: slice p6/05
+    planned: slice p6/01
 
 - id: alerting.member-watches
   name: "Member watch API (self-scoped)"
@@ -5926,7 +5920,7 @@
     - "kn-acc:api/tests/endpoints/apps-watches.spec.ts › Endpoint index: watches › POST /api/watches"
   notes: |
     Foreign id → 404. Security — not auto-merged.
-    planned: slice p6/05
+    planned: slice p6/01
 
 - id: alerting.availability-matcher
   name: "Availability matcher and alert fanout"
@@ -5947,7 +5941,7 @@
     - ".claude/docs/specs/_archive/consumer-alerting/10-sms-channel.md"
   tests: []
   notes: |
-    planned: slice p6/06
+    planned: slice p6/02
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
 
 - id: alerting.alert-latency
@@ -6074,7 +6068,7 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/access/{accessId}"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
-    planned: slice p6/09
+    planned: slice p6/05
 
 - id: support.inbound-ingest
   name: "Inbound mail ingest (SES / HMAC webhook, sanitizer)"
@@ -6096,7 +6090,7 @@
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
     finding: no AV scanning of inbound attachments.
-    planned: slice p6/09
+    planned: slice p6/05
 
 - id: support.console
   name: "Support console: threads, replies, assignment"
@@ -6140,7 +6134,7 @@
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
   notes: |
     Human replies carry a VERP token; HTML rendered sandboxed.
-    planned: slice p6/10
+    planned: slice p6/06
 
 - id: support.sla-escalation
   name: "SLA escalation sweep and escalation contacts"
@@ -6165,7 +6159,7 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › POST /api/support/mailboxes/{id}/escalation-contacts"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/escalation-contacts/{contactId}"
   notes: |
-    planned: slice p6/11
+    planned: slice p6/07
 
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
@@ -6187,7 +6181,7 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › GET /api/support/mailboxes/{id}/auto-reply-report"
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
-    planned: slice p6/11
+    planned: slice p6/07
 
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"
@@ -6236,7 +6230,7 @@
     - "kn-acc:ui/tests/admin/automation/campaigns.spec.ts"
   notes: |
     Security — not auto-merged.
-    planned: slice p6/12
+    planned: slice p6/08
 
 - id: campaigns.tracking
   name: "Campaign open/click tracking and unsubscribe"
@@ -6281,7 +6275,7 @@
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › GET /api/admin/campaigns/suppressions"
     - "kn-acc:api/tests/endpoints/admin-campaigns.spec.ts › Endpoint index: campaigns › POST /api/admin/campaigns/suppressions"
   notes: |
-    planned: slice p6/12
+    planned: slice p6/08
 
 - id: analytics.reports
   name: "Reports: define, run, export (CSV/PDF)"
@@ -6557,7 +6551,7 @@
     - "kn-acc:api/tests/endpoints/config-environments.spec.ts › Endpoint index: environments › POST /api/environments/{envId}/refresh"
   notes: |
     finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security — not auto-merged.
-    planned: slice p6/07
+    planned: slice p6/03
 
 - id: environments.snapshots-diff
   name: "Environment snapshots, diff and test"
@@ -6654,7 +6648,7 @@
     - "kn-acc:ui/tests/admin/bulk-ops/bulk-jobs.spec.ts"
   notes: |
     Writes gated on MANAGE_DATA bypass per-record Cerbos and write-FLS.
-    planned: slice p6/13
+    planned: slice p6/09
 
 - id: dataops.csv-import
   name: "CSV import into a collection"
@@ -6783,7 +6777,7 @@
     - "kn-acc:api/tests/endpoints/config-api-specs.spec.ts › Endpoint index: API specs › POST /api/api-specs/validate"
   notes: |
     planned: api/ — API spec import, validate and browse operations
-    planned: slice p6/14
+    planned: slice p6/10
 
 - id: external-data.materialize
   name: "Materialize collections from OpenAPI operations"
@@ -6819,7 +6813,7 @@
   tests: []
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
-    planned: slice p6/14
+    planned: slice p6/10
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"
