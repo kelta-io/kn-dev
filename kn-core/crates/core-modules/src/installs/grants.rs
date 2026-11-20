@@ -961,6 +961,7 @@ mod tests {
                 "MANAGE_CREDENTIALS",
                 "MANAGE_DELEGATED_ADMINS",
                 "MANAGE_MODULES",
+                "MANAGE_SANDBOXES",
                 "MANAGE_TENANTS",
                 "MANAGE_USERS",
                 "MODIFY_ALL_DATA",

@@ -82,10 +82,10 @@ const MANIFEST_MODULE_ROUTES: &str = "SELECT r.module_id, m.status, r.route_key,
 const TENANT_PAGE: &str = "SELECT id, slug, name, edition, status, parent_tenant_id, \
      (extract(epoch FROM created_at) * 1000000)::bigint, (extract(epoch FROM updated_at) * 1000000)::bigint \
      FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2) \
-     ORDER BY slug LIMIT $3 OFFSET $4";
+     AND ($5::uuid IS NULL OR parent_tenant_id = $5) ORDER BY slug LIMIT $3 OFFSET $4";
 
-const TENANT_COUNT: &str =
-    "SELECT count(*) FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2)";
+const TENANT_COUNT: &str = "SELECT count(*) FROM tenant WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR slug = $2) \
+     AND ($3::uuid IS NULL OR parent_tenant_id = $3)";
 
 const TENANT_ONE: &str = "SELECT id, slug, name, edition, status, parent_tenant_id, \
      (extract(epoch FROM created_at) * 1000000)::bigint, (extract(epoch FROM updated_at) * 1000000)::bigint \
@@ -103,11 +103,11 @@ pub struct AuthzState {
     )>,
     pub(crate) auth: Authenticator,
     pub(crate) authorization: Option<Arc<crate::runtime::TenantAuthorization>>,
-    grants: Grants,
-    provisioner: Provisioner,
+    pub(crate) grants: Grants,
+    pub(crate) provisioner: Provisioner,
     pub(crate) pipeline: Pipeline,
     pub(crate) db: Db,
-    tenants: TenantRegistry,
+    pub(crate) tenants: TenantRegistry,
     pub(crate) settings: Settings,
     dispatcher: ConfigDispatcher,
     pub(crate) config_types: crate::config_api::TypesCell,
@@ -397,6 +397,46 @@ where
             "/{slug}/api/admin/audit-events/{id}",
             &NONE,
             enveloped(crate::audit_log::get),
+        )
+        .get_api(
+            "/{slug}/api/admin/sandboxes",
+            &core_api::routes::LIST,
+            enveloped(crate::sandboxes::list),
+        )
+        .post_api(
+            "/{slug}/api/admin/sandboxes",
+            &NONE,
+            enveloped(crate::sandboxes::create),
+        )
+        .get_api(
+            "/{slug}/api/admin/sandboxes/{id}",
+            &core_api::routes::GET,
+            enveloped(crate::sandboxes::get),
+        )
+        .patch_api(
+            "/{slug}/api/admin/sandboxes/{id}",
+            &NONE,
+            enveloped(crate::sandboxes::update),
+        )
+        .delete_api(
+            "/{slug}/api/admin/sandboxes/{id}",
+            &NONE,
+            enveloped(crate::sandboxes::delete),
+        )
+        .post_api(
+            "/{slug}/api/admin/sandboxes/{id}/refresh-plans",
+            &NONE,
+            enveloped(crate::sandboxes::refresh_plan),
+        )
+        .post_api(
+            "/{slug}/api/admin/sandboxes/{id}/refreshes",
+            &NONE,
+            enveloped(crate::sandboxes::refresh),
+        )
+        .post_api(
+            "/{slug}/api/admin/sandboxes/{id}/archives",
+            &NONE,
+            enveloped(crate::sandboxes::archive),
         )
         .get_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(list_grants))
         .post_api("/{slug}/api/admin/platform-admins", &NONE, enveloped(create_grant))
@@ -1000,25 +1040,33 @@ pub fn page(query: &QueryParams, default: u64, max: u64) -> Page {
 
 /// The filters `GET /api/admin/tenants` serves: `filter[status][eq]` and `filter[slug][eq]`
 /// (`[eq]` may be left out); any other is `400` (spec p2/40 R4).
-fn tenant_filters(query: &QueryParams) -> Result<(Option<String>, Option<String>), ApiError> {
-    let (mut status, mut slug) = (None, None);
+/// The tenant list's filters: `status`, `slug` and, kn-dev spec p6/03 C17, `parentTenantId`.
+type TenantFilters = (Option<String>, Option<String>, Option<Uuid>);
+
+fn tenant_filters(query: &QueryParams) -> Result<TenantFilters, ApiError> {
+    let (mut status, mut slug, mut parent) = (None, None, None);
+    let refused = |name: &str, detail: &str| {
+        ApiError::from(
+            kn_jsonapi::ErrorObject::new(StatusCode::BAD_REQUEST, kn_jsonapi::INVALID_QUERY, detail)
+                .with_source(kn_jsonapi::Source::Parameter(format!("filter{name}"))),
+        )
+    };
     for (name, value) in query.filters() {
         match name {
             "[status][eq]" | "[status]" => status = Some(value.to_owned()),
             "[slug][eq]" | "[slug]" => slug = Some(value.to_owned()),
+            "[parentTenantId][eq]" | "[parentTenantId]" => {
+                parent = Some(Uuid::parse_str(value).map_err(|_| refused(name, "parentTenantId is not a uuid"))?);
+            }
             _ => {
-                return Err(ApiError::from(
-                    kn_jsonapi::ErrorObject::new(
-                        StatusCode::BAD_REQUEST,
-                        kn_jsonapi::INVALID_QUERY,
-                        "Only filter[status][eq] and filter[slug][eq] are supported",
-                    )
-                    .with_source(kn_jsonapi::Source::Parameter(format!("filter{name}"))),
+                return Err(refused(
+                    name,
+                    "Only filter[status][eq], filter[slug][eq] and filter[parentTenantId][eq] are supported",
                 ));
             }
         }
     }
-    Ok((status, slug))
+    Ok((status, slug, parent))
 }
 
 async fn list_tenants(
@@ -1027,7 +1075,7 @@ async fn list_tenants(
     Path(slug): Path<String>,
     query: QueryParams,
 ) -> Result<Response, ApiError> {
-    let (status, slug_filter) = tenant_filters(&query)?;
+    let (status, slug_filter, parent) = tenant_filters(&query)?;
     state.platform_admin(&head).await?;
     let platform = state.settings.platform();
     let page = page(
@@ -1040,6 +1088,7 @@ async fn list_tenants(
     let total: i64 = sqlx::query_scalar(TENANT_COUNT)
         .bind(status.as_deref())
         .bind(slug_filter.as_deref())
+        .bind(parent)
         .fetch_one(tx.conn())
         .await?;
     let total = u64::try_from(total).unwrap_or(0);
@@ -1051,6 +1100,7 @@ async fn list_tenants(
             .bind(slug_filter.as_deref())
             .bind(i64::try_from(page.size).unwrap_or(i64::MAX))
             .bind(i64::try_from(offset).unwrap_or(i64::MAX))
+            .bind(parent)
             .fetch_all(tx.conn())
             .await?
     };
@@ -1116,7 +1166,7 @@ fn optional_text(attributes: &Map<String, Value>, name: &str) -> Option<String> 
 
 // Source-only invariant, not a reusable protected-target authorization. All source effects
 // finish first; no later security mutation may occur before receipt/outbox commit.
-async fn require_unprotected_creation_source(
+pub(crate) async fn require_unprotected_creation_source(
     tx: &mut kn_db::PlatformTx<'_>,
     tenant: TenantId,
     user: Uuid,
@@ -1366,6 +1416,11 @@ async fn update_tenant(
                 .map_err(|e| ApiError::from(core_metadata::audit::refused(e)))?,
         );
     }
+    if target.is_some() {
+        // Kn-dev spec p6/03 C5: a parent's status change re-decides its sandboxes' routability
+        // everywhere, through one derived `ConfigChanged` per sandbox; nothing of theirs is written.
+        audit_pending.extend(sandboxes_changed(&state, prepared.platform(), uuid, caller.principal.user_id).await?);
+    }
     let mut tx = prepared.narrow().await?;
     let request = Request::platform_admin(&actor, None, caller.client.as_ref());
     let mut written = match state
@@ -1395,6 +1450,48 @@ async fn update_tenant(
         .await?
         .ok_or_else(|| tenant_not_found(&id))?;
     Ok(document(StatusCode::OK, json!({ "data": resource })))
+}
+
+/// Kn-dev spec p6/03 C5: one `ConfigChanged` `updated` on `kn.config.tenants.changed.<sandbox id>`
+/// for each sandbox of `parent`, in the parent's status write.
+pub(crate) async fn sandboxes_changed(
+    state: &AuthzState,
+    tx: &mut kn_db::PlatformTx<'_>,
+    parent: Uuid,
+    user: Uuid,
+) -> Result<Vec<kn_outbox::PendingReceipt>, ApiError> {
+    let sandboxes: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM tenant WHERE parent_tenant_id = $1 ORDER BY id")
+        .bind(parent)
+        .fetch_all(tx.conn())
+        .await?;
+    let context = kn_nats::EventContext {
+        correlation_id: None,
+        user_id: Some(user),
+    };
+    let mut pending = Vec::with_capacity(sandboxes.len());
+    for sandbox in sandboxes {
+        let tenant = TenantId::from_uuid(sandbox).map_err(|e| ApiError::internal(&e))?;
+        let changed = core_events::ConfigChanged {
+            collection: TENANTS.to_owned(),
+            record_id: sandbox,
+            change: core_events::ConfigChange::Updated,
+            version: None,
+            changed_fields: Vec::new(),
+            parents: std::collections::BTreeMap::new(),
+        };
+        pending.push(
+            core_events::emit_platform_config_changed(
+                state.pipeline.emitter(),
+                tx,
+                kn_outbox::EventScope::Tenant(tenant),
+                &context,
+                changed,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?,
+        );
+    }
+    Ok(pending)
 }
 
 /// A grant resource with its `links.self`.

@@ -188,12 +188,42 @@ pub struct TenantDoc {
     pub status: String,
     /// When `status` last changed (spec 09b X17).
     pub status_changed_at: Timestamp,
+    /// The parent of a sandbox (kn-dev spec p6/03), `None` for every other tenant.
+    #[serde(default)]
+    pub parent_tenant_id: Option<Uuid>,
+    /// The parent's status as the reader last saw it: set by the registry and the tenant sweep
+    /// ([`TenantDoc::with_parent`]), never read from core's document. Unset reads as a missing
+    /// parent, so a sandbox fails closed.
+    #[serde(skip)]
+    pub parent_status: Option<String>,
 }
 
 impl TenantDoc {
-    /// Whether it answers requests (only `ACTIVE`).
+    /// Whether it answers requests: kn-sdk-rust's one rule (kn-dev spec p6/03 C5), its own status
+    /// `ACTIVE` and, for a sandbox, its parent's too.
     pub fn is_routable(&self) -> bool {
-        self.status == "ACTIVE"
+        let status = |text: &str| text.parse::<kn_service::TenantStatus>().ok();
+        let Some(own) = status(&self.status) else {
+            return false;
+        };
+        let parent = match (self.parent_tenant_id, self.parent_status.as_deref()) {
+            (None, _) => kn_service::tenancy::Parent::None,
+            (Some(_), Some(text)) => status(text).map_or(
+                kn_service::tenancy::Parent::Missing,
+                kn_service::tenancy::Parent::Present,
+            ),
+            (Some(_), None) => kn_service::tenancy::Parent::Missing,
+        };
+        kn_service::tenancy::routable(own, parent)
+    }
+
+    /// This document with its parent's status from `parent` (`None`: not found).
+    #[must_use]
+    pub fn with_parent(mut self, parent: Option<&TenantDoc>) -> Self {
+        self.parent_status = parent
+            .filter(|p| Some(p.id) == self.parent_tenant_id)
+            .map(|p| p.status.clone());
+        self
     }
 }
 

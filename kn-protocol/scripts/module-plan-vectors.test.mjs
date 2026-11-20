@@ -18,6 +18,7 @@ addFormats(ajv)
 for (const file of [
   'schemas/module/manifest.v2.schema.json',
   'schemas/config/bundle.v1.schema.json',
+  'schemas/config/sandbox.v1.schema.json',
   'schemas/config/config-plan.v1.schema.json',
   'schemas/modules/tenant-module.v1.schema.json',
   'schemas/modules/tenant-module-plan.v1.schema.json',

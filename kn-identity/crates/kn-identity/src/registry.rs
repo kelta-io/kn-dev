@@ -35,6 +35,12 @@ impl Snapshot {
     fn remove(&mut self, id: Uuid) {
         self.by_id.remove(&id);
     }
+
+    /// `tenant` with its parent's status from this snapshot (kn-dev spec p6/03 C5).
+    fn resolved(&self, tenant: &TenantDoc) -> TenantDoc {
+        let parent = tenant.parent_tenant_id.and_then(|id| self.by_id.get(&id));
+        tenant.clone().with_parent(parent)
+    }
 }
 
 /// The registry.
@@ -127,26 +133,38 @@ impl Tenants {
 
     /// The tenant with `slug`, whatever its status.
     pub fn by_slug(&self, slug: &str) -> Option<TenantDoc> {
-        self.snapshot()?.by_id.values().find(|t| t.slug == slug).cloned()
+        let snapshot = self.snapshot()?;
+        snapshot
+            .by_id
+            .values()
+            .find(|t| t.slug == slug)
+            .map(|t| snapshot.resolved(t))
     }
 
     /// The tenant `id`, whatever its status.
     pub fn by_id(&self, id: Uuid) -> Option<TenantDoc> {
-        self.snapshot()?.by_id.get(&id).cloned()
+        let snapshot = self.snapshot()?;
+        snapshot.by_id.get(&id).map(|t| snapshot.resolved(t))
     }
 
     /// Every tenant of the registry, whatever its status (the gap sweep, spec 09b → Missed
     /// events).
     pub fn all(&self) -> Vec<TenantDoc> {
         self.snapshot()
-            .map(|s| s.by_id.values().cloned().collect())
+            .map(|s| s.by_id.values().map(|t| s.resolved(t)).collect())
             .unwrap_or_default()
     }
 
     /// Every routable tenant (the claim-link sweep).
     pub fn routable(&self) -> Vec<TenantDoc> {
         self.snapshot()
-            .map(|s| s.by_id.values().filter(|t| t.is_routable()).cloned().collect())
+            .map(|s| {
+                s.by_id
+                    .values()
+                    .map(|t| s.resolved(t))
+                    .filter(TenantDoc::is_routable)
+                    .collect()
+            })
             .unwrap_or_default()
     }
 }
@@ -205,5 +223,31 @@ pub(crate) mod tests {
         assert!(tenants.by_id(other).is_none());
         tenants.apply(&reloaded_delivery()).await.unwrap();
         assert!(tenants.by_slug("beta").is_some());
+    }
+
+    /// Kn-dev spec p6/03 C5: a sandbox answers only while its parent does, read from this
+    /// registry.
+    #[tokio::test]
+    async fn a_sandbox_follows_its_parent() {
+        let core = Arc::new(StubCore::default());
+        let parent = core.add_tenant("acme");
+        let sandbox = core.add_tenant("acme--dev");
+        core.set_parent(sandbox, parent);
+        let tenants = Tenants::new(core.clone());
+        tenants.load().await.unwrap();
+        assert!(tenants.by_slug("acme--dev").unwrap().is_routable());
+        core.set_status(parent, "SUSPENDED");
+        let delivery = config_delivery(
+            TENANTS,
+            Some(TenantId::from_uuid(parent).unwrap()),
+            parent,
+            ConfigChange::Updated,
+        );
+        tenants.apply(&delivery).await.unwrap();
+        assert!(!tenants.by_id(sandbox).unwrap().is_routable());
+        assert!(tenants.routable().iter().all(|t| t.id != sandbox));
+        // A document read on its own knows no parent: it fails closed.
+        let alone = tenants.by_id(sandbox).unwrap().with_parent(None);
+        assert!(!alone.is_routable());
     }
 }

@@ -65,6 +65,7 @@ mod run_identity;
 pub mod run_scope;
 pub mod runtime;
 pub mod safe_mode;
+pub mod sandboxes;
 pub mod service_grants;
 pub mod slots;
 pub mod snapshot;

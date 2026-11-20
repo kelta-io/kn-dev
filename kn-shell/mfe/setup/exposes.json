@@ -289,6 +289,11 @@
     "entry": "src/blocks/index.ts",
     "export": "configGitBlock"
   },
+  "kn.sandboxes": {
+    "kind": "block",
+    "entry": "src/blocks/index.ts",
+    "export": "sandboxesBlock"
+  },
   "kn.email-test-send": {
     "kind": "block",
     "entry": "src/blocks/index.ts",

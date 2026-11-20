@@ -656,6 +656,120 @@
     {
       "server": "/{tenantSlug}",
       "method": "GET",
+      "path": "/api/admin/sandboxes",
+      "operationId": "listSandboxes",
+      "caller": "admin",
+      "body": false,
+      "families": [
+        "filter",
+        "page"
+      ],
+      "familyParameters": [
+        "filter[status][eq]",
+        "page[number]",
+        "page[size]"
+      ],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/sandboxes.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/sandboxes",
+      "operationId": "createSandbox",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 201,
+      "file": "openapi/core/sandboxes.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
+      "path": "/api/admin/sandboxes/{id}",
+      "operationId": "getSandbox",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/sandboxes.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "PATCH",
+      "path": "/api/admin/sandboxes/{id}",
+      "operationId": "updateSandbox",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/sandboxes.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "DELETE",
+      "path": "/api/admin/sandboxes/{id}",
+      "operationId": "deleteSandbox",
+      "caller": "admin",
+      "body": false,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": null,
+      "file": "openapi/core/sandboxes.yaml"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/sandboxes/{id}/archives",
+      "operationId": "archiveSandbox",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 202,
+      "file": "openapi/core/sandboxes.yaml",
+      "noLocation": "an archive is the row's status change"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/sandboxes/{id}/refresh-plans",
+      "operationId": "planSandboxRefresh",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/sandboxes.yaml",
+      "noLocation": "a plan is not stored"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "POST",
+      "path": "/api/admin/sandboxes/{id}/refreshes",
+      "operationId": "refreshSandbox",
+      "caller": "admin",
+      "body": true,
+      "families": [],
+      "familyParameters": [],
+      "parameters": [],
+      "success": 200,
+      "file": "openapi/core/sandboxes.yaml",
+      "noLocation": "the answer is the sandbox's apply log row, read in the sandbox"
+    },
+    {
+      "server": "/{tenantSlug}",
+      "method": "GET",
       "path": "/api/admin/search-indexes",
       "operationId": "listSearchIndexes",
       "caller": "admin",
@@ -816,6 +930,7 @@
         "page"
       ],
       "familyParameters": [
+        "filter[parentTenantId][eq]",
         "filter[slug][eq]",
         "filter[status][eq]",
         "page[number]",

@@ -671,6 +671,11 @@ impl FakeCore {
     }
 
     pub fn add_tenant(&self, slug: &str, status: &str) -> Uuid {
+        self.add_tenant_under(slug, status, None)
+    }
+
+    /// A tenant with `parent` as its parent (kn-dev spec p6/03: a sandbox).
+    pub fn add_tenant_under(&self, slug: &str, status: &str, parent: Option<Uuid>) -> Uuid {
         let id = Uuid::now_v7();
         self.state().tenants.insert(
             id,
@@ -679,6 +684,7 @@ impl FakeCore {
                 slug: slug.to_owned(),
                 status: status.to_owned(),
                 status_changed_at: Timestamp::UNIX_EPOCH,
+                parent_tenant_id: parent,
             },
         );
         id

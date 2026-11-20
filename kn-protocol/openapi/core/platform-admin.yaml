@@ -70,6 +70,13 @@ paths:
         required: false
         schema:
           type: string
+      - name: filter[parentTenantId][eq]
+        in: query
+        required: false
+        description: A parent's sandboxes (kn-dev spec p6/03 C17).
+        schema:
+          type: string
+          format: uuid
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
       responses:
@@ -106,7 +113,7 @@ paths:
 
         path segment the edge serves plus the setting `tenancy.reserved-slugs` (`400` `reserved`,
 
-        C6). A blank `edition` takes `tenancy.default-tier`. The tenant is `ACTIVE` and its data
+        C6). A slug holding `--` is reserved for sandboxes (`400` `reserved`, kn-dev spec p6/03 C20). A blank `edition` takes `tenancy.default-tier`. The tenant is `ACTIVE` and its data
 
         schema name is `t_` plus the 32 hex digits of its id (C7). The core package is installed
 
@@ -263,7 +270,11 @@ paths:
 
         inserts the row in a `PlatformTx`, holding the lock until that commits. Emits the platform
 
-        event `kn.config.platform-admins.changed` and one `security` log line.
+        event `kn.config.platform-admins.changed` and one `security` log line. A grantee whose
+
+        tenant is a sandbox is `400 SANDBOX_USER` at `/data/attributes/granteeTenantId` (kn-dev
+
+        spec p6/03 C19).
 
         '
       requestBody:

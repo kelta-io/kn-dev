@@ -1,6 +1,5 @@
 ---
 source: crates/core-metadata/src/schema/tests.rs
-assertion_line: 71
 expression: to_canonical_pretty(schema)
 ---
 {
@@ -873,6 +872,10 @@ expression: to_canonical_pretty(schema)
             "x-kn-picklist": {
               "description": "Resolved ordered source options, restriction and optional dependency (p2/15).",
               "type": "object"
+            },
+            "x-kn-principal-email": {
+              "const": true,
+              "description": "The string is a user's email (kn-dev spec p6/03 C11): a sandbox's copy rebinds one that names no active user of the sandbox to the owner's sandbox user, and the plan lists it in `rebound`."
             },
             "x-kn-ref": {
               "$ref": "#/$defs/ref"

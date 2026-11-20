@@ -1525,6 +1525,73 @@ codes:
     detail: The bot challenge failed
     since: p5/11
     description: "kn-identity's headless routes (kn-dev spec p5/11 → Bot challenge): `botChallenge` is missing, malformed, not signed for this tenant, expired or already used. `source.pointer` is `/data/attributes/botChallenge`. One answer for every reason; the reason goes only to the coalesced `bot-challenge.failed` audit entry. Always required by `I/portal-signups`; by `I/sign-in-links` when `identity.bot-challenge.sign-in-links` is true."
+  - code: SANDBOX_OF_SANDBOX
+    status: 409
+    title: Conflict
+    detail: A sandbox cannot create a sandbox
+    since: p6/03
+    description: "`POST /api/admin/sandboxes` by a caller whose tenant is itself a sandbox (kn-dev spec p6/03 R4). Nothing is written."
+  - code: SANDBOX_BUSY
+    status: 409
+    title: Conflict
+    detail: The sandbox is being provisioned or archived
+    since: p6/03
+    description: "A refresh plan, a refresh or an archive of a sandbox whose row is `PROVISIONING` or `ARCHIVING` (kn-dev spec p6/03 → Refresh, Archive). Retry once the row is `ACTIVE` or `FAILED`."
+  - code: SANDBOX_ARCHIVED
+    status: 409
+    title: Conflict
+    detail: The sandbox is archived
+    since: p6/03
+    description: "A refresh plan, a refresh or an archive of an `ARCHIVED` sandbox; also a refresh whose sandbox tenant stopped being `ACTIVE` under the tenant guard (kn-dev spec p6/03 S5). Nothing is written."
+  - code: SANDBOX_NOT_PROVISIONED
+    status: 409
+    title: Conflict
+    detail: The sandbox tenant was never created
+    since: p6/03
+    description: "A refresh plan or a refresh of a `FAILED` sandbox whose provisioning never committed (kn-dev spec p6/03 → Lifecycle). It can only be archived."
+  - code: SANDBOX_OWNER_REQUIRED
+    status: 403
+    title: Forbidden
+    detail: Only the sandbox's owner may refresh it
+    since: p6/03
+    description: "A refresh plan or a refresh by a caller who is not the row's `requestedBy` (kn-dev spec p6/03 C6, Q3), another holder of `MANAGE_SANDBOXES` included. Nothing is read in the sandbox."
+  - code: SANDBOX_OWNER_INACTIVE
+    status: 403
+    title: Forbidden
+    detail: The owner's sandbox user is not active
+    since: p6/03
+    description: "A refresh plan or a refresh whose owner user in the sandbox (`adminUserId`) is not `ACTIVE` and `INTERNAL` there (kn-dev spec p6/03 → Owner). A sandbox admin reactivates it."
+  - code: SANDBOX_NEEDS_SESSION
+    status: 403
+    title: Forbidden
+    detail: Sandbox changes need a signed-in session
+    since: p6/03
+    description: "A `POST`, `PATCH` or `DELETE` under `/api/admin/sandboxes` by a caller whose `amr` is not `oidc`: a personal access token, a delegated, service or connected app's token (kn-dev spec p6/03 C7). Reads take a token."
+  - code: SANDBOX_REQUESTER_REVOKED
+    status: 403
+    title: Forbidden
+    detail: The requester may no longer manage sandboxes
+    since: p6/03
+    description: "A sandbox row's `failure.code` (kn-dev spec p6/03 → Create, provision step 1): the requester lost `MANAGE_SANDBOXES`, left `ACTIVE` or is no longer `INTERNAL` before the provision ran. Never an HTTP answer."
+  - code: SANDBOX_CHANGED_BEFORE_COPY
+    status: 409
+    title: Conflict
+    detail: The sandbox changed before its first copy
+    since: p6/03
+    description: "A sandbox row's `failure.code` (kn-dev spec p6/03 C12): the create's copy found the sandbox no longer pristine (an applied copy or a config change since the package install), so it did not consent for the owner. A refresh with the owner's consent does the copy. Never an HTTP answer."
+  - code: SANDBOX_USER
+    status: 400
+    title: Bad Request
+    detail: A sandbox user cannot hold a platform-admin grant
+    source: pointer
+    since: p6/03
+    description: "`POST /api/admin/platform-admins` for a grantee whose tenant has a parent (kn-dev spec p6/03 C19). Pointer `/data/attributes/granteeTenantId`."
+  - code: EXCLUDED_ITEM_IN_CASCADE
+    status: 409
+    title: Conflict
+    detail: A removal reaches an item the plan's scope excludes
+    since: p6/03
+    description: "A scoped `full` plan (kn-dev spec p6/03 C18, a sandbox refresh) whose delete or replace would remove an item of an excluded type or setting key with its cascade. `meta.dependants` lists the excluded items as `{type, key}`. Nothing is written."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1773,6 +1840,9 @@ constraints:
     since: p5/16
     description: "A module manifest's action with `direct: true` and `async` (`INVALID_MANIFEST`, kn-dev spec p5/16 C1): a direct call answers in one request. `meta.pointer` is `/actions/<n>/direct`."
 meta:
+  - key: conflicting
+    since: p6/03
+    description: "The sandbox a create's name conflicts with, as `{id, name, status}` (`unique` at `/data/attributes/name`, kn-dev spec p6/03 R7)."
   - key: backend
     since: p5/17
     description: "The telemetry backend a kn-observability failure came from: `traces`, `logs` or `metrics` (`TELEMETRY_UNAVAILABLE`, `TELEMETRY_QUERY_FAILED`, `TELEMETRY_ANSWER_TOO_LARGE`; kn-dev spec p5/17 C17, p5/18 C6)."

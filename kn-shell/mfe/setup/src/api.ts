@@ -61,3 +61,12 @@ export const MODULE_SETTINGS_FILE = 'module-settings.json';
 // kn-notify's email send and log (kn-dev spec p2/07; the relay page's test send, spec p5/12 C14).
 export const EMAIL_MESSAGES = 'email-messages';
 export const EMAIL_MESSAGES_PATH: `/api/${string}` = '/api/notify/email-messages';
+// Sandboxes (kn-dev spec p6/03 → Routes): the rows, and the three actions on one row.
+export const SANDBOXES = 'sandboxes';
+export const SANDBOXES_PATH: `/api/${string}` = '/api/admin/sandboxes';
+export const SANDBOX_REFRESH_PLANS = 'sandbox-refresh-plans';
+export const SANDBOX_REFRESHES = 'sandbox-refreshes';
+export const SANDBOX_ARCHIVES = 'sandbox-archives';
+/** One sandbox's action route: `refresh-plans`, `refreshes` or `archives`. */
+export const sandboxActionPath = (id: string, action: 'refresh-plans' | 'refreshes' | 'archives'): `/api/${string}` =>
+  `${SANDBOXES_PATH}/${encodeURIComponent(id)}/${action}`;

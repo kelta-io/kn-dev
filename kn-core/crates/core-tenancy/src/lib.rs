@@ -9,12 +9,15 @@
 //!   tenant, its core package and its first admin (C1).
 //! - [`reads`]: the tenant reads of `/internal/tenants` from the `tenant` table, never the
 //!   registry (finding 3).
+//! - [`sandboxes`]: a parent's sandbox rows and the typed capabilities a sandbox step takes
+//!   (kn-dev spec p6/03 → Isolation).
 
 pub mod lifecycle;
 pub mod provision;
 pub mod reads;
 pub mod registry;
 pub mod resources;
+pub mod sandboxes;
 
 pub use lifecycle::{InvalidTransition, check_transition};
 pub use provision::{NewTenant, ProvisionError, ProvisionedTenant, Provisioner, ReservedSegments};

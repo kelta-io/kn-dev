@@ -91,6 +91,10 @@ enum Purpose {
     OidcDiscovery,
     Federation,
     PortalSignup,
+    Sandboxes,
+    SandboxProvision,
+    SandboxLimits,
+    SandboxLifecycle,
     #[cfg(any(test, feature = "testing"))]
     Testing,
 }
@@ -166,6 +170,23 @@ const FEDERATION_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt")];
 /// and the verification its activation stamps.
 const PORTAL_SIGNUP_FIELDS: &[(&str, &str)] = &[("users", "emailVerifiedAt"), ("users", "signupPendingUntil")];
 
+/// The sandbox routes' and jobs' maintained fields of `sandboxes` (kn-dev spec p6/03 → The
+/// `sandboxes` collection): everything but `name`, `description` and `copyConfig`.
+const SANDBOX_FIELDS: &[(&str, &str)] = &[
+    ("sandboxes", "slug"),
+    ("sandboxes", "sandboxTenantId"),
+    ("sandboxes", "status"),
+    ("sandboxes", "failure"),
+    ("sandboxes", "requestedBy"),
+    ("sandboxes", "adminUserId"),
+    ("sandboxes", "lastAppliedAt"),
+    ("sandboxes", "lastApplyId"),
+    ("sandboxes", "archivedAt"),
+    ("sandboxes", "archivedBy"),
+    ("sandboxes", "runToken"),
+    ("sandboxes", "initiator"),
+];
+
 /// Discovery's maintained fields of `oidc-providers` (kn-dev spec p5/06 C4): the outcome and the
 /// endpoints of the current issuer's discovery document.
 pub const OIDC_DISCOVERY_FIELDS: &[(&str, &str)] = &[
@@ -235,6 +256,20 @@ impl PlatformWriter {
     /// it and anonymizes an expired one; it alone writes `signupPendingUntil`. Every other stage of
     /// the `users` pipeline runs.
     pub const PORTAL_SIGNUP: Self = Self(Purpose::PortalSignup);
+    /// The parent's `sandboxes` rows (kn-dev spec p6/03; kn-core's sandbox routes and their two
+    /// job handlers): the collection is read-only to the records API, so its every write is this
+    /// one. It runs the quota stage, so a create counts `quota.max-sandboxes` (C8).
+    pub const SANDBOXES: Self = Self(Purpose::Sandboxes);
+    /// A sandbox's provisioning transaction (kn-dev spec p6/03 → Isolation): the new tenant's row,
+    /// its package, its first admin and its inherited values, in the `PlatformTx` labelled
+    /// `sandbox-provision`. Only core-tenancy's `provision_sandbox` holds it.
+    pub const SANDBOX_PROVISION: Self = Self(Purpose::SandboxProvision);
+    /// A sandbox's tier and inherited setting values at a refresh (kn-dev spec p6/03 C4), in the
+    /// sandbox's `TenantTx`: `setting-values` of `sandboxInherit` definitions only.
+    pub const SANDBOX_LIMITS: Self = Self(Purpose::SandboxLimits);
+    /// A sandbox tenant's decommission at archive (kn-dev spec p6/03 → Archive): its status to
+    /// `DECOMMISSIONED` only.
+    pub const SANDBOX_LIFECYCLE: Self = Self(Purpose::SandboxLifecycle);
     /// A test's platform writes.
     #[cfg(any(test, feature = "testing"))]
     pub const TESTING: Self = Self(Purpose::Testing);
@@ -256,6 +291,10 @@ impl PlatformWriter {
             Purpose::OidcDiscovery => "oidc-discovery",
             Purpose::Federation => "federation",
             Purpose::PortalSignup => "portal-signup",
+            Purpose::Sandboxes => "sandboxes",
+            Purpose::SandboxProvision => "sandbox-provision",
+            Purpose::SandboxLimits => "sandbox-limits",
+            Purpose::SandboxLifecycle => "sandbox-lifecycle",
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => "testing",
         }
@@ -278,6 +317,10 @@ impl PlatformWriter {
             Purpose::OidcDiscovery => &Actor::Platform(Self::OIDC_DISCOVERY),
             Purpose::Federation => &Actor::Platform(Self::FEDERATION),
             Purpose::PortalSignup => &Actor::Platform(Self::PORTAL_SIGNUP),
+            Purpose::Sandboxes => &Actor::Platform(Self::SANDBOXES),
+            Purpose::SandboxProvision => &Actor::Platform(Self::SANDBOX_PROVISION),
+            Purpose::SandboxLimits => &Actor::Platform(Self::SANDBOX_LIMITS),
+            Purpose::SandboxLifecycle => &Actor::Platform(Self::SANDBOX_LIFECYCLE),
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => &Actor::Platform(Self::TESTING),
         }
@@ -300,6 +343,10 @@ impl PlatformWriter {
             Self::OIDC_DISCOVERY,
             Self::FEDERATION,
             Self::PORTAL_SIGNUP,
+            Self::SANDBOXES,
+            Self::SANDBOX_PROVISION,
+            Self::SANDBOX_LIMITS,
+            Self::SANDBOX_LIFECYCLE,
             #[cfg(any(test, feature = "testing"))]
             Self::TESTING,
         ]
@@ -323,7 +370,11 @@ impl PlatformWriter {
             | Purpose::ConnectedApps
             | Purpose::OidcDiscovery
             | Purpose::Federation
-            | Purpose::PortalSignup => false,
+            | Purpose::PortalSignup
+            | Purpose::Sandboxes
+            | Purpose::SandboxProvision
+            | Purpose::SandboxLimits
+            | Purpose::SandboxLifecycle => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -334,7 +385,7 @@ impl PlatformWriter {
     /// Every other platform writer is trusted past it. Exhaustive, as [`Self::runs_bindings`].
     pub fn runs_quota(self) -> bool {
         match self.0 {
-            Purpose::PortalSignup => true,
+            Purpose::PortalSignup | Purpose::Sandboxes => true,
             Purpose::Definitions
             | Purpose::GrantCleanup
             | Purpose::Bootstrap
@@ -347,7 +398,10 @@ impl PlatformWriter {
             | Purpose::NativeModule
             | Purpose::ConnectedApps
             | Purpose::OidcDiscovery
-            | Purpose::Federation => false,
+            | Purpose::Federation
+            | Purpose::SandboxProvision
+            | Purpose::SandboxLimits
+            | Purpose::SandboxLifecycle => false,
             #[cfg(any(test, feature = "testing"))]
             Purpose::Testing => false,
         }
@@ -371,6 +425,8 @@ impl PlatformWriter {
             // p5/03 C9); every other field it writes an admin writes too.
             Purpose::Federation => FEDERATION_FIELDS,
             Purpose::PortalSignup => PORTAL_SIGNUP_FIELDS,
+            Purpose::Sandboxes => SANDBOX_FIELDS,
+            Purpose::SandboxProvision | Purpose::SandboxLimits | Purpose::SandboxLifecycle => &[],
             // The converter's own validated set lands with it (Phase 7).
             Purpose::Converter => &[],
             #[cfg(any(test, feature = "testing"))]

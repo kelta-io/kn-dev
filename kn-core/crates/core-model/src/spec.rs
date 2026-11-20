@@ -584,6 +584,10 @@ pub struct FieldSpec {
     /// A defaults hook sets it: a tree that omits it keeps the stored value (spec p2/31 R12).
     #[serde(default, skip_serializing_if = "is_false")]
     pub filled: bool,
+    /// The value is a user's email (`x-kn-principal-email`, kn-dev spec p6/03 C11): a sandbox's
+    /// copy rebinds one that names no active user of the sandbox to the owner's.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub principal_email: bool,
     /// A change of this attribute changes access: a plan lists it and needs consent (spec p2/31
     /// R21; spec p3/05 C10). `true`, or only a change to or from the values `when` names (spec
     /// p3/14 C1).
@@ -704,6 +708,7 @@ impl FieldSpec {
             sidecar: None,
             replace_on_change: false,
             filled: false,
+            principal_email: false,
             access: Access::Always(false),
         }
     }

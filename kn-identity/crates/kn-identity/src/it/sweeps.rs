@@ -202,6 +202,27 @@ async fn tenant_sweep_is_idempotent(pool: PgPoolOptions, connect: PgConnectOptio
     );
 }
 
+/// Kn-dev spec p6/03 C5: the stack's tenant is a sandbox; its parent's suspension alone (core's
+/// derived change names the sandbox) ends the sandbox's grants and sessions, with no write to the
+/// sandbox's own status.
+#[sqlx::test(migrations = false)]
+async fn a_parent_suspension_ends_the_sandbox_sessions(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let s = stack(pool, connect).await;
+    let parent = s.h.core.add_tenant("parent");
+    s.h.core.set_parent(s.tenant, parent);
+    let ada = signed_in(&s, "ada@example.test").await;
+    // The parent is ACTIVE: the sandbox's derived change ends nothing new.
+    assert_eq!(on_tenant(&s).await, Handled::Done);
+    assert_eq!(s.live_grants(ada.user.user_id).await, 1);
+    assert!(s.has_session(&ada.key).await);
+
+    s.h.core.set_status(parent, "SUSPENDED");
+    assert_eq!(on_tenant(&s).await, Handled::Done);
+    assert_eq!(s.live_grants(ada.user.user_id).await, 0);
+    assert_eq!(s.revoke_reasons(ada.user.user_id).await, ["tenant-inactive"]);
+    assert!(!s.has_session(&ada.key).await);
+}
+
 /// C13: a `reloaded` delivery of `kn.config.tenants.>` runs the tenant part of the sweep, here
 /// through the tenant-sweep task on NATS.
 #[sqlx::test(migrations = false)]

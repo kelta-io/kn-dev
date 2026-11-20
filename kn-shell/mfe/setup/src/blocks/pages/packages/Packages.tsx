@@ -41,7 +41,8 @@ import {
 } from '@kn/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useId, useState } from 'react';
-import { type ApplyBlock, applyBlock, type PackagePlan, type PlanStep, readApply, readPlan } from './model.ts';
+import { type ApplyBlock, applyBlock, type PackagePlan, readApply, readPlan } from './model.ts';
+import { PlanView } from './PlanView.tsx';
 
 const PLANS: `/api/${string}` = '/api/admin/config/plans';
 const APPLIES: `/api/${string}` = '/api/admin/config/applies';
@@ -63,66 +64,6 @@ const BLOCK_MESSAGE: Readonly<Record<Exclude<ApplyBlock, null>, string>> = {
   empty: 'core.packages.applyEmpty',
   tick: 'core.packages.applyTick',
 };
-
-function StepList({ steps, testId }: { readonly steps: readonly PlanStep[]; readonly testId: string }): ReactNode {
-  return (
-    <ul data-testid={testId} className="flex flex-col gap-1 text-sm">
-      {steps.map((step) => (
-        <li key={`${step.type} ${step.key}`} data-testid={`${testId}-${step.type}-${step.key}`}>
-          <Badge tone={step.destructive ? 'danger' : 'neutral'}>{step.action}</Badge> {step.type} {step.key}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function PlanView({ plan }: { readonly plan: PackagePlan }): ReactNode {
-  const t = useT();
-  return (
-    <div data-testid="packages-plan" className="flex flex-col gap-4">
-      {plan.bundle === null ? null : (
-        <p data-testid="packages-plan-bundle" className="text-sm">
-          {t('core.packages.planBundle', {
-            name: plan.bundle.name,
-            version: plan.bundle.version,
-            installed: plan.bundle.installedVersion ?? t('core.packages.notInstalled'),
-          })}{' '}
-          {t('core.packages.planSeed', {
-            create: plan.bundle.seed.create,
-            keep: plan.bundle.seed.keep,
-            keepDeleted: plan.bundle.seed.keepDeleted,
-          })}
-        </p>
-      )}
-      {plan.empty ? <p data-testid="packages-plan-empty">{t('core.packages.planEmpty')}</p> : null}
-      {plan.destructive.length === 0 ? null : (
-        <Section title={t('core.packages.destructive')}>
-          <StepList steps={plan.destructive} testId="packages-destructive" />
-        </Section>
-      )}
-      {plan.conflicts.length === 0 ? null : (
-        <Section title={t('core.packages.conflicts')}>
-          <StepList steps={plan.conflicts} testId="packages-conflicts" />
-        </Section>
-      )}
-      {plan.steps.length === 0 ? null : (
-        <Section title={t('core.packages.steps')}>
-          <StepList steps={plan.steps} testId="packages-steps" />
-        </Section>
-      )}
-      {[...plan.blocked, ...plan.unwritable].length === 0 ? null : (
-        <ul data-testid="packages-blocked" className="flex flex-col gap-1 text-danger text-sm">
-          {plan.blocked.map((ref) => (
-            <li key={`b ${ref}`}>{t('core.packages.blockedItem', { item: ref })}</li>
-          ))}
-          {plan.unwritable.map((ref) => (
-            <li key={`u ${ref}`}>{t('core.packages.unwritableItem', { item: ref })}</li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 function History(): ReactNode {
   const t = useT();
@@ -360,7 +301,9 @@ export function Packages({ props }: ViewComponentProps): ReactNode {
                 : detailOf(plan.error, t('core.packages.planFailed'))}
             </ErrorMessage>
           ) : null}
-          {planned === null ? null : <PlanView plan={planned.plan} />}
+          {planned === null ? null : (
+            <PlanView plan={planned.plan} prefix="packages" emptyMessage={t('core.packages.planEmpty')} />
+          )}
           {planned !== null && planned.plan.destructive.length > 0 ? (
             <div className="flex items-center gap-2">
               <Checkbox
