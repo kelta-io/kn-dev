@@ -9,7 +9,8 @@ kn-telehealth is not planned (Craig, 2026-11-19; → Rows moved out). Each remai
 rows: their rows are `later` drafts (→ Where the other modules live). This plan maps those rows
 to slices too, and each of those slices waits for Q1.
 
-**Status (2026-11-19):** ⚪ Draft, for Craig's review. No slice has a spec. Legend of the Spec
+**Status (2026-11-19):** ⚪ Slice list approved by Craig (2026-11-19). Q2–Q4 are decided as
+recommended (→ Decisions); Q1 is open. Specs are being written for wave 1 (01, 02, 03). Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 **Scope.** Today's tenant-module jobs, each with the simplest design that does the job:
@@ -321,4 +322,11 @@ this plan.
 - **kn-telehealth is not planned** (Craig, 2026-11-19: "lets skip telehealth"). Its six rows are
   `drop` (→ Rows moved out).
 
-Q1–Q4 wait for Craig's review.
+- **Q2, Q3 and Q4 are decided as recommended** (Craig, 2026-11-19: "Yes, as recommended"):
+  - Q2: SCIM gets no Phase 6 slice. Its rows stay `later`.
+  - Q3: each module's gate group runs alone, twice in a row on both topologies, on a
+    distribution whose Phase 5 gate passed. The Phase 5 budget applies: up to 3 diagnostic
+    runs, then the pair; ask before more.
+  - Q4: slice 02 sends email only. Push and SMS join later, as kn-notify slices.
+
+Q1 (which tenants move first and which modules they use) waits for Craig.
