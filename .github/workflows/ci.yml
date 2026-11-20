@@ -1053,13 +1053,13 @@ jobs:
       always() && github.ref == 'refs/heads/main' && github.event_name == 'push'
       && needs.changes.outputs.everything != 'true' && needs.images.result != 'failure'
     runs-on: kelta-small
-    timeout-minutes: 15
+    timeout-minutes: 80
     permissions:
       contents: read
       packages: write
     steps:
       - name: Previous :<commit> gets this commit's tag too (D8)
-        timeout-minutes: 10
+        timeout-minutes: 75
         env:
           KEPT: ${{ needs.changes.outputs.images_kept }}
           OWNER: ${{ github.repository_owner }}
@@ -1071,9 +1071,19 @@ jobs:
           set -euo pipefail
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          # The previous main commit's run may still be building or re-tagging its images: main
+          # runs are not serialized. Wait for its tag (up to 70 minutes) before calling it missing.
+          deadline=$(( $(date +%s) + 70 * 60 ))
           for image in $(printf '%s' "$KEPT" | jq -r 'keys[]'); do
             ref="ghcr.io/$OWNER/$image"
             reason=$(printf '%s' "$KEPT" | jq -r --arg i "$image" '.[$i]')
+            if [ -z "$IMAGE_TAG_PREFIX" ]; then
+              until docker buildx imagetools inspect "$ref:$BEFORE" > /dev/null 2>&1 \
+                || [ "$(date +%s)" -ge "$deadline" ]; do
+                echo "$image: waiting for :$BEFORE from the previous main run."
+                sleep 30
+              done
+            fi
             if docker buildx imagetools create -t "$ref:$IMAGE_TAG_PREFIX$SHA" "$ref:$IMAGE_TAG_PREFIX$BEFORE"; then
               echo "$image: $reason; :$IMAGE_TAG_PREFIX$BEFORE re-tagged." | tee -a "$GITHUB_STEP_SUMMARY"
             elif [ -n "$IMAGE_TAG_PREFIX" ]; then
