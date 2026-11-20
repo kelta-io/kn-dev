@@ -206,6 +206,18 @@ fn rules_by_source() {
             pointer: "/provides/0/operations/0/runtime".into()
         }]
     );
+    // Kn-dev spec p6/04 C6: `recordAccess` is a distribution module's alone.
+    let mut document = base("platform");
+    document["recordAccess"] = json!(true);
+    assert!(problems(&document, Source::Seed).is_empty());
+    for source in [Source::Registered, Source::Fetched] {
+        assert!(
+            problems(&document, source).contains(&Problem::RuntimeNotAllowed {
+                pointer: "/recordAccess".into()
+            }),
+            "{source:?}"
+        );
+    }
     // The typed manifest keeps the tier and the members its rules read.
     let manifest = check(&bytes(&base("platform")), Source::Registered).unwrap();
     assert_eq!(manifest.tier, Tier::Platform);

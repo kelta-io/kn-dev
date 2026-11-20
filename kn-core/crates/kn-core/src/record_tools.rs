@@ -198,6 +198,127 @@ pub(crate) async fn principal_read(
     Ok(answer.document.unwrap_or(Value::Null))
 }
 
+/// What a record-access check asks of each record (kn-dev spec p6/04 C6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RecordAccess {
+    /// The decision of a `GET /{collection}/{id}`.
+    Read,
+    /// The decision of an empty `PATCH /{collection}/{id}`: read, then the update admission.
+    Update,
+}
+
+/// **The record-access decision** of kn-dev spec p6/04 C6: for each of `ids`, whether
+/// `principal` (a user of `tenant`, or an install's service principal) would be admitted by a
+/// `GET` (`Read`) or an empty `PATCH` (`Update`) of that record of `collection`: the collection
+/// grants, owner scope (spec p2/25) and row predicates (spec p2/14), through the steps the
+/// credential test admits with (`core_api::records::admit_update`). One `TenantTx` of the tenant,
+/// rolled back: nothing is written. A record that does not exist, an id that is not a UUID and a
+/// record the principal cannot read all answer `false`, so they are never told apart; an
+/// unknown collection or one the principal may not read answers `false` for every id.
+///
+/// # Errors
+/// `401` when the tenant answers no requests or the principal is no active user of it; the
+/// gate's `503` while authorization has not converged; a database error.
+pub(crate) async fn principal_record_access(
+    records: &RecordsState<RecordGate>,
+    tenant: kn_db::TenantId,
+    principal: Uuid,
+    collection: &str,
+    ids: &[String],
+    access: RecordAccess,
+) -> Result<Vec<bool>, ApiError> {
+    use core_api::records::Gate as _;
+    use core_api::records::Operation;
+    use core_query::Fresh;
+
+    let gate = records.gate();
+    let Some(identity) = gate.run_identity(tenant, principal, None) else {
+        return Err(ApiError::unauthorized());
+    };
+    gate.ready(&identity).await?;
+    let scope = gate.scope(&identity);
+    let mut tx = records
+        .db()
+        .begin_tenant(&scope)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let caller = gate.caller(&identity, &mut tx).await?;
+    let engine = records
+        .engine()
+        .with_user_authorization(gate.authorization(&identity, &caller));
+    let mut answers = vec![false; ids.len()];
+    let Ok(resolved) = engine.resolve(&mut tx, collection, Fresh::Registry).await else {
+        tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+        return Ok(answers);
+    };
+    let collection = resolved.collection.clone();
+    let Ok(read) = gate.access(&caller, &mut tx, &collection, Operation::Read).await else {
+        tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+        return Ok(answers);
+    };
+    for (id, answer) in ids.iter().zip(answers.iter_mut()) {
+        // A display-field lookup never stands in for an id.
+        if Uuid::parse_str(id).is_err() {
+            continue;
+        }
+        let savepoint = tx.savepoint().await.map_err(|e| ApiError::internal(&e))?;
+        let readable = engine.get(&mut tx, &collection, id, &read).await.is_ok();
+        *answer = match access {
+            RecordAccess::Read => readable,
+            RecordAccess::Update => {
+                readable
+                    && entry::admit_update(gate, &engine, &mut tx, &caller, &collection, id, None, None)
+                        .await
+                        .is_ok()
+            }
+        };
+        tx.rollback_to_savepoint(savepoint)
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+    }
+    tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+    Ok(answers)
+}
+
+/// Whether `collection` exists in the tenant of `scope` and, when it does, whether each of `ids`
+/// names one of its records (kn-dev spec p6/04 C6 `exists`, a job's question): no principal, no
+/// access decision, nothing written. An id that is not a UUID does not exist.
+///
+/// # Errors
+/// A database error.
+pub(crate) async fn records_exist(
+    records: &RecordsState<RecordGate>,
+    scope: &TenantScope,
+    collection: &str,
+    ids: &[String],
+) -> Result<(bool, Vec<bool>), ApiError> {
+    use core_query::Fresh;
+
+    let mut tx = records
+        .db()
+        .begin_tenant_read(scope)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    let mut answers = vec![false; ids.len()];
+    let Ok(resolved) = records.engine().resolve(&mut tx, collection, Fresh::Registry).await else {
+        tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+        return Ok((false, answers));
+    };
+    for (id, answer) in ids.iter().zip(answers.iter_mut()) {
+        if let Ok(uuid) = Uuid::parse_str(id) {
+            *answer = core_metadata::store::exists(
+                &mut core_metadata::store::Tx::Tenant(&mut tx),
+                &resolved.collection,
+                uuid,
+            )
+            .await
+            .map_err(|e| ApiError::internal(&e))?;
+        }
+    }
+    tx.rollback().await.map_err(|e| ApiError::internal(&e))?;
+    Ok((true, answers))
+}
+
 /// The record tools over `records`, keyed for the engine's tool table.
 pub fn tools(records: RecordsState<RecordGate>) -> Tools {
     let shared = Arc::new(records);

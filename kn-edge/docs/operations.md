@@ -111,7 +111,7 @@ port).
 ## Response headers
 
 The setting `edge.response-headers` maps a profile name to the headers the edge sets on every
-response of a route with that profile, replacing the upstream's. A value may hold four
+response of a route with that profile, replacing the upstream's. A value may hold five
 placeholders and no other brace:
 
 - `{issuerOrigin}`: the issuer base's origin, filled when the settings load.
@@ -121,6 +121,16 @@ placeholders and no other brace:
   `img-src 'self' data: {imageOrigins};` becomes `img-src 'self' data:;`. An entry outside the
   setting's schema is left out and logged. An operator who sets `ui.map.image-url` adds its
   origin here; a tenant can never widen the CSP.
+- `{connectOrigins}` (kn-dev spec p6/04 C16): the origins of the setting `edge.connect-origins`,
+  checked and filled exactly as `{imageOrigins}` (`https://host[:port]`, no wildcard, at most 50,
+  default `[]`; an entry outside the schema is left out and logged). The seeded `shell` CSP has
+  `connect-src 'self' {issuerOrigin} {connectOrigins};`, which becomes `connect-src 'self'
+  <issuer>;` with none. An operator whose file store hands the browser presigned upload URLs
+  (kn-files) adds the store's public origin here, since the browser's `PUT` is a `connect-src`
+  fetch; downloads are navigations and need nothing. **An install that customized its `shell`
+  profile keeps its value**: add `{connectOrigins}` to its `connect-src`, or the setting has no
+  effect (`kn migrate` warns while `edge.connect-origins` lists an origin and a stored `shell`
+  profile has no `{connectOrigins}`).
 - `{isolatedUiOrigin}` (kn-dev spec p4/14 C8): the isolated origin, filled when the settings
   load, or `'none'` while isolated UI is off (above). Unlike the other placeholders it never fills
   with nothing, so `frame-src {isolatedUiOrigin}` never falls open to `default-src`. The edge's

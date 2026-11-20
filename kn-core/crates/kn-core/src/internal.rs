@@ -18,11 +18,13 @@
 //!
 //! [`module_records`] adds kn-dev spec p5/13 C24's record routes for native modules on the same
 //! state, and [`email_verifications`] kn-dev spec p5/03 C9's verification stamp, kn-identity's
-//! only, behind the same system call.
+//! only, behind the same system call. [`record_access`] is kn-dev spec p6/04 C6's record-access
+//! check for native platform modules, verified by the forwarded `module-call` assertion.
 
 pub mod email_verifications;
 pub mod module_records;
 pub mod portal_signups;
+pub mod record_access;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -289,6 +291,7 @@ where
         .post(portal_signups::SIGNUPS_PATH, portal_signups::signup)
         .post(portal_signups::EXPIRED_PATH, portal_signups::expired)
         .post(portal_signups::ACTIVATION_PATH, portal_signups::activation)
+        .post(record_access::PATH, record_access::post)
 }
 
 fn status_only(status: StatusCode) -> Response {

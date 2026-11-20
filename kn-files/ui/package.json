@@ -1,0 +1,32 @@
+{
+  "name": "@kn/files-ui",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "kn-files' UI bundle (kn-dev spec p6/04 C15): the record attachments component kn-files.attachments on @kn/shell-api. Built by knModule, which also writes the package's components records.",
+  "scripts": {
+    "build": "vite build",
+    "check": "vitest run src/bundle.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@kn/mfe-vite": "workspace:*",
+    "@kn/sdk": "workspace:*",
+    "@kn/shell-api": "workspace:*",
+    "@kn/ui": "workspace:*",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/jest-dom": "7.0.1",
+    "@testing-library/react": "16.3.3",
+    "@types/node": "24.19.2",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.7",
+    "@vitejs/plugin-react": "6.1.2",
+    "jsdom": "30.1.3",
+    "react": "19.2.9",
+    "react-dom": "19.2.9",
+    "typescript": "5.9.3",
+    "vite": "8.3.5",
+    "vitest": "5.0.5"
+  }
+}

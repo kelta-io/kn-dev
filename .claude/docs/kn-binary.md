@@ -62,7 +62,12 @@ spec p1/10) runs the edge in front of core and identity:
   `KN_MODULE_API_BASE` is the edge's own public listener on loopback
   (`http://127.0.0.1:<SERVER_PORT's bound port>`) unless that is set, and it opens no database
   (`kn::tests::kn_mcp_is_composed`, `kn::serve::tests::kn_mcp_reaches_core_and_the_edge_on_loopback`,
-  `kn/tests/modules.rs › mcp_initialize_through_the_edge`). kn-identity
+  `kn/tests/modules.rs › mcp_initialize_through_the_edge`). kn-files (kn-dev spec p6/04 C1)
+  joins the same way: `kn_files::service`, its `config::VARS`, its `SERVICE_NAMES`, its four
+  routes, its port `kn-files.attachments`, its job `sweep` and `GET /health` under
+  `/modules/kn-files`, the entry `kn-files=http://127.0.0.1:<port>/modules/kn-files`; core's
+  internal API is its `KN_CORE_INTERNAL_URL` unless that is set (`kn::tests::serve_composes_kn_files`).
+  kn-identity
   sends its mail through core's port broker, `POST /internal/port-calls` with a `Kn-System-Call`
   it signs with its own key (C9, C25), at core's address on the same listener
   (`kn/tests/notify.rs › identity_mail_goes_through_core_to_notify`; the same case checks that the
@@ -140,12 +145,15 @@ packages' platform content; it replaced `load-system-module-packages`), `edge-ro
 `ui-routes` row under a reserved first segment) and `warn-response-headers-without-module-profile`
 (C11: a stored `edge.response-headers` without the `module` profile),
 `warn-response-headers-without-isolated-ui-profile` and `warn-shell-profile-without-frame-src`
-(spec p4/14 C6, C8), which only warn, and `enqueue-search-reindex`, then identity's
+(spec p4/14 C6, C8) and `warn-shell-profile-without-connect-origins` (spec p6/04 C16), which only
+warn, and `enqueue-search-reindex`, then identity's
 `provision-identity-buckets`, then kn-notify's `provision-notify-stream` and `seed-notify-module`
 (spec p4/07 C27: kn-notify registers its own module version, `origin: distribution`, with its
 platform content and its tenant content, through kn-core's `module_seed::register`; kn-core no
 longer carries kn-notify's package), then kn-observability's `seed-module` (spec p5/17 C9: no
-schema, its version only), then kn-mcp's `seed-mcp-module` (spec p5/14 C21, the same;
+schema, its version only), then kn-mcp's `seed-mcp-module` (spec p5/14 C21, the same), then
+kn-files' `provision-files-consumer` (its durable `kn-files-record-deletes` on `KELTA_RECORDS`)
+and `seed-files-module` (spec p6/04 C1; its schema `files` migrates after kn-notify's;
 `kn::tests::steps_end_with_the_modules_registering_their_own_versions`), reading only the
 `DATABASE_*` and `NATS_*` values through `kn_core::migrate::run`. A service with a schema joins
 both lists, and its `service()` gets `kn::MIGRATE_COMMAND`, so a schema that is behind logs "run

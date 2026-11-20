@@ -1,0 +1,21 @@
+# Phase 6 split test additions (kn-dev spec p6/04 C17), layered after compose.split.p6.yaml in the
+# split test stacks: kn-files' object store (compose/minio.yaml), MinIO and its one-shot, which
+# kn-files (compose.split.p6.yaml) reaches as http://minio:9000. acceptance/gate/fixtures.sh with
+# KN_PHASE=6 writes the `files.store.*` settings and the store's platform credential.
+#
+#   eval "$(python3 scripts/distribution.py env)"
+#   docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+#     -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+#     -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
+#     -f compose.split.p5.yaml -f compose.split.p5.test.yaml -f compose.split.p6.yaml \
+#     -f compose.split.p6.test.yaml up --wait
+#
+# TEST ONLY. Only the Phase 6 test overlays include compose/minio.yaml. Slice p6/11 adds the gate
+# overlays.
+x-kn-phase: 6
+include: [compose/minio.yaml]
+services:
+  kn-files:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully

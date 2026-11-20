@@ -1,9 +1,9 @@
-# kn-core's internal module routes (kn-dev spec p4/02 C20, p4/07 C9, C18). Never routed by the edge
+# kn-core's internal module routes (kn-dev spec p4/02 C20, p4/07 C9, C18, p6/04 C6). Never routed by the edge
 # (it answers 404 for `/internal/**`). Plain JSON, like every internal route.
 openapi: 3.1.0
 info:
   title: Kelta Next internal modules
-  version: 1.0.0
+  version: 1.1.0
   description: |
     Authenticated with the shared internal secret `KN_INTERNAL_TOKEN` as
     `Authorization: Bearer <token>`, compared in constant time; a missing or wrong token answers
@@ -130,6 +130,107 @@ paths:
           description: A missing or wrong internal token.
         '503':
           description: The ring is not loaded yet (the startup task `module signing keys` has not finished).
+  /internal/modules/record-access:
+    post:
+      operationId: checkModuleRecordAccess
+      summary: Core's record-access check for a native platform module (caller kn-files).
+      description: |
+        Kn-dev spec p6/04 C6. A native platform module has no principal token, so it cannot ask the
+        record API as its caller. It forwards the exact compact JWS core signed for the call it is
+        serving (`CallContext::assertion()` of kn-sdk-rust's `kn-module`), and core answers whether
+        that call's principal may read or update named records of one collection. **The caller and
+        the tenant come from `assertion`, never the body**: the body is exactly `{assertion,
+        collection, records, action}` (any other member, a body `tenant` or `user` included, is
+        `400`).
+
+        Checks, in order: the token (`401`, no body); the body (`400 INVALID_PAYLOAD` at its
+        pointer: not the closed object, `collection` empty or over 255 characters, `records` not
+        1–100 ids of 1–64 characters, the body over 32 KiB); the assertion, against the
+        `module-call` ring's published keys (`next`, `current`, `previous`) with spec p4/02's
+        checks that apply to a forwarded call: `typ`, `alg`, `kid`, the signature, `iss`
+        (`{platform.public-base-url}/api/modules`), `kpv`, `iat` within the 30 s skew, `exp` not
+        passed (no skew), a lifetime of at most 60 s, `aud` `kn-native://<module>` with `sub` the
+        module, and a tenant (`401 UNAUTHORIZED`); the principal, by the assertion's `htu` path
+        below the native base: `/routes/…` → `caller.sub` of an `INTERNAL` or `PORTAL` user,
+        `/ports/…` → `caller.sub` of the calling install's `SERVICE` principal (the signed claim,
+        never the unsigned body's `tenantModule`), `/jobs/…` → no principal and `exists` only; any
+        other path, a `SYSTEM` caller, `exists` on a route or port assertion and `read` or `update`
+        on a job assertion are `403 RECORD_ACCESS_REFUSED`; the module has a non-withdrawn
+        distribution version whose manifest declares `recordAccess: true` (`401`); the tenant is
+        routable (`401`). M12's replay guard is not run (the module consumed the `jti` when it
+        verified the call, and one call may ask twice), nor `htu` against this request.
+
+        The decision: in one `TenantTx` of the assertion's tenant as that principal, exactly the
+        decision a `GET` (`read`) or an empty `PATCH` (`update`) of each record would get
+        (collection grants, owner scope, row predicates); it writes nothing. A record that does not
+        exist and one the principal cannot read both answer `allowed: false`. `exists` (a job's)
+        answers whether each record and the collection exist, with no principal check. Answers are
+        plain JSON, `Cache-Control: no-store`, in the order of `records`; nothing in the body is
+        logged. The module calls it with `files.core.check-timeout-ms` and reads a timeout or a
+        `5xx` as unavailable, never as allowed.
+      security:
+        - internalToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assertion, collection, records, action]
+              additionalProperties: false
+              properties:
+                assertion: { type: string, minLength: 1, description: 'The compact JWS (`kn-module-call+jwt`) core signed for the call the module is serving. A bearer credential within its lifetime: never logged.' }
+                collection: { type: string, minLength: 1, maxLength: 255, description: The collection name. }
+                records:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, minLength: 1, maxLength: 64 }
+                  description: The record ids asked about.
+                action: { enum: [read, update, exists] }
+      responses:
+        '200':
+          description: One entry per asked id, in order.
+          headers:
+            Cache-Control: { schema: { const: no-store } }
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - title: Access (`read`, `update`)
+                    type: object
+                    required: [records]
+                    additionalProperties: false
+                    properties:
+                      records:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, allowed]
+                          additionalProperties: false
+                          properties:
+                            id: { type: string }
+                            allowed: { type: boolean, description: 'False for a record that does not exist and for one the principal may not read (or update).' }
+                  - title: Existence (`exists`)
+                    type: object
+                    required: [collectionExists, records]
+                    additionalProperties: false
+                    properties:
+                      collectionExists: { type: boolean, description: Whether the collection exists in the tenant; answered only for `exists`. }
+                      records:
+                        type: array
+                        items:
+                          type: object
+                          required: [id, exists]
+                          additionalProperties: false
+                          properties:
+                            id: { type: string }
+                            exists: { type: boolean }
+        '400': { $ref: '#/components/responses/Error' }
+        '401':
+          description: A missing or wrong internal token (no body), or a bad, expired or foreign assertion (`UNAUTHORIZED`).
+        '403': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     internalToken:

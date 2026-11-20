@@ -1,0 +1,373 @@
+# kn-files' module routes (kn-dev spec p6/04 → Routes, C7): attachments on records. Served by the
+# edge at `/{slug}/modules/kn-files/…` to every tenant (spec p5/17 C20), each call checked for
+# `KN_FILES__USE` (C14) and forwarded by core as a signed native route call. JSON:API 1.1 documents
+# (rule 2); the routes are module routes, not `/api/**`, so the JSON:API lint does not list them.
+# Errors are the JSON:API error document (`errors.yaml`).
+openapi: 3.1.0
+info:
+  title: Kelta Next files
+  version: 1.0.0
+  description: |
+    An attachment is one file on one record (its parent: a collection name and a record id). The
+    bytes never pass through the platform: the client `PUT`s them straight to the S3-compatible
+    store with the upload link `meta.upload` of the create answer, then completes the upload, and
+    downloads with a link from `download-links`. Links are bearer capabilities: answered once, never
+    stored or logged. Every answer is `Cache-Control: no-store` (the edge's `module` profile).
+
+    **Access** (C6, C7): the tenant and the caller are the signed call's, never a parameter. Core
+    decides every parent check (`POST /internal/modules/record-access`, `openapi/internal/modules.yaml`):
+    reads (list, get, download link) need read access to the parent, and create, complete and
+    delete need update access. An attachment id that does not exist, belongs to another tenant, or
+    whose parent the caller cannot read is `404 NOT_FOUND`; a parent the caller can read but not
+    update is `403 ATTACHMENT_PARENT_NOT_EDITABLE` on an update route. The checks run before any
+    other lookup's result is used, so a `404` says nothing about whether the attachment exists.
+
+    **Failures of a dependency** are `424` (a module route's `5xx` body never reaches the client,
+    spec p4/06 C16): `FILES_STORE_UNAVAILABLE` (the store is not configured, its credential cannot
+    be read, its self-test has not passed, or a store call failed or timed out) and
+    `FILES_ACCESS_UNAVAILABLE` (core's record-access check timed out or answered `5xx`; never read
+    as allowed). kn-files' own failure (its database) is `503 SERVICE_UNAVAILABLE`.
+
+    A served attachment holds the attributes below and its `links.self` only: never the object
+    key, the store's endpoint or bucket, or a link outside the one answer that issues it.
+servers:
+  - url: /{tenantSlug}/modules/kn-files
+    variables:
+      tenantSlug:
+        default: acme
+security:
+  - bearer: []
+paths:
+  /attachments:
+    get:
+      operationId: listAttachments
+      summary: The parent's STORED attachments, newest first.
+      description: |
+        Needs read access to the parent. Both filters are required: a missing one is `400
+        required` with `source.parameter` naming it. A parent the caller cannot read, or that does
+        not exist, answers `404 NOT_FOUND`. `links.next` is present when more rows follow; it
+        repeats the filters and the page size with `page[after]`, the last row's id.
+      x-kn-caller: member
+      parameters:
+        - { name: 'filter[collection]', in: query, required: true, schema: { type: string, minLength: 1, maxLength: 255 }, description: The parent's collection name. }
+        - { name: 'filter[record]', in: query, required: true, schema: { type: string, minLength: 1, maxLength: 64 }, description: The parent's record id. }
+        - { name: 'page[size]', in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 20 }, description: 'Outside 1–100 is `400 maximum` at `page[size]`.' }
+        - { name: 'page[after]', in: query, required: false, schema: { type: string, format: uuid }, description: 'The cursor of `links.next`: the last row''s id. Not a UUID is `400 format` at `page[after]`.' }
+      responses:
+        '200':
+          description: A page of the parent's STORED attachments.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/attachmentList' }
+        '400': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    post:
+      operationId: createAttachment
+      summary: Create a PENDING attachment and its upload link (→ Create).
+      description: |
+        Checks, in order; the first that fails answers and nothing is written: (1) the body (a
+        missing or ill-typed member is `400` at its pointer, `code` the constraint; another
+        attribute is `400 additionalProperties`; `sha256` not 64 lowercase hex characters is `400
+        pattern`; a `name` empty after cleaning is `400 minLength`); (2) the parent, read then
+        update: `404 NOT_FOUND`, then `403 ATTACHMENT_PARENT_NOT_EDITABLE`; (3) the store: `424
+        FILES_STORE_UNAVAILABLE`; (4) `declaredType` in `files.allowed-types`, else `422
+        ATTACHMENT_TYPE_NOT_ALLOWED` at `/data/attributes/declaredType`; (5) `size` at most the
+        effective limit `min(files.max-upload-bytes, files.max-upload-bytes-ceiling)`, else `422
+        ATTACHMENT_TOO_LARGE` at `/data/attributes/size` with `meta.limit`; (6) under the tenant's
+        attachment lock, the parent's count below `files.max-attachments-per-record`, else `422
+        ATTACHMENT_LIMIT_REACHED` with `meta.limit`, and the tenant's bytes plus `size` within
+        `files.max-tenant-bytes`, else `422 FILES_STORAGE_FULL` with `meta.limit`.
+
+        The `201` answer has no `Location`. Its `meta.upload` is the upload link (C8): a SigV4
+        presigned `PUT` for exactly these bytes, once. `headers` are the exact headers the
+        signature covers, named in lower case: `content-type: application/octet-stream`,
+        `content-length`, `x-amz-checksum-sha256` (base64 of the digest) and `if-none-match: *`. A
+        browser cannot set `content-length`; it sends the exact body, so the length matches.
+      x-kn-caller: member
+      requestBody:
+        required: true
+        content:
+          application/vnd.api+json:
+            schema: { $ref: '#/components/schemas/createDocument' }
+      responses:
+        '201':
+          description: The PENDING attachment with `meta.upload`.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/createdDocument' }
+        '400': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /attachments/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    get:
+      operationId: getAttachment
+      summary: One attachment, PENDING or STORED.
+      description: Needs read access to the parent. A `DELETING` attachment is `404 NOT_FOUND`, as is an id that is not a UUID.
+      x-kn-caller: member
+      responses:
+        '200':
+          description: The attachment.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/attachmentDocument' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteAttachment
+      summary: Delete an attachment (→ Delete).
+      description: |
+        Needs update access to the parent (Q1: any editor of the parent, not only the uploader).
+        A PENDING or STORED attachment becomes `DELETING` with its audit event in one transaction;
+        its object and row go once its upload link has expired. It is gone from every read at once.
+      x-kn-caller: member
+      responses:
+        '204':
+          description: Deleted. No body.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /attachments/{id}/completions:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    post:
+      operationId: completeAttachment
+      summary: Complete the upload (→ Complete).
+      description: |
+        No body. Needs update access to the parent. On a PENDING attachment: `HEAD` the object with
+        checksum mode (`404` from the store is `409 ATTACHMENT_NOT_UPLOADED`, the row stays
+        PENDING; a size or checksum that differs is `409 ATTACHMENT_SIZE_MISMATCH` or `409
+        ATTACHMENT_CHECKSUM_MISMATCH`, and the row becomes `DELETING`); read bytes 0–8191 with
+        `If-Match` of that `ETag` (`412` is `409 ATTACHMENT_CHANGED`) and sniff them (C10): a
+        sniffed type outside `files.allowed-types` is `422 ATTACHMENT_TYPE_NOT_ALLOWED` with
+        `meta.sniffedType` and no pointer, and the row becomes `DELETING`. Then the row becomes
+        STORED with `contentType` the sniffed type, only if still PENDING (a concurrent delete
+        wins: `404`). A STORED attachment answers `200` again with no store call. A store failure
+        or timeout is `424 FILES_STORE_UNAVAILABLE` and changes nothing.
+      x-kn-caller: member
+      responses:
+        '200':
+          description: The STORED attachment.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/attachmentDocument' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '422': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+  /attachments/{id}/download-links:
+    parameters:
+      - { $ref: '#/components/parameters/id' }
+    post:
+      operationId: createAttachmentDownloadLink
+      summary: A download link of a STORED attachment (→ Download).
+      description: |
+        No body. Needs read access to the parent. Not STORED is `409 ATTACHMENT_NOT_STORED`. The
+        link is a presigned `GET` on the store's public origin (never the platform's site, C3),
+        valid for `files.download-url-ttl-seconds`, with the signed overrides
+        `response-content-type=<contentType>` and `response-content-disposition=attachment;
+        filename="<ASCII fallback>"; filename*=UTF-8''<RFC 5987 name>`: every download is an
+        attachment. Its audit event commits before the answer. The resource's `id` is a UUIDv7 that
+        is not stored; the `201` has no `Location`, since the link cannot be read again.
+      x-kn-caller: member
+      responses:
+        '201':
+          description: The link.
+          headers:
+            Cache-Control: { $ref: '#/components/headers/NoStore' }
+          content:
+            application/vnd.api+json:
+              schema: { $ref: '#/components/schemas/downloadLinkDocument' }
+        '404': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+        '424': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: 'The attachment id. Not a UUID is `404 NOT_FOUND`.' }
+  headers:
+    NoStore:
+      schema: { const: no-store }
+  responses:
+    Error:
+      description: A JSON:API error document (`code` from `errors.yaml`; a `400` names the constraint in `code` and the member in `source.pointer` or `source.parameter`).
+      headers:
+        Cache-Control: { $ref: '#/components/headers/NoStore' }
+      content:
+        application/vnd.api+json:
+          schema: { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/errorDocument' }
+  schemas:
+    sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: 'Lowercase hex SHA-256 of the bytes.' }
+    createAttributes:
+      type: object
+      required: [collection, record, name, size, declaredType, sha256]
+      additionalProperties: false
+      properties:
+        collection: { type: string, minLength: 1, maxLength: 255, description: The parent's collection name. }
+        record: { type: string, minLength: 1, maxLength: 64, description: The parent's record id. }
+        name: { type: string, minLength: 1, description: 'Cleaned to 1–255 characters: Unicode NFC, any path before the last `/` or `\` removed, control characters and bidi overrides removed. Never part of the object key.' }
+        size: { type: integer, minimum: 1, maximum: 5368709120, description: 'The exact byte count; at most the effective limit.' }
+        declaredType: { type: string, minLength: 3, maxLength: 255, description: '`type/subtype`; lowercased and parameters dropped. Checked against `files.allowed-types`, shown, never served.' }
+        sha256: { $ref: '#/components/schemas/sha256' }
+    attachmentAttributes:
+      type: object
+      required: [collection, record, name, size, declaredType, sha256, contentType, status, createdBy, createdAt, storedAt]
+      additionalProperties: false
+      properties:
+        collection: { type: string }
+        record: { type: string }
+        name: { type: string, minLength: 1, maxLength: 255, description: 'The cleaned name. Text written by any caller: render it as text only.' }
+        size: { type: integer, minimum: 1 }
+        declaredType: { type: string, description: The client's claim. }
+        sha256: { $ref: '#/components/schemas/sha256' }
+        contentType: { type: [string, 'null'], description: 'The sniffed type (C10), set at completion; `null` while PENDING.' }
+        status: { enum: [PENDING, STORED], description: 'A `DELETING` attachment is never served.' }
+        createdBy:
+          type: object
+          required: [type, id]
+          additionalProperties: false
+          description: The caller at create.
+          properties:
+            type: { enum: [user, module], description: '`module`: the calling install''s service principal (the port).' }
+            id: { type: string, format: uuid }
+        createdAt: { type: string, format: date-time }
+        storedAt: { type: [string, 'null'], format: date-time, description: Set at completion. }
+    attachment:
+      type: object
+      required: [type, id, attributes, links]
+      additionalProperties: false
+      properties:
+        type: { const: attachments }
+        id: { type: string, format: uuid, description: A UUIDv7. }
+        attributes: { $ref: '#/components/schemas/attachmentAttributes' }
+        links:
+          type: object
+          required: [self]
+          additionalProperties: false
+          properties:
+            self: { type: string, description: 'Path-absolute: `/{slug}/modules/kn-files/attachments/{id}`.' }
+    upload:
+      type: object
+      required: [url, method, headers, expiresAt]
+      additionalProperties: false
+      description: The upload link (C8). A bearer capability.
+      properties:
+        url: { type: string, format: uri, description: The presigned `PUT` URL on the store's public endpoint. }
+        method: { const: PUT }
+        headers:
+          type: object
+          required: [content-type, content-length, x-amz-checksum-sha256, if-none-match]
+          additionalProperties: false
+          description: The exact headers the signature covers, names in lower case as SigV4 signs them.
+          properties:
+            content-type: { const: application/octet-stream }
+            content-length: { type: string, pattern: '^[1-9][0-9]*$', description: '`size`. A browser sets it itself.' }
+            x-amz-checksum-sha256: { type: string, pattern: '^[A-Za-z0-9+/]{43}=$', description: Base64 of the SHA-256 digest. }
+            if-none-match: { const: '*' }
+        expiresAt: { type: string, format: date-time, description: '`createdAt` + `files.upload-url-ttl-seconds`.' }
+    createDocument:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [type, attributes]
+          additionalProperties: false
+          properties:
+            type: { const: attachments }
+            attributes: { $ref: '#/components/schemas/createAttributes' }
+    attachmentDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          required: [data]
+          properties:
+            data: { $ref: '#/components/schemas/attachment' }
+    createdDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [type, id, attributes, links, meta]
+              additionalProperties: false
+              properties:
+                type: { const: attachments }
+                id: { type: string, format: uuid }
+                attributes:
+                  allOf:
+                    - { $ref: '#/components/schemas/attachmentAttributes' }
+                    - type: object
+                      properties:
+                        status: { const: PENDING }
+                        contentType: { const: null }
+                        storedAt: { const: null }
+                links: { $ref: '#/components/schemas/attachment/properties/links' }
+                meta:
+                  type: object
+                  required: [upload]
+                  additionalProperties: false
+                  properties:
+                    upload: { $ref: '#/components/schemas/upload' }
+    attachmentList:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/collectionDocument' }
+        - type: object
+          properties:
+            data:
+              type: array
+              maxItems: 100
+              items:
+                allOf:
+                  - { $ref: '#/components/schemas/attachment' }
+                  - type: object
+                    properties:
+                      attributes: { type: object, properties: { status: { const: STORED } } }
+            links:
+              type: object
+              properties:
+                next: { type: string, description: 'Present when more rows follow: the same filters and `page[size]` with `page[after]`.' }
+    downloadLinkDocument:
+      allOf:
+        - { $ref: '../../schemas/jsonapi/document.schema.json#/$defs/resourceDocument' }
+        - type: object
+          required: [data]
+          properties:
+            data:
+              type: object
+              required: [type, id, attributes]
+              additionalProperties: false
+              properties:
+                type: { const: attachment-download-links }
+                id: { type: string, format: uuid, description: A UUIDv7 that is not stored. }
+                attributes:
+                  type: object
+                  required: [url, expiresAt]
+                  additionalProperties: false
+                  properties:
+                    url: { type: string, format: uri, description: 'The presigned `GET` URL on the store''s public origin. A bearer capability.' }
+                    expiresAt: { type: string, format: date-time, description: 'Now + `files.download-url-ttl-seconds`.' }

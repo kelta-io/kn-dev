@@ -54,7 +54,8 @@ pub fn steps(nats: kn_config::Nats, binary: &'static str, segments: CoreSegments
 /// [`crate::edge::WARN_MODULE_PROFILE_STEP`] (a stored `edge.response-headers` without the
 /// `module` profile, C11), kn-dev spec p4/14's [`crate::edge::WARN_ISOLATED_UI_PROFILE_STEP`] (C6)
 /// and [`crate::edge::WARN_SHELL_FRAME_SRC_STEP`] (a stored `shell` profile without `frame-src`,
-/// C8), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
+/// C8) and kn-dev spec p6/04's [`crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP`] (a stored
+/// `shell` profile without `{connectOrigins}`, C16), which only warn, then spec p2/32's [`crate::collections::ENQUEUE_SEARCH_REINDEX`].
 /// Later slices append theirs here.
 pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
     vec![
@@ -70,6 +71,7 @@ pub fn database_steps(segments: CoreSegments) -> Vec<Step> {
         crate::edge::warn_module_profile_step(),
         crate::edge::warn_isolated_ui_profile_step(),
         crate::edge::warn_shell_frame_src_step(),
+        crate::edge::warn_shell_connect_origins_step(),
         crate::collections::enqueue_search_reindex_step(Arc::new(print_line)),
     ]
 }
@@ -547,6 +549,7 @@ mod tests {
                 crate::edge::WARN_MODULE_PROFILE_STEP,
                 crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
                 crate::edge::WARN_SHELL_FRAME_SRC_STEP,
+                crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );
@@ -709,6 +712,59 @@ mod tests {
         assert_eq!(lacking().await.unwrap(), 0);
     }
 
+    /// Kn-dev spec p6/04 C16: while a stored `edge.connect-origins` lists an origin, a stored
+    /// `shell` profile with no `{connectOrigins}` is counted (and warned about); one with it, a
+    /// value without a `shell` profile, none stored, or an empty origin list, is not.
+    #[sqlx::test(migrations = false)]
+    async fn warns_when_shell_profile_has_no_connect_origins(pool: PgPoolOptions, connect: PgConnectOptions) {
+        let tdb = migrated(pool, connect).await;
+        let db = tdb.db();
+        let lacking = || crate::edge::stored_shell_profiles_without_connect_origins(&db);
+        let mut admin = tdb.admin().await;
+        assert_eq!(lacking().await.unwrap(), 0, "no stored value: the seeded shell has it");
+        store_response_headers(
+            &mut admin,
+            r#"{"shell":{"Content-Security-Policy":"default-src 'self'; connect-src 'self' {issuerOrigin}"}}"#,
+        )
+        .await;
+        assert_eq!(
+            lacking().await.unwrap(),
+            0,
+            "edge.connect-origins unset: nothing to warn about"
+        );
+        set_connect_origins(&mut admin, "[]").await;
+        assert_eq!(lacking().await.unwrap(), 0, "an empty list: nothing to warn about");
+        set_connect_origins(&mut admin, r#"["https://files.example.test"]"#).await;
+        assert_eq!(lacking().await.unwrap(), 1);
+        let report = migrate(&tdb.database(), &[crate::edge::warn_shell_connect_origins_step()])
+            .await
+            .unwrap();
+        assert_eq!(report.steps, [crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP]);
+        store_response_headers(
+            &mut admin,
+            r#"{"shell":{"Content-Security-Policy":"connect-src 'self' {issuerOrigin} {connectOrigins}"}}"#,
+        )
+        .await;
+        assert_eq!(lacking().await.unwrap(), 0);
+        store_response_headers(&mut admin, r#"{"api":{}}"#).await;
+        assert_eq!(lacking().await.unwrap(), 0);
+    }
+
+    async fn set_connect_origins(admin: &mut sqlx::PgConnection, value: &str) {
+        sqlx::query("DELETE FROM setting_platform_value WHERE key = 'edge.connect-origins'")
+            .execute(&mut *admin)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO setting_platform_value (id, scope, key, value, updated_at) \
+             VALUES (gen_random_uuid(), 'platform', 'edge.connect-origins', $1::jsonb, now())",
+        )
+        .bind(value)
+        .execute(&mut *admin)
+        .await
+        .unwrap();
+    }
+
     async fn stream_max_age(nats: &Nats, name: &str) -> Duration {
         let mut stream = nats.jetstream().get_stream(name).await.unwrap();
         stream.info().await.unwrap().config.max_age
@@ -743,6 +799,7 @@ mod tests {
                 crate::edge::WARN_MODULE_PROFILE_STEP,
                 crate::edge::WARN_ISOLATED_UI_PROFILE_STEP,
                 crate::edge::WARN_SHELL_FRAME_SRC_STEP,
+                crate::edge::WARN_SHELL_CONNECT_ORIGINS_STEP,
                 crate::collections::ENQUEUE_SEARCH_REINDEX
             ]
         );

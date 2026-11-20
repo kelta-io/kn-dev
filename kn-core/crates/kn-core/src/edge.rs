@@ -666,6 +666,13 @@ pub const WARN_ISOLATED_UI_PROFILE_STEP: &str = "warn-response-headers-without-i
 /// (kn-dev spec p4/14 C8).
 pub const WARN_SHELL_FRAME_SRC_STEP: &str = "warn-shell-profile-without-frame-src";
 
+/// Name of the `migrate` step that warns about a stored `shell` profile without
+/// `{connectOrigins}` while `edge.connect-origins` lists any (kn-dev spec p6/04 C16).
+pub const WARN_SHELL_CONNECT_ORIGINS_STEP: &str = "warn-shell-profile-without-connect-origins";
+
+/// kn-edge's origin list for the `shell` profile's `connect-src` (kn-dev spec p6/04 C16).
+pub const CONNECT_ORIGINS: &str = "edge.connect-origins";
+
 /// The profile of the isolated module UI route (kn-dev spec p4/14 C6).
 pub const ISOLATED_UI_PROFILE: &str = "isolated-ui";
 
@@ -746,6 +753,47 @@ pub fn warn_shell_frame_src_step() -> Step {
                     values = lacking,
                     "a stored edge.response-headers `shell` profile has no `frame-src`: the shell cannot \
                      frame isolated module UI; add `frame-src {{isolatedUiOrigin}}`"
+                );
+            }
+            Ok(())
+        })
+    })
+}
+
+/// How many stored `edge.response-headers` values have a `shell` profile none of whose values
+/// holds `{connectOrigins}`, counted only while a stored `edge.connect-origins` lists an origin
+/// (kn-dev spec p6/04 C16): such a shell ignores that setting, so the browser cannot reach those
+/// origins.
+pub async fn stored_shell_profiles_without_connect_origins(db: &Db) -> Result<i64, Failures> {
+    count_stored(
+        db,
+        WARN_SHELL_CONNECT_ORIGINS_STEP,
+        "SELECT count(*) FROM setting_platform_value WHERE key = $1 \
+         AND jsonb_typeof(value -> $2) = 'object' \
+         AND NOT EXISTS (SELECT 1 FROM jsonb_each_text(value -> $2) AS h(name, text) \
+             WHERE strpos(h.text, '{connectOrigins}') > 0) \
+         AND EXISTS (SELECT 1 FROM setting_platform_value c WHERE c.key = 'edge.connect-origins' \
+             AND jsonb_typeof(c.value) = 'array' AND jsonb_array_length(c.value) > 0)",
+        "shell",
+    )
+    .await
+}
+
+/// The `migrate` step that logs a warning when a stored `shell` profile has no
+/// `{connectOrigins}` while `edge.connect-origins` lists an origin (kn-dev spec p6/04 C16): the
+/// operator adds it to the profile's `connect-src` (kn-edge's operator guide). It fails only when
+/// the values cannot be read.
+pub fn warn_shell_connect_origins_step() -> Step {
+    Step::new(WARN_SHELL_CONNECT_ORIGINS_STEP, move |db| {
+        Box::pin(async move {
+            let lacking = stored_shell_profiles_without_connect_origins(db).await?;
+            if lacking > 0 {
+                tracing::warn!(
+                    values = lacking,
+                    setting = CONNECT_ORIGINS,
+                    "a stored edge.response-headers `shell` profile has no `{{connectOrigins}}` while \
+                     edge.connect-origins lists origins: the shell cannot reach them; add \
+                     `{{connectOrigins}}` to its `connect-src`"
                 );
             }
             Ok(())

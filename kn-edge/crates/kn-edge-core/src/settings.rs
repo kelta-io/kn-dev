@@ -118,6 +118,9 @@ pub const CORS_MAX_AGE: &str = "edge.cors.max-age-seconds";
 pub const RESPONSE_HEADERS: &str = "edge.response-headers";
 /// `edge.image-origins`: the origins the `shell` profile's `{imageOrigins}` lists (spec p2/05 D11).
 pub const IMAGE_ORIGINS: &str = "edge.image-origins";
+/// `edge.connect-origins`: the origins the `shell` profile's `{connectOrigins}` lists (kn-dev spec
+/// p6/04 C16).
+pub const CONNECT_ORIGINS: &str = "edge.connect-origins";
 /// `edge.isolated-ui.origin`: the isolated host's origin (kn-dev spec p4/14 C2).
 pub const ISOLATED_UI_ORIGIN: &str = "edge.isolated-ui.origin";
 /// `platform.public-base-url` (kn-core's): the app's origin when set.
@@ -175,8 +178,8 @@ pub fn fallback_registry() -> Registry {
 /// The platform values the edge parses once per registry snapshot.
 #[derive(Debug)]
 pub struct Parsed {
-    /// `edge.response-headers`, `{issuerOrigin}`, `{imageOrigins}` and `{isolatedUiOrigin}`
-    /// filled.
+    /// `edge.response-headers`, `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` and
+    /// `{isolatedUiOrigin}` filled.
     pub profiles: Profiles,
     /// The isolated host, while isolated UI is on (kn-dev spec p4/14 C2).
     pub isolated: Option<IsolatedHost>,
@@ -440,7 +443,8 @@ impl EdgeSettings {
         let isolated = self.isolated(values, &stored);
         let fills = Fills {
             issuer_origin: self.issuer.origin(),
-            image_origins: image_origins(values).join(" "),
+            image_origins: origins(values, IMAGE_ORIGINS).join(" "),
+            connect_origins: origins(values, CONNECT_ORIGINS).join(" "),
             isolated_ui_origin: isolated.as_ref().map(|host| host.origin.clone()),
         };
         let profiles = Profiles::parse(&stored, &fills).unwrap_or_else(|problems| {
@@ -495,16 +499,17 @@ impl EdgeSettings {
     }
 }
 
-/// `edge.image-origins`: each an `https` origin without a wildcard (the setting's schema). An
-/// entry that is not one is left out and logged, so nothing else reaches the CSP.
-fn image_origins(values: &Values) -> Vec<String> {
+/// An origin list, `edge.image-origins` or `edge.connect-origins` (kn-dev spec p6/04 C16): each
+/// an `https` origin without a wildcard (the setting's schema). An entry that is not one is left
+/// out and logged, so nothing else reaches the CSP.
+fn origins(values: &Values, key: &'static str) -> Vec<String> {
     values
-        .get::<Vec<String>>(IMAGE_ORIGINS)
+        .get::<Vec<String>>(key)
         .into_iter()
         .filter(|entry| {
             let ok = entry.starts_with("https://") && !entry.contains('*') && OriginPattern::parse(entry).is_ok();
             if !ok {
-                tracing::error!(setting = IMAGE_ORIGINS, "image origin left out: not an https origin");
+                tracing::error!(setting = key, "origin left out: not an https origin");
             }
             ok
         })
@@ -646,6 +651,39 @@ pub(crate) mod tests {
         )]);
         assert!(refused.contains("; img-src 'self' data: https://images.example.test; "));
         assert!(!refused.contains("plain") && !refused.contains("script-src *"));
+    }
+
+    /// Kn-dev spec p6/04 C16: `edge.connect-origins` takes what `edge.image-origins` takes and
+    /// fills the `shell` profile's `connect-src` after the issuer.
+    #[test]
+    fn seeded_shell_profile_takes_the_connect_origins() {
+        let d = definition(CONNECT_ORIGINS);
+        assert_eq!(d.default, Value::Array(Vec::new()));
+        assert!(d.allows(Scope::Platform) && !d.allows(Scope::Tenant));
+        assert_eq!(d.schema, definition(IMAGE_ORIGINS).schema);
+
+        let issuer = IssuerBase::parse("https://auth.example.test").unwrap();
+        let csp = |values: &[(&str, Value)]| {
+            let layers = Arc::new(crate::testing::FakeLayers::default());
+            let edge = EdgeSettings::new(Settings::new(layers, fallback_registry()), &issuer);
+            let parsed = edge.parse(&crate::testing::values_with(values));
+            let (_, value) = parsed
+                .profiles
+                .headers("shell")
+                .iter()
+                .find(|(n, _)| n == "content-security-policy")
+                .unwrap();
+            value.to_str().unwrap().to_owned()
+        };
+        assert!(csp(&[]).contains("; connect-src 'self' https://auth.example.test; "));
+        let listed = csp(&[(
+            CONNECT_ORIGINS,
+            serde_json::json!(["https://files.example.test", "https://store.example.test:9000"]),
+        )]);
+        assert!(listed.contains(
+            "; connect-src 'self' https://auth.example.test https://files.example.test https://store.example.test:9000; "
+        ));
+        assert!(!listed.contains("img-src 'self' data: https://files"));
     }
 
     #[test]

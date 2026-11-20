@@ -16,6 +16,7 @@ const IMAGE_BINARIES: &[&str] = &[
     "kn-edge",
     "kn-notify",
     "kn-observability",
+    "kn-files",
     "kn-mcp",
 ];
 
@@ -85,6 +86,7 @@ fn one_cargo_graph() {
         "kn-edge",
         "kn-notify",
         "kn-observability",
+        "kn-files",
         "kn-mcp",
     ] {
         let dir = root.join(area);

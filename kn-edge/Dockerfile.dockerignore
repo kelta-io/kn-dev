@@ -12,6 +12,7 @@
 !kn-edge/
 !kn-notify/
 !kn-observability/
+!kn-files/
 !kn-mcp/
 !kn-protocol/
 # kn-shell's files that kn-core reads in place through links (spec ops/monorepo D6): the component

@@ -63,6 +63,10 @@ pub struct ServeConfig {
     /// kn-mcp's values (kn-dev spec p5/14 C21), before `main()` wires core's address and the
     /// edge's.
     mcp: kn_mcp::config::Config,
+    /// kn-files' values (kn-dev spec p6/04 C1), before `main()` wires core's address.
+    files: kn_files::config::Config,
+    /// `KN_CORE_INTERNAL_URL` is unset: kn-files calls core on the loopback listener.
+    files_core_placeholder: bool,
     /// `KN_CORE_INTERNAL_URL` is unset: kn-mcp calls core on the loopback listener.
     mcp_core_placeholder: bool,
     edge: EdgeConfig,
@@ -116,14 +120,17 @@ impl ServeConfig {
         let observability = loopback.url().join(kn_observability::wiring::BASE_PATH)?;
         // Kn-dev spec p5/14 C21: kn-mcp's route `mcp` joins the loopback listener too.
         let mcp = loopback.url().join(kn_mcp::wiring::BASE_PATH)?;
+        // Kn-dev spec p6/04 C1: kn-files' routes, port and job join it as well.
+        let files = loopback.url().join(kn_files::wiring::BASE_PATH)?;
         Ok(kn_core::config::Outbound {
             egress_roots: Arc::clone(&self.egress_roots),
             native_modules: kn_core::config::native_modules_from(Some(&format!(
-                "{}={notify},{}={identity},{}={observability},{}={mcp}",
+                "{}={notify},{}={identity},{}={observability},{}={mcp},{}={files}",
                 kn_notify::package::MODULE_ID,
                 kn_identity::BUILD.name,
                 kn_observability::package::MODULE_ID,
-                kn_mcp::package::MODULE_ID
+                kn_mcp::package::MODULE_ID,
+                kn_files::package::MODULE_ID
             )))?,
             principal_tokens: Some(kn_core::config::PrincipalTokens {
                 identity_internal_url: loopback.url().clone(),
@@ -160,6 +167,16 @@ impl ServeConfig {
             observability.core_url = loopback.url().clone();
         }
         observability
+    }
+
+    /// kn-files' core address: the loopback listener's internal API (kn-dev spec p6/04 C1),
+    /// unless `KN_CORE_INTERNAL_URL` names another.
+    fn files_on(&self, loopback: &UpstreamUrl) -> kn_files::config::Config {
+        let mut files = self.files.clone();
+        if self.files_core_placeholder {
+            files.core_url = loopback.url().clone();
+        }
+        files
     }
 
     /// kn-mcp's core address (the loopback listener's internal API, unless `KN_CORE_INTERNAL_URL`
@@ -303,6 +320,8 @@ where
     // loopback; `services` sets its bound port.
     let mcp_core_placeholder = raw(&all, kn_mcp::config::CORE_INTERNAL_URL).is_none();
     let edge_loopback = Url::parse(&format!("http://{}:{port}", Ipv4Addr::LOCALHOST)).ok();
+    let files_core_placeholder = raw(&all, kn_files::config::CORE_INTERNAL_URL).is_none();
+    let files = kn_files::config::Config::from_vars(&all, kn_files::config::Topology::AllInOne, placeholder.clone());
     let mcp = kn_mcp::config::Config::from_vars(&all, kn_mcp::config::Topology::AllInOne, placeholder, edge_loopback);
     // Core and Notify both read `KN_TLS_EXTRA_CA_FILE` (kn-egress's declaration); Core reports it.
     let notify = notify.map_err(|mut errors| {
@@ -322,7 +341,7 @@ where
     match (
         bootstrap,
         identity,
-        (notify, observability, mcp),
+        (notify, observability, mcp, files),
         edge,
         trust,
         field_keys,
@@ -331,7 +350,7 @@ where
         (
             Ok(bootstrap),
             Ok(identity),
-            (Ok(notify), Ok(observability), Ok(mcp)),
+            (Ok(notify), Ok(observability), Ok(mcp), Ok(files)),
             Ok(edge),
             Ok(()),
             Ok(field_keys),
@@ -343,18 +362,21 @@ where
             observability,
             mcp,
             mcp_core_placeholder,
+            files,
+            files_core_placeholder,
             edge,
             field_keys,
             egress_roots,
             core_url_set,
             observability_core_placeholder,
         }),
-        (bootstrap, identity, (notify, observability, mcp), edge, trust, field_keys, egress_roots) => Err([
+        (bootstrap, identity, (notify, observability, mcp, files), edge, trust, field_keys, egress_roots) => Err([
             bootstrap.err(),
             identity.err(),
             notify.err(),
             observability.err(),
             mcp.err(),
+            files.err(),
             edge.err(),
             trust.err(),
             field_keys.err(),
@@ -421,6 +443,7 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
     let notify = config.notify_on(&loopback);
     let observability = config.observability_on(&loopback);
     let mcp = config.mcp_on(&loopback, listeners.public.local_addr()?);
+    let files = config.files_on(&loopback);
     let outbound = config.outbound_on(&loopback)?;
     let edge_config = config.edge_on(&loopback);
     let edge = Edge::from_config(&edge_config)?;
@@ -473,6 +496,13 @@ pub fn services(config: &ServeConfig, listeners: Listeners) -> Result<Vec<Servic
             &config.bootstrap,
             &mcp,
             kn_mcp::config::Topology::AllInOne,
+            BUILD.name,
+            MIGRATE_COMMAND,
+        )?,
+        kn_files::service(
+            &config.bootstrap,
+            &files,
+            kn_files::config::Topology::AllInOne,
             BUILD.name,
             MIGRATE_COMMAND,
         )?,
@@ -737,7 +767,14 @@ pub(crate) mod tests {
         let outbound = config.outbound_on(&loopback()).unwrap();
         let mut ids: Vec<&str> = outbound.native_modules.ids().collect();
         ids.sort_unstable();
-        assert_eq!(ids, ["kn-identity", "kn-mcp", "kn-notify", "kn-observability"]);
+        assert_eq!(
+            ids,
+            ["kn-files", "kn-identity", "kn-mcp", "kn-notify", "kn-observability"]
+        );
+        assert_eq!(
+            outbound.native_modules.get("kn-files"),
+            Some("http://127.0.0.1:41000/modules/kn-files")
+        );
         assert_eq!(
             outbound.native_modules.get("kn-notify"),
             Some("http://127.0.0.1:41000/modules/kn-notify")
@@ -862,6 +899,16 @@ pub(crate) mod tests {
             "GET /modules/kn-mcp/routes/",
             "POST /modules/kn-mcp/routes/",
             "POST /modules/kn-identity/jobs/authorization.retention",
+            // Kn-dev spec p6/04 C1: kn-files' routes, port, job and health.
+            "GET /modules/kn-files/health",
+            "GET /modules/kn-files/routes/attachments",
+            "POST /modules/kn-files/routes/attachments",
+            "GET /modules/kn-files/routes/attachments/{id}",
+            "DELETE /modules/kn-files/routes/attachments/{id}",
+            "POST /modules/kn-files/routes/attachments/{id}/completions",
+            "POST /modules/kn-files/routes/attachments/{id}/download-links",
+            "POST /modules/kn-files/ports/kn-files.attachments/{op}",
+            "POST /modules/kn-files/jobs/sweep",
         ] {
             assert!(table.iter().any(|r| r == call), "{call} is not served: {table:?}");
         }

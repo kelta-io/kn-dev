@@ -3287,6 +3287,7 @@ mod notify_seed;
 mod oidc_discovery;
 mod oidc_providers;
 pub(crate) mod platform_modules;
+mod record_access;
 mod record_tools;
 mod recovery;
 mod routes;

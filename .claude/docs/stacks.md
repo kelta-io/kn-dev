@@ -488,6 +488,61 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
   -f compose.split.p5.yaml -f compose.split.p5.test.yaml up --wait
 ```
 
+## Phase 6 overlays (`compose.p6.test.yaml`, `compose.split.p6.yaml`, `compose.split.p6.test.yaml`)
+
+Spec p6/04 C1, C17 → kn-files and its store. Each file declares `x-kn-phase: 6`, so
+`distribution.py` reads them only for a Phase 6 distribution, and `stack-files --phase 6` layers
+them after Phase 5's (there is no shared `compose.p6.yaml`: kn-files is a split-only service, and a
+shared overlay reaches `kn` too; slice p6/11 adds the gate overlays).
+
+- **kn-files on split** (`compose.split.p6.yaml`): `kn-files-migrate` (`migrate`, after
+  `kn-mcp-migrate`, the order of `kn migrate`) and `kn-files` (`serve`) from `KN_FILES_IMAGE`,
+  with kn-observability's bootstrap values (`KN_CORE_INTERNAL_URL=http://kn-core:8080`, the
+  stack's module issuer); module calls on 8080 under `/modules/kn-files`, health on the probe
+  listener 8081. Both `kn-core` replicas and `kn-bootstrap` start after the migrate, and
+  `KN_NATIVE_MODULE_URLS` is Phase 5's whole value plus
+  `kn-files=http://kn-files:8080/modules/kn-files`. `kn serve` composes kn-files in the all-in-one
+  stack, so `kn` needs no variable.
+- **The store** (`compose/minio.yaml`, included by both test overlays; TEST ONLY): `minio`
+  (Chainguard's MinIO build, by digest; the upstream `minio/minio` and `minio/mc` images are no
+  longer published) on `http://minio:9000`, published on `127.0.0.1:${KN_DEV_MINIO_PORT:-9000}`,
+  data in the volume `minio-data`; and the one-shot `minio-init` (Chainguard's MinIO client, by
+  digest), which makes the bucket `kn-files`, the policy `kn-files-store` (C3's: `s3:PutObject`,
+  `GetObject`, `DeleteObject` on `t/*`, `s3:ListBucket` with `s3:prefix` `t/*`) and the key
+  `kn-files-test` with it. The root login and the key are local-only test literals. MinIO has no
+  per-bucket CORS (it refuses `PutBucketCors`), so the server's own
+  (`MINIO_API_CORS_ALLOW_ORIGIN`) admits the two shell origins, `http://localhost:<port>` and
+  `http://app.localhost:<port>`. `kn` (all-in-one) and `kn-files` (split) start after
+  `minio-init`.
+- **Fixtures**: `acceptance/gate/fixtures.sh` with `KN_PHASE=6` (step 11) waits for the store,
+  stores the key as the platform credential `kn-files-store` (type `kn-files-s3-access-key`),
+  writes `files.store.bucket`, `.region`, `.path-style`, `.credential`, `.public-endpoint`
+  (`http://store.localhost:9000`, a site of its own, apart from `localhost`, `app.localhost` and
+  `module-ui.localhost`, as C3's site check requires) and `.endpoint` (`http://minio:9000`) last,
+  and sets tenant A's `kn-files-sweep` every minute. It adds the store's origin to
+  `edge.connect-origins` only when the public endpoint is https (that setting takes https origins
+  only), so the test stacks' shell CSP does not admit a browser upload; the black-box cases
+  upload from Node. Overrides: `KN_GATE_FILES_STORE_ENDPOINT`, `_PUBLIC_ENDPOINT`, `_ACCESS_KEY`,
+  `_SECRET_KEY`, `KN_GATE_FILES_READY`.
+- **Pins**: `distribution.yaml` gets `infrastructure.minio` and `infrastructure.minio-init` from
+  the first Phase 6 pin (`distribution.py pin --phase 6` reads them from `compose/minio.yaml`); at
+  phase 5, `check` reads no Phase 6 file, and a pin of either would fail it ("no compose file
+  runs it"). `KN_FILES_IMAGE` comes from the same pin.
+
+```bash
+# all-in-one
+docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
+  -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml -f compose.p6.test.yaml \
+  up --build --wait
+# split
+eval "$(python3 scripts/distribution.py env)"
+docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.yaml \
+  -f compose.split.p2.yaml -f compose.split.p3.yaml -f compose.split.p3.test.yaml \
+  -f compose.split.p4.yaml -f compose.split.p4.test.yaml -f compose.p5.yaml \
+  -f compose.split.p5.yaml -f compose.split.p5.test.yaml -f compose.split.p6.yaml \
+  -f compose.split.p6.test.yaml up --wait
+```
+
 ## Gate stacks (`compose.gate.yaml`, `compose.split.gate.yaml`)
 
 The gate (spec p1/12) runs each topology as dev stack + test override + gate override:

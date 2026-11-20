@@ -11,7 +11,8 @@
 //!   headers): profile name (`^[a-z][a-z0-9-]{0,63}$`) to an object of header name (an RFC 7230
 //!   token) to value (visible ASCII, space and tab, no `{` or `}` but the edge's placeholders
 //!   [`HEADER_PLACEHOLDERS`]: `{issuerOrigin}`, `{scriptHashes}` (spec p2/09a),
-//!   `{imageOrigins}` (spec p2/05 D11) and `{isolatedUiOrigin}` (spec p4/14 C8)). A header the edge owns is refused,
+//!   `{imageOrigins}` (spec p2/05 D11), `{connectOrigins}` (spec p6/04 C16) and
+//!   `{isolatedUiOrigin}` (spec p4/14 C8)). A header the edge owns is refused,
 //!   in any case: framing and hop-by-hop headers, `Host`, `Set-Cookie`, `Content-Type`, `Location`, `Proxy-*`, `Kn-*` and
 //!   `Access-Control-*` ([`FORBIDDEN_RESPONSE_HEADERS`]). Code `format`, one per problem.
 //! - `"oidc-clients"`: an `identity.clients` value (spec p1/09a → Clients): the client rules its
@@ -48,7 +49,7 @@ use serde_json::Value;
 use crate::schema::{self, CHECK_ANNOTATION, Violation};
 
 /// The check names [`check_annotation`] accepts.
-pub const CHECKS: [&str; 13] = [
+pub const CHECKS: [&str; 14] = [
     "tier-code",
     "map-image-url",
     "time-zone",
@@ -61,8 +62,31 @@ pub const CHECKS: [&str; 13] = [
     "rate-limit-rules",
     "git-ref-name",
     "passive-media-types",
+    "attachment-media-types",
     "window-of",
 ];
+
+/// The types an attachment allow-list entry may never cover (kn-dev spec p6/04 C10): what a
+/// browser can run or render as a document, executables, and every unrecognized byte stream.
+/// kn-files' sniffer keeps the same list (`kn_files::sniff::NEVER_ALLOWED`).
+pub const NEVER_ALLOWED_ATTACHMENT_TYPES: [&str; 13] = [
+    "text/html",
+    "application/xhtml+xml",
+    "image/svg+xml",
+    "text/xml",
+    "application/xml",
+    "text/javascript",
+    "application/javascript",
+    "text/css",
+    "application/x-msdownload",
+    "application/vnd.microsoft.portable-executable",
+    "application/x-executable",
+    "application/x-mach-binary",
+    "application/octet-stream",
+];
+
+/// The error code of an allow-list entry that covers a never-allowed type.
+pub const ATTACHMENT_TYPE_NEVER_ALLOWED: &str = "FILES_TYPE_NEVER_ALLOWED";
 
 /// The response headers a `response-header-profiles` value may not set (compared lowercased):
 /// the framing and hop-by-hop headers (RFC 9110 §7.6.1, RFC 9112), `Host`, and the headers the
@@ -87,11 +111,13 @@ pub const FORBIDDEN_RESPONSE_HEADER_PREFIXES: [&str; 3] = ["proxy-", "kn-", "acc
 
 /// The placeholders a response-header value may hold, as kn-edge fills them: the issuer's
 /// origin, the upstream's inline-script hashes (spec p2/09a), `edge.image-origins` (spec p2/05
-/// D11) and the isolated UI origin, `'none'` while isolated UI is off (spec p4/14 C8).
-pub const HEADER_PLACEHOLDERS: [&str; 4] = [
+/// D11), `edge.connect-origins` (spec p6/04 C16) and the isolated UI origin, `'none'` while
+/// isolated UI is off (spec p4/14 C8).
+pub const HEADER_PLACEHOLDERS: [&str; 5] = [
     "{issuerOrigin}",
     "{scriptHashes}",
     "{imageOrigins}",
+    "{connectOrigins}",
     "{isolatedUiOrigin}",
 ];
 
@@ -335,6 +361,33 @@ fn active_media_type(essence: &str) -> bool {
         || subtype.contains("ecmascript")
 }
 
+/// Whether the allow-list entry `entry` (`type/subtype` or `type/*`, any case) covers `kind`.
+fn entry_covers(entry: &str, kind: &str) -> bool {
+    let entry = entry.to_ascii_lowercase();
+    match entry.split_once('/') {
+        Some(("*", "*")) => true,
+        Some((top, "*")) => kind.split_once('/').is_some_and(|(kind_top, _)| kind_top == top),
+        Some(_) => entry == kind,
+        None => false,
+    }
+}
+
+fn attachment_media_types(value: &Value) -> Option<Violation> {
+    value.as_array()?.iter().enumerate().find_map(|(index, entry)| {
+        let entry = entry.as_str()?;
+        NEVER_ALLOWED_ATTACHMENT_TYPES
+            .iter()
+            .any(|kind| entry_covers(entry, kind))
+            .then(|| {
+                Violation::new(
+                    &format!("/{index}"),
+                    ATTACHMENT_TYPE_NEVER_ALLOWED,
+                    "the entry covers a type a browser can run, an executable or unrecognized bytes",
+                )
+            })
+    })
+}
+
 fn passive_media_types(value: &Value) -> Option<Violation> {
     value.as_array()?.iter().enumerate().find_map(|(index, entry)| {
         let essence = entry.as_str()?;
@@ -382,6 +435,7 @@ fn annotated(definition: &Definition, value: &Value, scope: Scope, view: &View) 
             }
             "rate-limit-rules" => rate_limit_rules(value),
             "passive-media-types" => passive_media_types(value),
+            "attachment-media-types" => attachment_media_types(value),
             "git-ref-name" => value
                 .as_str()?
                 .split('/')
@@ -550,6 +604,43 @@ mod tests {
         assert_eq!(core_formula::tzdb_version(), "2026e");
     }
 
+    /// Kn-dev spec p6/04 C10: an attachment allow-list entry that covers a never-allowed type is
+    /// refused at its index; an exact passive type or a wildcard of a clean top-level type passes.
+    #[test]
+    fn attachment_media_types_refuse_covering_entries() {
+        let types = definition(
+            "t.types",
+            json!({"type": "array", "items": {"type": "string"}, "x-kn-check": "attachment-media-types"}),
+            json!(["image/png"]),
+        );
+        let v = view(vec![types.clone()], vec![]);
+        for refused in [
+            "text/html",
+            "image/svg+xml",
+            "*/*",
+            "text/*",
+            "image/*",
+            "application/*",
+            "application/octet-stream",
+            "Text/HTML",
+        ] {
+            let found = check(&types, &json!(["image/png", refused]), Scope::Platform, &v, LIMITS);
+            assert_eq!(found.len(), 1, "{refused}");
+            assert_eq!(found[0].code, ATTACHMENT_TYPE_NEVER_ALLOWED);
+            assert_eq!(found[0].path, "/1");
+        }
+        for allowed in [
+            "video/*",
+            "audio/*",
+            "image/png",
+            "application/pdf",
+            "message/rfc822",
+            "text/plain",
+        ] {
+            assert!(codes(&types, json!([allowed]), &v).is_empty(), "{allowed}");
+        }
+    }
+
     #[test]
     fn time_zone_and_log_filter() {
         let tz = definition(
@@ -615,8 +706,8 @@ mod tests {
     }
 
     /// Spec p1/10 → Security headers: profiles of token header names and field values; the
-    /// placeholders `{issuerOrigin}`, `{scriptHashes}`, `{imageOrigins}` and `{isolatedUiOrigin}`
-    /// (spec p4/14 C8) are the only braces.
+    /// placeholders `{issuerOrigin}`, `{scriptHashes}`, `{imageOrigins}`, `{connectOrigins}`
+    /// (spec p6/04 C16) and `{isolatedUiOrigin}` (spec p4/14 C8) are the only braces.
     #[test]
     fn response_header_profiles_accepts_profiles() {
         let value = json!({
@@ -627,7 +718,7 @@ mod tests {
             },
             "shell": {
                 "Content-Security-Policy":
-                    "script-src 'self' {scriptHashes}; form-action {issuerOrigin}; img-src 'self' data: {imageOrigins}; frame-src {isolatedUiOrigin}"
+                    "script-src 'self' {scriptHashes}; form-action {issuerOrigin}; img-src 'self' data: {imageOrigins}; connect-src 'self' {issuerOrigin} {connectOrigins}; frame-src {isolatedUiOrigin}"
             },
             "empty": {}
         });
@@ -655,6 +746,8 @@ mod tests {
             "{issuerOrigin",
             "{imageOrigin}",
             "{isolatedOrigin}",
+            "{connectorigins}",
+            "{connect{imageOrigins}Origins}",
             "{imageOr{scriptHashes}igins}",
             "new\nline",
             "caf\u{e9}",
@@ -722,7 +815,7 @@ mod tests {
 
     #[test]
     fn module_checks_are_known() {
-        for name in ["oidc-clients", "at-most-inherited"] {
+        for name in ["oidc-clients", "at-most-inherited", "attachment-media-types"] {
             assert_eq!(check_annotation(&json!({"x-kn-check": name})), None, "{name}");
         }
     }

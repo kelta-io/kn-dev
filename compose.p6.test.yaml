@@ -1,0 +1,19 @@
+# Phase 6 all-in-one test additions (kn-dev spec p6/04 C17), layered after compose.p5.test.yaml in
+# the all-in-one test stacks: kn-files' object store (compose/minio.yaml), MinIO and its one-shot.
+# `kn serve` composes kn-files itself (spec C1), so `kn` needs no variable here: acceptance/gate/
+# fixtures.sh with KN_PHASE=6 points the `files.store.*` settings at http://minio:9000 and signs
+# links for http://store.localhost:${KN_DEV_MINIO_PORT:-9000}.
+#
+#   docker compose -f compose.yaml -f compose.test.yaml -f compose.p2.yaml -f compose.p3.test.yaml \
+#     -f compose.p4.test.yaml -f compose.p5.yaml -f compose.p5.test.yaml \
+#     -f compose.p6.test.yaml up --build --wait
+#
+# TEST ONLY. Only the Phase 6 test overlays include compose/minio.yaml. Slice p6/11 adds the gate
+# overlays.
+x-kn-phase: 6
+include: [compose/minio.yaml]
+services:
+  kn:
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully

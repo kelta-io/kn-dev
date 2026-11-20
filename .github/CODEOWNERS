@@ -165,6 +165,10 @@
 /kn-observability/ui/ @cklinker
 # spec p5/17: the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26).
 /kn-protocol/modules/kn-observability/ui/ @cklinker
+# spec p6/04: kn-files whole: presigned upload and download links, the store credential, the parent access checks through core and the record-delete cleanup (kn-dev spec p6/04).
+/kn-files/ @cklinker
+# spec p6/04: kn-files' manifest and package: its routes' permission, its port and its settings' guards (kn-dev spec p6/04 C4, C7, C9).
+/kn-protocol/modules/kn-files/ @cklinker
 # spec p5/14: kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do
 /kn-mcp/crates/ @cklinker
 # spec p5/13: the unsubscribe token: the only authenticator of a public route that writes a tenant's suppression list

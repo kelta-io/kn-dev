@@ -11,8 +11,13 @@
  * The file changes platform settings (the ceiling, the budget, link lifetimes): run it alone
  * (`--workers=1`, no other suite in parallel).
  *
- * Status (2026-11-19): written with the spec and revised after the reviewer bot (spec §9); not yet
- * run.
+ * The store is the Phase 6 test overlays' MinIO (compose/minio.yaml), set up by
+ * acceptance/gate/fixtures.sh with KN_PHASE=6: the settings `files.store.*`, the platform credential
+ * and tenant A's `kn-files-sweep` every minute. Run it with KN_PHASE=6 and KN_SLICES naming p6/04.
+ *
+ * Status (2026-11-20): written with the spec, revised after the reviewer bot (spec §9) and checked
+ * against the slice's code (the ASCII `filename=` fallback drops characters, spec → Download; the
+ * cleanup cases shorten the upload link's lifetime, spec → Lifecycle); typechecked, not yet run.
  */
 import { randomUUID } from 'node:crypto';
 
@@ -61,9 +66,12 @@ test.describe.configure({ mode: 'serial' });
 
 /**
  * How long a case waits for the record-delete consumer or the sweep (spec C11, C12): three runs
- * of the test stack's one-minute sweep schedule (spec C17), plus the job's latency.
+ * of the test stack's one-minute sweep schedule (spec C17), plus the job's latency. An object goes
+ * only once its upload link has expired (spec → Lifecycle), so the cleanup cases first shorten
+ * `files.upload-url-ttl-seconds` to UPLOAD_TTL_SECONDS, its least value.
  */
 const CLEANUP_WAIT_MS = 200_000;
+const UPLOAD_TTL_SECONDS = 60;
 
 test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
   const parents: Parent[] = [];
@@ -107,6 +115,7 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       expect(await put(request, upload, PNG)).toBe(200);
       const done = await complete(request, admin, pending.id);
       expect(done.status, show(done)).toBe(200);
+      expectNoStore(done);
       expect(resourceOf(done).attributes).toMatchObject({ status: 'STORED', contentType: 'image/png', size: PNG.length, name: 'Zoë’s photo.png' });
       const listed = await list(request, admin, parent);
       expect(listed.status, show(listed)).toBe(200);
@@ -139,6 +148,8 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       const id = String(resourceOf(created).id);
       expectError(await complete(request, admin, id), 409, 'ATTACHMENT_NOT_UPLOADED');
       const read = await call(request, admin, 'GET', `${ATTACHMENTS}/${id}`);
+      expect(read.status, show(read)).toBe(200);
+      expectNoStore(read);
       expect(resourceOf(read).attributes.status).toBe('PENDING');
     });
 
@@ -314,7 +325,8 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
       const disposition = response.headers()['content-disposition'] ?? '';
       expect(disposition.startsWith('attachment;')).toBe(true);
       expect(disposition).toContain("filename*=UTF-8''r%C3%A9sum%C3%A9%20%22final%22.png");
-      expect(disposition).toContain('filename="r_sum_ _final_.png"');
+      // The ASCII fallback keeps printable ASCII other than `"` and `\` and drops the rest.
+      expect(disposition).toContain('filename="rsum final.png"');
       expect(disposition).not.toMatch(/filename="[^"]*"[^;]*"/);
     });
 
@@ -355,18 +367,21 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
     }
 
     test('delete removes the row and the bytes', async ({ request }) => {
+      await platformSet(request, 'files.upload-url-ttl-seconds', UPLOAD_TTL_SECONDS);
       await platformSet(request, 'files.download-url-ttl-seconds', 600);
       const parent = await newParent(request);
       const id = await stored(request, admin, parent);
       const link = linkOf(await downloadLink(request, admin, id));
       const removed = await call(request, admin, 'DELETE', `${ATTACHMENTS}/${id}`);
       expect(removed.status, show(removed)).toBe(204);
+      expectNoStore(removed);
       expectError(await call(request, admin, 'GET', `${ATTACHMENTS}/${id}`), 404, 'NOT_FOUND');
       expect(resourcesOf(await list(request, admin, parent))).toEqual([]);
       await linkGoesAway(request, link);
     });
 
     test('deleting the record removes its attachments', async ({ request }) => {
+      await platformSet(request, 'files.upload-url-ttl-seconds', UPLOAD_TTL_SECONDS);
       await platformSet(request, 'files.download-url-ttl-seconds', 600);
       const parent = await newParent(request);
       const id = await stored(request, admin, parent);
@@ -378,6 +393,7 @@ test.describe('P6.04 kn-files attachments', forSlice('p6/04'), () => {
 
     test("a deleted collection's attachments go by the sweep", async ({ request }) => {
       // The test stack seeds the sweep's schedule every minute (spec C17); CLEANUP_WAIT_MS covers it.
+      await platformSet(request, 'files.upload-url-ttl-seconds', UPLOAD_TTL_SECONDS);
       await platformSet(request, 'files.download-url-ttl-seconds', 3600);
       const parent = await parentRecord(request);
       const id = await stored(request, admin, parent);

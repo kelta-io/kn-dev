@@ -1001,10 +1001,13 @@ fn phase_four_split_stack_reaches_notify_natively_and_sets_no_notify_internal_ur
             expected,
             "{name} sets {NOTIFY_INTERNAL_URL}"
         );
-        if !matches!(name.as_str(), "compose.split.p4.yaml" | "compose.split.p5.yaml") {
+        if !matches!(
+            name.as_str(),
+            "compose.split.p4.yaml" | "compose.split.p5.yaml" | "compose.split.p6.yaml"
+        ) {
             assert!(
                 settings_of(&load(&name), NATIVE_MODULE_URLS).is_empty(),
-                "{name}: only the Phase 4 and 5 split overlays set {NATIVE_MODULE_URLS}; kn serve \
+                "{name}: only the Phase 4, 5 and 6 split overlays set {NATIVE_MODULE_URLS}; kn serve \
                  refuses it"
             );
         }
@@ -1066,13 +1069,14 @@ fn the_phase_five_split_stack_serves_kn_mcp_and_kn_observability_by_image() {
     );
 }
 
-/// Kn-dev spec p5/23 C5: the split stack's kn-core replicas serve the same native modules as `kn`
-/// (`kn/src/serve.rs`), each under the same base path, and no Phase 5 file sets
-/// `KN_NOTIFY_INTERNAL_URL`.
+/// Kn-dev spec p5/23 C5, p6/04 C17: the split stack's kn-core replicas serve the same native
+/// modules as `kn` (`kn/src/serve.rs`), each under the same base path, each phase's value extends
+/// the one before, and no Phase 5 or 6 file sets `KN_NOTIFY_INTERNAL_URL`.
 #[test]
 fn both_topologies_serve_the_same_native_modules() {
     let five = load("compose.split.p5.yaml");
-    let value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
+    let six = load("compose.split.p6.yaml");
+    let value = env(&six, "kn-core", "KN_NATIVE_MODULE_URLS");
     let split: Vec<(String, String)> = value
         .split(',')
         .map(|entry| {
@@ -1089,6 +1093,7 @@ fn both_topologies_serve_the_same_native_modules() {
             kn_observability::wiring::BASE_PATH,
         ),
         (kn_mcp::package::MODULE_ID, kn_mcp::wiring::BASE_PATH),
+        (kn_files::package::MODULE_ID, kn_files::wiring::BASE_PATH),
     ]
     .map(|(id, path)| (id.to_owned(), path.to_owned()));
     assert_eq!(
@@ -1098,22 +1103,84 @@ fn both_topologies_serve_the_same_native_modules() {
     // Each one is a service of the split stack, on the port it serves module calls on.
     let four = load("compose.split.p4.yaml");
     let four_value = env(&four, "kn-core", "KN_NATIVE_MODULE_URLS");
+    let five_value = env(&five, "kn-core", "KN_NATIVE_MODULE_URLS");
     assert!(
-        value.starts_with(&format!("{four_value},")),
+        five_value.starts_with(&format!("{four_value},")),
         "Phase 5 extends Phase 4's value"
     );
-    for (id, port) in [("kn-observability", 8080), ("kn-mcp", 8080)] {
+    assert!(
+        value.starts_with(&format!("{five_value},")),
+        "Phase 6 extends Phase 5's value"
+    );
+    for (id, port, file, name) in [
+        ("kn-observability", 8080, &five, "compose.split.p5.yaml"),
+        ("kn-mcp", 8080, &five, "compose.split.p5.yaml"),
+        ("kn-files", 8080, &six, "compose.split.p6.yaml"),
+    ] {
         assert!(value.contains(&format!("{id}=http://{id}:{port}/modules/{id}")), "{id}");
-        assert!(five["services"].get(id).is_some(), "{id} runs in compose.split.p5.yaml");
+        assert!(file["services"].get(id).is_some(), "{id} runs in {name}");
     }
     for name in compose_files() {
         let file = load(&name);
-        if file["x-kn-phase"] == serde_json::json!(5) {
+        if file["x-kn-phase"] == serde_json::json!(5) || file["x-kn-phase"] == serde_json::json!(6) {
             assert!(
                 settings_of(&file, "KN_NOTIFY_INTERNAL_URL").is_empty(),
                 "{name} sets KN_NOTIFY_INTERNAL_URL"
             );
         }
+    }
+}
+
+/// Kn-dev spec p6/04 C1, C17: the Phase 6 split stack runs kn-files from its pinned image, with a
+/// migrate one-shot after kn-mcp's (as `kn migrate` orders them), before core and the bootstrap
+/// start; it serves module calls on 8080 and health on the probe listener 8081. Only the Phase 6
+/// test overlays run the store, MinIO, and only by digest.
+#[test]
+fn the_phase_six_split_stack_serves_kn_files_by_image() {
+    let six = load("compose.split.p6.yaml");
+    assert_eq!(six["x-kn-phase"], serde_json::json!(6));
+    for name in ["kn-files", "kn-files-migrate"] {
+        let image = six["services"][name]["image"].as_str().unwrap();
+        assert!(image.starts_with("${KN_FILES_IMAGE:?"), "{name}: {image}");
+        assert!(six["services"][name].get("build").is_none(), "{name} builds nothing");
+        assert!(six["services"][name].get("ports").is_none(), "{name} publishes no port");
+    }
+    assert_eq!(command(&six, "kn-files-migrate"), ["migrate"]);
+    assert_eq!(command(&six, "kn-files"), ["serve"]);
+    assert_eq!(
+        six["services"]["kn-files-migrate"]["depends_on"]["kn-mcp-migrate"]["condition"],
+        "service_completed_successfully"
+    );
+    for waits in ["kn-core", "kn-bootstrap"] {
+        assert_eq!(
+            six["services"][waits]["depends_on"]["kn-files-migrate"]["condition"], "service_completed_successfully",
+            "{waits} starts after kn-files-migrate"
+        );
+    }
+    assert_eq!(env(&six, "kn-files", "KN_CORE_INTERNAL_URL"), "http://kn-core:8080");
+    assert!(
+        six["services"]["kn-files"]["healthcheck"]["test"]
+            .to_string()
+            .contains("http://127.0.0.1:8081/actuator/health/readiness"),
+        "kn-files: health on the probe listener"
+    );
+    for name in compose_files() {
+        let file = load(&name);
+        let runs_store = file["services"].get("minio").is_some();
+        if runs_store {
+            assert_eq!(
+                name, "compose/minio.yaml",
+                "{name} runs MinIO: only compose/minio.yaml does"
+            );
+            for service in ["minio", "minio-init"] {
+                let image = file["services"][service]["image"].as_str().unwrap();
+                assert!(image.contains("@sha256:"), "{service} is pinned by digest: {image}");
+            }
+        }
+    }
+    for name in ["compose.p6.test.yaml", "compose.split.p6.test.yaml"] {
+        let file = load(name);
+        assert_eq!(file["include"], serde_json::json!(["compose/minio.yaml"]), "{name}");
     }
 }
 

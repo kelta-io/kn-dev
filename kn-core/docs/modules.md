@@ -1088,7 +1088,10 @@ handlers are registered before the hub's, so a manifest re-read sees the new ind
 **`kn migrate`** warns (and never fails) when a stored `edge.response-headers` value has no
 `isolated-ui` profile (`warn-response-headers-without-isolated-ui-profile`, C6) or its `shell`
 profile's `Content-Security-Policy` has no `frame-src` (`warn-shell-profile-without-frame-src`,
-C8: add `frame-src {isolatedUiOrigin}`).
+C8: add `frame-src {isolatedUiOrigin}`). It warns too when `edge.connect-origins` lists an origin
+and a stored `shell` profile's `connect-src` has no `{connectOrigins}`
+(`warn-shell-profile-without-connect-origins`, kn-dev spec p6/04 C16): the setting has no effect
+until the profile names it.
 
 ## Distribution modules (kn-dev spec p4/01 C21–C23, p4/07 C27, C28, D7)
 

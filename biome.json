@@ -11,6 +11,7 @@
       "kn-shell/**",
       "kn-cli/**",
       "kn-observability/ui/**",
+      "kn-files/ui/**",
       "package.json",
       "biome.json",
       "!**/node_modules",
