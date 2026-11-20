@@ -144,7 +144,11 @@ jobs:
   `kn_test`, and exports `DATABASE_URL` (the superuser on `kn_test`: the `sqlx::test` master),
   `PGBOUNCER_URL` (host and port) and `SQLX_OFFLINE=true`. `kn_db::testing` gives each test
   database the rest of the role contract (spec p1/02 §6). The containers end after 2 h even if
-  the job dies. `ci.yml` starts the same services with `.github/actions/test-services`.
+  the job dies. `ci.yml` starts the same services with `.github/actions/test-services`, which
+  first sweeps its node's daemon: a `kn-ci-*` or `kn-nats-test-*` network older than 3 h, or a
+  `kn-gate-*` one older than 6 h, is a leak and goes with its containers (the `*-shared-v1`
+  fixtures stay). Leaked networks exhaust the daemon's address pools (about 31 bridge networks),
+  and then no test service starts.
 - **`nats: true`** starts NATS 2.11 with JetStream on the node's Docker for the Tests step and
   exports `NATS_URL` (`nats://host:port`, no credentials). The container ends after 2 h even if
   the job dies.
