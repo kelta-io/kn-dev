@@ -45,7 +45,8 @@ include: [compose/infra.yaml]
 x-kn-image: &kn-image
   image: kelta-next/kn:dev
   build:
-    context: kn
+    context: .
+    dockerfile: kn/Dockerfile
     secrets: [github_token]
 
 # The only values `kn migrate` reads (spec p1/02, C15; spec p1/05, C15).

@@ -1202,6 +1202,38 @@ fn compose_files() -> Vec<String> {
     names
 }
 
+/// Every in-tree image builds with the repo root as its context and names its Dockerfile (spec
+/// ops/monorepo D10): a directory context reads that directory's `Cargo.toml` as the workspace
+/// root, and the build fails with "failed to find a workspace root". A git context is a module's.
+#[test]
+fn in_tree_builds_use_the_repo_root_as_context() {
+    let mut wrong = Vec::new();
+    for name in compose_files() {
+        let file = load(&name);
+        for service in services(&file) {
+            let build = &file["services"][service.as_str()]["build"];
+            let (context, dockerfile) = match build {
+                Value::Null => continue,
+                Value::String(context) => (context.as_str(), None),
+                _ => (build["context"].as_str().unwrap_or("."), build["dockerfile"].as_str()),
+            };
+            if context.starts_with("https://") {
+                continue;
+            }
+            if context != "." || dockerfile.is_none() {
+                wrong.push(format!(
+                    "{name}: {service}: context {context:?}, dockerfile {dockerfile:?}"
+                ));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "in-tree builds not from the repo root:\n{}",
+        wrong.join("\n")
+    );
+}
+
 /// Every string in `value` that contains `needle`, as `(dotted path, string)`.
 fn mentions(value: &Value, needle: &str, path: &str, found: &mut Vec<(String, String)>) {
     let join = |key: &str| {
