@@ -140,6 +140,13 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# stack_config: the stack's resolved compose file, with the profiles of the kit (`kit`) and of the
+# twins (`conformance`) active: `compose config` leaves out every service of an inactive profile,
+# so without them the kit's image and the twins' tokens are missing (gate run 44630620541).
+stack_config() {
+  COMPOSE_PROFILES=kit,conformance $COMPOSE config --format json
+}
+
 # notify_prepare: tenant A's row in the replica's database, the replica recreated, and the volume
 # of the kit's native inputs; prints why on failure.
 notify_prepare() {
@@ -163,8 +170,9 @@ notify_prepare() {
   fi
   $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 kn-notify-conformance >/dev/null 2>"$work/notify-up.err" \
     || { printf 'kn-notify-conformance is not ready: %s' "$(tail -n 1 "$work/notify-up.err" | cut -c1-200)"; return 1; }
-  token="$($COMPOSE config --format json | jq -r '.services["kn-notify-conformance"].environment.KN_INTERNAL_TOKEN // empty')"
-  image="$($COMPOSE config --format json | jq -r '.services["kn-conformance"].image // empty')"
+  stack_config >"$work/config.json" || { printf 'compose config failed'; return 1; }
+  token="$(jq -r '.services["kn-notify-conformance"].environment.KN_INTERNAL_TOKEN // empty' "$work/config.json")"
+  image="$(jq -r '.services["kn-conformance"].image // empty' "$work/config.json")"
   [[ -n "$token" && -n "$image" ]] || { printf 'no kn-notify-conformance token or kn-conformance image in the stack'; return 1; }
   rm -rf "$work/native"
   mkdir -p "$work/native/manifest"
@@ -200,8 +208,9 @@ twin_prepare() {
   [[ "$TENANT_ID" =~ ^[0-9a-f-]{36}$ ]] || { printf 'TENANT_ID is not a tenant id'; return 1; }
   $COMPOSE up -d --no-deps --force-recreate --wait --wait-timeout 180 "$twin" >/dev/null 2>"$work/twin-up.err" \
     || { printf '%s is not ready: %s' "$twin" "$(tail -n 1 "$work/twin-up.err" | cut -c1-200)"; return 1; }
-  token="$($COMPOSE config --format json | jq -r --arg s "$twin" '.services[$s].environment.KN_INTERNAL_TOKEN // empty')"
-  image="$($COMPOSE config --format json | jq -r '.services["kn-conformance"].image // empty')"
+  stack_config >"$work/config.json" || { printf 'compose config failed'; return 1; }
+  token="$(jq -r --arg s "$twin" '.services[$s].environment.KN_INTERNAL_TOKEN // empty' "$work/config.json")"
+  image="$(jq -r '.services["kn-conformance"].image // empty' "$work/config.json")"
   [[ -n "$token" && -n "$image" ]] || { printf 'no %s token or kn-conformance image in the stack' "$twin"; return 1; }
   rm -rf "$work/native"
   mkdir -p "$work/native"
