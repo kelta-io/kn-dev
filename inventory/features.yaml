@@ -5929,7 +5929,7 @@
   area: alerting
   decision: change
   decisionSource: reviewed
-  why: "queue-group consumer in the worker → module `ingest[]` subject (protocol v2); the legacy `kelta.availability.event.*` subject stays mapped for external pollers; dispatch goes through `notify.send`"
+  why: "queue-group consumer in the worker → a kn-alerting module route that pollers call as a connected app (no NATS subject, p6 design call 3); dispatch goes through `kn-notify.send`"
   target: { repo: kn-alerting, phase: 6 }
   status: partial
   owns:
@@ -5944,6 +5944,7 @@
   tests: []
   notes: |
     planned: slice p6/02
+    spec: specs/p6/02-alerting-dispatch.md
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
 
 - id: alerting.alert-latency
