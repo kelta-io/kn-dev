@@ -9,7 +9,7 @@ kn-telehealth is not planned (Craig, 2026-11-19; → Rows moved out). Each remai
 rows: their rows are `later` drafts (→ Where the other modules live). This plan maps those rows
 to slices too, and each of those slices waits for Q1.
 
-**Status (2026-11-19):** ⚪ Draft, for Craig's review. Slice 01 has a spec (🟡); no other slice has one. Legend of the Spec
+**Status (2026-11-19):** ⚪ Draft, for Craig's review. No slice has a spec. Legend of the Spec
 column: ⚪ not specced, 🟡 spec reviewed, 🔵 building, ✅ built (the merged PRs).
 
 **Scope.** Today's tenant-module jobs, each with the simplest design that does the job:
