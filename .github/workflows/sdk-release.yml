@@ -135,7 +135,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.step == 'release' && inputs.sdk == 'rust'
     runs-on: kelta-medium
-    timeout-minutes: 90
+    timeout-minutes: 155
     permissions:
       contents: write
       packages: write
@@ -144,6 +144,40 @@ jobs:
         timeout-minutes: 5
         with:
           fetch-depth: 0
+      - name: crane
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/crane"
+          mkdir -p "$dir"
+          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
+            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/crane.tar.gz" -C "$dir" crane
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Wait for the commit's kn-conformance and kn-module-stub images
+        timeout-minutes: 65
+        env:
+          OWNER: ${{ github.repository_owner }}
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # ci.yml's main run for this commit pushes or re-tags `:<commit>`, and a dispatch right
+          # after a merge can start before it has. Wait here, before anything is tagged or pushed,
+          # so a run that gives up leaves no half release.
+          printf '%s' "$TOKEN" | crane auth login ghcr.io -u "$ACTOR" --password-stdin
+          trap 'crane auth logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          deadline=$(( $(date +%s) + 60 * 60 ))
+          for image in kn-conformance kn-module-stub; do
+            ref="ghcr.io/$OWNER/$image:$IMAGE_TAG_PREFIX$GITHUB_SHA"
+            until crane digest "$ref" > /dev/null 2>&1; do
+              [ "$(date +%s)" -lt "$deadline" ] \
+                || { echo "::error::$ref does not exist: wait for ci.yml's main run of this commit"; exit 1; }
+              echo "Waiting for $ref."
+              sleep 30
+            done
+          done
       - uses: actions/setup-python@v6
         timeout-minutes: 3
         with:
@@ -232,17 +266,6 @@ jobs:
           git -C "$OUT" -c "http.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
             push origin HEAD "refs/tags/v$VERSION"
           echo "$MIRROR v$VERSION: $(git -C "$OUT" rev-parse HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: crane
-        timeout-minutes: 3
-        run: |
-          set -euo pipefail
-          dir="$RUNNER_TEMP/crane"
-          mkdir -p "$dir"
-          curl --proto '=https' --tlsv1.2 -sSfL --retry 3 --max-time 120 -o "$dir/crane.tar.gz" \
-            "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
-          echo "${CRANE_SHA256}  $dir/crane.tar.gz" | sha256sum -c -
-          tar -xzf "$dir/crane.tar.gz" -C "$dir" crane
-          echo "$dir" >> "$GITHUB_PATH"
       - name: kn-conformance and kn-module-stub :<version>
         timeout-minutes: 5
         env:
