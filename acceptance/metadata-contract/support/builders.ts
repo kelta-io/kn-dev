@@ -587,6 +587,22 @@ export const builders: Readonly<Record<string, Builder>> = {
       };
     },
   },
+  // Spec p5/08: an inactive confidential code-flow app with one loopback redirect URI, so no
+  // service principal is made (only client_credentials makes one) and kn-identity never offers
+  // it. A create needs a signed-in session (C3a): API_TOKEN is the admin's OIDC access token.
+  // `name` is `^[a-z0-9][a-z0-9._-]{0,99}$`.
+  'connected-apps': {
+    async prepare(request) {
+      const prefix = uniqueName('acc-p508-app').replaceAll('_', '-').toLowerCase();
+      let n = 0;
+      return {
+        body: () => ({ name: `${prefix}-${n++}`, displayName: 'Acceptance app', clientType: 'confidential',
+          grantTypes: ['authorization_code'], redirectUris: ['http://127.0.0.1:53682/p508/callback'], scopes: ['openid'],
+          active: false }),
+        cleanup: () => dropNamed(request, 'connected-apps', 'name', prefix),
+      };
+    },
+  },
   // Spec p3/11: an inactive approval process on a collection of its own, one step whose
   // approver is the submitter's manager (no user or field to create). `name` is
   // `^[a-z0-9][a-z0-9._-]{0,99}$`; `collection` is the collection's name (by key, restrict), so

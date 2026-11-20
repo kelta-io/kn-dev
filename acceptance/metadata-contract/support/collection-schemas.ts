@@ -125,8 +125,20 @@ export interface RecordForm {
   readonly attributes: string[];
   /** By-id references: relationship name → target type. */
   readonly relationships: Map<string, string>;
+  /**
+   * Polymorphic references (a `LOOKUP` with a `typeField` and no `collection`, spec p3/11 C3):
+   * the schema gives no `x-kn-ref`, since the target type is the sibling field's value. Each is
+   * served as a relationship whose linkage type is that value; with no type to link to (an empty
+   * sibling), core serves it as a null attribute.
+   */
+  readonly polymorphic: Set<string>;
   /** Validates a record's attributes with nulls and the audit members removed. */
   readonly checkAttributes: ValidateFunction;
+}
+
+/** A `LOOKUP` whose schema names no target: the target type is a sibling field's value. */
+function isPolymorphic(property: Json): boolean {
+  return isRecord(property) && property['x-kn-field-type'] === 'LOOKUP' && property['x-kn-ref'] === undefined;
 }
 
 function byIdTarget(property: Json): string | null {
@@ -139,10 +151,13 @@ export function recordFormOf(schema: JsonObject): RecordForm {
   const properties = isRecord(schema.properties) ? (schema.properties as JsonObject) : {};
   const attributes: string[] = [];
   const relationships = new Map<string, string>();
+  const polymorphic = new Set<string>();
   const attributeProperties: JsonObject = {};
   for (const [name, property] of Object.entries(properties)) {
     const target = byIdTarget(property);
-    if (target === null) {
+    if (isPolymorphic(property)) {
+      polymorphic.add(name);
+    } else if (target === null) {
       attributes.push(name);
       attributeProperties[name] = property;
     } else {
@@ -156,7 +171,7 @@ export function recordFormOf(schema: JsonObject): RecordForm {
   // embedded resources registered first, as the config tests do.
   const ajv = newAjv();
   registerEmbeddedResources(ajv, attributesSchema);
-  return { attributes, relationships, checkAttributes: ajv.compile(attributesSchema) };
+  return { attributes, relationships, polymorphic, checkAttributes: ajv.compile(attributesSchema) };
 }
 
 /** Every way `resource` (a record of `collection`) disagrees with `form`; empty when it agrees. */
@@ -167,12 +182,15 @@ export function disagreements(collection: string, form: RecordForm, resource: un
   if (resource.type !== collection) problems.push(`${where}: type ${String(resource.type)}`);
   const attributes = isRecord(resource.attributes) ? resource.attributes : {};
   const relationships = isRecord(resource.relationships) ? resource.relationships : {};
-  const expectedAttributes = [...form.attributes, ...AUDIT_ATTRIBUTES].sort();
+  // A polymorphic reference with no target type is a null attribute; otherwise a relationship.
+  const untyped = [...form.polymorphic].filter((name) => name in attributes && attributes[name] === null);
+  const expectedAttributes = [...form.attributes, ...untyped, ...AUDIT_ATTRIBUTES].sort();
   const servedAttributes = Object.keys(attributes).sort();
   if (JSON.stringify(servedAttributes) !== JSON.stringify(expectedAttributes)) {
     problems.push(`${where}: attributes ${JSON.stringify(servedAttributes)}, schema says ${JSON.stringify(expectedAttributes)}`);
   }
-  const expectedRelationships = [...form.relationships.keys(), ...AUDIT_RELATIONSHIPS].sort();
+  const typed = [...form.polymorphic].filter((name) => !untyped.includes(name));
+  const expectedRelationships = [...form.relationships.keys(), ...typed, ...AUDIT_RELATIONSHIPS].sort();
   // A relationship with links and no linkage is navigation to a child collection (a collection's
   // `fields`, a profile's grants), not a field of the record: the schema lists the linkage ones.
   const servedRelationships = Object.keys(relationships)
@@ -192,6 +210,15 @@ export function disagreements(collection: string, form: RecordForm, resource: un
     if (linkage === null) continue;
     if (!isRecord(linkage) || linkage.type !== target || typeof linkage.id !== 'string' || linkage.id === '') {
       problems.push(`${where}: relationship ${name} is ${JSON.stringify(linkage)}, expected null or {type: ${target}, id}`);
+    }
+  }
+  for (const name of typed) {
+    const rel = relationships[name];
+    if (!isRecord(rel) || !('data' in rel)) continue; // reported above as a missing relationship
+    const linkage = rel.data;
+    if (linkage === null) continue;
+    if (!isRecord(linkage) || typeof linkage.type !== 'string' || linkage.type === '' || typeof linkage.id !== 'string' || linkage.id === '') {
+      problems.push(`${where}: polymorphic relationship ${name} is ${JSON.stringify(linkage)}, expected null or {type, id}`);
     }
   }
   const values: Record<string, unknown> = {};
