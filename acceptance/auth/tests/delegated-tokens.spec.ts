@@ -26,6 +26,7 @@ import {
   member,
   need,
   oidcIssuer,
+  relatedId,
   resourceOf,
   resourcesOf,
   session,
@@ -35,6 +36,7 @@ import {
   type ApiResult,
   type Client,
   type Json,
+  type Resource,
 } from '../support/api';
 import {
   ROUTES_FILE,
@@ -257,7 +259,8 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
 
       const assertion = decodeJwt(assertionOf(received)).claims;
       expect(assertion.ath).toBe(athOf(token));
-      expect(assertion.caller).toBe(callerId);
+      // spec p4/02 C8: `caller` is `{sub, user_type, source}`
+      expect(isRecord(assertion.caller) && assertion.caller.sub).toBe(callerId);
       expect(isRecord(assertion.route) && assertion.route.actsFor).toBe('caller');
 
       const own = admin.token ?? '';
@@ -349,7 +352,8 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const written = await create(request, client, `/api/${scratch.name}`, scratch.name, { label: 'through a module' });
       expect(written.status, show(written)).toBe(201);
       const record = resourceOf(written);
-      expect(record.attributes.createdBy).toBe(callerId);
+      // createdBy is a relationship (spec p2/40 C6)
+      expect(relatedId(record, 'createdBy'), show(written)).toBe(callerId);
 
       const history = await until(
         () => call(request, admin, 'GET', `/api/${scratch?.name}/${record.id}/_history`),
@@ -358,7 +362,10 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       );
       const versions = resourcesOf(history);
       expect(versions.length, show(history)).toBeGreaterThan(0);
-      expect(versions[0].attributes).toMatchObject({ changedBy: callerId, changedVia: target.principalId, changeSource: 'API' });
+      // record-version.v1: changedBy and changedVia are relationships
+      expect(versions[0].attributes).toMatchObject({ changeSource: 'API' });
+      expect(relatedId(versions[0], 'changedBy')).toBe(callerId);
+      expect(relatedId(versions[0], 'changedVia')).toBe(target.principalId);
 
       // a write the admin makes alone names no module
       const own = await create(request, admin, `/api/${scratch.name}`, scratch.name, { label: 'directly' });
@@ -368,7 +375,8 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
         (result) => result.status === 200 && resourcesOf(result).length > 0,
         30_000,
       );
-      expect(resourcesOf(direct)[0]?.attributes.changedVia ?? null).toBeNull();
+      const first = resourcesOf(direct)[0];
+      expect(first === undefined ? null : relatedId(first, 'changedVia')).toBeNull();
     } finally {
       await uninstall(request, admin, target);
       await dropScratch(request, admin, scratch);
@@ -384,23 +392,21 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const { token } = await delegatedFor(request, admin, target);
       const principalId = target.principalId;
       const installId = target.installId;
+      // audit-event.v1: the actor and the principal acted through are the relationships `actor`
+      // and `actorVia` (spec p2/40 C6 carries p5/01 C18's `actor.via` there)
+      const throughModule = (event: Resource): boolean => relatedId(event, 'actorVia') === principalId;
       const ours = (result: ApiResult): boolean =>
         result.status === 200 &&
-        resourcesOf(result).some((event) => {
-          const actor = event.attributes.actor;
-          return isRecord(actor) && actor.userId === callerId && isRecord(actor.via) && actor.via.userId === principalId;
-        });
+        resourcesOf(result).some((event) => relatedId(event, 'actor') === callerId && throughModule(event));
       const events = await until(
         () => call(request, admin, 'GET', `/api/audit-events?filter[eventType][eq]=delegated-token.issued&sort=-createdAt&page[size]=50`),
         ours,
         30_000,
       );
       expect(ours(events), show(events)).toBe(true);
-      const event = resourcesOf(events).find((candidate) => {
-        const actor = candidate.attributes.actor;
-        return isRecord(actor) && isRecord(actor.via) && actor.via.userId === principalId;
-      });
-      expect(event?.attributes.actor).toMatchObject({ type: 'user', userId: callerId, via: { type: 'module', userId: principalId } });
+      const event = resourcesOf(events).find(throughModule);
+      expect(event?.attributes.actorType).toBe('user');
+      expect(event === undefined ? null : relatedId(event, 'actor')).toBe(callerId);
       expect(JSON.stringify(event?.attributes.details ?? {})).toContain(installId);
       // no entry holds the token
       expect(JSON.stringify(events.body).includes(token)).toBe(false);
@@ -425,6 +431,7 @@ test.describe('P5.01 delegated tokens', forSlice('p5/01'), () => {
       const pat = await create(request, client, '/api/me/tokens', 'personal-access-tokens', { name: uniqueName('acc_p501'), expiresAt: inDays(1) });
       expect(pat.status, show(pat)).toBe(403);
       // the module's own route, called with the token it was handed; the admin reaches it
+      target.space.serve(`routes/${PLAIN.replace(/^\//, '')}`, { status: 200, contentType: 'application/json', body: '{"ok":true}' });
       expect(await routeGet(request, admin, target.moduleId, PLAIN)).toBe(200);
       expect(await routeGet(request, admin, target.moduleId, PLAIN, token)).toBe(403);
       expect(await realtimeHandshake(admin.base, token)).toBe(403);

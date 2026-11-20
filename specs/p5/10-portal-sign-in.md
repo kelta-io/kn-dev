@@ -324,7 +324,7 @@ Packaged `ui-messages` rows of area `identity` (p5/02 → Copy), `en` text:
 | R1 | A user is `INTERNAL` or `PORTAL`; the type is set at create and does not change. A portal user starts with no password credential. | `M/V167__portal_identity.sql:10-23`; `W/service/PortalUserService.java:94-99`; archived spec `1-portal-identity.md:113` |
 | R2 | An admin with `MANAGE_USERS` invites a portal user by email; the invite creates the user `ACTIVE` with type `PORTAL`, and mails a one-time sign-in link valid for 7 days. | `W/controller/PortalUserAdminController.java:59-127`; `PortalUserService.java:94-99,134-169` |
 | R3 | Re-inviting an existing portal user mails a fresh link and creates no second user. | `PortalUserService.java:83-87`; `PortalIdentityScenarioTest.java:31-110` |
-| R4 | An email that belongs to an internal user cannot become a portal user (`409`). | `PortalUserService.java:79-81` |
+| R4 | An email that belongs to an internal user cannot become a portal user. Kelta Next refuses it as any taken unique value: `400` `unique` at `/data/attributes/email` (spec p2/05, p1/03 R15); today's `409` is not kept. | `PortalUserService.java:79-81` |
 | R5 | Portal seats are capped by `maxPortalUsers`, apart from staff seats. | `W/service/TenantTierQuotas.java:46-47`; `PortalUserService.java:108-117` |
 | R6 | A portal user asks for a sign-in link on a page with one email field; the answer is the same "Check your email" page whatever the address. | `A/controller/PortalLoginController.java:62-78`; `AT/portal-login-sent.html:32-40`; `E/auth/portal-login.spec.ts:32-47` |
 | R7 | Only an `ACTIVE` `PORTAL` user of that tenant gets a link; an internal user never signs in this way. | `A/service/PortalLoginService.java:86-96` |

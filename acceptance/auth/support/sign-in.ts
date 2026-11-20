@@ -5,7 +5,7 @@
  *
  * Environment (README.md → Environment):
  *   OIDC_ISSUER        the tenant issuer under test, `<KELTA_AUTH_ISSUER_URI>/<slug>`.
- *   OIDC_CLIENT_ID     a public PKCE client of that tenant (the CLI client), and
+ *   OIDC_CLIENT_ID     a public PKCE client of that tenant (the SPA client), and
  *   OIDC_REDIRECT_URI  a callback it accepts; nothing listens there.
  *   OIDC_USERNAME      an ACTIVE internal user of the tenant with a password, and
  *   OIDC_PASSWORD      its password.

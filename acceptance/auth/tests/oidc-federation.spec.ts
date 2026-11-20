@@ -315,9 +315,12 @@ test.describe('P5.06 OIDC federation', forSlice('p5/06'), () => {
     test('the only internal method may be a ready oidc method', async ({ playwright, request }) => {
       const { realm } = await idp(playwright);
       await provider(request, undo, realm);
+      // C16: the guard accepts the change (changeRow asserts 200) with the oidc method the only
+      // internal one. p5/10 C2/D1: the page shows every enabled method, so the PORTAL-only
+      // password method keeps its section beside the oidc one.
       undo.add(await changeRow(request, 'auth-methods', await passwordMethod(request), { userTypes: ['PORTAL'] }));
       const page = await signInPage(request);
-      expect(sections(page).map((s) => s.kind)).toEqual(['oidc']);
+      expect(sections(page).map((s) => s.kind)).toContain('oidc');
     });
 
     test('a disabled password method is refused at the post', async ({ playwright, request }) => {

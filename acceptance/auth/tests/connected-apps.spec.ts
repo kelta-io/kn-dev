@@ -155,7 +155,7 @@ test.describe('P5.08 connected apps', forSlice('p5/08'), () => {
     expectError(await postApp(request, { grantTypes: ['client_credentials'], scopes: ['openid'] }), 400, 'MACHINE_NEEDS_API');
     expectError(await postApp(request, { grantTypes: ['client_credentials'], scopes: ['api', 'email'] }), 400, 'OIDC_SCOPE_NEEDS_CODE');
     expectError(await postApp(request, { scopes: ['api', 'admin'] }), 400, 'enum', '/data/attributes/scopes');
-    expectError(await postApp(request, { accessTokenTtlSeconds: 86400 }), 400, 'maximum', '/data/attributes/accessTokenTtlSeconds');
+    expectError(await postApp(request, { accessTokenTtlSeconds: 86400 }), 400, 'maxValue', '/data/attributes/accessTokenTtlSeconds');
     expectError(
       await postApp(request, { grantTypes: ['authorization_code'], scopes: ['openid'], redirectUris: ['https://app.example.com/cb#frag'] }),
       400, 'REDIRECT_URIS', '/data/attributes/redirectUris',

@@ -199,8 +199,17 @@ export interface Request {
 
 /** Opens tenant A's sign-in page in `browser` and asks for a link for `email`. */
 export async function requestLink(browser: Browser, email: string, method: string = METHOD, issuer: string = env.issuer): Promise<Request> {
-  const { page, auth } = await openSignIn(browser, issuer);
-  const form = methodForm(page, method);
+  // A method written just before reaches each replica through its ConfigChanged handler (rule 3):
+  // with two replicas the first page can come from the one that has not run it yet, so poll.
+  let opened = await openSignIn(browser, issuer);
+  let form = methodForm(opened.page, method);
+  const deadline = Date.now() + 15_000;
+  while (form === null && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    opened = await openSignIn(browser, issuer);
+    form = methodForm(opened.page, method);
+  }
+  const { page, auth } = opened;
   expect(form, `the sign-in page offers ${method}`).not.toBeNull();
   const started = Date.now();
   const answer = await browser.postForm((form as Form).action, { ...(form as Form).hidden, email });

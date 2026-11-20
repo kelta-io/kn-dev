@@ -9,7 +9,7 @@
 import { expect, test } from '@playwright/test';
 import {
   adminForMutation, as, attemptSignIn, attributesOf, auditEntry, call, createUser, dataOf, errorCodes, eventually,
-  formWith, isRecord, issuerOf, readSetting, relatedId, retireUser, show, unknownId, userWithPassword, whoAmI,
+  formWith, isRecord, issuerOf, platformForMutation, readSetting, relatedId, retireUser, show, unknownId, userWithPassword, whoAmI,
   withBrowser, type ApiClient,
 } from '../support/auth';
 import {
@@ -609,35 +609,50 @@ test.describe('P5.05 audit, settings and pages', forSlice('p5/05'), () => {
 
   test('the MFA settings have their defaults and bounds', async ({ request }) => {
     const api = adminForMutation();
-    const defaults: Record<string, number> = {
+    const operator = platformForMutation();
+    // C10: the guessing limits are platform scope and `platform` exposure (p1/04: only a platform
+    // admin reads them, anyone else gets 404); the other three are tenant-settable, `admin` exposure.
+    const guessing: Record<string, number> = {
       'identity.mfa.totp.skew-steps': 1,
       'identity.mfa.max-failures': 5,
       'identity.mfa.lock-seconds': 300,
       'identity.mfa.lock-max-seconds': 86400,
+    };
+    const tenantSettable: Record<string, number> = {
       'identity.mfa.lock-notice-interval-seconds': 86400,
       'identity.mfa.recovery-codes': 10,
       'identity.mfa.reset-max-auth-age-seconds': 900,
     };
-    for (const [key, value] of Object.entries(defaults)) {
+    for (const [key, value] of Object.entries(guessing)) {
+      const read = await readSetting(request, operator, key);
+      expect(read.status, `${key}: ${show(read)}`).toBe(200);
+      expect(attributesOf(read).value, key).toBe(value);
+      const hidden = await readSetting(request, api, key);
+      expect(hidden.status, `${key} as the tenant admin: ${show(hidden)}`).toBe(404);
+    }
+    for (const [key, value] of Object.entries(tenantSettable)) {
       const read = await readSetting(request, api, key);
       expect(read.status, `${key}: ${show(read)}`).toBe(200);
       expect(attributesOf(read).value, key).toBe(value);
     }
-    const write = (key: string, value: number) => call(request, api, 'POST', '/api/admin/setting-values', {
+    const write = (caller: ApiClient, key: string, value: number) => call(request, caller, 'POST', '/api/admin/setting-values', {
       data: { type: 'setting-values', attributes: { key, scope: 'tenant', value } },
     });
-    // C10: the guessing limits are platform scope only
-    for (const key of ['identity.mfa.totp.skew-steps', 'identity.mfa.max-failures', 'identity.mfa.lock-seconds', 'identity.mfa.lock-max-seconds']) {
-      const refused = await write(key, defaults[key]);
+    // C10: the guessing limits are platform scope only, even for the platform admin; the tenant
+    // admin cannot write them either (nothing is stored, so nothing to clean up)
+    for (const [key, value] of Object.entries(guessing)) {
+      const refused = await write(operator, key, value);
       expect(refused.status, `${key}: ${show(refused)}`).toBe(400);
       expect(errorCodes(refused), key).toContain('SCOPE_NOT_ALLOWED');
+      const hidden = await write(api, key, value);
+      expect(hidden.status, `${key} as the tenant admin: ${show(hidden)}`).toBe(400);
     }
     // out of bounds is refused (nothing is stored, so nothing to clean up)
     for (const [key, value] of [
       ['identity.mfa.recovery-codes', 21], ['identity.mfa.recovery-codes', 4],
       ['identity.mfa.lock-notice-interval-seconds', 60], ['identity.mfa.reset-max-auth-age-seconds', 3601],
     ] as const) {
-      const refused = await write(key, value);
+      const refused = await write(api, key, value);
       expect(refused.status, `${key}=${value}: ${show(refused)}`).toBe(400);
     }
   });
