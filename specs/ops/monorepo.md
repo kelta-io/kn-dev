@@ -121,7 +121,7 @@ The names are repo names, not product names. A later reshuffle is a separate, me
 |---|---|
 | `kn-billing` and every future module | They are the proof that a third party can build a module. They build against **released** SDK tags (R5), from the mirrors (D13), with their own CI calling the org template. If a module lived in the monorepo, it would build against unreleased SDK source and prove nothing. |
 | `kelta-io/pingora` | A fork of an upstream project, rebased on Cloudflare's releases and tagged `0.9.0-kn.N`. The root `[patch.crates-io]` keeps pointing at it. Folding it in would make every upstream rebase a giant monorepo PR. |
-| `kn-acceptance` | Already archived (spec ops/acceptance-in-kn-dev). Nothing to do. |
+| `kn-acceptance` | Its suites moved to kn-dev `acceptance/` (spec ops/acceptance-in-kn-dev). Archived 2026-11-20, together with the rehearsal repo `kn-monorepo-rehearsal`. |
 | `kn-sdk-rust`, `kn-sdk-web` | **Kept as read-only release mirrors** (D13), not archived. External consumers keep the same URL. |
 
 ### D3 — History: `git filter-repo` into subdirectories, one merge commit per repo
