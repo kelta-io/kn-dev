@@ -76,7 +76,7 @@ x-billing-build: &billing-build
   context: https://github.com/kelta-io/kn-billing.git#${KN_DEV_BILLING_REF:-v0.2.1}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-alerting-build: &alerting-build
-  context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.1.0}
+  context: https://github.com/kelta-io/kn-alerting.git#${KN_DEV_ALERTING_REF:-v0.2.0}
   secrets: [github_token, GIT_AUTH_TOKEN]
 x-stub-build: &stub-build
   context: https://github.com/kelta-io/kn-sdk-rust.git#${KN_DEV_SDK_REF:-v0.37.3}

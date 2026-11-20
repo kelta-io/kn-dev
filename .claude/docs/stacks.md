@@ -305,7 +305,7 @@ docker compose -f compose.split.yaml -f compose.split.test.yaml -f compose.p2.ya
     kn binary).
   - profile `tenant-modules`, the Phase 6 tenant modules (`--profile tenant-modules`; spec p6/01
     C15):
-    - `kn-alerting`, built from its repo's git context (`KN_DEV_ALERTING_REF`, default `v0.1.0`)
+    - `kn-alerting`, built from its repo's git context (`KN_DEV_ALERTING_REF`, default `v0.2.0`)
       with `GH_TOKEN`, as kn-billing is; healthy once `/livez` answers on 8081; install store on
       the volume `kn-alerting-state`; its own port `127.0.0.1:${KN_DEV_ALERTING_PORT:-8093}` (the
       stub has 8092), which the cases read as `KN_ALERTING_URL`. The stack reaches it at the

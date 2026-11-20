@@ -5938,7 +5938,7 @@
   area: alerting
   decision: change
   decisionSource: reviewed
-  why: "queue-group consumer in the worker → a kn-alerting module route that pollers call as a connected app (no NATS subject, p6 design call 3); dispatch goes through `kn-notify.send`"
+  why: "queue-group consumer in the worker → a kn-alerting module route (`observation-batches`) that pollers call as a connected app's machine token, not an `ingest[]` subject (p6 design call 3); bounded fan-out as a module job; dispatch goes through `kn-notify.send`, gated by kn-billing's `entitlements` port when set"
   target: { repo: kn-alerting, phase: 6 }
   status: partial
   owns:
@@ -5950,9 +5950,11 @@
   docs:
     - ".claude/docs/specs/_archive/consumer-alerting/4-availability-matcher.md"
     - ".claude/docs/specs/_archive/consumer-alerting/10-sms-channel.md"
-  tests: []
+  tests:
+    - "kn-dev:acceptance/tenant-modules/kn-alerting/ingest.spec.ts"
+    - "kn-dev:acceptance/tenant-modules/kn-alerting/dispatch.spec.ts"
   notes: |
-    planned: slice p6/02
+    built: slice p6/02 (kn-alerting v0.2.0, kn-alerting#2; kn-dev #720: machine tokens on module routes, If-Match in kn-module 0.42.0; suites in kn-dev #732, first run at the gate). Status turns green at slice 11's gate.
     spec: specs/p6/02-alerting-dispatch.md
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
 

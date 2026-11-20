@@ -1,6 +1,9 @@
 # P6.02 — kn-alerting: ingest, matching and dispatch
 
-> **Status:** 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
+> **Status:** ✅ Built 2026-11-20: kelta-io/kn-dev#720 (C6 and C21, kn-sdk-rust `v0.42.0` by
+> kelta-io/kn-dev#734), kelta-io/kn-alerting#2 (the module, release `v0.2.0`) and kelta-io/kn-dev#732
+> (the suites and the docs); see "As built" below §6. The suites first run at slice 11's gate.
+> 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
 > 2026-11-19: he approved the Phase 6 slice list, and Q2–Q4 as recommended ("Yes, as
 > recommended", `specs/p6/README.md` → Decisions). Q4 is applied here: email only. §5 holds no
 > product question; it reports the channel counts Q4 asked for.
@@ -309,6 +312,53 @@ timing is the case's.
 | C6 | `pipeline::tests::a_machine_token_reaches_a_module_route`, `::a_service_token_on_a_module_route_is_refused` (kept: `client_id` `kn-module-host`) | kn-edge |
 | C6 | `module_routes::tests::an_install_principal_is_refused`, `::an_app_principal_is_checked_for_the_permission` (DB test in `modules_it::routes`) | kn-core |
 | C21 | `client::tests::update_if_match_sends_the_header`, `::stale_write_is_client_error_stale` | kn-sdk-rust `kn-module` |
+
+### As built (2026-11-20)
+
+- **C9, the waiting opening.** The records API cannot compare two fields, so "`matchedEpisode` not
+  equal to `episode`" is not a filter. The ingest's opening write sets `matchCursor` to the nil
+  UUID (an active target only), a run clears it after C13's publish together with writing
+  `matchedEpisode`, and a run finds waiting openings with `filter[matchCursor][isnull]=false`, with
+  no status filter: an opening whose slot closed before it was matched is still matched (its
+  alerts were due when it opened). An ingest that reopens the slot with a new episode before the
+  old one was matched overwrites the mark: the old episode is superseded, not matched. A job run
+  reads at most 50 waiting openings, oldest `lastChangeAt` first, within
+  `fanout.max-pages-per-run`.
+- **C8, paging.** A page is the target's active watches with `createdAt` at or after the cursor
+  watch's, oldest first; the cursor and the watches before it at the same instant are dropped, and
+  the page asks for one more row to make room for the cursor. A page that holds nothing but
+  watches tied with the cursor (watches created in one transaction share `createdAt`) is read
+  again at once, larger, and is not counted. A deleted cursor watch restarts the opening from its
+  first page; C8's unique keys make that harmless. The flap guard (C7, R8) is one alerts query
+  per page (`filter[watch][in]`), not one per watch.
+- **C10, the claim.** A delivery is created with `nextAttemptAt` = its creation, and a claim sets
+  `nextAttemptAt` to `claimedUntil`. So one filter, `status=pending` and
+  `nextAttemptAt` not after now, leaves out every delivery another run holds: the records API has
+  no "absent or before" filter. A claim's `If-Match` loss is skipped; a store error after the
+  claim leaves the delivery claimed until the claim expires.
+- **C12.** An answer with `status: FAILED` (the mail service took the message and then gave up)
+  records `failed` with `reason: unavailable`.
+- **C9, the job type.** kn-protocol's `job-types` schema requires `retry`, so "retry none" is
+  `retry: {maxAttempts: 1, backoffSeconds: 60}`.
+- **C9, the inline run.** The route answers, then the run goes on in a task that owns the route
+  call, so its token is the route call's and its requests end by the route's deadline as well as
+  `fanout.inline-seconds` (at most 25 of the route's 30 s). `main()` cancels the runs after the
+  module stops serving and waits 5 s for them.
+- **C1, the users grants.** `permissions.fields` hides every `users` field the module does not
+  mail with: `userType`, `username`, `firstName`, `lastName`, `timezone`, `profileId`,
+  `managerId`, `lastLoginAt`, `loginCount`, `mfaEnabled`, `retiredAt`, `emailVerifiedAt` and
+  `signupPendingUntil`. `email`, `status` and `locale` stay visible.
+- **C14.** Every platform request goes through one `Store` trait over `kn-module`'s
+  `PlatformClient` (kn-alerting `src/client.rs`); the unit tests run the same logic over an
+  in-memory store that can fail any request.
+- **C16.** The instruments are on the OpenTelemetry global meter. kn-alerting `v0.2.0` installs no
+  exporter, so they are recorded only where a meter provider is set. Wiring the exporter is a
+  follow-up.
+- **C21, the stand-in.** `kn-module`'s `testing` platform filtered only with `eq`; kelta-io/kn-dev#720
+  adds `neq`, `in`, `isnull`, `gt`, `gte`, `lt` and `lte`, so the conformance kit's job checks
+  pass against a correct module. C21 ships in `kn-module` 0.42.0.
+- **C22.** kn-alerting's CODEOWNERS also lists `src/ingest.rs` and `src/dispatch.rs`, the module
+  files beside the two directories.
 
 ## 7. Contracts touched
 
