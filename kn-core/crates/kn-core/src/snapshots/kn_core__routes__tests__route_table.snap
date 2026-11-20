@@ -49,6 +49,14 @@ GET /{slug}/api/admin/tenants/{id}
 PATCH /{slug}/api/admin/tenants/{id}
 GET /{slug}/api/admin/audit-events
 GET /{slug}/api/admin/audit-events/{id}
+GET /{slug}/api/admin/sandboxes
+POST /{slug}/api/admin/sandboxes
+GET /{slug}/api/admin/sandboxes/{id}
+PATCH /{slug}/api/admin/sandboxes/{id}
+DELETE /{slug}/api/admin/sandboxes/{id}
+POST /{slug}/api/admin/sandboxes/{id}/refresh-plans
+POST /{slug}/api/admin/sandboxes/{id}/refreshes
+POST /{slug}/api/admin/sandboxes/{id}/archives
 GET /{slug}/api/admin/platform-admins
 POST /{slug}/api/admin/platform-admins
 GET /{slug}/api/admin/platform-admins/{id}

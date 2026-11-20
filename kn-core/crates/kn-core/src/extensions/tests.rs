@@ -64,6 +64,10 @@ fn runs_bindings_classifies_every_purpose_and_source() {
         ("oidc-discovery", false),
         ("federation", false),
         ("portal-signup", false),
+        ("sandboxes", false),
+        ("sandbox-provision", false),
+        ("sandbox-limits", false),
+        ("sandbox-lifecycle", false),
         ("testing", false),
     ];
     let all = PlatformWriter::all();

@@ -48,6 +48,7 @@ audit fields first, R2). How they are defined, checked and installed:
 | [`credentials`](#credentials) | `credential` | core package | `config` |
 | [`credential-tests`](#credential-tests) | `credential_test` | core package | `log` |
 | [`config-git-pushes`](#config-git-pushes) | `config_git_push` | core package | `log` |
+| [`sandboxes`](#sandboxes) | `sandbox` | core package | `log` |
 | [`approval-processes`](#approval-processes) | `approval_process` | core package | `config` |
 | [`approval-requests`](#approval-requests) | `approval_request` | core package | `log` |
 | [`approval-assignments`](#approval-assignments) | `approval_assignment` | core package | `log` |
@@ -1072,6 +1073,36 @@ Saves to git · table `config_git_push` · core package · kind `log` · tenancy
 | `finishedAt` | `DATETIME` | `finished_at` |  | When the push ended. |
 | `requestedBy` | `LOOKUP` → `users` | `requested_by_id` |  | The user who asked. |
 
+## `sandboxes`
+
+The tenant's sandboxes (kn-dev spec p6/03): one row per sandbox tenant created from this tenant, never deleted. Written only by /api/admin/sandboxes and its two job handlers, as the platform writer sandboxes; read with MANAGE_SANDBOXES. Not config: in no tree, export or bundle.
+
+Sandboxes · table `sandbox` · core package · kind `log` · tenancy `tenant` · read-only · natural key `name`
+
+Immutable: `name`, `copyConfig`.
+
+| Field | Type | Column | Rules | Description |
+|---|---|---|---|---|
+| `createdAt` | `DATETIME` | `created_at` |  | When the record was created. |
+| `createdBy` | `LOOKUP` → `users` | `created_by` |  | User who created the record. |
+| `updatedAt` | `DATETIME` | `updated_at` |  | When the record was last modified. |
+| `updatedBy` | `LOOKUP` → `users` | `updated_by` |  | User who last modified the record. |
+| `name` | `STRING` | `name` | required, ≤ 61 chars, pattern `^[a-z][a-z0-9-]*[a-z0-9]$` | The slug suffix: lower-case letters, digits and single hyphens (C3). Unique in the tenant across every status (R7). Immutable. |
+| `description` | `STRING` | `description` | ≤ 500 chars | Free text; the only attribute PATCH changes. |
+| `slug` | `STRING` | `slug` | required, system-maintained, ≤ 63 chars | <parent slug>--<name>: the sandbox tenant's slug. |
+| `sandboxTenantId` | `STRING` | `sandbox_tenant_id` | required, system-maintained, ≤ 36 chars, pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | The sandbox tenant, set at create before the tenant exists. |
+| `copyConfig` | `BOOLEAN` | `copy_config` | required, default `true` | False: the sandbox holds only the core package until a refresh (C9). |
+| `status` | `STRING` | `status` | required, system-maintained, one of PROVISIONING, ACTIVE, FAILED, ARCHIVING, ARCHIVED | PROVISIONING, ACTIVE, FAILED, ARCHIVING or ARCHIVED. |
+| `failure` | `JSON` | `failure` | system-maintained | {code, detail} of the last failed step; no config content, value, email or token (R12). Cleared by the next success. |
+| `requestedBy` | `LOOKUP` → `users` | `requested_by_id` | required, system-maintained | The owner's user in this tenant, who created the sandbox. |
+| `adminUserId` | `STRING` | `admin_user_id` | system-maintained, ≤ 36 chars, pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | The owner's user in the sandbox, set when provisioning commits. |
+| `lastAppliedAt` | `DATETIME` | `last_applied_at` | system-maintained | When the last copy committed in the sandbox. |
+| `lastApplyId` | `STRING` | `last_apply_id` | system-maintained, ≤ 36 chars, pattern `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$` | The sandbox's config-applies id of the last copy that committed. |
+| `archivedAt` | `DATETIME` | `archived_at` | system-maintained | When the archive committed. |
+| `archivedBy` | `LOOKUP` → `users` | `archived_by_id` | system-maintained | Who archived it. |
+| `runToken` | `STRING` | `run_token` | server-only, system-maintained, ≤ 64 chars | The token the run the last route enqueued presents (B5). Never served. |
+| `initiator` | `JSON` | `initiator` | server-only, system-maintained | The create request's verified OIDC initiator (spec p2/17), kept for the provision run. Never served. |
+
 ## `approval-processes`
 
 How a user collection's records are approved (kn-dev spec p3/11 C1, C2, C9): which records a process applies to, its ordered steps and their approvers, and the field updates each outcome writes. One document, saved and versioned at once. A save checks every field update as its writer (C12). Written with MANAGE_APPROVALS; read by approvals admins and by every definer of collections (CUSTOMIZE_APPLICATION, MODIFY_ALL_DATA), whose definitions a process names (B15).
@@ -1459,6 +1490,7 @@ setting-definitions · table `setting_definition` · platform resource · kind `
 | `protected` | `BOOLEAN` | `protected` | default `false` |  |
 | `guard` | `BOOLEAN` | `guard` | default `false` |  |
 | `local` | `BOOLEAN` | `local` | default `false` |  |
+| `sandboxInherit` | `BOOLEAN` | `sandbox_inherit` | default `false` |  |
 | `secret` | `BOOLEAN` | `secret` | default `false` |  |
 | `restartRequired` | `BOOLEAN` | `restart_required` | default `false` |  |
 | `quota` | `JSON` | `quota` |  |  |

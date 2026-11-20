@@ -3227,6 +3227,7 @@ mod routes;
 mod run_as;
 mod run_identity;
 mod run_record_scope;
+mod sandboxes;
 mod setup_audit;
 mod sign_in;
 mod slots;

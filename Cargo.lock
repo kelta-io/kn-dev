@@ -970,6 +970,7 @@ dependencies = [
  "kn-audit",
  "kn-config",
  "kn-db",
+ "kn-jobs",
  "kn-jsonapi",
  "kn-nats",
  "kn-outbox",
@@ -1519,11 +1520,13 @@ dependencies = [
 name = "core-tenancy"
 version = "0.0.0"
 dependencies = [
+ "base64 0.22.1",
  "core-metadata",
  "core-model",
  "core-outbox",
  "core-settings",
  "futures",
+ "getrandom 0.3.4",
  "jiff",
  "kn-audit",
  "kn-db",

@@ -40,6 +40,9 @@ pub const RESERVED_SLUGS_KEY: &str = "tenancy.reserved-slugs";
 /// The field error code of a reserved slug.
 pub const RESERVED: &str = "reserved";
 
+/// The slug separator only a sandbox's slug holds (kn-dev spec p6/03 C20).
+pub const SANDBOX_SEPARATOR: &str = "--";
+
 /// The constraint that keeps slugs unique (`0001_tenant.sql`).
 const SLUG_UNIQUE: &str = "tenant_slug_key";
 
@@ -169,6 +172,7 @@ impl Provisioner {
     }
 
     /// [`Provisioner::provision`] for a request: `client` joins the `tenant.created` audit event.
+    /// A slug holding `--` is a sandbox's (kn-dev spec p6/03 C20): `400 reserved`.
     pub async fn provision_from(
         &self,
         tx: &mut PlatformTx<'_>,
@@ -177,6 +181,77 @@ impl Provisioner {
         client: Option<&kn_audit::Client>,
         new: NewTenant,
     ) -> Result<ProvisionedTenant, ProvisionError> {
+        if normalize_slug(&new.slug).contains(SANDBOX_SEPARATOR) {
+            return Err(WriteError::field(FieldError::new(
+                "slug",
+                RESERVED,
+                format!("A slug holding {SANDBOX_SEPARATOR} is a sandbox's"),
+            ))
+            .into());
+        }
+        let request = Request::platform_admin(actor, correlation_id, client);
+        let spec = Spec {
+            id: TenantId::generate(),
+            slug: new.slug,
+            name: new.name,
+            edition: new.edition,
+            parent: None,
+            admin_email: new.admin_email,
+            admin_first_name: new.admin_first_name,
+            admin_last_name: new.admin_last_name,
+            inherited: Vec::new(),
+        };
+        self.create(tx, &request, actor, correlation_id, client, spec).await
+    }
+
+    /// A sandbox's provisioning (kn-dev spec p6/03 → Create, step 2), in `tx` (a `PlatformTx`
+    /// labelled [`crate::sandboxes::SANDBOX_PROVISION_TX`]): spec p1/06's steps 1–5 with the
+    /// request's values, as `Actor::Platform(SANDBOX_PROVISION)`, plus the inherited values as
+    /// the sandbox's tenant-scope values (C4). `None` when the sandbox tenant exists already with
+    /// this parent: a resumed run's step is done. Only a [`crate::sandboxes::SandboxRequest`],
+    /// read from a committed `PROVISIONING` row holding the run's token, reaches it.
+    pub async fn provision_sandbox(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        request: &crate::sandboxes::SandboxRequest,
+    ) -> Result<Option<ProvisionedTenant>, ProvisionError> {
+        let existing: Option<Option<Uuid>> = sqlx::query_scalar("SELECT parent_tenant_id FROM tenant WHERE id = $1")
+            .bind(request.sandbox().as_uuid())
+            .fetch_optional(tx.conn())
+            .await?;
+        match existing {
+            Some(parent) if parent == Some(request.parent().as_uuid()) => return Ok(None),
+            // An id is UUIDv7 made at the create: another tenant holding it is a broken row.
+            Some(_) => return Err(WriteError::Internal("the sandbox id names another tenant".into()).into()),
+            None => {}
+        }
+        let actor = Actor::Platform(core_metadata::actor::PlatformWriter::SANDBOX_PROVISION);
+        let write = Request::platform(core_metadata::actor::PlatformWriter::SANDBOX_PROVISION, None, None);
+        let spec = Spec {
+            id: request.sandbox(),
+            slug: request.slug().to_owned(),
+            name: request.name().to_owned(),
+            edition: Some(request.edition().to_owned()),
+            parent: Some(request.parent()),
+            admin_email: request.admin_email().to_owned(),
+            admin_first_name: request.admin_first_name().map(str::to_owned),
+            admin_last_name: request.admin_last_name().map(str::to_owned),
+            inherited: request.inherited().to_vec(),
+        };
+        self.create(tx, &write, &actor, None, None, spec).await.map(Some)
+    }
+
+    /// Steps 1 to 5 of a create of `spec`, written with `request`.
+    async fn create(
+        &self,
+        tx: &mut PlatformTx<'_>,
+        request: &Request<'_>,
+        actor: &Actor,
+        correlation_id: Option<&str>,
+        client: Option<&kn_audit::Client>,
+        spec: Spec,
+    ) -> Result<ProvisionedTenant, ProvisionError> {
+        let new = spec;
         // A new tenant's package writes UI inputs: this fence precedes the metadata guard the
         // tenant write takes. No export sees the tenant until this commits, so no export guard.
         tx.ui_input_shared().await.map_err(WriteError::from)?;
@@ -201,8 +276,7 @@ impl Provisioner {
             ))
             .into());
         }
-        let id = TenantId::generate();
-        let request = Request::platform_admin(actor, correlation_id, client);
+        let id = new.id;
         let collection = |name: &str| {
             registry
                 .get(name)
@@ -222,7 +296,7 @@ impl Provisioner {
             .pipeline
             .create_with(
                 &mut Tx::PlatformFor(tx, id),
-                &request,
+                request,
                 collection(TENANTS)?,
                 tenant,
                 Default::default(),
@@ -234,6 +308,17 @@ impl Provisioner {
                 Some(SLUG_UNIQUE) => WriteError::field(FieldError::new("slug", "unique", render("unique", &[]))),
                 _ => e,
             })?;
+        // A sandbox's parent (kn-dev spec p6/03 R2): `tenants` is self-scoped, so the record
+        // pipeline cannot see another tenant's row from this tenant's write; the parent's
+        // existence was checked when its row was read, and only this writer sets the column.
+        if let Some(parent) = new.parent {
+            sqlx::query("UPDATE tenant SET parent_tenant_id = $2 WHERE id = $1")
+                .bind(id.as_uuid())
+                .bind(parent.as_uuid())
+                .execute(tx.conn())
+                .await
+                .map_err(|e| WriteError::Internal(format!("the sandbox's parent: {e}")))?;
+        }
         let mut pending = written.pending;
         // 4. (C8, C9)
         let profile_name: String = self
@@ -267,7 +352,7 @@ impl Provisioner {
         admin.insert("status".into(), json!("ACTIVE"));
         let user = self
             .pipeline
-            .create(&mut Tx::PlatformFor(tx, id), &request, collection(USERS)?, admin)
+            .create(&mut Tx::PlatformFor(tx, id), request, collection(USERS)?, admin)
             .await?;
         let admin_user_id = user
             .record
@@ -276,6 +361,18 @@ impl Provisioner {
             .and_then(|s| Uuid::parse_str(s).ok())
             .ok_or_else(|| WriteError::Internal("a created user without an id".into()))?;
         pending.extend(user.pending);
+        // Kn-dev spec p6/03 C4: a sandbox's inherited limits, as its own tenant-scope values.
+        for (key, value) in &new.inherited {
+            let mut row = Record::new();
+            row.insert("scope".into(), json!("tenant"));
+            row.insert("key".into(), json!(key));
+            row.insert("value".into(), value.clone());
+            let written = self
+                .pipeline
+                .create(&mut Tx::PlatformFor(tx, id), request, collection(SETTING_VALUES)?, row)
+                .await?;
+            pending.extend(written.pending);
+        }
         // Spec p2/11: the platform log's event, in this transaction, so a refused enqueue fails
         // the provisioning.
         let queue = self
@@ -289,7 +386,9 @@ impl Provisioner {
                 id.as_uuid().to_string(),
                 Some(slug.clone()),
             )))
-            .details(&kn_audit::details::TenantCreated {})
+            .details(&kn_audit::details::TenantCreated {
+                parent_tenant_id: new.parent.map(|parent| parent.as_uuid()),
+            })
             .build_platform()
             .map_err(|e| WriteError::Internal(e.to_string()))?;
         pending.push(
@@ -314,6 +413,22 @@ impl Provisioner {
         })
     }
 }
+
+/// What a create writes: a platform admin's request, or a sandbox's.
+struct Spec {
+    id: TenantId,
+    slug: String,
+    name: String,
+    edition: Option<String>,
+    parent: Option<TenantId>,
+    admin_email: String,
+    admin_first_name: Option<String>,
+    admin_last_name: Option<String>,
+    inherited: Vec<(String, Value)>,
+}
+
+/// The setting values collection.
+const SETTING_VALUES: &str = "setting-values";
 
 /// Step 3 of the create: installs the core package into the tenant being created.
 struct InstallPackage<'l> {

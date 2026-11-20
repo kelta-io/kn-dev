@@ -12,6 +12,7 @@ use arc_swap::ArcSwapOption;
 use jiff::Timestamp;
 use kn_nats::config::ConfigDelivery;
 use kn_service::TenantStatus;
+use kn_service::tenancy::Parent;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -32,16 +33,21 @@ pub struct TenantDoc {
     pub status: String,
     /// When `status` last changed (spec 09b X17): access tokens issued before it are refused.
     pub status_changed_at: Timestamp,
+    /// The parent of a sandbox (kn-dev spec p6/03), `None` for every other tenant.
+    #[serde(default)]
+    pub parent_tenant_id: Option<Uuid>,
 }
 
 impl TenantDoc {
-    /// Whether it answers requests (`TenantStatus::is_routable`; an unknown status is not).
+    /// Whether its own status answers requests (`TenantStatus::is_routable`; an unknown status
+    /// is not). A sandbox also needs its parent: [`Snapshot::routable`].
     pub fn is_routable(&self) -> bool {
-        TenantStatus::ALL
-            .into_iter()
-            .find(|s| s.as_str() == self.status)
-            .is_some_and(TenantStatus::is_routable)
+        status_of(&self.status).is_some_and(TenantStatus::is_routable)
     }
+}
+
+fn status_of(text: &str) -> Option<TenantStatus> {
+    TenantStatus::ALL.into_iter().find(|s| s.as_str() == text)
 }
 
 /// The body of `GET /internal/tenants`.
@@ -95,6 +101,22 @@ impl Snapshot {
     /// The tenant with `slug`, whatever its status.
     pub fn by_slug(&self, slug: &str) -> Option<&TenantDoc> {
         self.by_slug.get(slug).and_then(|id| self.by_id.get(id))
+    }
+
+    /// Whether `tenant` answers requests: kn-sdk-rust's one rule (kn-dev spec p6/03 C5), its own
+    /// status and, for a sandbox, its parent's in this snapshot.
+    pub fn routable(&self, tenant: &TenantDoc) -> bool {
+        let Some(status) = status_of(&tenant.status) else {
+            return false;
+        };
+        let parent = match tenant.parent_tenant_id {
+            None => Parent::None,
+            Some(id) => match self.by_id.get(&id) {
+                Some(parent) => status_of(&parent.status).map_or(Parent::Missing, Parent::Present),
+                None => Parent::Missing,
+            },
+        };
+        kn_service::tenancy::routable(status, parent)
     }
 
     /// Every tenant.
@@ -204,8 +226,9 @@ impl Tenants {
                 let current = self.current.load_full()?;
                 let mut next = (*current).clone();
                 next.upsert(tenant.clone());
+                let routable = next.routable(&tenant);
                 self.current.store(Some(Arc::new(next)));
-                Some(tenant)
+                routable.then_some(tenant)
             }
             Ok(_) | Err(CallError::NotFound) => {
                 if let Ok(mut unknown) = self.unknown.lock() {
@@ -227,7 +250,8 @@ impl Tenants {
 
     /// The routable tenant with `slug`.
     pub fn routable(&self, slug: &str) -> Option<TenantDoc> {
-        self.snapshot()?.by_slug(slug).filter(|t| t.is_routable()).cloned()
+        let snapshot = self.snapshot()?;
+        snapshot.by_slug(slug).filter(|t| snapshot.routable(t)).cloned()
     }
 }
 
@@ -277,6 +301,32 @@ mod tests {
             id,
             ConfigChange::Updated,
         )
+    }
+
+    /// Kn-dev spec p6/03 C5: a sandbox is routed only while its parent is.
+    #[tokio::test]
+    async fn a_sandbox_of_a_suspended_parent_is_not_routed() {
+        let core = Arc::new(FakeCore::default());
+        let acme = core.add_tenant("acme", "ACTIVE");
+        let dev = core.add_tenant_under("acme--dev", "ACTIVE", Some(acme));
+        let tenants = Tenants::new(core.clone());
+        tenants.load().await.unwrap();
+        assert_eq!(tenants.routable("acme--dev").unwrap().id, dev);
+
+        // The parent's change alone stops the sandbox: no write to the sandbox's row.
+        core.set_tenant_status(acme, "SUSPENDED");
+        tenants.apply(&delivery(acme)).await.unwrap();
+        assert!(tenants.routable("acme").is_none());
+        assert!(tenants.routable("acme--dev").is_none());
+
+        core.set_tenant_status(acme, "ACTIVE");
+        tenants.apply(&delivery(acme)).await.unwrap();
+        assert_eq!(tenants.routable("acme--dev").unwrap().id, dev);
+
+        // A parent the registry does not hold: not routed.
+        core.remove_tenant(acme);
+        tenants.apply(&delivery(acme)).await.unwrap();
+        assert!(tenants.routable("acme--dev").is_none());
     }
 
     #[tokio::test]
@@ -337,6 +387,7 @@ mod tests {
             slug: "acme".into(),
             status: status.into(),
             status_changed_at: Timestamp::UNIX_EPOCH,
+            parent_tenant_id: None,
         };
         assert!(doc("ACTIVE").is_routable());
         for status in ["PROVISIONING", "SUSPENDED", "DECOMMISSIONED", "active", "OTHER"] {

@@ -27,6 +27,7 @@ import { mcpServe } from './commands/mcp/serve.ts';
 import { list, remove, rename, show, use } from './commands/profile.ts';
 import { QUOTA_COMMANDS } from './commands/quotas.ts';
 import { records } from './commands/records/index.ts';
+import { SANDBOX_COMMANDS } from './commands/sandbox.ts';
 import { sdkTypes } from './commands/sdk.ts';
 import { TENANT_COMMANDS } from './commands/tenants.ts';
 import { TOKEN_COMMANDS } from './commands/tokens.ts';
@@ -60,6 +61,7 @@ export const COMMANDS: readonly CommandDefinition[] = [
   ...QUOTA_COMMANDS,
   ...TENANT_COMMANDS,
   ...AUDIT_COMMANDS,
+  ...SANDBOX_COMMANDS,
   manifest,
   docs,
   mcpServe,
@@ -81,6 +83,7 @@ export const GROUPS: Record<string, string> = {
   quotas: "The tenant's quotas; a platform admin sets them per tenant",
   tenants: 'Tenants (platform admin)',
   audit: 'The audit logs: events, configuration changes, the platform',
+  sandbox: "Sandboxes: child tenants holding a copy of the tenant's configuration",
   mcp: "Connect an MCP client to the tenant's kn-mcp",
   sdk: 'Generate TypeScript types for the tenant',
 };

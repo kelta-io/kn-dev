@@ -251,3 +251,11 @@
 /package.json @cklinker
 # spec ops/monorepo: onlyBuiltDependencies decides which install scripts run
 /pnpm-workspace.yaml @cklinker
+# spec p6/03: sandbox provisioning: the SandboxRequest and SandboxTarget capabilities and the owner evidence; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant
+/kn-core/crates/core-tenancy/src/sandboxes.rs @cklinker
+# spec p6/03: tenant provisioning, reachable from a tenant admin's request through provision_sandbox
+/kn-core/crates/core-tenancy/src/provision.rs @cklinker
+# spec p6/03: a sandbox copy's rebinding: which user rows and owner references the copy writes into the sandbox
+/kn-core/crates/core-config/src/copy.rs @cklinker
+# spec p6/03: routable: whether a tenant answers requests and signs users in, in every service
+/kn-sdk-rust/crates/kn-service/src/tenancy.rs @cklinker

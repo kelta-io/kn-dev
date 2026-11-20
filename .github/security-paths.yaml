@@ -378,3 +378,15 @@ paths:
   - path: /pnpm-workspace.yaml
     spec: ops/monorepo
     reason: "onlyBuiltDependencies decides which install scripts run"
+  - path: /kn-core/crates/core-tenancy/src/sandboxes.rs
+    spec: p6/03
+    reason: "sandbox provisioning: the SandboxRequest and SandboxTarget capabilities and the owner evidence; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant"
+  - path: /kn-core/crates/core-tenancy/src/provision.rs
+    spec: p6/03
+    reason: "tenant provisioning, reachable from a tenant admin's request through provision_sandbox"
+  - path: /kn-core/crates/core-config/src/copy.rs
+    spec: p6/03
+    reason: "a sandbox copy's rebinding: which user rows and owner references the copy writes into the sandbox"
+  - path: /kn-sdk-rust/crates/kn-service/src/tenancy.rs
+    spec: p6/03
+    reason: "routable: whether a tenant answers requests and signs users in, in every service"

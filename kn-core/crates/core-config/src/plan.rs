@@ -84,6 +84,15 @@ pub enum PlanError {
         /// Each problem at its pointer.
         problems: Vec<(String, String)>,
     },
+    /// `409 EXCLUDED_ITEM_IN_CASCADE` (kn-dev spec p6/03 C18): a scoped plan's delete or replace
+    /// whose cascade reaches an item the scope leaves out.
+    #[error("{node}'s cascade reaches items the sandbox's copy leaves out")]
+    ExcludedInCascade {
+        /// The delete or replace.
+        node: NodeId,
+        /// The excluded items its cascade reaches.
+        dependants: Vec<NodeId>,
+    },
 }
 
 /// What a row's packaged content is, for a `reset` (R23).
@@ -125,6 +134,9 @@ pub struct Inputs<'a> {
     pub max_steps: usize,
     /// A bundle install (spec p2/36): items are decided by its provenance.
     pub bundle: Option<&'a Installed>,
+    /// A sandbox copy's scope (kn-dev spec p6/03 C18): the comparison leaves its items out and the
+    /// digest binds it. `None` on every other plan.
+    pub scope: Option<&'a crate::scope::Scope>,
 }
 
 /// A step's action.
@@ -923,7 +935,18 @@ fn source_schema(inputs: &Inputs<'_>, item: &Item, from: &SchemaFrom) -> Option<
 fn base(inputs: &Inputs<'_>) -> Value {
     let mut items = Vec::new();
     let mut sources = BTreeSet::new();
-    for item in inputs.snapshot.items.values().filter(|i| !i.personal) {
+    // Kn-dev spec p6/03 C18: a scoped plan binds only the state within its scope, so a write to
+    // an excluded item (a sandbox's inherited limits) does not make the plan stale.
+    let excluded: BTreeSet<NodeId> = inputs
+        .scope
+        .map(|scope| scope.excluded(inputs.snapshot))
+        .unwrap_or_default();
+    for item in inputs
+        .snapshot
+        .items
+        .values()
+        .filter(|i| !i.personal && !excluded.contains(&i.node))
+    {
         items.push(json!({
             "type": item.node.kind,
             "key": item.node.key,
@@ -1038,14 +1061,15 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
         classes.insert(node.clone(), class);
         forms.insert(node.clone(), form);
     }
-    // R13: what a full tree lacks.
+    // R13: what a full tree lacks; a scoped plan (kn-dev spec p6/03 C18) only within its scope.
+    let excluded: BTreeSet<NodeId> = inputs.scope.map(|scope| scope.excluded(snapshot)).unwrap_or_default();
     let mut deletes: BTreeSet<NodeId> = BTreeSet::new();
     let mut resets: BTreeMap<NodeId, Option<Packaged>> = BTreeMap::new();
     if desired.mode == Mode::Full {
         for item in snapshot
             .items
             .values()
-            .filter(|i| i.in_tree && !desired.items.contains_key(&i.node))
+            .filter(|i| i.in_tree && !desired.items.contains_key(&i.node) && !excluded.contains(&i.node))
         {
             if is_audit_row(item) {
                 // A collection's own: it goes with its parent, and no tree needs to name it.
@@ -1160,6 +1184,18 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
             for follower in followers.get(&member).into_iter().flatten() {
                 set.extend(graph.cascade_set(follower));
             }
+        }
+        // Kn-dev spec p6/03 C18: a scoped plan never removes what its scope leaves out.
+        let reached: Vec<NodeId> = set
+            .iter()
+            .filter(|member| excluded.contains(*member))
+            .cloned()
+            .collect();
+        if !reached.is_empty() {
+            return Err(PlanError::ExcludedInCascade {
+                node: node.clone(),
+                dependants: reached,
+            });
         }
         gone.extend(set.iter().cloned());
         sets.insert(node.clone(), set);
@@ -1559,7 +1595,15 @@ pub fn compute(inputs: &Inputs<'_>) -> Result<Plan, PlanError> {
     if let (Some(installed), Value::Object(object)) = (inputs.bundle, &mut framed) {
         object.insert("bundleDigest".into(), json!(installed.bundle.digest));
     }
-    let digest = digest::plan(&framed);
+    // Kn-dev spec p6/03 C18: a scoped plan binds its scope, under the v2 domain; every other plan
+    // keeps v1's framing and digest.
+    let digest = match (inputs.scope, &mut framed) {
+        (Some(scope), Value::Object(object)) => {
+            object.insert("scope".into(), scope.json());
+            digest::scoped_plan(&framed)
+        }
+        _ => digest::plan(&framed),
+    };
     let bundle = inputs.bundle.map(|installed| BundleWrites {
         digest: installed.bundle.digest.clone(),
         stamps,

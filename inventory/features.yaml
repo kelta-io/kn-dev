@@ -6546,7 +6546,7 @@
   decision: port
   decisionSource: reviewed
   why: ""
-  target: { repo: kn-environments, phase: 6 }
+  target: { repo: kn-core, phase: 6 }
   status: partial
   owns:
     - "endpoint:worker:GET /api/environments"
@@ -6576,8 +6576,9 @@
     - "kn-dev:acceptance/config/tests/sandboxes.spec.ts"
   notes: |
     finding: zero e2e coverage of sandboxes (ROADMAP gap list). Security — not auto-merged.
-    planned: slice p6/03
-    spec: specs/p6/03-sandboxes.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): a sandbox is a child tenant (parentTenantId)
+    built: slice p6/03 (kn-core core-authz sandboxes, core-tenancy sandboxes, kn-edge and kn-identity routability, the kn.sandboxes
+    setup block, kelta sandbox); green when the Phase 6 gate group that includes it passes.
+    spec: specs/p6/03-sandboxes.md: a sandbox is a child tenant (parentTenantId)
     whose config is the parent's exported tree applied by plan/apply as the caller's own sandbox user; no records, users or secrets;
     the requester is invited (no one-time password); refresh is a shown plan; archive decommissions and keeps the slug; routes
     /api/admin/sandboxes, MANAGE_SANDBOXES in the core package, quota.max-sandboxes, sandboxes.excluded-types.

@@ -772,7 +772,8 @@ mod tests {
     /// p4/02's module JWKS (C5) and module signing key routes (C3, C4, tag `session-only`), and
     /// kn-dev spec p4/06's `core.modules.routes` (C9): the one `module-routes` handler, a public
     /// tenant route on `/modules/**` answered with CORS by the edge, and kn-dev spec p4/14's
-    /// `core.ui.isolated` (C3) on the isolated host.
+    /// `core.ui.isolated` (C3) on the isolated host, and kn-dev spec p6/03's
+    /// `core.api.admin.sandboxes` (the copy's long read timeout).
     #[test]
     fn declared_routes_pass_the_validator() {
         let routes = declared_routes().unwrap();
@@ -797,6 +798,7 @@ mod tests {
                 "core.api.admin.platform-credentials",
                 "core.api.admin.platform-credential-tests",
                 "core.api.module-versions",
+                "core.api.admin.sandboxes",
                 "core.api.admin.module-versions",
                 "core.tenant-modules",
                 "core.tenant-module-plans",
