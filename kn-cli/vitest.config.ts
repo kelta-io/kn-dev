@@ -14,6 +14,9 @@ export default defineConfig({
     environment: 'node',
     include: ['src/**/*.test.ts'],
     restoreMocks: true,
+    // Several tests start the CLI's command runner; on a loaded CI runner the default 5 s ran out
+    // before they finished.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],

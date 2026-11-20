@@ -820,12 +820,26 @@ async fn redeem_failed_names_each_link_state(pool: PgPoolOptions, connect: PgCon
         let answer = s.claim(token, NEW_PASSWORD).await;
         assert_eq!(answer.status, 400, "{token}: {}", answer.body);
     }
-    let reasons: Vec<String> = named(&s, "claim-link.redeem-failed")
-        .await
+    let events = named(&s, "claim-link.redeem-failed").await;
+    let reasons: Vec<String> = events
         .iter()
         .map(|event| event["payload"]["details"]["reason"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(reasons, ["redeemed", "revoked", "expired", "unknown"]);
+    // Kn-dev spec p5/10 C17: a known link's entry carries its purpose; an unknown one has none.
+    let purposes: Vec<Value> = events
+        .iter()
+        .map(|event| event["payload"]["details"]["purpose"].clone())
+        .collect();
+    assert_eq!(
+        purposes,
+        [
+            json!("FIRST_PASSWORD"),
+            json!("FIRST_PASSWORD"),
+            json!("FIRST_PASSWORD"),
+            Value::Null
+        ]
+    );
 }
 
 /// R6: a forced change and a self-service change each record `password.changed`, by the user. The
@@ -901,7 +915,9 @@ async fn refused_redeem_records_each_reason(pool: PgPoolOptions, connect: PgConn
     assert_eq!(events[0]["payload"]["details"]["reason"], "policy");
     assert_eq!(events[0]["payload"]["user"], json!(target.user_id));
     assert_eq!(events[0]["payload"]["target"]["type"], "claim-link");
+    assert_eq!(events[0]["payload"]["details"]["purpose"], "FIRST_PASSWORD");
     assert_eq!(events[1]["payload"]["details"]["reason"], "unknown");
+    assert!(events[1]["payload"]["details"].get("purpose").is_none());
     assert!(events[1]["payload"]["user"].is_null());
     assert!(events[1]["payload"]["target"].is_null());
 }

@@ -217,3 +217,62 @@ async fn reapply_runs_before_the_offer_check(pool: PgPoolOptions, connect: PgCon
     assert_eq!(details_of(&f, "sign-in.succeeded").await.len(), before);
     assert_eq!(f.links_of(id).await.len(), 1);
 }
+
+/// C8, D4: the sign-in that links a user the provider did not create (rule `verified-email`)
+/// reapplies too, before the offer check; a refused reapply writes no link.
+#[sqlx::test(migrations = false)]
+async fn a_verified_email_link_reapplies(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = fed(pool, connect).await;
+    // Ada exists, unlinked and with no profile; the method is offered to `Sales` only.
+    let ada = f.s.user("ada@example.test").await;
+    provisioning(
+        &f,
+        json!({"create": false, "reapply": true, "profile": {"rules": [{"claim": "/groups", "oneOf": ["sales"], "profile": "Sales"}]}}),
+        Some(json!(["Sales"])),
+    );
+    let id = ada.user_id;
+    f.s.h.core.answer_provisioning(Arc::new(move |_, request| {
+        assert_eq!(request.mode, Mode::Reapply);
+        assert_eq!(request.user_id, Some(id));
+        if request.claims.get("/groups") == Some(&json!(["sales"])) {
+            Ok(Provisioned {
+                outcome: Outcome::Updated,
+                user: provisioned_user(id, "ada@example.test", "ACTIVE", Some("Sales")),
+            })
+        } else {
+            Err(ProvisionError::Refused {
+                status: 409,
+                code: "PROVISIONING_UNMAPPED".to_owned(),
+                claim: None,
+            })
+        }
+    }));
+    // Claims that map no profile: refused, no link.
+    let mut jar = Jar::default();
+    let answer = f
+        .sign_in(&mut jar, |mut c| {
+            c["groups"] = json!(["support"]);
+            c
+        })
+        .await;
+    assert!(answer.body.contains("id=\"federation-failed\""), "{}", answer.body);
+    assert_eq!(refused_with(&f, &answer).await["reason"], "profile-unmapped");
+    assert!(f.links_of(id).await.is_empty());
+    // Claims that map `Sales`: reapplied, offered, linked by verified email.
+    let mut jar = Jar::default();
+    signed_in(
+        &f.sign_in(&mut jar, |mut c| {
+            c["groups"] = json!(["sales"]);
+            c
+        })
+        .await,
+    );
+    let requests = f.s.h.core.provision_requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].1["mode"], "reapply");
+    let linked = f.links_of(id).await;
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0].linked_via, "verified-email");
+    let succeeded = details_of(&f, "sign-in.succeeded").await;
+    assert_eq!(succeeded.last().unwrap()["provisioned"], "updated", "{succeeded:?}");
+}

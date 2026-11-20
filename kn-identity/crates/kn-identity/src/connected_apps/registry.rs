@@ -327,7 +327,9 @@ pub fn client_of(app: &ConnectedApp) -> Client {
             loopback_any_port: !confidential,
             description: app.description.clone(),
         }),
-        consent: app.require_consent,
+        // Kn-dev spec p5/09 C1: a portal app (kn-dev spec p5/11) is the tenant's own, so its
+        // client asks no consent and its refresh re-checks none (C9), whatever `requireConsent`.
+        consent: app.require_consent && !app.is_portal(),
     }
 }
 
@@ -739,6 +741,33 @@ pub(crate) mod tests {
         apps.load().await.unwrap();
         assert!(apps.client(tenant, CLIENT).unwrap().consent);
         assert!(!apps.client(tenant, other).unwrap().consent);
+    }
+
+    /// kn-dev spec p5/09 C1: a portal app's client asks no consent, though its `requireConsent`
+    /// is `true`; the same app without `signInLinks` asks.
+    #[tokio::test]
+    async fn a_portal_app_asks_no_consent() {
+        let core = Arc::new(StubCore::default());
+        let tenant = core.add_tenant("acme");
+        let other = "kca_zzzzzzzzzzzzzzzzzzzzzzzzzz";
+        let portal = |client: &str, links: bool| {
+            let mut app = app(tenant, client);
+            app.grant_types = vec!["authorization_code".into(), "refresh_token".into()];
+            app.redirect_uris = vec!["https://portal.example.test/cb".into()];
+            app.client_type = ClientType::Public;
+            app.sign_in_links = links;
+            app
+        };
+        core.put_app(portal(CLIENT, true));
+        core.put_app(portal(other, false));
+        let apps = ConnectedApps::new(core.clone());
+        apps.load().await.unwrap();
+        assert!(apps.client(tenant, CLIENT).unwrap().app.is_some());
+        assert!(!apps.client(tenant, CLIENT).unwrap().consent, "a portal app");
+        assert!(
+            apps.client(tenant, other).unwrap().consent,
+            "the same app, no signInLinks"
+        );
     }
 
     /// kn-dev spec p5/09 C1: a platform client (`identity.clients`) never asks, even when an

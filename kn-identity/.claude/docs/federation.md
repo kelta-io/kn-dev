@@ -129,9 +129,10 @@ across it. `federation/provision.rs` holds the call, the refusal map and the `ji
   `already-linked`. Then `admit_user`, and the session in a second `TenantTx` by
   `Plan::Existing` (an unlink in between wins). `existing` is core's receipt: a link write lost
   after a create is written at the next callback.
-- **Reapply**: on `Resolved::Linked` with `reapply` true, after `check_user` (`ACTIVE`, no grant)
-  and before the offer check, `mode: reapply` with the link's user. The offer check uses the
-  answered profile. The confirmation post never reapplies.
+- **Reapply** (`link::reapply_and_offer`): on `Resolved::Linked` and on the `verified-email` link
+  (`Resolved::Link`, p5/07 D4: every user of the provider) with `reapply` true, after `check_user`
+  (`ACTIVE`, no grant) and before the offer check, `mode: reapply` with the user. The offer check
+  uses the answered profile. A `confirm-password` link and its confirmation post never reapply.
 - **Pending**: a `PENDING_ACTIVATION` user (`check_user`, on every path) is `pending-activation`:
   the sign-in page with `#federation-pending` (`SignInForm.federation_pending`), status `200`,
   after the failure floor, no session.
