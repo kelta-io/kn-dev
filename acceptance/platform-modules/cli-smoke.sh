@@ -37,8 +37,11 @@
 #   REGISTER_SECRET      acceptance/gate/register-secret.mjs, or empty to register nothing (local)
 #   CLI_ORIGIN           where `/cli/` is served (default: API_BASE_URL's origin, the edge)
 #   CLI_TARGET           the file to fetch and run (default linux-x64: the runner's)
-#   WORK_ROOT            the parent of the probe's private directory (the binary, HOME, the file
-#                        store); the gate passes its secrets tmpfs (default: TMPDIR, else /tmp)
+#   WORK_ROOT            the parent of the probe's private directory (HOME, the file store, the
+#                        PAT); the gate passes its secrets tmpfs (default: TMPDIR, else /tmp)
+#   BIN_ROOT             the parent of the downloaded binary's own directory (default: TMPDIR, else
+#                        /tmp). Never WORK_ROOT: the gate's secrets tmpfs is mounted noexec, where the
+#                        binary cannot run (exit 126, gate run 44630620541). The binary is no secret.
 #   CLI_TIMEOUT          seconds per command and per download (default 120)
 set -uo pipefail
 
@@ -66,8 +69,11 @@ work="$(mktemp -d "${WORK_ROOT:-${TMPDIR:-/tmp}}/kn-cli-smoke.XXXXXX")" \
   || { printf 'cli-smoke: cannot make a directory under %s\n' "${WORK_ROOT:-${TMPDIR:-/tmp}}" >&2; exit 2; }
 chmod 700 "$work"
 trap 'rm -rf "$work"' EXIT
-mkdir -m 700 "$work/home" "$work/bin"
-BIN="$work/bin/kelta"
+mkdir -m 700 "$work/home"
+bindir="$(mktemp -d "${BIN_ROOT:-${TMPDIR:-/tmp}}/kn-cli-smoke-bin.XXXXXX")" \
+  || { printf 'cli-smoke: cannot make a directory under %s\n' "${BIN_ROOT:-${TMPDIR:-/tmp}}" >&2; exit 2; }
+trap 'rm -rf "$work" "$bindir"' EXIT
+BIN="$bindir/kelta"
 
 # --- download ---------------------------------------------------------------------------------
 download() {
