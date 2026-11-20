@@ -5954,7 +5954,7 @@
     - "kn-dev:acceptance/tenant-modules/kn-alerting/ingest.spec.ts"
     - "kn-dev:acceptance/tenant-modules/kn-alerting/dispatch.spec.ts"
   notes: |
-    built: slice p6/02 (kn-alerting v0.2.0; kn-dev #720: machine tokens on module routes, If-Match in kn-module 0.42.0; acceptance written, not yet run). Status turns green at slice 11's gate.
+    built: slice p6/02 (kn-alerting v0.2.0, kn-alerting#2; kn-dev #720: machine tokens on module routes, If-Match in kn-module 0.42.0; suites in kn-dev #732, first run at the gate). Status turns green at slice 11's gate.
     spec: specs/p6/02-alerting-dispatch.md
     finding: per-target fanout is unbounded past ~10k watches; a tenant without the billing module gets push/email ungated and SMS never sent.
 

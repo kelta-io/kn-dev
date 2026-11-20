@@ -1,8 +1,8 @@
 # P6.02 — kn-alerting: ingest, matching and dispatch
 
-> **Status:** 🔵 Building 2026-11-20: kn-dev kelta-io/kn-dev#720 carries C6 and C21 (security,
-> waits for Craig), kn-alerting `v0.2.0` carries the module (its own security list, waits for
-> Craig), and this kn-dev PR carries the suites and the docs; see "As built" below §6.
+> **Status:** ✅ Built 2026-11-20: kelta-io/kn-dev#720 (C6 and C21, kn-sdk-rust `v0.42.0` by
+> kelta-io/kn-dev#734), kelta-io/kn-alerting#2 (the module, release `v0.2.0`) and kelta-io/kn-dev#732
+> (the suites and the docs); see "As built" below §6. The suites first run at slice 11's gate.
 > 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
 > 2026-11-19: he approved the Phase 6 slice list, and Q2–Q4 as recommended ("Yes, as
 > recommended", `specs/p6/README.md` → Decisions). Q4 is applied here: email only. §5 holds no
