@@ -52,8 +52,8 @@ mod unix {
     use super::{Path, PublishError, TreeFile};
 
     const LEAF: &str = "tree";
-    const PRIVATE_DIRECTORY: u32 = 0o700;
-    const PRIVATE_FILE: u32 = 0o600;
+    const PRIVATE_DIRECTORY: rustix::fs::RawMode = 0o700;
+    const PRIVATE_FILE: rustix::fs::RawMode = 0o600;
 
     fn directory_flags() -> OFlags {
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC
