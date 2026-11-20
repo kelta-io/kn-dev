@@ -4776,10 +4776,10 @@
 - id: files.attachments
   name: "Record attachments (presigned upload, finalize, delete)"
   area: files
-  decision: later
+  decision: port
   decisionSource: reviewed
   why: "2 tenants, 22 attachments"
-  target: { repo: kn-files, phase: null }
+  target: { repo: kn-files, phase: 6 }
   status: complete
   owns:
     - "system-collection:attachments"
@@ -4796,11 +4796,17 @@
     - "kn-acc:platform/tests/files.spec.ts › Attachments › refuses a blocked content type"
     - "kn-acc:platform/tests/files.spec.ts › Attachments › refuses to finalize an upload whose bytes never arrived"
     - "kn-acc:platform/tests/files.spec.ts › Attachments › upload, finalize, list and download the bytes back"
+    - "kn-dev:acceptance/platform-modules/tests/files.spec.ts"
   notes: |
     finding: zero e2e coverage of files — the e2e stack has no object store (ROADMAP gap list).
     planned: platform/ — files on Garage: presigned upload, finalize, delete
     Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes, and support's inbound attachments need this slice: `port`, Phase 6.
     planned: slice p6/04
+    spec: specs/p6/04-files-attachments.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-files is a native platform module in kn-dev
+    with its own schema; presigned PUT (signed for size, digest and one write) and GET on an S3-compatible store (MinIO in tests); parent read or
+    edit access decided by core's record-access check; size limit and type allow-list as tenant settings; cleanup on record delete by its own
+    KELTA_RECORDS consumer plus a per-tenant sweep; the port kn-files.attachments for support. Security — not auto-merged.
 
 - id: files.notes
   name: "Record notes"
