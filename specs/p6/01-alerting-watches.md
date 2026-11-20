@@ -1,9 +1,8 @@
 # P6.01 — kn-alerting: the repo, the watch model and member watches
 
-> **Status:** 🔵 Building 2026-11-19: kn-alerting `v0.1.0` is committed but not pushed, since
-> `kelta-io/kn-alerting` does not exist yet (C11 needs Craig: the `kelta-agents` App cannot create a
-> repo, ruleset or secret). The kn-dev PR carries C9, the suite, the compose service and the
-> docs; see "As built" below §6.
+> **Status:** 🔵 Building 2026-11-19: `kelta-io/kn-alerting` exists and its release `v0.1.0`
+> (kelta-io/kn-alerting#1) is tagged. This kn-dev PR carries C9, the suite, the compose service and
+> the docs; see "As built" below §6.
 > 🟡 Spec drafted 2026-11-19. Approved as written under Craig's standing approval of
 > 2026-11-19: he approved the Phase 6 slice list, and Q2–Q4 as recommended ("Yes, as
 > recommended", `specs/p6/README.md` → Decisions). Q1 (which tenants move first) is open;
@@ -298,11 +297,15 @@ fixed here.
 - **C15.** kn-alerting's port is `${KN_DEV_ALERTING_PORT:-8093}`: `kn-module-stub` holds 8092.
   The service is in its own compose profile `tenant-modules`, so no Phase 4 gate overlay starts
   it. Its default ref is `v0.1.0`, the first tag.
-- **§6.** The suite (`acceptance/tenant-modules/`, 27 cases) is written but has not run against a
-  stack: kn-alerting has no pushed image until its repo exists. Both C9 cases use test packages
+- **§6.** The suite (`acceptance/tenant-modules/`, 27 cases) is typechecked in CI's acceptance
+  matrix and has not yet run against a stack; its first live run is with kn-alerting `v0.1.0`
+  under the `tenant-modules` profile, and slice 11 adds it to the Phase 6 gate. Both C9 cases use test packages
   that the module fixture serves, because an upgrade needs a second version. The kn-core DB test
   `authz_it::module_installs::validation_rules::a_packaged_validation_rule_refuses_and_uninstalls`
   passes.
+- **C14, distribution.** `distribution.yaml` pins only the modules whose image a gate overlay reads
+  (`scripts/distribution.py`). No gate overlay starts kn-alerting yet, so its pin lands with slice
+  11, which adds it to the Phase 6 gate overlays.
 
 ## 7. Contracts touched
 
