@@ -2093,6 +2093,31 @@ async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgCon
     );
 }
 
+/// Spec p2/05 item 1 through the router: a core field type is read-only, so its delete answers
+/// `403` even while a system field uses it (`EMAIL`, `email-suppressions.address`), never the
+/// reference guard's `409 IN_USE`.
+#[sqlx::test(migrations = false)]
+async fn a_core_field_type_in_use_is_read_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id: Uuid = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM field_type WHERE tenant_id = $1 AND key = 'EMAIL'")
+            .bind(h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    let (status, body) = h.delete(&h.b, h.b.admin, "field-types", &id.to_string()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body["errors"][0]["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("comes from core"),
+        "{body}"
+    );
+}
+
 /// C20 through the router: every error at once, code = the constraint (spec p1/03 R10), on its
 /// pointer under `/data/attributes/`; nothing is written. A body that is not JSON is `400`
 /// `INVALID_PAYLOAD`.

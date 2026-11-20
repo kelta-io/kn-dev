@@ -659,7 +659,7 @@ async fn callback_attempt(
                 Err(stop) => return taken.refuse(stop, base).await,
             }
         }
-        Resolved::Link { user } => (user, Plan::new_by_email(), None),
+        Resolved::Link { user, provisioned } => (user, Plan::new_by_email(), provisioned),
         Resolved::Confirm { user } => {
             return confirm_page(
                 &taken,

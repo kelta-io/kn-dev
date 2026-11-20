@@ -197,7 +197,10 @@ fn bind_authorization(
         Some(_) => core_authz::hooks::bind(builder, registry, settings),
         None => builder,
     };
-    let builder = references.bind_delete_guards(SystemDefinitionGuard::bind(builder), registry);
+    // Spec p2/05: a packaged field type's read-only refusal answers before a reference guard's
+    // `409 IN_USE`.
+    let builder = core_metadata::field_types::FieldTypeRules::bind_delete_guard(SystemDefinitionGuard::bind(builder));
+    let builder = references.bind_delete_guards(builder, registry);
     let builder = core_settings::hooks::bind(builder, settings);
     // Kn-dev spec p4/07 C28: the distribution set's ids, the modules core serves content for.
     let modules: Vec<String> = core_modules::seed::distribution()
