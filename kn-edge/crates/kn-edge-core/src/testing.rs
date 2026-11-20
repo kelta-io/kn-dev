@@ -341,6 +341,11 @@ pub fn route_feed(version: i64) -> Value {
             "path": "/claim-links", "methods": ["POST", "OPTIONS"], "target": {"service": "kn-identity"},
             "auth": "required", "cors": "upstream", "responseHeaders": "identity",
             "tags": ["credential-issuance"]}),
+        // kn-dev spec p5/03 C11: an assertion route of kn-identity besides the public `/**`.
+        json!({"id": "identity.email-verifications", "owner": "kn-identity", "base": "issuer",
+            "tenant": true, "path": "/email-verifications", "methods": ["POST", "OPTIONS"],
+            "target": {"service": "kn-identity"}, "auth": "required", "cors": "upstream",
+            "responseHeaders": "identity"}),
         json!({"id": "shell.root", "owner": "kn-shell", "base": "root", "tenant": false, "path": "/",
             "methods": ["GET", "HEAD"], "target": {"service": "kn-shell"}, "auth": "public",
             "responseHeaders": "shell"}),
