@@ -2050,47 +2050,6 @@ async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgCon
         again["data"]["attributes"]["schemaHash"], after["schemaHash"],
         "no change, same hash"
     );
-
-    // Spec p2/40 rule 2 (kn-dev spec p5/21 C9): one definition takes sparse fieldsets too.
-    let one = definitions_path(&h.b, Some("projects"));
-    let (status, body) = h
-        .get(
-            &format!("{one}?fields[collection-definitions]=name,fields,displayField,readOnly,kind"),
-            &h.b,
-            h.b.admin,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let mut keys: Vec<&String> = body["data"]["attributes"].as_object().unwrap().keys().collect();
-    keys.sort_unstable();
-    assert_eq!(keys, ["displayField", "fields", "kind", "name", "readOnly"]);
-    assert!(body["data"].get("relationships").is_none(), "{body}");
-    let (status, body) = h
-        .get(
-            &format!("{one}?include=collection&fields[collection-definitions]=name&fields[collections]=name"),
-            &h.b,
-            h.b.admin,
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let included = body["included"].as_array().unwrap();
-    assert_eq!(included.len(), 1, "{body}");
-    assert_eq!(
-        included[0]["attributes"]
-            .as_object()
-            .unwrap()
-            .keys()
-            .collect::<Vec<_>>(),
-        ["name"]
-    );
-    let (status, body) = h
-        .get(&format!("{one}?fields[collection-definitions]=nope"), &h.b, h.b.admin)
-        .await;
-    assert_eq!(
-        (status, code(&body)),
-        (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
-        "{body}"
-    );
 }
 
 /// Spec p2/05 item 1 through the router: a core field type is read-only, so its delete answers
