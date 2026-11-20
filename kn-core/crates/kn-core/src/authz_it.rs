@@ -2050,6 +2050,72 @@ async fn definitions_list_serves_each_schema(pool: PgPoolOptions, connect: PgCon
         again["data"]["attributes"]["schemaHash"], after["schemaHash"],
         "no change, same hash"
     );
+
+    // Spec p2/40 rule 2 (kn-dev spec p5/21 C9): one definition takes sparse fieldsets too.
+    let one = definitions_path(&h.b, Some("projects"));
+    let (status, body) = h
+        .get(
+            &format!("{one}?fields[collection-definitions]=name,fields,displayField,readOnly,kind"),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let mut keys: Vec<&String> = body["data"]["attributes"].as_object().unwrap().keys().collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["displayField", "fields", "kind", "name", "readOnly"]);
+    assert!(body["data"].get("relationships").is_none(), "{body}");
+    let (status, body) = h
+        .get(
+            &format!("{one}?include=collection&fields[collection-definitions]=name&fields[collections]=name"),
+            &h.b,
+            h.b.admin,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let included = body["included"].as_array().unwrap();
+    assert_eq!(included.len(), 1, "{body}");
+    assert_eq!(
+        included[0]["attributes"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["name"]
+    );
+    let (status, body) = h
+        .get(&format!("{one}?fields[collection-definitions]=nope"), &h.b, h.b.admin)
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::BAD_REQUEST, "INVALID_QUERY"),
+        "{body}"
+    );
+}
+
+/// Spec p2/05 item 1 through the router: a core field type is read-only, so its delete answers
+/// `403` even while a system field uses it (`EMAIL`, `email-suppressions.address`), never the
+/// reference guard's `409 IN_USE`.
+#[sqlx::test(migrations = false)]
+async fn a_core_field_type_in_use_is_read_only(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let id: Uuid = {
+        let mut admin = h.tdb.admin().await;
+        sqlx::query_scalar("SELECT id FROM field_type WHERE tenant_id = $1 AND key = 'EMAIL'")
+            .bind(h.b.uuid())
+            .fetch_one(&mut admin)
+            .await
+            .unwrap()
+    };
+    let (status, body) = h.delete(&h.b, h.b.admin, "field-types", &id.to_string()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert!(
+        body["errors"][0]["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("comes from core"),
+        "{body}"
+    );
 }
 
 /// C20 through the router: every error at once, code = the constraint (spec p1/03 R10), on its
