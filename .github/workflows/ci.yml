@@ -1053,27 +1053,58 @@ jobs:
       always() && github.ref == 'refs/heads/main' && github.event_name == 'push'
       && needs.changes.outputs.everything != 'true' && needs.images.result != 'failure'
     runs-on: kelta-small
-    timeout-minutes: 15
+    timeout-minutes: 75
     permissions:
+      actions: read
       contents: read
       packages: write
     steps:
       - name: Previous :<commit> gets this commit's tag too (D8)
-        timeout-minutes: 10
+        # Main runs are not serialized: the previous commit's run may still be building or
+        # re-tagging its images. Wait for its tag while that run is in progress; a tag still missing
+        # once it has completed means that commit has no complete image set.
+        timeout-minutes: 70
         env:
           KEPT: ${{ needs.changes.outputs.images_kept }}
           OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          API: ${{ github.api_url }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
           TOKEN: ${{ github.token }}
+          WAIT_SECONDS: 3900
         run: |
           set -euo pipefail
           printf '%s' "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           trap 'docker logout ghcr.io > /dev/null 2>&1 || true' EXIT
+          # The previous commit's ci run on main: in_progress, queued, … or completed.
+          before_run_status() {
+            curl -sSf --max-time 30 --retry 3 -H "Authorization: Bearer $TOKEN" \
+                -H 'Accept: application/vnd.github+json' \
+                "$API/repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push&branch=main&per_page=1" |
+              jq -r '.workflow_runs[0].status // "none"'
+          }
+          has_tag() { docker buildx imagetools inspect "$1" > /dev/null 2>&1; }
+          deadline=$(( $(date +%s) + WAIT_SECONDS ))
           for image in $(printf '%s' "$KEPT" | jq -r 'keys[]'); do
             ref="ghcr.io/$OWNER/$image"
             reason=$(printf '%s' "$KEPT" | jq -r --arg i "$image" '.[$i]')
+            if [ -z "$IMAGE_TAG_PREFIX" ]; then
+              until has_tag "$ref:$BEFORE"; do
+                status=$(before_run_status || echo unknown)
+                # Completed (or no run at all): one last look, then stop waiting.
+                if [ "$status" = completed ] || [ "$status" = none ]; then
+                  has_tag "$ref:$BEFORE" || break
+                fi
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "::error::$image: :$BEFORE did not appear within ${WAIT_SECONDS}s."
+                  exit 1
+                fi
+                echo "$image: waiting for :$BEFORE (its run is $status)."
+                sleep 30
+              done
+            fi
             if docker buildx imagetools create -t "$ref:$IMAGE_TAG_PREFIX$SHA" "$ref:$IMAGE_TAG_PREFIX$BEFORE"; then
               echo "$image: $reason; :$IMAGE_TAG_PREFIX$BEFORE re-tagged." | tee -a "$GITHUB_STEP_SUMMARY"
             elif [ -n "$IMAGE_TAG_PREFIX" ]; then
