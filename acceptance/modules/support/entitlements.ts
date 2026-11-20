@@ -116,12 +116,25 @@ export function writeEntitlements(
   user: string | null,
   values: Record<string, unknown>,
 ): Promise<ApiResult> {
-  return create(request, principal, `/api/${USER_ENTITLEMENTS}`, USER_ENTITLEMENTS, {
-    ...(user === null ? {} : { user }),
-    values,
-    source: user === null ? 'default' : 'subscription',
-    computedAt: new Date().toISOString(),
-  });
+  // `user` is a LOOKUP to `users` (spec p4/13 C1), so it is written as a relationship (spec p2/40 A10).
+  return create(
+    request,
+    principal,
+    `/api/${USER_ENTITLEMENTS}`,
+    USER_ENTITLEMENTS,
+    {
+      values,
+      source: user === null ? 'default' : 'subscription',
+      computedAt: new Date().toISOString(),
+    },
+    user === null ? undefined : { user: { data: { type: 'users', id: user } } },
+  );
+}
+
+/** The id the row's `user` relationship links to, or `null` for the default row. */
+function relatedUserOf(row: Resource): string | null {
+  const linkage = row.relationships?.user?.data;
+  return isRecord(linkage) && typeof linkage.id === 'string' ? linkage.id : null;
 }
 
 /** The entitlement row of `user` (or the default row when `user` is null), or `null`; asserts 200. */
@@ -129,7 +142,7 @@ export async function entitlementRowOf(request: APIRequestContext, client: Clien
   const filter = user === null ? 'filter[source][eq]=default' : `filter[user][eq]=${encodeURIComponent(user)}`;
   const read = await call(request, client, 'GET', `/api/${USER_ENTITLEMENTS}?${filter}&page[size]=10`);
   expect(read.status, show(read)).toBe(200);
-  const rows = resourcesOf(read).filter((row) => user !== null || row.attributes.user === null || row.attributes.user === undefined);
+  const rows = resourcesOf(read).filter((row) => user !== null || relatedUserOf(row) === null);
   expect(rows.length, `entitlement rows of ${user ?? 'the default'}`).toBeLessThanOrEqual(1);
   return rows[0] ?? null;
 }
