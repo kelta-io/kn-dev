@@ -167,6 +167,41 @@ mod tests {
         assert!(embedded.len() >= 2, "{embedded:?}");
     }
 
+    /// Every route the package declares has a listener path below the module's base: core
+    /// forwards a declared route, and a path the listener lacks answers `404` (kn-dev Phase 5
+    /// gate diagnostic 1, P9). A `*` segment is the listener's one path parameter.
+    #[test]
+    fn every_package_route_has_a_listener_path() {
+        let packed = kn_module::pack::pack(&version_files(), None).unwrap();
+        let routes = packed.module_routes().unwrap().unwrap();
+        let mounted = |declared: &str| {
+            crate::wiring::ROUTE_PATHS.iter().any(|path| {
+                let Some(rest) = path.strip_prefix(&format!("{}/routes", crate::wiring::BASE_PATH))
+                else {
+                    return false;
+                };
+                let (a, b): (Vec<&str>, Vec<&str>) =
+                    (rest.split('/').collect(), declared.split('/').collect());
+                a.len() == b.len()
+                    && a.iter().zip(&b).all(|(listener, package)| {
+                        listener == package
+                            || (*package == "*"
+                                && listener.starts_with('{')
+                                && listener.ends_with('}'))
+                    })
+            })
+        };
+        for route in &routes.routes {
+            assert!(
+                mounted(&route.path),
+                "{} {}: no listener path",
+                route.key,
+                route.path
+            );
+        }
+        assert_eq!(routes.routes.len(), crate::wiring::ROUTE_PATHS.len());
+    }
+
     /// C22: the seed takes the UI bundle with the version, and its three components.
     #[test]
     fn the_seed_carries_the_ui_bundle() {
