@@ -328,12 +328,14 @@ impl AuthzState {
 
 /// `GET /api/me`: `permissions` may be included.
 const ME: Policy = Policy::new().include();
-/// `GET /api/admin/tenants`: `filter[status][eq]`, `filter[slug][eq]` and the page.
-const TENANT_LIST: Policy = Policy::new().filter().page();
+/// `GET /api/admin/tenants`: `filter[status][eq]`, `filter[slug][eq]`, `fields[tenants]` and the
+/// page.
+const TENANT_LIST: Policy = Policy::new().filter().fields().page();
 /// `GET /api/tenants`: the page (one tenant, one page).
 const TENANT_VIEW_LIST: Policy = Policy::new().page();
-/// `GET /api/collection-definitions/{name}`: `collection` and `fields` may be included.
-const DEFINITION: Policy = Policy::new().include();
+/// `GET /api/collection-definitions/{name}`: `collection` and `fields` may be included, and each
+/// type's sparse fieldset (spec p2/40 rule 2; kn-dev spec p5/21 C9).
+const DEFINITION: Policy = Policy::new().include().fields();
 /// `GET /api/collection-definitions` (spec p2/10 K5): every family.
 const DEFINITIONS: Policy = Policy::new().include().fields().sort().page().filter();
 /// Every other route: no parameter.
@@ -1021,6 +1023,58 @@ fn tenant_filters(query: &QueryParams) -> Result<(Option<String>, Option<String>
     Ok((status, slug))
 }
 
+/// The attributes of a `tenants` resource ([`tenant_resource`]).
+const TENANT_ATTRIBUTES: [&str; 7] = [
+    "slug",
+    "name",
+    "edition",
+    "status",
+    "parentTenantId",
+    "createdAt",
+    "updatedAt",
+];
+
+/// `fields[tenants]` of `GET /api/admin/tenants` (spec p2/40 rule 2): the attributes named, or
+/// `None` for every one. Another type or an unknown attribute is `400`.
+fn tenant_fields(query: &QueryParams) -> Result<Option<BTreeSet<String>>, ApiError> {
+    let mut named = None;
+    for (kind, names) in query.fields() {
+        let parameter = format!("fields[{kind}]");
+        let invalid = |detail: String| {
+            ApiError::from(
+                kn_jsonapi::ErrorObject::new(StatusCode::BAD_REQUEST, kn_jsonapi::INVALID_QUERY, detail)
+                    .with_source(kn_jsonapi::Source::Parameter(parameter.clone())),
+            )
+        };
+        if kind != TENANTS {
+            return Err(invalid(format!("Unknown resource type '{kind}'")));
+        }
+        if let Some(name) = names.iter().find(|n| !TENANT_ATTRIBUTES.contains(n)) {
+            return Err(invalid(format!("Field '{name}' is not a field of {TENANTS}")));
+        }
+        named = Some(names.into_iter().map(str::to_owned).collect());
+    }
+    Ok(named)
+}
+
+/// `resource` with only the attributes `names`: `type`, `id` and `links` stay; an emptied
+/// `attributes` member is left out.
+fn sparse_tenant(mut resource: Value, names: &BTreeSet<String>) -> Value {
+    if let Value::Object(map) = &mut resource {
+        let empty = match map.get_mut("attributes") {
+            Some(Value::Object(attributes)) => {
+                attributes.retain(|k, _| names.contains(k));
+                attributes.is_empty()
+            }
+            _ => false,
+        };
+        if empty {
+            map.remove("attributes");
+        }
+    }
+    resource
+}
+
 async fn list_tenants(
     State(state): State<AuthzState>,
     head: RequestHead,
@@ -1028,6 +1082,7 @@ async fn list_tenants(
     query: QueryParams,
 ) -> Result<Response, ApiError> {
     let (status, slug_filter) = tenant_filters(&query)?;
+    let wanted = tenant_fields(&query)?;
     state.platform_admin(&head).await?;
     let platform = state.settings.platform();
     let page = page(
@@ -1059,7 +1114,14 @@ async fn list_tenants(
     let builder = LinkBuilder::new(&slug);
     let path = builder.path(&["admin", "tenants"]);
     let links = LinkBuilder::page_links(&path, query.pairs(), page.number, page.size, pages);
-    let data: Vec<Value> = rows.into_iter().map(|row| tenant_resource(row, &builder)).collect();
+    let data: Vec<Value> = rows
+        .into_iter()
+        .map(|row| tenant_resource(row, &builder))
+        .map(|resource| match &wanted {
+            Some(names) => sparse_tenant(resource, names),
+            None => resource,
+        })
+        .collect();
     Ok(document(
         StatusCode::OK,
         json!({
@@ -1506,6 +1568,30 @@ mod tests {
     fn query(pairs: &[(&str, &str)]) -> QueryParams {
         let text: Vec<String> = pairs.iter().map(|(k, v)| format!("{k}={v}")).collect();
         kn_jsonapi::admit(Some(&text.join("&")), &TENANT_LIST).unwrap()
+    }
+
+    /// Spec p2/40 rule 2: the tenant list takes `fields[tenants]`; another type or an unknown
+    /// attribute is `400`, and a sparse resource keeps `type`, `id` and `links`.
+    #[test]
+    fn tenant_fieldset() {
+        assert_eq!(tenant_fields(&query(&[])).unwrap(), None);
+        let named = tenant_fields(&query(&[("fields[tenants]", "slug,status")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(named, BTreeSet::from(["slug".to_owned(), "status".to_owned()]));
+        for bad in [("fields[tenants]", "secret"), ("fields[users]", "slug")] {
+            assert!(tenant_fields(&query(&[bad])).is_err(), "{bad:?}");
+        }
+        let resource = json!({"type": TENANTS, "id": "t", "links": {"self": "/x"},
+            "attributes": {"slug": "a", "name": "A", "status": "ACTIVE"}});
+        assert_eq!(
+            sparse_tenant(resource.clone(), &BTreeSet::from(["slug".to_owned()])),
+            json!({"type": TENANTS, "id": "t", "links": {"self": "/x"}, "attributes": {"slug": "a"}})
+        );
+        assert_eq!(
+            sparse_tenant(resource, &BTreeSet::from(["edition".to_owned()])),
+            json!({"type": TENANTS, "id": "t", "links": {"self": "/x"}})
+        );
     }
 
     /// Spec p1/08 R9, R10 as the tenant list reads them.

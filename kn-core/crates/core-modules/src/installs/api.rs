@@ -1916,6 +1916,9 @@ fn empty_grants() -> Value {
     json!({"system": [], "objects": [], "fields": []})
 }
 
+/// The consent's capabilities as the apply record stores them (`tenant-module-apply.v1`):
+/// `{kind, key}` each, where a provided port's key is its port name (kn-dev spec p4/07 C2: its
+/// consent capability carries `port`, not `key`).
 fn capabilities(consent: &Value) -> Value {
     json!(
         consent
@@ -1923,7 +1926,14 @@ fn capabilities(consent: &Value) -> Value {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|c| json!({"kind": c.get("kind"), "key": c.get("key")}))
+            .map(|c| {
+                let kind = c.get("kind");
+                let key = match kind.and_then(Value::as_str) {
+                    Some("port") => c.get("port").or_else(|| c.get("key")),
+                    _ => c.get("key"),
+                };
+                json!({"kind": kind, "key": key})
+            })
             .collect::<Vec<_>>()
     )
 }
@@ -2510,3 +2520,25 @@ pub fn notice_policy(platform: &kn_settings::View) -> JobPolicy {
 
 #[allow(dead_code)]
 fn _arc(_: Arc<()>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `tenant-module-apply.v1`: every capability has a `key`; a provided port's is its port
+    /// name (kn-dev spec p4/07 C2), the consent's other kinds keep theirs.
+    #[test]
+    fn a_port_capability_keys_by_its_port() {
+        let consent = json!({"capabilities": [
+            {"kind": "port", "port": "acc-crm.lookup", "version": 1, "operations": ["find"], "runtime": "http"},
+            {"kind": "action", "key": "send", "runtime": "http"},
+        ]});
+        assert_eq!(
+            capabilities(&consent),
+            json!([
+                {"kind": "port", "key": "acc-crm.lookup"},
+                {"kind": "action", "key": "send"},
+            ])
+        );
+    }
+}

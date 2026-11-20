@@ -70,11 +70,14 @@ paths:
         required: false
         schema:
           type: string
+      - $ref: ../common/jsonapi.yaml#/components/parameters/fieldsByType
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageNumber
       - $ref: ../common/jsonapi.yaml#/components/parameters/pageSize
       responses:
         '200':
           description: A paged collection document; links built percent-encoded (spec p2/40 A3).
+            `fields[tenants]` narrows each resource (spec p2/40 rule 2); another type or an unknown
+            attribute is `400`.
           headers:
             X-Request-Id:
               $ref: ../common/jsonapi.yaml#/components/headers/X-Request-Id

@@ -174,7 +174,11 @@ async fn users_api_refuses_managed_by_connected_app(pool: PgPoolOptions, connect
         "{body}"
     );
     let (status, body) = h.delete(&h.a, admin, "users", &principal).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::FORBIDDEN, MANAGED_BY_CONNECTED_APP),
+        "{body}"
+    );
     let profile = {
         let mut db = h.tdb.admin().await;
         sqlx::query_scalar::<_, Uuid>("SELECT profile_id FROM platform_user WHERE tenant_id = $1 AND id = $2::uuid")
