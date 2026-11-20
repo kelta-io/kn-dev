@@ -86,7 +86,8 @@ pub struct Identity {
 }
 
 /// kn-identity's access-token keys, read on demand: at the first call, then on an unknown `kid`
-/// at most once per [`REFETCH_INTERVAL`], one read at a time. A key cache, not configuration:
+/// at most once per [`REFETCH_INTERVAL`] after a read that ended, one read at a time; a read whose
+/// caller went away counts for nothing. A key cache, not configuration:
 /// a key identity adds is found by its `kid`, and one it drops stays until the next read (an
 /// access token signed with it is refused at the edge by its own JWKS refresh).
 struct IdentityKeys {
@@ -137,8 +138,13 @@ impl IdentityKeys {
         if !due {
             return Err(KeyLookup::Unknown);
         }
-        keys.read_at = Some(Instant::now());
-        match self.read().await {
+        // Stamped once the read ends, never before: a caller that goes away mid-read cancels
+        // this future, and a stamp left behind would answer every `kid` unknown (`401`) for
+        // `REFETCH_INTERVAL` without a key set.
+        let started = Instant::now();
+        let read = self.read().await;
+        keys.read_at = Some(started);
+        match read {
             Ok(set) => {
                 let found = set.get(kid).cloned();
                 keys.set = Some(set);

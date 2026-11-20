@@ -505,5 +505,10 @@ spec's shape did not build:
   parent it never marks is caught by the sweep's parent step (C12).
 - **The store slot is rebuilt in the settings `ConfigChanged` handler** (`wiring::on_settings`)
   when a value it is built from changed, never from a request.
+- **Core's identity key read is cancel-safe** (`kn_core::internal`, spec p4/07 C9's JWKS read).
+  `kn` composing one more service made kn-identity's system calls time out under CI load; the
+  dropped request cancelled core's JWKS read after it had stamped the read time, so for 10 s every
+  system call answered `401` (unknown `kid`) with no key set. The stamp now comes when the read
+  ends: `internal::tests::a_cancelled_read_leaves_the_next_lookup_due`.
 - **`a_deleted_pending_row_outlives_its_link` is a sweep test** (`sweep::it`): the sweep is what
   finishes a row.

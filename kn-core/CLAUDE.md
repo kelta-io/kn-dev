@@ -231,7 +231,8 @@ each new crate stays small (Gate 0 build budget).
   the tenant come from the `Kn-System-Call` header (`kn_jose::system_call`, signed with
   kn-identity's ring, `aud` `kn-internal://kn-core/internal/port-calls`), verified with
   kn-identity's JWKS, which core reads from `GET {KN_IDENTITY_INTERNAL_URL}/internal/jwks`
-  itself (5 s, 64 KiB, again on an unknown `kid` at most every 10 s), with a per-process replay
+  itself (5 s, 64 KiB, again on an unknown `kid` at most every 10 s after a read that ended; a read cancelled with
+  its request counts for nothing), with a per-process replay
   map. `GET /internal/modules/module-call-jwks` (`module_signing`, C18) serves the `module-call`
   ring to native modules behind the token, `no-store`.
 - `migrate` (`migrate::main()`) is the only schema, stream and KV-bucket writer and reads only `DATABASE_*`
