@@ -49,7 +49,13 @@ test.describe('P5.11 headless portal', forSlice('p5/11'), () => {
 
   /** The `errors` of a refusal, without `meta` (its `requestId` differs per request). */
   function errorsOf(result: Result): unknown {
-    return result.body.errors;
+    const errors = result.body.errors;
+    if (!Array.isArray(errors)) return errors;
+    return errors.map((error: unknown) => {
+      if (!isRecord(error)) return error;
+      const { meta: _meta, ...rest } = error;
+      return rest;
+    });
   }
 
   /** The magic-link method, the automatic invite off (its mail would supersede a case's link), a portal user and a portal app. */

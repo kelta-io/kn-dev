@@ -405,7 +405,8 @@ case "$suite" in
     export SNS_FIXTURE_HOST=sns-fixture SNS_FIXTURE_BIND=0.0.0.0 ;;
   kn-auth)
     # acceptance/auth (Phase 5, spec p5/23 C3): tenant A's issuer, API base and admin (also the
-    # code-flow user, with the CLI client without refresh tokens, as kn-identity), its member, tenant
+    # code-flow user, with the shell's platform client: its ID token has the claims the suite's
+    # cases read, where a CLI client's has none; README.md → Environment), its member, tenant
     # B, the platform admin, the module fixture (p5/01, in the suite's worker as `module-fixture`)
     # and the test IdP (p5/06, its compose/keycloak.yaml admin literals). The Phase 5 fixture users:
     # the limited author (CUSTOMIZE_APPLICATION, no MANAGE_USERS), the connected-app delegate
@@ -418,7 +419,7 @@ case "$suite" in
     unset AUTH_BASE_URL
     export API_BASE_URL="$A_BASE" OIDC_ISSUER="$GATE_A_ISSUER" ALLOW_MUTATION=1
     export OIDC_USERNAME="$GATE_A_USERNAME" OIDC_PASSWORD="$GATE_A_PASSWORD"
-    export OIDC_CLIENT_ID="$GATE_CLI_CLIENT" OIDC_REDIRECT_URI="$GATE_A_REDIRECT_URI"
+    export OIDC_CLIENT_ID=kelta-platform OIDC_REDIRECT_URI="$A_BASE/auth/callback"
     export TENANT_B_ISSUER="$GATE_B_ISSUER" TENANT_B_API_BASE_URL="$B_BASE"
     export MODULE_FIXTURE_ORIGIN=https://module-fixture:8443
     export KEYCLOAK_URL="${KEYCLOAK_URL:-https://localhost:${KN_DEV_KEYCLOAK_PORT:-8443}}" KEYCLOAK_ISSUER_ORIGIN=https://keycloak:8443

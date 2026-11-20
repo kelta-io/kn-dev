@@ -435,8 +435,9 @@ describe("env.sh", () => {
     assert.equal(claims(vars.API_TOKEN).sub, "gate-a@example.test");
     assert.equal(vars.OIDC_USERNAME, "gate-a@example.test");
     assert.equal(vars.OIDC_PASSWORD, "Gate-a-password-00000000000000000");
-    assert.equal(vars.OIDC_CLIENT_ID, "kn-gate-cli");
-    assert.equal(vars.OIDC_REDIRECT_URI, "http://127.0.0.1:53682/gate-a/auth/callback");
+    // The shell's platform client, whose ID token carries the claims the suite reads (W1).
+    assert.equal(vars.OIDC_CLIENT_ID, "kelta-platform");
+    assert.equal(vars.OIDC_REDIRECT_URI, `${ORIGIN}/gate-a/auth/callback`);
     assert.equal(claims(vars.MEMBER_TOKEN).sub, "gate-member@example.test");
     assert.equal(vars.TENANT_B_ISSUER, "http://auth.app.localhost:8080/gate-b");
     assert.equal(vars.TENANT_B_API_BASE_URL, `${ORIGIN}/gate-b`);
