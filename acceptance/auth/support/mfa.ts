@@ -12,6 +12,7 @@ import {
   type ApiClient, type ApiResult, type Attempt, type Browser, type Form, type Page, type TestUser,
 } from './auth';
 import { attrs, changeRow, createRow, dropRow, passwordMethod, type Json } from './sign-in';
+import { decodeEntities } from './entities';
 
 export const TYPE = 'auth-methods';
 
@@ -88,7 +89,7 @@ export function elementText(page: Page, id: string): string | null {
 export function elementHref(page: Page, id: string): string | null {
   const match = page.text.match(new RegExp(`<a\\b[^>]*\\bid\\s*=\\s*["']${id}["'][^>]*>`, 'i'));
   const href = match === null ? null : match[0].match(/href\s*=\s*"([^"]*)"/i);
-  return href === null || href === undefined ? null : href[1].replace(/&amp;/g, '&');
+  return href === null || href === undefined ? null : decodeEntities(href[1]);
 }
 
 /** The enrolment page's seed (`#mfa-secret`); fails the case unless the page is the enrolment page. */
@@ -280,13 +281,15 @@ export async function freshAdmin(
 /** The form of `page` whose action ends in `/mfa/cancel`, or null. */
 export function cancelForm(page: Page): { action: string; hidden: Record<string, string> } | null {
   for (const match of page.text.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
-    const action = match[1].match(/action\s*=\s*"([^"]*)"/i)?.[1]?.replace(/&amp;/g, '&');
-    if (action === undefined || !new URL(action, page.url).pathname.endsWith('/mfa/cancel')) continue;
+    const raw = match[1].match(/action\s*=\s*"([^"]*)"/i)?.[1];
+    if (raw === undefined) continue;
+    const action = decodeEntities(raw);
+    if (!new URL(action, page.url).pathname.endsWith('/mfa/cancel')) continue;
     const hidden: Record<string, string> = {};
     for (const input of match[2].matchAll(/<input\b[^>]*>/gi)) {
       const name = input[0].match(/name\s*=\s*"([^"]*)"/i)?.[1];
       if (name !== undefined && /type\s*=\s*"hidden"/i.test(input[0])) {
-        hidden[name] = input[0].match(/value\s*=\s*"([^"]*)"/i)?.[1]?.replace(/&amp;/g, '&') ?? '';
+        hidden[name] = decodeEntities(input[0].match(/value\s*=\s*"([^"]*)"/i)?.[1] ?? '');
       }
     }
     return { action: new URL(action, page.url).toString(), hidden };

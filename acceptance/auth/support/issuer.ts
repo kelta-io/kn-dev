@@ -24,6 +24,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { expect, test, type APIRequestContext, type APIResponse } from '@playwright/test';
 import { credentialRequest, credentialText, registerGeneratedSecret } from '../../support/credential-results';
+import { decodeEntities } from './entities';
 
 export function optional(name: string): string | null {
   const value = process.env[name];
@@ -344,7 +345,7 @@ export function s256(verifier: string): string {
 function attr(tag: string, name: string): string | null {
   const match = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i'));
   if (match === null) return null;
-  return (match[1] ?? match[2] ?? match[3] ?? '').replace(/&quot;/g, '"').replace(/&#x2F;/gi, '/').replace(/&amp;/g, '&');
+  return decodeEntities(match[1] ?? match[2] ?? match[3] ?? '');
 }
 
 export interface Form {

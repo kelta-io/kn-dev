@@ -20,6 +20,7 @@ import { formWith, type Browser, type Form, type Page } from './auth';
 import {
   admin, api, attrs, createRow, dropRow, env, isRecord, optional, rowBy, rows, show, unique, Undo, type Client, type Json,
 } from './sign-in';
+import { decodeEntities } from './entities';
 
 const trim = (value: string) => value.replace(/\/+$/, '');
 
@@ -314,7 +315,7 @@ export async function atKeycloak(kc: Keycloak, idp: URL, user: IdpUser): Promise
     const html = await answer.text();
     const action = html.match(/<form\b[^>]*\bid="kc-form-login"[^>]*\baction="([^"]+)"/)?.[1];
     expect(action, `Keycloak's login form: ${html.slice(0, 200)}`).toBeDefined();
-    const posted = await jar.post(toKeycloak(String(action).replace(/&amp;/g, '&')), {
+    const posted = await jar.post(toKeycloak(decodeEntities(String(action))), {
       form: { username: user.username, password: user.password, credentialId: '' }, maxRedirects: 0, failOnStatusCode: false,
     });
     expect([302, 303], `Keycloak's answer to the login: ${(await posted.text()).slice(0, 200)}`).toContain(posted.status());

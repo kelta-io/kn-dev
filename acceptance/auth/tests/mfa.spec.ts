@@ -20,6 +20,7 @@ import {
 import { changeRow, createRow, dropRow, expectRefused, passwordMethod, patchRow } from '../support/sign-in';
 import { registerRunSecret } from '../../support/run-secrets.mjs';
 import { forSlice } from '../support/slices';
+import { decodeEntities } from '../support/entities';
 
 const INVALID_CODE = 'Invalid verification code. Please try again.';
 const LOCKED = 'Too many failed attempts. Please try again later.';
@@ -170,7 +171,7 @@ test.describe('P5.05 enrolment', forSlice('p5/05'), () => {
           // C8: the QR code is inline; nothing the page loads is on another origin
           expect(posted.text).toMatch(/<svg\b/i);
           for (const src of posted.text.matchAll(/\b(?:src|href)\s*=\s*"([^"]*)"/gi)) {
-            const target = src[1].replace(/&amp;/g, '&');
+            const target = decodeEntities(src[1]);
             if (/^(otpauth|data|#)/i.test(target)) continue;
             expect(new URL(target, posted.url).origin, `a reference to ${target}`).toBe(new URL(posted.url).origin);
           }

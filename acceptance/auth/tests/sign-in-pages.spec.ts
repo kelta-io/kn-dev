@@ -9,6 +9,7 @@ import {
   LIGHT, passwordMethod, platform, rowBy, rows, sections, show, signInPage, tenantB, themeStyle, Undo, unique, writeTenantSetting, type Json,
 } from '../support/sign-in';
 import { forSlice } from '../support/slices';
+import { decodeEntities } from '../support/entities';
 
 const HEADING_KEY = 'module.kn-identity.sign-in.heading';
 
@@ -187,11 +188,11 @@ test.describe('P5.02 tenant sign-in pages', forSlice('p5/02'), () => {
     const userId = String((byName[0] as Json).id);
     const agent = `kn-acceptance-p5-02 ${unique('ua')}`;
     const page = await signInPage(request);
-    const auth = page.text.match(/name="auth_request" value="([^"]+)"/)?.[1] ?? '';
-    const restart = page.text.match(/name="authorize_url" value="([^"]+)"/)?.[1] ?? '';
-    const action = new URL(page.text.match(/<form method="post" action="([^"]+)"/)?.[1] ?? '/login', page.url).toString();
+    const auth = decodeEntities(page.text.match(/name="auth_request" value="([^"]+)"/)?.[1] ?? '');
+    const restart = decodeEntities(page.text.match(/name="authorize_url" value="([^"]+)"/)?.[1] ?? '');
+    const action = new URL(decodeEntities(page.text.match(/<form method="post" action="([^"]+)"/)?.[1] ?? '/login'), page.url).toString();
     const posted = await request.post(action, {
-      form: { auth_request: auth, authorize_url: restart.replace(/&amp;/g, '&'), username: env.username, password: env.password },
+      form: { auth_request: auth, authorize_url: restart, username: env.username, password: env.password },
       headers: { 'User-Agent': agent },
       maxRedirects: 0,
       failOnStatusCode: false,
