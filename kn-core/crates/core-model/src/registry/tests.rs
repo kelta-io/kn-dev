@@ -59,6 +59,7 @@ fn built_from_embedded_package_without_db() {
             "credentials",
             "credential-tests",
             "config-git-pushes",
+            "sandboxes",
             "approval-processes",
             "approval-requests",
             "approval-assignments",
@@ -299,8 +300,8 @@ fn native_write_is_core_only_and_names_declared_fields() {
 
 /// Kn-dev spec p4/02 C15a: `serviceGrantable` is a catalog attribute, default `true`, and the
 /// core seed sets it `false` on exactly the entries that would let a principal reach beyond its
-/// install: spec p4/02's six, and kn-dev spec p4/03 C4's four (`MANAGE_MODULES` and the three that
-/// gate access-model writes in code).
+/// install: spec p4/02's six, kn-dev spec p4/03 C4's four (`MANAGE_MODULES` and the three that
+/// gate access-model writes in code), and kn-dev spec p6/03's `MANAGE_SANDBOXES`.
 #[test]
 fn service_grantable_defaults_and_seeds() {
     let core = package::core_without_platform();
@@ -318,6 +319,7 @@ fn service_grantable_defaults_and_seeds() {
             "MANAGE_DELEGATED_ADMINS",
             "MANAGE_GROUPS",
             "MANAGE_MODULES",
+            "MANAGE_SANDBOXES",
             "MANAGE_SHARING",
             "MANAGE_TENANTS",
             "MANAGE_USERS",
@@ -352,6 +354,7 @@ fn every_permission_declares_delegation_grantable() {
             "MANAGE_CREDENTIALS",
             "MANAGE_DELEGATED_ADMINS",
             "MANAGE_MODULES",
+            "MANAGE_SANDBOXES",
             "MANAGE_TENANTS",
             "MANAGE_USERS",
             "MODIFY_ALL_DATA",

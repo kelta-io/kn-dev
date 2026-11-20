@@ -8450,6 +8450,210 @@
       "a11y": {
         "keyboard": [
           {
+            "action": "Moves through the rows, their actions, the plan, the tick and Apply.",
+            "keys": "Tab"
+          },
+          {
+            "action": "Closes the New sandbox form or the archive confirm.",
+            "keys": "Escape"
+          }
+        ],
+        "notes": "Every control is labelled; a refused value is announced at its control; the archive confirm names the slug as text; outcomes are announced in a status region.",
+        "pattern": "form"
+      },
+      "authorPermission": "CUSTOMIZE_APPLICATION",
+      "bundle": "setup",
+      "category": "setup",
+      "codeExport": null,
+      "description": "Lists the tenant's sandboxes newest first with each one's status, failure code and last copy; creates one from a name, a description and the copy choice; for the sandbox's owner, plans a refresh and shows the plan (steps, destructive steps behind a tick, access changes, rebound values) before applying it with the plan's digest; archives one after a confirm naming its slug. Write controls need MANAGE_SANDBOXES.",
+      "displayName": "Sandboxes",
+      "events": [],
+      "icon": "layers",
+      "key": "kn.sandboxes",
+      "placements": [
+        "view"
+      ],
+      "propsSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "slots": [],
+      "testIds": {
+        "parts": [
+          {
+            "description": "The plan's access changes.",
+            "id": "sandboxes-access"
+          },
+          {
+            "description": "Applies the shown plan; disabled while blocked, empty or unticked.",
+            "id": "sandboxes-apply"
+          },
+          {
+            "description": "Why the apply cannot run.",
+            "id": "sandboxes-apply-block"
+          },
+          {
+            "description": "Why the apply was refused.",
+            "id": "sandboxes-apply-error"
+          },
+          {
+            "description": "Archives the sandbox the confirm names.",
+            "id": "sandboxes-archive-confirm"
+          },
+          {
+            "description": "The archive confirm.",
+            "id": "sandboxes-archive-dialog"
+          },
+          {
+            "description": "Why the archive was refused.",
+            "id": "sandboxes-archive-error"
+          },
+          {
+            "description": "Opens a row's archive confirm.",
+            "id": "sandboxes-archive-open"
+          },
+          {
+            "description": "The confirm's target: the sandbox's slug.",
+            "id": "sandboxes-archive-target"
+          },
+          {
+            "description": "Blocked and unwritable items of the plan.",
+            "id": "sandboxes-blocked"
+          },
+          {
+            "description": "The sandbox's changes the plan keeps.",
+            "id": "sandboxes-conflicts"
+          },
+          {
+            "description": "The destructive steps of the plan.",
+            "id": "sandboxes-destructive"
+          },
+          {
+            "description": "Consents to the destructive steps.",
+            "id": "sandboxes-destructive-tick"
+          },
+          {
+            "description": "Shown with no sandbox.",
+            "id": "sandboxes-empty"
+          },
+          {
+            "description": "The list could not be read.",
+            "id": "sandboxes-error"
+          },
+          {
+            "description": "The types and settings the copy leaves out.",
+            "id": "sandboxes-excluded"
+          },
+          {
+            "description": "A row's failure code and its message.",
+            "id": "sandboxes-failure"
+          },
+          {
+            "description": "The list section.",
+            "id": "sandboxes-list"
+          },
+          {
+            "description": "Opens the New sandbox form.",
+            "id": "sandboxes-new"
+          },
+          {
+            "description": "Closes the form without creating.",
+            "id": "sandboxes-new-cancel"
+          },
+          {
+            "description": "Copies the tenant's configuration (on by default).",
+            "id": "sandboxes-new-copy-config"
+          },
+          {
+            "description": "Creates the sandbox.",
+            "id": "sandboxes-new-create"
+          },
+          {
+            "description": "The description input.",
+            "id": "sandboxes-new-description"
+          },
+          {
+            "description": "The New sandbox form.",
+            "id": "sandboxes-new-dialog"
+          },
+          {
+            "description": "The form's error, a refusal at no field.",
+            "id": "sandboxes-new-error"
+          },
+          {
+            "description": "The name input: the slug's suffix.",
+            "id": "sandboxes-new-name"
+          },
+          {
+            "description": "The outcome of the last create, refresh or archive.",
+            "id": "sandboxes-notice"
+          },
+          {
+            "description": "The refresh plan.",
+            "id": "sandboxes-plan"
+          },
+          {
+            "description": "Says the plan changed since it was shown.",
+            "id": "sandboxes-plan-changed"
+          },
+          {
+            "description": "Says the sandbox already matches.",
+            "id": "sandboxes-plan-empty"
+          },
+          {
+            "description": "The principal values rebound to the owner, by item and pointer.",
+            "id": "sandboxes-rebound"
+          },
+          {
+            "description": "The refresh section of one sandbox.",
+            "id": "sandboxes-refresh"
+          },
+          {
+            "description": "Closes the refresh section.",
+            "id": "sandboxes-refresh-close"
+          },
+          {
+            "description": "Opens a row's refresh; shown to the owner only.",
+            "id": "sandboxes-refresh-open"
+          },
+          {
+            "description": "Why the plan could not be made.",
+            "id": "sandboxes-refresh-plan-error"
+          },
+          {
+            "description": "Shown while the plan is made.",
+            "id": "sandboxes-refresh-planning"
+          },
+          {
+            "description": "The refreshed sandbox's slug.",
+            "id": "sandboxes-refresh-target"
+          },
+          {
+            "description": "A sandbox row, newest first.",
+            "id": "sandboxes-row-{name}"
+          },
+          {
+            "description": "The other steps of the plan.",
+            "id": "sandboxes-steps"
+          },
+          {
+            "description": "The sandbox table.",
+            "id": "sandboxes-table"
+          },
+          {
+            "description": "Says the plan changes administrator access.",
+            "id": "sandboxes-touches-administrators"
+          }
+        ],
+        "root": "sandboxes"
+      },
+      "version": "1.0.0"
+    },
+    {
+      "a11y": {
+        "keyboard": [
+          {
             "action": "Searches after the debounce.",
             "keys": "Typing"
           },

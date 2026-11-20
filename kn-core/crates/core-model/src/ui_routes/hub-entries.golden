@@ -23,6 +23,7 @@ core.quotas administration
 core.recovery userInterface
 core.resources dataModel
 core.routes userInterface
+core.sandboxes environments
 core.scheduled-jobs automation
 core.search-settings dataModel
 core.security-audit administration

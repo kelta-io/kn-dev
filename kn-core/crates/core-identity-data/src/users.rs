@@ -579,14 +579,15 @@ impl DeleteGuard for NoDelete {
     fn check<'a>(
         &'a self,
         context: HookContext<'a>,
-        _tx: &'a mut Tx<'_, '_>,
+        tx: &'a mut Tx<'_, '_>,
         record: &'a Record,
         _confirmed: bool,
     ) -> BoxFuture<'a, Result<(), WriteError>> {
         Box::pin(async move {
             if is_service(record) {
-                // A principal is never deleted, by its module either (kn-dev spec p4/02 C16).
-                return Err(managed_by_module());
+                // A principal is never deleted through a write path, by its owner either (kn-dev
+                // spec p4/02 C16); the refusal names its owner (kn-dev spec p5/08 C14).
+                return Err(owner_of(tx, record).await?.refusal());
             }
             if is_platform(context.actor) {
                 return Ok(());
@@ -596,8 +597,18 @@ impl DeleteGuard for NoDelete {
     }
 
     fn reads(&self, _collection: &Collection) -> Vec<StoredRead> {
-        // The refusal's detail tells a `SERVICE` user from another.
-        vec![StoredRead::new(Trigger::Delete, USERS, "userType")]
+        // The refusal's detail tells a `SERVICE` user from another, and a `SERVICE` row's owner
+        // is its profile's name (kn-dev spec p5/08 C14).
+        let mut reads = vec![
+            StoredRead::new(Trigger::Delete, USERS, "userType"),
+            StoredRead::new(Trigger::Delete, USERS, "profileId"),
+        ];
+        reads.extend(StoredRead::each(
+            &Trigger::Delete,
+            core_model::kernel::PROFILES,
+            &["name"],
+        ));
+        reads
     }
 }
 

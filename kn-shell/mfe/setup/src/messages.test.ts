@@ -6,6 +6,7 @@ import { MESSAGES } from '../../../src/i18n/messages.ts';
 import { PUSH_CODES, pushCodeSegment } from './blocks/config/configGit.ts';
 import { STATE_TYPES } from './blocks/flows/document.ts';
 import { STEP_LOGGING } from './blocks/flows/model.ts';
+import { SANDBOX_CODES, codeSegment as sandboxCodeSegment } from './blocks/sandboxes/sandboxes.ts';
 import { codeSegment, TEST_CODES } from './core/credentials.ts';
 import { ACCEPT_AMR, REQUIRED } from './core/mfaRule.tsx';
 import { SETUP_MESSAGES } from './i18n.ts';
@@ -35,6 +36,7 @@ const TEMPLATE_KEYS: Readonly<Record<string, readonly string[]>> = {
   'core.flows.stepLogging.': STEP_LOGGING,
   'core.mfaRule.': REQUIRED,
   'core.mfaRule.amr.': ACCEPT_AMR,
+  'setup.sandboxes.code.': SANDBOX_CODES.map(sandboxCodeSegment),
 };
 
 describe('setup messages', () => {

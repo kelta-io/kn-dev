@@ -231,6 +231,37 @@ kelta audit config --type collections
   user (by id).
 - `--since` and `--until` take RFC 3339 instants.
 
+## Sandboxes
+
+```bash
+kelta sandbox list --status ACTIVE
+kelta sandbox show qa
+kelta sandbox create qa --description "release checks" --wait
+kelta sandbox refresh qa --plan-only
+kelta sandbox refresh qa --allow-destructive --yes
+kelta sandbox archive qa --yes
+```
+
+A sandbox is a child tenant, `<tenant>--<name>`, holding a copy of the tenant's configuration
+(kn-dev spec p6/03). Every command needs `MANAGE_SANDBOXES`; every write needs a signed-in session,
+and a personal access token is refused by the server (`SANDBOX_NEEDS_SESSION`, exit 1). A sandbox
+is named by its name; `show`, `refresh` and `archive` read the list to find it (`SANDBOX_NOT_FOUND`,
+exit 4).
+
+- `create` copies the configuration unless `--empty`. `--wait` polls (1 s, doubling to 5 s) until
+  the sandbox is `ACTIVE` (exit 0), or `FAILED` (`SANDBOX_FAILED`, exit 1, with `failure.code`), or
+  `--timeout` seconds pass (default 900; `WAIT_TIMEOUT`, exit 1). The creator is invited to the
+  sandbox as its first admin.
+- `refresh` (the owner only) plans the copy, prints the plan as `kelta config` does, then the
+  principals rebound to your sandbox user and the excluded types and settings. `--plan-only` stops
+  there. Otherwise it applies the plan you saw only with `--yes` or after you confirm on a
+  terminal; a plan that deletes or replaces the sandbox's own changes needs `--allow-destructive`.
+  When the sandbox or the tenant changed since the plan, the new plan is printed and it exits 1
+  (`REFRESH_PLAN_STALE`): run it again to apply that one.
+- `archive` decommissions the sandbox's tenant; its slug stays taken. It asks first.
+- There is no `promote`: a change made in a sandbox reaches the tenant by git: export it from the
+  sandbox, open a pull request, and let CI apply it.
+
 ## Agents, MCP clients and types
 
 ```bash
@@ -275,10 +306,12 @@ terminal, a failure prints a JSON:API error document on stderr with its code in 
 | 1 | The request or the machine failed (network, store, server, digest) |
 | 2 | Invalid arguments, or a confirmation was needed; an environment connection where a profile is needed (`PROFILE_REQUIRED`), a client with no file on this system (`CLIENT_NOT_ON_THIS_OS`); an unknown or read-only config type (`UNKNOWN_CONFIG_TYPE`, `CONFIG_TYPE_READ_ONLY`); a flag that changes the key (`KEY_MISMATCH`); an unknown or platform-maintained field (`UNKNOWN_FIELD`, `FIELD_NOT_WRITABLE`), a value that does not fit its type (`INVALID_VALUE`), a secret given as an argument (`SECRET_ON_COMMAND_LINE`), a setting that is not a quota (`NOT_A_QUOTA`) |
 | 3 | Not signed in, or the session ended; a personal access token on a command that issues a credential (`SESSION_REQUIRED`) |
-| 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`) |
+| 4 | No such profile, config item, record, flow, user or tenant, or kn-mcp is not installed on the tenant (`MCP_NOT_INSTALLED`; `CONFIG_ITEM_NOT_FOUND`, `FLOW_NOT_FOUND`, `USER_NOT_FOUND`, `TENANT_NOT_FOUND`, `SANDBOX_NOT_FOUND`) |
 | 5 | The profile already exists; the item changed since it was read (`ITEM_CHANGED`), a destructive plan without `--allow-destructive` (`DESTRUCTIVE_NOT_ALLOWED`), a blocked plan (`PLAN_BLOCKED`), a plan that moved (`PLAN_STALE`), a plan whose digest is not the one approved (`PLAN_CHANGED`); a stale write (`STALE_WRITE`), a final run (`FLOW_RUN_FINAL`), an existing file (`FILE_EXISTS`), a rate limit |
 
 Exit 1 also covers a run that failed or was cancelled (`FLOW_RUN_FAILED`, `FLOW_RUN_CANCELLED`), a
+sandbox that did not become active (`SANDBOX_FAILED`), a refresh plan that changed after it was
+shown (`REFRESH_PLAN_STALE`), a
 wait that timed out or was interrupted (`WAIT_TIMEOUT`, `WAIT_INTERRUPTED`), a next link off the
 tenant's API (`NEXT_LINK_REFUSED`), the server's `403`, an MCP client's file that is not a JSON
 object or is a symlink (`CLIENT_CONFIG_INVALID`), a client command that is not installed or failed

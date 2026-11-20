@@ -935,3 +935,88 @@ fn a_modified_read_only_row_stays_out_of_the_tree() {
         PlanError::NotWritable(_)
     ));
 }
+
+/// Kn-dev spec p6/03 C18: a scoped `full` plan deletes what the tree lacks within its scope only.
+#[test]
+fn scoped_full_deletes_within_scope() {
+    let mut world = accounts();
+    world.collection("notes");
+    let scope = crate::scope::Scope {
+        excluded_types: ["fields".to_owned()].into(),
+        excluded_settings: Default::default(),
+    };
+    let mut tree = world.exported();
+    tree.remove(&node("collections", "notes"));
+    tree.remove(&node("fields", "accounts.name"));
+    tree.retain(|node, _| node.kind != "fields");
+    let plan = world.plan_scoped(tree.clone(), &scope).unwrap();
+    assert_eq!(plan.mode, Mode::Full);
+    assert_eq!(
+        actions(&plan),
+        vec![(Action::Delete, node("collections", "notes").to_string())]
+    );
+    // An unscoped full plan of the same tree also drops the field.
+    let unscoped = world.plan(tree, Mode::Full).unwrap();
+    assert!(unscoped.steps.iter().any(|s| s.node == node("fields", "accounts.name")));
+}
+
+/// Kn-dev spec p6/03 C18: the scope is part of the digest, and an unscoped plan keeps v1's.
+#[test]
+fn scope_is_in_the_digest() {
+    let world = accounts();
+    let tree = world.exported();
+    let none = world.plan(tree.clone(), Mode::Full).unwrap();
+    let empty = world
+        .plan_scoped(tree.clone(), &crate::scope::Scope::default())
+        .unwrap();
+    let typed = world
+        .plan_scoped(
+            tree,
+            &crate::scope::Scope {
+                excluded_types: ["auth-methods".to_owned()].into(),
+                excluded_settings: Default::default(),
+            },
+        )
+        .unwrap();
+    assert!(empty.is_empty() && typed.is_empty());
+    assert_ne!(none.digest, empty.digest);
+    assert_ne!(empty.digest, typed.digest);
+}
+
+/// Kn-dev spec p6/03 C18: the base digest binds only the items within the scope.
+#[test]
+fn an_excluded_item_is_outside_the_base() {
+    let mut world = accounts();
+    let scope = crate::scope::Scope {
+        excluded_types: ["fields".to_owned()].into(),
+        excluded_settings: Default::default(),
+    };
+    let mut tree = world.exported();
+    tree.retain(|node, _| node.kind != "fields");
+    let before = world.plan_scoped(tree.clone(), &scope).unwrap();
+    world.set("fields", "accounts.name", "displayName", json!("Account name"));
+    let excluded_changed = world.plan_scoped(tree.clone(), &scope).unwrap();
+    assert_eq!(before.base_digest, excluded_changed.base_digest);
+    assert_eq!(before.digest, excluded_changed.digest);
+    world.set("collections", "accounts", "displayName", json!("Customers"));
+    let in_scope_changed = world.plan_scoped(tree, &scope).unwrap();
+    assert_ne!(before.base_digest, in_scope_changed.base_digest);
+}
+
+/// Kn-dev spec p6/03 C18: a delete whose cascade reaches an excluded item refuses the plan.
+#[test]
+fn a_cascade_into_an_excluded_item_is_refused() {
+    let world = accounts();
+    let scope = crate::scope::Scope {
+        excluded_types: ["fields".to_owned()].into(),
+        excluded_settings: Default::default(),
+    };
+    let mut tree = world.exported();
+    tree.retain(|node, _| node.kind != "fields" && *node != crate::testing::node("collections", "accounts"));
+    let refused = world.plan_scoped(tree, &scope).unwrap_err();
+    assert!(
+        matches!(&refused, PlanError::ExcludedInCascade { node: root, dependants }
+            if *root == node("collections", "accounts") && dependants.contains(&node("fields", "accounts.name"))),
+        "{refused:?}"
+    );
+}

@@ -301,7 +301,7 @@ fn platform_entries_build() {
     AuditEvent::builder("tenant.created")
         .actor(Actor::operator())
         .target(Some(Target::new("tenant", id.to_string(), None)))
-        .details(&TenantCreated {})
+        .details(&TenantCreated { parent_tenant_id: None })
         .build_platform()
         .unwrap();
     AuditEvent::builder("platform-admin.granted")

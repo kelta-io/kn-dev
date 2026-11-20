@@ -1001,6 +1001,7 @@ impl Pipeline {
         oidc_discovery_scope(request.actor, collection)?;
         federation_scope(request.actor, collection)?;
         portal_signup_scope(request.actor, collection)?;
+        sandbox_scope(request.actor, collection)?;
         if !request.actor.is_api_caller() {
             return Ok(());
         }
@@ -2238,6 +2239,31 @@ fn portal_signup_scope(actor: &Actor, collection: &Collection) -> Result<(), Wri
     }
     Err(WriteError::Forbidden(format!(
         "The portal signup writer does not write {}",
+        collection.name()
+    )))
+}
+
+/// Kn-dev spec p6/03 → Isolation: each sandbox writer's scope is closed. `SANDBOXES` writes the
+/// parent's `sandboxes` rows, `SANDBOX_LIMITS` a sandbox's `setting-values` (which ones is
+/// core-tenancy's `sandboxes`) and its `tenants` row (its edition), `SANDBOX_LIFECYCLE` a
+/// sandbox's `tenants` row (its status). `SANDBOX_PROVISION` is spec p1/06's provisioning
+/// transaction and holds no scope of its own.
+fn sandbox_scope(actor: &Actor, collection: &Collection) -> Result<(), WriteError> {
+    let allowed: &[&str] = match actor {
+        Actor::Platform(writer) if *writer == PlatformWriter::SANDBOXES => &["sandboxes"],
+        Actor::Platform(writer) if *writer == PlatformWriter::SANDBOX_LIMITS => &["setting-values", "tenants"],
+        Actor::Platform(writer) if *writer == PlatformWriter::SANDBOX_LIFECYCLE => &["tenants"],
+        _ => return Ok(()),
+    };
+    if allowed.contains(&collection.name()) {
+        return Ok(());
+    }
+    Err(WriteError::Forbidden(format!(
+        "The {} writer does not write {}",
+        match actor {
+            Actor::Platform(writer) => writer.label(),
+            _ => "sandbox",
+        },
         collection.name()
     )))
 }

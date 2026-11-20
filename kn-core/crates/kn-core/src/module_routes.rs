@@ -720,10 +720,11 @@ impl ModuleRoutes {
     async fn admit(&self, head: &RequestHead, body: Body) -> Result<Admission, Refusal> {
         let inner = &self.inner;
         let gate = &inner.gate;
-        // (1) The assertion, as on every route; never a module's own principal token, and never a
-        // module acting for its caller (kn-dev spec p5/01 C12): no module makes another act.
+        // (1) The assertion, as on every route; never a module acting for its caller (kn-dev spec
+        // p5/01 C12): no module makes another act. A `service` assertion is refused below, in
+        // (4)'s transaction, when its `sub` is an install's principal (kn-dev spec p6/02 C6).
         let identity = gate.identify(head).await?;
-        if identity.is_service() || identity.is_delegated() {
+        if identity.is_delegated() {
             return Err(Refusal::forbidden());
         }
         // (2) The rest goes on a request line: an encoded separator would not survive it.
@@ -747,6 +748,11 @@ impl ModuleRoutes {
             .begin_tenant_read(&scope)
             .await
             .map_err(|e| ApiError::busy(&e.to_string()))?;
+        // (1), continued (kn-dev spec p6/02 C6): a module's own principal never reaches a module
+        // route; a connected app's principal (also `service`) is checked like any caller in (5).
+        if identity.is_service() && is_install_principal(&mut tx, gate.subject(&identity)).await? {
+            return Err(Refusal::forbidden());
+        }
         let installed = core_modules::routes::served_of(&mut tx, module_id)
             .await
             .map_err(|e| ApiError::internal(&e))?;
@@ -1206,6 +1212,19 @@ fn not_deployed() -> Refusal {
 
 /// Kn-dev spec p5/17 C20: the routes of `module_id` as a distribution platform module, served
 /// to every routable tenant with no install, or `404`.
+/// Kn-dev spec p6/02 C6: whether a `service` assertion's `sub` is the principal of one of the
+/// tenant's installs (a module's own principal), read in the route's transaction. A `service`
+/// assertion with no subject is treated as one: it is refused.
+async fn is_install_principal(tx: &mut kn_db::TenantTx<'_>, subject: Option<Uuid>) -> Result<bool, Refusal> {
+    let Some(subject) = subject else {
+        return Ok(true);
+    };
+    core_modules::installs::store::by_principal(tx, subject)
+        .await
+        .map(|install| install.is_some())
+        .map_err(|e| ApiError::busy(&e.to_string()).into())
+}
+
 async fn platform_served(db: &Db, module_id: &str) -> Result<Served, Refusal> {
     let mut ptx = db
         .begin_platform_read(core_modules::store::REGISTRY_READ)

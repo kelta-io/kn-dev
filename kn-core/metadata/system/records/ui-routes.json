@@ -486,6 +486,25 @@
       "sortOrder": 45
     },
     {
+      "name": "core.sandboxes",
+      "path": "/sandboxes",
+      "area": "setup",
+      "chrome": "setup",
+      "target": {
+        "kind": "view",
+        "ref": "core.sandboxes"
+      },
+      "title": "Sandboxes",
+      "description": "Create, refresh and archive sandboxes of this tenant",
+      "icon": "layers",
+      "permissions": [
+        "MANAGE_SANDBOXES"
+      ],
+      "setupCategory": "environments",
+      "enabled": true,
+      "sortOrder": 10
+    },
+    {
       "name": "core.resources.records",
       "path": "/resources/:collection",
       "area": "setup",

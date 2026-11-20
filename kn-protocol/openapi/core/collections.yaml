@@ -103,13 +103,16 @@ paths:
       summary: A collection's definition and its active fields in field order (spec p1/07 R23).
       description: |
         No `included` unless `include` asks for `collection` or `fieldRecords`; any other path is
-        `400` `INVALID_QUERY`. An unknown or inactive name answers `404` `COLLECTION_NOT_FOUND`.
+        `400` `INVALID_QUERY`. `fields[collection-definitions]`, `fields[collections]` and
+        `fields[fields]` narrow each type's resources (spec p2/40 rule 2). An unknown or inactive
+        name answers `404` `COLLECTION_NOT_FOUND`.
       parameters:
         - name: name
           in: path
           required: true
           schema: { type: string }
         - $ref: '../common/jsonapi.yaml#/components/parameters/include'
+        - $ref: '../common/jsonapi.yaml#/components/parameters/fieldsByType'
       responses:
         '200':
           description: The `collection-definitions` resource.

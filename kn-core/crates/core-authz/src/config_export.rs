@@ -117,6 +117,9 @@ struct Request {
     roots: Option<Vec<ItemRef>>,
     closure: Closure,
     excludes: BTreeSet<String>,
+    /// A sandbox copy's scope (kn-dev spec p6/03 C10): its matches and their dependants leave the
+    /// tree. Server-set, never from a request body.
+    scope: Option<core_config::scope::Scope>,
 }
 
 fn parse(bytes: &[u8]) -> Result<Request, ApiError> {
@@ -158,6 +161,7 @@ fn parse(bytes: &[u8]) -> Result<Request, ApiError> {
         roots: attributes.roots,
         closure: attributes.closure.unwrap_or_default(),
         excludes,
+        scope: None,
     })
 }
 
@@ -508,7 +512,12 @@ async fn build(
     {
         return Err(ExportError::RootNotFound(root.clone()).into());
     }
-    let selected = export::select(&snapshot, request.roots.as_deref(), request.closure, &request.excludes)?;
+    let mut selected = export::select(&snapshot, request.roots.as_deref(), request.closure, &request.excludes)?;
+    if let Some(scope) = &request.scope {
+        // Kn-dev spec p6/03 C10: an excluded setting key and every dependant of an excluded item.
+        let excluded = scope.excluded(&snapshot);
+        selected.retain(|node| !excluded.contains(node));
+    }
     let external = export::external_requirements(&snapshot, &selected)?;
     let kinds = selected
         .iter()
@@ -637,6 +646,7 @@ fn whole(environment: &str) -> Result<Request, ApiError> {
         roots: None,
         closure: Closure::default(),
         excludes: BTreeSet::new(),
+        scope: None,
     })
 }
 
@@ -670,6 +680,31 @@ pub async fn export_as(
     environment: &str,
 ) -> Result<Tree, ApiError> {
     let (tree, _) = snapshot(state, scope, Exporter::User(user, None), whole(environment)?).await?;
+    Ok(tree)
+}
+
+/// A sandbox copy's export (kn-dev spec p6/03 → Create step 1, Refresh step 1): the parent's whole
+/// default tree as `user` (`via` a delegated caller's install, refused before this), without the
+/// scope's types, setting keys and their dependants (C10). An excluded type this catalog does not
+/// know is ignored: the setting is data, and a stale name must not stop every copy. `user` is
+/// admitted again in the snapshot exactly as an export's caller (spec p2/20 R8), so a caller who
+/// cannot see the tree whole gets `403 EXPORT_INCOMPLETE_VISIBILITY`.
+pub async fn export_scoped(
+    state: &AuthzState,
+    scope: &TenantScope,
+    user: Uuid,
+    excluded: &core_config::scope::Scope,
+) -> Result<Tree, ApiError> {
+    let types = state.config_types.get(state);
+    let mut request = whole(DEFAULT_ENVIRONMENT)?;
+    request.excludes = excluded
+        .excluded_types
+        .iter()
+        .filter(|kind| types.get(kind).is_some())
+        .cloned()
+        .collect();
+    request.scope = Some(excluded.clone());
+    let (tree, _) = snapshot(state, scope, Exporter::User(user, None), request).await?;
     Ok(tree)
 }
 

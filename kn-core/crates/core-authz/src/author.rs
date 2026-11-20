@@ -311,7 +311,10 @@ fn refusal(ask: &Ask) -> FieldError {
 /// admission decide (spec p2/31 R37): for a delegated apply that is the meet, never the caller's
 /// own profile (kn-dev spec p5/15 C7 (b)). A delegated write without pinned evidence holds
 /// nothing, so it is refused, never decided one-sided.
-async fn held(context: &HookContext<'_>, tx: &mut Tx<'_, '_>) -> Result<Option<BTreeSet<String>>, WriteError> {
+pub(crate) async fn held(
+    context: &HookContext<'_>,
+    tx: &mut Tx<'_, '_>,
+) -> Result<Option<BTreeSet<String>>, WriteError> {
     let Actor::User { tenant_id, user_id, .. } = context.actor else {
         return Ok(None);
     };

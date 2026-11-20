@@ -97,6 +97,7 @@
       "name": "runAs",
       "type": "STRING",
       "access": true,
+      "principalEmail": true,
       "validation": {
         "maxLength": 320
       },

@@ -440,6 +440,78 @@
         "backoffSeconds": 10
       },
       "since": "p3/03"
+    },
+    {
+      "key": "core.sandboxes.provision",
+      "displayName": "Provision a sandbox",
+      "description": "Creates the sandbox tenant a create request asked for, invites its owner and copies the parent's configuration (kn-dev spec p6/03 → Create). Enqueued only by POST /api/admin/sandboxes, in the row's transaction; nothing can schedule it (no scope).",
+      "owner": "core",
+      "scopes": [],
+      "runsAs": "user",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sandboxId",
+          "runToken"
+        ],
+        "properties": {
+          "sandboxId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 900,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 60
+      },
+      "since": "p6/03"
+    },
+    {
+      "key": "core.sandboxes.archive",
+      "displayName": "Archive a sandbox",
+      "description": "Decommissions an archived sandbox's tenant and marks its row archived (kn-dev spec p6/03 → Archive). Enqueued only by POST /api/admin/sandboxes/{id}/archives; nothing can schedule it (no scope).",
+      "owner": "core",
+      "scopes": [],
+      "runsAs": "user",
+      "parametersSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sandboxId",
+          "runToken"
+        ],
+        "properties": {
+          "sandboxId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "runToken": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "timeoutSeconds": 900,
+      "retry": {
+        "maxAttempts": 2,
+        "backoffSeconds": 60
+      },
+      "since": "p6/03"
     }
   ]
 }

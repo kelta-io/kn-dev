@@ -1382,6 +1382,10 @@ pub(crate) mod tests {
                     Some("config-plan.v1.schema.json") => config_schema::PLAN_SCHEMA,
                     Some("bundle.v1.schema.json") => config_schema::BUNDLE_SCHEMA,
                     Some("config-export.v1.schema.json") => config_schema::EXPORT_SCHEMA,
+                    // Only a sandbox refresh plan's answer names it (kn-dev spec p6/03 C11).
+                    Some("sandbox.v1.schema.json") => {
+                        include_str!("../schemas/sandbox.v1.schema.json")
+                    }
                     // Only the export's request document names it; no request attribute does.
                     Some("document.schema.json") => r#"{"$defs": {"jsonapi": {}}}"#,
                     _ => return Err("no other schema".into()),

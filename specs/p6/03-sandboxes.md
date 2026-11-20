@@ -1,6 +1,6 @@
 # P6.03 — Sandboxes (security)
 
-> **Status:** ⚪ Draft, 2026-11-19. Craig decided §5 Q1–Q3 on 2026-11-19, as recommended. Craig approved the Phase 6 slice list on
+> **Status:** 🟡 Built, 2026-11-19: the code PR waits for Craig's review (security). Craig decided §5 Q1–Q3 on 2026-11-19, as recommended; §10 lists what the code PR changed in this spec. Craig approved the Phase 6 slice list on
 > 2026-11-19, with Q2–Q4 as recommended (`README.md` → Decisions). Q1 there (which tenants move
 > first) is open; sandboxes are wave 1. **Security slice**: the reviewer bot reviewed this spec on
 > kelta-io/kn-dev#694, and §9 answers each finding. Its code PRs create a tenant and its first
@@ -54,7 +54,7 @@ The slice adds:
 - a scoped `full` plan in spec p2/31's engine (C18);
 - the schema annotation `x-kn-principal-email` and the copy's principal rebinding;
 - routability through the parent, decided by one shared function in core, kn-edge and kn-identity;
-- the seeded setup page `core.sandboxes`, and `kn sandbox …` in kn-cli (spec p5 → Rows moved out).
+- the seeded setup page `core.sandboxes`, and `kelta sandbox …` in kn-cli (spec p5 → Rows moved out).
 
 Black-box cases: `acceptance/config/tests/sandboxes.spec.ts` (the lifecycle through the parent's
 API) and `acceptance/auth/tests/sandbox-admin.spec.ts` (the invitation, the owner's first sign-in
@@ -95,7 +95,7 @@ travels in an export, a bundle or a copy. Its rows are never deleted.
 | `requestedBy` | uuid | The owner's parent user (a reference to `users`). |
 | `adminUserId` | uuid or null | The owner's sandbox user, set when provisioning commits. |
 | `lastAppliedAt`, `lastApplyId` | timestamp, uuid, or null | The last copy that committed in the sandbox: its time and the sandbox's `config-applies` id (spec p2/31 R39). |
-| `archivedAt`, `archivedBy` | timestamp, uuid, or null | Set when the archive commits. |
+| `archivedAt`, `archivedBy` | timestamp, uuid, or null | `archivedBy` is the caller, set when the archive is requested; `archivedAt` is set when it commits. |
 
 Two server-only fields are never served and never in an event: `runToken` (a random 256-bit value
 the route that enqueues a run writes, and the run must present; B5) and `initiator` (the create
@@ -294,8 +294,8 @@ The run, idempotent:
    status write to `DECOMMISSIONED`, with its `ConfigChanged` and `security` log line. A tenant
    already `DECOMMISSIONED` is done. No sandbox user holds a platform-admin grant (C19), so
    `LAST_PLATFORM_ADMIN` cannot refuse it.
-3. Parent `TenantTx`: `status: ARCHIVED`, `archivedAt`, `archivedBy`, and the audit event
-   `sandbox.archived`.
+3. Parent `TenantTx`: `status: ARCHIVED`, `archivedAt`, and the audit event `sandbox.archived`
+   (`archivedBy` was written with `ARCHIVING`).
 
 Archive keeps the slug (R10): the decommissioned tenant row stays, so no tenant can take the slug,
 and no plain tenant can take a `--` slug at all (C20), so a stale link to a sandbox never reaches
@@ -363,24 +363,29 @@ again when the parent does.
 ### The setup page and the CLI
 
 - **Setup page.** The seeded view `core.sandboxes` (route `/setup/sandboxes`, setup category
-  `environments`) is a list view of `sandboxes`, placed in the setup micro-frontend like the other
-  admin pages (it is metadata, reconfigurable like any view). Seeded actions: **New sandbox** (a
-  form of `name`, `description`, `copyConfig`), **Refresh** (shown to the owner) and **Archive** (a
-  confirm dialog naming the slug). **Refresh** opens the setup block `kn-setup.sandbox-refresh`,
-  which posts `refresh-plans`, shows the plan with the plan rendering of the packages page (spec
-  p2/36: the steps, the destructive tick, the access section, `rebound`) and posts `refreshes`
-  with the plan's digest. A stale apply shows the new plan. The page and the block load only in the
+  `environments`) places the setup block `kn.sandboxes` (kn-shell's component catalog), in the
+  setup micro-frontend like the other admin pages (it is metadata, reconfigurable like any view).
+  The block lists `sandboxes` newest first and holds **New sandbox** (a form of `name`,
+  `description`, `copyConfig`), **Refresh** (shown to the owner: the block compares the row's
+  `requestedBy` with `GET /api/me`) and **Archive** (a confirm dialog naming the slug). **Refresh**
+  posts `refresh-plans`, shows the plan with the packages page's plan rendering (spec p2/36: the
+  steps, the destructive tick, the access section, `rebound`; the component moved to
+  `blocks/pages/packages/PlanView.tsx` so both share it) and posts `refreshes` with the plan's
+  digest. A stale apply shows the new plan. The page and the block load only in the
   setup bundle (a non-admin browser never loads them). The list shows `failure.code` with its
   catalog message.
-- **CLI** (kn-cli; spec p5 → Rows moved out moved `sandbox *` here). API calls with the profile's
-  OAuth session (spec p5/19 C1); a PAT profile is refused by the server (C7):
-  - `kn sandbox list [--status S]`, `kn sandbox show <name>`;
-  - `kn sandbox create <name> [--description D] [--empty] [--wait]`: `--wait` polls the row
-    until `ACTIVE` or `FAILED` within `--timeout` (default 900 s), exit 0 or 1;
-  - `kn sandbox refresh <name> [--plan-only] [--allow-destructive] [--yes]`: prints the plan as
-    `kn config plan` does; applies only with `--yes`, or after the person types `yes` on a
-    terminal; a stale plan exits 1 with the new plan printed;
-  - `kn sandbox archive <name> [--yes]`.
+- **CLI** (kn-cli, binary `kelta`; spec p5 → Rows moved out moved `sandbox *` here). API calls
+  with the profile's OAuth session (spec p5/19 C1); a PAT profile is refused by the server (C7).
+  The commands are kn-cli's own (`kn-cli/docs/commands.md`); there is no `P/cli/` contract file:
+  - `kelta sandbox list [--status S]`, `kelta sandbox show <name>`;
+  - `kelta sandbox create <name> [--description D] [--empty] [--wait]`: `--wait` polls the row
+    until `ACTIVE` or `FAILED` within `--timeout` (default 900 s), exit 0 or 1; a row that turns
+    `ARCHIVING` during the wait exits 1;
+  - `kelta sandbox refresh <name> [--plan-only] [--allow-destructive] [--yes]`: prints the plan as
+    `kelta config plan` does; applies only with `--yes`, or after the person types `y` or `yes`
+    on a terminal; a stale plan (`409 PLAN_STALE`) exits 1 with the new plan printed (CLI code
+    `REFRESH_PLAN_STALE`);
+  - `kelta sandbox archive <name> [--yes]`.
 
   `kn promote …` is not built: promotion is `kn config export` from the sandbox, a pull request,
   and CI's apply (`README.md` → Cut or merged).
@@ -485,45 +490,45 @@ Product calls only; every other call above is a design call. Craig decided all t
 ## 6. Test map
 
 Black-box cases: `C` = `acceptance/config/tests/sandboxes.spec.ts`, `A` =
-`acceptance/auth/tests/sandbox-admin.spec.ts` (describe titles in `›`). Unit and integration
-tests: kn-core crates; `CT-it` = `kn-core/crates/kn-core/src/tenancy/it.rs` and its siblings,
-real Postgres.
+`acceptance/auth/tests/sandbox-admin.spec.ts` (describe titles in `›`). Integration tests:
+`CT-it` = kn-core `authz_it::sandboxes` (`kn-core/crates/kn-core/src/authz_it/sandboxes.rs`),
+real Postgres and NATS, the job workers running.
 
 | Rule | Test | Where |
 |---|---|---|
-| R1 | `C › admission › a member without MANAGE_SANDBOXES is refused`, `› anonymous is refused` | black-box |
-| R2 | `C › create › the sandbox is a tenant whose parent is the caller's`; `CT-it::sandboxes::a_body_cannot_name_the_parent` | black-box, unit |
+| R1 | `C › admission › a member without MANAGE_SANDBOXES is refused`, `› anonymous is refused`; `CT-it::admission_needs_manage_sandboxes` | black-box, unit |
+| R2 | `C › create › the sandbox is a tenant whose parent is the caller's`; `CT-it::a_body_cannot_name_the_parent`, `::the_copy_is_one_apply_as_the_owner` | black-box, unit |
 | R14 | `A › first sign-in › the parent's sandbox row is not found from the sandbox` | black-box |
-| R3, C1 | `C › create › a new sandbox plans empty against the parent`; `CT-it::sandboxes::the_copy_is_one_apply_as_the_owner` | black-box, unit |
-| R4 | `A › first sign-in › a sandbox cannot create a sandbox`; `CT-it::sandboxes::a_sandbox_cannot_create_a_sandbox` | black-box, unit |
-| R5, C3 | `C › create › the slug is the parent's slug and the name`, `› a name that does not fit the slug is refused`, `› a name that is not already a slug suffix is refused`, `› the longest name that fits is accepted` | black-box |
-| R6 | `CT-it::sandboxes::a_slug_another_tenant_holds_is_refused`, `::a_slug_taken_after_the_request_fails_unique` | unit |
-| R7 | `C › archive › an archived name stays taken`, `C › create › a used name is refused with the sandbox it conflicts with` | black-box |
-| R8, C4 | `CT-it::sandboxes::only_flagged_values_follow_the_parent`, `::a_raised_parent_quota_reaches_the_sandbox_at_refresh`, `::an_unflagged_protected_value_is_the_tier_default` | unit |
+| R3, C1 | `C › create › a new sandbox plans empty against the parent`; `CT-it::the_copy_is_one_apply_as_the_owner` | black-box, unit |
+| R4 | `A › first sign-in › a sandbox cannot create a sandbox`; `CT-it::a_sandbox_cannot_create_a_sandbox` | black-box, unit |
+| R5, C3 | `C › create › the slug is the parent's slug and the name`, `› a name that does not fit the slug is refused`, `› a name that is not already a slug suffix is refused`, `› the longest name that fits is accepted`; `CT-it::names_fit_the_slug_and_stay_taken`; core-authz `sandboxes::tests::a_name_is_a_slug_suffix_that_fits` | black-box, unit |
+| R6 | `CT-it::a_slug_taken_after_the_request_fails_unique` | unit |
+| R7 | `C › archive › an archived name stays taken`, `C › create › a used name is refused with the sandbox it conflicts with`; `CT-it::names_fit_the_slug_and_stay_taken` | black-box, unit |
+| R8, C4 | `CT-it::only_flagged_values_follow_the_parent` (a raised parent quota reaches the sandbox at a refresh; an unflagged protected value stays the sandbox's own) | unit |
 | R9, C2 | `A › first sign-in › the requester is invited to the sandbox`, `› the admin sets a password and signs in`, `› the admin is the sandbox's only user`, `› a lost invitation is recovered by forgot password`; `C › create › the answer holds no password` | black-box |
-| R10, C13 | `C › archive › archive decommissions the sandbox`, `› an archived name stays taken`, `› delete is not allowed`; `A › first sign-in › an archived sandbox stops answering` | black-box |
-| R11, C18 | `C › refresh › a parent change shows in the plan and applies`, `› a parent deletion is a destructive delete in the sandbox and needs consent`; `core-config::plan::scoped_full_deletes_within_scope`, `::scope_is_in_the_digest`, `::a_cascade_into_an_excluded_item_is_refused` | black-box, unit |
-| R12 | `CT-it::sandboxes::a_refused_copy_fails_the_row_with_its_code`, `::failure_holds_no_config_content` | unit |
-| R13, C16 | `CT-it::sandboxes::each_step_commits_its_events_in_its_transaction`, `::audit_events_name_the_sandbox` (record-change events of a row are spec p1/05's, covered by its suites) | unit |
-| R15, C15 | `C › create › create answers at once and the row becomes ACTIVE`; `CT-it::sandboxes::a_crash_after_any_step_resumes_without_a_second_tenant` (a crash point after each of steps 1–5), `::a_retried_run_makes_one_admin`, `::a_committed_copy_is_found_by_the_run_id`, `::neither_job_type_can_be_scheduled`, `::a_run_without_its_row_status_and_token_does_nothing` | black-box, unit |
+| R10, C13 | `C › archive › archive decommissions the sandbox`, `› an archived name stays taken`, `› delete is not allowed`; `A › first sign-in › an archived sandbox stops answering`; `CT-it::the_lifecycle_orders_runs` | black-box, unit |
+| R11, C18 | `C › refresh › a parent change shows in the plan and applies`, `› a parent deletion is a destructive delete in the sandbox and needs consent`; `core-config::plan::tests::scoped_full_deletes_within_scope`, `::scope_is_in_the_digest`, `::an_excluded_item_is_outside_the_base`, `::a_cascade_into_an_excluded_item_is_refused` | black-box, unit |
+| R12 | `CT-it::a_slug_taken_after_the_request_fails_unique` (the row's `failure` is `{code, detail}` only) | unit |
+| R13, C16 | `CT-it::audit_events_name_the_sandbox` (record-change events of a row are spec p1/05's, covered by its suites) | unit |
+| R15, C15 | `C › create › create answers at once and the row becomes ACTIVE`; `CT-it::a_resumed_run_makes_no_second_tenant` (a run whose token is not its row's does nothing; a run again after its steps committed makes no second tenant, admin or copy), `::neither_job_type_can_be_scheduled`; core-authz `sandboxes::tests::the_run_parameters_are_the_row_and_its_token` | black-box, unit |
 | R16 | `A › first sign-in › no record of the parent is in the sandbox`, `› a credential exists without its secret`; `C › create › the sandbox row is not in the parent's export` | black-box |
-| C5 | `CT-it::sandboxes::a_suspended_parent_stops_its_sandboxes`, `kn-sdk-rust kn-service::tenancy::tests::routable_needs_the_parent`, `kn-edge … tenant::tests::a_sandbox_of_a_suspended_parent_is_not_routed`, `kn-identity it::tenants::a_parent_suspension_ends_the_sandbox_sessions` | unit |
-| C6 | `C › owner › only the owner refreshes` (needs `SECOND_ADMIN_TOKEN`); `CT-it::sandboxes::an_email_change_never_moves_the_owner`, `::owner_evidence_is_oidc_never_platform_admin`, `::owner_evidence_pins_the_sandbox_grants`, `::an_inactive_owner_user_stops_refreshes`, `::history_names_the_owner_user_and_its_origin`, `::the_owner_user_never_reads_the_parent` | black-box, unit |
-| C7 | `C › admission › a PAT cannot create, plan, refresh or archive`, `› a PAT can list`; `CT-it::sandboxes::a_delegated_caller_is_refused` | black-box, unit |
+| C5 | `CT-it::a_suspended_parent_stops_its_sandboxes`, kn-sdk-rust `kn-service::tenancy::tests::routable_needs_the_parent`, kn-edge `kn-edge-core tenant::tests::a_sandbox_of_a_suspended_parent_is_not_routed`, kn-identity `registry::tests::a_sandbox_follows_its_parent`, `it::sweeps::a_parent_suspension_ends_the_sandbox_sessions` | unit |
+| C6 | `C › owner › only the owner refreshes` (needs `SECOND_ADMIN_TOKEN`); `CT-it::only_an_active_owner_refreshes` (another admin is refused, the owner's sandbox user never reads the parent, an inactive owner user stops refreshes), `::the_copy_is_one_apply_as_the_owner` (the apply names the owner's sandbox user and origin `sandbox-owner`) | black-box, unit |
+| C7 | `C › admission › a PAT cannot create, plan, refresh or archive`, `› a PAT can list`; `CT-it::a_pat_can_list_but_not_write` | black-box, unit |
 | C8 | `C › quota › the quota counts sandboxes that are not archived` | black-box |
-| C9 | `C › create › an empty sandbox refreshes into a copy` | black-box |
-| C10 | `A › refresh › an excluded type is neither copied nor deleted`, `› a git-managed parent's mode is not copied`; `C › create › a new sandbox plans empty against the parent` (the two default exclusions); `CT-it::sandboxes::a_federated_only_parent_copies_with_the_default_exclusion` | black-box, unit |
-| C11 | `C › refresh › a runAs naming a parent user is rebound to the owner`; `core-config::copy::rebinding_only_touches_marked_values`, `::a_present_user_is_not_rebound`, `::a_nested_approver_is_named_by_pointer` | black-box, unit |
-| C12 | `CT-it::sandboxes::the_create_copy_consents_only_on_a_pristine_sandbox`, `::an_edit_before_the_create_copy_withdraws_its_consent` | unit |
+| C9 | `C › create › an empty sandbox refreshes into a copy`; `CT-it::the_copy_is_one_apply_as_the_owner` | black-box, unit |
+| C10 | `A › refresh › an excluded type is neither copied nor deleted`, `› a git-managed parent's mode is not copied`; `C › create › a new sandbox plans empty against the parent` (the two default exclusions) | black-box |
+| C11 | `C › refresh › a runAs naming a parent user is rebound to the owner`; `core-config::copy::tests::rebinding_only_touches_marked_values`, `::a_present_user_is_not_rebound`, `::a_nested_approver_is_named_by_pointer` | black-box, unit |
+| C12 | `CT-it::a_resumed_run_makes_no_second_tenant` (a resumed create's copy does not apply again) | unit |
 | C14 | every `C` case checks the JSON:API error object; `KC::routes::tests::route_table` (the snapshot gains the routes) | black-box, unit |
 | C17 | `C › create › the platform admin finds the sandbox by its parent` | black-box |
-| C19 | `CT-it::tenancy::a_sandbox_user_cannot_hold_a_platform_grant` | unit |
-| C20 | `C › create › a plain tenant cannot take a sandbox slug` (needs `PLATFORM_TOKEN`) | black-box |
+| C19 | `CT-it::a_sandbox_user_cannot_hold_a_platform_grant` | unit |
+| C20 | `C › create › a plain tenant cannot take a sandbox slug` (needs `PLATFORM_TOKEN`); `CT-it::the_tenant_api_ignores_parent_tenant_id` | black-box, unit |
 | Refresh digest | `C › refresh › a parent change after the plan makes it stale`, `› a plan writes nothing`; `A › refresh › a sandbox change after the plan makes it stale` | black-box |
-| Lifecycle | `C › lifecycle › refresh and archive wait while provisioning` (best-effort: it skips when provisioning already finished); `CT-it::sandboxes::refresh_and_archive_are_busy_while_provisioning`, `::archive_waits_for_an_apply_in_flight`, `::a_refresh_after_archive_writes_nothing`, `::a_failed_row_refreshes_to_active` | black-box, unit |
-| Isolation | `CT-it::sandboxes::provision_sandbox_needs_a_request_from_a_committed_row`, `::limits_and_lifecycle_writers_refuse_another_tenant`, `::no_transaction_spans_two_tenants` (each step's `TenantTx` sees only its tenant's rows), `::the_tenant_api_ignores_parent_tenant_id` | unit |
-| Page | `kn-shell mfe/setup … SandboxRefresh.test.tsx` (plan shown before apply, destructive tick, stale plan, `rebound`); `kn-core ui_manifest_it::sandboxes_page_is_seeded` | unit |
-| CLI | `kn-cli … sandbox.test.ts` (refresh prints the plan and applies only with `--yes`, `--wait` exit codes, a stale plan exits 1) | unit |
+| Lifecycle | `C › lifecycle › refresh and archive wait while provisioning` (best-effort: it skips when provisioning already finished); `CT-it::the_lifecycle_orders_runs` (busy while provisioning, a failed row refreshes to `ACTIVE`, archive decommissions, a refresh after archive is refused, delete is `405`) | black-box, unit |
+| Isolation | `CT-it::the_tenant_api_ignores_parent_tenant_id`; the typed writers' scopes: kn-core `core-metadata::pipeline` `sandbox_scope` and the scans test `platform_writers_are_used_only_by_their_owners` | unit |
+| Page | `kn-shell mfe/setup … blocks/sandboxes/SandboxRefresh.test.tsx` (plan shown before apply, destructive tick, stale plan, `rebound`), `blocks/sandboxes/sandboxes.test.ts`; `CT-it::the_sandboxes_page_is_seeded` | unit |
+| CLI | `kn-cli src/commands/sandbox.test.ts` (refresh prints the plan and applies only with `--yes`, `--wait` exit codes, a stale plan exits 1) | unit |
 
 ## 7. Contracts touched
 
@@ -559,7 +564,7 @@ real Postgres.
   vector), `SandboxCreated`, `SandboxFailed`, `SandboxRefreshed`, `SandboxArchived`.
 - **kn-sdk-rust `kn-service`**: `tenancy::routable(entry, parent)` (C5), used by kn-core,
   kn-edge and kn-identity.
-- **`P/cli/`**: the `kn sandbox` command tree.
+- kn-cli: the `kelta sandbox` command tree (`kn-cli/docs/commands.md`; no kn-protocol file).
 
 ### Security paths
 
@@ -570,7 +575,11 @@ Added to `.github/security-paths.yaml` by the code PR that adds or first changes
 |---|---|
 | `/kn-core/crates/core-tenancy/src/sandboxes.rs`, `/kn-core/crates/core-tenancy/src/sandboxes/` | sandbox provisioning: the `SandboxRequest` and `SandboxTarget` capabilities, `SandboxOwnerEvidence`, the three platform writers and the copy's rebinding; the one path that creates a tenant and an admin for a tenant admin, and the one evidence that acts in a second tenant |
 | `/kn-core/crates/core-tenancy/src/provision.rs` | provisioning itself, now reachable from a tenant admin's request through `provision_sandbox` |
-| `/kn-core/crates/kn-core/src/sandboxes.rs`, `/kn-core/crates/kn-core/src/sandboxes/` | the sandbox routes, their admission, session and owner rules, and the two job handlers |
+| `/kn-core/crates/core-config/src/copy.rs` | the copy's rebinding: which values a sandbox copy writes as the owner |
+
+The sandbox routes, their admission, session and owner rules and the two job handlers are
+core-authz `sandboxes.rs` (already listed whole): they need `AuthzState`'s provisioner, registry
+and plan internals. kn-core only wires the routes and the handlers.
 | `/kn-sdk-rust/crates/kn-service/src/tenancy.rs` | `routable`: whether a tenant answers requests and signs users in, in every service |
 
 Already listed: `core-authz`, `core-metadata/src/actor.rs` (the new writers), and kn-edge and
@@ -613,3 +622,48 @@ Reviewer bot on kelta-io/kn-dev#694 (review of `28e00344`). Every finding is acc
 | N2: `rebound` cannot locate a nested value | `{type, key, path}` with a JSON pointer (C11). |
 | N3: "a committed copy of this run" has no key | The `config-applies` row whose request id is the run's id (Create step 4); test `a_committed_copy_is_found_by_the_run_id`. |
 | N4: `tenant.created`'s actor and the details change | `Actor::Platform(SANDBOX_PROVISION)`, rendered `system`; `TenantCreated.parentTenantId` is a details schema version bump with its golden vector (§7). |
+
+## 10. What the code PR changed in this spec
+
+The implementer's amendments, each where the code answered a question the spec left open or the
+spec's shape did not build:
+
+- **Where the code lives.** The routes, their admission, session and owner rules and both run
+  handlers are core-authz `sandboxes.rs` (they need `AuthzState`'s provisioner, registry and plan
+  internals); kn-core only wires the routes and registers the two job kinds. The rows, the
+  request and target types and the inherited keys are core-tenancy `sandboxes.rs`. §7's security
+  path list is the one in `.github/security-paths.yaml`.
+- **The parent link.** The kernel `tenants` collection is self-scoped, so the record pipeline
+  cannot see the parent's row from the new tenant's write. Provision step 2 writes
+  `parent_tenant_id` with one statement in the same `PlatformTx`, after the tenant's create; the
+  parent was checked when its row was read, and `POST /api/admin/tenants` ignores the attribute.
+- **The copy's scope also excludes the `sandboxInherit` keys** (C4, C18): `SANDBOX_LIMITS` writes
+  them, never the copy. A scoped plan's base digest binds only the items within its scope, so
+  refresh step 2's limits write does not make the owner's plan stale
+  (`core-config::plan::tests::an_excluded_item_is_outside_the_base`). A sandbox copy's sealed tree
+  skips the sealed-mode check, as a bundle's does: `Scope::narrow` makes it `full`.
+- **An empty refresh.** A refresh whose plan is empty writes no `config-applies` row and no
+  `sandbox.refreshed` event; step 4 still makes a `FAILED` row `ACTIVE`. The answer is
+  `{"data": null, "meta": {"outcome": "no-changes"}}`.
+- **A resumed provision** finds the sandbox tenant made and takes its earliest user as
+  `adminUserId`.
+- **The setup page** is the view `core.sandboxes` placing kn-shell's block `kn.sandboxes`; the plan
+  rendering moved to `blocks/pages/packages/PlanView.tsx`, shared with the packages page.
+- **The CLI** is `kelta sandbox …`, documented in `kn-cli/docs/commands.md`; there is no
+  `P/cli/` file. Its stale-plan exit is the CLI code `REFRESH_PLAN_STALE` over the server's
+  `409 PLAN_STALE`; confirmation accepts `y` or `yes`; a row that turns `ARCHIVING` during
+  `--wait` exits 1.
+- **The test map** (§6) names the tests that exist: kn-core's are `authz_it::sandboxes::*`, not
+  `tenancy::it`. Several §6 and §9 unit names were merged into fewer tests:
+  `a_slug_another_tenant_holds_is_refused` (the registry check has no unit test; the race is
+  `a_slug_taken_after_the_request_fails_unique`), `failure_holds_no_config_content`,
+  `each_step_commits_its_events_in_its_transaction`, the crash points of
+  `a_crash_after_any_step_resumes_without_a_second_tenant` (one resume after the last step:
+  `a_resumed_run_makes_no_second_tenant`), `a_retried_run_makes_one_admin`,
+  `a_committed_copy_is_found_by_the_run_id`, the owner-evidence names of C6
+  (`only_an_active_owner_refreshes`), `a_delegated_caller_is_refused` (a delegated token without its
+  module claims is refused before the route; the session rule refuses any `amr` but `oidc`),
+  `a_federated_only_parent_copies_with_the_default_exclusion`, `archive_waits_for_an_apply_in_flight`
+  and the isolation names other than `the_tenant_api_ignores_parent_tenant_id`. Every rule keeps at
+  least one passing test.
+

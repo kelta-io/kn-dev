@@ -262,6 +262,9 @@ fn direct_store_reads_are_the_checked_list() {
             "core-authz/src/records.rs",
             "core-authz/src/routes.rs",
             "core-authz/src/run_as.rs",
+            // Kn-dev spec p6/03: the written sandbox row, answered through `sandboxes`' read
+            // projection.
+            "core-authz/src/sandboxes.rs",
             "core-authz/src/safe_mode.rs",
             "core-authz/src/slots.rs",
             // Spec p3/09 C3: the trigger type, the row it names and the writer's profile, read to
@@ -354,6 +357,9 @@ fn raw_sql_reads_are_the_checked_list() {
             // Kn-dev spec p3/12 C6: the flow versions a record's runs pinned, whose triggers decide
             // which runs its reader may see; it serves no field.
             "core-authz/src/run_scope.rs",
+            // Kn-dev spec p6/03: the sandbox routes and runs read the sandbox tenant's first
+            // user, its edition and its inherited values; nothing is served but the row.
+            "core-authz/src/sandboxes.rs",
             "core-authz/src/runtime.rs",
             // Spec p2/41: the message catalog, served whole to the caller its area admits.
             "core-authz/src/ui_messages.rs",
@@ -475,6 +481,10 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-storage/src/search.rs",
             "core-tenancy/src/provision.rs",
             "core-tenancy/src/registry.rs",
+            // Kn-dev spec p6/03: the sandbox rows of the parent (served only through
+            // `sandboxes`, whose server-only fields are `runToken` and `initiator`) and the
+            // inherited keys; the provision and archive runs read their own row by its token.
+            "core-tenancy/src/sandboxes.rs",
             "kn-core/src/admission/ledger.rs",
             "kn-core/src/admission/operator.rs",
             "kn-core/src/admission/recovery.rs",

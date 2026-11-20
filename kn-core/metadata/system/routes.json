@@ -255,6 +255,24 @@
       }
     },
     {
+      "id": "core.api.admin.sandboxes",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/admin/sandboxes/**",
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "required",
+      "permission": "API_ACCESS",
+      "tags": [
+        "admin"
+      ],
+      "timeouts": {
+        "readMs": 3660000
+      },
+      "maxBodyBytes": 65536
+    },
+    {
       "id": "core.api.admin.module-versions",
       "base": "root",
       "tenant": true,

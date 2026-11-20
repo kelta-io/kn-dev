@@ -465,6 +465,40 @@ async fn a_setup_grade_grant_on_a_signup_profile_is_refused(pool: PgPoolOptions,
     );
 }
 
+/// C5 beside spec p2/24 C8: the signup guards are invariant checks, so a `MANAGE_USERS` caller
+/// without `MANAGE_CONNECTED_APPS` writes grants on a signup profile, and its refusals do not
+/// name the app it cannot read.
+#[sqlx::test(migrations = false)]
+async fn a_user_admin_writes_grants_on_a_signup_profile(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = harness(pool, connect, &[]).await;
+    let (a, admin) = (&h.a, h.a.admin);
+    let profile = member_profile(&h, "Members").await;
+    app(&h, a, "members", Some("Members")).await;
+    let (status, body) = h.post(a, admin, "profiles", json!({"name": "User Admins"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let admins = body["data"]["id"].as_str().unwrap().to_owned();
+    for permission in ["API_ACCESS", "MANAGE_USERS"] {
+        let grant = json!({"profileId": admins, "permissionName": permission});
+        let (status, body) = h.post(a, admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let user_admin = h.user(a, "user-admin@tenant-a.example.com", "User Admins").await;
+
+    let grant = json!({"profileId": profile, "permissionName": "MANAGE_LISTVIEWS"});
+    let (status, body) = h.post(a, user_admin, "profile-system-permissions", grant).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let grant = json!({"profileId": profile, "permissionName": "MANAGE_USERS"});
+    let (status, body) = h.post(a, user_admin, "profile-system-permissions", grant).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "PROFILE_USED_BY_SIGNUP"),
+        "{body}"
+    );
+    assert!(body["errors"][0]["meta"].get("connectedApp").is_none(), "{body}");
+    assert!(!body.to_string().contains("members"), "{body}");
+}
+
 /// C3a: turning `signInLinks` or `selfSignup` on, or naming a signup profile, needs a session; a
 /// PAT is `403 CONNECTED_APP_NEEDS_SESSION`, and turning them off is allowed.
 #[sqlx::test(migrations = false)]
