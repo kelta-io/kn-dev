@@ -282,7 +282,22 @@ pub async fn requests(
     filter: &RequestFilter,
     page: &Page,
 ) -> Result<Listed<RequestRow>, QueryError> {
-    let query = render::traceql(scope, &conditions(filter))?;
+    let own_routes = filter
+        .route
+        .as_deref()
+        .is_some_and(|route| route.starts_with(OWN_ROUTE_PREFIX));
+    let mut wanted = conditions(filter);
+    if !own_routes {
+        // C13: the module's own calls are left out by the search itself, so they never fill the
+        // fetch below (kn-dev Phase 5 gate diagnostic 1, P10). The check after the search stays.
+        wanted.push(Condition::new(
+            Field::Span(render::ROUTE_ATTRIBUTE),
+            Op::AbsentOrNotMatching,
+            Operand::Prefix(OWN_ROUTE_PREFIX),
+            "filter[route]",
+        ));
+    }
+    let query = render::traceql(scope, &wanted)?;
     let limit = ((page.size + 1) * 2).min(MAX_FETCH);
     let to = filter.range.to.as_nanosecond();
     let end = page
@@ -295,10 +310,6 @@ pub async fn requests(
         .get("traces")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    let own_routes = filter
-        .route
-        .as_deref()
-        .is_some_and(|route| route.starts_with(OWN_ROUTE_PREFIX));
     let mut foreign = 0;
     let mut rows = Vec::new();
     for (trace_id, span, attributes) in matched {
