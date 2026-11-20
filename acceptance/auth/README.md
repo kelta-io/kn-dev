@@ -80,6 +80,7 @@ run-secret inventory `support/run-secrets.ts`.
 | `MAILPIT_URL` | optional (p5/07): the creation case checks no mail reached the created address. Required (p5/10, p5/03): every portal case reads the mailed sign-in link from it, and every p5/03 case its mailed reset or verification link, and fails without it |
 | `PLATFORM_TOKEN` | optional (p5/10): the portal seat-limit case sets tenant A's protected `quota.max-portal-users` and skips without it |
 | `MAILPIT_URL`, `TENANT_B_ISSUER`, `PLATFORM_TOKEN` | p5/11: `MAILPIT_URL` is required (every link-code is read from it); without `TENANT_B_ISSUER` the cross-tenant challenge case skips and without `TENANT_B_API_BASE_URL`, `TENANT_B_TOKEN` and `TENANT_B_ISSUER` the cross-tenant link-code case, without `PLATFORM_TOKEN` the seat-limit case. Its portal apps use the redirect URI `http://127.0.0.1:53683/p511/callback`, which no server answers |
+| `MAILPIT_URL` | p6/03 (`tests/sandbox-admin.spec.ts`, 10 cases, draft): `MAILPIT_URL` is required (the first admin's claim link is read from it). Each case creates a sandbox of tenant A as `API_TOKEN`'s System Administrator, signs in to it at `OIDC_ISSUER` and `OIDC_REDIRECT_URI` with tenant A's slug replaced by the sandbox's, and archives it; tenant A's `quota.max-sandboxes` must allow one |
 | `MODULE_FIXTURE_*` | p5/01: the module fixture the stack fetches modules from, as in `acceptance/modules` ([`../modules/support/module-fixture.mjs`](../modules/support/module-fixture.mjs)) |
 
 Run on kn-dev's Phase 5 test stack (`compose.p5.test.yaml`, slice p5/23) after
@@ -157,6 +158,7 @@ relative to `acceptance/auth/`; kn-dev's `extract_acceptance.py` reads this tabl
 | `tests/mfa.spec.ts` | `identity.mfa`, `identity.mfa-admin` |
 | `tests/consent.spec.ts` | `identity.consent` |
 | `tests/headless-portal.spec.ts` | `identity.headless-portal-auth`, `identity.portal-signup`, `identity.bot-challenge` |
+| `tests/sandbox-admin.spec.ts` | `environments.sandboxes` |
 
 The Phase 5 gate (slice 23) sets every optional token and issuer above, so no p5/08 case skips
 there. The p5/08 code-flow cases use the redirect URI `http://127.0.0.1:53682/p508/callback`, which

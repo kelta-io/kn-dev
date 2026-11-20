@@ -1,9 +1,16 @@
 # config/ — plan and apply, bundles, the git workflow, managed by git
 
-Playwright `request` specs for kn-dev slices p2/31, p2/36 and p2/37:
+Playwright `request` specs for kn-dev slices p2/31, p2/36, p2/37 and p6/03:
 [`specs/p2/31-plan-apply.md`](../../specs/p2/31-plan-apply.md),
-[`specs/p2/36-bundles.md`](../../specs/p2/36-bundles.md) and
-[`specs/p2/37-git-workflow.md`](../../specs/p2/37-git-workflow.md). Kelta Next only.
+[`specs/p2/36-bundles.md`](../../specs/p2/36-bundles.md),
+[`specs/p2/37-git-workflow.md`](../../specs/p2/37-git-workflow.md) and
+[`specs/p6/03-sandboxes.md`](../../specs/p6/03-sandboxes.md). Kelta Next only.
+
+p6/03's 27 cases (`tests/sandboxes.spec.ts`, `forSlice('p6/03')`) are drafts from its spec, which
+awaits Craig's review: they typecheck and list, and have never run against a stack. They create
+sandboxes of `API_BASE_URL`'s tenant and archive each one; an archived sandbox's name stays taken,
+so every name is unique per run. The invitation and the sandbox admin's sign-in are
+`acceptance/auth/tests/sandbox-admin.spec.ts`.
 
 p2/31's cases are built: they run with `KN_PHASE=2` and `KN_SLICES` unset or naming `p2/31`. p2/36's and
 p2/37's are drafts: their specs await Craig's review, and they have never run against a stack. Each
@@ -47,6 +54,7 @@ compares every config item, so no other case may write config while one runs.
 | `tests/packages-page.spec.ts` | `/setup/packages` in a browser: the plan apart, the destructive tick, stale and blocked applies, the seed checkbox, a seed failure in history, export | p2/36 |
 | `tests/git-workflow.spec.ts` | `kn config pull`, an applied head, drift | p2/37 |
 | `tests/managed-by-git.spec.ts` | the setting's modes, its exemptions, break-glass, the state singleton | p2/37 |
+| `tests/sandboxes.spec.ts` | sandboxes: create, refresh plans and refreshes, archive, admission, the session rule, the quota | p6/03 |
 | `support/api.ts` | environment, the HTTP call and error helpers | — |
 | `support/platform.ts` | the platform admin of the break-glass cases, on its own base URL | — |
 | `support/tree.ts` | export, plan, apply, and edits of a file set | — |
@@ -54,6 +62,7 @@ compares every config item, so no other case may write config while one runs.
 | `support/bundle.ts` | a bundle as a client sends it; sealed scratch trees, installs and seed records | — |
 | `support/browser.ts` | the packages page's sign-in through the shell | — |
 | `support/cli.ts` | the `kn` binary, run without a shell | — |
+| `support/sandboxes.ts` | create, wait, refresh plans and refreshes, archive | — |
 | `support/slices.ts` | `forSlice`, `sliceBuilt`: re-exported from `../support/slices.ts` | — |
 
 ## Inventory rows
@@ -69,6 +78,7 @@ to `config/`; `extract_acceptance.py` reads this table as `kn-dev:acceptance/con
 | `tests/cli.spec.ts` | `core.tenancy.packages`, `cli.metadata-commands` |
 | `tests/bundles.spec.ts` | `core.tenancy.packages`, `core.tenancy.tenant-templates` |
 | `tests/packages-page.spec.ts` | `core.tenancy.packages` |
+| `tests/sandboxes.spec.ts` | `environments.sandboxes` |
 
 Slice p2/37 has no inventory row of its own (its spec, §1), so `tests/git-workflow.spec.ts` and
 `tests/managed-by-git.spec.ts` are not in this table.
