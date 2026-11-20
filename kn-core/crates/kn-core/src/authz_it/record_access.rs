@@ -2,8 +2,8 @@
 //! module asks for (`record_tools::principal_record_access`) is the record routes' own `GET` and
 //! empty-`PATCH` decision, and a job's `exists` (`record_tools::records_exist`) names no principal.
 
-use core_authz::records::RecordGate;
 use core_api::RecordsState;
+use core_authz::records::RecordGate;
 
 use super::run_identity::state;
 use super::*;
@@ -143,7 +143,9 @@ async fn update_is_the_patch_decision(pool: PgPoolOptions, connect: PgConnectOpt
     settled(&records, &h, owner, &ids, RecordAccess::Update, &[true, false]).await;
 
     // Nothing was written: the titles are as created.
-    let (status, body) = h.get(&api_path(&h.b, &format!("{COLLECTION}/{own}")), &h.b, h.b.admin).await;
+    let (status, body) = h
+        .get(&api_path(&h.b, &format!("{COLLECTION}/{own}")), &h.b, h.b.admin)
+        .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["data"]["attributes"]["title"], "own", "{body}");
 }
@@ -161,14 +163,22 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
     let (records, _gate) = state(&h).await;
     let missing = Uuid::now_v7().to_string();
     let ids = [own.as_str(), foreign.as_str(), missing.as_str(), "own"];
-    settled(&records, &h, owner, &ids, RecordAccess::Read, &[true, false, false, false]).await;
+    settled(
+        &records,
+        &h,
+        owner,
+        &ids,
+        RecordAccess::Read,
+        &[true, false, false, false],
+    )
+    .await;
 
     let unknown = record_tools::principal_record_access(
         &records,
         h.b.id,
         owner,
         "no_such_collection",
-        &[own.clone()],
+        std::slice::from_ref(&own),
         RecordAccess::Read,
     )
     .await
@@ -177,7 +187,9 @@ async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: Pg
 
     let scope = h.scope(&h.b).await;
     let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
-    let (exists, answers) = record_tools::records_exist(&records, &scope, COLLECTION, &ids).await.unwrap();
+    let (exists, answers) = record_tools::records_exist(&records, &scope, COLLECTION, &ids)
+        .await
+        .unwrap();
     assert!(exists);
     assert_eq!(answers, [true, true, false, false], "exists ignores who may read");
     let (exists, answers) = record_tools::records_exist(&records, &scope, "no_such_collection", &ids[..1])
