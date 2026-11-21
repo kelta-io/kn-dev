@@ -257,7 +257,6 @@ fn direct_store_reads_are_the_checked_list() {
             // Kn-dev spec p3/11: the submit gate reads the record its submitter must update.
             "core-authz/src/approvals.rs",
             "core-authz/src/author.rs",
-            "core-authz/src/collections.rs",
             "core-authz/src/profiles.rs",
             "core-authz/src/records.rs",
             "core-authz/src/routes.rs",
@@ -332,6 +331,9 @@ fn raw_sql_reads_are_the_checked_list() {
             "core-approvals/src/meta.rs",
             "core-authz/src/access.rs",
             "core-authz/src/api.rs",
+            // The approval projection exposes a name for each visible submitter relationship.
+            // The lookup selects names by tenant and by the IDs in those projected relationships.
+            "core-authz/src/approvals.rs",
             "core-authz/src/audit_log.rs",
             "core-authz/src/author.rs",
             "core-authz/src/caller.rs",
