@@ -161,6 +161,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "links": {
           "self": "/tenant-a/api/contacts/con-1"
         },
+        "meta": {
+          "displayLabel": "Ann"
+        },
         "relationships": {
           "account": {
             "data": {
@@ -204,6 +207,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "links": {
           "self": "/tenant-a/api/contacts/con-2"
         },
+        "meta": {
+          "displayLabel": "Bob"
+        },
         "relationships": {
           "account": {
             "data": {
@@ -243,6 +249,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "id": "con-3",
         "links": {
           "self": "/tenant-a/api/contacts/con-3"
+        },
+        "meta": {
+          "displayLabel": "Cid"
         },
         "relationships": {
           "account": {
@@ -286,6 +295,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "id": "con-4",
         "links": {
           "self": "/tenant-a/api/contacts/con-4"
+        },
+        "meta": {
+          "displayLabel": "Dee"
         },
         "relationships": {
           "account": {

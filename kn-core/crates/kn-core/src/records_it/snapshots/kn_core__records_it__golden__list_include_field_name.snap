@@ -140,6 +140,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "links": {
           "self": "/tenant-a/api/regions/reg-1"
         },
+        "meta": {
+          "displayLabel": "North"
+        },
         "relationships": {
           "createdBy": {
             "data": {
@@ -165,6 +168,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "id": "reg-2",
         "links": {
           "self": "/tenant-a/api/regions/reg-2"
+        },
+        "meta": {
+          "displayLabel": "South"
         },
         "relationships": {
           "createdBy": {

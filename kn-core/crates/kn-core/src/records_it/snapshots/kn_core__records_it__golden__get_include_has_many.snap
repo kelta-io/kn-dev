@@ -65,6 +65,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "links": {
           "self": "/tenant-a/api/contacts/con-1"
         },
+        "meta": {
+          "displayLabel": "Ann"
+        },
         "type": "contacts"
       },
       {
@@ -74,6 +77,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "id": "con-2",
         "links": {
           "self": "/tenant-a/api/contacts/con-2"
+        },
+        "meta": {
+          "displayLabel": "Bob"
         },
         "type": "contacts"
       }

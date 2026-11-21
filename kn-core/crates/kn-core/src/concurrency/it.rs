@@ -184,10 +184,14 @@ async fn both_tenant_routes_keep_their_counter() {
     drop(member);
 }
 
-/// The package's own table: spec 18's guest budgets made `core.api` a `guest` route, the only one.
+/// The dedicated metadata routes keep the guest budgets of the API wildcard.
 #[test]
-fn core_api_is_the_one_guest_route() {
-    assert_eq!(package_routes().iter().filter(|(_, guest)| *guest).count(), 1);
+fn metadata_routes_keep_the_api_guest_budget() {
+    let routes = package_routes();
+    assert_eq!(routes.iter().filter(|(_, guest)| *guest).count(), 3);
+    assert!(on_guest_route(&routes, "/a/api/records"));
+    assert!(on_guest_route(&routes, "/a/api/ui/manifest"));
+    assert!(on_guest_route(&routes, "/a/api/collection-definitions/tasks"));
 }
 
 #[tokio::test]

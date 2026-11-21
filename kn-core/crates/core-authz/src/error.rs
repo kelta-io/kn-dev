@@ -356,7 +356,8 @@ pub async fn envelope(request: Request, next: Next) -> Response {
     if response.status().is_client_error() || response.status().is_server_error() {
         response
             .headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
     }
     let (Some(Answered(mut errors)), Some(request_id)) = (response.extensions_mut().remove::<Answered>(), request_id)
     else {
