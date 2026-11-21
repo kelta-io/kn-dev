@@ -388,7 +388,10 @@ pub fn document(status: StatusCode, body: Value) -> Response {
 /// and projection, so a permission or configuration change cannot reuse a stale response.
 pub(crate) fn metadata_document(head: &core_settings::api::RequestHead, body: Value) -> Response {
     use sha2::{Digest, Sha256};
-    let bytes = serde_json::to_vec(&body).expect("JSON values serialize");
+    let bytes = match serde_json::to_vec(&body) {
+        Ok(bytes) => bytes,
+        Err(error) => return ApiError::internal(&error).into_response(),
+    };
     let tag = format!(
         "\"{}\"",
         Sha256::digest(&bytes)
@@ -396,6 +399,10 @@ pub(crate) fn metadata_document(head: &core_settings::api::RequestHead, body: Va
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>()
     );
+    let etag = match HeaderValue::from_str(&tag) {
+        Ok(etag) => etag,
+        Err(error) => return ApiError::internal(&error).into_response(),
+    };
     let matches = head
         .headers
         .get_all(header::IF_NONE_MATCH)
@@ -410,7 +417,7 @@ pub(crate) fn metadata_document(head: &core_settings::api::RequestHead, body: Va
         document(StatusCode::OK, body)
     };
     let headers = response.headers_mut();
-    headers.insert(header::ETAG, HeaderValue::from_str(&tag).expect("SHA-256 is ASCII"));
+    headers.insert(header::ETAG, etag);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
     headers.append(header::VARY, HeaderValue::from_static("Authorization, Cookie"));
     response
