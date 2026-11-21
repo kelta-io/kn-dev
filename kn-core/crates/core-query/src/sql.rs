@@ -8,13 +8,13 @@ use core_model::{Collection, Origin, Tenancy};
 use kn_db::{DbError, TableTenancy, TenantTx};
 use sea_query::extension::postgres::PgExpr as _;
 use sea_query::{
-    Alias, Asterisk, BinOper, Expr, ExprTrait as _, Func, IntoIden as _, LockType, Order, PostgresQueryBuilder, Query,
-    SelectStatement, TableName, TableRef,
+    Alias, Asterisk, BinOper, Expr, ExprTrait as _, Func, IntoIden as _, LockType, NullOrdering, Order,
+    PostgresQueryBuilder, Query, SelectStatement, TableName, TableRef,
 };
 use sea_query_sqlx::{SqlxBinder as _, SqlxValues};
 use uuid::Uuid;
 
-use crate::grammar::{Condition, ListQuery, QueryField, SortKey, Typed};
+use crate::grammar::{Condition, ListQuery, QueryField, RelatedSort, SortKey, Typed};
 use crate::operator::Operator;
 use crate::pagination::Page;
 use crate::scope::ReadScope;
@@ -26,7 +26,7 @@ pub const T: &str = "t";
 const PAIRS_PER_CALL: usize = 50;
 
 /// The table a statement reads and its tenant predicate (spec p1/02 R9).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Source {
     table: TableRef,
     tenant: Option<(&'static str, Uuid)>,
@@ -274,6 +274,21 @@ fn assigned(tenant: Uuid, approver: Uuid) -> Expr {
     Expr::exists(exists)
 }
 
+/// The authorized value at the row's to-one linkage, or null when the target is absent
+/// or outside the read scope. The inner table uses the normal row-predicate alias.
+fn related_sort(key: &RelatedSort) -> Expr {
+    let mut readable = filtered_by(&key.source, &key.conditions);
+    readable
+        .expr(column_of("id"))
+        .expr_as(column_of(&key.field.column), Alias::new("sort_value"));
+    let mut value = Query::select();
+    value
+        .expr(Expr::col((Alias::new("r"), Alias::new("sort_value"))))
+        .from_subquery(readable, Alias::new("r"))
+        .and_where(Expr::col((Alias::new("r"), Alias::new("id"))).eq(column_of(&key.foreign_key)));
+    Expr::SubQuery(None, Box::new(value.into()))
+}
+
 /// The order: the sort keys then `id` (C9), or `createdAt` then `id` (R11).
 fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]) {
     if sort.is_empty() {
@@ -283,10 +298,14 @@ fn order(select: &mut SelectStatement, collection: &Collection, sort: &[SortKey]
     } else {
         for key in sort {
             let direction = if key.descending { Order::Desc } else { Order::Asc };
-            select.order_by_expr(column_of(&key.field.column), direction);
+            if let Some(related) = &key.related {
+                select.order_by_expr_with_nulls(related_sort(related), direction, NullOrdering::Last);
+            } else {
+                select.order_by_expr(column_of(&key.field.column), direction);
+            }
         }
     }
-    if !sort.iter().any(|k| k.field.column == "id") {
+    if !sort.iter().any(|k| k.related.is_none() && k.field.column == "id") {
         select.order_by_expr(column_of("id"), Order::Asc);
     }
 }

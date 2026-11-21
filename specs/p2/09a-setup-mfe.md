@@ -383,11 +383,13 @@ allows the same-origin preloads and imports, so the loader needs no new policy.
 ### `GET /api/ui/manifest` (kn-core)
 
 `GET /{slug}/api/ui/manifest` answers a JSON:API document (spec p2/40: rule 2), with
-`Cache-Control: no-store`: the `ui-manifests` singleton (`id` = the caller's user id) whose
+`Cache-Control: private, no-cache`: the `ui-manifests` singleton (`id` = the caller's user id) whose
 to-many relationships `routes` (`ui-routes`) and `setupCategories` (`ui-setup-categories`) are
 included by default. Each included resource is the row as its collection serves it, minus `id`
 and `enabled` in `attributes` (its `id` is the resource id), with `links.self` its record URL.
-Schema: `ui-manifest.v1` (the document). OpenAPI: kn-protocol's core paths.
+The server reads and authorizes the current representation before comparing its ETag with
+`If-None-Match`. A match returns `304` with no body. Schema: `ui-manifest.v1` (the document).
+OpenAPI: kn-protocol's core paths.
 
 ```json
 {
@@ -701,7 +703,7 @@ with `KN_SLICES` unset or naming `p2/09a`, or `KN_PHASE` 3 or later.
 | R4 | `src/chrome/UserMenu.test.tsx`: Setup shows exactly when `core.setup` is in the table | kn-shell |
 | `@kn/shell-api` | `packages/shell-api` tests: every hook throws outside the provider; `useIssuer` exposes `mintClaimLink` only | kn-shell |
 | `@kn/mfe-vite` | `packages/mfe-vite` tests: a fixture bundle's manifest (shared imports, the expose closure, file hashes); a dynamic `import()` fails the build | kn-shell |
-| C2 | `core-api::ui_manifest` tests: an empty `permissions` row is returned; any-of satisfied is returned; unsatisfied and disabled rows are absent; categories only when referenced; order; `401`; `403` without `API_ACCESS`; `Cache-Control: no-store`; the route-table snapshot | kn-core |
+| C2 | `core-api::ui_manifest` tests: an empty `permissions` row is returned; any-of satisfied is returned; unsatisfied and disabled rows are absent; categories only when referenced; order; `401`; `403` without `API_ACCESS`; `Cache-Control: private, no-cache`; ETag revalidation; the route-table snapshot | kn-core |
 | C6 | `core-model::ui_routes` package check: every `component` target's `ref` is a known key (`kn.*`, `shell.*`, or a key the setup bundle exposes, listed in a test fixture), and `core.setup`'s is `core.setup-hub` | kn-core |
 | C5, X5 | `kn-edge-core::headers` tests: `{scriptHashes}` filled from a valid header (1 and 8 tokens); empty for an absent header, a 9th token, another algorithm, a directive or a stray quote; the warning holds no value; `check` accepts `{scriptHashes}` and still refuses other braces | kn-edge |
 | C5 | `kn-edge` proxy test: an upstream `Kn-Anything` and `Kn-Script-Hashes` never reach the client, on a `shell` route and on an `api` route | kn-edge |

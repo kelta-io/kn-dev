@@ -25,6 +25,61 @@ pub fn is_scoped(collection: &str) -> bool {
     collection == REQUESTS || collection == ASSIGNMENTS
 }
 
+/// Approval readers may see the names of submitters on the rows they can see. This does not
+/// grant reads of user records, and never looks up linkage the projection withheld.
+pub(crate) async fn label_submitters(
+    tx: &mut kn_db::TenantTx<'_>,
+    resources: &mut [serde_json::Value],
+) -> Result<(), core_api::ApiError> {
+    use serde_json::{Value, json};
+    use std::collections::{HashMap, HashSet};
+
+    fn submitter(resource: &Value) -> Option<Uuid> {
+        let linkage = resource.pointer("/relationships/submittedBy/data")?;
+        if linkage.get("type")?.as_str()? != "users" {
+            return None;
+        }
+        Uuid::parse_str(linkage.get("id")?.as_str()?).ok()
+    }
+
+    let ids: Vec<_> = resources
+        .iter()
+        .filter_map(submitter)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+
+    let rows: Vec<(Uuid, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT id, first_name, last_name FROM platform_user WHERE tenant_id = $1 AND id = ANY($2)")
+            .bind(tx.tenant().as_uuid())
+            .bind(&ids)
+            .fetch_all(tx.conn())
+            .await
+            .map_err(|error| core_api::ApiError::internal(&error))?;
+    let labels: HashMap<_, _> = rows
+        .into_iter()
+        .map(|(id, first, last)| {
+            let label = core_identity_data::me::display_name(first.as_deref(), last.as_deref(), "");
+            (id, label)
+        })
+        .filter(|(_, label)| !label.is_empty())
+        .collect();
+
+    for resource in resources {
+        if let Some(label) = submitter(resource).and_then(|id| labels.get(&id))
+            && let Some(relationship) = resource
+                .pointer_mut("/relationships/submittedBy")
+                .and_then(Value::as_object_mut)
+        {
+            relationship.insert("meta".to_owned(), json!({ "label": label }));
+        }
+    }
+    Ok(())
+}
+
 /// Whether `params` filter by `field` (`filter[<field>]` or any of its operators).
 fn filters_by(params: &[(String, String)], field: &str) -> bool {
     let plain = format!("filter[{field}]");

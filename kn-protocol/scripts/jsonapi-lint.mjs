@@ -6,7 +6,7 @@
 // spec p4/02 C6) and is neither linted nor listed:
 //
 //   media-type      request and response content types are `application/vnd.api+json` only;
-//   no-content      a `204` has no content;
+//   no-content      a `204` or `304` has no content;
 //   document        each response schema `$ref`s or `allOf`s `schemas/jsonapi/document.schema.json`'s
 //                   `resourceDocument`, `collectionDocument`, `metaDocument` (a `202` only) or `errorDocument`, and every `4xx`/`5xx`
 //                   response is the error document;
@@ -186,8 +186,8 @@ export function lintDocument({ file, doc }) {
         const { file: rFile, node: response } = deref(itemFile, op.responses[status])
         const content = response?.content ?? {}
         const types = Object.keys(content)
-        if (status === '204') {
-          if (types.length > 0) fail('no-content', '204 must not declare content')
+        if (status === '204' || status === '304') {
+          if (types.length > 0) fail('no-content', `${status} must not declare content`)
           continue
         }
         if (types.length !== 1 || types[0] !== MEDIA_TYPE) {

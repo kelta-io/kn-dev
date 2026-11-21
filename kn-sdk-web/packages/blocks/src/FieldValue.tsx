@@ -3,7 +3,7 @@ import { cn, Icon, Skeleton, useT } from '@kn/ui';
 import { type ReactNode, useState } from 'react';
 import { RouteLink, useBlocks } from './context.tsx';
 import { formatDecimal, numericValue } from './decimal.ts';
-import { companionAttribute, geoPoint, type Renderer } from './fields.ts';
+import { companionAttribute, geoPoint, isRecordId, type Renderer } from './fields.ts';
 import { type ReferenceTarget, useRenderers } from './hooks.ts';
 import { htmlText } from './html.ts';
 import { MAP_SIZE, mapImageUrl } from './map.ts';
@@ -14,7 +14,7 @@ export interface FieldValueProps {
   readonly value: unknown;
   /** Resource-level formulaErrors entry for this field; never inferred from the value. */
   readonly diagnostic?: FormulaDiagnostic | undefined;
-  /** A reference's target, with its display value; without it a reference shows its id. */
+  /** A reference's target, with its display value; without it a UUID reference shows an unavailable label. */
   readonly reference?: ReferenceTarget | undefined;
   /** False inside another control (a button): the reference is not a link. */
   readonly linkReference?: boolean;
@@ -259,9 +259,28 @@ export function FieldValue({
         </span>
       );
     case 'reference': {
-      const label = reference?.label ?? String(value);
+      if (reference === undefined && isRecordId(value)) {
+        return (
+          <span
+            data-testid={testId}
+            title={t('blocks.reference.unavailable')}
+            className={cn('text-muted-fg', className)}
+          >
+            <span aria-hidden="true">{t('blocks.value.empty')}</span>
+            <span className="sr-only">{t('blocks.reference.unavailable')}</span>
+          </span>
+        );
+      }
+      const label =
+        reference === undefined
+          ? String(value)
+          : isRecordId(reference.label)
+            ? t('blocks.reference.open')
+            : reference.label;
       const route =
-        linkReference && reference !== undefined ? navigation.recordRoute?.(reference.collection, reference.id) : null;
+        linkReference && reference !== undefined && !reference.labelOnly
+          ? navigation.recordRoute?.(reference.collection, reference.id)
+          : null;
       if (route === null || route === undefined) {
         return (
           <span data-testid={testId} className={className}>

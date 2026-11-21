@@ -369,6 +369,46 @@ async fn the_manifest_drops_a_denied_static_view_target(pool: PgPoolOptions, con
     assert!(!body.to_string().contains("acc.static"));
 }
 
+#[sqlx::test(migrations = false)]
+async fn the_manifest_setup_slots_require_an_admitted_route(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    h.view(&h.a, "acc.setup", json!({"area": "setup", "published": false}))
+        .await;
+    h.sql(
+        &h.a,
+        "UPDATE ui_route SET enabled = false WHERE tenant_id = $1 AND area = $2",
+        "setup",
+    )
+    .await;
+    h.sql(
+        &h.a,
+        "INSERT INTO ui_route (id, tenant_id, name, path, area, chrome, target, permissions, updated_at) \
+         VALUES (gen_random_uuid(), $1, 'acc.setup-route', '/acc-setup', 'setup', 'setup', \
+                 jsonb_build_object('kind', 'view', 'ref', $2::text), '[\"VIEW_SETUP\"]'::jsonb, now())",
+        "acc.setup",
+    )
+    .await;
+    h.sql(
+        &h.a,
+        "INSERT INTO ui_slot_assignment (id, tenant_id, name, slot, area, target, updated_at) \
+         VALUES (gen_random_uuid(), $1, $2, 'shell.overlay', 'setup', \
+                 '{\"kind\":\"component\",\"ref\":\"kn.action-button\"}'::jsonb, now())",
+        "acc.setup-slot",
+    )
+    .await;
+
+    let denied = h.manifest(&h.a, h.a.admin).await.to_string();
+    assert!(!denied.contains("acc.setup-route") && !denied.contains("acc.setup-slot"));
+    h.sql(
+        &h.a,
+        "UPDATE ui_view SET published = true WHERE tenant_id = $1 AND name = $2",
+        "acc.setup",
+    )
+    .await;
+    let admitted = h.manifest(&h.a, h.a.admin).await.to_string();
+    assert!(admitted.contains("acc.setup-route") && admitted.contains("acc.setup-slot"));
+}
+
 /// Spec p2/41 R2: every seeded view validates on a provisioned tenant, against its real catalog,
 /// routes and collections, as the builder's validation route judges it.
 #[sqlx::test(migrations = false)]

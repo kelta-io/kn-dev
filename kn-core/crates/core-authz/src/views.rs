@@ -128,7 +128,10 @@ macro_rules! setup_access {
 /// `$2` subject, `$3` view name, `$4` setup-grade names, `$5` the observed grant, `$6` the fixed
 /// keys, `$7` an extra permission the caller needs.
 const PROOF: &str = concat!(
-    "SELECT t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
+    // The caller facts are independent of the requested view. Materialization prevents
+    // PostgreSQL from re-running the setup-route check for every view in a manifest batch.
+    "WITH caller AS MATERIALIZED ( \
+     SELECT t.id AS tenant_id, t.status AS tenant_status, a.revision, u.status AS user_status, u.user_type, u.profile_id, \
      h.incarnation, h.catalog_generation, h.limit_generation, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
@@ -138,14 +141,7 @@ const PROOF: &str = concat!(
        WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = $7) AS extra_held, \
      EXISTS (SELECT 1 FROM profile_system_permission s \
        JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'VIEW_SETUP') AS view_setup, \
-     v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
-     (SELECT max(r.version_number) FROM record_version r WHERE r.tenant_id = t.id AND r.record_id = v.id) AS version, \
-     EXISTS (SELECT 1 FROM profile_system_permission s \
-       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
-       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = v.required_permission) \
-       AS permission_held, \
-     ",
+       WHERE s.tenant_id = t.id AND s.profile_id = u.profile_id AND s.permission_name = 'VIEW_SETUP') AS view_setup, ",
     setup_access!("$4", "$5"),
     " AS setup_access, \
      COALESCE((SELECT jsonb_object_agg(sv.key, sv.value) FROM setting_value sv \
@@ -154,8 +150,15 @@ const PROOF: &str = concat!(
      JOIN authz_revision a ON a.tenant_id = t.id \
      JOIN ui_input_tenant_head h ON h.tenant_id = t.id \
      LEFT JOIN platform_user u ON u.tenant_id = t.id AND u.id = $2 \
-     LEFT JOIN ui_view v ON v.tenant_id = t.id AND v.name = $3 \
-     WHERE t.id = $1"
+     WHERE t.id = $1) \
+     SELECT caller.*, v.name AS view_name, v.id AS view_id, v.active, v.published, v.area, v.required_permission, \
+     (SELECT max(r.version_number) FROM record_version r WHERE r.tenant_id = caller.tenant_id AND r.record_id = v.id) AS version, \
+     EXISTS (SELECT 1 FROM profile_system_permission s \
+       JOIN permission c ON c.tenant_id = s.tenant_id AND c.name = s.permission_name AND NOT c.platform_only \
+       WHERE s.tenant_id = caller.tenant_id AND s.profile_id = caller.profile_id AND s.permission_name = v.required_permission) \
+       AS permission_held \
+     FROM caller \
+     LEFT JOIN ui_view v ON v.tenant_id = caller.tenant_id AND v.name = ANY($3)"
 );
 
 /// The caller facts the message catalog needs (spec p2/41 → Copy), in the caller's `TenantTx`:
@@ -410,19 +413,38 @@ async fn prove(
     extra: &str,
     setup_grade: &[String],
 ) -> Result<Proof, ApiError> {
+    let rows = proof_rows(tx, subject, &[name], granted, extra, setup_grade).await?;
+    decode_proof(&rows[0])
+}
+
+/// The tenant and subject joins always yield at least one proof, including for absent views.
+async fn proof_rows(
+    tx: &mut TenantTx<'_>,
+    subject: &Subject,
+    names: &[&str],
+    granted: bool,
+    extra: &str,
+    setup_grade: &[String],
+) -> Result<Vec<sqlx::postgres::PgRow>, ApiError> {
     let keys: Vec<&str> = LIMIT_KEYS.to_vec();
-    let row = sqlx::query(PROOF)
+    let rows = sqlx::query(PROOF)
         .bind(subject.tenant.as_uuid())
         .bind(subject.user)
-        .bind(name)
+        .bind(names)
         .bind(setup_grade)
         .bind(granted)
         .bind(keys)
         .bind(extra)
-        .fetch_optional(tx.conn())
+        .fetch_all(tx.conn())
         .await
-        .map_err(|e| ApiError::busy(&e))?
-        .ok_or_else(|| broken("the tenant's heads are missing"))?;
+        .map_err(|e| ApiError::busy(&e))?;
+    if rows.is_empty() {
+        return Err(broken("the tenant's heads are missing"));
+    }
+    Ok(rows)
+}
+
+fn decode_proof(row: &sqlx::postgres::PgRow) -> Result<Proof, ApiError> {
     let read = |e: sqlx::Error| ApiError::busy(&e);
     let view_id: Option<Uuid> = row.try_get("view_id").map_err(read)?;
     let header = match view_id {
@@ -1292,56 +1314,56 @@ pub(crate) async fn setup_views(tx: &mut TenantTx<'_>) -> Result<Vec<String>, co
         .map_err(core_metadata::WriteError::Database)
 }
 
-/// Drops every route whose static `view` target the caller is not admitted to, by the render's
-/// own admission (annex §2): a denied target must not leak its ref or title.
+fn manifest_view(row: &Record) -> Option<&str> {
+    let target = row.get("target")?;
+    if target.get("kind")?.as_str()? != "view" {
+        return None;
+    }
+    target.get("ref")?.as_str()
+}
+
+/// Checks static view targets of routes and slots together using the render's admission
+/// (annex §2). A denied target must not leak its ref or title.
 pub(crate) async fn filter_manifest_targets(
     views: Option<&Views>,
     caller: &crate::caller::Caller,
     slug: &str,
-    rows: Vec<Record>,
-) -> Result<Vec<Record>, ApiError> {
-    let view_of = |row: &Record| {
-        let target = row.get("target")?;
-        (target.get("kind")?.as_str()? == "view")
-            .then(|| target.get("ref")?.as_str().map(str::to_owned))
-            .flatten()
-    };
-    if !rows.iter().any(|row| view_of(row).is_some()) {
+    rows: [Vec<Record>; 2],
+) -> Result<[Vec<Record>; 2], ApiError> {
+    let names: std::collections::BTreeSet<&str> = rows.iter().flatten().filter_map(manifest_view).collect();
+    if names.is_empty() {
         return Ok(rows);
     }
     let views = views.ok_or_else(|| broken("not wired"))?;
-    let subject = Subject {
-        tenant: caller.tenant.id,
-        scope: caller.tenant.scope(),
-        slug: slug.to_owned(),
-        user: caller.principal.user_id,
-    };
-    let deadline = Instant::now() + BUDGET;
-    let mut admitted = BTreeMap::new();
-    let mut kept = Vec::with_capacity(rows.len());
-    for row in rows {
-        let Some(name) = view_of(&row) else {
-            kept.push(row);
-            continue;
-        };
-        // One admission per view: many rows may name it.
-        let allowed = match admitted.get(&name) {
-            Some(allowed) => *allowed,
-            None => {
-                let allowed = match views.admit(&subject, &name, deadline).await {
-                    Ok(_) => true,
-                    Err(error) if error.code() == "VIEW_NOT_FOUND" => false,
-                    Err(error) => return Err(error),
-                };
-                admitted.insert(name, allowed);
-                allowed
-            }
-        };
-        if allowed {
-            kept.push(row);
+    let subject = subject(caller, slug.to_owned());
+    let refs: Vec<&str> = names.into_iter().collect();
+    let (mut tx, observation) = views.open(&subject, Instant::now() + BUDGET).await?;
+    let proofs = proof_rows(
+        &mut tx,
+        &subject,
+        &refs,
+        observation.granted,
+        AUTHOR,
+        views.authorization.registry().setup_grade(),
+    )
+    .await?;
+    let mut admitted = std::collections::BTreeSet::new();
+    // All rows come from one SQL statement and carry the same tenant/subject evidence.
+    let ticket = views.check(&subject, &decode_proof(&proofs[0])?)?;
+    for row in &proofs {
+        if decode_proof(row)?.visible(observation.granted).is_some() {
+            let name: String = row.try_get("view_name").map_err(|e| ApiError::busy(&e))?;
+            admitted.insert(name);
         }
     }
-    Ok(kept)
+    views.still_holds(&subject, &ticket)?;
+    tx.commit().await.map_err(|e| ApiError::busy(&e))?;
+    Ok(rows.map(|group| {
+        group
+            .into_iter()
+            .filter(|row| manifest_view(row).is_none_or(|name| admitted.contains(name)))
+            .collect()
+    }))
 }
 
 /// `GET /{slug}/api/ui-views/{name}/render`.

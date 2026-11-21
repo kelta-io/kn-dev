@@ -14,6 +14,38 @@
       "permission": "API_ACCESS"
     },
     {
+      "id": "core.api.manifest",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/ui/manifest",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "guest",
+      "permission": "API_ACCESS",
+      "responseHeaders": "cacheable"
+    },
+    {
+      "id": "core.api.definition",
+      "base": "root",
+      "tenant": true,
+      "path": "/api/collection-definitions/*",
+      "methods": [
+        "GET",
+        "HEAD"
+      ],
+      "target": {
+        "service": "kn-core"
+      },
+      "auth": "guest",
+      "permission": "API_ACCESS",
+      "responseHeaders": "cacheable"
+    },
+    {
       "id": "core.api.admin",
       "base": "root",
       "tenant": true,

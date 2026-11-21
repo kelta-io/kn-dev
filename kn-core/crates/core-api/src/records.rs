@@ -231,6 +231,17 @@ pub trait Gate: Send + Sync + 'static {
         operation: Operation,
     ) -> BoxFuture<'a, Result<ReadScope, ApiError>>;
 
+    /// Adds relationship display metadata to already projected read resources. Only linkage
+    /// that survived row, field, and sparse-fieldset filtering is available here.
+    fn label_relationships<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx<'_>,
+        _collection: &'a Collection,
+        _resources: &'a mut [Value],
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// The fields that name one record of another collection when the list of the collection
     /// `name` may be read through that record (kn-dev spec p3/12 C6): `None`, the default, for a
     /// collection with no record scope.
@@ -1717,7 +1728,12 @@ async fn perform<G: Gate>(
             // Spec p2/03: the include paths, resolved before any query runs.
             state.gate.query_refused(collection.name(), params)?;
             let included = scanned(call, tx, collection, caller, scope, params, &["sort"]).await?;
-            let mut query = grammar::parse(params, collection, in_max).map_err(ApiError::from)?;
+            let related = match call.origin {
+                Origin::Http => related_sorts(call, tx, collection, caller, scope, params).await?,
+                Origin::Tool(_) => std::collections::BTreeMap::new(),
+            };
+            let mut query =
+                grammar::parse_with_related_sorts(params, collection, in_max, &related).map_err(ApiError::from)?;
             // The read decision's scope narrows the list (spec p2/02).
             query.filters.extend(scope.conditions().iter().cloned());
             let limits = match call.origin {
@@ -1777,6 +1793,7 @@ async fn perform<G: Gate>(
             if query.fields.is_none() {
                 computed_into(state, tx, collection, &mut resources).await?;
             }
+            state.gate.label_relationships(tx, collection, &mut resources).await?;
             let mut document =
                 jsonapi::list_resources(collection, resources, listed.total, &page, &ctx.links, link_params);
             if let Some(included) = included {
@@ -1806,6 +1823,12 @@ async fn perform<G: Gate>(
                 && let Ok(id) = Uuid::parse_str(id)
             {
                 record_metas(call, tx, collection, caller, id, &mut data).await?;
+            }
+            if matches!(call.origin, Origin::Http) {
+                state
+                    .gate
+                    .label_relationships(tx, collection, std::slice::from_mut(&mut data))
+                    .await?;
             }
             let mut document = json!({ "data": data });
             if let Some(included) = included {
@@ -2130,6 +2153,65 @@ impl<G: Gate> include::Targets for RequestTargets<'_, '_, '_, G> {
     }
 }
 
+/// Resolves one-hop to-one sort fields with the same access stage as an include.
+async fn related_sorts<G: Gate>(
+    call: &Call<'_, G>,
+    tx: &mut TenantTx<'_>,
+    collection: &Collection,
+    caller: &G::Caller,
+    scope: &ReadScope,
+    params: &[(String, String)],
+) -> Result<std::collections::BTreeMap<String, grammar::RelatedSort>, Failure> {
+    use core_query::include::Targets as _;
+
+    let mut sorts = std::collections::BTreeMap::new();
+    let mut targets = RequestTargets {
+        gate: call.state.gate.as_ref(),
+        engine: &call.state.engine,
+        tx,
+        caller,
+        stamp: scope.stamp(),
+    };
+    for (name, _) in grammar::sort_entries(params) {
+        let Some((relationship, field_name)) = name.split_once('.') else {
+            continue;
+        };
+        if sorts.contains_key(name) || field_name.contains('.') {
+            continue;
+        }
+        if scope.hides(collection, relationship) {
+            return Err(ApiError::from(core_query::QueryError::hidden("sort", collection.name())).into());
+        }
+        let Some(include::Relation::ToOne { column, target, .. }) = include::to_one(collection, relationship) else {
+            continue;
+        };
+        let Some(target) = targets.target(&target).await? else {
+            continue;
+        };
+        let Some(read) = target.scope else {
+            return Err(ApiError::from(core_query::QueryError::hidden("sort", target.collection.name())).into());
+        };
+        if read.hides(&target.collection, field_name) {
+            return Err(ApiError::from(core_query::QueryError::hidden("sort", target.collection.name())).into());
+        }
+        let Some(field) = grammar::query_field(&target.collection, field_name).filter(|field| !field.config.many)
+        else {
+            continue;
+        };
+        let source = core_query::sql::Source::of(targets.tx, &target.collection).map_err(db_error)?;
+        sorts.insert(
+            name.to_owned(),
+            grammar::RelatedSort {
+                foreign_key: column,
+                source,
+                conditions: read.conditions().to_vec(),
+                field,
+            },
+        );
+    }
+    Ok(sorts)
+}
+
 /// The computed attributes of `collection`'s extension into `resources` (spec p3/05 C5).
 async fn computed_into<G: Gate>(
     state: &RecordsState<G>,
@@ -2247,6 +2329,18 @@ impl Includes {
                 let ids = record_extension::ids([&value]);
                 let computed = extension.computed(tx, &ids).await?;
                 record_extension::decorate([&mut value], &computed);
+            }
+            // A label comes only from attributes that survived the caller's projection and fieldset.
+            if let Some(label) = target
+                .spec
+                .display_field
+                .as_ref()
+                .and_then(|name| value["attributes"].get(name))
+                .and_then(Value::as_str)
+                .filter(|label| !label.is_empty())
+                .map(str::to_owned)
+            {
+                value["meta"]["displayLabel"] = Value::String(label);
             }
             included.push(value);
         }

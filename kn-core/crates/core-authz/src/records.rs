@@ -680,6 +680,20 @@ impl Gate for RecordGate {
         })
     }
 
+    fn label_relationships<'a>(
+        &'a self,
+        tx: &'a mut TenantTx<'_>,
+        collection: &'a Collection,
+        resources: &'a mut [Value],
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        Box::pin(async move {
+            if crate::approvals::is_scoped(collection.name()) {
+                crate::approvals::label_submitters(tx, resources).await?;
+            }
+            Ok(())
+        })
+    }
+
     fn record_scope_of(&self, name: &str) -> Option<core_api::record_scope::RecordPair> {
         (name == crate::run_scope::FLOW_RUNS).then_some(crate::run_scope::PAIR)
     }

@@ -25,7 +25,17 @@ import {
   useT,
   VisuallyHidden,
 } from '@kn/ui';
-import { type KeyboardEvent, type ReactNode, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { approvalState } from './approval.ts';
 import { BlockError } from './BlockError.tsx';
 import { ConfirmDialog } from './ConfirmDialog.tsx';
@@ -44,8 +54,7 @@ import {
   readableFields,
   toControlValue,
 } from './fields.ts';
-import { type ReferenceLabels, useReferenceLabels, useRenderers } from './hooks.ts';
-import { RecordActivity, RecordVersion, type RecordVersionSelection } from './RecordActivity.tsx';
+import { includeRefused, type ReferenceLabels, referenceOf, useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
 import { RecordHistory } from './RecordHistory.tsx';
 import { RelatedList } from './RelatedList.tsx';
@@ -60,6 +69,7 @@ import {
   useHasContent,
   useRecordPage,
 } from './record-page.tsx';
+import { RecordVersion, type RecordVersionSelection } from './record-version.ts';
 
 export interface RecordDetailProps {
   readonly collection: string;
@@ -105,9 +115,7 @@ export function RecordDetail({
 }: RecordDetailProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
-  const schema = useCollectionDefinition(collection);
-  const record = useRecord(collection, id);
-  const renderers = useRenderers();
+  const { schema, record, include, renderers } = useDetailRecord(collection, id);
   if (schema.isError || record.isError) {
     return (
       <Page testId="record-detail">
@@ -139,6 +147,8 @@ export function RecordDetail({
       rail={rail}
       schema={schema.data}
       record={record.data.record}
+      includePaths={include}
+      included={record.data.included}
       etag={record.data.etag}
       reload={async () => {
         await record.refetch();
@@ -146,6 +156,39 @@ export function RecordDetail({
     />
   );
 }
+
+/** Shared with the route subscriber, which starts the record and its rendering metadata before an assigned view mounts. */
+export function useDetailRecord(collection: string, id: string | undefined) {
+  const schema = useCollectionDefinition(collection);
+  const renderers = useRenderers();
+  const { permissions } = useBlocks();
+  const include = useMemo(
+    () =>
+      schema.data
+        ? readableFields(schema.data, permissions)
+            .filter((field) => field.reference?.target && objectPermission(permissions, field.reference.target).canRead)
+            .map((field) => field.name)
+            .slice(0, 10)
+        : [],
+    [schema.data, permissions],
+  );
+  // The route subscriber mounts before an assigned view finishes loading. Share that read.
+  const compound = useRecord(collection, id ?? '', {
+    include,
+    enabled: id !== undefined && include.length > 0,
+    staleTime: 1000,
+  });
+  // A tenant can limit include paths or restrict individual targets. The primary record remains usable.
+  const refused = includeRefused(compound.error);
+  const plain = useRecord(collection, id ?? '', {
+    enabled: id !== undefined && !!schema.data && (!include.length || refused),
+    staleTime: 1000,
+  });
+  const record = include.length && !refused ? compound : plain;
+  return { schema, record, include, renderers };
+}
+
+const ActivityPanel = lazy(async () => ({ default: (await import('./RecordActivity.tsx')).RecordActivity }));
 
 const NO_ROUTES: Partial<RouteNames> = {};
 const NO_ACTIONS: readonly string[] = [];
@@ -165,6 +208,8 @@ interface BodyProps extends Pick<RecordDetailProps, 'header' | 'body' | 'tabs' |
   readonly actions: readonly string[];
   readonly schema: CollectionSchema;
   readonly record: JsonApiResource;
+  readonly includePaths: readonly string[];
+  readonly included?: readonly JsonApiResource[] | undefined;
   readonly etag: string | null;
   readonly reload: () => Promise<void>;
 }
@@ -179,6 +224,8 @@ function RecordDetailBody({
   rail,
   schema,
   record,
+  included,
+  includePaths,
   etag,
   reload,
 }: BodyProps): ReactNode {
@@ -188,8 +235,9 @@ function RecordDetailBody({
   const allowed = objectPermission(permissions, collection);
   const fields = useMemo(() => readableFields(schema, permissions), [schema, permissions]);
   const records = useMemo(() => [record], [record]);
-  const references = useReferenceLabels(fields, records);
+  const references = useReferenceLabels(fields, records, included, includePaths);
   const remove = useDeleteRecord(collection);
+  const [showActivity, setShowActivity] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [openAction, setOpenAction] = useState<RecordAction | null>(null);
   const [version, setVersion] = useState(() => versionParam(navigation.query?.('version')));
@@ -351,11 +399,23 @@ function RecordDetailBody({
                 <>
                   {rail}
                   {slotRail}
-                  <RecordActivity />
                 </>
               }
             >
               {content}
+              {!schema.systemCollection && (
+                <details
+                  className="mt-4 rounded-lg border border-border p-4"
+                  onToggle={(event) => setShowActivity(event.currentTarget.open)}
+                >
+                  <summary className="cursor-pointer font-medium">{t('blocks.activity.title')}</summary>
+                  {showActivity && (
+                    <Suspense fallback={null}>
+                      <ActivityPanel />
+                    </Suspense>
+                  )}
+                </details>
+              )}
             </WithRail>
           </RecordVersion.Provider>
         </RecordPageChildren>
@@ -490,11 +550,6 @@ function WithRail({ rail, children }: { readonly rail: ReactNode; readonly child
   );
 }
 
-function referenceOf(references: ReferenceLabels, field: CollectionSchemaField, record: JsonApiResource) {
-  const value = fieldValue(record, field.name);
-  return typeof value === 'string' ? references.get(field.name)?.get(value) : undefined;
-}
-
 interface InlineFieldProps {
   readonly collection: string;
   readonly field: CollectionSchemaField;
@@ -590,7 +645,24 @@ function InlineField({ collection, field, record, etag, references, reload }: In
     }
   }
 
+  const navigation = useBlocks().navigation;
   const testId = `inline-field-${field.name}`;
+  const reference = referenceOf(references, field, record);
+  if (!editing && reference && !reference.labelOnly && navigation.recordRoute?.(reference.collection, reference.id)) {
+    return (
+      <div data-testid={testId} className="flex items-center gap-2">
+        <FieldValue field={field} value={original} reference={reference} attributes={record.attributes} />
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={t('blocks.detail.editField', { field: fieldLabel(field) })}
+          onClick={start}
+        >
+          <Icon name="pencil" />
+        </Button>
+      </div>
+    );
+  }
   if (!editing) {
     return (
       <div data-testid={testId}>
@@ -602,7 +674,7 @@ function InlineField({ collection, field, record, etag, references, reload }: In
           <FieldValue
             field={field}
             value={original}
-            reference={referenceOf(references, field, record)}
+            reference={reference}
             linkReference={false}
             attributes={record.attributes}
             diagnostic={record.meta?.formulaErrors?.[field.name]}

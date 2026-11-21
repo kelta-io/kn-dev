@@ -2,13 +2,26 @@
  * The table of a record list (spec p1/11 → Record list; spec p2/28): sortable headers with
  * numbered levels, the first column sticky on horizontal scroll (C9), and optional group headers.
  */
-import { type CollectionSchemaField, fieldValue, type JsonApiResource } from '@kn/sdk';
-import { Badge, cn, Icon, Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, useT } from '@kn/ui';
+import { type CollectionSchemaField, fieldValue, type JsonApiListDocument, type JsonApiResource } from '@kn/sdk';
+import {
+  Badge,
+  cn,
+  Icon,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  useMessages,
+  useT,
+} from '@kn/ui';
 import { type KeyboardEvent, type MouseEvent, type ReactNode, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
-import { isSortable } from '../fields.ts';
-import type { ReferenceLabels } from '../hooks.ts';
+import { fieldLabel, isSortable } from '../fields.ts';
+import { type ReferenceLabels, referenceOf } from '../hooks.ts';
+import type { RelatedColumn } from './related-columns.ts';
 import type { SortLevel } from './state.ts';
 
 /** The first column stays in place when the table scrolls sideways (spec p2/28 C9). */
@@ -26,10 +39,13 @@ export interface TableGroup {
 }
 
 export interface RecordTableProps {
+  readonly collection: string;
   readonly label: string;
   readonly shown: readonly CollectionSchemaField[];
   readonly records: readonly JsonApiResource[];
   readonly references: ReferenceLabels;
+  readonly relatedColumns?: ReadonlyMap<string, RelatedColumn> | undefined;
+  readonly included?: JsonApiListDocument['included'];
   readonly detailRoute: string;
   readonly linkParams: (record: JsonApiResource) => RouteParams;
   readonly sort: readonly SortLevel[];
@@ -49,10 +65,13 @@ export function groupTestId(key: string | null): string {
 }
 
 export function RecordTable({
+  collection,
   label,
   shown,
   records,
   references,
+  relatedColumns,
+  included,
   detailRoute,
   linkParams,
   sort,
@@ -64,7 +83,9 @@ export function RecordTable({
   groups,
 }: RecordTableProps): ReactNode {
   const t = useT();
+  const messages = useMessages();
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const includedById = new Map(included?.map((record) => [`${record.type}/${record.id}`, record] as const));
   const width = shown.length + (actions === undefined ? 0 : 1);
   let index = -1;
   const row = (record: JsonApiResource): ReactNode => {
@@ -79,15 +100,22 @@ export function RecordTable({
         onClick={(event) => onOpen(event, record)}
       >
         {shown.map((field, column) => {
-          const value = fieldValue(record, field.name);
-          const target = typeof value === 'string' ? references.get(field.name)?.get(value) : undefined;
+          const related = relatedColumns?.get(field.name);
+          const linkage = related === undefined ? undefined : record.relationships?.[related.relationship]?.data;
+          const source =
+            linkage && !Array.isArray(linkage) && linkage.type === related?.collection
+              ? includedById.get(`${linkage.type}/${linkage.id}`)
+              : undefined;
+          const value =
+            related === undefined ? fieldValue(record, field.name) : source?.attributes?.[related.fieldName];
+          const target = related === undefined ? referenceOf(references, field, record) : undefined;
           const cell = (
             <FieldValue
-              field={field}
+              field={related?.field ?? field}
               value={value}
               reference={target}
               linkReference={column !== 0}
-              attributes={record.attributes}
+              attributes={related === undefined ? record.attributes : source?.attributes}
               diagnostic={record.meta?.formulaErrors?.[field.name]}
               className="inline-block max-w-80 truncate whitespace-nowrap align-middle"
             />
@@ -131,7 +159,9 @@ export function RecordTable({
         <tr>
           {shown.map((field, column) => {
             const level = sort.findIndex((candidate) => candidate.field === field.name);
-            const text = field.displayName ?? field.name;
+            // An app's message catalog can override table copy independently of field metadata.
+            const key = `tenant.record-list.${collection}.${field.name}`;
+            const text = Object.hasOwn(messages, key) ? t(key) : fieldLabel(field);
             const sticky = column === 0 ? STICKY_HEADER : undefined;
             if (!isSortable(field)) {
               return (

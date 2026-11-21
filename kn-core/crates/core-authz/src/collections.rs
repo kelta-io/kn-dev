@@ -438,20 +438,11 @@ async fn definition_once(
     }
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
-        let Some(schema) = collection_schema::schema(&mut Tx::Tenant(&mut tx), registry, &name).await? else {
+        let Some(definition) = collection_schema::get(&mut Tx::Tenant(&mut tx), registry, &name).await? else {
             return Ok(None);
         };
-        let collection = core_metadata::store::find_by(&mut Tx::Tenant(&mut tx), collections, "name", &json!(name))
-            .await?
-            .into_iter()
-            .next();
-        let id = collection
-            .as_ref()
-            .and_then(|c| c.get("id").cloned())
-            .unwrap_or(Value::Null);
-        let rows = core_metadata::store::find_by(&mut Tx::Tenant(&mut tx), fields, "collectionId", &id).await?;
         let related = collection_schema::related_lists(&mut Tx::Tenant(&mut tx), registry, &name).await?;
-        Ok::<_, core_metadata::WriteError>(Some((schema, collection, rows, related)))
+        Ok::<_, core_metadata::WriteError>(Some((definition, related)))
     }
     .await;
     let read = match read {
@@ -469,13 +460,18 @@ async fn definition_once(
         }
     };
     tx.commit().await?;
-    let Some((mut schema, collection, rows, related)) = read else {
+    let Some((definition, related)) = read else {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             COLLECTION_NOT_FOUND,
             format!("Collection not found: {name}"),
         ));
     };
+    let collection_schema::Definition {
+        attributes: mut schema,
+        collection,
+        fields: rows,
+    } = definition;
     if let Value::Object(attributes) = &mut schema {
         attributes.insert("relatedLists".to_owned(), readable_related(&inputs, related));
     }
@@ -489,10 +485,7 @@ async fn definition_once(
     schema["formulaTimeZone"] = json!(time_zone(&state, &caller).await?);
     let collection_scope = view.as_ref().and_then(|view| view.collections.as_ref());
     let field_scope = view.as_ref().and_then(|view| view.fields.as_ref());
-    let collection = collection
-        .map(|c| row_resource(collections, &c, collection_scope, &links))
-        .transpose()
-        .map_err(internal)?;
+    let collection = row_resource(collections, &collection, collection_scope, &links).map_err(internal)?;
     let schema_fields: Vec<&str> = schema
         .get("fields")
         .and_then(Value::as_array)
@@ -509,7 +502,7 @@ async fn definition_once(
         .collect::<Result<Vec<_>, _>>()
         .map_err(internal)?;
     let field_ids: Vec<String> = field_resources.iter().map(id_of).collect();
-    let collection_id = collection.as_ref().map(id_of).unwrap_or_default();
+    let collection_id = id_of(&collection);
     let data = definition_resource(schema, &collection_id, &field_ids, &links)?;
     let data = match &wanted {
         Some(names) => sparse(data, names),
@@ -517,13 +510,13 @@ async fn definition_once(
     };
     let mut included = Vec::new();
     if with_collection {
-        included.extend(collection);
+        included.push(collection);
     }
     if with_fields {
         included.extend(field_resources);
     }
     let document_ = Document::resource(data).include(sparse_included(included, &other_fields));
-    Ok(document(StatusCode::OK, document_.to_value()))
+    Ok(crate::error::metadata_document(&head, document_.to_value()))
 }
 
 /// Every `fields[<type>]` but `collection-definitions`'s own: the included types' fieldsets.

@@ -10,7 +10,7 @@ import { RecordForm } from './RecordForm.tsx';
 import { RecordList } from './RecordList.tsx';
 import { RecordPageProvider } from './record-page.tsx';
 import { defaultRecordView } from './record-view.ts';
-import { createFakeServer } from './testing/fakeServer.ts';
+import { createFakeServer, errorResponse, jsonResponse } from './testing/fakeServer.ts';
 import { etagOfFixture, FIELD_TYPES, id, PEOPLE, PEOPLE_RECORDS, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
@@ -411,6 +411,45 @@ describe('RelatedList', () => {
     expect(screen.queryByTestId('related-more')).not.toBeInTheDocument();
   });
 
+  it.each([
+    { scenario: 'with an included record', refused: false },
+    { scenario: 'after an include is refused', refused: true },
+  ])('renders a named link $scenario', async ({ refused }) => {
+    const server = sampleServer({
+      intercept: (request) => {
+        if (
+          request.path !== '/api/tasks' ||
+          request.url.searchParams.get('filter[owner][eq]') !== id(101) ||
+          request.url.searchParams.get('include') !== 'owner'
+        )
+          return undefined;
+        return refused
+          ? errorResponse(400, 'INVALID_QUERY', 'Include limit reached')
+          : jsonResponse(200, {
+              data: [TASK_RECORDS[0]],
+              included: [{ ...PEOPLE_RECORDS[0], meta: { displayLabel: 'Sam Rivera' } }],
+              meta: { page: { number: 1, size: 5, total: 1, totalPages: 1 } },
+              links: {},
+            });
+      },
+    });
+    renderBlock(
+      related(node('tasks', 'kn.related-list', { collection: 'tasks', field: 'owner', columns: ['title', 'owner'] })),
+      {
+        server,
+        recordRoute: (collection, recordId) => ({ route: 'app.record', params: { collection, id: recordId } }),
+      },
+    );
+    const row = await screen.findByTestId('related-row-0');
+    const link = await within(row).findByRole('link', { name: 'Sam Rivera' });
+    expect(link).toHaveAttribute('href', `/app.record/people/${id(101)}`);
+    const reads = server.requests.filter((request) => request.path === '/api/tasks');
+    expect(reads.map((request) => request.url.searchParams.get('include'))).toEqual(
+      refused ? ['owner', null] : ['owner'],
+    );
+    expect(server.requests.some((request) => request.path === '/api/people')).toBe(refused);
+  });
+
   it('shows a caller without read on the child nothing, and asks nothing', async () => {
     const nodes = related(node('tasks', 'kn.related-list', { collection: 'tasks', field: 'owner', title: 'Theirs' }));
     const { server } = renderBlock(nodes, {
@@ -451,6 +490,15 @@ describe('a record form view', () => {
       ),
     ],
   };
+
+  it('shows a named record link for a read-only lookup on the form', async () => {
+    renderBlock(host(form({ sections: [node('owner', 'kn.record-control', { field: 'owner', readOnly: true })] })), {
+      recordRoute: (collection, recordId) => ({ route: 'app.record', params: { collection, id: recordId } }),
+    });
+    const input = await screen.findByTestId('record-control-owner');
+    const link = await within(input).findByRole('link', { name: 'Sam Rivera' });
+    expect(link).toHaveAttribute('href', `/app.record/people/${id(101)}`);
+  });
 
   it('edits through its controls and keeps the fields it leaves out', async () => {
     const user = userEvent.setup();
@@ -609,7 +657,7 @@ describe('the slots of a host route', () => {
         <RecordDetail collection="tasks" id={id(1)} />
       </RecordPageProvider>,
     );
-    expect(await screen.findByRole('heading', { level: 1, name: 'Sam Rivera' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Sam Rivera' })).toBeInTheDocument();
     expect(screen.getAllByRole('tablist')).toHaveLength(1);
   });
 

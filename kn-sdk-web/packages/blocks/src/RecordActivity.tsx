@@ -1,8 +1,8 @@
 import { fetchAllByKey, isApiError, type JsonApiResource } from '@kn/sdk';
-import { recordKeys, recordsQuery, useApi } from '@kn/sdk/react';
+import { recordKeys, useApi } from '@kn/sdk/react';
 import { Button, ErrorMessage, Skeleton, useMessages, useT } from '@kn/ui';
-import { skipToken, useQueries, useQuery } from '@tanstack/react-query';
-import { createContext, type MouseEvent, type ReactNode, useContext, useMemo, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
+import { type MouseEvent, type ReactNode, useContext, useMemo, useState } from 'react';
 import {
   type ActivityEntry,
   type ActivitySource,
@@ -15,20 +15,12 @@ import {
   toSource,
 } from './activity.ts';
 import { RecordContext } from './record-page.tsx';
+import { RecordVersion, useUserLabels } from './record-version.ts';
 
 const PAGE_SIZE = 20;
 const STEP = 5;
 const NO_PAGES: Readonly<Record<string, number>> = {};
 const NO_SOURCES: readonly ActivitySource[] = [];
-
-/** The open version of the record's History tab, shared with the timeline's links (R20, R23). */
-export interface RecordVersionSelection {
-  readonly version: number | null;
-  open(version: number): void;
-  back(): void;
-}
-
-export const RecordVersion = createContext<RecordVersionSelection | null>(null);
 
 interface SourceList {
   readonly data: readonly JsonApiResource[];
@@ -38,27 +30,6 @@ interface SourceList {
 /** A source that is not this reader's is left out silently; only another failure tells (C11). */
 function isNotYours(error: unknown): boolean {
   return isApiError(error) && (error.status === 401 || error.status === 403 || error.status === 404);
-}
-
-/** The display names of `ids`; a reader who may not read users sees the ids (R18). */
-export function useUserLabels(ids: readonly string[]): (id: string) => string {
-  const client = useApi();
-  const unique = useMemo(() => [...new Set(ids)].sort(), [ids]);
-  const users = useQuery({
-    ...(unique.length === 0
-      ? { queryKey: [...recordKeys.all(client.slug), 'no-users'], queryFn: skipToken }
-      : recordsQuery(client, 'users', { filter: { id: { in: unique } }, page: { number: 1, size: unique.length } })),
-    retry: false,
-  });
-  return useMemo(() => {
-    const labels = new Map<string, string>();
-    for (const row of (users.data?.data ?? []) as readonly JsonApiResource[]) {
-      const { firstName, lastName, email } = row.attributes;
-      const name = [firstName, lastName].filter((part) => typeof part === 'string' && part !== '').join(' ');
-      labels.set(row.id, name !== '' ? name : typeof email === 'string' ? email : row.id);
-    }
-    return (id: string) => labels.get(id) ?? id;
-  }, [users.data]);
 }
 
 interface Activity {

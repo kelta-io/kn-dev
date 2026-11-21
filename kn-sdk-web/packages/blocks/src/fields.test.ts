@@ -53,9 +53,12 @@ describe('fields', () => {
     expect(columns[0]).toBe('title');
   });
 
-  it('uses the id as the display value without a display field or value', () => {
-    expect(displayValue(resource('readings', 'r1', {}), READINGS)).toBe('r1');
-    expect(displayValue(resource('tasks', 't1', { title: null }), TASKS)).toBe('t1');
+  it('uses the collection label without a human-readable display value', () => {
+    expect(displayValue(resource('readings', 'r1', {}), READINGS)).toBe('Readings');
+    expect(displayValue(resource('tasks', 't1', { title: null }), TASKS)).toBe('Tasks');
+    expect(displayValue(resource('tasks', 't1', { title: '0190a000-0000-7000-8000-000000000001' }), TASKS)).toBe(
+      'Tasks',
+    );
     expect(displayValue(resource('tasks', 't1', { title: 'A' }), TASKS)).toBe('A');
   });
 

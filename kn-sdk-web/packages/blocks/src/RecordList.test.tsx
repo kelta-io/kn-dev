@@ -4,8 +4,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { type FilterSpec, RecordList } from './RecordList.tsx';
-import { errorResponse } from './testing/fakeServer.ts';
-import { field, id, READINGS, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
+import { errorResponse, jsonResponse } from './testing/fakeServer.ts';
+import { field, id, PEOPLE, PEOPLE_RECORDS, READINGS, resource, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { dealsServer, ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
 import type { AdmittedView } from './view-runtime/render.ts';
@@ -87,6 +87,42 @@ describe('RecordList', () => {
     expect(server.requests.some((request) => request.url.searchParams.has('include'))).toBe(false);
   });
 
+  it('shows a polymorphic record label and a projected requester name without reading the user', async () => {
+    const record = resource('tasks', id(1), { title: 'Approval assignment' });
+    const target = { targetField: 'id', relationshipType: 'LOOKUP', relationshipName: null } as const;
+    const schema = {
+      ...TASKS,
+      fields: [
+        ...TASKS.fields,
+        field('record', 'LOOKUP', { reference: { ...target, target: '' } }),
+        field('requester', 'LOOKUP', { reference: { ...target, target: 'users' } }),
+      ],
+    };
+    const server = sampleServer({
+      collections: [
+        { schema: PEOPLE, records: PEOPLE_RECORDS },
+        {
+          schema,
+          records: [
+            {
+              ...record,
+              relationships: {
+                record: { data: { type: 'people', id: id(101) } },
+                requester: { data: { type: 'users', id: id(101) }, meta: { label: 'Taylor Lee' } },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    renderBlock(<RecordList collection="tasks" routes={ROUTES} columns={['record', 'requester']} />, { server });
+    const row = within(await screen.findByTestId('row-0'));
+    expect(await row.findByRole('link', { name: 'Sam Rivera' })).toBeInTheDocument();
+    expect(row.getByText('Taylor Lee')).toBeInTheDocument();
+    expect(row.queryByRole('link', { name: 'Taylor Lee' })).not.toBeInTheDocument();
+    expect(listRequests(server, 'users')).toHaveLength(0);
+  });
+
   it('searches the display field on the server, case-insensitively', async () => {
     const user = userEvent.setup();
     const { server } = renderBlock(<RecordList collection="tasks" routes={ROUTES} />);
@@ -112,6 +148,55 @@ describe('RecordList', () => {
     renderBlock(<RecordList collection="readings" routes={ROUTES} />, { server });
     await screen.findByTestId('empty-state');
     expect(screen.queryByTestId('search-input')).not.toBeInTheDocument();
+  });
+
+  it('takes table headers from tenant messages while sorting by the original field', async () => {
+    const user = userEvent.setup();
+    const { server } = renderBlock(<RecordList collection="tasks" routes={ROUTES} columns={['title', 'estimate']} />, {
+      messages: { 'tenant.record-list.tasks.title': 'Work item' },
+    });
+    const header = await screen.findByTestId('header-title');
+    expect(screen.getByTestId('header-estimate')).toHaveTextContent('Estimate (hours)');
+    await user.click(within(header).getByRole('button', { name: 'Work item' }));
+    await waitFor(() => expect(lastList(server).get('sort')).toBe('title'));
+  });
+
+  it('shows and sorts a configured to-one field from the authorized compound list response', async () => {
+    const user = userEvent.setup();
+    const submittedAt = '2026-01-15T09:05:00Z';
+    const target = resource('people', id(101), { name: 'Sam Rivera', submittedAt });
+    const schema = { ...PEOPLE, fields: [...PEOPLE.fields, field('submittedAt', 'DATETIME')] };
+    const rows = [
+      resource('tasks', id(1), { title: 'Included', owner: target.id, createdAt: '2026-01-16T09:05:00Z' }),
+      resource('tasks', id(2), { title: 'Unavailable', owner: id(102) }),
+    ];
+    const server = sampleServer({
+      collections: [{ schema: TASKS, records: rows }, { schema }],
+      intercept: (request) =>
+        request.path === '/api/tasks' && request.url.searchParams.get('include') === 'owner'
+          ? jsonResponse(200, {
+              data: rows,
+              included: [target, resource('other', id(102), { submittedAt })],
+              meta: { page: { number: 1, size: 20, total: rows.length, totalPages: 1 } },
+              links: { self: request.url.pathname },
+            })
+          : undefined,
+    });
+    renderBlock(<RecordList collection="tasks" routes={ROUTES} columns={['title', 'owner.submittedAt']} />, {
+      server,
+      messages: { 'tenant.record-list.tasks.owner.submittedAt': 'Submitted on' },
+    });
+    const header = await screen.findByRole('columnheader', { name: 'Submitted on' });
+    const sort = within(header).getByRole('button', { name: 'Submitted on' });
+    await waitFor(() => expect(within(screen.getByTestId('row-0')).getByTitle(submittedAt)).toBeInTheDocument());
+    expect(within(screen.getByTestId('row-1')).getByText('—')).toBeInTheDocument();
+    expect(listRequests(server, 'people')).toHaveLength(0);
+    await user.click(sort);
+    await waitFor(() => expect(lastList(server).get('sort')).toBe('owner.submittedAt'));
+    expect(header).toHaveAttribute('aria-sort', 'ascending');
+    await user.click(sort);
+    await waitFor(() => expect(lastList(server).get('sort')).toBe('-owner.submittedAt'));
+    expect(header).toHaveAttribute('aria-sort', 'descending');
   });
 
   it('sorts on the server and marks the header with aria-sort', async () => {

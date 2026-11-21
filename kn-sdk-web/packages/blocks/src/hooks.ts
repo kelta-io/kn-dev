@@ -1,5 +1,11 @@
 /** Data hooks the blocks share: renderer keys and reference labels. */
-import { type CollectionSchema, type CollectionSchemaField, fieldValue, type JsonApiResource } from '@kn/sdk';
+import {
+  type CollectionSchema,
+  type CollectionSchemaField,
+  fieldValue,
+  isApiError,
+  type JsonApiResource,
+} from '@kn/sdk';
 import type { FieldTypeEntry } from '@kn/sdk/react';
 import { collectionSchemaQuery, recordsQuery, useApi, useFieldTypes } from '@kn/sdk/react';
 import { useQueries } from '@tanstack/react-query';
@@ -7,6 +13,11 @@ import { useCallback, useMemo } from 'react';
 import { displayValue, isRenderer, type Renderer } from './fields.ts';
 
 const warned = new Set<string>();
+
+/** Retry without includes when the server rejects the requested paths. */
+export function includeRefused(error: unknown): boolean {
+  return isApiError(error) && [400, 403, 413].includes(error.status ?? 0);
+}
 
 export interface Renderers {
   /** False while the `field-types` catalog loads. */
@@ -80,41 +91,101 @@ export interface ReferenceTarget {
   readonly label: string;
   readonly collection: string;
   readonly id: string;
+  readonly labelOnly?: boolean;
 }
 
-/** Field name → target id → the target's display value. */
+/** Target collection → target id → the target's display value. */
 export type ReferenceLabels = ReadonlyMap<string, ReadonlyMap<string, ReferenceTarget>>;
 
+function linkageOf(field: CollectionSchemaField, record: JsonApiResource) {
+  if (!field.reference) return undefined;
+  const data = record.relationships?.[field.name]?.data;
+  if (data && !Array.isArray(data)) return data;
+
+  const id = fieldValue(record, field.name);
+  const type = field.reference.target;
+  return type && typeof id === 'string' ? { type, id } : undefined;
+}
+
+function projectedLabel(field: CollectionSchemaField, record: JsonApiResource): string | undefined {
+  const relationship = record.relationships?.[field.name];
+  return relationship && 'meta' in relationship ? relationship.meta?.label : undefined;
+}
+
+export function referenceOf(
+  references: ReferenceLabels,
+  field: CollectionSchemaField,
+  record: JsonApiResource,
+): ReferenceTarget | undefined {
+  const linkage = linkageOf(field, record);
+  if (linkage === undefined) return undefined;
+  const label = projectedLabel(field, record);
+  return (
+    references.get(linkage.type)?.get(linkage.id) ??
+    (label ? { label, collection: linkage.type, id: linkage.id, labelOnly: true } : undefined)
+  );
+}
+
 /**
- * The display values of the references on a page: one `GET /api/<target>?filter[id][in]=<ids>`
- * per reference field, never `include` (spec p1/11 → Record list). A target the caller cannot
- * read shows its id.
+ * Resolve the display fields of visible references in batches by target collection, including
+ * polymorphic references. Use labels already supplied on a relationship without reading its target.
  */
 export function useReferenceLabels(
   fields: readonly CollectionSchemaField[],
   records: readonly JsonApiResource[],
+  included?: readonly JsonApiResource[],
+  includePaths?: readonly string[],
 ): ReferenceLabels {
   const client = useApi();
-  const references = useMemo(
-    () =>
-      fields.flatMap((field) => {
-        const target = field.reference?.target;
-        if (target === undefined) {
-          return [];
-        }
-        const ids = [
-          ...new Set(
-            records
-              .map((record) => fieldValue(record, field.name))
-              .filter((id): id is string => typeof id === 'string'),
-          ),
-        ].sort();
-        return ids.length === 0 ? [] : [{ field: field.name, target, ids }];
-      }),
-    [fields, records],
+  // Older servers return standard compound documents without the optional display label.
+  // Their included rows already contain the attributes. Only the display-field definition is needed.
+  const missingSchemas = useMemo(
+    () => [
+      ...new Set((included ?? []).filter((resource) => !resource.meta?.displayLabel).map((resource) => resource.type)),
+    ],
+    [included],
   );
+  const includedSchemas = useQueries({ queries: missingSchemas.map((type) => collectionSchemaQuery(client, type)) });
+  const compound = new Map<string, Map<string, ReferenceTarget>>();
+  for (const resource of included ?? []) {
+    const label =
+      resource.meta?.displayLabel ??
+      displayValue(resource, includedSchemas[missingSchemas.indexOf(resource.type)]?.data);
+    const group = compound.get(resource.type) ?? new Map<string, ReferenceTarget>();
+    group.set(resource.id, { label, collection: resource.type, id: resource.id });
+    compound.set(resource.type, group);
+  }
+  const references = useMemo(() => {
+    const targets = new Map<string, Set<string>>();
+    for (const field of fields) {
+      if (!field.reference) continue;
+      for (const record of records) {
+        const linkage = linkageOf(field, record);
+        if (
+          linkage === undefined ||
+          projectedLabel(field, record) ||
+          (included &&
+            (includePaths?.includes(field.name) ||
+              included.some((row) => row.type === linkage.type && row.id === linkage.id)))
+        )
+          continue;
+        const ids = targets.get(linkage.type) ?? new Set<string>();
+        ids.add(linkage.id);
+        targets.set(linkage.type, ids);
+      }
+    }
+    return [...targets].flatMap(([target, ids]) => {
+      const sorted = [...ids].sort();
+      const batches = [];
+      for (let offset = 0; offset < sorted.length; offset += records.length) {
+        batches.push({ target, ids: sorted.slice(offset, offset + records.length) });
+      }
+      return batches;
+    });
+  }, [fields, records, included, includePaths]);
+  const targets = useMemo(() => [...new Set(references.map((reference) => reference.target))], [references]);
   const schemas = useQueries({
-    queries: references.map((reference) => collectionSchemaQuery(client, reference.target)),
+    queries: targets.map((target) => collectionSchemaQuery(client, target)),
   });
   const pages = useQueries({
     queries: references.map((reference) =>
@@ -125,15 +196,15 @@ export function useReferenceLabels(
     ),
   });
   return useMemo(() => {
-    const labels = new Map<string, Map<string, ReferenceTarget>>();
+    const labels = new Map(compound);
     references.forEach((reference, index) => {
-      const schema: CollectionSchema | undefined = schemas[index]?.data;
-      const found = new Map<string, ReferenceTarget>();
+      const schema: CollectionSchema | undefined = schemas[targets.indexOf(reference.target)]?.data;
+      const found = new Map(labels.get(reference.target));
       for (const record of pages[index]?.data?.data ?? []) {
         found.set(record.id, { label: displayValue(record, schema), collection: reference.target, id: record.id });
       }
-      labels.set(reference.field, found);
+      labels.set(reference.target, found);
     });
     return labels;
-  }, [references, schemas, pages]);
+  }, [references, schemas, pages, targets, compound]);
 }

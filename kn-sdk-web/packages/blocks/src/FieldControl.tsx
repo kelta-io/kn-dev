@@ -37,6 +37,7 @@ import {
   displayValue,
   fieldLabel,
   isControlParts,
+  isRecordId,
   type Renderer,
   toControlValue,
 } from './fields.ts';
@@ -486,7 +487,13 @@ function ReferenceControl({
   const selected = useRecord(target, value ?? '', { enabled: target !== '' && value !== null });
   const targetSchema = schema.data;
   const selectedLabel =
-    value === null ? null : selected.data === undefined ? value : displayValue(selected.data.record, targetSchema);
+    value === null
+      ? null
+      : selected.data === undefined
+        ? isRecordId(value)
+          ? t('blocks.value.empty')
+          : value
+        : displayValue(selected.data.record, targetSchema);
 
   const search = useCallback(
     async (query: string, signal: AbortSignal): Promise<readonly ComboboxOption[]> => {

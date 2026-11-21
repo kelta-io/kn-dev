@@ -113,10 +113,24 @@ paths:
           schema: { type: string }
         - $ref: '../common/jsonapi.yaml#/components/parameters/include'
         - $ref: '../common/jsonapi.yaml#/components/parameters/fieldsByType'
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
       responses:
+        '304':
+          description: The authenticated representation matches If-None-Match.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "private, no-cache" }
+            ETag:
+              schema: { type: string }
         '200':
           description: The `collection-definitions` resource.
           headers:
+            Cache-Control:
+              schema: { type: string, const: "private, no-cache" }
+            ETag:
+              schema: { type: string }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:

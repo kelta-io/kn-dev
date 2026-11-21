@@ -1,7 +1,8 @@
 import type { CollectionSchemaField } from '@kn/sdk';
 import { cn, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useContext } from 'react';
-import { fieldLabel } from './fields.ts';
+import { useBlocks } from './context.tsx';
+import { fieldLabel, fieldVisibility } from './fields.ts';
 import { RecordFieldBody } from './RecordDetail.tsx';
 import { RecordContext, spanClass } from './record-page.tsx';
 
@@ -37,6 +38,8 @@ export function RecordField({
 }: RecordFieldProps): ReactNode {
   const t = useT();
   const record = useContext(RecordContext);
+  const { permissions } = useBlocks();
+  if (record && fieldVisibility(permissions, record.schema.name, name) === 'HIDDEN') return null;
   const field = record?.fields.find((candidate) => candidate.name === name);
   if (field === undefined) {
     return record?.schema.fields.some((candidate) => candidate.name === name) === true ? null : (

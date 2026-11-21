@@ -71,7 +71,16 @@ pub async fn schema(
     registry: &SystemCollectionRegistry,
     name: &str,
 ) -> Result<Option<Value>, WriteError> {
-    schema_where(tx, registry, name, active).await
+    Ok(get(tx, registry, name).await?.map(|definition| definition.attributes))
+}
+
+/// The active collection's schema and the metadata rows used to construct it.
+pub async fn get(
+    tx: &mut Tx<'_, '_>,
+    registry: &SystemCollectionRegistry,
+    name: &str,
+) -> Result<Option<Definition>, WriteError> {
+    definition_where(tx, registry, name, active).await
 }
 
 /// The attributes of collection `name` whether or not it is active: what defining a collection
@@ -81,7 +90,9 @@ pub async fn schema_of_defined(
     registry: &SystemCollectionRegistry,
     name: &str,
 ) -> Result<Option<Value>, WriteError> {
-    schema_where(tx, registry, name, |_| true).await
+    Ok(definition_where(tx, registry, name, |_| true)
+        .await?
+        .map(|definition| definition.attributes))
 }
 
 /// One reverse reference of a collection (spec p2/34 R2).
@@ -134,12 +145,12 @@ pub async fn related_lists(
     Ok(related)
 }
 
-async fn schema_where(
+async fn definition_where(
     tx: &mut Tx<'_, '_>,
     registry: &SystemCollectionRegistry,
     name: &str,
     keep: fn(&Record) -> bool,
-) -> Result<Option<Value>, WriteError> {
+) -> Result<Option<Definition>, WriteError> {
     let (collections, fields) = kernel(registry)?;
     let Some(collection) = store::find_by(tx, collections, "name", &json!(name))
         .await?
@@ -156,7 +167,7 @@ async fn schema_where(
     } else {
         definition::load_by_name(tenant_tx(tx)?, name, false).await?
     };
-    build(registry, tenant_catalog.as_ref(), &collection, rows, user.as_ref()).map(|d| Some(d.attributes))
+    build(registry, tenant_catalog.as_ref(), &collection, rows, user.as_ref()).map(Some)
 }
 
 /// One collection's definition: its attributes, its `collections` row and its served `fields`

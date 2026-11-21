@@ -86,9 +86,11 @@ type FilterValue = Partial<
 type Fieldsets<C extends string> = Readonly<Record<string, readonly string[]>> & {
   readonly [K in keyof CollectionTypes | C]?: readonly CollectionField<K>[];
 };
+type SortField<C extends string> = CollectionField<C> | `${CollectionRelationship<C>}.${string}`;
+
 export interface CollectionQuery<C extends string = string> {
   readonly filter?: Partial<Record<CollectionField<C>, FilterValue>>;
-  readonly sort?: readonly (CollectionField<C> | `-${CollectionField<C>}`)[];
+  readonly sort?: readonly (SortField<C> | `-${SortField<C>}`)[];
   readonly page?: { readonly number: number; readonly size?: number };
   readonly fields?: Fieldsets<C>;
   readonly include?: readonly (CollectionRelationship<C> | `${CollectionRelationship<C>}.${string}`)[];
@@ -129,7 +131,8 @@ export function query<C extends string = string>(input: CollectionQuery<C> = {})
     const seen = new Set<string>();
     for (const key of input.sort) {
       const name = key.startsWith('-') ? key.slice(1) : key;
-      field(name);
+      if (!/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)?$/.test(name))
+        throw new TypeError(`Invalid field: ${name}`);
       if (seen.has(name)) throw new TypeError(`Duplicate sort field: ${name}`);
       seen.add(name);
     }

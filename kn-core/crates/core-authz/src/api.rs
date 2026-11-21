@@ -11,7 +11,7 @@
 //!   `POST /api/collection-definitions` and `GET /api/collection-definitions/{name}` (spec p2/40);
 //! - the shell's manifest (spec p2/09a): `GET /api/ui/manifest`, the route rows and setup
 //!   categories the caller may open (core-api's [`core_api::ui_manifest`]), `Cache-Control:
-//!   no-store`;
+//!   private, no-cache`;
 //! - the tenant view (spec p1/06 R8, spec p1/08 Q9): `GET /api/tenants` and
 //!   `GET /api/tenants/{id}`, the URL's tenant with `name` and `slug` only; a write to either
 //!   path is `403 READ_ONLY_COLLECTION` for every signed-in caller (spec p1/06 C2, X5).
@@ -24,10 +24,11 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::body::Bytes;
 use axum::extract::{FromRef, Path, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use core_api::body::{Target, resource_object};
 use core_api::ui_manifest;
@@ -734,7 +735,9 @@ async fn manifest(
     head: RequestHead,
     Path(slug): Path<String>,
 ) -> Result<Response, ApiError> {
+    let start = Instant::now();
     let caller = state.auth.signed_in(&head).await?;
+    let authenticated = Instant::now();
     if !caller.principal.has(API_ACCESS) {
         return Err(ApiError::forbidden("API access required"));
     }
@@ -765,6 +768,7 @@ async fn manifest(
         .get_or(ui_manifest::THEME_SETTING, None);
     let mut tx = state.db.begin_tenant(&caller.tenant.scope()).await?;
     let read = async {
+        let row_reads_start = Instant::now();
         let route_rows = store::list(&mut Tx::Tenant(&mut tx), routes).await?;
         let category_rows = store::list(&mut Tx::Tenant(&mut tx), categories).await?;
         let menu_rows = store::list_shared(&mut Tx::Tenant(&mut tx), menus).await?;
@@ -780,6 +784,7 @@ async fn manifest(
             None => None,
         };
         let setup_views = crate::views::setup_views(&mut tx).await?;
+        let row_reads = row_reads_start.elapsed();
         // Spec p2/41: the caller's catalog, for `messagesVersion` and the label overlay.
         let messages = crate::ui_messages::read(&mut tx, &caller, registry)
             .await
@@ -825,6 +830,7 @@ async fn manifest(
             installed,
             isolated,
             module_routes,
+            row_reads,
         ))
     }
     .await;
@@ -843,6 +849,7 @@ async fn manifest(
         installed,
         isolated,
         module_routes,
+        row_reads,
     ) = match read {
         Ok(rows) => rows,
         Err(error) => {
@@ -851,12 +858,14 @@ async fn manifest(
         }
     };
     tx.commit().await?;
+    let loaded = Instant::now();
     // Spec p2/41 R12: a row a SQL edit broke is dropped, never served and never opened.
     let schemas = manifest_schemas(registry);
     let route_rows = ui_manifest::conforming(UI_ROUTES, route_rows, &schemas.routes);
     let category_rows = ui_manifest::conforming(UI_SETUP_CATEGORIES, category_rows, &schemas.categories);
     let menu_rows = ui_manifest::conforming(UI_MENUS, menu_rows, &schemas.menus);
     let own_rows = ui_manifest::conforming(UI_MENUS, own_rows, &schemas.menus);
+    let validated = Instant::now();
     let route_rows = ui_manifest::visible_routes(
         route_rows,
         &caller.principal.user_type,
@@ -864,15 +873,20 @@ async fn manifest(
         &setup_views.iter().map(String::as_str).collect(),
         |name| registry.is_setup_grade(name),
     );
-    let route_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, route_rows).await?;
     let held = |name: &str| caller.principal.has(name);
-    let slot_rows = ui_manifest::applicable(
-        slot_rows,
-        caller.principal.profile_name.as_deref(),
-        ui_manifest::opens_setup(&route_rows, held),
-    );
-    let slot_rows = crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, slot_rows).await?;
+    let profile = caller.principal.profile_name.as_deref();
+    // Batch the candidate route and slot targets. A Setup route counts only after view admission.
+    let possible_setup = ui_manifest::opens_setup(&route_rows, held);
+    let slot_rows = ui_manifest::applicable(slot_rows, profile, possible_setup);
+    let [route_rows, slot_rows] =
+        crate::views::filter_manifest_targets(state.views.as_deref(), &caller, &slug, [route_rows, slot_rows]).await?;
+    let slot_rows = if possible_setup && !ui_manifest::opens_setup(&route_rows, held) {
+        ui_manifest::applicable(slot_rows, profile, false)
+    } else {
+        slot_rows
+    };
     let slot_rows = ui_manifest::resolve(slot_rows);
+    let admitted = Instant::now();
     let readable: BTreeSet<&str> = inputs
         .collections
         .iter()
@@ -942,10 +956,17 @@ async fn manifest(
         ui_manifest::home(&route_rows, &caller.principal.user_type, held),
     );
     let body = ui_manifest::with_attributes(body, extra);
-    let mut response = document(StatusCode::OK, body);
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    let response = crate::error::metadata_document(&head, body);
+    tracing::debug!(
+        target: "kn_ui_manifest",
+        auth_us = authenticated.duration_since(start).as_micros() as u64,
+        load_us = loaded.duration_since(authenticated).as_micros() as u64,
+        row_reads_us = row_reads.as_micros() as u64,
+        validate_us = validated.duration_since(loaded).as_micros() as u64,
+        admit_us = admitted.duration_since(validated).as_micros() as u64,
+        render_us = admitted.elapsed().as_micros() as u64,
+        "assembled UI manifest"
+    );
     Ok(response)
 }
 

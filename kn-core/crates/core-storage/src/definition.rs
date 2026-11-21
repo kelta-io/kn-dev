@@ -329,8 +329,19 @@ type CollectionRow = (
     String,
 );
 
-const COLLECTIONS: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
-     unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ORDER BY name";
+macro_rules! collection_select {
+    ($where:literal) => {
+        concat!(
+            "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
+             unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), \
+             coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND system_collection IS NOT TRUE ",
+            $where
+        )
+    };
+}
+
+const COLLECTIONS: &str = collection_select!("ORDER BY name");
+const SELECTED_COLLECTIONS: &str = collection_select!("AND id = ANY($2) ORDER BY name");
 
 const COLLECTION: &str = "SELECT id, name, coalesce(active, true), current_version, display_name, display_field_id, \
      unique_constraints::text, owner_field, owner_scope, owner_scope_reads, coalesce(track_history, false), coalesce(flow_access, 'write') FROM collection WHERE tenant_id = $1 AND id = $2 AND system_collection IS NOT TRUE";
@@ -350,6 +361,12 @@ const ROLLUPS_READING: &str = "SELECT c.name, f.name, f.rollup::text FROM field 
      WHERE f.tenant_id = $1 AND f.rollup ->> 'childCollection' = $2 AND f.active AND c.active \
      ORDER BY c.name, f.name";
 
+const CASCADE_ROLLUPS: &str = "SELECT c.name, f.name, f.rollup::text FROM field f \
+     JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+     WHERE f.tenant_id = $1 AND f.rollup ->> 'childCollection' = ANY($2) \
+       AND coalesce(f.active, true) AND coalesce(c.active, true) AND c.system_collection IS NOT TRUE \
+     ORDER BY c.name, f.field_order NULLS LAST, f.name";
+
 /// The definition version of user collection `$2` (spec p1/07 Storage contract, item 10).
 const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = $1 AND id = $2";
 
@@ -357,7 +374,11 @@ const VERSION: &str = "SELECT current_version FROM collection WHERE tenant_id = 
 /// then field order, then name.
 macro_rules! field_select {
     ($from:literal) => {
+        field_select!("", $from)
+    };
+    ($with:literal, $from:literal) => {
         concat!(
+            $with,
             "SELECT f.id, f.collection_id, f.name, coalesce(f.column_name, ''), f.type, \
                 coalesce(f.unique_constraint, false), coalesce(f.active, true), coalesce(f.required, false), \
                 f.field_order, f.reference_target, f.display_name, f.description, f.default_value::text, \
@@ -379,6 +400,27 @@ const FIELDS: &str = field_select!(
      ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
 );
 
+// Follow only master-detail edges to discover other delete targets. Lookup edges lead to
+// surviving rows to update, so they are included in the final selection but not followed.
+const CASCADE_FIELDS: &str = field_select!(
+    "WITH RECURSIVE targets(name) AS ( \
+       SELECT $2::text UNION \
+       SELECT c.name FROM targets t \
+       JOIN field f ON f.tenant_id = $1 AND f.reference_target = t.name \
+       JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+       WHERE c.system_collection IS NOT TRUE AND coalesce(c.active, true) \
+         AND coalesce(f.active, true) AND f.type = ANY($3) \
+     ), referrers(id) AS ( \
+       SELECT DISTINCT c.id FROM field f \
+       JOIN collection c ON c.tenant_id = f.tenant_id AND c.id = f.collection_id \
+       JOIN targets t ON t.name = f.reference_target \
+       WHERE c.tenant_id = $1 AND c.system_collection IS NOT TRUE \
+         AND coalesce(c.active, true) AND coalesce(f.active, true) \
+     ) ",
+    "FROM field f JOIN referrers r ON r.id = f.collection_id WHERE f.tenant_id = $1 \
+     ORDER BY f.collection_id, f.field_order NULLS LAST, f.name"
+);
+
 const COLLECTION_FIELDS: &str = field_select!(
     "FROM field f WHERE f.tenant_id = $1 AND f.collection_id = $2 ORDER BY f.field_order NULLS LAST, f.name"
 );
@@ -395,6 +437,9 @@ macro_rules! rule_select {
 }
 
 const RULES: &str = rule_select!("FROM validation_rule WHERE tenant_id = $1 AND active ORDER BY collection_id, name");
+const SELECTED_RULES: &str = rule_select!(
+    "FROM validation_rule WHERE tenant_id = $1 AND collection_id = ANY($2) AND active ORDER BY collection_id, name"
+);
 
 const COLLECTION_RULES: &str =
     rule_select!("FROM validation_rule WHERE tenant_id = $1 AND collection_id = $2 AND active ORDER BY name");
@@ -658,16 +703,72 @@ pub async fn tenant_field_types(tx: &mut TenantTx<'_>) -> Result<Vec<FieldTypeEn
 /// Every user collection of the transaction's tenant, by name.
 pub async fn load_all(tx: &mut TenantTx<'_>) -> Result<Vec<UserCollection>, DbError> {
     let tenant = tx.tenant().as_uuid();
-    let rows: Vec<CollectionRow> = sqlx::query_as(COLLECTIONS).bind(tenant).fetch_all(tx.conn()).await?;
+    let rows = sqlx::query_as(COLLECTIONS).bind(tenant).fetch_all(tx.conn()).await?;
     let fields = sqlx::query(FIELDS).bind(tenant).fetch_all(tx.conn()).await?;
+    load_definitions(tx, rows, &fields, None).await
+}
+
+/// Live user definitions that can refer to the root or to a recursively deleted child.
+pub async fn cascade_referrers(
+    tx: &mut TenantTx<'_>,
+    root: &str,
+    master_detail_types: &[&str],
+) -> Result<Vec<UserCollection>, DbError> {
+    let tenant = tx.tenant().as_uuid();
+    // The reachable graph and its field definitions come from the same statement snapshot.
+    let fields = sqlx::query(CASCADE_FIELDS)
+        .bind(tenant)
+        .bind(root)
+        .bind(master_detail_types)
+        .fetch_all(tx.conn())
+        .await?;
+    if fields.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: std::collections::BTreeSet<Uuid> = fields.iter().map(|row| row.try_get(1)).collect::<Result<_, _>>()?;
+    let ids: Vec<Uuid> = ids.into_iter().collect();
+    let rows = sqlx::query_as(SELECTED_COLLECTIONS)
+        .bind(tenant)
+        .bind(&ids)
+        .fetch_all(tx.conn())
+        .await?;
+    load_definitions(tx, rows, &fields, Some(&ids)).await
+}
+
+async fn load_definitions(
+    tx: &mut TenantTx<'_>,
+    rows: Vec<CollectionRow>,
+    fields: &[PgRow],
+    selected: Option<&[Uuid]>,
+) -> Result<Vec<UserCollection>, DbError> {
+    let tenant = tx.tenant().as_uuid();
     let mut by_collection: std::collections::BTreeMap<Uuid, Vec<UserField>> = Default::default();
-    for row in &fields {
+    for row in fields {
         let (collection_id, field) = field(row)?;
         by_collection.entry(collection_id).or_default().push(field);
     }
-    let types = tenant_field_types(tx).await?;
+    let types = if selected.is_none()
+        || by_collection
+            .values()
+            .flatten()
+            .any(|f| f.type_key.starts_with(TENANT_TYPE_PREFIX))
+    {
+        tenant_field_types(tx).await?
+    } else {
+        Vec::new()
+    };
+    let rules = match selected {
+        Some(ids) => {
+            sqlx::query(SELECTED_RULES)
+                .bind(tenant)
+                .bind(ids)
+                .fetch_all(tx.conn())
+                .await?
+        }
+        None => sqlx::query(RULES).bind(tenant).fetch_all(tx.conn()).await?,
+    };
     let mut rules_of: std::collections::BTreeMap<Uuid, Vec<ValidationRule>> = Default::default();
-    for row in sqlx::query(RULES).bind(tenant).fetch_all(tx.conn()).await?.iter() {
+    for row in &rules {
         let (collection_id, rule) = rule(row)?;
         rules_of.entry(collection_id).or_default().push(rule);
     }
@@ -773,6 +874,23 @@ pub async fn rollups_reading(tx: &mut TenantTx<'_>, child: &str) -> Result<Vec<c
         .bind(child)
         .fetch_all(tx.conn())
         .await?;
+    decode_rollups(rows)
+}
+
+/// Active user rollups reading any candidate collection, including parents outside the cascade.
+pub async fn cascade_rollups(
+    tx: &mut TenantTx<'_>,
+    children: &[&str],
+) -> Result<Vec<core_model::ChildRollup>, DbError> {
+    let rows = sqlx::query_as(CASCADE_ROLLUPS)
+        .bind(tx.tenant().as_uuid())
+        .bind(children)
+        .fetch_all(tx.conn())
+        .await?;
+    decode_rollups(rows)
+}
+
+fn decode_rollups(rows: Vec<(String, String, String)>) -> Result<Vec<core_model::ChildRollup>, DbError> {
     rows.into_iter()
         .map(|(parent, field, spec)| {
             let spec = serde_json::from_str(&spec)

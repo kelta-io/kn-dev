@@ -1,4 +1,4 @@
-import type { ComponentPropsWithRef, ReactNode } from 'react';
+import { type ComponentPropsWithRef, createContext, type ReactNode, useContext } from 'react';
 import { cn } from './cn.ts';
 import { Icon } from './Icon.tsx';
 import { useT } from './i18n.tsx';
@@ -7,19 +7,24 @@ export interface PageProps extends ComponentPropsWithRef<'div'> {
   readonly testId?: string | undefined;
 }
 
+const PageDepth = createContext(0);
+
 /** A page's content column. The shell's `main` landmark holds it. */
 export function Page({ className, testId, ...rest }: PageProps): ReactNode {
+  const depth = useContext(PageDepth);
   return (
-    <div
-      data-testid={testId}
-      className={cn('flex min-w-0 w-full flex-col gap-4 p-3 sm:p-4 lg:p-5', className)}
-      {...rest}
-    />
+    <PageDepth.Provider value={depth + 1}>
+      <div
+        data-testid={testId}
+        className={cn('flex min-w-0 w-full flex-col gap-4 p-3 sm:p-4 lg:p-5', className)}
+        {...rest}
+      />
+    </PageDepth.Provider>
   );
 }
 
 export interface PageHeaderProps {
-  /** The page's one `h1`. The shell moves focus to it on navigation. */
+  /** The top-level page heading. A page nested inside another page uses a section heading. */
   readonly title: string;
   readonly description?: ReactNode;
   readonly actions?: ReactNode;
@@ -28,19 +33,20 @@ export interface PageHeaderProps {
 }
 
 export function PageHeader({ title, description, actions, titleTestId, testId }: PageHeaderProps): ReactNode {
+  const Heading = useContext(PageDepth) > 1 ? 'h2' : 'h1';
   return (
     <header
       data-testid={testId}
       className="flex flex-wrap items-center justify-between gap-3 border-border border-b pb-3"
     >
       <div className="flex min-w-0 flex-col gap-1">
-        <h1
+        <Heading
           data-testid={titleTestId}
           tabIndex={-1}
           className="font-semibold text-xl text-fg tracking-tight outline-none"
         >
           {title}
-        </h1>
+        </Heading>
         {description === undefined ? null : <div className="text-muted-fg text-sm">{description}</div>}
       </div>
       {actions === undefined ? null : <div className="flex flex-wrap items-center gap-2">{actions}</div>}

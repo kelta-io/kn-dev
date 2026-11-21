@@ -108,6 +108,7 @@ export interface RecordFormContextValue {
   readonly editable: readonly CollectionSchemaField[];
   /** The record being edited; null on create. */
   readonly record: JsonApiResource | null;
+  readonly references: ReferenceLabels;
   /**
    * The control of an editable field; `field` may carry a view's label, help or `required`, and
    * `editor` replaces the control (a view block that edits one field, kn-dev spec p5/05 C14).

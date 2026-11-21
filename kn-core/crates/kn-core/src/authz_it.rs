@@ -766,7 +766,7 @@ async fn me_answers_the_caller(pool: PgPoolOptions, connect: PgConnectOptions) {
 }
 
 /// Spec p2/09a C2: the manifest lists only the routes the caller may open, and only the setup
-/// categories they name; `no-store`; `401` without a user, `403` without `API_ACCESS`, `400`
+/// categories they name; private revalidation; `401` without a user, `403` without `API_ACCESS`, `400`
 /// for a query parameter.
 #[sqlx::test(migrations = false)]
 async fn the_ui_manifest_lists_what_the_caller_may_open(pool: PgPoolOptions, connect: PgConnectOptions) {
@@ -783,12 +783,29 @@ async fn the_ui_manifest_lists_what_the_caller_may_open(pool: PgPoolOptions, con
     };
 
     let response = h.send(Method::GET, &path, &h.b, Some(h.b.admin), None).await;
-    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["cache-control"], "private, no-cache");
+    assert!(response.headers().contains_key("etag"));
     assert_eq!(response.headers()["content-type"], "application/vnd.api+json");
     let (status, admin) = read(response).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(admin["data"]["type"], json!("ui-manifests"));
     assert_eq!(admin["data"]["id"], json!(h.b.admin));
+    let get_with_validator = |tag: &str| {
+        let assertion = h.running.assertion(h.b.uuid(), Some(h.b.admin), "GET", &path);
+        h.http
+            .get(h.running.url(&path))
+            .header(kn_service::assertion::HEADER, assertion)
+            .header("if-none-match", tag)
+    };
+    let fresh = h.send(Method::GET, &path, &h.b, Some(h.b.admin), None).await;
+    let tag = fresh.headers()["etag"].to_str().unwrap();
+    let unchanged = get_with_validator(tag).send().await.unwrap();
+    assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+    assert!(unchanged.bytes().await.unwrap().is_empty());
+    assert_eq!(
+        get_with_validator("\"old\"").send().await.unwrap().status(),
+        StatusCode::OK
+    );
     let routes = names(&admin, "ui-routes");
     assert!(routes.contains(&"core.setup".to_owned()), "{routes:?}");
     let setup = admin["included"]

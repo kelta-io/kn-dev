@@ -19,7 +19,7 @@ use core_catalogs::Relationship;
 use core_metadata::admission::forbidden_detail;
 use core_metadata::store::{self, Record, Tx};
 use core_metadata::{Admissions, Pipeline, Request, UserAuthorization, WriteError};
-use core_model::Collection;
+use core_model::{Collection, Origin};
 use core_storage::definition;
 use futures::future::BoxFuture;
 use kn_db::TenantTx;
@@ -118,43 +118,37 @@ impl Plan {
     }
 }
 
-/// The active user collections of the transaction's tenant that reference anything.
-async fn referrers(pipeline: &Pipeline, tx: &mut TenantTx<'_>) -> Result<Vec<Collection>, EngineError> {
-    let all = definition::load_all(tx).await.map_err(EngineError::internal)?;
-    let rollups: Vec<core_model::ChildRollup> = all
-        .iter()
-        .filter(|parent| parent.active)
-        .flat_map(|parent| {
-            parent.fields.iter().filter(|field| field.active).filter_map(|field| {
-                Some(core_model::ChildRollup {
-                    parent: parent.name.clone(),
-                    field: field.name.clone(),
-                    spec: field.attributes.rollup.clone()?,
-                })
-            })
-        })
-        .collect();
+/// The active user collections that may point at the root or a cascading child.
+async fn referrers(
+    pipeline: &Pipeline,
+    tx: &mut TenantTx<'_>,
+    root: &Collection,
+) -> Result<Vec<Collection>, EngineError> {
+    let registry = pipeline.registry();
+    let candidates = if root.origin == Origin::User {
+        let master_detail_types: Vec<&str> = registry
+            .catalog()
+            .entries()
+            .filter(|entry| entry.relationship == Some(Relationship::MasterDetail))
+            .map(|entry| entry.key.as_str())
+            .collect();
+        definition::cascade_referrers(tx, root.name(), &master_detail_types).await
+    } else {
+        // System roots can have implicit inbound audit references in resolved user definitions.
+        definition::load_all(tx).await
+    }
+    .map_err(EngineError::internal)?;
     let mut collections = Vec::new();
-    for user in all.into_iter().filter(|c| c.active) {
+    for user in candidates.into_iter().filter(|c| c.active) {
         if user.fields.iter().all(|f| f.reference_target.is_none()) {
             continue;
         }
-        let mut collection = user
-            .resolve(pipeline.registry())
+        let collection = user
+            .resolve(registry)
             .map_err(|problems| EngineError::internal(problems.join("; ")))?;
-        collection.rollups = all_rollups(&rollups, collection.name());
         collections.push(collection);
     }
     Ok(collections)
-}
-
-/// The rollups reading `child`.
-fn all_rollups(rollups: &[core_model::ChildRollup], child: &str) -> Vec<core_model::ChildRollup> {
-    rollups
-        .iter()
-        .filter(|rollup| rollup.spec.child_collection == child)
-        .cloned()
-        .collect()
 }
 
 async fn ids(
@@ -404,7 +398,7 @@ pub async fn run(
     id: Uuid,
     max: u64,
 ) -> Result<Vec<PendingReceipt>, EngineError> {
-    let users = referrers(pipeline, tx).await?;
+    let mut users = referrers(pipeline, tx, root).await?;
     if users.is_empty() {
         return Ok(Vec::new());
     }
@@ -418,6 +412,23 @@ pub async fn run(
     };
     if plan.size() == 0 {
         return Ok(Vec::new());
+    }
+    let changed: BTreeSet<&str> = plan
+        .deleted
+        .iter()
+        .chain(plan.cleared.keys())
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let changed: Vec<&str> = changed.into_iter().collect();
+    let rollups = definition::cascade_rollups(tx, &changed)
+        .await
+        .map_err(EngineError::internal)?;
+    for collection in &mut users {
+        collection.rollups = rollups
+            .iter()
+            .filter(|rollup| rollup.spec.child_collection == collection.name())
+            .cloned()
+            .collect();
     }
     let by_name = |name: &str| users.iter().find(|c| c.name() == name);
     // Lock every record in (collection, id) order.

@@ -3,6 +3,7 @@ import { Avatar, PageHeader } from '@kn/ui';
 import { type ReactNode, useContext } from 'react';
 import { FieldValue } from './FieldValue.tsx';
 import { displayValue } from './fields.ts';
+import { referenceOf } from './hooks.ts';
 import { RecordContext } from './record-page.tsx';
 
 export interface RecordHeaderProps {
@@ -60,7 +61,7 @@ export function RecordHeader({
                   <FieldValue
                     field={field}
                     value={value}
-                    reference={typeof value === 'string' ? references.get(field.name)?.get(value) : undefined}
+                    reference={referenceOf(references, field, record)}
                     attributes={record.attributes}
                   />
                 </li>

@@ -1,4 +1,4 @@
-import { type CollectionQuery, type CollectionSchema, classifyError, fieldValue } from '@kn/sdk';
+import { type CollectionQuery, type CollectionSchema, classifyError, fieldValue, type JsonApiResource } from '@kn/sdk';
 import { useCollectionDefinition, useRecords } from '@kn/sdk/react';
 import {
   Section,
@@ -12,7 +12,7 @@ import {
   useT,
   VisuallyHidden,
 } from '@kn/ui';
-import { type ReactNode, useContext, useMemo } from 'react';
+import { type ReactNode, useContext, useMemo, useState } from 'react';
 import { BlockError } from './BlockError.tsx';
 import { RouteLink, useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
@@ -25,7 +25,8 @@ import {
   listColumns,
   objectPermission,
 } from './fields.ts';
-import { useReferenceLabels } from './hooks.ts';
+import { includeRefused, referenceOf, useReferenceLabels } from './hooks.ts';
+import { Pagination } from './list/Pagination.tsx';
 import { RecordContext, type RecordContextValue } from './record-page.tsx';
 
 export interface RelatedListProps {
@@ -76,7 +77,14 @@ function Readable(props: RelatedListProps & { readonly parent: RecordContextValu
   if (schema.data === undefined) {
     return <Loading testId={testId} />;
   }
-  return <Rows {...props} testId={testId} schema={schema.data} />;
+  return (
+    <Rows
+      key={JSON.stringify([props.collection, props.field, props.parent.record.id])}
+      {...props}
+      testId={testId}
+      schema={schema.data}
+    />
+  );
 }
 
 /** The child answered that this caller may not have it: the same as no read permission. */
@@ -116,23 +124,46 @@ function Rows({
   const t = useT();
   const { navigation, permissions } = useBlocks();
   const parentId = parent.record.id;
+  const [page, setPage] = useState(1);
   const query = useMemo<CollectionQuery>(
     () => ({
       filter: { [field]: { eq: parentId } },
       ...(sortField !== undefined && isSortable(schema.fields.find((candidate) => candidate.name === sortField))
         ? { sort: [sortDirection === 'desc' ? `-${sortField}` : sortField] }
         : {}),
-      page: { number: 1, size: limit },
+      page: { number: page, size: limit },
     }),
-    [field, parentId, sortField, sortDirection, limit, schema],
+    [field, parentId, sortField, sortDirection, limit, schema, page],
   );
-  const list = useRecords(collection, query);
-  const records = list.data?.data ?? [];
   const shown = useMemo(
     () => listColumns(schema, permissions, columns).filter((column) => columns !== undefined || column.name !== field),
     [schema, permissions, columns, field],
   );
-  const references = useReferenceLabels(shown, records);
+  const include = useMemo(
+    () =>
+      shown
+        // A self-reference may point to primary data, which JSON:API omits from included.
+        .filter(
+          ({ reference }) =>
+            reference?.target &&
+            reference.target !== collection &&
+            objectPermission(permissions, reference.target).canRead,
+        )
+        .map((column) => column.name)
+        .slice(0, 10),
+    [shown, collection, permissions],
+  );
+  const compound = useRecords(collection, { ...query, include }, { enabled: include.length > 0 });
+  const useCompound = include.length > 0 && !includeRefused(compound.error);
+  const plain = useRecords(collection, query, { enabled: !useCompound });
+  const list = useCompound ? compound : plain;
+  const records = list.data?.data ?? [];
+  const references = useReferenceLabels(
+    shown,
+    records,
+    list.data?.included as readonly JsonApiResource[] | undefined,
+    useCompound ? include : undefined,
+  );
   if (list.isError) {
     return hiddenFailure(list.error) ? null : (
       <div data-testid={testId}>
@@ -170,13 +201,23 @@ function Rows({
                       <TableCell key={column.name}>
                         {position === 0 && target !== null ? (
                           <RouteLink route={target.route} params={target.params} className="text-primary underline">
-                            {displayValue(record, schema)}
+                            {column.name === schema.displayField ? (
+                              displayValue(record, schema)
+                            ) : (
+                              <FieldValue
+                                field={column}
+                                value={value}
+                                reference={referenceOf(references, column, record)}
+                                attributes={record.attributes}
+                                linkReference={false}
+                              />
+                            )}
                           </RouteLink>
                         ) : (
                           <FieldValue
                             field={column}
                             value={value}
-                            reference={typeof value === 'string' ? references.get(column.name)?.get(value) : undefined}
+                            reference={referenceOf(references, column, record)}
                             attributes={record.attributes}
                           />
                         )}
@@ -188,6 +229,16 @@ function Rows({
             })}
           </TableBody>
         </Table>
+      )}
+      {more && list.data.meta.page && (
+        <Pagination
+          page={page}
+          pages={list.data.meta.page.totalPages}
+          count={list.data.meta.page.total}
+          clampedSize={null}
+          onPage={setPage}
+          list={label}
+        />
       )}
       {more && listRoute !== undefined ? (
         <RouteLink

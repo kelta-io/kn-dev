@@ -166,6 +166,19 @@ pub enum Condition {
     },
 }
 
+/// A resolved to-one sort target, read through its own tenant and row scope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RelatedSort {
+    /// The foreign key column on the primary table.
+    pub foreign_key: String,
+    /// The related table, resolved in the request's tenant transaction.
+    pub source: crate::sql::Source,
+    /// The authorization conditions for related rows.
+    pub conditions: Vec<Condition>,
+    /// The related field to sort by.
+    pub field: QueryField,
+}
+
 /// A sort key.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SortKey {
@@ -173,6 +186,8 @@ pub struct SortKey {
     pub field: QueryField,
     /// Descending.
     pub descending: bool,
+    /// The related read, when this key names a to-one field.
+    pub related: Option<RelatedSort>,
 }
 
 /// A parsed list query (the page is [`crate::pagination::Page`]).
@@ -233,16 +248,35 @@ pub fn get_params(
     sparse_fields(params, collection)
 }
 
-fn sort_keys(params: &[(String, String)], collection: &Collection) -> Result<Vec<SortKey>, QueryError> {
-    let Some((_, value)) = params.iter().rev().find(|(k, _)| k == "sort") else {
-        return Ok(Vec::new());
-    };
-    let mut keys = Vec::new();
-    for entry in split_list(value) {
-        let (name, descending) = match entry.strip_prefix('-') {
+/// The names and directions from the last sort parameter, in order.
+pub fn sort_entries(params: &[(String, String)]) -> impl Iterator<Item = (&str, bool)> {
+    params
+        .iter()
+        .rev()
+        .find(|(key, _)| key == "sort")
+        .into_iter()
+        .flat_map(|(_, value)| split_list(value))
+        .map(|entry| match entry.strip_prefix('-') {
             Some(name) => (name.trim(), true),
             None => (entry.strip_prefix('+').unwrap_or(entry).trim(), false),
-        };
+        })
+}
+
+fn sort_keys(
+    params: &[(String, String)],
+    collection: &Collection,
+    related_sorts: &BTreeMap<String, RelatedSort>,
+) -> Result<Vec<SortKey>, QueryError> {
+    let mut keys = Vec::new();
+    for (name, descending) in sort_entries(params) {
+        if let Some(related) = related_sorts.get(name) {
+            keys.push(SortKey {
+                field: related.field.clone(),
+                descending,
+                related: Some(related.clone()),
+            });
+            continue;
+        }
         let field = query_field(collection, name).ok_or_else(|| {
             refused_field(
                 collection,
@@ -254,7 +288,11 @@ fn sort_keys(params: &[(String, String)], collection: &Collection) -> Result<Vec
         if field.config.many {
             return Err(QueryError::new("sort", "A many-valued field cannot be sorted").at(name));
         }
-        keys.push(SortKey { field, descending });
+        keys.push(SortKey {
+            field,
+            descending,
+            related: None,
+        });
     }
     Ok(keys)
 }
@@ -560,8 +598,18 @@ pub fn guest_names(
 /// Parses a list request's parameters (decoded, in order, repeats kept) for `collection`.
 /// `in_max` is `query.filter.in-max-values` (C18).
 pub fn parse(params: &[(String, String)], collection: &Collection, in_max: usize) -> Result<ListQuery, QueryError> {
+    parse_with_related_sorts(params, collection, in_max, &BTreeMap::new())
+}
+
+/// Parses a list with the to-one sort targets already resolved and authorized by the caller.
+pub fn parse_with_related_sorts(
+    params: &[(String, String)],
+    collection: &Collection,
+    in_max: usize,
+    related_sorts: &BTreeMap<String, RelatedSort>,
+) -> Result<ListQuery, QueryError> {
     let fields = sparse_fields(params, collection)?;
-    let sort = sort_keys(params, collection)?;
+    let sort = sort_keys(params, collection, related_sorts)?;
     let filters = filters(params, collection, in_max)?;
     let last = |name: &str| params.iter().rev().find(|(k, _)| k == name).map(|(_, v)| v.clone());
     Ok(ListQuery {

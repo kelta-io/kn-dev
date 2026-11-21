@@ -2,6 +2,9 @@ import type { Messages } from '@kn/ui';
 
 /** `@kn/blocks`' English messages. The shell merges `{...uiMessages, ...blocksMessages, ...shellMessages}`. */
 export const blocksMessages: Messages = {
+  'blocks.reference.unavailable': 'Record unavailable',
+  'blocks.reference.open': 'Open record',
+  'blocks.reference.unknownUser': 'Unknown user',
   'blocks.view.loading': 'Loading the view',
   'blocks.view.notFound': 'This view does not exist, or you cannot open it',
   'blocks.view.error': 'This view could not be loaded',

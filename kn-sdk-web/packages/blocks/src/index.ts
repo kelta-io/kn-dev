@@ -60,7 +60,7 @@ export { ModuleRouteButton, type ModuleRouteButtonProps } from './module-route-b
 export type { ModuleRouteRef } from './module-route-button/redirect.ts';
 export { RecordConflictDialog, type RecordConflictDialogProps } from './RecordConflictDialog.tsx';
 export { RecordControl, type RecordControlProps } from './RecordControl.tsx';
-export { RecordDetail, type RecordDetailProps } from './RecordDetail.tsx';
+export { RecordDetail, type RecordDetailProps, useDetailRecord } from './RecordDetail.tsx';
 export { RecordField, type RecordFieldProps } from './RecordField.tsx';
 export {
   type FieldControlOptions,
