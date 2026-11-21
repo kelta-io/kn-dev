@@ -317,10 +317,12 @@ describe('a record route', () => {
 
   it('renders the assigned detail.page view with the route names from the host', async () => {
     const { wrap, ack } = realtime();
+    const fieldTypes = vi.fn(() => list([], '/api/field-types'));
     renderShell(RECORD, {
       wrap,
       api: {
         ...API,
+        'GET /api/field-types': fieldTypes,
         'GET /api/ui-views/tenant.page/render': () =>
           render('tenant.page', [
             node('record', 'kn.record-detail', { collection: 'events', id: { $route: 'id' } }, '1.2.0', {
@@ -336,8 +338,10 @@ describe('a record route', () => {
         slot({ name: 'tenant.detail', slot: 'detail.page', target: { kind: 'view', ref: 'tenant.page' } }),
       ],
     });
+    await waitFor(() => expect(fieldTypes).toHaveBeenCalledTimes(1));
     await ack();
     expect(await screen.findByRole('heading', { name: 'Arranged' })).toBeInTheDocument();
+    expect(fieldTypes).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: /edit what/i })).toBeInTheDocument();
     expect(screen.getByTestId('edit-button')).toHaveAttribute('href', expect.stringContaining('/app/o/events/e1/edit'));
     expect(screen.queryByTestId('field-values')).not.toBeInTheDocument();

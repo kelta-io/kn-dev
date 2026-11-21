@@ -66,10 +66,10 @@ describe('FieldValue', () => {
     expect(screen.getByTestId('notes')).toHaveClass('whitespace-pre-line');
   });
 
-  it('shows a reference by its display value, or its id, and links it with a record route', async () => {
+  it('shows a reference by its display value, or an unavailable label, and links it with a record route', async () => {
     renderBlock(
       <>
-        <FieldValue field={fieldOf('owner')} value="p1" testId="bare" />
+        <FieldValue field={fieldOf('owner')} value="0190a000-0000-7000-8000-000000000001" testId="bare" />
         <FieldValue
           field={fieldOf('owner')}
           value="p1"
@@ -81,7 +81,8 @@ describe('FieldValue', () => {
     );
     await vi.waitFor(() => expect(screen.getByTestId('linked')).toHaveAttribute('href', '/app.record/people/p1'));
     expect(screen.getByTestId('linked')).toHaveTextContent('Sam Rivera');
-    expect(screen.getByTestId('bare')).toHaveTextContent('p1');
+    expect(screen.getByTestId('bare')).toHaveAttribute('title', 'Record unavailable');
+    expect(screen.getByTestId('bare').querySelector('[aria-hidden]')).toHaveTextContent('—');
   });
 
   it('falls back to text with a warning for an unknown renderer key', async () => {

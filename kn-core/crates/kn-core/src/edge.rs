@@ -784,6 +784,8 @@ mod tests {
             ids,
             [
                 "core.api",
+                "core.api.manifest",
+                "core.api.definition",
                 "core.api.admin",
                 "core.api.tenants",
                 "core.api.tenants.one",
@@ -915,8 +917,11 @@ mod tests {
             let anonymous = route.id.starts_with("core.api.tenants");
             let expected = if anonymous {
                 Auth::Optional
-            } else if route.id == "core.api" {
-                // Spec p2/18: guests reach the API under their own budgets.
+            } else if matches!(
+                route.id.as_str(),
+                "core.api" | "core.api.manifest" | "core.api.definition"
+            ) {
+                // Spec p2/18: guests reach the API, including metadata reads, under their own budgets.
                 Auth::Guest
             } else {
                 Auth::Required

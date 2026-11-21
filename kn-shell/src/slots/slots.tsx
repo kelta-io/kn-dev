@@ -10,7 +10,7 @@ import {
   type RecordSlotTab,
 } from '@kn/blocks';
 import { ErrorMessage, useT } from '@kn/ui';
-import { Component, type ComponentType, lazy, type ReactNode, Suspense, useCallback, useMemo } from 'react';
+import { Component, type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import type { UiSlotRow } from '../boot/loads.ts';
 import { Loading } from '../pages/status.tsx';
@@ -27,20 +27,37 @@ export const SLOT_COMPONENTS: Readonly<Record<string, ComponentType<SlotProps>>>
   'kn.action-button': (props) => <ActionButton {...(props as unknown as ActionButtonProps)} />,
 };
 
-// `shell.view`'s chunk: a page without an assigned view never loads the view runtime.
-const SlotView = lazy(() => import('../pages/ViewPage.tsx').then((module) => ({ default: module.SlotView })));
-
-/** An assignment's view; `notFound` shows when the caller has none (R12). */
-export function AssignedView(props: {
+interface AssignedViewProps {
   readonly name: string;
   readonly area: string;
   readonly notFound?: ReactNode;
-}): ReactNode {
-  return (
-    <Suspense fallback={<Loading />}>
-      <SlotView {...props} />
-    </Suspense>
-  );
+}
+
+type SlotViewLoad = { readonly component: ComponentType<AssignedViewProps> } | { readonly error: unknown };
+
+/** An assignment's view; `notFound` shows when the caller has none (R12). */
+export function AssignedView(props: AssignedViewProps): ReactNode {
+  const [loaded, setLoaded] = useState<SlotViewLoad | null>(null);
+  useEffect(() => {
+    // Keep the runtime lazy without a Suspense fallback delaying the view's first
+    // commit and therefore its realtime admission watch.
+    let current = true;
+    import('../pages/ViewPage.tsx').then(
+      ({ SlotView }) => {
+        if (current) setLoaded({ component: SlotView });
+      },
+      (error: unknown) => {
+        if (current) setLoaded({ error });
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  if (loaded === null) return <Loading />;
+  if ('error' in loaded) throw loaded.error;
+  const View = loaded.component;
+  return <View {...props} />;
 }
 
 function SlotPlaceholder({ componentKey }: { readonly componentKey: string }): ReactNode {

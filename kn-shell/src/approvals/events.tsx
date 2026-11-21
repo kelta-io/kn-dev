@@ -9,8 +9,8 @@
 //   becoming visible if a frame came meanwhile).
 // A `resync` of either collection may hide a matching frame: it reloads through the same bound.
 // The record's own events reload it as on any record page (spec p2/02 S2).
-import { type ApprovalState, approvalState } from '@kn/blocks';
-import { recordKeys, useApi, useRecord } from '@kn/sdk/react';
+import { type ApprovalState, approvalState, useDetailRecord } from '@kn/blocks';
+import { recordKeys, useApi } from '@kn/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { type CollectionFrames, useCollectionFrames } from '../realtime/provider.tsx';
@@ -107,7 +107,7 @@ function Following({
  * `meta.approval` holds nothing.
  */
 export function ApprovalEvents({ collection, id }: { readonly collection: string; readonly id: string }): ReactNode {
-  const record = useRecord(collection, id);
+  const { record } = useDetailRecord(collection, id);
   const state = record.data === undefined ? null : approvalState(record.data.record);
   return state === null ? null : <Following collection={collection} id={id} state={state} />;
 }

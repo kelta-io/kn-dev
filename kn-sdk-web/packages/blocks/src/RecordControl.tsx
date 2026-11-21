@@ -1,8 +1,10 @@
 import { type CollectionSchemaField, fieldValue } from '@kn/sdk';
 import { cn, ErrorMessage, useT } from '@kn/ui';
 import { type ReactNode, useContext } from 'react';
+import { useBlocks } from './context.tsx';
 import { FieldValue } from './FieldValue.tsx';
-import { fieldLabel } from './fields.ts';
+import { fieldLabel, fieldVisibility } from './fields.ts';
+import { referenceOf } from './hooks.ts';
 import { RecordFormContext, spanClass } from './record-page.tsx';
 
 export interface RecordControlProps {
@@ -37,6 +39,8 @@ export function RecordControl({
 }: RecordControlProps): ReactNode {
   const t = useT();
   const form = useContext(RecordFormContext);
+  const { permissions } = useBlocks();
+  if (form && fieldVisibility(permissions, form.schema.name, name) === 'HIDDEN') return null;
   const field = form?.visible.find((candidate) => candidate.name === name);
   if (form === null || field === undefined) {
     return form?.schema.fields.some((candidate) => candidate.name === name) === true ? null : (
@@ -64,7 +68,12 @@ export function RecordControl({
     <dl data-testid={id} className={cn('m-0 flex min-w-0 flex-col gap-1', spanClass(span))}>
       <dt className="font-medium text-muted-fg text-xs">{fieldLabel(shown)}</dt>
       <dd className="m-0 min-w-0 text-fg">
-        <FieldValue field={shown} value={fieldValue(form.record, name)} attributes={form.record.attributes} />
+        <FieldValue
+          field={shown}
+          value={fieldValue(form.record, name)}
+          reference={referenceOf(form.references, shown, form.record)}
+          attributes={form.record.attributes}
+        />
       </dd>
     </dl>
   );

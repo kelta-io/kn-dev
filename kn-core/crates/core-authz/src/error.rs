@@ -353,6 +353,12 @@ pub async fn envelope(request: Request, next: Next) -> Response {
     let request_id = request.extensions().get::<RequestId>().cloned();
     let path = tenant_relative(request.uri().path()).to_owned();
     let mut response = next.run(request).await;
+    if response.status().is_client_error() || response.status().is_server_error() {
+        response
+            .headers_mut()
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("no-store"));
+    }
     let (Some(Answered(mut errors)), Some(request_id)) = (response.extensions_mut().remove::<Answered>(), request_id)
     else {
         return response;
@@ -377,6 +383,45 @@ where
 /// A `200`/`201` JSON:API document (`jsonapi` added).
 pub fn document(status: StatusCode, body: Value) -> Response {
     kn_jsonapi::render(status, &body).into_response()
+}
+
+/// A private, always-revalidated representation. Compute the validator only after authorization
+/// and projection, so a permission or configuration change cannot reuse a stale response.
+pub(crate) fn metadata_document(head: &core_settings::api::RequestHead, body: Value) -> Response {
+    use sha2::{Digest, Sha256};
+    let bytes = match serde_json::to_vec(&body) {
+        Ok(bytes) => bytes,
+        Err(error) => return ApiError::internal(&error).into_response(),
+    };
+    let tag = format!(
+        "\"{}\"",
+        Sha256::digest(&bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    let etag = match HeaderValue::from_str(&tag) {
+        Ok(etag) => etag,
+        Err(error) => return ApiError::internal(&error).into_response(),
+    };
+    let matches = head
+        .headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(|v| v == "*" || v.trim_start_matches("W/") == tag);
+    let mut response = if matches {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        document(StatusCode::OK, body)
+    };
+    let headers = response.headers_mut();
+    headers.insert(header::ETAG, etag);
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-cache"));
+    headers.append(header::VARY, HeaderValue::from_static("Authorization, Cookie"));
+    response
 }
 
 /// A plain JSON answer (the internal API only, which is not JSON:API).

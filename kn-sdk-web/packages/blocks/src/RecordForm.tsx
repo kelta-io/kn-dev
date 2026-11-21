@@ -8,14 +8,7 @@ import {
   type RecordWrite,
   recordWrite,
 } from '@kn/sdk';
-import {
-  type RecordWithEtag,
-  useCollectionDefinition,
-  useCreateRecord,
-  useRecord,
-  useUpdateRecord,
-  validationWarnings,
-} from '@kn/sdk/react';
+import { type RecordWithEtag, useCreateRecord, useUpdateRecord, validationWarnings } from '@kn/sdk/react';
 import { Button, ErrorMessage, Page, PageHeader, Skeleton, toast, useT, VisuallyHidden } from '@kn/ui';
 import { type ComponentType, type MouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
@@ -35,8 +28,9 @@ import {
   toControlValue,
   visibleFields,
 } from './fields.ts';
-import { useRenderers } from './hooks.ts';
+import { useReferenceLabels, useRenderers } from './hooks.ts';
 import { RecordConflictDialog } from './RecordConflictDialog.tsx';
+import { useDetailRecord } from './RecordDetail.tsx';
 import { RecordFormContext, RecordPageChildren, useRecordPage } from './record-page.tsx';
 
 /**
@@ -109,8 +103,7 @@ export interface RecordFormProps {
 export function RecordForm({ collection, id, routes, fieldControls, controls, sections }: RecordFormProps): ReactNode {
   const t = useT();
   const page = useRecordPage();
-  const schema = useCollectionDefinition(collection);
-  const record = useRecord(collection, id ?? '', { enabled: id !== undefined });
+  const { schema, record, include } = useDetailRecord(collection, id);
   const renderers = useRenderers();
   if (schema.isError || record.isError) {
     return (
@@ -141,6 +134,7 @@ export function RecordForm({ collection, id, routes, fieldControls, controls, se
       controls={controls}
       sections={sections}
       schema={schema.data}
+      include={include}
       loaded={id === undefined ? null : (record.data ?? null)}
       reload={async () => (await record.refetch()).data ?? null}
     />
@@ -160,6 +154,7 @@ interface BodyProps {
   readonly schema: CollectionSchema;
   /** The record being edited, with its `ETag`; null on create. */
   readonly loaded: RecordWithEtag | null;
+  readonly include: readonly string[];
   readonly reload: () => Promise<RecordWithEtag | null>;
 }
 
@@ -180,6 +175,7 @@ function RecordFormBody({
   sections,
   schema,
   loaded,
+  include,
   reload,
 }: BodyProps): ReactNode {
   const t = useT();
@@ -192,6 +188,8 @@ function RecordFormBody({
     () => visible.filter((field) => isEditable(field, schema, permissions, mode)),
     [visible, schema, permissions, mode],
   );
+  const records = useMemo(() => (loaded === null ? [] : [loaded.record]), [loaded]);
+  const references = useReferenceLabels(visible, records, loaded?.included, include);
   const valuesOf = (current: RecordWithEtag | null): FormValues =>
     Object.fromEntries(
       fields.map((field) => [
@@ -520,7 +518,7 @@ function RecordFormBody({
       ) : null}
       <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-4">
         <RecordFormContext.Provider
-          value={{ schema, visible, editable: fields, record: loaded?.record ?? null, control }}
+          value={{ schema, visible, editable: fields, record: loaded?.record ?? null, references, control }}
         >
           <RecordPageChildren>
             {sections === undefined ? (

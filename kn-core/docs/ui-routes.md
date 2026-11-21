@@ -62,7 +62,8 @@ fields are in [`system-collections.md`](system-collections.md) (generated); thei
 
 Spec p2/09a: the shell's boot reads its route table here, and a member's table holds no setup
 route, so the shell never loads the setup bundle for them. A JSON:API document (kn-protocol
-`ui-manifest.v1`, spec p2/40), `Cache-Control: no-store`:
+`ui-manifest.v1`, spec p2/40), with `Cache-Control: private, no-cache`. The server computes the
+ETag after authorization and returns `304` if the current representation matches `If-None-Match`.
 
 - `data`: the `ui-manifests` singleton, `id` the caller's user id, `links.self` the manifest.
   Its to-many relationships `routes` and `setupCategories` are always included; the route takes

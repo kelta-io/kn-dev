@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { RecordAction, RecordActionProps } from './context.tsx';
 import { RecordDetail } from './RecordDetail.tsx';
-import { createFakeServer } from './testing/fakeServer.ts';
+import { createFakeServer, jsonResponse } from './testing/fakeServer.ts';
 import { etagOfFixture, FIELD_TYPES, id, READINGS, resource, TASK_RECORDS, TASKS } from './testing/fixtures.ts';
 import { ROUTES, sampleServer } from './testing/harness.tsx';
 import { renderBlock } from './testing/render.tsx';
@@ -48,13 +48,13 @@ describe('RecordDetail', () => {
     expect(screen.getByTestId('inline-field-title')).toBeInTheDocument();
   });
 
-  it('uses the record id as the display value without a display field', async () => {
+  it('uses the collection label without a display field', async () => {
     const server = createFakeServer({
       collections: [{ schema: READINGS, records: [resource('readings', id(50), { value: 2.5 })] }],
       fieldTypes: FIELD_TYPES,
     });
     renderBlock(<RecordDetail collection="readings" id={id(50)} routes={ROUTES} />, { server });
-    expect(await screen.findByRole('heading', { level: 1, name: id(50) })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /readings/i })).toBeInTheDocument();
   });
 
   it('commits an inline edit of one field with If-Match on Enter and stays', async () => {
@@ -180,12 +180,34 @@ describe('RecordDetail', () => {
     expect(await screen.findByTestId('fallback-not-found-record')).toBeInTheDocument();
   });
 
+  it('uses an included target for its link without looking up the target or its schema', async () => {
+    const server = sampleServer({
+      intercept: (request) => {
+        if (
+          request.path !== `/api/tasks/${id(1)}` ||
+          !request.url.searchParams.get('include')?.split(',').includes('owner')
+        )
+          return undefined;
+        return jsonResponse(200, {
+          data: TASK_RECORDS[0],
+          included: [{ ...resource('people', id(101), { name: 'Sam Rivera' }), meta: { displayLabel: 'Sam Rivera' } }],
+        });
+      },
+    });
+    renderBlock(<RecordDetail collection="tasks" id={id(1)} routes={ROUTES} />, { server });
+    expect(await within(await screen.findByTestId('inline-field-owner')).findByText('Sam Rivera')).toBeInTheDocument();
+    expect(server.requests.map((request) => request.path)).not.toContain('/api/people');
+    expect(server.requests.map((request) => request.path)).not.toContain('/api/collection-definitions/people');
+  });
+
   it('shows a reference by its display value, linked when the shell gives record routes', async () => {
     const first = renderBlock(<RecordDetail collection="tasks" id={id(1)} routes={ROUTES} />, {
       recordRoute: (collection, recordId) => ({ route: 'app.record', params: { collection, id: recordId } }),
     });
-    // An inline-editable field shows its value in a button: the reference is plain text there.
-    expect(await within(await screen.findByTestId('inline-field-owner')).findByText('Sam Rivera')).toBeInTheDocument();
+    // The record link and the edit button are independently available.
+    expect(
+      await within(await screen.findByTestId('inline-field-owner')).findByRole('link', { name: 'Sam Rivera' }),
+    ).toBeInTheDocument();
     first.unmount();
 
     renderBlock(<RecordDetail collection="tasks" id={id(1)} routes={ROUTES} />, {

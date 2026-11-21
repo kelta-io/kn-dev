@@ -156,6 +156,20 @@ test('a 204 with content and a missing x-kn-caller fail', () => {
   assert.deepEqual(rules(result).sort(), ['caller', 'no-content'])
 })
 
+test('a 304 is valid only without a body', () => {
+  const empty = document((doc) => {
+    doc.paths['/api/widgets'].get.responses[304] = { description: 'Not modified.' }
+  })
+  assert.deepEqual(empty.failures, [])
+  const withBody = document((doc) => {
+    doc.paths['/api/widgets'].get.responses[304] = {
+      description: 'Not modified.',
+      ...json({ $ref: `${DOC}/collectionDocument` }),
+    }
+  })
+  assert.deepEqual(rules(withBody), ['no-content'])
+})
+
 test('a route outside /api is linted only with x-kn-jsonapi', () => {
   const plain = document((doc) => {
     doc.paths['/{slug}/token'] = { post: { responses: { 200: { description: 'x', content: { 'application/json': {} } } } } }

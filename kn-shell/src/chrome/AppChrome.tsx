@@ -50,7 +50,7 @@ export function AppChrome(): ReactNode {
   return (
     <div className="flex min-h-screen flex-col bg-bg text-fg">
       <SkipLinks navigation />
-      <header className="sticky top-0 z-20 flex min-h-12 items-center gap-3 border-border border-b bg-surface px-3 py-2 sm:px-4">
+      <header className="sticky top-0 z-20 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 md:flex-nowrap border-border border-b bg-surface px-3 py-2 sm:px-4">
         <Brand />
         {rows.length > 1 ? (
           <Menu
@@ -68,7 +68,11 @@ export function AppChrome(): ReactNode {
             }
           />
         ) : null}
-        <nav id="main-navigation" aria-label={t('shell.nav.objects')} className="min-w-0 flex-1">
+        <nav
+          id="main-navigation"
+          aria-label={t('shell.nav.objects')}
+          className="order-last min-w-0 basis-full md:order-none md:flex-1"
+        >
           <MenuItems items={items} area={area} layout="bar" />
         </nav>
         <CommandPalette items={items} />

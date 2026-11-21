@@ -153,6 +153,9 @@ expression: "serde_json::to_string_pretty(&sorted(recorded)).unwrap()"
         "links": {
           "self": "/tenant-a/api/users/admin"
         },
+        "meta": {
+          "displayLabel": "admin@tenant-a.example.com"
+        },
         "relationships": {
           "createdBy": {
             "data": null

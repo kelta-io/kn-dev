@@ -58,7 +58,7 @@ import {
   objectPermission,
   readableFields,
 } from '../fields.ts';
-import { useReferenceLabels, useRenderers } from '../hooks.ts';
+import { referenceOf, useReferenceLabels, useRenderers } from '../hooks.ts';
 import type { RecordListProps } from '../RecordList.tsx';
 import { useRecordPage } from '../record-page.tsx';
 import { SearchBox } from '../SearchBox.tsx';
@@ -574,6 +574,7 @@ export function RecordListViews({
             </p>
           ) : null}
           <RecordTable
+            collection={collection}
             label={label}
             shown={shown}
             records={records}
@@ -646,7 +647,7 @@ export function RecordListViews({
         aggregate?.status === 'ok'
           ? aggregate.groups.find((candidate) => groupKey(candidate.key[field.name]) === key)
           : undefined;
-      const target = typeof value === 'string' ? references.get(field.name)?.get(value) : undefined;
+      const target = referenceOf(references, field, record);
       const option = field.picklist?.values?.find((candidate) => candidate.value === key);
       found.push({
         key,

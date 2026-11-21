@@ -72,10 +72,16 @@ function reads(fake: ReturnType<typeof sampleServer>, path: string) {
   return fake.requests.filter((request) => request.path.startsWith(path));
 }
 
+async function openActivity() {
+  await userEvent.click(await screen.findByText('Activity', { selector: 'summary' }));
+}
+
 describe('the History tab', () => {
   it('has no tab, and skips the versions source, without tracking (R16, R22)', async () => {
     const fake = server([VERSIONS], history, false);
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    expect(reads(fake, '/api/activity-sources')).toHaveLength(0);
+    await openActivity();
     expect(await screen.findAllByTestId('activity-entry')).not.toHaveLength(0);
     expect(screen.queryByRole('tab', { name: 'History' })).not.toBeInTheDocument();
     expect(reads(fake, ROOT)).toHaveLength(0);
@@ -128,6 +134,7 @@ describe('the timeline', () => {
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
       server: server([VERSIONS], history),
     });
+    await openActivity();
     const link = await screen.findByRole('link', { name: 'Updated 1 field: title' });
     await user.click(link);
     expect(await screen.findByTestId('record-version-detail')).toHaveTextContent('Title 2');
@@ -137,6 +144,7 @@ describe('the timeline', () => {
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
       server: server([], () => undefined, false),
     });
+    await openActivity();
     const entries = await screen.findAllByTestId('activity-entry');
     expect(entries.map((entry) => entry.textContent).join(' ')).toMatch(/Created/);
   });
@@ -152,6 +160,7 @@ describe('the timeline', () => {
       return request.url.searchParams.get('page[number]') === '1' ? list(rows(0, 6), true) : list(rows(6, 2));
     });
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    await openActivity();
     await waitFor(() => expect(screen.getAllByTestId('activity-entry')).toHaveLength(5));
     await user.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(screen.getAllByTestId('activity-entry')).toHaveLength(6));
@@ -169,6 +178,7 @@ describe('the timeline', () => {
         : history(request),
     );
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    await openActivity();
     expect(await screen.findByText('Welcome')).toBeInTheDocument();
     const paths = fake.requests.map((request) => request.path);
     expect(paths.indexOf(`/api/tasks/${RECORD}`)).toBeLessThan(paths.indexOf('/api/notify/email-messages'));
@@ -202,6 +212,7 @@ describe('the timeline', () => {
       server: fake,
       messages: { 'core.activity.approvalDecision.REJECTED': 'Rejected at {step}' },
     });
+    await openActivity();
     const entry = (await screen.findByText('Rejected at Review')).closest('[data-testid="activity-entry"]');
     expect(entry).not.toBeNull();
     expect(entry).toHaveTextContent('Over budget');
@@ -214,12 +225,14 @@ describe('the timeline', () => {
     const silent = renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
       server: server([VERSIONS, MAIL], answer(403)),
     });
+    await openActivity();
     expect((await screen.findAllByTestId('activity-entry')).length).toBeGreaterThan(0);
     expect(screen.queryByText('Some activity could not be loaded.')).not.toBeInTheDocument();
     silent.unmount();
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, {
       server: server([VERSIONS, MAIL], answer(500)),
     });
+    await openActivity();
     expect(await screen.findByText('Some activity could not be loaded.')).toBeInTheDocument();
     expect((await screen.findAllByTestId('activity-entry')).length).toBeGreaterThan(0);
   });
@@ -228,6 +241,7 @@ describe('the timeline', () => {
     const user = userEvent.setup();
     const fake = server([VERSIONS], history);
     renderBlock(<RecordDetail collection="tasks" id={RECORD} routes={ROUTES} />, { server: fake });
+    await openActivity();
     await screen.findAllByTestId('activity-entry');
     const before = reads(fake, ROOT).length;
     await user.click(screen.getByRole('button', { name: /edit title/i }));

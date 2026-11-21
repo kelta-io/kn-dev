@@ -5,8 +5,8 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ReactNode, useContext, useMemo } from 'react';
 import { FieldValue } from './FieldValue.tsx';
 import { fieldLabel } from './fields.ts';
-import { RecordVersion, useUserLabels } from './RecordActivity.tsx';
 import { RecordContext } from './record-page.tsx';
+import { RecordVersion, useUserLabels } from './record-version.ts';
 
 const PAGE_SIZE = 20;
 

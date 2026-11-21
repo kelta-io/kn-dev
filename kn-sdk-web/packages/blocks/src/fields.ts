@@ -29,14 +29,18 @@ export function collectionLabel(schema: CollectionSchema): string {
   return schema.displayName ?? schema.name;
 }
 
-/** A record's display value: its display field's value, else its `id` (finding 20). */
+export function isRecordId(value: unknown): boolean {
+  return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
+}
+
+/** Prefer the display field, then the collection label when no human-readable value exists. */
 export function displayValue(record: JsonApiResource, schema: CollectionSchema | undefined): string {
   const field = schema?.displayField;
-  if (field === null || field === undefined) {
-    return record.id;
+  const value = field == null ? undefined : fieldValue(record, field);
+  if (value != null && value !== '' && !isRecordId(value)) {
+    return String(value);
   }
-  const value = fieldValue(record, field);
-  return value === null || value === undefined || value === '' ? record.id : String(value);
+  return schema === undefined ? 'Record' : collectionLabel(schema);
 }
 
 export interface ObjectPermission {

@@ -447,7 +447,10 @@ async fn failures_answer_a_static_422_and_open_no_breaker(pool: PgPoolOptions, c
 /// R5, C5: a before-delete hook keeps a record; its refusal has no `source`.
 #[sqlx::test(migrations = false)]
 async fn a_before_delete_hook_keeps_a_record(pool: PgPoolOptions, connect: PgConnectOptions) {
-    let f = Fixture::new(pool, connect, &[]).await;
+    // This test exercises the hook's verdict. Allow time for delete preparation and the guest
+    // to run on a loaded runner. The deadline itself is covered by the write-budget test below.
+    let settings = [("wasm.write.deadline-ms", "5000"), ("wasm.write.budget-ms", "10000")];
+    let f = Fixture::new(pool, connect, &settings).await;
     scratch(&f.h, "things").await;
     f.install_wasm(&Module::stub("stub-a", "things")).await;
     let kept = f.created("things", json!({"name": "keep"})).await;

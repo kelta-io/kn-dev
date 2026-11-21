@@ -518,7 +518,9 @@ components:
       required: false
       description: |
         Comma-separated served field names; `-` before a name sorts it descending (`sort=name,-createdAt`).
-        `id`, the audit fields and reference fields sort like other fields. A name the collection
+        `id`, the audit fields and reference fields sort like other fields. An authenticated list
+        may also sort by a field on a readable to-one target by naming `relationship.field`.
+        An absent or unreadable target row sorts last in either direction. A name the collection
         does not serve (a server-only field included) answers `400` `INVALID_QUERY` `Sort field
         does not exist in collection '<c>'`, `source.parameter` `sort`, `meta.field` the name.
       schema: { type: string }
@@ -741,6 +743,9 @@ components:
         meta:
           type: object
           properties:
+            displayLabel:
+              type: string
+              description: Display value of an included record, when its display attribute is present.
             formulaErrors:
               $ref: '../../schemas/metadata/formula-diagnostic.v1.schema.json#/$defs/errors'
             unavailableFields:
@@ -786,6 +791,13 @@ components:
           oneOf:
             - { $ref: '#/components/schemas/resource-identifier' }
             - { type: 'null' }
+        meta:
+          type: object
+          additionalProperties: true
+          properties:
+            label:
+              type: string
+              description: Display label provided by the relationship on a readable resource. It confers no access to the target.
     to-many-relationship:
       description: |
         A child collection's records whose reference field holds this record's id (spec p2/03 →

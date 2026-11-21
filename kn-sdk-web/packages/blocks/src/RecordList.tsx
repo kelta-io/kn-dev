@@ -35,6 +35,7 @@ import { rowLinkParams } from './list/links.ts';
 import { Pagination } from './list/Pagination.tsx';
 import { RecordListViews } from './list/RecordListViews.tsx';
 import { RecordTable } from './list/RecordTable.tsx';
+import { useRelatedListColumns } from './list/related-columns.ts';
 import { useRecordPage } from './record-page.tsx';
 import { SearchBox } from './SearchBox.tsx';
 import { isUserToken, type UserToken, withUser } from './userToken.ts';
@@ -96,7 +97,10 @@ export interface RecordListProps {
   readonly routes: RouteNames;
   /** The `h1`; default the collection's name. For two lists of one collection. */
   readonly title?: string | undefined;
-  /** Field names; default the display field, then up to seven others without the audit fields. */
+  /**
+   * Field names. Fixed lists also accept `relationship.field` for scalar columns.
+   * Defaults to the display field, then up to seven others without the audit fields.
+   */
   readonly columns?: readonly string[] | undefined;
   readonly filters?: readonly FilterSpec[] | undefined;
   readonly rowActions?: ReadonlyArray<'edit' | 'delete'> | undefined;
@@ -383,7 +387,17 @@ function RecordListBody({
   const canCreate = writable && allowed.canCreate && newRoute !== undefined;
   const canEdit = writable && allowed.canEdit && rowActions.includes('edit') && editRoute !== undefined;
   const canDelete = writable && allowed.canDelete && rowActions.includes('delete');
-  const shown = useMemo(() => listColumns(schema, permissions, columns), [schema, permissions, columns]);
+  const directColumns = useMemo(() => listColumns(schema, permissions, columns), [schema, permissions, columns]);
+  const { relatedColumns, include } = useRelatedListColumns(schema, permissions, columns);
+  const shown =
+    columns === undefined || relatedColumns.size === 0
+      ? directColumns
+      : columns.flatMap((name) => {
+          const related = relatedColumns.get(name);
+          return related === undefined
+            ? directColumns.filter((field) => field.name === name)
+            : [{ ...related.field, name }];
+        });
   const label = collectionLabel(schema);
   const linkParams = (record: JsonApiResource): Readonly<Record<string, string>> =>
     rowLinkParams(collection, record, rowParams);
@@ -415,6 +429,10 @@ function RecordListBody({
   const [sort, setSort] = useState<Sort | null>(() => parseSort(defaultSort));
   const [page, setPage] = useState(1);
   const [deleting, setDeleting] = useState<Deleting | null>(null);
+  const sortField =
+    sort === null
+      ? undefined
+      : (relatedColumns.get(sort.field)?.field ?? schema.fields.find((field) => field.name === sort.field));
 
   const query = useMemo<CollectionQuery>(() => {
     const filter: NonNullable<CollectionQuery['filter']> = {};
@@ -430,17 +448,15 @@ function RecordListBody({
     }
     return {
       filter,
-      ...(sort === null || !isSortable(schema.fields.find((field) => field.name === sort.field))
-        ? {}
-        : { sort: [sort.desc ? `-${sort.field}` : sort.field] }),
+      ...(sort === null || !isSortable(sortField) ? {} : { sort: [sort.desc ? `-${sort.field}` : sort.field] }),
       page: { number: page },
     };
-  }, [search, searchText, filters, filterState, filterText, fixed, sort, page, schema]);
+  }, [search, searchText, filters, filterState, filterText, fixed, sort, sortField, page, schema]);
 
-  const list = useRecords(collection, query, { keepPrevious: true });
+  const list = useRecords(collection, include.length > 0 ? { ...query, include } : query, { keepPrevious: true });
   const records = list.data?.data ?? [];
   const meta = list.data?.meta.page;
-  const references = useReferenceLabels(shown, records);
+  const references = useReferenceLabels(directColumns, records);
   const remove = useDeleteRecord(collection);
 
   // A page past the end (after a delete) moves back to the last page.
@@ -538,9 +554,12 @@ function RecordListBody({
         <div aria-busy={list.isFetching ? 'true' : undefined} className="flex flex-col gap-2">
           <div className="min-w-0">
             <RecordTable
+              collection={collection}
               label={label}
               shown={shown}
               records={records}
+              relatedColumns={relatedColumns}
+              included={list.data?.included}
               references={references}
               detailRoute={routes.detail}
               linkParams={linkParams}

@@ -95,6 +95,7 @@ export function useRecords<C extends string, const Q extends CollectionQuery<C> 
 
 export interface RecordWithEtag<C extends string = string, Q = unknown> {
   readonly record: HookRecord<C, Q>;
+  readonly included?: readonly RecordResource[];
   readonly etag: string | null;
   /** What `WARNING` validation rules reported on the write that answered this (spec p2/26 C1). */
   readonly warnings?: readonly ValidationWarning[];
@@ -125,7 +126,7 @@ export function useRecord<
 >(
   collection: C,
   id: string,
-  options: Q & { readonly enabled?: boolean } = {} as Q,
+  options: Q & { readonly enabled?: boolean; readonly staleTime?: number } = {} as Q,
 ): UseQueryResult<RecordWithEtag<C, Q>> {
   const client = useApi();
   return useQuery({
@@ -140,10 +141,15 @@ export function useRecord<
     ),
     queryFn: async ({ signal }) => {
       const response = await records(client, collection).get(id, { ...options, signal });
-      return { record: response.data as unknown as HookRecord<C, Q>, etag: response.etag };
+      return {
+        record: response.data as unknown as HookRecord<C, Q>,
+        etag: response.etag,
+        ...(response.document.included ? { included: response.document.included as readonly RecordResource[] } : {}),
+      };
     },
     retry: false,
     enabled: options.enabled ?? true,
+    staleTime: options.staleTime ?? 0,
   });
 }
 

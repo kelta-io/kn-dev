@@ -17,7 +17,7 @@ import { type DragEvent, type ReactNode, useEffect, useState } from 'react';
 import { RouteLink, type RouteParams } from '../context.tsx';
 import { FieldValue } from '../FieldValue.tsx';
 import { displayValue, fieldLabel } from '../fields.ts';
-import type { ReferenceLabels } from '../hooks.ts';
+import { type ReferenceLabels, referenceOf } from '../hooks.ts';
 import { type Aggregate, groupKey } from './query.ts';
 
 export interface KanbanBoardProps {
@@ -210,7 +210,7 @@ export function KanbanBoard({
                         </div>
                         {cardFields.map((field) => {
                           const value = fieldValue(record, field.name);
-                          const target = typeof value === 'string' ? references.get(field.name)?.get(value) : undefined;
+                          const target = referenceOf(references, field, record);
                           return (
                             <div key={field.name} className="flex gap-1 text-muted-fg text-xs">
                               <span>{fieldLabel(field)}</span>

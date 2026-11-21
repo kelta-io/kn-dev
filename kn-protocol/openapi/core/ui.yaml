@@ -55,14 +55,27 @@ paths:
       description: |
         The `ui-manifests` singleton (`id` = the caller's user id) with `routes` and
         `setupCategories` always included. Admits no query parameter: any one answers `400`.
-        `Cache-Control: no-store`. A missing or bad session is `401`; a caller without
+        `Cache-Control: private, no-cache`. A missing or bad session is `401`; a caller without
         `API_ACCESS` is `403` (as `/api/me/permissions`).
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
       responses:
+        '304':
+          description: The authenticated representation matches If-None-Match.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "private, no-cache" }
+            ETag:
+              schema: { type: string }
         '200':
           description: The manifest document.
           headers:
             Cache-Control:
-              schema: { type: string, const: no-store }
+              schema: { type: string, const: "private, no-cache" }
+            ETag:
+              schema: { type: string }
             X-Request-Id: { $ref: '../common/jsonapi.yaml#/components/headers/X-Request-Id' }
           content:
             application/vnd.api+json:

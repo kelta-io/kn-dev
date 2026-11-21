@@ -266,12 +266,12 @@ surface the author was entitled to place.
 ### Direct database updates
 
 A row changed by SQL with no event must still take effect. For the rows of this spec that holds
-because **nothing caches them**, so rule 3 has nothing to invalidate. Any slice that adds a cache over
-them breaks this spec.
+because the server reads these rows on each request. A private browser copy of the manifest must be
+revalidated against the freshly authorized representation before reuse.
 
 | Rows | Who holds them | A SQL change takes effect |
 |---|---|---|
-| `ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-slot-assignments`, `ui-themes`, `ui-messages` | Read in the manifest's or catalog's one `TenantTx`, per request, `no-store` | At the next read, on every pod |
+| `ui-routes`, `ui-setup-categories`, `ui-menus`, `ui-slot-assignments`, `ui-themes`, `ui-messages` | Read per request. The manifest requires private revalidation, and the catalog uses `no-store` | At the next read, on every pod |
 | `ui-views` | Read per render request, from the live row, after admission | At the next render, on every pod |
 | An open browser | The manifest in memory; a mounted view's definition | See below |
 
@@ -503,7 +503,7 @@ the six pages; `core.chrome.setup`, the host and the fallback frame; the seeded 
 | R7 | A non-admin's browser requests nothing under `/ui/setup/`, on every walk. | Craig, Q6; p2/09a C1 |
 | R8 | A setup block in an app view is refused on write, dropped from the manifest's routes on read, and refused by the shell at run time with no request. | p2/33 R20 |
 | R9 | A row changed by SQL with no event takes effect at the next read, on every pod, for every row in the first table of Direct database updates: render uses the live row, and W is correlation only. | Craig, 2026-11-06 |
-| R10 | No server-side cache holds those rows. The manifest, the catalog and render answer `no-store`. | rule 3; p2/09a |
+| R10 | No server-side cache holds those rows. The ordinary manifest requires private revalidation. The safe manifest, catalog and render answer `no-store`. | rule 3; p2/09a |
 | R11 | While the setup host is mounted, the shell re-reads the manifest every `ui.manifest.recheck-seconds`, socket up or down, and re-renders each mounted view. `ui.manifest.recheck-seconds` has a ceiling of 300. | ROADMAP "stamp guards against a missed event" |
 | R12 | A row that fails its schema, a wrong-typed `permissions` included, never fails a manifest, a catalog or a boot, and never opens: it is dropped and logged by name. | pitfall: a bootstrap failure on every tenant |
 | R13 | `kn config refresh` makes every pod reload a cached type wholesale, through `kn.config.reload` and each registry's handler only, for a tenant or `--platform`, closes view watches for a `ui-*` type, and advances `authz_revision` for an authorization input. | rule 3 |
