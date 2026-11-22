@@ -6175,10 +6175,10 @@
 - id: support.sla-escalation
   name: "SLA escalation sweep and escalation contacts"
   area: support
-  decision: later
-  decisionSource: draft
+  decision: port
+  decisionSource: reviewed
   why: "2 tenants; follows support.console"
-  target: { repo: kn-support, phase: null }
+  target: { repo: kn-support, phase: 6 }
   status: partial
   owns:
     - "table:mailbox_escalation"
@@ -6194,16 +6194,22 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › GET /api/support/mailboxes/{id}/escalation-contacts"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › POST /api/support/mailboxes/{id}/escalation-contacts"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (teardown) › DELETE /api/support/mailboxes/{id}/escalation-contacts/{contactId}"
+    - "kn-dev:acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts"
   notes: |
-    planned: slice p6/07
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
+    spec: specs/p6/07-support-sla-auto-reply.md (draft, 2026-11-22; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
+    mailbox's minutes; the kn-support.sla job fires the highest passed level per clock, claimed by a unique escalation row, and mails
+    the level's contacts through kn-notify.send (one delivery row per mail, retried); kn-notify's reserved tenant.appUrl for the link.
+    Reply templates are tenant records naming a message template; the kn-support.auto-reply job claims a decision per message before
+    it sends, vetoes as today, shadow mode on by default, and the report is a list view of the decisions.
 
 - id: support.auto-reply
   name: "Reply templates and auto-reply policy"
   area: support
-  decision: later
-  decisionSource: draft
+  decision: port
+  decisionSource: reviewed
   why: "2 tenants; follows support.console"
-  target: { repo: kn-support, phase: null }
+  target: { repo: kn-support, phase: 6 }
   status: partial
   owns:
     - "system-collection:mailbox-templates"
@@ -6215,9 +6221,15 @@
   docs: []
   tests:
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support/mailboxes (mailbox setup) › GET /api/support/mailboxes/{id}/auto-reply-report"
+    - "kn-dev:acceptance/tenant-modules/kn-support/sla-auto-reply.spec.ts"
   notes: |
     Shadow mode on by default; live auto-send needs shadow-mode=false and per-mailbox autoReplyEnabled. finding: no template-authoring UI.
-    planned: slice p6/07
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
+    spec: specs/p6/07-support-sla-auto-reply.md (draft, 2026-11-22; Craig decided Q1 no, Q2 yes, 2026-11-22: an auto-reply does not stop the first-response clock; escalation is email only until push): due times fixed at creation from the
+    mailbox's minutes; the kn-support.sla job fires the highest passed level per clock, claimed by a unique escalation row, and mails
+    the level's contacts through kn-notify.send (one delivery row per mail, retried); kn-notify's reserved tenant.appUrl for the link.
+    Reply templates are tenant records naming a message template; the kn-support.auto-reply job claims a decision per message before
+    it sends, vetoes as today, shadow mode on by default, and the report is a list view of the decisions.
 
 - id: campaigns.campaigns
   name: "Mass-email campaigns: create, schedule, send, stats"

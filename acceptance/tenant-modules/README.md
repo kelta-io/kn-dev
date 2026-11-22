@@ -7,7 +7,7 @@ reference stack (Guiding rule 1).
 | Folder | Module | Spec |
 |---|---|---|
 | `kn-alerting/` | kn-alerting: targets, watches, member watches, the watch cap, packaged rules, the pages; the ingest route, matching, dispatch, entitlement gating and the summary event | `specs/p6/01-alerting-watches.md`, `specs/p6/02-alerting-dispatch.md` |
-| `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md` |
+| `kn-support/` | kn-support: mailboxes, the inbound route (SES through SNS, the HMAC sender), the ledger and its dedupe, MIME parsing, the sanitizer, attachments and the raw copy, threading, the redrive job, the setup page; the console's direct actions (claim, assign, status, reply), replies through kn-notify, the console pages and the sandboxed mail body; SLA due times and escalation, reply templates and auto-reply | `specs/p6/05-support-inbound.md`, `specs/p6/06-support-console.md`, `specs/p6/07-support-sla-auto-reply.md` |
 
 Each case is declared with `forSlice('p6/NN')` (`support/slices.ts`) and skips until its slice is
 built. No gate list names this suite until spec p6/11.
@@ -69,6 +69,13 @@ They call the actions through `POST /api/module-action-calls`, read replies in M
 `BOUNCE` and `UNSUBSCRIBE` suppressions (deleted in `afterAll`), and edit the packaged
 `kn_support.reply` template for one case (restored after it).
 
+The SLA and auto-reply cases (spec p6/07 §6, `kn-support/sla-auto-reply.spec.ts`) pause the packaged
+schedules `kn-support-sla` and `kn-support-auto-reply` for the run and start job runs themselves.
+SLA mailboxes promise one and two minutes, so several cases wait for a due time to pass, and the
+file takes several minutes; each escalation case makes its own mailbox and contacts so Mailpit
+counts only its mail. The auto-reply cases post SES mail through the SNS fixture with every verdict
+`PASS`, and create their own message templates (deleted in `afterAll`).
+
 A suite never imports another suite's Playwright files (two `@playwright/test` instances break
 the run), so `support/api.ts` and `support/browser.ts` are lean copies of acceptance/modules'.
 Only framework-free files of other folders are imported: the module fixture, the run secrets and
@@ -88,3 +95,4 @@ reads this table as `kn-dev:acceptance/tenant-modules/<test>`.
 | `kn-support/mailboxes.spec.ts` | `support.mailbox-admin` |
 | `kn-support/inbound.spec.ts` | `support.inbound-ingest` |
 | `kn-support/console.spec.ts` | `support.console` |
+| `kn-support/sla-auto-reply.spec.ts` | `support.sla-escalation`, `support.auto-reply` |
