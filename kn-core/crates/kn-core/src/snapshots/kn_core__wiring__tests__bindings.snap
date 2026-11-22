@@ -43,6 +43,7 @@ connected-apps validator reference-guard
 connected-apps pre-store connected-app-principal
 connected-apps delete-guard reference-guard
 connected-apps delete-guard connected-app-principal
+credential-types validator vault-type-rules
 credential-types validator reference-guard
 credential-types delete-guard reference-guard
 credentials access vault-consent

@@ -110,6 +110,9 @@ pub fn bound_to(kind: &Map<String, Value>, properties: &Value, egress: &[String]
     Ok(())
 }
 
+/// The regex backtrack limit of a packaged type's patterns.
+const BACKTRACK: usize = core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT;
+
 fn row_finding(detail: String, items: &Items, node: &NodeId, member: &str) -> Finding {
     let mut meta = Map::new();
     meta.insert("type".to_owned(), json!(node.kind));
@@ -124,7 +127,9 @@ fn row_finding(detail: String, items: &Items, node: &NodeId, member: &str) -> Fi
 
 /// The plan of a version's credential types and credentials (C22, C23, C25). Each packaged
 /// `credential-types` row is the module's (`owner`), a tenant type (`scopes`), keyed under the
-/// module's id, and has no test; each manifest `credentials[]` entry's `type` is a row of
+/// module's id, has no test and keeps the entry contract (kn-protocol
+/// `credential-type-schema.v1`: `meta.pointer` names the member at fault, a `format` outside
+/// `uri` and `hostname` among them, so the catalog never stores a type it cannot read); each manifest `credentials[]` entry's `type` is a row of
 /// `tenant_types` (the tenant catalog's `credential-types` rows, by key) or of the package; and an
 /// entry whose type binds its secret to no host gets the warning `CREDENTIAL_UNBOUND`.
 pub fn plan(
@@ -160,6 +165,25 @@ pub fn plan(
                 "testable",
                 format!("Credential type {} of a module has no test", node.key),
             );
+        }
+        for problem in core_vault::types::entry_findings(row, BACKTRACK) {
+            let member = problem
+                .pointer
+                .trim_start_matches('/')
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            let mut finding = row_finding(
+                format!("Credential type {}: {}", node.key, problem.detail),
+                items,
+                node,
+                &member,
+            );
+            if let Some(Value::Object(meta)) = finding.meta.as_mut() {
+                meta.insert("pointer".to_owned(), json!(problem.pointer));
+            }
+            out.blockers.push(finding);
         }
     }
     let declared = manifest.get("credentials").and_then(Value::as_array);
@@ -319,6 +343,25 @@ mod tests {
         absent.as_object_mut().unwrap().remove("testable");
         let planned = plan("acc-example", &json!({}), &items(&[absent]), &BTreeMap::new());
         assert_eq!(planned.blockers, []);
+    }
+
+    /// C22: a packaged type outside the entry contract (a `format` the vault does not support)
+    /// is refused at the plan, at the member's pointer, naming the format.
+    #[test]
+    fn a_packaged_type_with_an_unsupported_format_is_refused() {
+        let mut bad = api_key("acc-example-api-key");
+        bad["propertiesSchema"]["properties"]["region"]["format"] = json!("date-time");
+        let planned = plan("acc-example", &json!({}), &items(&[bad]), &BTreeMap::new());
+        assert_eq!(
+            blockers(&planned),
+            [("MODULE_CREDENTIAL_TYPE_INVALID", "propertiesSchema".to_owned())]
+        );
+        let meta = planned.blockers[0].meta.clone().unwrap();
+        assert_eq!(meta["pointer"], json!("/propertiesSchema/properties/region/format"));
+        assert!(
+            planned.blockers[0].detail.contains("\"date-time\" is not supported"),
+            "{planned:?}"
+        );
     }
 
     /// C23.

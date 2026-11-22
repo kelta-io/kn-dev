@@ -279,7 +279,10 @@ impl CredentialTypes {
                         by_key.insert(entry.key.clone(), entry);
                     }
                 }
-                Err(more) => problems.extend(more),
+                Err(more) => {
+                    let key = record.get("key").and_then(Value::as_str).unwrap_or_default();
+                    problems.extend(more.into_iter().map(|p| format!("credential type {key}: {}", p.detail)));
+                }
             }
         }
         if problems.is_empty() {
@@ -300,16 +303,43 @@ impl CredentialTypes {
     }
 }
 
+/// One problem of a `credential-types` record against the entry contract: the JSON pointer of
+/// the member at fault below the record (`/propertiesSchema/properties/since/format`) and what is
+/// wrong. A schema value is not secret, so the detail may name it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EntryProblem {
+    /// The pointer below the record, made of RFC 6901 tokens.
+    pub pointer: String,
+    /// What is wrong, the part of the schema first (`propertiesSchema: member since: …`).
+    pub detail: String,
+}
+
 /// The problems of one `credential-types` record against the entry contract (C1 and kn-protocol
 /// `credential-type-schema.v1`), one line each, naming the key.
 pub fn entry_problems(record: &Map<String, Value>, backtrack_limit: usize) -> Vec<String> {
+    let key = record.get("key").and_then(Value::as_str).unwrap_or_default();
+    entry_findings(record, backtrack_limit)
+        .into_iter()
+        .map(|p| format!("credential type {key}: {}", p.detail))
+        .collect()
+}
+
+/// The problems of one `credential-types` record against the entry contract, each at its
+/// pointer: what a write of the record (a package apply, a module install's plan) refuses, so a
+/// type the catalog cannot read is never stored.
+pub fn entry_findings(record: &Map<String, Value>, backtrack_limit: usize) -> Vec<EntryProblem> {
     entry(record, backtrack_limit).err().unwrap_or_default()
 }
 
-fn entry(record: &Map<String, Value>, backtrack_limit: usize) -> Result<CredentialType, Vec<String>> {
+fn entry(record: &Map<String, Value>, backtrack_limit: usize) -> Result<CredentialType, Vec<EntryProblem>> {
     let key = record.get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
     let mut problems = Vec::new();
-    let mut problem = |text: String| problems.push(format!("credential type {key}: {text}"));
+    let mut problem = |pointer: &str, detail: String| {
+        problems.push(EntryProblem {
+            pointer: pointer.to_owned(),
+            detail,
+        });
+    };
     let well_formed_key = !key.is_empty()
         && key.len() <= 100
         && key.starts_with(|c: char| c.is_ascii_lowercase())
@@ -317,7 +347,7 @@ fn entry(record: &Map<String, Value>, backtrack_limit: usize) -> Result<Credenti
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
     if !well_formed_key {
-        problem("key must match ^[a-z][a-z0-9-]*$ (at most 100)".into());
+        problem("/key", "key must match ^[a-z][a-z0-9-]*$ (at most 100)".into());
     }
     let owner = record
         .get("owner")
@@ -333,7 +363,7 @@ fn entry(record: &Map<String, Value>, backtrack_limit: usize) -> Result<Credenti
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         });
     if !well_formed_owner {
-        problem("owner must be core or module:<id>".into());
+        problem("/owner", "owner must be core or module:<id>".into());
     }
     let mut scopes = BTreeSet::new();
     match record.get("scopes").and_then(Value::as_array) {
@@ -341,25 +371,27 @@ fn entry(record: &Map<String, Value>, backtrack_limit: usize) -> Result<Credenti
             for item in items {
                 match item.as_str().and_then(Scope::parse) {
                     Some(scope) if scopes.insert(scope) => {}
-                    _ => problem("scopes holds tenant and platform at most once each".into()),
+                    _ => problem("/scopes", "scopes holds tenant and platform at most once each".into()),
                 }
             }
         }
-        _ => problem("scopes must be a non-empty array".into()),
+        _ => problem("/scopes", "scopes must be a non-empty array".into()),
     }
     let properties_schema = record.get("propertiesSchema").cloned().unwrap_or(Value::Null);
     let secret_schema = record.get("secretSchema").cloned().unwrap_or(Value::Null);
-    for text in schema_problems(&properties_schema, Part::Properties, backtrack_limit) {
-        problem(format!("propertiesSchema: {text}"));
-    }
-    for text in schema_problems(&secret_schema, Part::Secret, backtrack_limit) {
-        problem(format!("secretSchema: {text}"));
+    for (part, schema, name) in [
+        (Part::Properties, &properties_schema, "propertiesSchema"),
+        (Part::Secret, &secret_schema, "secretSchema"),
+    ] {
+        for (at, text) in schema_problems(schema, part, backtrack_limit) {
+            problem(&format!("/{name}{at}"), format!("{name}: {text}"));
+        }
     }
     let testable = match record.get("testable") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
         Some(_) => {
-            problem("testable must be a boolean".into());
+            problem("/testable", "testable must be a boolean".into());
             false
         }
     };
@@ -422,28 +454,41 @@ pub fn binding_set_change(installed: &Map<String, Value>, incoming: &Map<String,
     })
 }
 
-fn schema_problems(schema: &Value, part: Part, backtrack_limit: usize) -> Vec<String> {
-    let mut problems = Vec::new();
+/// An RFC 6901 token.
+fn token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
+/// A problem's pointer below the schema (`""` for the schema itself) and its text.
+type Problem = (String, String);
+
+fn schema_problems(schema: &Value, part: Part, backtrack_limit: usize) -> Vec<Problem> {
+    let mut problems: Vec<Problem> = Vec::new();
+    let mut problem = |at: &str, text: String| problems.push((at.to_owned(), text));
     let Some(object) = schema.as_object() else {
-        return vec!["must be an object".into()];
+        problem("", "must be an object".into());
+        return problems;
     };
     for keyword in object.keys() {
         if !["type", "additionalProperties", "required", "properties"].contains(&keyword.as_str()) {
-            problems.push(format!("keyword {keyword} is not allowed"));
+            problem(
+                &format!("/{}", token(keyword)),
+                format!("keyword {keyword} is not allowed"),
+            );
         }
     }
     if object.get("type") != Some(&Value::String("object".into())) {
-        problems.push("type must be object".into());
+        problem("/type", "type must be object".into());
     }
     if object.get("additionalProperties") != Some(&Value::Bool(false)) {
-        problems.push("additionalProperties must be false".into());
+        problem("/additionalProperties", "additionalProperties must be false".into());
     }
     let Some(members) = object.get("properties").and_then(Value::as_object) else {
-        problems.push("properties must be an object".into());
+        problem("/properties", "properties must be an object".into());
         return problems;
     };
     if members.is_empty() || members.len() > MAX_MEMBERS {
-        problems.push(format!("properties defines 1 to {MAX_MEMBERS} members"));
+        problem("/properties", format!("properties defines 1 to {MAX_MEMBERS} members"));
     }
     if let Some(required) = object.get("required") {
         let names: Option<Vec<&str>> = required.as_array().and_then(|a| a.iter().map(Value::as_str).collect());
@@ -451,82 +496,114 @@ fn schema_problems(schema: &Value, part: Part, backtrack_limit: usize) -> Vec<St
             Some(names) => {
                 let unique: BTreeSet<&str> = names.iter().copied().collect();
                 if unique.len() != names.len() || names.iter().any(|n| !members.contains_key(*n)) {
-                    problems.push("required names each defined member at most once".into());
+                    problem("/required", "required names each defined member at most once".into());
                 }
             }
-            None => problems.push("required must be an array of member names".into()),
+            None => problem("/required", "required must be an array of member names".into()),
         }
     }
     for (name, member) in members {
+        let at = format!("/properties/{}", token(name));
         let well_formed = name.len() <= 64
             && name.starts_with(|c: char| c.is_ascii_lowercase())
             && name.bytes().all(|b| b.is_ascii_alphanumeric());
         if !well_formed {
-            problems.push(format!("member {name}: the name must match ^[a-z][A-Za-z0-9]{{0,63}}$"));
+            problem(
+                &at,
+                format!("member {name}: the name must match ^[a-z][A-Za-z0-9]{{0,63}}$"),
+            );
         }
-        problems.extend(
-            member_problems(member, part, backtrack_limit)
-                .into_iter()
-                .map(|p| format!("member {name}: {p}")),
-        );
+        for (below, text) in member_problems(member, part, backtrack_limit) {
+            problem(&format!("{at}{below}"), format!("member {name}: {text}"));
+        }
     }
     problems
 }
 
-fn member_problems(member: &Value, part: Part, backtrack_limit: usize) -> Vec<String> {
+/// The formats a member may use: the two a binding is normalized by (C7).
+const MEMBER_FORMATS: [&str; 2] = ["uri", "hostname"];
+
+fn member_problems(member: &Value, part: Part, backtrack_limit: usize) -> Vec<Problem> {
+    let mut problems: Vec<Problem> = Vec::new();
+    let mut problem = |at: &str, text: String| problems.push((at.to_owned(), text));
     let Some(object) = member.as_object() else {
-        return vec!["must be an object".into()];
+        problem("", "must be an object".into());
+        return problems;
     };
-    let mut problems = Vec::new();
     for keyword in object.keys() {
         if !MEMBER_KEYWORDS.contains(&keyword.as_str()) {
-            problems.push(format!("keyword {keyword} is not allowed"));
+            problem(
+                &format!("/{}", token(keyword)),
+                format!("keyword {keyword} is not allowed"),
+            );
         }
     }
     if object.get("type") != Some(&Value::String("string".into())) {
-        problems.push("type must be string".into());
+        problem("/type", "type must be string".into());
     }
     if let Some(format) = object.get("format")
-        && !matches!(format.as_str(), Some("uri" | "hostname"))
+        && !format.as_str().is_some_and(|f| MEMBER_FORMATS.contains(&f))
     {
-        problems.push("format must be uri or hostname".into());
+        problem(
+            "/format",
+            format!(
+                "format {format} is not supported: a credential type's member uses {}",
+                MEMBER_FORMATS.join(" or ")
+            ),
+        );
     }
     for flag in ["writeOnly", BINDING] {
         if object.get(flag).is_some_and(|v| v != &Value::Bool(true)) {
-            problems.push(format!("{flag} is only true"));
+            problem(&format!("/{flag}"), format!("{flag} is only true"));
         }
     }
     match part {
         Part::Properties => {
             if object.contains_key("writeOnly") {
-                problems.push("a property is not writeOnly: a secret member belongs in secretSchema".into());
+                problem(
+                    "/writeOnly",
+                    "a property is not writeOnly: a secret member belongs in secretSchema".into(),
+                );
             }
         }
         Part::Secret => {
             if object.get("writeOnly") != Some(&Value::Bool(true)) {
-                problems.push("a secret member is writeOnly".into());
+                problem("/writeOnly", "a secret member is writeOnly".into());
             }
             if object.contains_key(BINDING) {
-                problems.push(format!("{BINDING} marks a property, never a secret member"));
+                problem(
+                    &format!("/{BINDING}"),
+                    format!("{BINDING} marks a property, never a secret member"),
+                );
             }
             if object.contains_key("default") {
-                problems.push("a secret member has no default".into());
+                problem("/default", "a secret member has no default".into());
             }
         }
     }
     // The JSON Schema rules themselves (lengths, the pattern compiles), as core-catalogs checks
-    // them; `default`, `writeOnly` and the binding annotation are not validation keywords.
+    // them; `default`, `writeOnly` and the binding annotation are not validation keywords. The
+    // format is checked above, so a refused one is named once.
     let rules: Map<String, Value> = object
         .iter()
         .filter(|(k, _)| !["default", "writeOnly"].contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let rules = Value::Object(rules);
-    problems.extend(json_schema::check_schema(&rules, backtrack_limit));
+    let checked: Map<String, Value> = rules
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(k, _)| k.as_str() != "format")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for text in json_schema::check_schema(&Value::Object(checked), backtrack_limit) {
+        problem("", text);
+    }
     if let Some(default) = object.get("default")
         && !json_schema::validate(&rules, default, backtrack_limit).is_empty()
     {
-        problems.push("default does not pass the member's own rules".into());
+        problem("/default", "default does not pass the member's own rules".into());
     }
     problems
 }

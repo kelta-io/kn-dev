@@ -296,6 +296,9 @@ pub const MAX_BYTES: &str = "vault.secret.max-bytes";
 const DEFAULT_MAX_BYTES: usize = 16_384;
 /// The constraint code of a type whose `scopes` lack the row's scope (C8).
 pub const CREDENTIAL_TYPE_NOT_ALLOWED: &str = "credentialTypeNotAllowed";
+/// The constraint code of a credential whose stored type the catalog cannot read (C1), and of a
+/// `credential-types` write outside the entry contract.
+pub const CREDENTIAL_TYPE_INVALID: &str = "credentialTypeInvalid";
 /// The `meta` member of a write that cleared the secret (C7).
 pub const SECRET_CLEARED: &str = "secretCleared";
 
@@ -309,10 +312,14 @@ pub const STORE_HOOK: &str = "vault-store";
 pub const DELETED_HOOK: &str = "vault-deleted";
 /// The delete guard of `credentials` that refuses a credential a tenant setting names (spec p3/15 C1).
 pub const CONNECTED_HOOK: &str = "vault-connected";
+/// The validator of `credential-types` (C1): every write keeps the entry contract.
+pub const TYPE_RULES_HOOK: &str = "vault-type-rules";
 
-/// Binds the vault's hooks on `credentials`: bind after the permission and consent hooks.
+/// Binds the vault's hooks on `credentials` and `credential-types`: bind after the permission and
+/// consent hooks.
 pub fn bind(builder: HooksBuilder, settings: &Settings) -> HooksBuilder {
     builder
+        .validator(CREDENTIAL_TYPES, TYPE_RULES_HOOK, Arc::new(TypeRules))
         .access(CREDENTIALS, CONSENT_HOOK, Arc::new(Consent(settings.clone())))
         .validator(CREDENTIALS, RULES_HOOK, Arc::new(Rules(settings.clone())))
         .effect(CREDENTIALS, STORE_HOOK, Arc::new(Store(settings.clone())))
@@ -362,7 +369,9 @@ fn backtrack(collection: &Collection) -> usize {
 }
 
 /// The type `key` names, read from the tenant's catalog in the write's transaction; `None` when
-/// the catalog has no such row (the reference guard answers that).
+/// the catalog has no such row (the reference guard answers that). A stored row the catalog
+/// cannot read (stored before its write was checked) is `400 credentialTypeInvalid` at
+/// `credentialType`, never a `500`: the problem is the type's, and the detail says so.
 async fn credential_type(
     context: &HookContext<'_>,
     tx: &mut Tx<'_, '_>,
@@ -377,8 +386,14 @@ async fn credential_type(
     let Some(row) = rows.first() else {
         return Ok(None);
     };
-    let types = CredentialTypes::from_records([row], backtrack(context.collection))
-        .map_err(|problems| WriteError::Internal(format!("credential type {key}: {}", problems.join("; "))))?;
+    let types = CredentialTypes::from_records([row], backtrack(context.collection)).map_err(|problems| {
+        tracing::warn!(credential_type = key, problems = %problems.join("; "), "a stored credential type breaks the entry contract");
+        WriteError::Validation(vec![FieldError::new(
+            "credentialType",
+            CREDENTIAL_TYPE_INVALID,
+            format!("Credential type '{key}' is not valid: {}", problems.join("; ")),
+        )])
+    })?;
     Ok(types.get(key).cloned())
 }
 
@@ -452,6 +467,49 @@ impl AccessHook for Consent {
             StoredRead::new(trigger(), collection.name(), "properties"),
             StoredRead::new(trigger(), collection.name(), "credentialType"),
         ]
+    }
+}
+
+/// Spec p3/05 C1: a `credential-types` row keeps the entry contract (kn-protocol
+/// `credential-type-schema.v1`) on every write, each problem at its pointer, so the catalog never
+/// holds a type a credential write cannot read.
+#[derive(Debug)]
+pub struct TypeRules;
+
+impl ValidatorHook for TypeRules {
+    fn validate<'a>(
+        &'a self,
+        context: HookContext<'a>,
+        _tx: &'a mut Tx<'_, '_>,
+        _before: Option<&'a Record>,
+        after: &'a Record,
+    ) -> BoxFuture<'a, Result<Vec<FieldError>, WriteError>> {
+        Box::pin(async move {
+            let limit = context
+                .collection
+                .field("propertiesSchema")
+                .map_or(core_model::registry::DEFAULT_REGEX_BACKTRACK_LIMIT, |f| {
+                    f.backtrack_limit()
+                });
+            Ok(core_vault::types::entry_findings(after, limit)
+                .into_iter()
+                .map(|problem| {
+                    FieldError::new(
+                        problem.pointer.trim_start_matches('/'),
+                        CREDENTIAL_TYPE_INVALID,
+                        problem.detail,
+                    )
+                })
+                .collect())
+        })
+    }
+
+    fn reads(&self, collection: &Collection) -> Vec<StoredRead> {
+        // An update checks the merged row.
+        ["key", "owner", "scopes", "propertiesSchema", "secretSchema", "testable"]
+            .into_iter()
+            .map(|field| StoredRead::new(Trigger::AnyUpdate, collection.name(), field))
+            .collect()
     }
 }
 
