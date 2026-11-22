@@ -737,10 +737,10 @@ impl EffectHook for Rules {
                     }
                     None => context.pipeline.create(tx, &request, tools, row).await?,
                 };
-                if let (Some(apply), Some(id)) = (apply, written.record.get("id").and_then(Value::as_str)) {
-                    if let Ok(id) = Uuid::parse_str(id) {
-                        apply.stored(NodeId::new(crate::flows::FLOW_TOOLS, &key), id);
-                    }
+                if let (Some(apply), Some(id)) = (apply, written.record.get("id").and_then(Value::as_str))
+                    && let Ok(id) = Uuid::parse_str(id)
+                {
+                    apply.stored(NodeId::new(crate::flows::FLOW_TOOLS, &key), id);
                 }
                 pending.extend(written.pending);
             }
