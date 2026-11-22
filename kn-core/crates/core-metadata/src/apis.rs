@@ -36,6 +36,7 @@ use uuid::Uuid;
 
 use crate::actor::PlatformWriter;
 use crate::error::{FieldError, WriteError};
+use crate::graph::NodeId;
 use crate::hooks::{EffectHook, HookContext, HooksBuilder, NormalizeHook, OwnershipCheck, Rows, StoredRead, Trigger, ValidatorHook};
 use crate::pipeline::Request;
 use crate::store::{Record, Tx, on_conn};
@@ -677,6 +678,17 @@ impl EffectHook for Rules {
                 .get(crate::flows::FLOW_TOOLS)
                 .ok_or_else(|| WriteError::Internal("no flow-tools collection".into()))?;
             let request = Request::platform(PlatformWriter::API_TOOLS, context.correlation_id, context.client);
+            // In a config apply, the derived rows' `api` reference resolves through the apply's key
+            // map (spec p2/31 R33), which learns of this item only after its step: tell it now.
+            let apply = context.pipeline.apply();
+            if let Some(apply) = apply {
+                let id = stored
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .ok_or_else(|| WriteError::Internal("an API without an id".into()))?;
+                apply.stored(NodeId::new(COLLECTION, api), id);
+            }
             let mut pending = Vec::new();
             // Removed operations first: a flow that names one refuses the whole write (`IN_USE`).
             let removed: Vec<(String, Uuid)> = have
@@ -687,6 +699,9 @@ impl EffectHook for Rules {
             for (key, id) in removed {
                 have.remove(&key);
                 let written = context.pipeline.delete(tx, &request, tools, id, true).await?;
+                if let Some(apply) = apply {
+                    apply.removed(crate::flows::FLOW_TOOLS, id);
+                }
                 pending.extend(written.pending);
             }
             for (key, mut row) in wanted {
@@ -702,6 +717,11 @@ impl EffectHook for Rules {
                     }
                     None => context.pipeline.create(tx, &request, tools, row).await?,
                 };
+                if let (Some(apply), Some(id)) = (apply, written.record.get("id").and_then(Value::as_str)) {
+                    if let Ok(id) = Uuid::parse_str(id) {
+                        apply.stored(NodeId::new(crate::flows::FLOW_TOOLS, &key), id);
+                    }
+                }
                 pending.extend(written.pending);
             }
             Ok(pending)

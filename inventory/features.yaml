@@ -2218,8 +2218,8 @@
 - id: core.flows.http-callout
   name: "HTTP callout and outbound message actions"
   area: core.flows
-  decision: later
-  decisionSource: draft
+  decision: drop
+  decisionSource: reviewed
   why: "1 active step in 1 tenant"
   target: { repo: kn-core, phase: null }
   status: complete
@@ -2233,7 +2233,8 @@
   notes: |
     finding: zero e2e coverage of HTTP callout (ROADMAP gap list); every remote call needs an enforced timeout in Kelta Next.
     planned: platform/ — HTTP callout and outbound message against WireMock
-    merged: spec p6/10 C19 does the HTTP callout as a one-operation API; drop when p6/10 is built.
+    merged: spec p6/10 C19 does the HTTP callout as a one-operation API.
+    dropped: done by p6/10 (an API with one operation).
 
 - id: core.flows.publish-event
   name: "Publish-event action (external event topics)"
@@ -6850,6 +6851,7 @@
   notes: |
     `api_call_idempotency` backs JdbcIdempotencyStore for CALL_API; API operations become `flow-tools` entries in Kelta Next.
     spec: specs/p6/10-api-operations.md (apis, egress-hosts, the api-operation tool; no replay cache, C9).
+    built: slice p6/10 (kn-core apis, egress-hosts and the api tools; core-vault api-key, basic-auth, bearer-token and flows.api-operation; kn-egress secret query pairs). Status turns green at slice 11's gate.
 
 - id: external-data.storage-adapters
   name: "External REST / JDBC storage adapters"

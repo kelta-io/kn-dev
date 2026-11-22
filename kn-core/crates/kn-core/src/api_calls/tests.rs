@@ -264,3 +264,33 @@ fn get_sends_no_key() {
     assert!(sends_key("PATCH", false));
     assert!(sends_key("GET", true));
 }
+
+// --- Through the core process (bodies in `authz_it::apis::bodies`) ---
+
+mod process {
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+
+    use crate::authz_it::apis::bodies;
+
+    macro_rules! through_the_process {
+        ($($name:ident),* $(,)?) => {$(
+            #[sqlx::test(migrations = false)]
+            async fn $name(pool: PgPoolOptions, connect: PgConnectOptions) {
+                bodies::$name(pool, connect).await;
+            }
+        )*};
+    }
+
+    through_the_process!(
+        private_addresses_stay_blocked_under_an_approved_host,
+        net_egress_allowed_hosts_do_not_open_api_calls,
+        the_host_is_checked_again_at_call_time,
+        credential_is_read_per_call_and_dropped,
+        outer_timer_fires_when_egress_hangs,
+        the_url_is_in_no_log_span_or_error,
+        over_budget_defers_without_an_attempt,
+        too_many_deferrals_fail_budget_exceeded,
+        a_deferral_spends_no_job_attempt,
+        a_crash_resume_sends_the_same_key,
+    );
+}

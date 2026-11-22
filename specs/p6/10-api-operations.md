@@ -1,6 +1,7 @@
 # P6.10 — API calls from flows: `apis`, approved hosts and the `api-operation` tool (security)
 
-> **Status:** ⚪ Draft, 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
+> **Status:** 🟡 Built 2026-11-22, waiting for Craig's review (security): one kn-dev PR, the
+> implementer session's; see "As built" below §6. ⚪ Drafted 2026-11-19. Craig approved the Phase 6 slice list and decided its Q1 on
 > 2026-11-19: of the tenants due to move, one uses API-call flow steps and none has an API spec, so
 > the call comes first and spec import ranks below it (`README.md` → Decisions). §5 holds this
 > slice's product questions. **Security slice**: the reviewer bot reviews this spec on its PR, and
@@ -287,6 +288,61 @@ Environment: support/api.ts and support/apis.ts (`API_STAND_IN_URL`, the stand-i
 | C13 | `kn_core::authz_it::apis::the_budget_holds_across_two_workers`, `kn_core::api_calls::tests::a_deferral_spends_no_job_attempt` | kn-core |
 | C16 | `kn_core::authz_it::apis::the_apis_view_needs_manage_workflows` | kn-core |
 | C1, C2 | the metadata-contract round trip for `apis` and `egress-hosts` | `acceptance/metadata-contract/` (by rule) |
+
+### As built (2026-11-22)
+
+What the code does where the text above leaves room or says otherwise. Each line is a design call
+made while building; the rules it touches are named.
+
+- **C2, C20: the stand-in's names.** A single-label name (`api-stand-in`) fails C2's host grammar
+  (at least two labels), so the stand-in's echo host is `api.stand-in.test` and the private one
+  `api-private.stand-in.test` (`.test` is RFC 6761's). The certificates (`github-stand-in/gen-certs.sh`),
+  the compose overlays and the acceptance defaults use them. The test CA's name constraint lists
+  both, so the CA bundle `compose/test-ca-bundle.test-only.pem` is rebuilt; the stand-in image is
+  pinned by digest, so the stacks take the new certificates once the image is re-pinned.
+- **C15: a PAT's delete of a host.** The text allows it. Every config delete on a PAT already asks
+  spec p2/31 R49's consent (core-authz `PatConsent`), and making one type the exception would be a
+  special case in a generic rule, so a PAT's delete of an `egress-hosts` item asks it too. Only
+  the add and the `host`/`port` change are new (`EgressHostConsent`); the plan step that adds a
+  host is destructive (core-config `plan::opens_egress`). Test
+  `authz_it::apis::a_pat_may_delete_a_host` checks the consent both ways.
+- **C5, C6: the deny list** is core-vault's `headers` (`DENIED_HEADERS`, `DENIED_HEADER_PREFIXES`,
+  `header_denied`), shared by the `apis` validator, the request builder and the `api-key` type's
+  `name` check (`422 headerNotAllowed` at `/name`). It also holds `Forwarded`.
+- **C6: `api-key`'s `in`** is a `pattern` (`^(header|query)$`), not an `enum`: the vault's member
+  keyword subset (spec p3/05) has no `enum`. A secret's 8-byte minimum counts characters
+  (`minLength`), which for the ASCII secrets APIs issue is the same.
+- **C6: where the capability lives.** The checks are core-vault's
+  `capabilities::flows_api_operation` (missing, wrong type, inactive, binding mismatch, no secret,
+  in that order); the read is kn-core's `vault::api_operation::Reader` (its own `TenantTx`, the
+  read window and `lastUsedAt`, refusals counted and never audited).
+- **C11: causes.** `Api.Unreachable` carries `no-address`, `connect` or `tls`;
+  `Api.DestinationBlocked` `not-approved` or `blocked`; `Api.InvalidResponse` `content-encoding`,
+  `media-type`, `not-utf8`, `not-json` or `header-value`; `Api.ResponseTooLarge` `too-large`;
+  `Api.BudgetExceeded` `budget`; `Api.CredentialUnavailable` the capability's reason (`missing`,
+  `inactive`, `no-secret`, `wrong-type`, `binding-mismatch`, `cannot-open`). kn-egress's own
+  timeout is `States.Timeout`, like the engine's outer timer.
+- **C7: the resolver.** The api tools' `kn-egress` client resolves through the process's resolver
+  seam (`Wiring.module_lookup`, the system's in production), without `NeverLocal`: the policy
+  (`apis.call.private-hosts` and `net.egress.denied-cidrs`) decides every address.
+- **C8: test locations.** The save rule's chain is `core_metadata::flows::tests::api_rows_read_the_timeout_chain`
+  (the flow save rules live there, not in `core_flows::validate`); the lease bound is
+  `core_flow_runs::engine::tests::lease_exceeds_the_largest_task_timeout` (the step job's timeout
+  is the flow engine's, not core-jobs').
+- **C13, C14: metrics and quotas.** The metrics are the OTel instruments `kn.api.calls` (label
+  `outcome`, with `deferred` besides the call outcomes) and `kn.api.call.duration` (seconds),
+  exported as `kn_api_calls_total` and `kn_api_call_duration_seconds`. `quota.apis` and
+  `quota.egress-hosts` allow the scopes platform, tier and tenant, as every quota does.
+- **§7: contracts.** Besides the two config type schemas, kn-protocol holds
+  `schemas/flows/api-operations.v1` (an operation), `api-tool-io.v1` (the derived row's input and
+  output) and its vectors. `/api/apis` and `/api/egress-hosts` are the generic config resources,
+  described by `schemas/config/types/*`: no per-type OpenAPI file.
+- **§6: DB tests through the process.** `kn_core::api_calls::tests::process::*` run the
+  `authz_it::apis::bodies` cases: a local HTTPS API on the test certificate's `stand-in.test`,
+  reached through the resolver seam. A crash resume is a step job whose lease ran out
+  (`a_crash_resume_sends_the_same_key`). The two "second pod" tests start a second core process
+  on the same database and NATS; approvals are never held in memory, so the removed-host case
+  deletes the row behind both pods.
 
 ## 7. Contracts touched
 
