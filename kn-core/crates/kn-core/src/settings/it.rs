@@ -1024,6 +1024,7 @@ fn context<'a>(registry: &'a SystemCollectionRegistry, collection: &str, actor: 
         registry,
         emitter: &EMITTER,
         pipeline,
+        in_cascade: false,
     }
 }
 

@@ -960,6 +960,7 @@ impl Pipeline {
             emitter: &self.emitter,
             pipeline: self,
             admissions: request.admissions,
+            in_cascade: request.in_cascade,
         }
     }
 

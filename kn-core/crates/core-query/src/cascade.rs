@@ -388,7 +388,11 @@ async fn judged(
 }
 
 /// Runs the cascade of deleting `id` of `root`: what it deleted and cleared, as receipts to
-/// commit with the delete.
+/// commit with the delete. `served` completes each member as the engine's resolve serves it (its
+/// to-many relationships and authorization stamp), so the authority judges the collection the
+/// bundle holds: a member read bare, without its to-many relationships, matches no bundle entry
+/// and every decision on it would read as a bundle still converging.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     pipeline: &Pipeline,
     authority: Option<&dyn CascadeAuthority>,
@@ -397,11 +401,13 @@ pub async fn run(
     root: &Collection,
     id: Uuid,
     max: u64,
+    served: &(dyn Fn(&mut Collection) + Send + Sync),
 ) -> Result<Vec<PendingReceipt>, EngineError> {
     let mut users = referrers(pipeline, tx, root).await?;
     if users.is_empty() {
         return Ok(Vec::new());
     }
+    users.iter_mut().for_each(served);
     let api = request.actor.is_api_caller();
     let mut plan = match collect(tx, request, &users, root, id, max).await {
         Err(EngineError::CascadeTooLarge { id, limit, counts }) if api => {

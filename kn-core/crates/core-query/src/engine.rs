@@ -1244,6 +1244,25 @@ impl Engine {
         // a row outside the caller's scope (spec p2/25 C4).
         scoped_etag(&stored, conditions, if_match)
             .map_err(|e| write_error(collection, Write::Delete, &none, Some(raw), e))?;
+        // A member is served as `resolve` serves it: the same bundle's to-many relationships
+        // and stamp, which the cascade authority compares with the bundle's own entry.
+        let authorized = self
+            .authorized_metadata
+            .as_ref()
+            .map(|source| {
+                source
+                    .snapshot(tx.tenant())
+                    .ok_or_else(|| EngineError::Busy("authorization snapshot unavailable".into()))
+            })
+            .transpose()?;
+        let tenant = tx.tenant();
+        let member_served = |member: &mut Collection| {
+            member.to_many = match &authorized {
+                Some(snapshot) => snapshot.to_many(member.name()),
+                None => self.to_many(tenant, member.name()),
+            };
+            member.authorization_version = authorized.as_ref().map(|snapshot| snapshot.version);
+        };
         let mut pending = cascade::run(
             &self.pipeline,
             self.cascade.as_deref(),
@@ -1252,6 +1271,7 @@ impl Engine {
             collection,
             id,
             cascade_max,
+            &member_served,
         )
         .await?;
         let precondition = |stored: &Record| scoped_etag(stored, conditions, if_match);

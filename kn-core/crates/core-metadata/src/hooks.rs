@@ -115,6 +115,9 @@ pub struct HookContext<'a> {
     /// write implies through it, with their own hooks, versions and events (spec p1/07: a new
     /// user collection's audit fields, a deleted collection's fields).
     pub pipeline: &'a Pipeline,
+    /// The write is a delete of a cascade (`Request::in_cascade`): a record a `MASTER_DETAIL`
+    /// chain takes with the record the caller deletes, never the caller's own write.
+    pub in_cascade: bool,
 }
 
 /// What a write does, for an [`AccessHook`].

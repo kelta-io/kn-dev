@@ -1457,6 +1457,96 @@ async fn a_module_mirror_collection_is_written_only_by_its_module(pool: PgPoolOp
     );
 }
 
+/// Kn-dev spec p4/13 C2 and p6/05 R1: a cascade is no caller's write. The tenant admin deletes a
+/// master of a module's package, and its details in a collection `writableBy: module` (which the
+/// admin cannot write) go with it: `204`, never a clamp's `403` or a converging `503`.
+#[sqlx::test(migrations = false)]
+async fn a_master_delete_takes_its_module_written_details(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let f = Fixture::new(pool, connect, &[]).await;
+    let mut threads = collection_row("acc_casc_threads", "Threads");
+    threads["writableBy"] = json!("module");
+    let mailbox = json!({ "collectionId": "acc_casc_threads", "name": "mailbox", "fieldType": "MASTER_DETAIL",
+        "displayName": "Mailbox", "referenceCollectionId": "acc_casc_boxes", "inverseName": "threads" });
+    let version = f
+        .stored(&Version {
+            id: "acc-casc",
+            version: "1.0.0",
+            files: vec![
+                records(
+                    "collections",
+                    json!([collection_row("acc_casc_boxes", "Boxes"), threads]),
+                ),
+                records("fields", json!([mailbox])),
+                records("permissions", json!([permission_row("ACC_CASC__USE")])),
+            ],
+            permissions: json!({ "system": ["ACC_CASC__USE"], "objects": [
+                { "collection": "acc_casc_threads", "actions": ["read", "create", "edit", "delete"] }] }),
+        })
+        .await;
+    // The mark is an access attribute, so the plan asks for the admin's explicit allowance.
+    let applied = f.applied(&install_of(&version), true).await;
+    let install: Uuid = applied["data"]["relationships"]["tenantModule"]["data"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let row = f.settled(install).await;
+    assert_eq!(row.status, "active", "{row:?}");
+
+    let records_of = |name: &str| api_path(&f.h.b, name);
+    let body = json!({ "data": { "type": "acc_casc_boxes", "attributes": {} } });
+    let mut created = (StatusCode::SERVICE_UNAVAILABLE, Value::Null);
+    for _ in 0..100 {
+        created =
+            f.h.call(
+                Method::POST,
+                &records_of("acc_casc_boxes"),
+                &f.h.b,
+                Some(f.h.b.admin),
+                Some(body.clone()),
+            )
+            .await;
+        if created.0 != StatusCode::SERVICE_UNAVAILABLE {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(created.0, StatusCode::CREATED, "{}", created.1);
+    let boxed = resource_id(&created.1);
+    // The module's own row, written by its install's principal; the admin may not.
+    let mut body = create_body("acc_casc_threads", json!({}));
+    body["data"]["relationships"] = json!({ "mailbox": {"data": {"type": "acc_casc_boxes", "id": boxed}} });
+    let (status, answer) =
+        f.h.call(
+            Method::POST,
+            &records_of("acc_casc_threads"),
+            &f.h.b,
+            Some(row.principal),
+            Some(body),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    let thread = resource_id(&answer);
+    let thread_path = records_of(&format!("acc_casc_threads/{thread}"));
+    let (status, read) = f.h.get(&thread_path, &f.h.b, f.h.b.admin).await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    let (status, answer) = f.h.delete(&f.h.b, f.h.b.admin, "acc_casc_threads", &thread).await;
+    assert_eq!(
+        (status, code(&answer)),
+        (StatusCode::FORBIDDEN, "FORBIDDEN"),
+        "the admin deletes no thread itself: {answer}"
+    );
+
+    let (status, answer) = f.h.delete(&f.h.b, f.h.b.admin, "acc_casc_boxes", &boxed).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    let (status, read) = f.h.get(&thread_path, &f.h.b, f.h.b.admin).await;
+    assert_eq!(
+        status,
+        StatusCode::NOT_FOUND,
+        "the thread went with its mailbox: {read}"
+    );
+}
+
 /// Spec p2/25 R11 inside an apply (kn-dev spec p4/12 C4): a package collection may name a field of
 /// the same package as its owner field, though the collection's row is written first. The field is
 /// judged when its row is created, so one that is no lookup to `users` refuses the apply.
