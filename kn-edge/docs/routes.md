@@ -55,7 +55,7 @@ handler swaps the table (rule 3). The swap is atomic, and a lower `version` is i
 | `maxBodyBytes` | Overrides `edge.request.max-body-bytes`. |
 | `forwardCredentials` | `true`: `Authorization` and `Cookie` reach the upstream (only on `public`). |
 | `cors` | `edge` (default: the edge answers CORS) or `upstream` (the service does; its preflights are forwarded without a credential). |
-| `responseHeaders` | The response-header profile, default `api`. A profile value may hold four placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`) and `{isolatedUiOrigin}` (the isolated origin, or `'none'`); docs/operations.md → Response headers. |
+| `responseHeaders` | The response-header profile, default `api`. A profile value may hold five placeholders: `{issuerOrigin}` (the issuer base's origin), `{imageOrigins}` (the setting `edge.image-origins`), `{connectOrigins}` (the setting `edge.connect-origins`, kn-dev spec p6/04 C16), `{scriptHashes}` (filled per response from the upstream's `Kn-Script-Hashes`) and `{isolatedUiOrigin}` (the isolated origin, or `'none'`); docs/operations.md → Response headers. |
 
 ## Matching
 

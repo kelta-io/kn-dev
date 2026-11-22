@@ -1,0 +1,98 @@
+# kn-files' object store in the Phase 6 test stacks (kn-dev spec p6/04 C17; README design call 11:
+# real software, pinned, no internet): MinIO and a one-shot that prepares it. One definition, which
+# the Phase 6 test overlays include (compose.p6.test.yaml for `kn`, compose.split.p6.test.yaml for
+# the split stack).
+# TEST ONLY: no dev or install stack includes this file.
+#
+#   S3     http://minio:9000 on the stack's network: kn-files' `files.store.endpoint`. Published on
+#          127.0.0.1:${KN_DEV_MINIO_PORT:-9000} only, where the suite and a browser on this machine
+#          reach it as http://store.localhost:${KN_DEV_MINIO_PORT:-9000}, the
+#          `files.store.public-endpoint` upload and download links are signed for. `store.localhost`
+#          is its own site (registrable domain), apart from every platform origin
+#          (`localhost`, `app.localhost`, `auth.app.localhost`, `module-ui.localhost`), as C3's site
+#          check requires. Path-style (`files.store.path-style` true): MINIO_DOMAIN is unset.
+#   Bucket `kn-files`, made by `minio-init`.
+#   Key    `minio-init` adds the user `kn-files-test` with a policy limited to C3's: s3:PutObject,
+#          s3:GetObject and s3:DeleteObject on `kn-files/t/*`, and s3:ListBucket on the bucket with
+#          the condition s3:prefix `t/*`. No bucket-admin right. acceptance/gate/fixtures.sh with
+#          KN_PHASE=6 stores it as the platform credential `kn-files-store` (type
+#          `kn-files-s3-access-key`) and names it in `files.store.credential`. The root login and
+#          the key are local-only test literals, like compose.yaml's dev values; never put real data
+#          in this store.
+#   CORS   MinIO has no per-bucket CORS (it refuses PutBucketCors as not implemented), so the
+#          server's own CORS (MINIO_API_CORS_ALLOW_ORIGIN) admits the two shell origins of the test
+#          stacks, http://localhost:<port> (all-in-one) and http://app.localhost:<port> (split),
+#          and no other. It allows GET, PUT and HEAD among its methods, every request header (the
+#          upload link's Content-Type, x-amz-checksum-sha256 and If-None-Match, spec C8) and
+#          exposes ETag.
+#   Data   the volume `minio-data`: `docker compose down -v` empties it.
+#
+# Images: Chainguard's MinIO and MinIO client builds (the upstream `minio/minio` and `minio/mc`
+# images are no longer published), by digest: distribution.yaml `infrastructure.minio` and
+# `infrastructure.minio-init` from the first Phase 6 pin (`distribution.py pin --phase 6` reads
+# them from here). The server is RELEASE.2026-11-16T00-11-40Z, which verifies
+# x-amz-checksum-sha256 and honours If-None-Match on PutObject, as C3's self-test checks.
+x-kn-phase: 6
+
+services:
+  minio:
+    image: cgr.dev/chainguard/minio:latest@sha256:e9cf6b99c226e9539ed0f14b6f00e37b07da153c7ba1f4f8709c807574b471ec
+    command: [server, /data, --address, ":9000"]
+    environment:
+      MINIO_ROOT_USER: kn-dev-minio-root
+      MINIO_ROOT_PASSWORD: kn-dev-minio-root-test-only
+      MINIO_BROWSER: "off"
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:${KN_DEV_HTTP_PORT:-8080},http://app.localhost:${KN_DEV_HTTP_PORT:-8080}
+    volumes:
+      - minio-data:/data
+    ports:
+      - 127.0.0.1:${KN_DEV_MINIO_PORT:-9000}:9000
+    healthcheck:
+      # The image has no curl, wget or grep: bash's /dev/tcp asks MinIO's liveness path.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /minio/health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r _ code _ <&3 && [ "$$code" = 200 ]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+
+  # One shot: the bucket, the policy and the key, idempotent on a volume that already holds them.
+  # The stacks' `up --wait` waits for it to exit 0.
+  minio-init:
+    image: cgr.dev/chainguard/minio-client:latest@sha256:94433f625c8057d18c69675dbaa33da6e4864f084f9c44faf30d3eb8e3754e0b
+    entrypoint: [bash, -euo, pipefail, -c]
+    command:
+      - |
+        mc ready store
+        mc mb --ignore-existing "store/$$KN_FILES_BUCKET"
+        printf '%s' "{\"Version\":\"2012-10-17\",\"Statement\":[
+          {\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:GetObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:aws:s3:::$$KN_FILES_BUCKET/t/*\"]},
+          {\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\"],\"Resource\":[\"arn:aws:s3:::$$KN_FILES_BUCKET\"],\"Condition\":{\"StringLike\":{\"s3:prefix\":[\"t/*\"]}}}]}" \
+          >/tmp/kn-files-policy.json
+        mc admin policy create store kn-files-store /tmp/kn-files-policy.json
+        mc admin user add store "$$KN_FILES_ACCESS_KEY" "$$KN_FILES_SECRET_KEY"
+        info="$$(mc admin user info store "$$KN_FILES_ACCESS_KEY")"
+        if [[ "$$info" != *kn-files-store* ]]; then
+          mc admin policy attach store kn-files-store --user "$$KN_FILES_ACCESS_KEY"
+        fi
+        printf 'minio-init: bucket %s and key %s ready\n' "$$KN_FILES_BUCKET" "$$KN_FILES_ACCESS_KEY"
+    environment:
+      MC_CONFIG_DIR: /tmp/mc
+      # The alias `store`, with the root login above.
+      MC_HOST_store: http://kn-dev-minio-root:kn-dev-minio-root-test-only@minio:9000
+      KN_FILES_BUCKET: kn-files
+      KN_FILES_ACCESS_KEY: kn-files-test
+      KN_FILES_SECRET_KEY: kn-files-test-only-secret-0123456789
+    tmpfs: [/tmp]
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+volumes:
+  minio-data:

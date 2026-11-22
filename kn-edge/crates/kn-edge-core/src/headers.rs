@@ -9,13 +9,16 @@
 //! or `}` outside the [`PLACEHOLDERS`]. The edge checks the same rules again ([`check`]) and
 //! keeps the compiled default when a stored value breaks one.
 //!
-//! The placeholders (spec p2/09a → The CSP hash, X5; spec p2/05 D11):
+//! The placeholders (spec p2/09a → The CSP hash, X5; spec p2/05 D11; kn-dev spec p6/04 C16):
 //!
 //! - `{issuerOrigin}` is filled once per settings snapshot with the issuer base's origin.
 //! - `{imageOrigins}` is filled once per settings snapshot with the origins of the setting
 //!   `edge.image-origins`, space-separated ([`Fills`]). An empty list fills it with nothing, as
 //!   for `{scriptHashes}` below (`img-src 'self' data: {imageOrigins};` becomes
 //!   `img-src 'self' data:;`).
+//! - `{connectOrigins}` (kn-dev spec p6/04 C16) is filled the same way with the origins of the
+//!   setting `edge.connect-origins` (`connect-src 'self' {issuerOrigin} {connectOrigins};`), so
+//!   the shell may `fetch` a store's public origin, such as a presigned upload's.
 //! - `{scriptHashes}` is filled per response from the upstream's `Kn-Script-Hashes` header
 //!   ([`script_hashes`]): 1 to 8 tokens `'sha256-<43 base64 characters>='`, separated by single
 //!   spaces. An absent or broken header fills it with nothing, and the space before it goes too
@@ -44,12 +47,20 @@ pub const ISSUER_ORIGIN: &str = "{issuerOrigin}";
 pub const SCRIPT_HASHES: &str = "{scriptHashes}";
 /// The placeholder filled with the setting `edge.image-origins` (spec p2/05 D11).
 pub const IMAGE_ORIGINS: &str = "{imageOrigins}";
+/// The placeholder filled with the setting `edge.connect-origins` (kn-dev spec p6/04 C16).
+pub const CONNECT_ORIGINS: &str = "{connectOrigins}";
 /// The placeholder filled with the isolated origin, or `'none'` (kn-dev spec p4/14 C8).
 pub const ISOLATED_UI_ORIGIN: &str = "{isolatedUiOrigin}";
 /// The fill of [`ISOLATED_UI_ORIGIN`] while isolated UI is off, and in the edge's own replies.
 pub const NONE_SOURCE: &str = "'none'";
 /// Every placeholder a value may hold; any other `{` or `}` is refused.
-pub const PLACEHOLDERS: [&str; 4] = [ISSUER_ORIGIN, SCRIPT_HASHES, IMAGE_ORIGINS, ISOLATED_UI_ORIGIN];
+pub const PLACEHOLDERS: [&str; 5] = [
+    ISSUER_ORIGIN,
+    SCRIPT_HASHES,
+    IMAGE_ORIGINS,
+    CONNECT_ORIGINS,
+    ISOLATED_UI_ORIGIN,
+];
 /// The profile of the isolated host's answers (kn-dev spec p4/14 C6): while the effective
 /// `edge.response-headers` has none, isolated UI is off (C2).
 pub const ISOLATED_UI_PROFILE: &str = "isolated-ui";
@@ -74,17 +85,20 @@ pub struct Fills {
     pub issuer_origin: String,
     /// `{imageOrigins}`: the origins of `edge.image-origins`, space-separated; empty for none.
     pub image_origins: String,
+    /// `{connectOrigins}`: the origins of `edge.connect-origins`, space-separated; empty for none.
+    pub connect_origins: String,
     /// `{isolatedUiOrigin}`: the isolated origin, or `None` while isolated UI is off, which fills
     /// [`NONE_SOURCE`].
     pub isolated_ui_origin: Option<String>,
 }
 
 impl Fills {
-    /// `text` with `{issuerOrigin}` and `{imageOrigins}` filled, and `{isolatedUiOrigin}` filled
-    /// with `isolated` (never empty); `{scriptHashes}` is kept.
+    /// `text` with `{issuerOrigin}`, `{imageOrigins}` and `{connectOrigins}` filled, and
+    /// `{isolatedUiOrigin}` filled with `isolated` (never empty); `{scriptHashes}` is kept.
     fn fill(&self, text: &str, isolated: &str) -> String {
         let text = fill(text, ISSUER_ORIGIN, &self.issuer_origin);
         let text = fill(&text, IMAGE_ORIGINS, &self.image_origins);
+        let text = fill(&text, CONNECT_ORIGINS, &self.connect_origins);
         fill(&text, ISOLATED_UI_ORIGIN, isolated)
     }
 
@@ -100,8 +114,8 @@ impl Fills {
 /// The parsed profiles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profiles {
-    /// Each profile's headers for the edge's own replies: `{issuerOrigin}` and `{imageOrigins}`
-    /// filled, `{scriptHashes}` filled with nothing and `{isolatedUiOrigin}` with `'none'`.
+    /// Each profile's headers for the edge's own replies: `{issuerOrigin}`, `{imageOrigins}` and
+    /// `{connectOrigins}` filled, `{scriptHashes}` filled with nothing and `{isolatedUiOrigin}` with `'none'`.
     headers: BTreeMap<String, Vec<(HeaderName, HeaderValue)>>,
     /// Each profile's headers whose value an upstream's answer fills differently (it holds
     /// `{scriptHashes}` or `{isolatedUiOrigin}`), every placeholder but `{scriptHashes}` filled.
@@ -148,8 +162,8 @@ pub fn check(value: &Value) -> Vec<String> {
 }
 
 impl Profiles {
-    /// Parses the setting, filling `{issuerOrigin}`, `{imageOrigins}` and `{isolatedUiOrigin}`
-    /// from `fills`. A value holding `{scriptHashes}` or `{isolatedUiOrigin}` is also kept as a
+    /// Parses the setting, filling `{issuerOrigin}`, `{imageOrigins}`, `{connectOrigins}` and
+    /// `{isolatedUiOrigin}` from `fills`. A value holding `{scriptHashes}` or `{isolatedUiOrigin}` is also kept as a
     /// template for [`Profiles::upstream_templates`].
     pub fn parse(value: &Value, fills: &Fills) -> Result<Self, Vec<String>> {
         let problems = check(value);
@@ -347,6 +361,7 @@ mod tests {
         Fills {
             issuer_origin: "https://auth.example.test".into(),
             image_origins: String::new(),
+            connect_origins: String::new(),
             isolated_ui_origin: None,
         }
     }
@@ -606,6 +621,7 @@ mod tests {
         let fills = Fills {
             issuer_origin: "https://auth.example.test".into(),
             image_origins: "https://images.example.test https://tiles.example.test:8443".into(),
+            connect_origins: String::new(),
             isolated_ui_origin: None,
         };
         let profiles = Profiles::parse(&value, &fills).unwrap();
@@ -626,6 +642,58 @@ mod tests {
         assert_eq!(header(&profiles, "x-end"), "img-src 'self'");
         // A filled value is not a template: {scriptHashes} templates are unaffected.
         assert!(profiles.upstream_templates("shell").is_empty());
+    }
+
+    /// Kn-dev spec p6/04 C16: the seeded `shell` profile's `connect-src` lists
+    /// `edge.connect-origins` after the issuer, in edge replies and upstream answers alike; none
+    /// leaves today's `connect-src 'self' <issuer>;`.
+    #[test]
+    fn connect_origins_fill_the_shell_profile() {
+        assert!(PLACEHOLDERS.contains(&CONNECT_ORIGINS));
+        let fills = Fills {
+            connect_origins: "https://files.example.test https://store.example.test:9000".into(),
+            ..issuer_only()
+        };
+        let profiles = Profiles::parse(&seeded(), &fills).unwrap();
+        let listed =
+            "connect-src 'self' https://auth.example.test https://files.example.test https://store.example.test:9000";
+        let csp = header_of(profiles.headers("shell"), "content-security-policy");
+        assert_eq!(directive(&csp, "connect-src"), Some(listed));
+        let answer = upstream_edits(&profiles, "shell", &upstream(&hash('a')));
+        let csp = answer["content-security-policy"].to_str().unwrap();
+        assert_eq!(directive(csp, "connect-src"), Some(listed));
+        // No origins: the placeholder and the space before it go.
+        let profiles = Profiles::parse(&seeded(), &issuer_only()).unwrap();
+        let csp = header_of(profiles.headers("shell"), "content-security-policy");
+        assert_eq!(
+            directive(&csp, "connect-src"),
+            Some("connect-src 'self' https://auth.example.test")
+        );
+        // Only the exact spelling is a placeholder.
+        assert!(check(&json!({ "shell": { "Content-Security-Policy": "connect-src {connectOrigins}" }})).is_empty());
+        for text in [
+            "{connectorigins}",
+            "{connectOrigins",
+            "{{connectOrigins}}",
+            "{connect{imageOrigins}Origins}",
+        ] {
+            assert!(
+                !check(&json!({ "shell": { "Content-Security-Policy": text } })).is_empty(),
+                "{text}"
+            );
+        }
+        let schema = settings::definitions()
+            .into_iter()
+            .find(|d| d.key == settings::RESPONSE_HEADERS)
+            .unwrap()
+            .schema;
+        let pattern = schema
+            .pointer("/additionalProperties/additionalProperties/pattern")
+            .and_then(Value::as_str)
+            .unwrap();
+        let re = regex::Regex::new(pattern).unwrap();
+        assert!(re.is_match("connect-src 'self' {issuerOrigin} {connectOrigins}"));
+        assert!(!re.is_match("{connectorigins}"));
     }
 
     fn hash(c: char) -> String {
@@ -919,7 +987,7 @@ mod tests {
         let seeded = seeded();
         let shell = seeded["shell"]["Content-Security-Policy"].as_str().unwrap();
         assert!(
-            shell.contains("connect-src 'self' {issuerOrigin}; frame-src {isolatedUiOrigin};"),
+            shell.contains("connect-src 'self' {issuerOrigin} {connectOrigins}; frame-src {isolatedUiOrigin};"),
             "{shell}"
         );
         for origin in ["https://modules.example.test", "http://module-ui.localhost:8080"] {

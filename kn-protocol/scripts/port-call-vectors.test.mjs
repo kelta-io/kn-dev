@@ -138,3 +138,41 @@ test("the broker's limits are core's platform guard settings (C13)", () => {
   assert.deepEqual([bytes.schema.minimum, bytes.schema.maximum, bytes.default], [1024, 4194304, 262144])
   for (const s of [rate, bytes]) assert.deepEqual([s.allowedScopes, s.guard], [['platform'], true])
 })
+
+test('kn-files provides kn-files.attachments v1: six native operations, closed inputs, its names (kn-dev spec p6/04 C9)', () => {
+  const files = read('modules/kn-files/kn-module.json')
+  const [provided] = files.provides
+  assert.equal(files.provides.length, 1)
+  assert.deepEqual([provided.port, provided.version], ['kn-files.attachments', 1])
+  assert.deepEqual(provided.operations.map((o) => [o.op, o.runtime, o.timeoutMs]), ['create', 'complete', 'get', 'list', 'download-link', 'delete'].map((op) => [op, 'native', 10000]))
+  assert.equal(files.baseUrl, undefined, 'a native module has no base URL')
+  const port = read('schemas/ports/kn-files.attachments.v1.schema.json')
+  const portAjv = new Ajv2020({ strict: false })
+  addFormats(portAjv)
+  portAjv.addSchema(port)
+  const of = (name) => portAjv.getSchema(`${port.$id}#/$defs/${name}`)
+  for (const op of ['create', 'complete', 'get', 'list', 'downloadLink', 'delete']) assert.ok(of(`${op}Input`) && of(`${op}Output`), op)
+  const create = portAjv.getSchema(port.$id)
+  for (const example of port.examples) assert.ok(create(example), JSON.stringify(create.errors))
+  const good = port.examples[0]
+  for (const member of ['tenantId', 'caller', 'contentType', 'status', 'key']) assert.ok(!create({ ...good, [member]: 'x' }), `${member} is not an input member`)
+  assert.ok(!create({ ...good, sha256: good.sha256.toUpperCase() }), 'sha256 is lowercase hex')
+  const attachment = port.$defs.attachment.examples[0]
+  assert.ok(of('getOutput')(attachment))
+  assert.ok(!of('getOutput')({ ...attachment, key: 't/x/a/y' }), 'an attachment never carries its object key')
+  const upload = {
+    url: 'https://files.example.net/bucket/t/x/a/y?X-Amz-Signature=0',
+    method: 'PUT',
+    headers: { 'content-type': 'application/octet-stream', 'content-length': '812', 'x-amz-checksum-sha256': 'n4bQgYhMfWWaL+qgxVrQFaO/TxsrC4Is0V1sFbDwCgg=', 'if-none-match': '*' },
+    expiresAt: '2026-11-20T09:05:00Z',
+  }
+  const pending = { ...attachment, status: 'PENDING', contentType: null, storedAt: null }
+  assert.ok(of('createOutput')({ ...pending, upload }), JSON.stringify(of('createOutput').errors))
+  assert.ok(!of('createOutput')(pending), 'create answers its upload link')
+  assert.ok(of('listOutput')({ attachments: [attachment], next: null }))
+  assert.ok(!of('listOutput')({ attachments: [attachment] }), 'next is always said')
+  assert.ok(of('deleteOutput')({}))
+  assert.ok(!of('idInput')({ id: 'not-a-uuid' }))
+  assert.deepEqual(port.$defs.errorName.enum, ['Files.NotFound', 'Files.Forbidden', 'Files.Invalid', 'Files.TooLarge', 'Files.TypeNotAllowed', 'Files.LimitReached', 'Files.StorageFull', 'Files.NotUploaded', 'Files.Unavailable'])
+  for (const name of port.$defs.errorName.enum) assert.ok(answer({ error: { name } }), name)
+})

@@ -13568,7 +13568,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -13846,7 +13847,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -14052,7 +14054,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -14270,7 +14273,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -14553,7 +14557,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -15449,7 +15454,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -15663,7 +15669,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -15891,7 +15898,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -16107,7 +16115,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -16449,7 +16458,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -16753,7 +16763,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -18028,6 +18039,218 @@
         },
         {
           "audit": true,
+          "category": "files",
+          "description": "A caller asked for an upload link: the attachment row is PENDING. No name, link, object key or digest is in the entry.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File attached",
+          "lane": "ordinary",
+          "name": "files.attachment.created",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.created"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "An upload was completed: the bytes were checked and the attachment is STORED.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File stored",
+          "lane": "ordinary",
+          "name": "files.attachment.stored",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.stored"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "An attachment moved to DELETING (its object and row go once its upload link expired): by its caller, its parent's delete, a gone parent, an expired upload, a refused type or a changed object.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "enum": [
+                  "caller",
+                  "parent-deleted",
+                  "parent-gone",
+                  "expired",
+                  "type-refused",
+                  "mismatch"
+                ],
+                "type": "string"
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "displayName": "File deleted",
+          "lane": "ordinary",
+          "name": "files.attachment.deleted",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.deleted"
+        },
+        {
+          "audit": true,
+          "category": "files",
+          "description": "A download link of a STORED attachment was issued to the caller.",
+          "detailsSchema": {
+            "additionalProperties": false,
+            "properties": {
+              "collection": {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              "contentType": {
+                "maxLength": 255,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "record": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              "size": {
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "collection",
+              "record",
+              "size",
+              "contentType"
+            ],
+            "type": "object"
+          },
+          "displayName": "File download link issued",
+          "lane": "ordinary",
+          "name": "files.attachment.download-link-issued",
+          "payloadSchema": "audit-event.v1.schema.json",
+          "producers": [
+            "kn-files"
+          ],
+          "scope": "tenant",
+          "severity": "info",
+          "since": "p6/04",
+          "stream": "KN_AUDIT",
+          "subject": "kn.audit.<tenantId>.files.attachment.download-link-issued"
+        },
+        {
+          "audit": true,
           "category": "module",
           "description": "A module install's service principal and its service profile were created, with the consented grants (kn-dev spec p4/02 C16).",
           "detailsSchema": {
@@ -19023,7 +19246,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },
@@ -19243,7 +19467,8 @@
                       "config-git-push",
                       "module-version",
                       "tenant-module",
-                      "module-action"
+                      "module-action",
+                      "attachment"
                     ]
                   }
                 },

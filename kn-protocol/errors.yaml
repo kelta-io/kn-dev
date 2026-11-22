@@ -1592,6 +1592,106 @@ codes:
     detail: A removal reaches an item the plan's scope excludes
     since: p6/03
     description: "A scoped `full` plan (kn-dev spec p6/03 C18, a sandbox refresh) whose delete or replace would remove an item of an excluded type or setting key with its cascade. `meta.dependants` lists the excluded items as `{type, key}`. Nothing is written."
+  - code: ATTACHMENT_PARENT_NOT_EDITABLE
+    status: 403
+    title: Forbidden
+    detail: "You may read this record but not attach to or change its files"
+    since: p6/04
+    description: "kn-files' update routes (`POST /attachments`, `POST /attachments/{id}/completions`, `DELETE /attachments/{id}`; kn-dev spec p6/04 C6, C7) on a parent the caller can read but not update: core's record-access check answered `read` allowed and `update` refused. A parent the caller cannot read is `404 NOT_FOUND`, never this. The port answers it as `Files.Forbidden`."
+  - code: ATTACHMENT_TYPE_NOT_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This file type is not allowed"
+    source: pointer
+    since: p6/04
+    description: "(kn-dev spec p6/04 C10) At create, a `declaredType` outside the tenant's `files.allowed-types`, pointer `/data/attributes/declaredType`; nothing is written. At completion, the type sniffed from the first 8 KiB is outside the list: no pointer, `meta.sniffedType` the sniffed type, and the attachment becomes `DELETING` (reason `type-refused`). The port answers it as `Files.TypeNotAllowed`."
+  - code: ATTACHMENT_TOO_LARGE
+    status: 422
+    title: Unprocessable Content
+    detail: "The file is larger than the limit"
+    source: pointer
+    since: p6/04
+    description: "A create whose `size` is over the effective limit, `min(files.max-upload-bytes, files.max-upload-bytes-ceiling)` (kn-dev spec p6/04 C4). Pointer `/data/attributes/size`, `meta.limit` the effective limit in bytes. Nothing is written. The port answers it as `Files.TooLarge`."
+  - code: ATTACHMENT_LIMIT_REACHED
+    status: 422
+    title: Unprocessable Content
+    detail: "This record has the most attachments allowed"
+    since: p6/04
+    description: "A create on a parent whose `PENDING`, `STORED` and `DELETING` attachments already number `files.max-attachments-per-record` (kn-dev spec p6/04 Create step 6), counted under the tenant's attachment lock. `meta.limit` the setting. Nothing is written. The port answers it as `Files.LimitReached`."
+  - code: FILES_STORAGE_FULL
+    status: 422
+    title: Unprocessable Content
+    detail: "The tenant's file storage is full"
+    since: p6/04
+    description: "A create whose `size`, added to the tenant's bytes in every status, would pass `files.max-tenant-bytes` (kn-dev spec p6/04 C4, Create step 6). `meta.limit` the budget in bytes. Nothing is written. The port answers it as `Files.StorageFull`."
+  - code: ATTACHMENT_NOT_UPLOADED
+    status: 409
+    title: Conflict
+    detail: "The file has not been uploaded"
+    since: p6/04
+    description: "A completion whose object the store answers `404` for (kn-dev spec p6/04 → Complete step 2): the bytes never arrived. The attachment stays `PENDING` and may be completed once they do. The port answers it as `Files.NotUploaded`."
+  - code: ATTACHMENT_SIZE_MISMATCH
+    status: 409
+    title: Conflict
+    detail: "The uploaded file's size is not the declared size"
+    since: p6/04
+    description: "A completion whose stored object's size differs from `size` (kn-dev spec p6/04 → Complete step 2). The attachment becomes `DELETING` (reason `mismatch`). The port answers it as `Files.Invalid` with `cause` the code."
+  - code: ATTACHMENT_CHECKSUM_MISMATCH
+    status: 409
+    title: Conflict
+    detail: "The uploaded file's checksum is not the declared one"
+    since: p6/04
+    description: "A completion whose stored `x-amz-checksum-sha256` differs from `sha256` (kn-dev spec p6/04 → Complete step 2). The attachment becomes `DELETING` (reason `mismatch`). The port answers it as `Files.Invalid` with `cause` the code."
+  - code: ATTACHMENT_CHANGED
+    status: 409
+    title: Conflict
+    detail: "The uploaded file changed while it was checked"
+    since: p6/04
+    description: "A completion whose ranged read with `If-Match` of the checked `ETag` answered `412` (kn-dev spec p6/04 → Complete step 3): the object read is not the object checked. Nothing changes. The port answers it as `Files.Invalid` with `cause` the code."
+  - code: ATTACHMENT_NOT_STORED
+    status: 409
+    title: Conflict
+    detail: "The file is not stored yet"
+    since: p6/04
+    description: "A download link asked for an attachment that is not `STORED` (kn-dev spec p6/04 → Download). The port answers it as `Files.Invalid` with `cause` `ATTACHMENT_NOT_STORED`."
+  - code: FILES_STORE_UNAVAILABLE
+    status: 424
+    title: Failed Dependency
+    detail: "File storage is unavailable"
+    since: p6/04
+    description: "(kn-dev spec p6/04 C3, C13) The store is not configured, its credential cannot be read, its self-test has not passed, or a store call failed, timed out or answered anything but the expected status (a `403` included: never \"missing\"). Nothing changes. A `424`, as `TELEMETRY_UNAVAILABLE`, because a module route's `5xx` body never reaches the client (kn-dev spec p4/06 C16). The port answers it as `Files.Unavailable`."
+  - code: FILES_ACCESS_UNAVAILABLE
+    status: 424
+    title: Failed Dependency
+    detail: "Record access could not be checked"
+    since: p6/04
+    description: "Core's record-access check (`POST /internal/modules/record-access`, kn-dev spec p6/04 C6) timed out after `files.core.check-timeout-ms` or answered `5xx`. Never read as allowed; nothing changes. The port answers it as `Files.Unavailable`."
+  - code: FILES_STORE_SAME_SITE
+    status: 422
+    title: Unprocessable Content
+    detail: "The file store's public endpoint is on the platform's site"
+    source: pointer
+    since: p6/04
+    description: "A write of `files.store.public-endpoint` (or `files.store.endpoint` while the public endpoint is its default) whose registrable domain (Public Suffix List) equals that of `platform.public-base-url`, `platform.ui-base-url`, `edge.isolated-ui.origin` or the issuer base (kn-dev spec p6/04 C3): links must never serve a tenant's bytes from the app's site. Pointer `/data/attributes/value`. Nothing is written. A later change of one of those settings that makes the stored value same-site leaves kn-files not ready."
+  - code: FILES_STORE_UNSAFE
+    status: 422
+    title: Unprocessable Content
+    detail: "The file store failed its self-test"
+    since: p6/04
+    description: "A write of a `files.store.*` setting or of the store credential after which kn-files' self-test fails (kn-dev spec p6/04 C3): the store accepted a wrong `x-amz-checksum-sha256` or a second conditional `PUT`, its `HEAD` with checksum mode did not return the checksum, or a missing key did not answer `404`. Nothing is written."
+  - code: FILES_TYPE_NEVER_ALLOWED
+    status: 422
+    title: Unprocessable Content
+    detail: "This type can never be allowed for attachments"
+    source: pointer
+    since: p6/04
+    description: "A `files.allowed-types` value (the `x-kn-check` `attachment-media-types`, kn-dev spec p6/04 C10) with an entry that covers a never-allowed type: `text/html`, `application/xhtml+xml`, `image/svg+xml`, `text/xml`, `application/xml`, `text/javascript`, `application/javascript`, `text/css`, `application/x-msdownload`, `application/vnd.microsoft.portable-executable`, `application/x-executable`, `application/x-mach-binary` or `application/octet-stream`; so `*/*`, `text/*`, `image/*` and `application/*` too. One error per entry, pointer `/data/attributes/value/<index>`. Nothing is written."
+  - code: RECORD_ACCESS_REFUSED
+    status: 403
+    title: Forbidden
+    detail: "The call this assertion was made for may not ask this"
+    since: p6/04
+    description: "Core's `POST /internal/modules/record-access` (kn-dev spec p6/04 C6) for a valid assertion whose call kind may not ask the action: a `SYSTEM` caller, an `htu` path outside `/routes/`, `/ports/` and `/jobs/`, `exists` on a route or port assertion, or `read` or `update` on a job assertion. Plain JSON route; the module maps it to `404 NOT_FOUND` or `Files.NotFound`, never to allowed."
 constraints:
   - code: maxBytes
     since: p1/04
@@ -1905,7 +2005,10 @@ meta:
     description: The name of the rule on VALIDATION_RULE_FAILED and VALIDATION_RULE_ERROR.
   - key: limit
     since: p3/02
-    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`."
+    description: "The limit a `FLOW_LIMIT_EXCEEDED` (kn-dev spec p3/02 C12) or `FLOW_SIGNAL_BUFFER_FULL` (spec p3/08 C8) error is about. (kn-dev spec p4/01) The byte limit of `MODULE_STORAGE_FULL`. (kn-dev spec p6/04) The effective size limit of `ATTACHMENT_TOO_LARGE`, the per-record count of `ATTACHMENT_LIMIT_REACHED` and the tenant byte budget of `FILES_STORAGE_FULL`."
+  - key: sniffedType
+    since: p6/04
+    description: "The type kn-files sniffed from an upload's first 8 KiB, when it is outside `files.allowed-types` at completion (`ATTACHMENT_TYPE_NOT_ALLOWED`, kn-dev spec p6/04 C10)."
   - key: constraint
     since: p3/02
     description: "The constraint code of the tool input schema's failing keyword (`FLOW_PARAMETERS_INVALID`, kn-dev spec p3/02 C3). (kn-dev spec p4/01) The constraint code of a module manifest's violation (`INVALID_MANIFEST`). (kn-dev spec p4/06 C2) The check a `module-routes.json` entry fails (`INVALID_PACKAGE` `ROUTES`): a schema keyword's code, `notAllowed` (a `permission` on a `public` route), `unique` (a `key` used twice), `path` (a dot segment) or `ambiguous` (two routes a request could match with equal specificity)."

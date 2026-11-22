@@ -16,7 +16,7 @@ gate's `cases:` count changes. `../gate/env.sh kn-platform-modules` gives every 
 
 | File | Spec |
 |---|---|
-| `tests/files.spec.ts` | p6/04 draft: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (28 cases) |
+| `tests/files.spec.ts` | [p6/04](../../specs/p6/04-files-attachments.md) §6: kn-files attachments: create, presigned upload, complete, list, download link and delete; the parent's read and edit access; the tenant's size limit, allow-list and byte budget; cleanup on record and collection delete (28 cases) |
 | `tests/observability.spec.ts` | p5/17: the request log, the request detail and the logs; tenant isolation of every telemetry read; the backends' `424`; four browser cases (35 cases) |
 | `tests/metrics.spec.ts` | [p5/18](../../specs/p5/18-metrics-dashboards.md) §6: the metrics summary, series and endpoints over span metrics; tenant isolation of metric reads; the metrics store's `424`; the module's platform settings; five browser cases on the seeded dashboards (29 cases) |
 | `tests/tenant-relay.spec.ts` | [p5/12](../../specs/p5/12-tenant-mail-relay.md) §6: the relay settings and login, which relay carries a tenant's mail, its failure codes, the login test (19 cases) |
@@ -136,8 +136,21 @@ KN_PHASE=5 KN_SLICES=p5/14,p5/15 npx playwright test tests/mcp-config.spec.ts
 KN_PHASE=5 KN_SLICES=p5/13 MAILPIT_URL=http://localhost:8025 npx playwright test tests/suppression.spec.ts tests/ses-feedback.spec.ts
 npx playwright install chromium   # the CLI cases' sign-in browser
 KN_PHASE=5 KN_SLICES=p5/19 OIDC_ISSUER_BASE=http://localhost:8080/auth npx playwright test tests/cli.spec.ts
+KN_PHASE=6 KN_SLICES=p6/04 npx playwright test tests/files.spec.ts --workers=1
 npm run typecheck
 ```
+
+The kn-files cases (spec p6/04) run against a Phase 6 test stack (`compose.p6.test.yaml` or
+`compose.split.p6.test.yaml`, [`stacks.md`](../../.claude/docs/stacks.md)) whose store is MinIO
+(`compose/minio.yaml`), after `../gate/fixtures.sh` with `KN_PHASE=6` has written the
+`files.store.*` settings, the store's platform credential and tenant A's `kn-files-sweep` every
+minute. They read `API_BASE_URL` and `API_TOKEN` (tenant A's admin), `MEMBER_TOKEN` (a Standard User; the
+access cases skip without it), `TENANT_B_BASE_URL` / `TENANT_B_TOKEN` (the cross-tenant case) and
+`PLATFORM_BASE_URL` / `PLATFORM_TOKEN` (the ceiling, budget and link-lifetime cases change platform
+settings and restore them). The upload and download links go straight to the store's public
+endpoint, `http://store.localhost:9000` on this machine, so the runner must reach it. The file
+changes platform settings: run it alone (`--workers=1`). The cleanup cases wait up to 200 s each
+for the record-delete consumer or the sweep.
 
 ## Smoke probes (kn-dev spec p5/23 C10, C11)
 

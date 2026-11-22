@@ -1,0 +1,73 @@
+[package]
+name = "kn-files"
+description = "Kelta Next attachments: files on records, stored in an S3-compatible store behind presigned links."
+version = "1.0.0" # the module version in module/kn-module.json (kn-dev spec p6/04 C1)
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+license = "MIT"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+axum.features = ["http1", "http2", "json", "query", "tokio"]
+base64.workspace = true
+bytes.workspace = true
+clap.workspace = true
+clap.features = ["derive", "default"]
+core-modules.workspace = true
+futures.workspace = true
+hmac.workspace = true
+http.workspace = true
+jiff.workspace = true
+jiff.features = ["serde"]
+kn-audit.workspace = true
+kn-config.workspace = true
+kn-core.workspace = true
+kn-db.workspace = true
+kn-jsonapi.workspace = true
+kn-module.workspace = true
+kn-nats.workspace = true
+kn-outbox.workspace = true
+kn-service.workspace = true
+kn-settings.workspace = true
+kn-telemetry.workspace = true
+opentelemetry.workspace = true
+psl.workspace = true
+reqwest.workspace = true
+reqwest.features = ["json", "query", "rustls"]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+sqlx.features = ["macros", "migrate", "postgres", "runtime-tokio", "uuid"]
+thiserror.workspace = true
+tokio.workspace = true
+tokio.features = ["macros", "net", "rt-multi-thread", "sync", "time"]
+tokio-util.workspace = true
+tower.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+uuid.workspace = true
+uuid.features = ["serde", "v7"]
+
+[build-dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+kn-audit = { workspace = true, features = ["testing"] }
+kn-db = { workspace = true, features = ["testing"] }
+kn-jose.workspace = true
+kn-module = { workspace = true, features = ["testing"] }
+kn-nats = { workspace = true, features = ["testing"] }
+kn-outbox = { workspace = true, features = ["testing"] }
+kn-service = { workspace = true, features = ["testing"] }
+kn-settings = { workspace = true, features = ["testing"] }
+kn-conformance = { path = "../../../kn-sdk-rust/crates/kn-conformance" }
+tokio = { workspace = true, features = ["test-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tracing-subscriber.workspace = true
+tracing-subscriber.features = ["fmt", "std"]

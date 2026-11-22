@@ -9,6 +9,7 @@ kn-core/modules
 kn-core/schemas
 kn-edge/crates/kn-edge-core/fixtures/notify-routes.json
 kn-edge/crates/kn-edge-core/package
+kn-files/crates/kn-files/module
 kn-identity/crates/kn-identity-admin/tests/fixtures/modules/kn-notify
 kn-identity/crates/kn-identity/package
 kn-notify/crates/kn-notify/module

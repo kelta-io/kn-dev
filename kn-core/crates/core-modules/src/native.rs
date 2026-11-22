@@ -296,6 +296,12 @@ impl NativeClient {
         }
     }
 
+    /// The `module-call` rings this client signs with: kn-core's record-access check (kn-dev spec
+    /// p6/04 C6) verifies a forwarded assertion with their published keys.
+    pub fn rings(&self) -> &Rings {
+        &self.rings
+    }
+
     /// The addresses.
     pub fn addresses(&self) -> &NativeAddresses {
         &self.addresses

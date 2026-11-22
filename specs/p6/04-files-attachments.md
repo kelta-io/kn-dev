@@ -1,6 +1,6 @@
 # P6.04 — kn-files: attachments (security)
 
-> **Status:** ⚪ Draft, 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
+> **Status:** 🟡 Built, 2026-11-20: the code PR waits for Craig's review (security); §10 lists what it changed in this spec. Drafted 2026-11-19. Craig approved the Phase 6 slice list on 2026-11-19 and decided
 > its Q1 the same day: the tenants due to move use support mailboxes, so support (05–07) is built,
 > and it needs this slice first (`README.md` → Slices). **Security slice**: the reviewer bot
 > reviewed this spec on kelta-io/kn-dev#697, and §9 answers each finding. Its code PRs add
@@ -324,7 +324,7 @@ Black-box cases are `acceptance/platform-modules/tests/files.spec.ts › P6.04 k
 | C7, Q1 | `F › access › an editor who did not upload may delete` | black-box |
 | R3, C7 | `F › access › listing needs both filters` | black-box |
 | R14 | `F › access › another tenant's attachment is 404` | black-box |
-| C14 | `kn_files::api::it::a_profile_without_kn_files_use_is_403` (core's declared-permission check on every route) | kn-files integration |
+| C14 | `kn_files::package::tests::every_route_needs_kn_files_use` (each route declares the permission) and core's generic check `kn_core::modules_it::native_installs::without_kn_mcp_use_is_403` | kn-files, kn-core integration |
 | — | `F › access › anonymous is 401` | black-box |
 | R4, C4 | `F › limits › a file over the tenant's size limit is 422 ATTACHMENT_TOO_LARGE` | black-box |
 | C4 | `F › limits › the platform ceiling caps a larger tenant value` | black-box |
@@ -352,10 +352,10 @@ Black-box cases are `acceptance/platform-modules/tests/files.spec.ts › P6.04 k
 | C6 | `::the_principal_follows_the_call_kind` (route `caller.sub`; port `SERVICE` `caller.sub`, never the body's `tenantModule`) | kn-core |
 | C6 | `::refusals_are_403` (a `SYSTEM` caller, another path, `exists` on a route or port, `read` on a job) | kn-core |
 | C6 | `kn_module::call::tests::assertion_is_kept_redacted` | kn-sdk-rust |
-| C6 | `::missing_and_unreadable_answer_the_same` | kn-core |
-| C6 | `::update_is_the_patch_decision` (owner scope, row predicates, collection grant) | kn-core integration |
-| C6 | `::a_job_assertion_may_only_ask_exists` | kn-core |
-| C6 | `kn_files::access::tests::a_timeout_or_5xx_is_unavailable_never_allowed` | kn-files |
+| C6 | `kn_core::authz_it::record_access::missing_and_unreadable_answer_the_same` (and `exists` names no principal) | kn-core integration |
+| C6 | `kn_core::authz_it::record_access::update_is_the_patch_decision` (owner scope's row condition, reads open and scoped, and the collection grant, each beside the record route's own answer) | kn-core integration |
+| C6 | `kn_core::internal::record_access::tests::a_job_assertion_may_only_ask_exists` | kn-core |
+| C6 | `kn_files::core::tests::a_timeout_or_5xx_is_unavailable_never_allowed` | kn-files |
 | C3 | `kn_files::settings::tests::a_public_endpoint_on_the_platform_site_is_refused` (the registrable domain against every platform origin; rechecked when one changes) | kn-files |
 | C3, C8 | `kn_files::store::it::the_self_test_refuses_a_store_that_ignores_checksums_or_conditions` (a stand-in that accepts both) | kn-files integration |
 | C3 | `kn_files::store::s3::tests::a_403_is_an_error_never_missing` | kn-files |
@@ -473,3 +473,42 @@ Reviewer bot on kelta-io/kn-dev#697 (review of `3ac49650`). Every finding is acc
 | N8: route values and bootstrap variables undeclared | C7: `timeoutMs` 15000, `maxBodyBytes` 16384; C1 lists the bootstrap variables. |
 | N9: portal access implied | C14: `INTERNAL` profiles only; an admin may grant a portal profile. |
 | N10: weak case details | The download case asserts the ASCII `filename=` fallback; the case file's header says it changes platform settings and must run alone (`--workers=1`). |
+
+## 10. What the code PR changed in this spec
+
+The implementer's amendments, each where the code answered a question the spec left open or the
+spec's shape did not build:
+
+- **Test names.** The access test lives beside core's client: `kn_files::core::tests::a_timeout_or_5xx_is_unavailable_never_allowed`.
+  C14 is `kn_files::package::tests::every_route_needs_kn_files_use` (every route of the package
+  declares `kn-files.use`) plus core's generic declared-permission check, which kn-mcp's slice
+  already tests (`modules_it::native_installs::without_kn_mcp_use_is_403`); a kn-files copy would
+  test core, not kn-files. The two C6 decision tests are kn-core DB tests in
+  `authz_it::record_access`: they need the real record gate. The test map names them.
+- **Row predicates are owner scope's.** The record gate's row conditions come from owner scope
+  (spec p2/25); `update_is_the_patch_decision` covers them with reads open (a foreign row reads but
+  does not update) and scoped (it does neither), and the collection grant (a read-only profile).
+- **A route call that names no member is `403 FORBIDDEN`** ("The call names no member."): core
+  always names one, so only a direct call without a caller reaches it. A bad id is still `404`.
+- **Stacks.** The split stack's overlay is `compose.split.p6.yaml` (by image, like p5's modules);
+  `kn serve` composes kn-files itself, so there is no shared `compose.p6.yaml`. MinIO and its
+  one-shot are `compose/minio.yaml` (Chainguard images by digest), included only by
+  `compose.p6.test.yaml` and `compose.split.p6.test.yaml`. MinIO's CORS is server-wide, not per
+  bucket. `distribution.yaml` gains MinIO when `pin --phase 6` runs.
+- **`edge.connect-origins` accepts `https` origins only.** The test stacks' store is `http`, so
+  `fixtures.sh` leaves it out of the setting: the black-box cases upload from the test client, and
+  only a browser upload from the shell needs the store's origin in `connect-src`.
+- **Port errors.** A port `409` (`FILES_*` conflicts) maps to `Files.Invalid`; every other
+  `FilesError` has its own `Files.*` name (`ports::port_error`). An upload's header keys are
+  lowercase and each attachment resource carries `links.self`.
+- **The consumer has no dead-letter table.** A delivery that fails is retried by JetStream; a
+  parent it never marks is caught by the sweep's parent step (C12).
+- **The store slot is rebuilt in the settings `ConfigChanged` handler** (`wiring::on_settings`)
+  when a value it is built from changed, never from a request.
+- **Core's identity key read is cancel-safe** (`kn_core::internal`, spec p4/07 C9's JWKS read).
+  `kn` composing one more service made kn-identity's system calls time out under CI load; the
+  dropped request cancelled core's JWKS read after it had stamped the read time, so for 10 s every
+  system call answered `401` (unknown `kid`) with no key set. The stamp now comes when the read
+  ends: `internal::tests::a_cancelled_read_leaves_the_next_lookup_due`.
+- **`a_deleted_pending_row_outlives_its_link` is a sweep test** (`sweep::it`): the sweep is what
+  finishes a row.

@@ -249,6 +249,12 @@ paths:
   - path: /kn-protocol/modules/kn-observability/ui/
     spec: p5/17
     reason: "the built UI bundle every tenant's app origin serves (kn-dev spec p5/17 C22, C26)."
+  - path: /kn-files/
+    spec: p6/04
+    reason: "kn-files whole: presigned upload and download links, the store credential, the parent access checks through core and the record-delete cleanup (kn-dev spec p6/04)."
+  - path: /kn-protocol/modules/kn-files/
+    spec: p6/04
+    reason: "kn-files' manifest and package: its routes' permission, its port and its settings' guards (kn-dev spec p6/04 C4, C7, C9)."
   - path: /kn-mcp/crates/
     spec: p5/14
     reason: "kn-mcp acts as every caller through their delegated token: a mistake leaks one caller's data to another or widens what an agent may do"

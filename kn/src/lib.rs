@@ -45,6 +45,7 @@ pub const DECLARED_VARS: &[ServiceVars] = &[
     kn_notify::config::VARS,
     kn_observability::config::VARS,
     kn_mcp::config::VARS,
+    kn_files::config::VARS,
     kn_edge_core::bootstrap::VARS,
 ];
 
@@ -55,6 +56,7 @@ pub const SPLIT_BINARIES: &[(&str, &[&str])] = &[
     (kn_notify::BUILD.name, kn_notify::SERVICE_NAMES),
     (kn_observability::BUILD.name, kn_observability::SERVICE_NAMES),
     (kn_mcp::BUILD.name, kn_mcp::SERVICE_NAMES),
+    (kn_files::BUILD.name, kn_files::SERVICE_NAMES),
     (kn_edge::BUILD.name, EDGE_SERVICE_NAMES),
 ];
 
@@ -65,6 +67,7 @@ pub fn migrations() -> Vec<Migrations> {
         kn_core::schema::migrations(),
         kn_identity::migrate::migrations(),
         kn_notify::migrate::migrations(),
+        kn_files::migrate::migrations(),
     ]
 }
 
@@ -76,19 +79,21 @@ pub fn migrations() -> Vec<Migrations> {
 /// `provision-notify-stream` and `seed-notify-module` (spec p4/07 C27: kn-notify registers its own
 /// module version, `origin: distribution`, through kn-core's `module_seed`), then
 /// kn-observability's `seed-module` (spec p5/17 C9), then kn-mcp's `seed-mcp-module` (spec p5/14
-/// C21). The edge has no
+/// C21), then kn-files' `provision-files-consumer` and `seed-files-module` (spec p6/04 C1). The edge has no
 /// schema and no step of its own: core's steps write its routes, route policies and settings
 /// (kn-core vendors the kn-edge package) and provision `KN_REVOCATIONS` (spec p1/10).
 pub fn steps(nats: kn_config::Nats, segments: CoreSegments) -> Vec<Step> {
     let mut steps = kn_core::migrate::steps(nats.clone(), BUILD.name, segments);
     steps.extend(kn_identity::migrate::steps(nats.clone(), BUILD.name));
-    steps.extend(kn_notify::migrate::steps(nats, BUILD.name));
+    steps.extend(kn_notify::migrate::steps(nats.clone(), BUILD.name));
     // Kn-dev spec p5/17 C9, C28: kn-observability has no schema; `seed-module` registers its
     // version, after kn-notify's.
     steps.extend(kn_observability::migrate::steps());
     // Kn-dev spec p5/14 C6, C21: kn-mcp has no schema; `seed-mcp-module` registers its version,
     // after kn-notify's.
     steps.extend(kn_mcp::migrate::steps());
+    // Kn-dev spec p6/04 C1: kn-files' durable record-delete consumer, then its version, last.
+    steps.extend(kn_files::migrate::steps(nats, BUILD.name));
     steps
 }
 
@@ -130,6 +135,31 @@ mod tests {
             wired.iter().any(|name| name == kn_observability::SERVICE_NAME),
             "{wired:?}"
         );
+    }
+
+    /// Kn-dev spec p6/04 C1: kn-files is a split binary of its own and a service of `kn`, its
+    /// variables are declared, its schema migrates after kn-notify's, and its steps run last.
+    #[tokio::test]
+    async fn serve_composes_kn_files() {
+        assert!(
+            SPLIT_BINARIES
+                .iter()
+                .any(|(binary, names)| *binary == kn_files::BUILD.name && *names == kn_files::SERVICE_NAMES)
+        );
+        assert!(
+            DECLARED_VARS
+                .iter()
+                .any(|vars| vars.service == kn_files::config::VARS.service)
+        );
+        assert_eq!(
+            migrations().last().map(Migrations::repo),
+            Some(kn_files::migrate::migrations().repo())
+        );
+        let wired: Vec<String> = serve::tests::wired_services()
+            .iter()
+            .map(|s| s.name().to_owned())
+            .collect();
+        assert!(wired.iter().any(|name| name == kn_files::SERVICE_NAME), "{wired:?}");
     }
 
     /// Spec p5/14 C20, C21: kn-mcp is a split binary of its own and a service of `kn`, its
@@ -333,13 +363,15 @@ mod tests {
         assert_eq!(names.first(), Some(&kn_core::migrate::PROVISION_STREAMS), "{names:?}");
         assert!(names.contains(&kn_core::module_seed::SEED_STEP), "{names:?}");
         assert_eq!(
-            names[names.len() - 5..],
+            names[names.len() - 7..],
             [
                 kn_identity::migrate::PROVISION_BUCKETS,
                 kn_notify::migrate::PROVISION_STREAM,
                 kn_notify::migrate::SEED_MODULE,
                 kn_observability::migrate::SEED_MODULE,
                 kn_mcp::migrate::SEED_MODULE,
+                kn_files::migrate::PROVISION_CONSUMER,
+                kn_files::migrate::SEED_MODULE,
             ],
             "{names:?}"
         );
@@ -355,7 +387,7 @@ mod tests {
         let repos: Vec<&str> = migrations().iter().map(Migrations::repo).collect();
         assert_eq!(
             repos,
-            ["core", "identity", "notify"],
+            ["core", "identity", "notify", "files"],
             "module migration order: {repos:?}"
         );
         assert_eq!(

@@ -18,11 +18,13 @@
 //!
 //! [`module_records`] adds kn-dev spec p5/13 C24's record routes for native modules on the same
 //! state, and [`email_verifications`] kn-dev spec p5/03 C9's verification stamp, kn-identity's
-//! only, behind the same system call.
+//! only, behind the same system call. [`record_access`] is kn-dev spec p6/04 C6's record-access
+//! check for native platform modules, verified by the forwarded `module-call` assertion.
 
 pub mod email_verifications;
 pub mod module_records;
 pub mod portal_signups;
+pub mod record_access;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -84,7 +86,8 @@ pub struct Identity {
 }
 
 /// kn-identity's access-token keys, read on demand: at the first call, then on an unknown `kid`
-/// at most once per [`REFETCH_INTERVAL`], one read at a time. A key cache, not configuration:
+/// at most once per [`REFETCH_INTERVAL`] after a read that ended, one read at a time; a read whose
+/// caller went away counts for nothing. A key cache, not configuration:
 /// a key identity adds is found by its `kid`, and one it drops stays until the next read (an
 /// access token signed with it is refused at the edge by its own JWKS refresh).
 struct IdentityKeys {
@@ -135,8 +138,13 @@ impl IdentityKeys {
         if !due {
             return Err(KeyLookup::Unknown);
         }
-        keys.read_at = Some(Instant::now());
-        match self.read().await {
+        // Stamped once the read ends, never before: a caller that goes away mid-read cancels
+        // this future, and a stamp left behind would answer every `kid` unknown (`401`) for
+        // `REFETCH_INTERVAL` without a key set.
+        let started = Instant::now();
+        let read = self.read().await;
+        keys.read_at = Some(started);
+        match read {
             Ok(set) => {
                 let found = set.get(kid).cloned();
                 keys.set = Some(set);
@@ -289,6 +297,7 @@ where
         .post(portal_signups::SIGNUPS_PATH, portal_signups::signup)
         .post(portal_signups::EXPIRED_PATH, portal_signups::expired)
         .post(portal_signups::ACTIVATION_PATH, portal_signups::activation)
+        .post(record_access::PATH, record_access::post)
 }
 
 fn status_only(status: StatusCode) -> Response {

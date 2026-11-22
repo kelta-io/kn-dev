@@ -4804,6 +4804,8 @@
     Craig 2026-11-14: stays `later`, built when a tenant due to move uses it (spec p5 → Decisions, Q1).
     Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes, and support's inbound attachments need this slice: `port`, Phase 6.
     planned: slice p6/04
+    built: slice p6/04 (kn-files: the native platform module, its schema, routes, port, consumer and sweep; kn-core's record-access
+    check; kn-edge {connectOrigins}; MinIO in the Phase 6 test overlays); green when the Phase 6 gate group that includes it passes.
     spec: specs/p6/04-files-attachments.md (draft, 2026-11-19; reviewer bot on its PR, then Craig): kn-files is a native platform module in kn-dev
     with its own schema; presigned PUT (signed for size, digest and one write) and GET on an S3-compatible store (MinIO in tests); parent read or
     edit access decided by core's record-access check; size limit and type allow-list as tenant settings; cleanup on record delete by its own

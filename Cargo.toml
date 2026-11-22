@@ -3,7 +3,7 @@
 
 [workspace]
 resolver = "3"
-members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-mcp/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
+members = ["kn", "kn-sdk-rust/crates/*", "kn-core/crates/*", "kn-identity/crates/*", "kn-edge/crates/*", "kn-notify/crates/*", "kn-observability/crates/*", "kn-files/crates/*", "kn-mcp/crates/*", "kn-sdk-rust/crates/kn-extension/stub", "kn-sdk-rust/crates/kn-extension/stub-net"]
 exclude = ["spikes", "gate0", "kn-sdk-rust/crates/kn-js-engine", "kn-core/crates/core-wasm/tests/guest"]
 
 [workspace.package]
@@ -86,6 +86,7 @@ kn-edge = {path = "kn-edge/crates/kn-edge"}
 kn-edge-core = {path = "kn-edge/crates/kn-edge-core"}
 kn-egress = {path = "kn-sdk-rust/crates/kn-egress"}
 kn-extension = {path = "kn-sdk-rust/crates/kn-extension"}
+kn-files = {path = "kn-files/crates/kn-files"}
 kn-identity = {path = "kn-identity/crates/kn-identity"}
 kn-identity-admin = {path = "kn-identity/crates/kn-identity-admin"}
 kn-jobs = {path = "kn-sdk-rust/crates/kn-jobs"}
@@ -117,6 +118,7 @@ pingora-error = {version = "0.9", default-features = false}
 pingora-http = {version = "0.9", default-features = false}
 pingora-proxy = {version = "0.9", default-features = false}
 ppp = {version = "2.3"}
+psl = {version = "2"}
 prettyplease = {version = "=0.3.0"}
 proptest = {version = "1.7", default-features = false, features = ["std"]}
 quote = {version = "1"}
@@ -152,6 +154,7 @@ tracing-opentelemetry = {version = "0.34"}
 tracing-subscriber = {version = "0.3.23", default-features = false}
 trybuild = {version = "1.0"}
 typify = {version = "=0.8.0"}
+unicode-normalization = {version = "0.1.24"}
 url = {version = "2.5"}
 uuid = {version = "1.18"}
 wasmparser = {version = "0.261.0", default-features = false, features = ["std", "validate", "component-model", "features", "simd"]}

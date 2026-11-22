@@ -2178,6 +2178,7 @@ pub(crate) fn context_for_tests() -> Arc<crate::call::CallContext> {
         idempotency_key: Some("key".to_owned()),
         traceparent: None,
         access_token: Some(Secret::new("token".to_owned())),
+        assertion: Secret::new(String::new()),
         received: std::time::Instant::now(),
         api: Arc::new(crate::client::Api::new(&config).unwrap()),
         verified,
@@ -2447,6 +2448,7 @@ mod tests {
                 idempotency_key: Some("key-1".to_owned()),
                 traceparent: None,
                 access_token: Some(Secret::new(token)),
+                assertion: Secret::new(String::new()),
                 received: std::time::Instant::now(),
                 api: Arc::new(crate::client::Api::new(&config).unwrap()),
                 verified: kn_jose::verify::VerifiedCall {

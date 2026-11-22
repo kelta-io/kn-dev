@@ -1,0 +1,200 @@
+//! Kn-dev spec p6/04 C6 on the real record gate: the record-access decision a native platform
+//! module asks for (`record_tools::principal_record_access`) is the record routes' own `GET` and
+//! empty-`PATCH` decision, and a job's `exists` (`record_tools::records_exist`) names no principal.
+
+use core_api::RecordsState;
+use core_authz::records::RecordGate;
+
+use super::run_identity::state;
+use super::*;
+use crate::record_tools::{self, RecordAccess};
+
+const COLLECTION: &str = "notes";
+const OWNER: &str = "owner@b.example.com";
+const OTHER: &str = "other@b.example.com";
+const READER: &str = "reader@b.example.com";
+const EDITORS: &str = "Note editors";
+const READERS: &str = "Note readers";
+
+/// `notes` of `b`, a profile per `crud`, and their members: `(collection id, owner, other, reader)`.
+async fn world(h: &Harness) -> (Uuid, Uuid, Uuid, Uuid) {
+    let admin = h.b.admin;
+    let fields = json!([{"name": "title", "type": "STRING"}]);
+    let (status, body) = h
+        .call(
+            Method::POST,
+            &definitions_path(&h.b, None),
+            &h.b,
+            Some(admin),
+            Some(definition(COLLECTION, fields)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let collection = h.collection_id(&h.b, COLLECTION).await;
+    let all = json!({"canCreate": true, "canRead": true, "canEdit": true, "canDelete": true});
+    let read = json!({"canCreate": false, "canRead": true, "canEdit": false, "canDelete": false});
+    for (name, crud) in [(EDITORS, all), (READERS, read)] {
+        let (status, body) = h.post(&h.b, admin, "profiles", json!({"name": name})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let profile = resource_id(&body);
+        let grant = json!({"profileId": profile, "permissionName": "API_ACCESS"});
+        let (status, body) = h.post(&h.b, admin, "profile-system-permissions", grant).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let mut object = crud;
+        object["profileId"] = json!(profile);
+        object["collectionId"] = json!(collection);
+        let (status, body) = h.post(&h.b, admin, "profile-object-permissions", object).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    let owner = h.user(&h.b, OWNER, EDITORS).await;
+    let other = h.user(&h.b, OTHER, EDITORS).await;
+    let reader = h.user(&h.b, READER, READERS).await;
+    (collection, owner, other, reader)
+}
+
+async fn note(h: &Harness, user: Uuid, title: &str) -> String {
+    let (status, body) = h.post(&h.b, user, COLLECTION, json!({"title": title})).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    resource_id(&body)
+}
+
+/// The admin scopes `notes` to `createdBy`, reads open or not.
+async fn owner_scope(h: &Harness, collection: Uuid, reads: bool) {
+    let attributes = json!({"ownerField": "createdBy", "ownerScope": "ALL", "ownerScopeReads": reads});
+    let (status, body) = h
+        .patch(&h.b, h.b.admin, "collections", &collection.to_string(), attributes)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+async fn decide(
+    records: &RecordsState<RecordGate>,
+    h: &Harness,
+    principal: Uuid,
+    ids: &[&str],
+    access: RecordAccess,
+) -> Vec<bool> {
+    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    // The bundle follows a grant or scope change; the decision reads the converged one.
+    let mut last = None;
+    for _ in 0..200 {
+        match record_tools::principal_record_access(records, h.b.id, principal, COLLECTION, &ids, access).await {
+            Ok(answer) => return answer,
+            Err(error) => last = Some(error),
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the record-access decision for {principal} never answered: {last:?}");
+}
+
+/// Asks until `check` passes on the answer: the bundle reached the decision.
+async fn settled(
+    records: &RecordsState<RecordGate>,
+    h: &Harness,
+    principal: Uuid,
+    ids: &[&str],
+    access: RecordAccess,
+    expected: &[bool],
+) {
+    let mut last = Vec::new();
+    for _ in 0..200 {
+        last = decide(records, h, principal, ids, access).await;
+        if last == expected {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{access:?} for {principal}: expected {expected:?}, answered {last:?}");
+}
+
+/// C6: `update` answers what an empty `PATCH` would: the collection grant (a read-only profile
+/// reads and never updates), and owner scope's row condition (with reads open, a member reads a
+/// foreign row and updates only their own), each the same as the record routes answer.
+#[sqlx::test(migrations = false)]
+async fn update_is_the_patch_decision(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (collection, owner, other, reader) = world(&h).await;
+    let own = note(&h, owner, "own").await;
+    let foreign = note(&h, other, "foreign").await;
+    let ids = [own.as_str(), foreign.as_str()];
+    // `state` loads the authorization once and follows no change: built after each one.
+    let (records, _gate) = state(&h).await;
+
+    // The collection grant: read, never update.
+    settled(&records, &h, reader, &ids, RecordAccess::Read, &[true, true]).await;
+    settled(&records, &h, reader, &ids, RecordAccess::Update, &[false, false]).await;
+    let (status, _) = h.patch(&h.b, reader, COLLECTION, &own, json!({})).await;
+    assert_ne!(status, StatusCode::OK, "the route refuses the reader's PATCH too");
+
+    // Owner scope with reads open: both readable, only the own row updatable.
+    owner_scope(&h, collection, false).await;
+    let (records, _gate) = state(&h).await;
+    settled(&records, &h, owner, &ids, RecordAccess::Update, &[true, false]).await;
+    settled(&records, &h, owner, &ids, RecordAccess::Read, &[true, true]).await;
+    let (status, body) = h.patch(&h.b, owner, COLLECTION, &own, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _) = h.patch(&h.b, owner, COLLECTION, &foreign, json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "the route refuses the foreign PATCH too");
+
+    // Owner scope on reads too: the foreign row is not even readable.
+    owner_scope(&h, collection, true).await;
+    let (records, _gate) = state(&h).await;
+    settled(&records, &h, owner, &ids, RecordAccess::Read, &[true, false]).await;
+    settled(&records, &h, owner, &ids, RecordAccess::Update, &[true, false]).await;
+
+    // Nothing was written: the titles are as created.
+    let (status, body) = h
+        .get(&api_path(&h.b, &format!("{COLLECTION}/{own}")), &h.b, h.b.admin)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["attributes"]["title"], "own", "{body}");
+}
+
+/// C6: a record that does not exist, an id that is not a UUID and a record the principal cannot
+/// read all answer `false`, and so does every id of an unknown collection; `exists` names no
+/// principal and tells an unknown collection apart.
+#[sqlx::test(migrations = false)]
+async fn missing_and_unreadable_answer_the_same(pool: PgPoolOptions, connect: PgConnectOptions) {
+    let h = Harness::new(pool, connect).await;
+    let (collection, owner, other, _) = world(&h).await;
+    let own = note(&h, owner, "own").await;
+    let foreign = note(&h, other, "foreign").await;
+    owner_scope(&h, collection, true).await;
+    let (records, _gate) = state(&h).await;
+    let missing = Uuid::now_v7().to_string();
+    let ids = [own.as_str(), foreign.as_str(), missing.as_str(), "own"];
+    settled(
+        &records,
+        &h,
+        owner,
+        &ids,
+        RecordAccess::Read,
+        &[true, false, false, false],
+    )
+    .await;
+
+    let unknown = record_tools::principal_record_access(
+        &records,
+        h.b.id,
+        owner,
+        "no_such_collection",
+        std::slice::from_ref(&own),
+        RecordAccess::Read,
+    )
+    .await
+    .unwrap();
+    assert_eq!(unknown, [false]);
+
+    let scope = h.scope(&h.b).await;
+    let ids: Vec<String> = ids.iter().map(|id| (*id).to_owned()).collect();
+    let (exists, answers) = record_tools::records_exist(&records, &scope, COLLECTION, &ids)
+        .await
+        .unwrap();
+    assert!(exists);
+    assert_eq!(answers, [true, true, false, false], "exists ignores who may read");
+    let (exists, answers) = record_tools::records_exist(&records, &scope, "no_such_collection", &ids[..1])
+        .await
+        .unwrap();
+    assert!(!exists);
+    assert_eq!(answers, [false]);
+}

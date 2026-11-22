@@ -202,6 +202,12 @@ impl ModulesState {
         self.records.db()
     }
 
+    /// The record routes' state: kn-core's record-access check (kn-dev spec p6/04 C6) decides
+    /// with it as the forwarded call's principal.
+    pub fn records(&self) -> &core_api::RecordsState<RecordGate> {
+        &self.records
+    }
+
     pub(crate) fn settings(&self) -> &kn_settings::Settings {
         self.records.settings()
     }

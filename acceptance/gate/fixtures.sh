@@ -38,6 +38,14 @@
 #      grant holder (both Standard User), each with a password; tenant A's id, for the grant
 #      ./env.sh kn-auth gives the grant holder while that suite runs. Before step 1 it waits for
 #      the Phase 5 stand-ins (Keycloak, LGTM and, on split, kn-mcp and kn-observability).
+#  11. Phase 6 (spec p6/04 C17): kn-files' store (compose/minio.yaml). The store's key as the
+#      platform credential `kn-files-store` (type `kn-files-s3-access-key`; an existing one gets
+#      the key again), then the `files.store.*` platform settings, the endpoint last, so kn-files
+#      runs its self-test once on a complete store; the store's public origin in
+#      edge.connect-origins when it is https (C16: the setting takes https origins only, so the
+#      test stacks' http store is left out, and only a browser upload from the shell needs it);
+#      and tenant A's `kn-files-sweep` schedule every minute, so the sweep cases finish within
+#      their wait. Before step 1 it waits for MinIO and, on split, kn-files.
 #
 # KN_PHASE (default 1) adds later phases' fixtures; each phase keeps every earlier phase's. Phase
 # 2: tenant C (empty), Mailpit as the notification sink, short audit windows, tenant A's limited
@@ -67,6 +75,16 @@
 #   KN_GATE_STAND_IN_READY Phase 5: the URLs to wait for before step 1 (default Keycloak's
 #                          /health/ready, LGTM's three readiness paths and, on split, kn-mcp's and
 #                          kn-observability's liveness); KN_GATE_STAND_IN_READY_SECONDS (300).
+#   KN_GATE_FILES_STORE_ENDPOINT, KN_GATE_FILES_STORE_PUBLIC_ENDPOINT
+#                          Phase 6: the store as kn-files calls it (default http://minio:9000) and
+#                          as links are signed for, the URL browsers and the suite reach (default
+#                          http://store.localhost:9000, compose/minio.yaml's published port).
+#   KN_GATE_FILES_READY    Phase 6: the URLs to wait for before step 1 (default the store's
+#                          /minio/health/live and, on split, kn-files' liveness), within
+#                          KN_GATE_STAND_IN_READY_SECONDS.
+#   KN_GATE_FILES_STORE_ACCESS_KEY, KN_GATE_FILES_STORE_SECRET_KEY
+#                          Phase 6: the store's least-privilege key (default compose/minio.yaml's
+#                          test-only `minio-init` key). The secret reaches curl on stdin only.
 #   KN_GATE_TOPOLOGY       required. all-in-one or split.
 #   KN_GATE_COMPOSE        required. The stack's compose command, as the runner container runs it
 #                          ("docker compose -p kn-gate-<topology> -f … -f …").
@@ -149,6 +167,16 @@ OIDF_CLIENTS=(kn-gate-oidf-1 kn-gate-oidf-2)
 OIDF_SUITE=https://suite.conformance.test:8443
 REFRESH_CLIENT=kn-gate-refresh
 CORS_ORIGIN=https://cors.example.test
+# Phase 6 (spec p6/04 C17): kn-files' store (compose/minio.yaml), its platform credential's name,
+# and the sweep's seeded schedule row.
+FILES_STORE_ENDPOINT="${KN_GATE_FILES_STORE_ENDPOINT:-http://minio:9000}"
+FILES_STORE_PUBLIC_ENDPOINT="${KN_GATE_FILES_STORE_PUBLIC_ENDPOINT:-http://store.localhost:9000}"
+FILES_STORE_BUCKET=kn-files
+FILES_STORE_REGION=us-east-1
+FILES_STORE_ACCESS_KEY="${KN_GATE_FILES_STORE_ACCESS_KEY:-kn-files-test}"
+FILES_STORE_SECRET_KEY="${KN_GATE_FILES_STORE_SECRET_KEY:-kn-files-test-only-secret-0123456789}"
+FILES_STORE_CREDENTIAL=kn-files-store
+FILES_SWEEP_JOB=kn-files-sweep
 
 die() { printf 'fixtures: %s\n' "$1" >&2; exit 1; }
 step() { printf 'fixtures: %s\n' "$1" >&2; }
@@ -463,6 +491,16 @@ if ((KN_PHASE >= 5)); then
   wait_ready "$stand_in_seconds" "${stand_in_ready[@]}"
 fi
 
+if ((KN_PHASE >= 6)); then
+  # Spec p6/04 C17: the store answers, and on split kn-files' probe listener does, before any
+  # fixture (the stand-in wait's deadline).
+  files_ready="${FILES_STORE_ENDPOINT%/}/minio/health/live"
+  [[ "$KN_GATE_TOPOLOGY" != split ]] || files_ready+=" http://kn-files:8081/actuator/health/liveness"
+  read -r -a phase6_ready <<<"${KN_GATE_FILES_READY-$files_ready}"
+  step "the Phase 6 store's readiness: ${phase6_ready[*]}"
+  wait_ready "${KN_GATE_STAND_IN_READY_SECONDS:-300}" "${phase6_ready[@]}"
+fi
+
 # --- 1. the platform admin ---------------------------------------------------------------------
 
 step "first access: the platform admin"
@@ -735,6 +773,62 @@ if ((KN_PHASE >= 5)); then
   [[ "$status" == 200 ]] || die "GET the tenants answered $status $(errors_of "$WORK/tenants")"
   A_TENANT_ID="$(jq -r --arg s "$TENANT_A" '[.data[]? | select(.attributes.slug == $s)][0].id // empty' "$WORK/tenants")"
   [[ -n "$A_TENANT_ID" ]] || die "the platform lists no tenant $TENANT_A"
+fi
+
+# --- 11. kn-files' store (Phase 6) -------------------------------------------------------------
+
+if ((KN_PHASE >= 6)); then
+  step "kn-files' store: the platform credential $FILES_STORE_CREDENTIAL"
+  remember_secret "$FILES_STORE_SECRET_KEY"
+  # A token of the gate's own client, which keeps no refresh token (step 4 ended the first one).
+  token platform "$PLATFORM_ISSUER" "$PLATFORM_USERNAME" PLATFORM_PASSWORD "$TOKEN_CLIENT"
+  status="$(api platform "$WORK/store-credentials" GET "$PLATFORM_BASE" \
+    "/api/admin/platform-credentials?filter%5Bname%5D=$FILES_STORE_CREDENTIAL")"
+  [[ "$status" == 200 ]] || die "GET the platform credential $FILES_STORE_CREDENTIAL answered $status $(errors_of "$WORK/store-credentials")"
+  store_credential="$(jq -r --arg n "$FILES_STORE_CREDENTIAL" '[.data[]? | select(.attributes.name == $n)][0].id // empty' \
+    "$WORK/store-credentials")"
+  # The secret reaches jq in its environment and curl on stdin (api), never an argument.
+  if [[ -n "$store_credential" ]]; then
+    status="$(api platform "$WORK/store-credential" PATCH "$PLATFORM_BASE" "/api/admin/platform-credentials/$store_credential" \
+      "$(ID="$store_credential" KEY="$FILES_STORE_ACCESS_KEY" SECRET="$FILES_STORE_SECRET_KEY" jq -cn \
+        '{data: {type: "platform-credentials", id: env.ID,
+          attributes: {properties: {accessKeyId: env.KEY}, secret: {secretAccessKey: env.SECRET}}}}')")"
+    [[ "$status" == 200 ]] || die "PATCH the platform credential $FILES_STORE_CREDENTIAL answered $status $(errors_of "$WORK/store-credential")"
+  else
+    status="$(api platform "$WORK/store-credential" POST "$PLATFORM_BASE" /api/admin/platform-credentials \
+      "$(NAME="$FILES_STORE_CREDENTIAL" KEY="$FILES_STORE_ACCESS_KEY" SECRET="$FILES_STORE_SECRET_KEY" jq -cn \
+        '{data: {type: "platform-credentials", attributes: {name: env.NAME, credentialType: "kn-files-s3-access-key",
+          description: "kn-dev test stack: the MinIO key of compose/minio.yaml (spec p6/04 C17)",
+          properties: {accessKeyId: env.KEY}, secret: {secretAccessKey: env.SECRET}}}}')")"
+    [[ "$status" == 201 ]] || die "POST the platform credential $FILES_STORE_CREDENTIAL answered $status $(errors_of "$WORK/store-credential")"
+  fi
+  rm -f "$WORK/store-credential" "$WORK/store-credential.h"
+  put_setting files.store.bucket "$(jq -cn --arg v "$FILES_STORE_BUCKET" '$v')"
+  put_setting files.store.region "$(jq -cn --arg v "$FILES_STORE_REGION" '$v')"
+  put_setting files.store.path-style true
+  put_setting files.store.credential "$(jq -cn --arg v "$FILES_STORE_CREDENTIAL" '$v')"
+  put_setting files.store.public-endpoint "$(jq -cn --arg v "$FILES_STORE_PUBLIC_ENDPOINT" '$v')"
+  put_setting files.store.endpoint "$(jq -cn --arg v "$FILES_STORE_ENDPOINT" '$v')"
+  [[ "$FILES_STORE_PUBLIC_ENDPOINT" =~ ^(https?://[^/]+) ]] || die "the store's public endpoint $FILES_STORE_PUBLIC_ENDPOINT has no origin"
+  store_origin="${BASH_REMATCH[1]}"
+  if [[ "$store_origin" == https://* ]]; then
+    add_to_list edge.connect-origins "$store_origin"
+  else
+    step "edge.connect-origins takes https origins only: the store's $store_origin is left out"
+  fi
+
+  step "tenant $TENANT_A: $FILES_SWEEP_JOB every minute"
+  status="$(api a "$WORK/sweep" GET "$A_BASE" "/api/scheduled-jobs?filter%5Bname%5D=$FILES_SWEEP_JOB")"
+  [[ "$status" == 200 ]] || die "GET tenant $TENANT_A's $FILES_SWEEP_JOB answered $status $(errors_of "$WORK/sweep")"
+  sweep_id="$(jq -r --arg n "$FILES_SWEEP_JOB" '[.data[]? | select(.attributes.name == $n)][0].id // empty' "$WORK/sweep")"
+  [[ -n "$sweep_id" ]] || die "tenant $TENANT_A has no scheduled job $FILES_SWEEP_JOB: is kn-files' package seeded?"
+  if jq -e '[.data[]? | select(.attributes.cron == "* * * * *" and .attributes.active == true)] | length > 0' "$WORK/sweep" >/dev/null; then
+    step "$FILES_SWEEP_JOB already runs every minute in tenant $TENANT_A"
+  else
+    status="$(api a "$WORK/sweep-set" PATCH "$A_BASE" "/api/scheduled-jobs/$sweep_id" \
+      "$(jq -cn --arg id "$sweep_id" '{data: {type: "scheduled-jobs", id: $id, attributes: {cron: "* * * * *", active: true}}}')")"
+    [[ "$status" == 200 ]] || die "PATCH tenant $TENANT_A's $FILES_SWEEP_JOB answered $status $(errors_of "$WORK/sweep-set")"
+  fi
 fi
 
 # --- the file ----------------------------------------------------------------------------------

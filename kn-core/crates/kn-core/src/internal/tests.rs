@@ -37,6 +37,41 @@ fn requires_reads_the_manifest() {
     assert!(requires(&json!({})).is_empty());
 }
 
+/// A JWKS read whose caller goes away (a system call whose client timed out) is cancelled with
+/// the request: it must not count as a read, or every `kid` answers unknown (`401`) for
+/// [`REFETCH_INTERVAL`] with no key set. The next lookup reads again.
+#[tokio::test]
+async fn a_cancelled_read_leaves_the_next_lookup_due() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let held = tokio::spawn(async move {
+        // Accept and never answer: the read waits until its caller drops it.
+        let mut open = Vec::new();
+        while let Ok((socket, _)) = listener.accept().await {
+            open.push(socket);
+        }
+    });
+    let url = Url::parse(&format!("http://{address}/")).unwrap();
+    let keys = IdentityKeys::new(&url, Secret::new("token".to_owned())).unwrap();
+
+    let cancelled = tokio::time::timeout(std::time::Duration::from_millis(100), keys.get("kid-1")).await;
+    assert!(
+        cancelled.is_err(),
+        "the read is still waiting when its caller goes away"
+    );
+    {
+        let state = keys.state.lock().await;
+        assert!(state.read_at.is_none(), "a cancelled read is no read");
+        assert!(state.set.is_none());
+    }
+    let again = tokio::time::timeout(std::time::Duration::from_millis(100), keys.get("kid-1")).await;
+    assert!(
+        again.is_err(),
+        "the next lookup reads again instead of answering unknown"
+    );
+    held.abort();
+}
+
 // --- Kn-dev spec p5/13 C24: the module-record routes, on the core process as `serve` wires it ---
 
 mod module_records {

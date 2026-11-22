@@ -5,7 +5,8 @@
 // KN_PHASE=3 (spec p3/15 C18): the git tenant and the GitHub stand-in's egress host. Spec p5/19
 // C12: every copy of the CLI client sets `refreshTokens: false`, one copy is the identity suite's
 // client without refresh tokens, and the platform admin's sign-in with the seeded CLI client (which
-// has refresh tokens, C11) revokes its grant once it is done.
+// has refresh tokens, C11) revokes its grant once it is done. With KN_PHASE=6 (spec p6/04 C17):
+// kn-files' store credential and settings, the https-only connect origin and tenant A's sweep schedule.
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -120,6 +121,7 @@ function stack(log) {
       const store = (key, value) => {
         state.settings[key] = value;
         state.writes[key] = (state.writes[key] ?? 0) + 1;
+        state.order = [...(state.order ?? []), key];
         if (key === "identity.clients") for (const client of value) state.clients.add(client.clientId);
       };
       if (req.method === "GET" && p === "/dev/api/admin/setting-values") {
@@ -174,6 +176,41 @@ function stack(log) {
         const { attributes, relationships } = JSON.parse(body).data;
         state.grants = [...(state.grants ?? []), `${relationships.profileId.data.id}\t${attributes.permissionName}`];
         return send(201, { data: { type: "profile-system-permissions", id: `grant-${state.grants.length}` } });
+      }
+      // Phase 6 (spec p6/04 C17): the store's platform credential, the connect origins and the sweep's row.
+      if (req.method === "GET" && p === "/dev/api/admin/platform-credentials") {
+        const name = url.searchParams.get("filter[name]");
+        const rows = Object.entries(state.credentials ?? {}).filter(([, c]) => c.name === name);
+        return send(200, { data: rows.map(([id, c]) => ({ type: "platform-credentials", id, attributes: { name: c.name, credentialType: c.credentialType, properties: c.properties } })) });
+      }
+      if (req.method === "POST" && p === "/dev/api/admin/platform-credentials") {
+        const { attributes } = JSON.parse(body).data;
+        const id = `credential-${Object.keys(state.credentials ?? {}).length + 1}`;
+        state.credentials = { ...(state.credentials ?? {}), [id]: attributes };
+        state.credentialWrites = [...(state.credentialWrites ?? []), `POST ${id}`];
+        return send(201, { data: { type: "platform-credentials", id, attributes: { name: attributes.name } } });
+      }
+      if (req.method === "PATCH" && (m = /^\/dev\/api\/admin\/platform-credentials\/(credential-[0-9]+)$/.exec(p))) {
+        const { data } = JSON.parse(body);
+        if (!(m[1] in (state.credentials ?? {})) || data.id !== m[1]) return send(404, { errors: [{ code: "NOT_FOUND" }] });
+        state.credentials[m[1]] = { ...state.credentials[m[1]], ...data.attributes };
+        state.credentialWrites = [...(state.credentialWrites ?? []), `PATCH ${m[1]}`];
+        return send(200, { data: { type: "platform-credentials", id: m[1] } });
+      }
+      if (req.method === "GET" && p === "/dev/api/admin/settings/edge.connect-origins") {
+        return send(200, { data: { type: "effective-settings", id: "edge.connect-origins", attributes: { value: state.settings["edge.connect-origins"] ?? [] } } });
+      }
+      if (req.method === "GET" && p === "/gate-a/api/scheduled-jobs") {
+        const name = url.searchParams.get("filter[name]");
+        const rows = state.sweep && name === state.sweep.name ? [{ type: "scheduled-jobs", id: "job-sweep", attributes: state.sweep }] : [];
+        return send(200, { data: rows });
+      }
+      if (req.method === "PATCH" && p === "/gate-a/api/scheduled-jobs/job-sweep") {
+        const { data } = JSON.parse(body);
+        if (!state.sweep || data.id !== "job-sweep") return send(404, { errors: [{ code: "NOT_FOUND" }] });
+        state.sweep = { ...state.sweep, ...data.attributes };
+        state.sweepWrites = (state.sweepWrites ?? 0) + 1;
+        return send(200, { data: { type: "scheduled-jobs", id: "job-sweep", attributes: state.sweep } });
       }
       if (req.method === "GET" && p === "/dev/api/admin/tenants") {
         return send(200, { data: ["dev", "gate-b", "gate-a"].map((slug) => ({ type: "tenants", id: `tenant-${slug}`, attributes: { slug } })) });
@@ -683,5 +720,130 @@ if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-
       assert.equal(values[`GATE_OIDF_CLIENT_${i}_SECRET`], `oidf-secret-${i}-0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ`);
     }
     assert.ok(!result.stderr.includes("oidf-secret-"), "no secret is printed");
+  });
+});
+
+describe("fixtures.sh with KN_PHASE=6", { skip: skipReason }, () => {
+  const fake = { stack: null, dir: "", log: "", bin: "" };
+  const SECRET = "files-store-secret-for-the-stub-0123456789";
+  let result;
+  let again;
+  /** A compose command and a docker on PATH, as Phase 5's (`kn identity-client-secret`). */
+  const stubs = (dir) => {
+    const bin = path.join(dir, "bin");
+    execFileSync("mkdir", ["-p", bin]);
+    writeFileSync(path.join(bin, "compose"), "#!/usr/bin/env bash\n");
+    writeFileSync(path.join(bin, "docker"), `#!/usr/bin/env bash
+if [[ "$1" == cp ]]; then c="\${2%%:*}"; printf 'oidf-secret-%s-%s\\n' "\${c##*-}" 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJ > "$3"; fi
+`);
+    chmodSync(path.join(bin, "compose"), 0o755);
+    chmodSync(path.join(bin, "docker"), 0o755);
+    return bin;
+  };
+
+  const phaseEnv = (secrets, extra = {}) => ({
+    KN_PHASE: "6",
+    KN_GATE_TOPOLOGY: "split",
+    KN_GATE_ORIGIN: fake.stack.origin,
+    KN_GATE_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    KN_GATE_COMPOSE: `${path.join(fake.bin, "compose")} -p kn-gate-p6-test -f compose.split.yaml`,
+    KN_GATE_STACK_ORIGIN: path.join(STUBS, "stack-origin.sh"),
+    KN_GATE_PG_PASSWORD: "pg-dev-value-not-secret-here",
+    KN_GATE_PLATFORM_DIR: STUBS,
+    KN_GATE_SETTLE_SECONDS: "3",
+    KN_GATE_SECRETS: secrets,
+    KN_GATE_MODULE_READY: "",
+    KN_GATE_STAND_IN_READY: `${fake.stack.origin}/readyz/keycloak`,
+    KN_GATE_STAND_IN_READY_SECONDS: "20",
+    KN_GATE_FILES_READY: `${fake.stack.origin}/readyz/minio`,
+    KN_GATE_FILES_STORE_SECRET_KEY: SECRET,
+    STUB_ISSUER_BASE: `${fake.stack.origin}/auth`,
+    STUB_LOG: fake.log,
+    PATH: `${fake.bin}:${process.env.PATH}`,
+    ...extra,
+  });
+
+  before(async () => {
+    fake.dir = mkdtempSync(path.join(SHM, "kn-gate-fixtures-"));
+    fake.bin = stubs(fake.dir);
+    fake.log = path.join(fake.dir, "stub.log");
+    writeFileSync(fake.log, "");
+    fake.stack = stack(fake.log);
+    await fake.stack.start();
+    // The store stays unready for one probe: the wait outlasts it.
+    fake.stack.state.ready = { keycloak: 0, minio: 1 };
+    fake.stack.state.sweep = { name: "kn-files-sweep", jobType: "kn-files.sweep", cron: "*/15 * * * *", active: true };
+    const origin = fake.stack.origin;
+    fake.stack.state.settings["edge.isolated-ui.origin"] = `${new URL(origin).protocol}//module-ui.localhost:${new URL(origin).port}`;
+    result = await fixtures(phaseEnv(path.join(fake.dir, "gate.env")));
+    fake.stack.state.firstOrder = fake.stack.state.order;
+    fake.stack.state.order = [];
+    // A second run on the same stack, whose store is https: the credential is written again, the
+    // origin joins edge.connect-origins and the sweep, already every minute, is left alone.
+    again = await fixtures(phaseEnv(path.join(fake.dir, "again.env"), { KN_GATE_FILES_STORE_PUBLIC_ENDPOINT: "https://store.example.test:9443/s3" }));
+  });
+
+  after(async () => {
+    await fake.stack.stop();
+    rmSync(fake.dir, { recursive: true, force: true });
+  });
+
+  test("waits for the store before any fixture (spec p6/04 C17)", () => {
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(fake.stack.state.readyCalls.minio >= 2, true);
+    const steps = result.stderr.trim().split("\n");
+    const wait = steps.findIndex((line) => line.startsWith("fixtures: the Phase 6 store's readiness: "));
+    assert.ok(wait >= 0 && wait < steps.findIndex((line) => line === "fixtures: first access: the platform admin"), "the wait comes before any fixture");
+  });
+
+  test("stores the store's key as the platform credential kn-files-store and never prints its secret", () => {
+    assert.equal(result.code, 0, result.stderr);
+    const credentials = Object.values(fake.stack.state.credentials);
+    assert.equal(credentials.length, 1);
+    assert.equal(credentials[0].name, "kn-files-store");
+    assert.equal(credentials[0].credentialType, "kn-files-s3-access-key");
+    assert.deepEqual(credentials[0].properties, { accessKeyId: "kn-files-test" });
+    assert.deepEqual(credentials[0].secret, { secretAccessKey: SECRET });
+    for (const output of [result.stdout, result.stderr, again.stdout, again.stderr]) assert.ok(!output.includes(SECRET), "no secret is printed");
+  });
+
+  test("writes the store settings, the endpoint last", () => {
+    const settings = fake.stack.state.settings;
+    assert.equal(settings["files.store.bucket"], "kn-files");
+    assert.equal(settings["files.store.region"], "us-east-1");
+    assert.equal(settings["files.store.path-style"], true);
+    assert.equal(settings["files.store.credential"], "kn-files-store");
+    assert.equal(settings["files.store.endpoint"], "http://minio:9000");
+    const order = fake.stack.state.firstOrder.filter((key) => key.startsWith("files."));
+    assert.equal(order.at(-1), "files.store.endpoint");
+    assert.ok(order.indexOf("files.store.credential") < order.indexOf("files.store.public-endpoint"));
+  });
+
+  test("an http store stays out of edge.connect-origins; an https one joins it", () => {
+    assert.ok(!fake.stack.state.firstOrder.includes("edge.connect-origins"), "the http store is left out");
+    assert.match(result.stderr, /^fixtures: edge\.connect-origins takes https origins only: the store's http:\/\/store\.localhost:9000 is left out$/m);
+    assert.equal(again.code, 0, again.stderr);
+    assert.deepEqual(fake.stack.state.settings["edge.connect-origins"], ["https://store.example.test:9443"]);
+    assert.equal(fake.stack.state.settings["files.store.public-endpoint"], "https://store.example.test:9443/s3");
+    assert.deepEqual(fake.stack.state.credentialWrites, ["POST credential-1", "PATCH credential-1"], "a second run writes the key again");
+  });
+
+  test("sets tenant A's kn-files-sweep every minute, once", () => {
+    assert.equal(fake.stack.state.sweep.cron, "* * * * *");
+    assert.equal(fake.stack.state.sweep.active, true);
+    assert.equal(fake.stack.state.sweepWrites, 1);
+    assert.match(again.stderr, /^fixtures: kn-files-sweep already runs every minute in tenant gate-a$/m);
+  });
+
+  test("a tenant without the sweep's row fails fixtures and writes no file", async () => {
+    const saved = fake.stack.state.sweep;
+    fake.stack.state.sweep = null;
+    const secrets = path.join(mkdtempSync(path.join(SHM, "kn-gate-fixtures-")), "gate.env");
+    const failed = await fixtures(phaseEnv(secrets));
+    fake.stack.state.sweep = saved;
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /^fixtures: tenant gate-a has no scheduled job kn-files-sweep/m);
+    assert.equal(readdirSync(path.dirname(secrets)).includes("gate.env"), false);
+    rmSync(path.dirname(secrets), { recursive: true, force: true });
   });
 });

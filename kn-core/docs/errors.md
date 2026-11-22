@@ -364,3 +364,17 @@ although the route is outside `/api`):
 | 502 | `MODULE_CALL_REFUSED` | The module answered `401` on a `required` route |
 | 502 | `MODULE_RESPONSE_INVALID` (`meta.reason`: `STATUS`, `CONTENT_TYPE`, `CONTENT_ENCODING`, `TOO_LARGE`, `HANDSHAKE`) | The module's answer cannot be passed on |
 | 502 | `MODULE_ANSWER_REFUSED` (`meta.route`: the route's key) | The module's answer on a route that declares a redirect answer is not a JSON:API document with an `https` URL to a declared host, or is over 16 KiB (kn-dev spec p4/12 C19) |
+
+## Record access (kn-dev spec p6/04 C6, `crates/kn-core/src/internal/record_access.rs`)
+
+`POST /internal/modules/record-access` answers plain JSON, not JSON:API (an internal route):
+
+| Status | `code` | When |
+|---|---|---|
+| 401 | — | No or a wrong `KN_INTERNAL_TOKEN`; the forwarded assertion fails a check, names a module without a non-withdrawn distribution version declaring `recordAccess`, or a tenant that is not routable |
+| 400 | `INVALID_PAYLOAD` | The body is not exactly `{assertion, collection, records (1–100), action}` (a `tenant` or `user` member included) |
+| 403 | `RECORD_ACCESS_REFUSED` | The call kind may not ask this: a `SYSTEM` caller, another path, `exists` on a route or port call, `read` or `update` on a job call |
+
+kn-files' own codes (`ATTACHMENT_*`, `FILES_*`) are kn-protocol `errors.yaml`'s; kn-files answers
+them, core never does.
+

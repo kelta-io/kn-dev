@@ -359,8 +359,9 @@ fn policy(view: &View) -> Option<Policy> {
     Policy::new(&ports, &hosts, &cidrs).ok()
 }
 
-/// `{platform.public-base-url}/api/modules`, `None` while the setting is blank.
-pub(crate) fn issuer(view: &View) -> Option<String> {
+/// `{platform.public-base-url}/api/modules`, `None` while the setting is blank: the `iss` of every
+/// module call, and what kn-core's record-access check (kn-dev spec p6/04 C6) expects.
+pub fn issuer(view: &View) -> Option<String> {
     let base: String = view.get(PUBLIC_BASE_URL).ok()?;
     let base = base.trim().trim_end_matches('/');
     (!base.is_empty()).then(|| format!("{base}/api/modules"))

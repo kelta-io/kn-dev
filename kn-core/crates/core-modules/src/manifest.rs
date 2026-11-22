@@ -812,6 +812,12 @@ pub fn source_problems(document: &Value, source: Source) -> Vec<Problem> {
                 });
             }
         }
+        // Kn-dev spec p6/04 C6: core's record-access check is a distribution module's alone.
+        if document.get("recordAccess").and_then(Value::as_bool) == Some(true) {
+            problems.push(Problem::RuntimeNotAllowed {
+                pointer: "/recordAccess".to_owned(),
+            });
+        }
     }
     let id = text(document, "id");
     let id = id.as_deref();

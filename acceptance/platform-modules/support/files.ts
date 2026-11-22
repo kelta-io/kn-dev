@@ -2,9 +2,9 @@
  * Helpers for tests/files.spec.ts: kn-files attachments (kn-dev specs/p6/04-files-attachments.md).
  * Not a test file.
  *
- * Status (2026-11-19): written with spec p6/04, a draft. Every case is declared with
- * `forSlice('p6/04')` and skips until the slice lands. Routes, attribute names and error codes are
- * the spec's; the implementer may correct them with the spec in the slice's PR.
+ * Status (2026-11-20): written with spec p6/04 and checked against the slice's code. Every case is
+ * declared with `forSlice('p6/04')` and skips until the stack under test has built the slice
+ * (KN_PHASE=6 with KN_SLICES naming p6/04). Routes, attribute names and error codes are the spec's.
  *
  * Environment, beyond ./api.ts:
  *   MEMBER_TOKEN       a tenant A user on the Standard User profile: the access cases need it.
