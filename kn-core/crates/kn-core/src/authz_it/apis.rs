@@ -1088,12 +1088,10 @@ pub(crate) mod bodies {
             "the key was sent"
         );
         let error = ended["error"].to_string();
-        for text in [error.as_str()] {
-            assert!(
-                !text.contains("query-secret-value") && !text.contains("/items/"),
-                "{text}"
-            );
-        }
+        assert!(
+            !error.contains("query-secret-value") && !error.contains("/items/"),
+            "{error}"
+        );
         let lines = recorded.0.lock().unwrap().clone();
         for line in &lines {
             assert!(!line.contains("query-secret-value"), "the key in a record: {line}");

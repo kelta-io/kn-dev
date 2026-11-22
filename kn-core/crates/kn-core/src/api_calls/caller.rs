@@ -254,7 +254,7 @@ fn declared(schema: Option<&Value>) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn object<'v>(value: Option<&'v Value>) -> Result<Map<String, Value>, Invalid> {
+fn object(value: Option<&Value>) -> Result<Map<String, Value>, Invalid> {
     match value {
         None | Some(Value::Null) => Ok(Map::new()),
         Some(Value::Object(map)) => Ok(map.clone()),

@@ -489,7 +489,7 @@ fn opens_egress(
     if node.kind != core_metadata::egress_hosts::COLLECTION {
         return false;
     }
-    let port = |content: Option<&Map<String, Value>>| content.and_then(|c| core_metadata::egress_hosts::port_of(c));
+    let port = |content: Option<&Map<String, Value>>| content.and_then(core_metadata::egress_hosts::port_of);
     match action {
         Action::Create | Action::Replace => true,
         Action::Update | Action::Reset => {
