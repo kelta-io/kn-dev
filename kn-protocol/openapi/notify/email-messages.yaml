@@ -30,7 +30,10 @@ info:
     the render (`400` `TEMPLATE_RENDER_FAILED`, `meta.part`); (9) `201`.
 
     The log (`VIEW_EMAIL_LOG`) is newest first. A message of another tenant is `404`
-    `NOT_FOUND`.
+    `NOT_FOUND`. `replyTo`, `fromAddress` and `autoSubmitted` are the headers a module set through
+    the port `kn-notify.send` version 2 (kn-dev spec p6/06 C13): null, null and `auto-generated`
+    for every other mail. The public send sets none of them; the caller's `In-Reply-To`,
+    `References`, display name and the Message-ID are stored, never served.
 servers:
   - url: /{tenantSlug}
     variables:

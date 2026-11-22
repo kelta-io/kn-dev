@@ -448,6 +448,13 @@ impl Stack {
                     key: "notify.smtp.tls".to_owned(),
                     value: "none".into(),
                 },
+                // The From a port call's Message-ID is fixed from (kn-dev spec p6/06 C13).
+                PlatformValue {
+                    scope: Scope::Platform,
+                    tier_id: None,
+                    key: "notify.from.address".to_owned(),
+                    value: "sender@example.com".into(),
+                },
                 PlatformValue {
                     scope: Scope::Platform,
                     tier_id: None,

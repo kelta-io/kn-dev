@@ -1,5 +1,6 @@
 //! Bounded SMTP transport. Relay text, credentials and rendered content never enter errors.
 use crate::{
+    admission::{AutoSubmitted, Headers},
     core_client,
     delivery::{Failure, reserved_recipient},
     template::Rendered,
@@ -78,7 +79,8 @@ pub struct Prepared {
     pub message_id: String,
 }
 
-/// Builds and bounds the complete MIME representation before any SMTP I/O.
+/// Builds and bounds the complete MIME representation before any SMTP I/O, with the default
+/// headers (`Auto-Submitted: auto-generated`, the Message-ID derived from the From address).
 pub fn prepare(
     settings: &Settings<'_>,
     recipient: &Secret<String>,
@@ -86,22 +88,48 @@ pub fn prepare(
     message: uuid::Uuid,
     unsubscribe: Option<&str>,
 ) -> Result<Prepared, Failure> {
+    prepare_with(
+        settings,
+        recipient,
+        rendered,
+        message,
+        unsubscribe,
+        &Headers::default(),
+        None,
+    )
+}
+
+/// [`prepare`] with a message's stored headers (kn-dev spec p6/06 C13): `fromAddress` is the From
+/// and so the envelope sender, `fromName` the display name in place of `notify.from.name`;
+/// `Reply-To`, `In-Reply-To` and `References` are written when set; `Auto-Submitted` is the stored
+/// value, none for `no`; `message_id` (fixed when queued) is the Message-ID, else it is derived
+/// from the From domain. Every value is checked against its grammar again: a stored value outside
+/// it fails `RELAY_PROTOCOL`, never a header.
+pub fn prepare_with(
+    settings: &Settings<'_>,
+    recipient: &Secret<String>,
+    rendered: &Rendered,
+    message: uuid::Uuid,
+    unsubscribe: Option<&str>,
+    headers: &Headers,
+    message_id: Option<&str>,
+) -> Result<Prepared, Failure> {
+    let from_address = headers.from_address.as_deref().or(settings.from_address);
+    let from_name = headers.from_name.as_deref().or(settings.from_name);
     if reserved_recipient(recipient.expose()) {
         return Err(Failure::ReservedRecipient);
     }
-    if settings.host.is_none_or(str::is_empty) || settings.from_address.is_none_or(str::is_empty) {
+    if settings.host.is_none_or(str::is_empty) || from_address.is_none_or(str::is_empty) {
         return Err(Failure::RelayNotConfigured);
     }
     if settings.timeout.is_zero() || settings.max_bytes == 0 {
         return Err(Failure::RelayNotConfigured);
     }
-    let from = address(settings.from_address.ok_or(Failure::RelayNotConfigured)?)
+    let from = address(from_address.ok_or(Failure::RelayNotConfigured)?)
         .ok_or(Failure::RelayNotConfigured)?;
     let to = address(recipient.expose()).ok_or(Failure::Protocol)?;
     if rendered.subject.expose().contains(['\r', '\n'])
-        || settings
-            .from_name
-            .is_some_and(|name| name.contains(['\r', '\n']))
+        || from_name.is_some_and(|name| name.contains(['\r', '\n']))
     {
         return Err(Failure::Protocol);
     }
@@ -114,16 +142,40 @@ pub fn prepare(
     if source_bytes > settings.max_bytes {
         return Err(Failure::TooLarge);
     }
-    let message_id = format!("<{message}@{}>", from.domain());
-    let builder = Message::builder()
-        .from(Mailbox::new(settings.from_name.map(str::to_owned), from))
+    let message_id = match message_id {
+        Some(fixed) if crate::admission::msg_id(fixed) => fixed.to_owned(),
+        Some(_) => return Err(Failure::Protocol),
+        None => format!("<{message}@{}>", from.domain()),
+    };
+    let mut builder = Message::builder()
+        .from(Mailbox::new(from_name.map(str::to_owned), from))
         .to(Mailbox::new(None, to))
         .subject(rendered.subject.expose())
-        .message_id(Some(message_id.clone()))
-        .raw_header(HeaderValue::new(
-            HeaderName::new_from_ascii_str("Auto-Submitted"),
-            "auto-generated".to_owned(),
+        .message_id(Some(message_id.clone()));
+    if let Some(reply_to) = headers.reply_to.as_deref() {
+        builder = builder.reply_to(Mailbox::new(
+            None,
+            address(reply_to).ok_or(Failure::Protocol)?,
         ));
+    }
+    if let Some(in_reply_to) = headers.in_reply_to.as_deref() {
+        if !crate::admission::msg_id(in_reply_to) {
+            return Err(Failure::Protocol);
+        }
+        builder = builder.in_reply_to(in_reply_to.to_owned());
+    }
+    if let Some(references) = headers.references.as_deref() {
+        if references.len() > 998 || !references.split(' ').all(crate::admission::msg_id) {
+            return Err(Failure::Protocol);
+        }
+        builder = builder.references(references.to_owned());
+    }
+    if headers.auto_submitted != AutoSubmitted::No {
+        builder = builder.raw_header(HeaderValue::new(
+            HeaderName::new_from_ascii_str("Auto-Submitted"),
+            headers.auto_submitted.as_str().to_owned(),
+        ));
+    }
     // Bulk mail's one-click unsubscribe (kn-dev spec p5/13 C6, RFC 8058). The URL is built by
     // `delivery::unsubscribe_link` from a base URL and a base64url token.
     let builder = match unsubscribe {
@@ -360,8 +412,12 @@ pub async fn verify(
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    /// The MIME text a prepared message sends.
+    pub(crate) fn formatted(prepared: Prepared) -> String {
+        String::from_utf8(prepared.message.formatted()).unwrap()
+    }
     fn settings() -> Settings<'static> {
         Settings {
             host: Some("127.0.0.1"),
@@ -399,6 +455,100 @@ mod tests {
         assert!(mime.contains("text/plain"));
         assert!(mime.contains("text/html"));
         assert!(!mime.contains("List-Unsubscribe"));
+    }
+    /// kn-dev spec p6/06 C13: a version 2 send's stored headers are written: From and its name,
+    /// Reply-To, In-Reply-To, References, Auto-Submitted and the Message-ID fixed when queued;
+    /// a stored value outside its grammar fails before any header is written.
+    #[test]
+    fn reply_headers_written() {
+        let headers = Headers {
+            reply_to: Some("support+r.k1@reply.example.com".to_owned()),
+            from_name: Some("Example Support".to_owned()),
+            from_address: Some("help@example.com".to_owned()),
+            in_reply_to: Some("<CAF1x2y3@mail.example.net>".to_owned()),
+            references: Some("<0a1b@mail.example.net> <CAF1x2y3@mail.example.net>".to_owned()),
+            auto_submitted: AutoSubmitted::Replied,
+        };
+        let fixed = "<019a3d6e-5f00-7c3a-9b1e-4d2f8a6c0b02@example.com>";
+        let mail = prepare_with(
+            &settings(),
+            &Secret::new("ada@example.com".to_owned()),
+            &rendered(),
+            uuid::Uuid::nil(),
+            None,
+            &headers,
+            Some(fixed),
+        )
+        .unwrap();
+        assert_eq!(mail.message_id, fixed);
+        assert_eq!(
+            mail.message.envelope().from().map(ToString::to_string),
+            Some("help@example.com".to_owned()),
+            "fromAddress is the envelope sender"
+        );
+        let mime = String::from_utf8(mail.message.formatted()).unwrap();
+        assert!(
+            mime.contains("From: \"Example Support\" <help@example.com>"),
+            "{mime}"
+        );
+        assert!(
+            mime.contains("Reply-To: support+r.k1@reply.example.com"),
+            "{mime}"
+        );
+        assert!(
+            mime.contains("In-Reply-To: <CAF1x2y3@mail.example.net>"),
+            "{mime}"
+        );
+        assert!(
+            mime.contains("References: <0a1b@mail.example.net> <CAF1x2y3@mail.example.net>"),
+            "{mime}"
+        );
+        assert!(mime.contains("Auto-Submitted: auto-replied"), "{mime}");
+        assert!(mime.contains(&format!("Message-ID: {fixed}")), "{mime}");
+        assert!(
+            !mime.contains("Kelta"),
+            "fromName replaces notify.from.name"
+        );
+        // A stored value outside its grammar is never a header.
+        for bad in [
+            Headers {
+                in_reply_to: Some("<a@b>\r\nBcc: x@example.com".to_owned()),
+                ..Headers::default()
+            },
+            Headers {
+                references: Some("<a@b>  <c@d>".to_owned()),
+                ..Headers::default()
+            },
+            Headers {
+                reply_to: Some("Ada <ada@example.com>".to_owned()),
+                ..Headers::default()
+            },
+        ] {
+            assert!(matches!(
+                prepare_with(
+                    &settings(),
+                    &Secret::new("ada@example.com".to_owned()),
+                    &rendered(),
+                    uuid::Uuid::nil(),
+                    None,
+                    &bad,
+                    None,
+                ),
+                Err(Failure::Protocol)
+            ));
+        }
+        assert!(matches!(
+            prepare_with(
+                &settings(),
+                &Secret::new("ada@example.com".to_owned()),
+                &rendered(),
+                uuid::Uuid::nil(),
+                None,
+                &Headers::default(),
+                Some("<no-at>"),
+            ),
+            Err(Failure::Protocol)
+        ));
     }
     #[test]
     fn bulk_mail_carries_one_click_unsubscribe() {

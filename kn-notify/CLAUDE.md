@@ -70,7 +70,7 @@ docker build -f kn-notify/Dockerfile -t kn-notify .   # the image; no SSH key or
 - The render context has `tenant.brand.logoUrl` and `tenant.brand.primaryColor` beside
   `tenant.name` and `tenant.slug` (`tenant` stays reserved: a caller cannot set it).
 - The packaged identity templates (`user.invite`, `user.password_reset`,
-  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.9.0, so the crate is 2.9.0:
+  `user.password_changed`, `user.account_locked`, `user.account_unlocked` (spec p5/04 C10), `user.password_recovery` and `user.email_verification` (spec p5/03 C17: the self-service reset, "Reset password", and the verification mail, "Verify my email"; the link is never in a subject), `user.magic_link`, `user.portal_invite` (spec p5/10 C19), `user.mfa_enrolled`, `user.mfa_reset`, `user.mfa_locked` (spec p5/05 C12), `user.portal_signup` (spec p5/11); kn-protocol `modules/kn-notify/` 2.10.0 (spec p6/06 C13: the port version 2), so the crate is 2.10.0:
   `package::tests` requires the two to match) show
   the logo (`alt` the tenant name) when set and color their one button (invite, reset, recovery,
   verification, sign-in link and portal invite) with it; without a brand they render as before.
@@ -343,6 +343,32 @@ C22, C24, C27. `src/module_calls.rs` and `src/ports.rs` are security paths: CODE
   `notify.modules.max-sends-per-hour` (`store::Cap::Module`, every module of the tenant
   together), past which it is `Notify.LimitExceeded`. A repeated key answers the first message
   with `replayed: true`: no render, no count, no mail. The input is never logged.
+- **The port `kn-notify.send` v2** (spec p6/06 C13; kn-protocol `kn-notify.send.v2.schema.json`;
+  the manifest `provides` version 2, which serves v1 calls unchanged, spec p4/07 C1). `ports::VERSION`
+  is 2 and the body's `version` (the caller's `requires`) decides the input and the output.
+  `admission::port(input, max, version)` takes six optional members into `admission::Headers`,
+  each checked before anything is stored (`Notify.Invalid`, `cause` the code at the member's
+  pointer: `format at /inReplyTo`, `size at /references`, `format at /references/2`, `enum at
+  /autoSubmitted`): `replyTo` an addr-spec; `fromName` 1–100 characters, no control character
+  (it replaces `notify.from.name`); `fromAddress` an addr-spec; `inReplyTo` one msg-id
+  (`admission::msg_id`: `<` 1–250 of `[!-;=?-~]` `@` 1–250 `>`); `references` 1–20 msg-ids, ≤ 998
+  characters joined; `autoSubmitted` `auto-generated` (default), `auto-replied`, `no` (no header).
+  `ports::from_address`: a `fromAddress` only with the tenant's own relay (`notify.relay.host`)
+  and in `notify.relay.from-address`'s domain, ignoring case, else `Notify.Invalid` `cause`
+  `tenantRelay at /fromAddress`; every attempt checks it again against the relay then in effect
+  and fails `RELAY_NOT_CONFIGURED` (permanent) when it no longer holds. `ports::message_id`: the
+  Message-ID `<{id}@{From domain}>` is fixed when a port call queues the message (v1 too, stored
+  only), from `fromAddress` or the relay's From address; null without one. v2's output adds
+  `messageId` (brackets included; null then). Migration `0008` stores `reply_to`, `from_name`,
+  `from_address`, `in_reply_to`, `reference_ids`, `auto_submitted` and `message_id`; the worker
+  passes them to `smtp::prepare_with`, which checks each again (`RELAY_PROTOCOL` on a bad stored
+  value) and writes From, Reply-To, In-Reply-To, References, Auto-Submitted and the fixed
+  Message-ID. The log serves `replyTo`, `fromAddress`, `autoSubmitted`; never the threading
+  headers, the name or the Message-ID. Public-send and flow mail keep the defaults and derive the
+  Message-ID per attempt. Tests: `ports::tests` (`send_v2_members_checked_against_their_grammar`,
+  `from_address_needs_the_tenant_relay_and_its_domain`, `auto_submitted_no_sends_no_header`,
+  `message_id_fixed_at_queue_and_answered`, `v1_calls_unchanged`),
+  `smtp::tests::reply_headers_written`.
 - **Seed** (`migrate::seed_step`, `seed-notify-module`): kn-core's `module_seed::seeder_step` over
   `package::seed_module()`; serve's startup task (`module_seed::version_check`) waits until the
   version is stored, naming `kn-notify migrate`. The step runs after `provision-notify-stream`.

@@ -237,21 +237,34 @@ impl Worker {
         } else {
             None
         };
+        // A caller's From (kn-dev spec p6/06 C13) goes only through the tenant relay in effect now
+        // and in its domain: a tenant that dropped its relay since the send never borrows the
+        // platform relay's reputation. Permanent, like any relay misconfiguration.
+        let from_refused = attempt
+            .headers
+            .from_address
+            .as_deref()
+            .is_some_and(|from| !crate::ports::from_address(&relay, from));
         let prepared = match unsubscribe {
+            _ if from_refused => Err(crate::delivery::Failure::RelayNotConfigured),
             Some(Err(failure)) => Err(failure),
-            Some(Ok(link)) => smtp::prepare(
+            Some(Ok(link)) => smtp::prepare_with(
                 &settings,
                 &attempt.recipient,
                 &attempt.rendered,
                 attempt.id,
                 Some(&link),
+                &attempt.headers,
+                attempt.message_id.as_deref(),
             ),
-            None => smtp::prepare(
+            None => smtp::prepare_with(
                 &settings,
                 &attempt.recipient,
                 &attempt.rendered,
                 attempt.id,
                 None,
+                &attempt.headers,
+                attempt.message_id.as_deref(),
             ),
         };
         let outcome = match prepared {
