@@ -17,7 +17,8 @@
         "type": "string",
         "pattern": "^[0-9a-fA-F]{32}$",
         "title": "Trace id",
-        "description": "The request's trace id, 32 hexadecimal digits."
+        "description": "The request's trace id, 32 hexadecimal digits.",
+        "x-kn-bindable": true
       }
     }
   },
