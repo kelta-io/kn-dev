@@ -320,14 +320,22 @@ Ship no secret in it: the frame holds nothing, and your server holds everything.
 
 The shell's pages run under `script-src 'self'` and `require-trusted-types-for 'script'`, with
 only the shell's `default` Trusted Types policy. That policy refuses scripts and script URLs and
-passes only the shell's own style strings. So a module UI:
+passes only the shell's own style strings and one kind of document: an iframe `srcdoc` that
+begins exactly with `<!doctype html><html><head><meta http-equiv="Content-Security-Policy"
+content="…">`, whose policy is `default-src 'none'` plus only `img-src`, `style-src`,
+`font-src`, `media-src`, `form-action` and `base-uri`, with the sources `'none'`, `data:`,
+`https:` (and `'unsafe-inline'` for `style-src`). That is how a module shows untrusted HTML,
+such as a mail body: in such a frame with `sandbox=""`. So a module UI:
 
 - renders through React only: no `innerHTML`, `outerHTML`, `insertAdjacentHTML`,
-  `document.write`, `dangerouslySetInnerHTML`, or any other HTML sink;
+  `document.write`, `dangerouslySetInnerHTML`, or any other HTML sink (the `srcdoc` above
+  excepted);
 - creates no `<script>` element, evaluates no code (`eval`, `new Function`, string timers) and
   loads nothing at run time: the shell's loader is the only thing that loads your files, each by
   its hash;
-- loads no image, font or other resource from another origin.
+- loads no image, font or other resource from another origin. A `srcdoc` frame inherits the
+  shell's CSP, so its `https:` images load only from the origins the deployment lists in the
+  edge setting `edge.image-origins`.
 
 A sink you use anyway throws in the browser, and the component renders the shell's failure state.
 

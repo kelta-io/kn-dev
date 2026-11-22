@@ -31,6 +31,12 @@ async function actionLabels(approval: unknown): Promise<string[]> {
 const writesOf = (requests: readonly ApiRequest[]) =>
   requests.filter((request) => request.method === 'POST' || request.method === 'PATCH');
 
+/**
+ * The two looping tests render the record page once per action, about a second each locally; on
+ * a loaded CI runner they pass the default 5 s and time out.
+ */
+const LOOP_TIMEOUT_MS = 30_000;
+
 describe('approval actions (kn-dev spec p3/12 C2)', () => {
   it('each action is visible from meta.approval', async () => {
     expect(await actionLabels(NOTHING_PENDING)).toEqual(['Submit for approval']);
@@ -102,7 +108,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
     },
   ] as const;
 
-  it('each dialog sends its document', async () => {
+  it('each dialog sends its document', { timeout: LOOP_TIMEOUT_MS }, async () => {
     for (const { label, approval, route, body, toast } of CASES) {
       const shell = renderShell(RECORD, {
         rows: ROUTES,
@@ -158,7 +164,7 @@ describe('approval actions (kn-dev spec p3/12 C2)', () => {
       errors: [{ status: String(status), code, detail: `detail of ${code}`, ...(meta === undefined ? {} : { meta }) }],
     });
 
-  it('each refusal shows its message and keeps the comment', async () => {
+  it('each refusal shows its message and keeps the comment', { timeout: LOOP_TIMEOUT_MS }, async () => {
     const REFUSALS = [
       {
         label: 'Submit for approval',
