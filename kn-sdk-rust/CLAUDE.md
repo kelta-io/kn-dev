@@ -671,6 +671,7 @@ the record a direct call names (core checked the caller may read it) or a record
 record, else `None`. `CallMeta` gains `record`, so a struct literal of it in a consumer changes
 with the pin (every one in this crate uses `..CallMeta::default()`). The `testing` stand-in:
 `CallOptions.direct` signs a direct action call (`direct: true`, `runId`, `flowId` and `step`
-`null`, `visitId` the `callId`) and `CallOptions.record` sends `record`. Test:
+`null`, `visitId` the `callId`) and `CallOptions.record` sends `record`. `kn_module::Caller` and `CallerVia` re-export kn-jose's, so a
+module's tests build a call's `caller` without depending on kn-jose. Test:
 `actions::tests::direct_call_carries_its_record`. Out-of-tree modules get it from the first
 `sdk-rust` release after this change.
