@@ -1857,7 +1857,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/dispatch.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 80,
+    "line": 87,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.availability-matcher"
@@ -1867,7 +1867,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/ingest.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 79,
+    "line": 86,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.availability-matcher"
@@ -1877,7 +1877,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-alerting/watches.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 78,
+    "line": 85,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "alerting.member-watches",
@@ -1886,9 +1886,19 @@
     "tags": []
   },
   {
+    "id": "kn-dev:acceptance/tenant-modules/kn-support/console.spec.ts",
+    "file": "acceptance/tenant-modules/README.md",
+    "line": 90,
+    "suite": "acceptance/tenant-modules",
+    "rows": [
+      "support.console"
+    ],
+    "tags": []
+  },
+  {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/inbound.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 82,
+    "line": 89,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.inbound-ingest"
@@ -1898,7 +1908,7 @@
   {
     "id": "kn-dev:acceptance/tenant-modules/kn-support/mailboxes.spec.ts",
     "file": "acceptance/tenant-modules/README.md",
-    "line": 81,
+    "line": 88,
     "suite": "acceptance/tenant-modules",
     "rows": [
       "support.mailbox-admin"

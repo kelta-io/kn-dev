@@ -6125,10 +6125,10 @@
 - id: support.console
   name: "Support console: threads, replies, assignment"
   area: support
-  decision: later
-  decisionSource: draft
+  decision: port
+  decisionSource: reviewed
   why: "2 tenants, 134 requests in 30 days"
-  target: { repo: kn-support, phase: null }
+  target: { repo: kn-support, phase: 6 }
   status: partial
   owns:
     - "system-collection:mailbox-threads"
@@ -6162,9 +6162,15 @@
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent inbox) › POST /api/support/threads/{threadId}/reply"
     - "kn-acc:api/tests/endpoints/modules-support.spec.ts › Endpoints: /api/support (agent inbox) › POST /api/support/threads/{threadId}/status"
     - "kn-acc:api/tests/harness/support-mailbox.spec.ts"
+    - "kn-dev:acceptance/tenant-modules/kn-support/console.spec.ts"
   notes: |
     Human replies carry a VERP token; HTML rendered sandboxed.
-    planned: slice p6/06
+    Craig 2026-11-19: Phase 6 Q1 — the tenants due to move use support mailboxes: `port`, Phase 6.
+    spec: specs/p6/06-support-console.md (draft, 2026-11-22; Craig reviews): threads and messages are records read through list views
+    and seeded pages; claim, assign, set-status and reply are kn-support direct actions on the thread (core checks the permission and
+    the read); a reply goes through kn-notify.send v2 (Reply-To, From name, In-Reply-To, References, Auto-Submitted) with the signed
+    reply token; the view runtime gains the `module` adapter; kn-support.mail-body renders sanitized HTML in an empty-sandbox frame.
+    Per-user read markers become the thread's awaitingReply. Code PRs touch security paths (kn-notify; kn-support's reply path).
 
 - id: support.sla-escalation
   name: "SLA escalation sweep and escalation contacts"
