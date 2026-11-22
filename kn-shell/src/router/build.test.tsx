@@ -283,6 +283,44 @@ describe('router/build', () => {
     expect(await screen.findByRole('link', { name: 'record' })).toHaveAttribute('href', `/${SLUG}/app/o/x/${UUID}`);
   });
 
+  it('a view route naming the collection is its record route, before the generic record page', async () => {
+    renderShell('/x', {
+      rows: [
+        ...SEED_ROUTES,
+        row({ name: 'x.page', path: '/x', target: { kind: 'component', ref: 'test.record-link' } }),
+        row({
+          name: 'x.thing',
+          path: '/m/x/things/:id',
+          target: { kind: 'view', ref: 'x.thing', params: { collection: 'x' } },
+        }),
+        row({
+          name: 'x.things',
+          path: '/m/x/things',
+          target: { kind: 'view', ref: 'x.things', params: { collection: 'x' } },
+        }),
+      ],
+      registry: { ...PAGE_REGISTRY, 'test.record-link': () => Promise.resolve(RecordLinkPage) },
+    });
+    expect(await screen.findByRole('link', { name: 'record' })).toHaveAttribute('href', `/${SLUG}/m/x/things/${UUID}`);
+  });
+
+  it('a view route the caller may not open is not the record route', async () => {
+    renderShell('/x', {
+      rows: [
+        ...SEED_ROUTES,
+        row({ name: 'x.page', path: '/x', target: { kind: 'component', ref: 'test.record-link' } }),
+        row({
+          name: 'x.thing',
+          path: '/m/x/things/:id',
+          permissions: ['NOT_HELD'],
+          target: { kind: 'view', ref: 'x.thing', params: { collection: 'x' } },
+        }),
+      ],
+      registry: { ...PAGE_REGISTRY, 'test.record-link': () => Promise.resolve(RecordLinkPage) },
+    });
+    expect(await screen.findByRole('link', { name: 'record' })).toHaveAttribute('href', `/${SLUG}/app/o/x/${UUID}`);
+  });
+
   it('a path no row matches renders the not-found page', async () => {
     renderShell('/no/such/page', { api: { 'GET /api/collections': () => list([]) } });
     expect(await screen.findByTestId('not-found-page')).toBeVisible();

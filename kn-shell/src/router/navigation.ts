@@ -28,8 +28,10 @@ export interface ShellNavigation extends BlocksNavigation {
 
 /**
  * The route of one record (spec p1/11 → Page components; `BlocksNavigation.recordRoute`): a
- * `kn.record-detail` route the caller may open whose `collection` is that collection by name,
- * else one that binds `collection` from its path; among those, the current area's first.
+ * `view` route the caller may open whose literal `collection` parameter is that collection and
+ * whose path takes `:id` (a module's or tenant's own record page, kn-dev spec p6/06 C17), else a
+ * `kn.record-detail` route whose `collection` is that collection by name, else one that binds
+ * `collection` from its path; among each, the current area's first.
  */
 export function recordRouteFor(
   table: RouteTable,
@@ -37,11 +39,21 @@ export function recordRouteFor(
   collection: string,
   area: string | null,
 ): { readonly route: string; readonly params: BlockRouteParams } | null {
+  const views: UiRouteRow[] = [];
   const named: UiRouteRow[] = [];
   const bound: UiRouteRow[] = [];
   for (const row of table.rows) {
+    if (!mayOpen(row, held)) {
+      continue;
+    }
     const target = parseTarget(row.target);
-    if (target.kind !== 'component' || target.ref !== 'kn.record-detail' || !mayOpen(row, held)) {
+    if (target.kind === 'view') {
+      if (target.params.collection === collection && /(^|\/):id(\/|$)/.test(row.path)) {
+        views.push(row);
+      }
+      continue;
+    }
+    if (target.kind !== 'component' || target.ref !== 'kn.record-detail') {
       continue;
     }
     const value = target.params.collection;
@@ -53,6 +65,10 @@ export function recordRouteFor(
   }
   const sameAreaFirst = (rows: UiRouteRow[]): UiRouteRow[] =>
     [...rows].sort((a, b) => Number(b.area === area) - Number(a.area === area));
+  const view = sameAreaFirst(views)[0];
+  if (view !== undefined) {
+    return { route: view.name, params: {} };
+  }
   const row = sameAreaFirst(named)[0] ?? sameAreaFirst(bound)[0];
   return row === undefined ? null : { route: row.name, params: { collection } };
 }
